@@ -226,6 +226,7 @@ export function Sidebar({
       isUnread,
       onGo,
       nowMs,
+      renderTrackReportPreview,
       onSetPinned: handleSetPinned,
       onDelete: trackConfirm.request,
       trackRowRef: (trackId: string, element: HTMLButtonElement | null) => setTrackRef(groupKey, trackId, element),
@@ -363,7 +364,6 @@ export function Sidebar({
                   onEdit={(origin) => onRequestEditArea(area, origin)}
                   onRequestDelete={areaConfirm.request}
                   onNewTrack={onNewTrack}
-                  renderTrackReportPreview={renderTrackReportPreview}
                   {...rowPropsFor(`area:${area.id}`)}
                 />
               ))}

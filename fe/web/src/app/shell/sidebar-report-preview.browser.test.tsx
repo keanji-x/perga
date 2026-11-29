@@ -8,15 +8,15 @@ import { AREA, setup } from './mobile-browser-fixture.tsx';
 
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme; });
 
-it('loads the hovered Track Report on demand and opens it only on activation', async () => {
+it.each(['area Product', 'Pinned'])('loads the hovered Track Report in %s on demand and opens it only on activation', async (groupName) => {
   await page.viewport(1400, 900);
   const requests: ApiRequest[] = [];
   const receipts = createReadReceiptsKernel({ receipts: [
     { kind: 'track', targetId: 'w1', readThroughMs: 0, manualUnread: true },
   ] });
   const router = setup('/track/w2', AREA.name, request => requests.push(request), receipts);
-  const area = page.getByRole('group', { name: 'area Product', exact: true });
-  const target = area.getByRole('button', { name: /^Track Responsive mobile UI/ });
+  const group = page.getByRole('group', { name: groupName, exact: true });
+  const target = group.getByRole('button', { name: /^Track Responsive mobile UI/ });
   await expect.element(target).toBeVisible();
   expect(requests.some(request => request.path === '/api/v1/tracks/w1')).toBe(false);
 
