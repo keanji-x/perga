@@ -1,7 +1,5 @@
-using System.ComponentModel;
-using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Perga.AgentKit.Internal;
-using Perga.Processes;
 
 namespace Perga.AgentKit;
 
@@ -18,13 +16,18 @@ public interface ISubprocessHandle : IAsyncDisposable
     bool SendInterruptSignal();
 }
 
+public sealed record ShellEnvironmentOptions(
+    [property: JsonPropertyName("bridgePath")] string BridgePath,
+    [property: JsonPropertyName("preserveKeys")] IReadOnlyCollection<string> PreserveKeys);
+
 public interface ISubprocessTransport
 {
     bool IsLocal { get; }
     string TempDirectory => IsLocal ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) : "/tmp";
 
     ISubprocessHandle StartInteractive(CommandInvocation invocation);
-    CommandInvocation PrepareSessionLaunch(CommandInvocation invocation, IReadOnlyCollection<string> preservedEnvironment) => invocation;
+    ValueTask<ShellEnvironmentOptions?> GetShellEnvironmentAsync(
+        IReadOnlyCollection<string> preserveKeys, CancellationToken ct) => ValueTask.FromResult<ShellEnvironmentOptions?>(null);
     string ResolveNodeExecutable(string? configuredExecutable, IReadOnlyDictionary<string, string>? environment);
     string ResolveBridgeScriptPath(string? configuredBridgeScriptPath);
     bool DirectoryExists(string path);
@@ -33,11 +36,14 @@ public interface ISubprocessTransport
 public sealed class LocalSubprocessTransport : ISubprocessTransport
 {
     public static LocalSubprocessTransport Instance { get; } = new();
-    private readonly Func<string?>? _resolveTerminalBridge;
+    private readonly Func<Task<string?>>? _resolveTerminalBridge;
+    private readonly object _terminalBridgeLock = new();
+    private Task<string?>? _terminalBridge;
 
-    public LocalSubprocessTransport(Func<string?>? resolveTerminalBridge = null)
+    public LocalSubprocessTransport(Func<Task<string?>>? resolveTerminalBridge = null)
     {
-        _resolveTerminalBridge = resolveTerminalBridge;
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            _resolveTerminalBridge = resolveTerminalBridge;
     }
 
     public bool IsLocal => true;
@@ -45,11 +51,21 @@ public sealed class LocalSubprocessTransport : ISubprocessTransport
     public ISubprocessHandle StartInteractive(CommandInvocation invocation) =>
         StdioSubprocess.Start(invocation);
 
-    public CommandInvocation PrepareSessionLaunch(CommandInvocation invocation, IReadOnlyCollection<string> preservedEnvironment)
+    public async ValueTask<ShellEnvironmentOptions?> GetShellEnvironmentAsync(
+        IReadOnlyCollection<string> preserveKeys, CancellationToken ct)
     {
-        var bridge = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
-            ? ResolveShellAgent(_resolveTerminalBridge?.Invoke()) : null;
-        return bridge is null ? invocation : invocation.WithWorkspaceShell(bridge, preservedEnvironment);
+        ct.ThrowIfCancellationRequested();
+        if (_resolveTerminalBridge is null) return null;
+        Task<string?> resolution;
+        lock (_terminalBridgeLock)
+        {
+            if (_terminalBridge is { IsCompleted: true } previous &&
+                (!previous.IsCompletedSuccessfully || previous.Result is null))
+                _terminalBridge = null;
+            resolution = _terminalBridge ??= _resolveTerminalBridge();
+        }
+        var path = await resolution.WaitAsync(ct).ConfigureAwait(false);
+        return path is null ? null : new ShellEnvironmentOptions(path, preserveKeys);
     }
 
     public string ResolveNodeExecutable(string? configuredExecutable, IReadOnlyDictionary<string, string>? environment) =>
@@ -66,30 +82,4 @@ public sealed class LocalSubprocessTransport : ISubprocessTransport
     }
 
     public bool DirectoryExists(string path) => Directory.Exists(path);
-
-    private static string? ResolveShellAgent(string? bridgePath)
-    {
-        if (bridgePath is null) return null;
-        var start = new ProcessStartInfo(bridgePath)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        start.ArgumentList.Add("shell-agent");
-        start.ArgumentList.Add("--help");
-        ChildProcessEnvironment.Apply(start, ChildProcessEnvironment.Capture());
-        try
-        {
-            using var process = Process.Start(start);
-            if (process is null) return null;
-            if (process.WaitForExit(2000)) return process.ExitCode == 0 ? bridgePath : null;
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
-        {
-            // A missing or old bridge must not prevent an Agent from starting.
-        }
-        return null;
-    }
 }

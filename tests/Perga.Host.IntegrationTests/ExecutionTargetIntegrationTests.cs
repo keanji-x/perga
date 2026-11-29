@@ -364,58 +364,85 @@ public sealed class ExecutionTargetIntegrationTests
         }
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SshAgentLaunch_UsesWorkspaceShellWhenRemoteBridgeSupportsIt(bool supported)
+    [Fact]
+    public async Task SshAgentProbeCapturesRemoteEnvironmentAndPreservesExplicitConfiguration()
     {
         if (OperatingSystem.IsWindows()) return;
-        var root = Directory.CreateTempSubdirectory("perga-shell-agent-").FullName;
-        var workspace = Directory.CreateDirectory(Path.Combine(root, "worker's checkout")).FullName;
+        var bridgeScript = Path.Combine(AppContext.BaseDirectory, "oar-bridge", "perga-oar-bridge.mjs");
+        if (!File.Exists(bridgeScript)) return;
+
+        var root = Directory.CreateTempSubdirectory("perga-ssh-shell-env-").FullName;
+        var remoteHome = Directory.CreateDirectory(Path.Combine(root, "remote account")).FullName;
+        Directory.CreateDirectory(Path.Combine(remoteHome, ".local", "bin"));
         var ssh = Path.Combine(root, "ssh");
-        var bridge = Path.Combine(root, "terminal bridge");
-        await File.WriteAllTextAsync(ssh, "#!/bin/sh\nfor arg do last=$arg; done\nexec sh -c \"$last\"\n");
-        await File.WriteAllTextAsync(bridge, $$"""
+        var terminalBridge = Path.Combine(root, "terminal bridge");
+        var executable = Path.Combine(root, "codex");
+        var captureLog = Path.Combine(root, "capture-log");
+        await File.WriteAllTextAsync(ssh, $$"""
             #!/bin/sh
-            if [ "$2" = "--help" ]; then exit {{(supported ? 0 : 2)}}; fi
-            shift
-            while [ "$1" != "--" ]; do shift; done
-            shift
-            exec "$@"
+            for arg do last=$arg; done
+            exec /usr/bin/env -i PATH=/usr/bin:/bin HOME={{SshCommandBuilder.QuotePosix(remoteHome)}} \
+                REMOTE_ACCOUNT_SETTING=remote /bin/sh -c "$last"
             """);
-        const UnixFileMode executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        File.SetUnixFileMode(ssh, executable);
-        File.SetUnixFileMode(bridge, executable);
+        await File.WriteAllTextAsync(terminalBridge, $$"""
+            #!/bin/sh
+            [ "$1" = shell-env ] && [ "$#" = 1 ] || exit 70
+            [ "$HOME" = {{SshCommandBuilder.QuotePosix(remoteHome)}} ] &&
+            [ "$(pwd -P)" = "$(cd "$HOME" && pwd -P)" ] &&
+            [ "$PATH" = '/usr/bin:/bin' ] &&
+            [ "$REMOTE_ACCOUNT_SETTING" = remote ] &&
+            [ -z "${TARGET_SETTING+x}${PROVIDER_SETTING+x}${HOST_PRIVATE_SETTING+x}" ] || exit 71
+            echo capture >> {{SshCommandBuilder.QuotePosix(captureLog)}}
+            printf '%s\n' '{"env":{"REMOTE_ACCOUNT_SETTING":"captured","TARGET_SETTING":"shell","PROVIDER_SETTING":"shell","PATH":"/usr/bin:/bin"} }'
+            """);
+        await File.WriteAllTextAsync(executable, """
+            #!/bin/sh
+            [ "$REMOTE_ACCOUNT_SETTING" = captured ] &&
+            [ "$TARGET_SETTING" = target ] &&
+            [ "$PROVIDER_SETTING" = provider ] &&
+            [ -z "${HOST_PRIVATE_SETTING+x}${PERGA_OAR_TERMINAL_PATH+x}" ] &&
+            [ "$PATH" = '/usr/bin:/bin' ] || exit 72
+            if [ "$1" = --version ]; then echo 'codex-cli 90.0.9'; exit 0; fi
+            if [ "$1 $2" = 'app-server --help' ]; then echo 'Usage: codex app-server'; exit 0; fi
+            exit 1
+            """);
+        const UnixFileMode executableMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        foreach (var path in new[] { ssh, terminalBridge, executable })
+            File.SetUnixFileMode(path, executableMode);
+
         var config = new SshTargetConfig("workspace-shell", new ExecutionTargetOptions
         {
-            User = "test", WorkspacesRoot = root, SshExecutablePath = ssh, TerminalBridgeExecutablePath = bridge,
-            ExtraEnv = new Dictionary<string, string> { ["TARGET_SETTING"] = "target" }
+            User = "test", WorkspacesRoot = root, SshExecutablePath = ssh,
+            OarNodeExecutablePath = LocalSubprocessTransport.Instance.ResolveNodeExecutable(null, null),
+            OarBridgeScriptPath = bridgeScript,
+            ExtraEnv = new Dictionary<string, string> { ["TARGET_SETTING"] = "target", ["PROVIDER_SETTING"] = "target" }
         });
         try
         {
-            ISubprocessTransport transport = new SshSubprocessTransport(config);
-            var original = new CommandInvocation("/bin/sh",
-                ["-c", "printf '%s|%s|%s\\n' \"$PWD\" \"$TARGET_SETTING\" \"$PROVIDER_SETTING\""], workspace,
-                new Dictionary<string, string> { ["PROVIDER_SETTING"] = "provider" });
-            var launch = transport.PrepareSessionLaunch(original, ["PROVIDER_SETTING"]);
-            if (supported)
+            var resolutions = 0;
+            var transport = new SshSubprocessTransport(config, _ =>
             {
-                Assert.Equal(bridge, launch.FileName);
-                Assert.Equal(["shell-agent", "--preserve-env=PROVIDER_SETTING", "--preserve-env=TARGET_SETTING", "--", "/bin/sh"],
-                    launch.Arguments.Take(5));
-            }
-            else
+                return Interlocked.Increment(ref resolutions) == 1
+                    ? Task.FromException<string>(new IOException("temporary SSH lookup failure"))
+                    : Task.FromResult(terminalBridge);
+            });
+            Assert.Null(await transport.GetShellEnvironmentAsync([], CancellationToken.None));
+            await using var runtime = new AgentRuntime(new AgentRuntimeOptions
             {
-                Assert.Same(original, launch);
-            }
-            await using var handle = transport.StartInteractive(launch);
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            Assert.Equal($"{workspace}|target|provider", await handle.ReadStdoutLineAsync(deadline.Token));
-            if (supported)
-            {
-                await File.WriteAllTextAsync(bridge, "#!/bin/sh\nexit 2\n");
-                Assert.Same(original, transport.PrepareSessionLaunch(original, ["PROVIDER_SETTING"]));
-            }
+                SubprocessTransport = transport,
+                BaseEnvironment = new Dictionary<string, string> { ["HOST_PRIVATE_SETTING"] = "host-only" },
+                ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
+                {
+                    ["codex"] = new(executable, new Dictionary<string, string> { ["PROVIDER_SETTING"] = "provider" })
+                }
+            });
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var providers = await runtime.ProbeProvidersAsync(deadline.Token);
+            var codex = Assert.Single(providers, status => status.Provider == "codex");
+            Assert.True(codex.Available, codex.Reason);
+            Assert.Equal("codex-cli 90.0.9", codex.Version);
+            Assert.Equal(4, (await File.ReadAllLinesAsync(captureLog, deadline.Token)).Length);
+            Assert.Equal(2, resolutions);
         }
         finally
         {

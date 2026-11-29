@@ -35,29 +35,19 @@ struct Cli {
 #[cfg(unix)]
 #[derive(Debug, clap::Subcommand)]
 enum ShellCommand {
-    /// Start a program with the workspace's interactive terminal environment.
-    ShellAgent {
-        /// Keep this launch setting outside shell initialization.
-        #[arg(long = "preserve-env")]
-        preserve_env: Vec<std::ffi::OsString>,
-
-        #[arg(last = true, required = true, num_args = 1..)]
-        program: Vec<std::ffi::OsString>,
-    },
+    /// Capture the workspace's interactive login shell environment as JSON.
+    ShellEnv,
     #[command(hide = true)]
-    ShellAgentEnv { socket: PathBuf },
+    ShellEnvReport { socket: PathBuf },
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     #[cfg(unix)]
     match cli.command {
-        Some(ShellCommand::ShellAgent {
-            preserve_env,
-            program,
-        }) => return perga_term_bridge::shell_agent::launch(preserve_env, program),
-        Some(ShellCommand::ShellAgentEnv { socket }) => {
-            return perga_term_bridge::shell_agent::report(&socket);
+        Some(ShellCommand::ShellEnv) => return perga_term_bridge::shell_env::run(),
+        Some(ShellCommand::ShellEnvReport { socket }) => {
+            return perga_term_bridge::shell_env::report(&socket);
         }
         None => {}
     }

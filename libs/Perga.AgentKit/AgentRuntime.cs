@@ -134,9 +134,7 @@ public sealed class AgentRuntime : IAgentRuntime
         var env = BuildProcessEnvironment(extraEnv);
         var nodeExe = ResolveNodeExecutable(env);
 
-        var invocation = _transport.PrepareSessionLaunch(
-            new CommandInvocation(nodeExe, [bridgeScript], fullCwd, env),
-            extraEnv?.Keys.ToArray() ?? []);
+        var invocation = new CommandInvocation(nodeExe, [bridgeScript], fullCwd, env);
         lock (_sessionSync)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -144,7 +142,7 @@ public sealed class AgentRuntime : IAgentRuntime
                 invocation, spec with { Provider = provider, Cwd = fullCwd }, oarRuntimeId,
                 exeOverride, _options.HandshakeTimeout, UnregisterSession,
                 initialized => _resumeCapabilities[provider] = initialized.SupportsSessionResume,
-                _transport);
+                _transport, extraEnv?.Keys.ToArray() ?? []);
             _activeSessions.TryAdd(session, 0);
             return session;
         }
@@ -189,6 +187,8 @@ public sealed class AgentRuntime : IAgentRuntime
             using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             probeCts.CancelAfter(timeout);
 
+            var shellEnv = await _transport.GetShellEnvironmentAsync(extraEnv?.Keys.ToArray() ?? [], probeCts.Token)
+                .ConfigureAwait(false);
             var process = _transport.StartInteractive(new CommandInvocation(nodeExe, [bridgeScript], cwd, env));
             await using var rpc = new JsonRpcStdioConnection(
                 process, static (_, _) => { }, static (_, _, _) => { }, static _ => { });
@@ -198,6 +198,7 @@ public sealed class AgentRuntime : IAgentRuntime
                 ["runtime"] = oarRuntimeId,
                 ["cwd"] = cwd,
                 ["executable"] = exeOverride,
+                ["shellEnv"] = shellEnv,
                 ["timeoutMs"] = (int)timeout.TotalMilliseconds
             }, probeCts.Token).ConfigureAwait(false);
 
@@ -286,14 +287,19 @@ public sealed class AgentRuntime : IAgentRuntime
                 home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!string.IsNullOrWhiteSpace(home))
             {
-                var segments = (env.GetValueOrDefault("PATH") ?? string.Empty)
+                var originalPath = env.GetValueOrDefault("PATH");
+                var segments = (originalPath ?? string.Empty)
                     .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).ToList();
                 foreach (var extra in GetExtraLocalPathDirectories(home))
                 {
                     if (Directory.Exists(extra) && !segments.Contains(extra, comparer))
                         segments.Add(extra);
                 }
-                env["PATH"] = string.Join(Path.PathSeparator, segments);
+                var path = string.Join(Path.PathSeparator, segments);
+                // The OAR bridge uses the original PATH for the login shell.
+                if (path != originalPath && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+                    env["PERGA_OAR_TERMINAL_PATH"] = originalPath is null ? "" : "x" + originalPath;
+                env["PATH"] = path;
             }
         }
 
