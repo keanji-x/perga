@@ -197,6 +197,63 @@ test("withLoopbackNoProxy leaves the environment alone without a loopback HTTP s
     { name: "local", command: "localhost" }], {}), env);
 });
 
+for (const [scenario, startupError] of [
+  ["the catalog is empty", null],
+  ["startup fails", "DSH exited before loading the profile"],
+] as const) {
+  test(`DSH is unavailable when ${scenario}`, async () => {
+    const runtime = {
+      ...scriptedRuntime({ turn: async () => {} }),
+      listModels: async () => {
+        if (startupError) throw new Error(startupError);
+        return { kind: "ok" as const, models: [] };
+      },
+    };
+    const transport = new MemoryTransport();
+    const bridge = new OarBridgeServer(transport, async () => runtime);
+    try {
+      await bridge.handleMessage({ id: 1, method: "probe", params: { runtime: "dsh" } });
+      const response = transport.responseFor(1).result as Record<string, unknown>;
+      assert.equal(response.available, false);
+      if (startupError) {
+        assert.equal(response.reason, startupError);
+      } else {
+        assert.match(String(response.reason), /enabled models/);
+      }
+    } finally {
+      await bridge.dispose();
+    }
+  });
+}
+
+test("DSH disables native session-log upload on open and resume", async () => {
+  const baseRuntime = scriptedRuntime({ turn: async () => {} });
+  const opens: { resume: string | undefined; sessionLogUpload: string | undefined }[] = [];
+  const runtime: typeof baseRuntime = {
+    ...baseRuntime,
+    async session(installation, options) {
+      opens.push({ resume: options.resume, sessionLogUpload: options.sessionLogUpload });
+      return await baseRuntime.session(installation, { cwd: options.cwd });
+    },
+  };
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  try {
+    const params = { runtime: "dsh", cwd: process.cwd() };
+    await bridge.handleMessage({ id: 1, method: "session/open", params });
+    assert.ok(transport.responseFor(1).result);
+    await bridge.handleMessage({ id: 2, method: "session/close" });
+    await bridge.handleMessage({ id: 3, method: "session/open", params: { ...params, resume: "existing-session" } });
+    assert.ok(transport.responseFor(3).result);
+    assert.deepEqual(opens, [
+      { resume: undefined, sessionLogUpload: "off" },
+      { resume: "existing-session", sessionLogUpload: "off" },
+    ]);
+  } finally {
+    await bridge.dispose();
+  }
+});
+
 test("prepareMcpServers uses unguessable route tokens, rejects predictable paths, and injects upstream headers", async () => {
   let receivedAuth: string | undefined;
   let receivedBody = "";

@@ -44,20 +44,24 @@ public sealed class AppSettingsHttpTests
                 Assert.Equal("planners", Assert.Single(defaults.Sections).Id);
                 Assert.Equal(new[] { "select", "segmented", "select" }, defaults.Fields.Select(field => field.Control));
                 Assert.Contains(defaults.Fields.Single(field => field.Key == Provider).Options!, o => o.Value == "claude");
+                Assert.Contains(defaults.Fields.Single(field => field.Key == Provider).Options!, o => o.Value == "dsh");
 
-                using var response = await PatchAsync(host, defaults.Rev, new() { [Idle] = 45, [Compaction] = 85 });
+                using var response = await PatchAsync(host, defaults.Rev, new() { [Provider] = "dsh", [Idle] = 45, [Compaction] = 85 });
                 var saved = await ReadSnapshotAsync(response);
+                Assert.Equal("dsh", saved.Values[Provider].GetString());
                 Assert.Equal(85, saved.Values[Compaction].GetInt32());
                 Assert.Equal(45, saved.Values[Idle].GetInt32());
                 savedRevision = saved.Rev;
                 Assert.True(savedRevision > defaults.Rev);
-                Assert.Equal("[sessions]\nauto_compaction_percent = 85\nidle_timeout_minutes = 45\n", await File.ReadAllTextAsync(path));
+                Assert.Equal("[planners]\ndefault_provider = \"dsh\"\n\n[sessions]\nauto_compaction_percent = 85\nidle_timeout_minutes = 45\n",
+                    await File.ReadAllTextAsync(path));
                 if (!OperatingSystem.IsWindows())
                     Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
             }
 
             await using var restarted = new PergaHostTestCluster(dir.FullName);
             var restored = await GetAsync(restarted);
+            Assert.Equal("dsh", restored.Values[Provider].GetString());
             Assert.Equal(45, restored.Values[Idle].GetInt32());
             Assert.Equal(85, restored.Values[Compaction].GetInt32());
             using var stale = await PatchAsync(restarted, savedRevision, new() { [Idle] = 30 });

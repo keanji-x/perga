@@ -58,6 +58,8 @@ public sealed class AgentRuntime : IAgentRuntime
             return "acp:antigravity";
         if (trimmed.Equals("opencode", StringComparison.OrdinalIgnoreCase))
             return "acp:opencode";
+        if (trimmed.Equals("dsh", StringComparison.OrdinalIgnoreCase))
+            return "dsh";
         if (trimmed.StartsWith("oar:", StringComparison.OrdinalIgnoreCase))
             return "oar:" + trimmed["oar:".Length..].Trim().ToLowerInvariant();
         return trimmed;
@@ -66,11 +68,17 @@ public sealed class AgentRuntime : IAgentRuntime
     public Task<IReadOnlyList<ProviderStatus>> ProbeProvidersAsync(CancellationToken ct) =>
         ProbeProvidersAsync(forceRefresh: false, ct);
 
-    public static IReadOnlyList<string> GetRegisteredProviderIds(IEnumerable<string> configuredProviders) =>
-        CanonicalProviders.Concat(configuredProviders.Select(NormalizeProviderName))
+    public static IReadOnlyList<string> GetRegisteredProviderIds(IEnumerable<string> configuredProviders, bool isLocal = true)
+    {
+        var providers = CanonicalProviders.Concat(configuredProviders.Select(NormalizeProviderName));
+        if (isLocal)
+            providers = providers.Append("dsh");
+
+        return providers
             .Where(provider => !string.IsNullOrWhiteSpace(provider))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
 
     public async Task<IReadOnlyList<ProviderStatus>> ProbeProvidersAsync(bool forceRefresh, CancellationToken ct = default)
     {
@@ -95,7 +103,7 @@ public sealed class AgentRuntime : IAgentRuntime
                 return _cachedProbeStatuses;
             }
 
-            var providers = GetRegisteredProviderIds(_options.ProviderOverrides.Keys);
+            var providers = GetRegisteredProviderIds(_options.ProviderOverrides.Keys, _transport.IsLocal);
             var results = await Task.WhenAll(providers.Select(p => ProbeSingleProviderAsync(p, ct))).ConfigureAwait(false);
             if (ttl > TimeSpan.Zero)
             {

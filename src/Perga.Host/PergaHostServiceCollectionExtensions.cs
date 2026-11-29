@@ -241,7 +241,7 @@ public static class PergaHostServiceCollectionExtensions
             new TomlAppSettingsStore(sp.GetRequiredService<ResolvedHostStoragePaths>().DataDir));
         services.TryAddSingleton(sp => new AppSettingsRegistry(
             sp.GetRequiredService<KernelOptions>(),
-            AgentRuntime.GetRegisteredProviderIds(sp.GetRequiredService<PergaHostOptions>().ProviderExecutables.Keys)));
+            AgentRuntime.GetRegisteredProviderIds(sp.GetRequiredService<PergaHostOptions>().ProviderExecutables.Keys, isLocal: true)));
         services.TryAddSingleton<AppSettingsService>();
 
         services.TryAddSingleton<IPergaKernel>(sp =>

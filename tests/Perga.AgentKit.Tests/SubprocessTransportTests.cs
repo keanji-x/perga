@@ -5,6 +5,24 @@ namespace Perga.AgentKit.Tests;
 
 public sealed class SubprocessTransportTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NonLocalTransport_OnlyProbesDshWhenConfigured(bool configured)
+    {
+        var overrides = new Dictionary<string, ProviderCommandOverride>();
+        if (configured) overrides["dsh"] = new("/remote/bin/dsh");
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            SubprocessTransport = new RecordingRemoteTransport(),
+            ProviderOverrides = overrides
+        });
+
+        var providers = await runtime.ProbeProvidersAsync(CancellationToken.None);
+
+        Assert.Equal(configured, providers.Any(provider => provider.Provider == "dsh"));
+    }
+
     [Fact]
     public async Task NonLocalTransport_DoesNotLeakHostEnvironment_AndDelegatesResolution()
     {
