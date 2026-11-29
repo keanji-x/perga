@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The panes are mocked: CodeMirror measures a layout jsdom does not have.
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -142,6 +142,59 @@ describe('FileViewer', () => {
     expect(screen.getByRole('button', { name: /\.env/ })).toBeTruthy();
   });
 
+  it('refreshes its folder and selected file without replacing the code pane', async () => {
+    const watches = new Map<string, () => void>();
+    const listDirectory = vi.fn(port().listDirectory);
+    const readFile = vi.fn(port().readFile);
+    const viewer = renderViewer(port({
+      listDirectory, readFile,
+      watch: (path, changed) => { watches.set(path, changed); return () => { watches.delete(path); }; },
+    }));
+    await userEvent.click(await screen.findByRole('button', { name: /notes\.txt/ }));
+    const pane = await screen.findByTestId('code-pane');
+
+    let finish!: (value: Awaited<ReturnType<CardFilesPort['readFile']>>) => void;
+    readFile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    listDirectory.mockResolvedValueOnce({
+      path: '/repo', parent: '/', entries: [{ name: 'new.txt', is_dir: false }],
+    });
+    await act(() => Promise.resolve().then(() => { watches.get('/repo')?.(); watches.get('/repo/notes.txt')?.(); }));
+    expect(screen.getByRole('button', { name: /new\.txt/ })).toBeTruthy();
+    expect(screen.queryByText('Loading file…')).toBeNull();
+    expect(screen.getByTestId('code-pane')).toBe(pane);
+    expect(pane.textContent).toBe('body');
+
+    await act(() => Promise.resolve().then(() => finish({ path: '/repo/notes.txt', size: 8, text: 'modified', truncated: false })));
+    expect(screen.getByTestId('code-pane')).toBe(pane);
+    expect(pane.textContent).toBe('modified');
+    viewer.unmount();
+    expect(watches.size).toBe(0);
+  });
+
+  it('keeps the folder on a transient error and recovers from deletion on the same watch', async () => {
+    const listDirectory = vi.fn(port().listDirectory)
+      .mockImplementationOnce(port().listDirectory)
+      .mockRejectedValueOnce(new ApiError({ kind: 'http', status: 500, code: 'internal_error', message: 'unavailable' }))
+      .mockRejectedValueOnce(new ApiError({ kind: 'http', status: 404, code: 'path_not_found', message: 'deleted' }))
+      .mockResolvedValueOnce({ path: '/repo', parent: '/', entries: [{ name: 'restored.txt', is_dir: false }] });
+    let changed = () => {};
+    const watch = vi.fn<NonNullable<CardFilesPort['watch']>>((_, onChange) => {
+      changed = onChange;
+      return () => {};
+    });
+    renderViewer(port({ listDirectory, watch }));
+    await screen.findByRole('button', { name: /notes\.txt/ });
+
+    await act(() => Promise.resolve().then(changed));
+    expect(screen.getByRole('button', { name: /notes\.txt/ })).toBeTruthy();
+    await act(() => Promise.resolve().then(changed));
+    expect(screen.getByRole('alert').textContent).toContain('File or folder not found.');
+    await act(() => Promise.resolve().then(changed));
+    expect(screen.getByRole('button', { name: /restored\.txt/ })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(watch).toHaveBeenCalledOnce();
+  });
+
   it('opens a file into the code pane, and a folder into the listing instead', async () => {
     const listDirectory = vi.fn((requested: string) => Promise.resolve({
       path: requested,
@@ -241,6 +294,39 @@ describe('FileViewer', () => {
   });
 
   describe('the diff tab', () => {
+    it('refreshes silently on lifecycle or manual requests and ignores file-save signals', async () => {
+      let folderChanged = () => {};
+      let refresh = () => {};
+      const gitStatus = vi.fn(port().gitStatus);
+      const gitDiff = vi.fn(port().gitDiff);
+      renderViewer(port({
+        gitStatus, gitDiff,
+        watch: (_, changed) => { folderChanged = changed; return () => {}; },
+        watchRefresh: changed => { refresh = changed; return () => {}; },
+      }));
+      await userEvent.click(screen.getByRole('tab', { name: 'Diff' }));
+      const pane = await screen.findByTestId('diff-pane');
+      await act(() => Promise.resolve().then(() => folderChanged()));
+      expect(gitStatus).toHaveBeenCalledTimes(1);
+      expect(gitDiff).toHaveBeenCalledTimes(1);
+
+      let finish!: (value: Awaited<ReturnType<CardFilesPort['gitDiff']>>) => void;
+      gitDiff.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      act(() => refresh());
+      expect(screen.queryByText('Loading diff…')).toBeNull();
+      expect(screen.queryByText('Loading changes…')).toBeNull();
+      expect(screen.getByTestId('diff-pane')).toBe(pane);
+      await act(() => Promise.resolve().then(() => finish({
+        path: 'src/main.rs', status: 'modified', head_text: 'was', working_text: 'updated', truncated: false,
+      })));
+      expect(pane.getAttribute('data-working')).toBe('updated');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Refresh changes' }));
+      expect(gitStatus).toHaveBeenCalledTimes(3);
+      expect(gitDiff).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId('diff-pane')).toBe(pane);
+    });
+
     it('selects the first changed file and loads both of its sides', async () => {
       renderViewer(port());
       await userEvent.click(await screen.findByRole('tab', { name: 'Diff' }));

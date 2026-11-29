@@ -1,3 +1,4 @@
+using System.Net.ServerSentEvents;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
@@ -113,7 +114,18 @@ public static class OpenApiDocumentExporter
             foreach (var response in endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().GroupBy(r => r.StatusCode).Select(group => group.Last()).OrderBy(r => r.StatusCode))
             {
                 var item = new JsonObject { ["description"] = response.Description ?? $"HTTP {response.StatusCode}" };
-                if (response.Type is not null && response.Type != typeof(void))
+                if (response.Type is { IsGenericType: true } sse && sse.GetGenericTypeDefinition() == typeof(SseItem<>))
+                {
+                    item["content"] = new JsonObject
+                    {
+                        ["text/event-stream"] = new JsonObject
+                        {
+                            ["schema"] = new JsonObject { ["type"] = "string" },
+                            ["x-sse-data-schema"] = Schema(sse.GetGenericArguments()[0]),
+                        },
+                    };
+                }
+                else if (response.Type is not null && response.Type != typeof(void))
                 {
                     JsonNode schema = Schema(response.Type);
                     if (endpoint.Metadata.OfType<NullableResponse>().Any())

@@ -131,6 +131,13 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
         return stdout.Trim();
     }
 
+    public Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(
+        string workspaceRoot, string? relativePath, CancellationToken ct = default)
+    {
+        RejectNul(relativePath);
+        return Task.FromResult<LocalWorkspaceFileWatcher?>(null);
+    }
+
     public async Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(
         string workspaceRoot,
         string? relativePath,

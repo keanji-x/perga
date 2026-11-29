@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.StaticFiles;
 using Perga.Contracts;
@@ -224,15 +226,16 @@ public static class ApiV1Endpoints
         });
 
         // ------------------- Workspace & VCS -------------------
-        v1.MapGet("/tracks/{trackId}/files", async (string trackId, string? path, int? maxBytes, IPergaKernel kernel, CancellationToken ct) =>
+        v1.MapGet("/tracks/{trackId}/files", async (string trackId, string? path, int? maxBytes, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
+            ctx.Response.Headers.CacheControl = "no-cache";
             var result = await kernel.BrowseOrReadWorkspaceFileAsync(
                 trackId,
                 path,
                 maxBytes ?? (256 * 1024),
                 ct).ConfigureAwait(false);
             return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
-        });
+        }).WithMetadata(new ResponseHeader(200, "Cache-Control"));
 
         v1.MapGet("/tracks/{trackId}/files/search", async (string trackId, string? q, int? limit, IPergaKernel kernel, CancellationToken ct) =>
         {
@@ -243,6 +246,7 @@ public static class ApiV1Endpoints
 
         v1.MapGet("/tracks/{trackId}/files/raw", async (string trackId, string? path, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
+            ctx.Response.Headers.CacheControl = "no-cache";
             var (resolvedPath, stream) = await kernel.OpenWorkspaceRawFileAsync(trackId, path, ct).ConfigureAwait(false);
             if (!RawMimeProvider.TryGetContentType(resolvedPath, out var contentType) || string.IsNullOrWhiteSpace(contentType))
             {
@@ -256,7 +260,26 @@ public static class ApiV1Endpoints
             }
 
             return TypedResults.File(stream, contentType, enableRangeProcessing: true);
-        });
+        }).WithMetadata(new ResponseHeader(200, "Cache-Control"));
+
+        v1.MapGet("/tracks/{trackId}/files/watch", async Task<Results<ServerSentEventsResult<WorkspaceFileChange>, NoContent, UnauthorizedHttpResult>> (
+            string trackId, string? path, HttpContext ctx, IPergaKernel kernel, AuthWebSocketRegistry registry, CancellationToken ct) =>
+        {
+            var watch = await kernel.PrepareWorkspaceFileWatchAsync(trackId, path, ct).ConfigureAwait(false);
+            if (watch is null)
+                return TypedResults.NoContent();
+
+            AuthWebSocketRegistry.Lease? lease = null;
+            if (ctx.Features.Get<AuthenticatedSession>() is { } session)
+            {
+                lease = registry.Register(session.Identity.SessionId);
+                ctx.Response.RegisterForDispose(lease);
+                if (!await registry.ValidateAsync(lease, ct).ConfigureAwait(false))
+                    return TypedResults.Unauthorized();
+            }
+
+            return TypedResults.ServerSentEvents(StreamWorkspaceChangesAsync(ctx, watch, lease, ct), eventType: "changed");
+        }).WithMetadata(new ResponseHeader(200, "Cache-Control"));
 
         v1.MapGet("/tracks/{trackId}/vcs-diff", async (string trackId, string? path, string? fromRev, string? toRev, IPergaKernel kernel, CancellationToken ct) =>
         {
@@ -467,6 +490,50 @@ public static class ApiV1Endpoints
         });
 
         return endpoints;
+    }
+
+    private static async IAsyncEnumerable<WorkspaceFileChange> StreamWorkspaceChangesAsync(
+        HttpContext ctx, LocalWorkspaceFileWatcher watch, AuthWebSocketRegistry.Lease? lease,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var revocation = lease is null ? Task.CompletedTask : CancelOnRevocationAsync(lease);
+        await using var changes = watch.WatchAsync(() =>
+        {
+            // The result sets SSE headers before it enumerates. Flush them once the watcher is ready.
+            ctx.Response.Headers.CacheControl = "no-cache";
+            return ctx.Response.Body.FlushAsync(lifetime.Token);
+        }, lifetime.Token).GetAsyncEnumerator();
+
+        try
+        {
+            while (await MoveNextAsync())
+                yield return changes.Current;
+        }
+        finally
+        {
+            await lifetime.CancelAsync();
+            await revocation;
+        }
+
+        async ValueTask<bool> MoveNextAsync()
+        {
+            try
+            {
+                return !lifetime.IsCancellationRequested && await changes.MoveNextAsync();
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+
+        async Task CancelOnRevocationAsync(AuthWebSocketRegistry.Lease current)
+        {
+            await current.Revoked.WaitAsync(lifetime.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (current.Revoked.IsCompleted)
+                await lifetime.CancelAsync();
+        }
     }
 
     private static async Task<T> ReadRequiredJsonBodyAsync<T>(HttpContext ctx, CancellationToken ct, JsonSerializerOptions? options = null)

@@ -11,6 +11,7 @@ public interface IExecutionFileSystem
     Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default);
     Task<bool> DirectoryExistsAsync(string path, CancellationToken ct = default);
     Task<string> ResolveCanonicalPathAsync(string path, CancellationToken ct = default);
+    Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(string workspaceRoot, string? relativePath, CancellationToken ct = default);
     Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(
         string workspaceRoot,
         string? relativePath,
@@ -307,20 +308,24 @@ public sealed partial class LocalExecutionFileSystem : IExecutionFileSystem
             throw KernelException.InvalidArgument("Path is not a regular file.");
     }
 
-    private static (string Root, string Candidate) ResolveWorkspacePath(string workspaceRoot, string? path)
+    private static (string Root, string Candidate) ResolveWorkspacePath(string workspaceRoot, string? path) =>
+        UseWorkspaceFileReader(() =>
+        {
+            var (root, candidate) = ResolveWorkspaceCandidate(workspaceRoot, path);
+            return (root, WorkspaceFileReader.ResolveExistingPath(candidate));
+        });
+
+    private static (string Root, string Candidate) ResolveWorkspaceCandidate(string workspaceRoot, string? path)
     {
         if (path?.Contains('\0') == true)
             throw KernelException.InvalidArgument("Path cannot contain a null character.");
 
-        return UseWorkspaceFileReader(() =>
-        {
-            var root = Path.TrimEndingDirectorySeparator(
-                WorkspaceFileReader.ResolveExistingPath(Path.GetFullPath(workspaceRoot)));
-            var target = string.IsNullOrEmpty(path) ? root : ExpandHome(path);
-            // On Unix, realpath resolves a symlink before processing the following '..'.
-            var candidate = OperatingSystem.IsWindows() ? Path.GetFullPath(target, root) : Path.Combine(root, target);
-            return (root, WorkspaceFileReader.ResolveExistingPath(candidate));
-        });
+        var root = Path.TrimEndingDirectorySeparator(
+            WorkspaceFileReader.ResolveExistingPath(Path.GetFullPath(workspaceRoot)));
+        var target = string.IsNullOrEmpty(path) ? root : ExpandHome(path);
+        // On Unix, realpath resolves a symlink before processing the following '..'.
+        var candidate = OperatingSystem.IsWindows() ? Path.GetFullPath(target, root) : Path.Combine(root, target);
+        return (root, candidate);
     }
 
     private static string DisplayWorkspacePath(string root, string canonicalPath)
@@ -354,6 +359,36 @@ public sealed partial class LocalExecutionFileSystem : IExecutionFileSystem
             (OperatingSystem.IsWindows() && path.StartsWith("~\\", StringComparison.Ordinal)))
             return HomeDirectory() + Path.DirectorySeparatorChar + path[2..];
         return path;
+    }
+
+    public Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(
+        string workspaceRoot, string? relativePath, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult<LocalWorkspaceFileWatcher?>(UseWorkspaceFileReader(() =>
+        {
+            var (_, candidate) = ResolveWorkspaceCandidate(workspaceRoot, relativePath);
+            try
+            {
+                var resolved = WorkspaceFileReader.ResolveExistingPath(candidate);
+                var kind = WorkspaceFileReader.GetEntryKind(resolved);
+                if (kind == WorkspaceFileReader.EntryKind.Directory)
+                    return new LocalWorkspaceFileWatcher(resolved, filename: null);
+
+                RequireRegularFile(kind);
+                return new LocalWorkspaceFileWatcher(Path.GetDirectoryName(resolved)!, Path.GetFileName(resolved));
+            }
+            catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                var target = Path.TrimEndingDirectorySeparator(candidate);
+                var filename = Path.GetFileName(target);
+                var parent = WorkspaceFileReader.ResolveExistingPath(Path.GetDirectoryName(target) ?? target);
+                if (!Directory.Exists(parent))
+                    throw KernelException.NotFound($"Parent directory of path '{relativePath}' not found.");
+
+                return new LocalWorkspaceFileWatcher(parent, filename, Path.Combine(parent, filename));
+            }
+        }));
     }
 
     public static (string RootFull, string CandidateFull, string SanitizedRel) ResolveContainedWorkspacePathOrThrow(

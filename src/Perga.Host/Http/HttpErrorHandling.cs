@@ -110,6 +110,7 @@ public static class HttpErrorHandling
             KernelErrorCode.IdempotencyKeyReused => (StatusCodes.Status409Conflict, "idempotency_key_reused"),
             KernelErrorCode.IdempotencyKeyExhausted => (StatusCodes.Status410Gone, "idempotency_key_exhausted"),
             KernelErrorCode.Gone => (StatusCodes.Status410Gone, "gone"),
+            KernelErrorCode.PathNotFound => (StatusCodes.Status404NotFound, "path_not_found"),
             KernelErrorCode.NotFound => (StatusCodes.Status404NotFound, "not_found"),
             KernelErrorCode.PayloadTooLarge => (StatusCodes.Status413PayloadTooLarge, "payload_too_large"),
             KernelErrorCode.AttachmentsUnsupported => (StatusCodes.Status409Conflict, "attachments_unsupported"),

@@ -56,15 +56,20 @@ it('renders Markdown images relative to its file directory through the Track por
   const report = { summary: '', body: '', blocks: null };
   const readFile = vi.fn().mockResolvedValue({ path: 'docs/note.md', size: 30, text: '![Figure](../images/figure.svg)', truncated: false });
   const rawUrl = vi.fn((path: string) => `/track-raw/${path}`);
-  const files = { readFile, rawUrl };
+  const stopWatching = vi.fn();
+  const watch = vi.fn(() => stopWatching);
+  const files = { readFile, rawUrl, watch };
   const openFile = vi.fn();
-  render(<ReportFileViewer path="docs/note.md" files={files} fileRoot="/repo" wide onClose={() => {}}
+  const viewer = render(<ReportFileViewer path="docs/note.md" files={files} fileRoot="/repo" wide onClose={() => {}}
     onOpenFileLink={openFile} linkPreview={{ trackId: 'track', report, files }} />);
   const image = await screen.findByRole('img', { name: 'Figure' });
   expect(image.getAttribute('src')).toBe('/track-raw/docs/../images/figure.svg');
   fireEvent.click(image);
   expect(openFile).toHaveBeenCalledWith({ path: 'docs/../images/figure.svg' });
   expect(readFile.mock.calls).toEqual([['docs/note.md']]);
+  expect(watch).toHaveBeenCalledExactlyOnceWith('docs/note.md', expect.any(Function));
+  viewer.unmount();
+  expect(stopWatching).toHaveBeenCalledOnce();
 });
 
 it('renders standalone report images inside an interactive inspection button', async () => {

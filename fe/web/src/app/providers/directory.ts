@@ -1,18 +1,21 @@
 // The `ListDirectory` port the directory browser takes as a prop, bound to the real transport; the
 // composition layer is the one place that may hold both the operation and the browser's path-joining rule.
 
+import type { QueryClient } from '@tanstack/react-query';
+
 import { workspaceFileResultDtoSchema } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { ApiError } from '../../../../core/domain/failure-class.ts';
 import {
   listDirectoryOperation, listTrackWorkspaceDirectoryOperation, readTrackWorkspaceFileOperation,
-  toDirectoryListing, trackVcsDiffOperation, trackWorkspaceRawFileUrl,
+  toDirectoryListing, trackVcsDiffOperation, trackWorkspaceRawFileUrl, trackWorkspaceFileWatchUrl,
   type CardFilesPort, type DirectoryListingWire, type GitDiffWire, type GitStatusWire, type ReadFileWire, type WorkspaceFilePort,
 } from '../../../../core/domain/fs.ts';
 import { isAbsoluteFilePath, reportFileNavigationPath } from '../../../../core/domain/report-file.ts';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
 import { DIRECTORY_LIST_FAILED,joinDirectoryPath,type ListDirectory } from '../../ui/directory-browser/public.tsx';
+import { watchTrackFiles } from './file-watch.ts';
 import { runOperation } from './query-operation.ts';
 
 /**
@@ -37,6 +40,7 @@ export function createTrackWorkspaceFilesPort(
   transport: ApiTransportPort,
   unauthorized: UnauthorizedChannel,
   trackId: string,
+  client: QueryClient,
 ): WorkspaceFilePort {
   return Object.freeze({
     readFile: (path) => runOperation(
@@ -45,6 +49,7 @@ export function createTrackWorkspaceFilesPort(
       unauthorized,
     ),
     rawUrl: (path) => trackWorkspaceRawFileUrl(trackId, path),
+    watch: (path, onChange) => watchTrackFiles(client, trackId, onChange, trackWorkspaceFileWatchUrl(trackId, path)),
   });
 }
 
@@ -67,6 +72,7 @@ export function createTrackCardFilesPort(
   unauthorized: UnauthorizedChannel,
   trackId: string,
   workspaceRoot: string,
+  client: QueryClient,
 ): CardFilesPort {
   const root = normalizeWorkspaceRoot(workspaceRoot);
   return Object.freeze({
@@ -151,5 +157,8 @@ export function createTrackCardFilesPort(
       };
     },
     rawUrl: (targetPath) => trackWorkspaceRawFileUrl(trackId, toTrackFilePath(root, targetPath)),
+    watch: (targetPath, onChange) => watchTrackFiles(client, trackId, onChange,
+      trackWorkspaceFileWatchUrl(trackId, toTrackFilePath(root, targetPath))),
+    watchRefresh: (onChange) => watchTrackFiles(client, trackId, onChange),
   });
 }

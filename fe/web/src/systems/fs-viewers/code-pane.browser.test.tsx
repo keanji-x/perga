@@ -85,6 +85,27 @@ it('retains the full file pane search adapter and slash shortcut', async () => {
   expect(open).toHaveBeenCalledOnce();
 });
 
+it('preserves the active match and updates its count after a same-file edit', () => {
+  const ready = vi.fn<(adapter: PaneSearchAdapter | null) => void>();
+  const count = vi.fn();
+  const { container, rerender } = render(<CodePane path="notes.txt" text={'needle\r\nneedle'} theme="dark"
+    onSearchAdapterReady={ready} onSearchCount={count} />);
+  const adapter = ready.mock.calls[0]?.[0];
+  if (adapter == null) throw new Error('Search adapter missing');
+  adapter.setQuery('needle');
+  adapter.next();
+  expect(count).toHaveBeenLastCalledWith(2, 2);
+
+  rerender(<CodePane path="notes.txt" text={'needle\r\nneedle\r\nneedle'} theme="dark"
+    onSearchAdapterReady={ready} onSearchCount={count} />);
+  const content = container.querySelector<HTMLElement>('[role="textbox"]');
+  const view = content === null ? null : EditorView.findFromDOM(content);
+  expect(view?.state.selection.main.from).toBe('needle\n'.length);
+  expect(view && getSearchQuery(view.state).search).toBe('needle');
+  expect(count).toHaveBeenLastCalledWith(2, 3);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
 it('avoids recounting an unchanged match set while navigating near its start', async () => {
   const ready: { adapter: PaneSearchAdapter | null } = { adapter: null };
   const count = vi.fn();

@@ -10,7 +10,7 @@ import { PanelModule } from '../../ui/panel-card/public.tsx';
 import { trackCommandBindings } from './track-composer-command.ts';
 import { useTrackQuickOpen } from './track-file-open.tsx';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
 useRouterState
 } from '@tanstack/react-router';
@@ -232,11 +232,12 @@ export function TrackRouteBody({
   const openMobileArea = openReportArea !== undefined && (mobileAreaName !== undefined || mobileReportTitleOnScroll)
     ? () => openReportArea('report-area') : undefined;
   const cardRegistry = cardRuntime.registry;
+  const queryClient = useQueryClient();
   const trackCardHost = useMemo(
     () => createCardHost(cardRegistry, {
-          files: createTrackCardFilesPort(transport, unauthorized, track.id, track.agentCwd),
+          files: createTrackCardFilesPort(transport, unauthorized, track.id, track.agentCwd, queryClient),
         }),
-    [cardRegistry, transport, unauthorized, track.id, track.agentCwd],
+    [cardRegistry, transport, unauthorized, track.id, track.agentCwd, queryClient],
   );
   // Role and conversation metadata come directly from the aggregate sessions.
   const trackReceipts = useReadReceipts();
@@ -399,8 +400,8 @@ export function TrackRouteBody({
   );
 
   const reportFiles = useMemo(
-    () => createTrackWorkspaceFilesPort(transport, unauthorized, track.id),
-    [track.id, transport, unauthorized],
+    () => createTrackWorkspaceFilesPort(transport, unauthorized, track.id, queryClient),
+    [track.id, transport, unauthorized, queryClient],
   );
   const cardCreation = useNewTrackCard({ registry: cardRegistry,
     cardCreatePort: { createTerminal: (body, key) => trackMutations.createTerminal(track.id, body, key) },
