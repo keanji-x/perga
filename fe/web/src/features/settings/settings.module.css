@@ -245,6 +245,37 @@
     text-align: end;
   }
 
+  .updateRow,
+  .updateControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .updateDescription {
+    flex: 1 1 12rem;
+    color: var(--text-2);
+    font: var(--type-content);
+    overflow-wrap: anywhere;
+  }
+
+  .releaseNotes {
+    padding-block: var(--space-2);
+    color: var(--text-2);
+    font: var(--type-content);
+    overflow-wrap: anywhere;
+  }
+
+  .releaseNotes summary {
+    cursor: pointer;
+  }
+
+  .releaseNotes > div {
+    margin-block-start: var(--space-2);
+    white-space: pre-wrap;
+  }
+
   .mobileSurface {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;

@@ -54,8 +54,8 @@ def command_env():
     return {key: os.environ[key] for key in keys if key in os.environ}
 
 
-def run_command(args, cwd=None, check=True):
-    return subprocess.run(args, cwd=cwd, env=command_env(), check=check,
+def run_command(args, cwd=None, check=True, timeout=None):
+    return subprocess.run(args, cwd=cwd, env=command_env(), check=check, timeout=timeout,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 

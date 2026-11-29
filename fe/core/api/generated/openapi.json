@@ -5041,6 +5041,140 @@
         ],
         "type": "object"
       },
+      "SystemReleaseApplyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "restartTermBridge": {
+            "type": "boolean"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag"
+        ],
+        "type": "object"
+      },
+      "SystemReleaseCheckResponse": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canApply": {
+            "type": "boolean"
+          },
+          "cannotApplyReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changedComponents": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAtMs": {
+            "type": "integer"
+          },
+          "currentReleaseId": {
+            "type": "string"
+          },
+          "currentVersion": {
+            "type": "string"
+          },
+          "htmlUrl": {
+            "type": "string"
+          },
+          "latestTag": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "releaseName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "type": "string"
+          },
+          "restartHost": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restartTermBridge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "body",
+          "canApply",
+          "cannotApplyReason",
+          "changedComponents",
+          "checkedAtMs",
+          "currentReleaseId",
+          "currentVersion",
+          "htmlUrl",
+          "latestTag",
+          "publishedAt",
+          "releaseName",
+          "repository",
+          "restartHost",
+          "restartTermBridge",
+          "updateAvailable"
+        ],
+        "type": "object"
+      },
       "SystemReloadRequest": {
         "properties": {
           "releaseId": {
@@ -5068,6 +5202,21 @@
         "required": [
           "releaseId",
           "webBuildId"
+        ],
+        "type": "object"
+      },
+      "SystemUpgradeHandoff": {
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId",
+          "status"
         ],
         "type": "object"
       },
@@ -8375,6 +8524,70 @@
             "systemManagementBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/system/updates/apply": {
+      "post": {
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemReleaseApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemUpgradeHandoff"
+                }
+              }
+            },
+            "description": "HTTP 202"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
+      }
+    },
+    "/api/v1/system/updates/check": {
+      "post": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemReleaseCheckResponse"
+                }
+              }
+            },
+            "description": "HTTP 200"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
       }
     },
     "/api/v1/targets": {

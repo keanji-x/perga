@@ -1,13 +1,14 @@
-import { useSystemUpgrade } from '../providers/system-upgrade.tsx';
 // One Settings visit: a desktop dialog or a mobile route page, mounted above the
 // shell's persistent route stage so section routes keep one surface. The URL selects the section.
 
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
 
+import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { readErrorText } from '../../../../core/domain/read-failure.ts';
+import { probeFailureText, readErrorText } from '../../../../core/domain/read-failure.ts';
+import { applySystemReleaseOperation, checkSystemReleaseOperation } from '../../../../core/domain/system-upgrade.ts';
 import { OwnerSetupForm } from '../../features/auth/login-page/setup.tsx';
 import { AccountPane } from '../../features/settings/account.tsx';
 import { SETTINGS_SECTIONS, settingsSection, type SettingsSection } from '../../features/settings/navigation.tsx';
@@ -19,11 +20,14 @@ type ThemeMode as SettingsThemeMode
 } from '../../features/settings/public.tsx';
 import { Dialog } from '../../ui/dialog/public.tsx';
 import { MobileHeader } from '../../ui/mobile-header/public.tsx';
+import { useState } from '../../ui/state/public.ts';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
 import { agentProvidersQueryOptions,useAgentProvidersRecheck } from '../providers/agent-providers.ts';
 import { appSettingsQueryOptions, usePatchAppSettings } from '../providers/app-settings.ts';
 import type { Area } from '../../../../core/domain/area.ts';
 import { managedProvidersQueryOptions } from '../providers/managed-providers.ts';
+import { runOperation } from '../providers/query-operation.ts';
+import { useSystemUpgrade } from '../providers/system-upgrade.tsx';
 import { useCurrentUser } from '../auth/current-user.tsx';
 import { setupOwnerWithTransport } from '../auth/login.ts';
 import { mobileBackLabel } from '../router/mobile-back.ts';
@@ -95,12 +99,11 @@ export function SettingsOverlay({ transport, unauthorized, onOwnerSetupComplete,
 function SectionPane({ section, transport, unauthorized, onOwnerSetupComplete }: SettingsOverlayProps & {
   section: SettingsSection;
 }) {
-  const system = useSystemUpgrade();
   switch (section) {
     case 'appearance': return <AppearancePaneHost />;
     case 'planners': return <PergaPlannersPaneHost transport={transport} unauthorized={unauthorized} />;
     case 'account': return <AccountPaneHost transport={transport} onComplete={onOwnerSetupComplete} />;
-    case 'about': return <AboutPane system={system} />;
+    case 'about': return <AboutPaneHost transport={transport} unauthorized={unauthorized} />;
   }
 }
 
@@ -114,6 +117,52 @@ function AccountPaneHost({ transport, onComplete }: Readonly<{
     <OwnerSetupForm submitLabel="Enable password protection"
       setup={(username, password, signal) => setupOwnerWithTransport(transport, username, password, signal)}
       onComplete={onComplete} onConfigured={onComplete} />} />;
+}
+
+function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
+  const system = useSystemUpgrade();
+  const [pending, setPending] = useState<'check' | 'apply' | null>(null);
+  const [result, setResult] = useState<SystemReleaseCheckResponse | null>(null);
+  const [queued, setQueued] = useState<Readonly<{ jobId: string; tag: string }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const receipt = system?.receipt;
+  if (queued !== null && receipt?.jobId === queued.jobId) {
+    setQueued(null);
+    if (receipt.status === 'succeeded' || receipt.status === 'completed') setResult(null);
+  }
+
+  async function check() {
+    setPending('check');
+    setError(null);
+    try {
+      setResult(await runOperation(transport, checkSystemReleaseOperation(), unauthorized));
+    } catch (failure) {
+      setError(probeFailureText(failure, {
+        answered: 'Could not check GitHub Releases.', unfinished: 'Could not complete the release check.',
+      }));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function apply(tag: string, restartTermBridge: boolean) {
+    setPending('apply');
+    setError(null);
+    try {
+      const { jobId } = await runOperation(transport, applySystemReleaseOperation({ tag, restartTermBridge }), unauthorized);
+      setQueued({ jobId, tag });
+    } catch (failure) {
+      setError(readErrorText(failure, 'Could not confirm that the update was queued.'));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return <AboutPane system={system} updates={{
+    checking: pending === 'check', applying: pending === 'apply', result, queued, error,
+    onCheck: () => { void check(); }, onApply: (tag, restartTermBridge) => { void apply(tag, restartTermBridge); },
+  }} />;
 }
 
 function PergaPlannersPaneHost({ transport, unauthorized }: SettingsOverlayProps) {

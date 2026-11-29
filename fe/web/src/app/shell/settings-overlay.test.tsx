@@ -4,12 +4,16 @@ import { prepareReportDocument } from '../../features/report/document/preparatio
 // the real router can produce the navigation that would destroy it.
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider,createMemoryHistory } from '@tanstack/react-router';
-import { cleanup,render,screen,waitFor } from '@testing-library/react';
+import { act,cleanup,render,screen,waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect } from 'react';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 
+import type { SystemReleaseCheckResponse,SystemUpgradeReceipt } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort,ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
+import type { SystemUpgradeStore } from '../../../../core/domain/system-upgrade.ts';
+import { SystemUpgradeProvider,useSystemUpgradeStore } from '../providers/connection-status.tsx';
 import { createAppRouter } from '../router/public.tsx';
 import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
@@ -40,12 +44,19 @@ function bodyFor(path: string): unknown {
   return [];
 }
 
-function renderApp(initialEntry: string) {
-  const transport: ApiTransportPort = {
-    send(request): Promise<ApiTransportResponse> {
-      return Promise.resolve({ status: 200, statusText: 'OK', body: bodyFor(request.path) });
-    },
-  };
+const defaultTransport: ApiTransportPort = {
+  send(request) {
+    return Promise.resolve({ status: 200, statusText: 'OK', body: bodyFor(request.path) });
+  },
+};
+
+function ObserveUpgradeStore({ observe }: Readonly<{ observe: (store: SystemUpgradeStore) => void }>) {
+  const store = useSystemUpgradeStore();
+  useEffect(() => { if (store !== null) observe(store); }, [observe, store]);
+  return null;
+}
+
+function renderApp(initialEntry: string, transport = defaultTransport, observeUpgrade?: (store: SystemUpgradeStore) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
     transport, unauthorized, client, cards: bootTestCardRuntime(),
@@ -54,11 +65,43 @@ function renderApp(initialEntry: string) {
   render(
     <QueryClientProvider client={client}>
       <ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
-        <RouterProvider router={router} />
+        <SystemUpgradeProvider>
+          {observeUpgrade && <ObserveUpgradeStore observe={observeUpgrade} />}
+          <RouterProvider router={router} />
+        </SystemUpgradeProvider>
       </ThemeProvider>
     </QueryClientProvider>,
   );
   return router;
+}
+
+const release: SystemReleaseCheckResponse = {
+  currentReleaseId: 'v1.0.0', currentVersion: 'v1.0.0', repository: 'keanji-x/perga', latestTag: 'v1.1.0',
+  releaseName: null, htmlUrl: 'https://github.com/keanji-x/perga/releases/tag/v1.1.0', publishedAt: null, body: null,
+  updateAvailable: true, canApply: true, cannotApplyReason: null, changedComponents: ['web'],
+  restartHost: false, restartTermBridge: false, checkedAtMs: 123,
+};
+
+function renderReleaseSettings() {
+  let store!: SystemUpgradeStore;
+  const check = vi.fn<() => Promise<ApiTransportResponse>>().mockResolvedValue({ status: 200, statusText: 'OK', body: release });
+  renderApp('/settings/about', {
+    send(request) {
+      if (request.path === '/api/v1/system/updates/check') return check();
+      if (request.path === '/api/v1/system/updates/apply') {
+        return Promise.resolve({ status: 202, statusText: 'Accepted', body: { jobId: 'job-1', status: 'queued' } });
+      }
+      return defaultTransport.send(request);
+    },
+  }, (value) => { store = value; });
+  const receiveReceipt = (jobId: string, status: SystemUpgradeReceipt['status'], finishedAt: number) => {
+    act(() => store.acceptStatus({
+      draining: false, activeDispatches: 0,
+      receipt: { jobId, oldReleaseId: 'v1.0.0', newReleaseId: 'v1.1.0', status,
+        error: null, rollbackError: null, notifyTrackId: null, finishedAt, changed: ['web'] },
+    }));
+  };
+  return { check, receiveReceipt };
 }
 
 describe('settingsSectionForPath', () => {
@@ -111,5 +154,42 @@ describe('Settings overlay', () => {
     renderApp('/');
     await screen.findByRole('navigation', { name: 'Workspace' });
     expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+  });
+});
+
+describe('Settings About release updates', () => {
+  it.each(['failed', 'succeeded', 'completed'])('reconciles a matching %s receipt after an unrelated receipt', async (status) => {
+    const { receiveReceipt } = renderReleaseSettings();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+    const queuedMessage = 'Update to v1.1.0 queued. Follow progress in the upgrade banner.';
+    await screen.findByText(queuedMessage);
+
+    receiveReceipt('other-job', 'succeeded', 200);
+    expect(screen.getByText(queuedMessage)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
+
+    receiveReceipt('job-1', status, 201);
+    expect(screen.queryByText(queuedMessage)).toBeNull();
+    if (status === 'failed') {
+      expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Pull & update' })).toBeTruthy();
+    } else {
+      expect(screen.getByRole('button', { name: 'Check for updates' })).toBeTruthy();
+      expect(screen.queryByText(/v1\.1\.0 is available/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+    }
+  });
+
+  it('retains the previous release when rechecking rejects at the transport', async () => {
+    const { check } = renderReleaseSettings();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    const recheck = await screen.findByRole('button', { name: 'Check again' });
+    check.mockRejectedValueOnce(new Error('network unavailable'));
+    await userEvent.click(recheck);
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not complete the release check.');
+    expect(screen.getByText(/v1\.1\.0 is available/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pull & update' })).toBeTruthy();
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });

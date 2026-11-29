@@ -18,7 +18,7 @@ import time
 import uuid
 
 from perga_platform import DeployError, Http, atomic_json, command_env, identifier, read_json, run_command, sync_dir
-from perga_config import has_provisioned_config, load_config, write_default_config
+from perga_config import InstallationConfig, has_provisioned_config, load_config, write_default_config
 from perga_manifest import COMPONENTS, ReleaseStaging, make_manifest, verify_release
 from perga_sqlite import DatabaseRecovery, schema_version, validate_database
 from perga_systemd import SystemdInstallation, launch_detached
@@ -131,7 +131,8 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
                 if (Path(args.unit_dir).expanduser() / unit).exists():
                     raise DeployError('unit already exists; use adopt with stopped services')
             has_config = has_provisioned_config(self.root, self.name, args.host_url)
-            with self.candidate(args) as (source, manifest):
+            default_config = None if has_config else InstallationConfig(self.name, args.host_url)
+            with self.candidate(args, config=default_config) as (source, manifest):
                 self.stage(source, manifest)
                 if not has_config:
                     write_default_config(self.root, self.name, args.host_url)
@@ -432,6 +433,12 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
         return {'healthy': not errors, 'errors': errors}
 
 
+def expected_sha256(value):
+    if not re.fullmatch(r'[0-9A-Fa-f]{64}', value):
+        raise argparse.ArgumentTypeError('expected SHA-256 must be 64 hexadecimal digits')
+    return value.lower()
+
+
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root', default='~/.local/share/perga')
@@ -457,6 +464,9 @@ def parser():
             sources = command.add_mutually_exclusive_group(required=name != 'check')
             for source in ('tarball', 'repo', 'release'):
                 sources.add_argument('--from-' + source)
+        if name in ('check', 'upgrade', 'apply'):
+            command.add_argument('--expected-sha256', type=expected_sha256)
+            command.add_argument('--expected-release-id')
         if name in ('install', 'adopt', 'configure-services'):
             command.add_argument('--unit-dir', default='~/.config/systemd/user')
         if name in ('install', 'adopt'):
@@ -476,8 +486,15 @@ def parser():
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    cli = parser()
+    args = cli.parse_args(argv)
+    if getattr(args, 'expected_sha256', None) and not args.from_release:
+        cli.error('--expected-sha256 requires --from-release')
     try:
+        if getattr(args, 'expected_release_id', None) is not None:
+            identifier(args.expected_release_id)
+            if not any((args.from_repo, args.from_tarball, args.from_release)):
+                cli.error('--expected-release-id requires a release source')
         ctl = Controller(args.root, args.name, timeout=args.timeout)
         if not math.isfinite(args.timeout) or args.timeout < 0:
             raise DeployError('timeout must be nonnegative')

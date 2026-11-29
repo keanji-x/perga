@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import re
 import tomllib
 from urllib.parse import urlsplit
 
@@ -20,11 +21,16 @@ class InstallationConfig:
     host_url: str
     overlayfs: bool = False
     release_url_prefix: str = ''
+    release_repo: str = 'keanji-x/perga'
     workspaces_dir: str | None = None
     provider_executables: dict[str, str] = field(default_factory=dict)
     codex_worker_home: str = ''
     proxy_url: str | None = None
     no_proxy: tuple[str, ...] = ()
+
+    @property
+    def github_release_prefix(self):
+        return f'https://github.com/{self.release_repo}/releases/download/'
 
 
 def table(value, name, allowed):
@@ -59,7 +65,7 @@ def read_toml(path):
             raise DeployError('invalid TOML in config/perga.toml') from None
     table(values, 'perga.toml', ('instance', 'providers', 'proxy'))
     instance = table(values.get('instance', {}), 'instance',
-                     ('name', 'host_url', 'overlayfs', 'release_url_prefix', 'workspaces_dir'))
+                     ('name', 'host_url', 'overlayfs', 'release_url_prefix', 'release_repo', 'workspaces_dir'))
     config = InstallationConfig(identifier(instance.get('name')),
                                 string(instance.get('host_url'), 'instance.host_url'))
     Http(config.host_url)
@@ -68,6 +74,11 @@ def read_toml(path):
         raise DeployError('instance.overlayfs must be a boolean')
     if 'release_url_prefix' in instance:
         config.release_url_prefix = string(instance['release_url_prefix'], 'instance.release_url_prefix')
+    if 'release_repo' in instance:
+        repo = string(instance['release_repo'], 'instance.release_repo')
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*/(?!\.{1,2}$)[A-Za-z0-9._-]+', repo):
+            raise DeployError('instance.release_repo must have owner/repo format')
+        config.release_repo = repo
     if 'workspaces_dir' in instance:
         config.workspaces_dir = absolute_path(instance['workspaces_dir'], 'instance.workspaces_dir')
 

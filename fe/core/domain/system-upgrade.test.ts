@@ -1,11 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { SystemUpgradeStore, systemInfoOperation } from './system-upgrade.js';
+import { applySystemReleaseOperation, checkSystemReleaseOperation, SystemUpgradeStore, systemInfoOperation } from './system-upgrade.js';
 import { decodeEventFrame } from '../events/protocol.js';
 import { performApiRequest } from '../api/client.js';
 import type { SystemInfoDto, SystemUpgradeReceipt } from '../api/perga-v1.js';
+import type { SystemReleaseCheckResponse } from '../api/generated/wire.js';
 
 const info: SystemInfoDto = Object.freeze({ releaseId: 'release-1', webBuildId: 'web-1', hostBuildId: 'host-1', bridgeBuildId: 'bridge-1', schemaVersion: 11, draining: false, activeDispatches: 0 });
 const receipt: SystemUpgradeReceipt = Object.freeze({ jobId: 'job-1', oldReleaseId: 'release-1', newReleaseId: 'release-2', status: 'rolled-back', error: 'Health check failed', rollbackError: null, notifyTrackId: null, finishedAt: 100, changed: ['host'] });
+
+describe('system release operations', () => {
+  it('posts a bodyless manual check and decodes the nullable release fields', async () => {
+    const release: SystemReleaseCheckResponse = {
+      currentReleaseId: 'v1.0.0', currentVersion: '1.0.0', repository: 'keanji-x/perga', latestTag: 'v1.1.0',
+      releaseName: null, htmlUrl: 'https://github.com/keanji-x/perga/releases/tag/v1.1.0', publishedAt: null, body: null,
+      updateAvailable: true, canApply: false, cannotApplyReason: 'Manual installation',
+      changedComponents: null, restartHost: null, restartTermBridge: null, checkedAtMs: 123,
+    };
+    const result = await performApiRequest({ send: request => {
+      expect(request).toEqual({ method: 'POST', path: '/api/v1/system/updates/check', credentials: 'include' });
+      return Promise.resolve({ status: 200, statusText: 'OK', body: release });
+    } }, checkSystemReleaseOperation());
+    expect(result).toEqual({ status: 'ready', value: release });
+  });
+
+  it('posts the tag and restart confirmation and decodes the accepted handoff', async () => {
+    const body = { tag: 'v1.1.0', restartTermBridge: true };
+    const handoff = { jobId: 'job-1', status: 'queued' };
+    const result = await performApiRequest({ send: request => {
+      expect(request).toEqual({ method: 'POST', path: '/api/v1/system/updates/apply', credentials: 'include',
+        headers: { 'content-type': 'application/json' }, body });
+      return Promise.resolve({ status: 202, statusText: 'Accepted', body: handoff });
+    } }, applySystemReleaseOperation(body));
+    expect(result).toEqual({ status: 'ready', value: handoff });
+    expect(applySystemReleaseOperation({ tag: 'v1.1.0' }).body).toEqual({ tag: 'v1.1.0' });
+  });
+});
 
 describe('system upgrade store', () => {
   it('decodes system info through the production operation', async () => {
@@ -55,5 +84,22 @@ describe('system upgrade store', () => {
   });
   it('rejects malformed upgrade counts', () => {
     expect(decodeEventFrame({ kind: 'system.upgrade_status', payload: { draining: true, activeDispatches: -1 } })).toMatchObject({ status: 'ready', frame: { type: 'malformed-event' } });
+  });
+  it('accepts durable upgrade receipts on the same timeline as transient status', () => {
+    const store = new SystemUpgradeStore();
+    store.acceptStatus({ draining: true, activeDispatches: 2, receipt });
+    const result = { ...receipt, jobId: 'job-2', status: 'failed' };
+    const decoded = decodeEventFrame({ kind: 'system.upgrade_result', payload: result, eventId: 42, eventVersion: 1 });
+    expect(decoded).toEqual({ status: 'ready', frame: {
+      type: 'event', event: { ev: 'system.upgrade_result', data: result }, meta: { id: 42, eventVersion: 1 },
+    } });
+    if (decoded.status !== 'ready' || decoded.frame.type !== 'event' || decoded.frame.event.ev !== 'system.upgrade_result') throw new Error('Expected upgrade result');
+    store.acceptReceipt(decoded.frame.event.data);
+    expect(store.read()).toMatchObject({ receipt: result, draining: true, activeDispatches: 2 });
+
+    const older = { ...receipt, finishedAt: receipt.finishedAt - 1 };
+    store.acceptReceipt(older);
+    store.acceptStatus({ draining: false, activeDispatches: 0, receipt: older });
+    expect(store.read().receipt).toEqual(result);
   });
 });

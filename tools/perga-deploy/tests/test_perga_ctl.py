@@ -1,5 +1,6 @@
 """Deployment tests: every write goes to a temporary installation and unit dir."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -13,6 +14,8 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
@@ -177,12 +180,13 @@ class Harness(unittest.TestCase):
         self.assertIn('--Perga:AutoManageTerminalBridge=false', lines)
         self.assertIn('--Perga:TerminalBridgeEndpoint=http+unix:///run/user/1000/demo/term.sock', lines)
         self.assertIn('--Perga:CodexWorkerHomeDirectory=', lines)
+        self.assertIn('--Perga:ReleaseRepository=keanji-x/perga', lines)
 
     def test_toml_drives_launch_and_provider_paths(self):
         config = self.root / 'config/perga.toml'
         config.write_text(
             '[instance]\nname = "demo"\nhost_url = "http://127.0.0.1:4240"\n'
-            'overlayfs = true\nworkspaces_dir = "/custom workspaces"\n'
+            'overlayfs = true\nworkspaces_dir = "/custom workspaces"\nrelease_repo = "org/perga-fork"\n'
             '\n[providers.codex]\nexecutable = "/tools/bin/codex"\nworker_home = "/private/codex"\n'
             '\n[providers.agy]\nexecutable = "/tools/bin/agy"\n'
             '\n[providers.opencode]\nexecutable = "/tools/bin/opencode"\n'
@@ -201,6 +205,7 @@ class Harness(unittest.TestCase):
                                           '--workspaces', '/custom workspaces', '--'])
         self.assertIn('--urls=http://127.0.0.1:4240', arguments)
         self.assertIn('--Perga:CodexWorkerHomeDirectory=/private/codex', arguments)
+        self.assertIn('--Perga:ReleaseRepository=org/perga-fork', arguments)
         self.assertIn('--Perga:ProviderExecutables:agy=/tools/bin/agy', arguments)
         self.assertIn('--Perga:ProviderExecutables:opencode=/tools/bin/opencode', arguments)
         self.assertIn('--Perga:ProviderExecutables:codex=/tools/bin/codex', arguments)
@@ -433,6 +438,154 @@ class Harness(unittest.TestCase):
         with self.assertRaisesRegex(ctl.DeployError, 'allowlist'):
             with self.controller.candidate(self.args(from_release='https://example.com/payload', from_tarball=None)):
                 pass
+
+    def test_release_repo_rejects_invalid_values(self):
+        config = self.root / 'config/perga.toml'
+        original = config.read_text()
+        for value in ('missing-owner', 'owner/..', 'owner/repo/path', 'owner/a?b', 'user@host/repo'):
+            with self.subTest(value=value):
+                config.write_text(original + f'release_repo = "{value}"\n')
+                with self.assertRaisesRegex(ctl.DeployError, 'owner/repo'):
+                    self.controller.validate_config()
+
+    def test_release_download_verifies_sha256_before_extraction(self):
+        config = self.root / 'config/perga.toml'
+        with config.open('a') as stream:
+            stream.write('release_repo = "owner/fork"\n[proxy]\nurl = "http://127.0.0.1:2080"\n')
+        payload = self.archive(self.bundle('r2', web='web-v2')).read_bytes()
+        url = 'https://github.com/owner/fork/releases/download/r2/release.tar.gz'
+        digest = hashlib.sha256(payload).hexdigest()
+        command = ['--root', str(self.root), '--name', 'demo', 'check', '--from-release', url, '--expected-sha256']
+        with patch.object(manifest_module.urllib.request, 'build_opener') as build_opener:
+            opener = build_opener.return_value
+            opener.open.return_value = io.BytesIO(payload)
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(ctl.main([*command, digest.upper()]), 0)
+            self.assertEqual(json.loads(output.getvalue())['changed'], ['web'])
+            proxy, redirect = build_opener.call_args.args
+            self.assertEqual(proxy.proxies, {'https': 'http://127.0.0.1:2080'})
+            self.assertIsInstance(redirect, manifest_module.GitHubReleaseRedirect)
+            opener.open.assert_called_once_with(url, timeout=30)
+
+            opener.open.return_value = io.BytesIO(payload)
+            with patch.object(manifest_module, 'unpack') as unpack, contextlib.redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(ctl.main([*command, '0' * 64]), 1)
+            self.assertIn('SHA-256 mismatch', json.loads(error.getvalue())['error'])
+            unpack.assert_not_called()
+
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ctl.parser().parse_args([*command, 'bad-hash'])
+
+    def test_expected_release_id_mismatch_rejects_archive_before_staging(self):
+        self.create_db()
+        archive = self.archive(self.bundle('r2', web='web-v2'))
+        for command in ('check', 'upgrade', 'apply'):
+            args = ['--root', str(self.root), '--name', 'demo', command, '--from-tarball', str(archive),
+                    '--expected-release-id', 'r3']
+            if command == 'upgrade':
+                args.append('--wait')
+            with self.subTest(command=command), contextlib.redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(ctl.main(args), 1)
+                self.assertIn('release ID mismatch: expected r3, got r2', json.loads(error.getvalue())['error'])
+                self.assertFalse((self.root / 'releases/r2').exists())
+                self.assertEqual(self.controller.current()[1]['releaseId'], 'r1')
+
+    def test_detached_upgrade_forwards_sha256_and_release_id(self):
+        self.create_db()
+        digest = 'a' * 64
+        args = ctl.parser().parse_args(['--name', 'demo', 'upgrade', '--from-release',
+                                       'https://github.com/keanji-x/perga/releases/download/r2/release.tar.gz',
+                                       '--expected-sha256', digest, '--expected-release-id', 'r2'])
+        with patch.object(systemd_module, 'run_command') as spawn:
+            systemd_module.launch_detached(self.controller, args)
+        self.assertEqual(spawn.call_args.args[0][-6:],
+                         ['--from-release', args.from_release, '--expected-sha256', digest,
+                          '--expected-release-id', 'r2'])
+
+    def test_detached_upgrade_submission_timeout_finishes_reservation_and_allows_retry(self):
+        archive = self.archive(self.bundle('r2', web='web-v2'))
+        args = ctl.parser().parse_args(['--name', 'demo', 'upgrade', '--from-tarball', str(archive)])
+        state_path = self.root / 'runtime/upgrade-state.json'
+        timeout = subprocess.TimeoutExpired(['systemd-run'], 15)
+        with patch.object(subprocess, 'run', side_effect=[timeout, subprocess.CompletedProcess([], 0)]) as run:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                systemd_module.launch_detached(self.controller, args)
+            state = ctl.read_json(state_path)
+            receipt = ctl.read_json(self.root / 'runtime/upgrade-result.json')
+            self.assertEqual(state['phase'], 'failed')
+            self.assertEqual(receipt['jobId'], state['jobId'])
+            self.assertEqual(receipt['status'], 'failed')
+            self.assertEqual(receipt['error'], str(timeout))
+            retry = systemd_module.launch_detached(self.controller, args)
+
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertEqual(call.args[0][0], 'systemd-run')
+            self.assertEqual(call.kwargs.get('timeout'), 15)
+        state_after_retry = ctl.read_json(state_path)
+        self.assertEqual(state_after_retry['phase'], 'queued')
+        self.assertEqual(state_after_retry['jobId'], retry['jobId'])
+        self.assertNotEqual(retry['jobId'], receipt['jobId'])
+
+    def test_release_download_rejects_https_proxy_before_opening(self):
+        url = 'https://github.com/keanji-x/perga/releases/download/r2/release.tar.gz'
+        config = self.controller.validate_config()
+        config.proxy_url = 'https://proxy.example:8080'
+        with patch.object(manifest_module.urllib.request, 'build_opener') as build_opener:
+            with self.assertRaisesRegex(ctl.DeployError, 'HTTPS proxy URLs are not supported for release downloads; use an http:// proxy'):
+                manifest_module.download_release(url, self.base / 'download.tar', config, None)
+            build_opener.assert_not_called()
+
+    def test_release_download_honors_no_proxy_on_initial_url_and_redirects(self):
+        urls = ['https://github.com/keanji-x/perga/releases/download/r2/release.tar.gz',
+                'https://objects.githubusercontent.com/release',
+                'https://release-assets.githubusercontent.com/release']
+        config = self.controller.validate_config()
+        config.proxy_url = 'http://proxy.example:8080'
+        config.no_proxy = ('github.com', 'objects.githubusercontent.com')
+        hosts = []
+
+        def open_https(_handler, request):
+            hosts.append(request.host)
+            headers = Message()
+            index = urls.index(request.full_url)
+            redirected = index < len(urls) - 1
+            if redirected:
+                headers['Location'] = urls[index + 1]
+            response = urllib.response.addinfourl(io.BytesIO(b'' if redirected else b'archive'), headers,
+                                                  request.full_url, 302 if redirected else 200)
+            response.msg = 'Found' if redirected else 'OK'
+            return response
+
+        archive = self.base / 'download.tar'
+        with patch.object(urllib.request.HTTPSHandler, 'https_open', open_https):
+            manifest_module.download_release(urls[0], archive, config, None)
+        self.assertEqual(hosts, ['github.com', 'objects.githubusercontent.com', 'proxy.example:8080'])
+        self.assertEqual(archive.read_bytes(), b'archive')
+
+    def test_custom_release_prefix_disables_redirects_and_leaves_github_enabled(self):
+        config = self.root / 'config/perga.toml'
+        with config.open('a') as stream:
+            stream.write('release_url_prefix = "https://mirror.example/perga/"\n')
+        payload = self.archive(self.bundle('r2')).read_bytes()
+        urls = [('https://mirror.example/perga/r2.tar.gz', manifest_module.NoRedirect),
+                ('https://github.com/keanji-x/perga/releases/download/r2/release.tar.gz', manifest_module.GitHubReleaseRedirect)]
+        for url, handler in urls:
+            with self.subTest(url=url), patch.object(manifest_module.urllib.request, 'build_opener') as build_opener:
+                build_opener.return_value.open.return_value = io.BytesIO(payload)
+                result = self.controller.check(self.args(from_release=url))
+                self.assertEqual(result['releaseId'], 'r2')
+                self.assertIsInstance(build_opener.call_args.args[1], handler)
+
+    def test_install_from_default_github_repository_without_config(self):
+        fresh = ctl.Controller(self.base / 'fresh', name='fresh', systemctl=self.systemctl)
+        url = 'https://github.com/keanji-x/perga/releases/download/r1/perga-release-linux-x64.tar.gz'
+        payload = self.archive(self.old).read_bytes()
+        with patch.object(manifest_module.urllib.request, 'build_opener') as build_opener:
+            build_opener.return_value.open.return_value = io.BytesIO(payload)
+            installed = fresh.install(self.args(from_release=url))
+        self.assertEqual(installed['current'], 'releases/r1')
+        self.assertEqual(fresh.validate_config().release_repo, 'keanji-x/perga')
 
     def test_unsupported_newer_database_never_starts_old_code(self):
         self.create_db()
@@ -745,6 +898,55 @@ class Harness(unittest.TestCase):
         result = self.controller.doctor()
         self.assertFalse(result['healthy'])
         self.assertIn('unfinished upgrade: explicit rollback required', result['errors'])
+
+
+class ReleasePackagingTests(unittest.TestCase):
+    def test_pack_release_creates_verified_archive_and_sidecars(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            source = base / 'perga'
+            files = ('Perga.Host', 'Perga.Host.dll', 'Perga.Host.runtimeconfig.json', 'web/index.html',
+                     'templates/default.perga.js', 'perga-term-bridge', 'runtimes/linux/libtest.so',
+                     'oar-bridge/perga-oar-bridge.mjs', 'LICENSE')
+            for filename in files:
+                path = source / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(filename)
+            for filename in ('Perga.Host', 'perga-term-bridge'):
+                (source / filename).chmod(0o755)
+
+            subprocess.run([sys.executable, str(MODULE.with_name('pack_release.py')), str(source),
+                            '--release-id', 'v1.2.3', '--output-dir', str(base)], check=True)
+            archive = base / 'perga-release-linux-x64.tar.gz'
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual(archive.with_suffix('.gz.sha256').read_text(), f'{digest}  {archive.name}\n')
+            release = base / 'release'
+            manifest_module.unpack(archive, release)
+            manifest = ctl.verify_release(release)
+            self.assertEqual(manifest['releaseId'], 'v1.2.3')
+            self.assertEqual(manifest['schemaVersion'], manifest_module.migration_schema_version(MODULE.parents[2]))
+            self.assertEqual((base / 'perga-release-linux-x64.manifest.json').read_bytes(),
+                             (release / 'manifest.json').read_bytes())
+            self.assertEqual({p.name for p in release.iterdir()}, {*manifest_module.COMPONENTS, 'manifest.json'})
+            self.assertEqual({p.relative_to(release / 'host').as_posix() for p in (release / 'host').rglob('*') if p.is_file()},
+                             set(files) - {'web/index.html', 'templates/default.perga.js', 'perga-term-bridge'})
+
+    def test_github_release_redirect_hosts_credentials_and_hop_limit(self):
+        handler = manifest_module.GitHubReleaseRedirect()
+        request = urllib.request.Request('https://github.com/keanji-x/perga/releases/download/v1.0.0/archive')
+        for url in ('http://github.com/archive', 'https://evil.example/archive', 'https://github.com.evil.example/archive',
+                    'https://user:password@github.com/archive', 'https://@github.com/archive', 'https://github.com:444/archive'):
+            with self.subTest(url=url), self.assertRaisesRegex(ctl.DeployError, 'allowlist'):
+                handler.redirect_request(request, None, 302, '', {}, url)
+
+        for host in ('github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'):
+            url = f'https://{host}/archive?signature=test'
+            request.add_header('Proxy-authorization', 'Basic proxy-creds')
+            request = handler.redirect_request(request, None, 302, '', {}, url)
+            self.assertEqual(request.full_url, url)
+            self.assertFalse(request.has_header('Proxy-authorization'))
+        with self.assertRaisesRegex(ctl.DeployError, '3 redirects'):
+            handler.redirect_request(request, None, 302, '', {}, 'https://github.com/archive')
 
 
 class HttpTests(unittest.TestCase):

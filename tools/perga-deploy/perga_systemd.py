@@ -104,7 +104,7 @@ def launch_detached(ctl, args):
                'apply' if operation == 'upgrade' else 'rollback', '--job-id', job_id]
     if operation == 'rollback':
         command.append('--wait')
-    for key in ('from_tarball', 'from_repo', 'from_release', 'notify_track_id'):
+    for key in ('from_tarball', 'from_repo', 'from_release', 'expected_sha256', 'expected_release_id', 'notify_track_id'):
         value = getattr(args, key, None)
         if value:
             if key in ('from_tarball', 'from_repo'):
@@ -120,7 +120,7 @@ def launch_detached(ctl, args):
                      '--property=Type=exec', '--property=UMask=0077',
                      '--property=StandardOutput=append:' + log,
                      '--property=StandardError=append:' + log, '--', '/usr/bin/env', '-i'] +
-                    [key + '=' + value for key, value in command_env().items()] + command)
+                    [key + '=' + value for key, value in command_env().items()] + command, timeout=15)
     except Exception as exc:
         with ctl.lock():
             saved = read_json(state_path)

@@ -221,7 +221,15 @@ public static class PergaHostServiceCollectionExtensions
         services.TryAddSingleton<ReleaseSnapshotManager>();
         services.TryAddSingleton<ITemplateCatalog>(sp => sp.GetRequiredService<ReleaseSnapshotManager>());
         services.TryAddSingleton<IUpgradeProcessRunner, UpgradeProcessRunner>();
-        services.TryAddSingleton<ISystemUpgradeController, SystemUpgradeController>();
+        services.TryAddSingleton<SystemUpgradeController>();
+        services.TryAddSingleton<ISystemUpgradeController>(sp => sp.GetRequiredService<SystemUpgradeController>());
+        services.TryAddTransient<SystemReleaseUpdater>();
+        services.AddHttpClient<IGitHubReleaseClient, GitHubReleaseClient>(http =>
+        {
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Perga");
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            http.Timeout = TimeSpan.FromSeconds(15);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.TryAddSingleton<ISystemUpgradeReceiptSource, UpgradeReceiptSource>();
 
         services.TryAddSingleton(sp =>
