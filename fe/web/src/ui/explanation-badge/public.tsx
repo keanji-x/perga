@@ -1,6 +1,6 @@
 import { VisuallyHidden } from '../visually-hidden/public.tsx';
-import { Popover } from '@astryxdesign/core/Popover';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Popover } from '../popover/public.tsx';
+import { Tooltip } from '../tooltip/public.tsx';
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from '../icon/public.tsx';
 import styles from './explanation-badge.module.css';

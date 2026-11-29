@@ -1,7 +1,7 @@
 import { LayerDismissal } from '../dialog/public.tsx';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { LayerDepthProvider, type UseLayerDismissalReturn } from '@astryxdesign/core/Layer';
+import { LayerDepthProvider, type UseLayerDismissalReturn } from '../layer/public.tsx';
 import { useState } from '../state/public.ts';
 import { restoreDrawerFocus, usePortalFocusRetention } from '../drawer/restore-focus.ts';
 import { createSheetMotion, type SheetMotion } from './motion.ts';

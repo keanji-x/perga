@@ -1,6 +1,6 @@
 import { Button, IconButton } from '../../ui/button/public.tsx';
 import { EllipsizedText } from '../../ui/typography/public.tsx';
-import { Tooltip as AstryxTooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip } from '../../ui/tooltip/public.tsx';
 
 import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
 import type { AgentProvider } from '../../../../core/api/schemas.ts';
@@ -106,10 +106,10 @@ export function PlannersPane({
             <header className={styles.sectionHeader}>
               <div className={styles.sectionHeading}>
                 <h4 className={styles.eyebrow}>Providers</h4>
-                <AstryxTooltip content="Recheck planners" placement="above">
+                <Tooltip content="Recheck planners" placement="above">
                   <IconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
                     busy={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
-                </AstryxTooltip>
+                </Tooltip>
               </div>
               {checkedAt !== null && <span className={styles.checkTime}>
                 Last checked at {new Date(checkedAt).toLocaleTimeString()}

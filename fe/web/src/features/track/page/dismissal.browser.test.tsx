@@ -1,4 +1,4 @@
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { cleanup, render } from '@testing-library/react';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';

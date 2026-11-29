@@ -8,7 +8,7 @@ import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 
 import { useEffect, useMemo, useRef, useId, type ReactNode } from 'react';
 import { ChatComposer, type ChatComposerTrigger } from '@astryxdesign/core/Chat';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ComposerInputField } from '../../../ui/composer-attachments/public.tsx';

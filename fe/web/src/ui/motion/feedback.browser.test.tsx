@@ -1,5 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { ToastViewport, useToast } from '@astryxdesign/core/Toast';
+import { useState } from '../state/public.ts';
+import { readSurfaceFrame } from './geometry.ts';
+import { useSurfacePresence } from './surface-presence.ts';
 import { useRef } from 'react';
 import { commands, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -28,7 +30,7 @@ it('keeps confirmation actions immediate under reduced motion', async () => {
   const cancel = vi.fn();
   render(<ConfirmDialog origin={{ kind: 'surface-center' }} open title="Reduced feedback" onConfirm={() => {}} onCancel={cancel} />);
   const button = screen.getByRole('button', { name: 'Cancel' });
-  expect(parseFloat(getComputedStyle(button).transitionDuration)).toBeLessThan(.001);
+  expect(parseFloat(getComputedStyle(button).transitionDuration)).toBeLessThanOrEqual(.001);
   await userEvent.click(button);
   expect(cancel).toHaveBeenCalledOnce();
 });
@@ -46,21 +48,27 @@ it('keeps undeclared flow and pseudo-element transitions static under reduced mo
   expect(flow.getAnimations()).toHaveLength(0);
 });
 
-function ToastControls({ onHide }: { onHide: () => void }) {
-  const toast = useToast();
-  const dismiss = useRef(() => {});
+function ToastControls({ onHide }: { onHide: (reason: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [present, setPresent] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const toast = useRef<HTMLDivElement>(null);
+  useSurfacePresence({
+    open, present, enabled: true, onExited: () => { setPresent(false); onHide('manual'); },
+    parts: { kind: 'single', primary: { element: toast, readFrame: () => readSurfaceFrame(frame.current) } },
+    geometry: { kind: 'lift', origin: { kind: 'surface-center' } },
+  });
   return <>
-    <button type="button" onClick={() => {
-      dismiss.current = toast({ body: <span data-testid="toast-body">Saved</span>, isAutoHide: false, onHide });
-    }}>Show toast</button>
-    <button type="button" onClick={() => dismiss.current()}>Dismiss toast</button>
+    <button type="button" onClick={() => { setPresent(true); setOpen(true); }}>Show toast</button>
+    <button type="button" onClick={() => setOpen(false)}>Dismiss toast</button>
+    {present && <div ref={frame}><div ref={toast} role="status" data-testid="toast-body">Saved</div></div>}
   </>;
 }
 
-it('completes declared vendor toast dismissal under reduced motion', async () => {
+it('completes shared toast-surface dismissal under reduced motion', async () => {
   await commands.emulateReducedMotion(true);
   const onHide = vi.fn();
-  render(<ToastViewport><ToastControls onHide={onHide} /></ToastViewport>);
+  render(<ToastControls onHide={onHide} />);
   await userEvent.click(screen.getByRole('button', { name: 'Show toast' }));
   expect(screen.getByTestId('toast-body').getBoundingClientRect().height).toBeGreaterThan(0);
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));

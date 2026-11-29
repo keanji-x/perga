@@ -184,7 +184,7 @@ it('dispatches menu actions and toggles without opening the row', async () => {
     actions={{ areaPinned: true, onSetPinned, onSetAreaPinned, onMarkUnread }} />);
   for (const label of ['Unpin globally', 'Unpin within area', 'Mark as unread']) {
     await userEvent.click(screen.getByRole('button', { name: 'Actions for track Open track' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: label }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: label }));
   }
   expect(onSetPinned).toHaveBeenCalledWith('w1', false);
   expect(onSetAreaPinned).toHaveBeenCalledWith('w1', false);
@@ -204,9 +204,9 @@ it('offers Share track after Mark as unread while Pin globally remains first', a
   render(<TrackActions track={track()} areaPinned={false} onSetPinned={vi.fn()}
     onSetAreaPinned={vi.fn()} onMarkUnread={vi.fn()} onShare={onShare} />);
   await userEvent.click(screen.getByRole('button', { name: 'Actions for track Open track' }));
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+  expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual([
     'Pin globally', 'Pin within area', 'Mark as unread', 'Share track',
   ]);
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Share track' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Share track' }));
   expect(onShare).toHaveBeenCalledWith('w1', expect.objectContaining({ kind: 'anchor' }));
 });

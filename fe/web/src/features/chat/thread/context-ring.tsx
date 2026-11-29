@@ -3,7 +3,7 @@
 
 import { useRef } from 'react';
 import { useSpringTarget } from '../../../ui/motion/target.ts';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip } from '../../../ui/tooltip/public.tsx';
 
 import type { PlannerRunTokenUsage } from '../../../../../core/domain/conversation.ts';
 import styles from './context-ring.module.css';

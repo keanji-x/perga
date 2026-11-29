@@ -1,4 +1,4 @@
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip } from '../tooltip/public.tsx';
 import { useLayoutEffect, useRef, type HTMLAttributes } from 'react';
 import { useState } from '../state/public.ts';
 import styles from './typography.module.css';
@@ -24,8 +24,6 @@ export function EllipsizedText({ children, className, tooltip = true, ...props }
     observer.observe(element);
     return () => observer.disconnect();
   }, [children, setOverflowing, tooltip]);
-  return <>
-    <span {...props} ref={ref} className={[styles.ellipsis, className].filter(Boolean).join(' ')}>{children}</span>
-    {tooltip && overflowing && <Tooltip anchorRef={ref} content={children} placement="below" />}
-  </>;
+  const text = <span {...props} ref={ref} className={[styles.ellipsis, className].filter(Boolean).join(' ')}>{children}</span>;
+  return tooltip ? <Tooltip content={children} placement="below" disabled={!overflowing}>{text}</Tooltip> : text;
 }

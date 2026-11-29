@@ -182,11 +182,6 @@
     user-select: none;
   }
 
-  .compactPopover.compactPopover {
-    padding: var(--space-1);
-    border-radius: var(--radius-lg);
-  }
-
   .pickerPanel {
     display: flex;
     flex-direction: column;

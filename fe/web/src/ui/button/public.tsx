@@ -1,5 +1,5 @@
-import { useCallback, type ComponentPropsWithRef, type ReactNode } from 'react';
-import { useTooltip } from '@astryxdesign/core/Tooltip';
+import { type ComponentPropsWithRef, type ReactNode } from 'react';
+import { Tooltip } from '../tooltip/public.tsx';
 import { LoadingIndicator } from '../activity-indicator/loading-indicator.tsx';
 import styles from './button.module.css';
 
@@ -27,28 +27,9 @@ export function Button({
 }: ButtonProps) {
   const blocked = busy || disabled || isDisabled || ariaDisabled === true || ariaDisabled === 'true';
   const name = ariaLabel ?? (isIconOnly || busy || (children != null && children !== label) ? label : undefined);
-  // Keep the existing hover, keyboard and touch tooltip behavior until its overlay migrates.
-  const hasTooltip = tooltip !== undefined;
-  const { ref: tooltipRef, describedBy: tooltipId, renderTooltip } = useTooltip({ isEnabled: hasTooltip });
-  const attach = useCallback((node: HTMLButtonElement | null) => {
-    const detachTooltip = hasTooltip ? tooltipRef(node) : undefined;
-    const detachCaller = typeof ref === 'function' ? ref(node) : undefined;
-    if (ref && typeof ref !== 'function') ref.current = node;
-    return () => {
-      detachTooltip?.();
-      if (typeof detachCaller === 'function') detachCaller();
-      else if (typeof ref === 'function') ref(null);
-      else if (ref) ref.current = null;
-    };
-  }, [ref, hasTooltip, tooltipRef]);
-  const description = tooltip !== undefined && tooltip !== (name ?? label)
-    ? [describedBy, tooltipId].filter(Boolean).join(' ')
-    : describedBy;
-
-  return <>
-    <button {...props} ref={attach} type={type} disabled={disabled}
+  const button = <button {...props} ref={ref} type={type} disabled={disabled}
       className={[styles.button, styles[variant], styles[size], isIconOnly && styles.iconOnly, className].filter(Boolean).join(' ')}
-      aria-label={name} aria-describedby={description}
+      aria-label={name} aria-describedby={describedBy}
       aria-disabled={blocked || undefined} aria-busy={busy || ariaBusy || undefined}
       onClick={event => {
         if (blocked) {
@@ -67,9 +48,8 @@ export function Button({
         {!isIconOnly && <><span className={styles.label}>{children ?? label}</span>{endContent}</>}
       </span>
       {busy && <span className={styles.loading}><LoadingIndicator active /></span>}
-    </button>
-    {tooltip !== undefined && renderTooltip(tooltip)}
-  </>;
+    </button>;
+  return tooltip === undefined ? button : <Tooltip content={tooltip} describe={tooltip !== (name ?? label)}>{button}</Tooltip>;
 }
 
 type IconButtonProps = Omit<ButtonProps, 'children' | 'icon' | 'isIconOnly' | 'endContent'> & { icon: ReactNode };

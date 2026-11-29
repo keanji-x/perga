@@ -1,0 +1,21 @@
+@layer ui {
+  .menu {
+    min-inline-size: min(var(--menu-w-min), var(--available-width, 100vi));
+    max-inline-size: min(var(--menu-w-max), var(--available-width, 100vi));
+    max-block-size: var(--available-height, 100dvb);
+    padding: var(--space-1);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .copy {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .description { color: var(--text-3); font: var(--type-metadata); }
+  .destructive:not([data-disabled]) { color: var(--error-text); }
+  .divider { height: var(--rule-hairline); margin: var(--space-1); background: var(--hairline); }
+}

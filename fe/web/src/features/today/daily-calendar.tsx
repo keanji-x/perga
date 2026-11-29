@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { SegmentedControl, SegmentedControlItem } from '../../ui/segmented-control/public.tsx';
 import { localDailyDate, shiftDailyDate, startOfDailyWeek, type TodayCalendarDay, type TodayScheduleItem } from '../../../../core/domain/daily-planner.ts';
 import { Icon } from '../../ui/icon/public.tsx';
 import { PanelModule } from '../../ui/panel-card/public.tsx';

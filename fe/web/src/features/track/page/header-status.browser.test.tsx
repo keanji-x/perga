@@ -173,10 +173,8 @@ describe('the track closed status in the page header', () => {
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true });
     const actions = document.querySelector<HTMLButtonElement>('[aria-label^="Track actions for "]')!;
 
-    actions.click();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect(document.querySelector<HTMLElement>('[role="menu"]')?.closest('[popover]')
-      ?.matches(':popover-open')).toBe(true);
+    await userEvent.click(actions);
+    await expect.element(browserPage.getByRole('menu')).toBeVisible();
 
     await userEvent.keyboard('{Escape}');
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -242,13 +240,11 @@ describe('the track closed status in the page header', () => {
     await browserPage.viewport(1200, 800);
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true });
     const actions = document.querySelector<HTMLButtonElement>('[aria-label^="Track actions for "]')!;
-    const popover = () => document.querySelector<HTMLElement>('[role="menu"]')?.closest<HTMLElement>('[popover]');
-
-    actions.click();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect(popover()?.matches(':popover-open')).toBe(true);
+    await userEvent.click(actions);
+    const menu = browserPage.getByRole('menu');
+    await expect.element(menu).toBeVisible();
     await userEvent.click(document.body);
-    expect(popover()?.matches(':popover-open')).toBe(false);
+    await expect.element(menu).not.toBeInTheDocument();
   });
 
   it('keeps the subdued closed colour readable in both themes', async () => {

@@ -1,6 +1,6 @@
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // Area-owned membership and actions, composed into the shared sidebar group.
-import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenuItem } from '../../../ui/menu/public.tsx';
 
 import type { Area } from '../../../../../core/domain/area.ts';
 import { areaPinnedTracks, railAreaTracks, type Track } from '../../../../../core/domain/track.ts';

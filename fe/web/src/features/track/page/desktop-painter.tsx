@@ -8,7 +8,7 @@ import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // The desktop track panel, painted from `core/view`'s panel view model.
 // A row or empty leaf is pending until its module says which module it lands in; a module leaf is finished.
 
-import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { ContextGroup, ContextItem, ContextList } from '../../../ui/panel-card/context.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { type ReactNode } from 'react';

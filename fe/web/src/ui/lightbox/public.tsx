@@ -1,6 +1,7 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useLightbox, type LightboxMedia } from '@astryxdesign/core/Lightbox';
+import { useLayerDismissal } from '../layer/public.tsx';
 import { useState } from '../state/public.ts';
 
 /**
@@ -9,7 +10,15 @@ import { useState } from '../state/public.ts';
  */
 export function usePortalLightbox(media: LightboxMedia[]) {
   const [mounted, setMounted] = useState(false);
-  const lightbox = useLightbox({ media, hasZoom: true });
+  const dialog = useRef<HTMLDialogElement>(null);
+  const lightbox = useLightbox({ media, hasZoom: true, ref: dialog });
+  // Share Escape ownership with the sheet that launched this native dialog.
+  useLayerDismissal({
+    isActive: lightbox.isOpen,
+    getContainer: () => dialog.current,
+    isPresent: () => dialog.current?.open === true,
+    onDismiss: lightbox.close,
+  });
 
   useEffect(() => {
     if (media.length === 0 && lightbox.isOpen) lightbox.close();

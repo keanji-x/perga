@@ -3,7 +3,7 @@ import { IconButton } from '../../../ui/button/public.tsx';
 // Captured evidence has an inert reading view and an exact original-text view.
 
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { LayerDepthProvider, useLayerDismissal } from '@astryxdesign/core/Layer';
+import { LayerDepthProvider, useLayerDismissal } from '../../../ui/layer/public.tsx';
 
 import type {
   ReportSourceLinkTarget, SourceResolution, TrackSourceDetail,

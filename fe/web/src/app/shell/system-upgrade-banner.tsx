@@ -1,6 +1,6 @@
 import { Button } from '../../ui/button/public.tsx';
-import { Popover } from '@astryxdesign/core/Popover';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Popover } from '../../ui/popover/public.tsx';
+import { Tooltip } from '../../ui/tooltip/public.tsx';
 import { upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
 import { Icon } from '../../ui/icon/public.tsx';
 import { useState } from '../../ui/state/public.ts';

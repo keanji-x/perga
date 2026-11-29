@@ -24,12 +24,13 @@ it('leaves Escape to a dialog above an open panel', async () => {
 
 async function openCards(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Tools' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Tools' }));
   openInventoryDisclosures(document.body);
 }
 
 async function openDesktopTrackActions(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
+  await screen.findByRole('menu', { name: /^Track actions for / });
 }
 
 describe('TrackPage header', () => {
@@ -59,7 +60,7 @@ describe('TrackPage header', () => {
     const onReopenTrack = vi.fn();
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true, onReopenTrack });
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: /Reopen/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Reopen/ }));
     expect(onReopenTrack).toHaveBeenCalledOnce();
   });
 
@@ -71,12 +72,11 @@ describe('TrackPage header', () => {
 
     const trigger = screen.getByRole('button', { name: /^Track actions for / });
     await userEvent.click(trigger);
-    await userEvent.click(screen.getByRole('menuitem', { name: /Reopen/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Reopen/ }));
     expect(onReopenTrack).toHaveBeenCalledOnce();
 
-    const desktopMenu = screen.getByRole('menu', { name: /^Track actions for /, hidden: true });
-    const repeatedAction = within(desktopMenu)
-      .getByRole('menuitem', { name: /Reopen/, hidden: true });
+    await openDesktopTrackActions();
+    const repeatedAction = await screen.findByRole('menuitem', { name: /Reopen/ });
     expect(repeatedAction.getAttribute('aria-disabled')).toBe('true');
     repeatedAction.click();
     expect(onReopenTrack).toHaveBeenCalledOnce();
@@ -93,7 +93,7 @@ describe('TrackPage header', () => {
     renderPage({ canCloseTrack: true, onCloseTrack });
     await openDesktopTrackActions();
     expect(screen.queryByRole('menuitem', { name: /Reopen/ })).toBeNull();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
     expect(onCloseTrack).toHaveBeenCalledOnce();
   });
 
@@ -101,7 +101,7 @@ describe('TrackPage header', () => {
     renderPage({ canCloseTrack: false });
     await openDesktopTrackActions();
     expect(screen.queryByRole('menuitem', { name: 'Close' })).toBeNull();
-    expect(screen.getByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
   });
 
   it('deduplicates Close while the first request is pending', async () => {
@@ -111,9 +111,9 @@ describe('TrackPage header', () => {
     renderPage({ canCloseTrack: true, onCloseTrack });
 
     await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
-    const desktopMenu = screen.getByRole('menu', { name: /^Track actions for /, hidden: true });
-    const repeatedAction = within(desktopMenu).getByRole('menuitem', { name: 'Close', hidden: true });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
+    await openDesktopTrackActions();
+    const repeatedAction = await screen.findByRole('menuitem', { name: 'Close' });
     expect(repeatedAction.getAttribute('aria-disabled')).toBe('true');
     repeatedAction.click();
     expect(onCloseTrack).toHaveBeenCalledOnce();
@@ -129,7 +129,7 @@ describe('TrackPage header', () => {
     const onCloseTrack = vi.fn();
     renderPage({ canCloseTrack: true, onCloseTrack });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
     expect(onCloseTrack).toHaveBeenCalledOnce();
   });
 
@@ -137,7 +137,7 @@ describe('TrackPage header', () => {
     const onReopenTrack = vi.fn();
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true, onReopenTrack });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Reopen' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Reopen' }));
     expect(onReopenTrack).toHaveBeenCalledOnce();
   });
 
@@ -466,11 +466,11 @@ describe('TrackPage card inventory', () => {
       onOpenTask,
     });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Tools' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Tasks' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Conversations' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Tasks' }));
+    expect(await screen.findByRole('menuitem', { name: 'Tools' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Tasks' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Conversations' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Tasks' }));
     openInventoryDisclosures(document.body);
     expect(screen.getByRole('heading', { name: 'Tasks' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Tools' })).toBeNull();
@@ -512,7 +512,7 @@ describe('TrackPage card inventory', () => {
     expect(modules.length).toBeGreaterThan(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
       'Outline',
       ...modules.map((module) => module.title),
       'Conversations',
@@ -527,7 +527,7 @@ describe('TrackPage card inventory', () => {
          position is their index in `rowModules`. */
       const { container } = renderPage({ cards: MENU_CARDS, tasks: MENU_TASKS });
       await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-      await userEvent.click(screen.getAllByRole('menuitem')[index]);
+      await userEvent.click((await screen.findAllByRole('menuitem'))[index]);
       const painted = container.querySelector('[data-nc-mobile-panel] [data-nc-module]');
       expect(painted?.getAttribute('data-nc-module'), `menu entry ${index}`).toBe(module.key);
       cleanup();
@@ -551,7 +551,7 @@ describe('TrackPage card inventory', () => {
       onOpenOutline,
     });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Outline' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Outline' }));
     expect(screen.getByRole('heading', { name: 'Outline' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Read path benchmark' }));
     expect(onOpenOutline).toHaveBeenCalledWith('benchmark');
@@ -570,7 +570,7 @@ describe('TrackPage card inventory', () => {
     await userEvent.click(reportChat!);
     expect(onQuickChat).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Conversations' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Conversations' }));
     expect(screen.getByRole('heading', { name: 'Conversations' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Previous conversation' })).toBeTruthy();
     expect(document.querySelector('[data-nc-mobile-report-chat]')).toBeNull();
@@ -730,7 +730,7 @@ describe('TrackPage delete', () => {
   it('uses the shared destructive copy', async () => {
     renderPage();
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     expect(screen.getByRole('dialog', { name: 'Delete this track?' })).toBeTruthy();
     expect(screen.getByText(/This cannot be undone/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete track' })).toBeTruthy();
@@ -740,7 +740,7 @@ describe('TrackPage delete', () => {
     const onDeleteTrack = vi.fn();
     renderPage({ onDeleteTrack });
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(onDeleteTrack).not.toHaveBeenCalled();
@@ -750,7 +750,7 @@ describe('TrackPage delete', () => {
     const onDeleteTrack = vi.fn(() => Promise.resolve());
     renderPage({ onDeleteTrack });
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete track' }));
     expect(onDeleteTrack).toHaveBeenCalledTimes(1);
     await screen.findByRole('button', { name: /^Track actions for / });

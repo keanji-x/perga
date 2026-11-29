@@ -3,7 +3,7 @@
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { useId, type ReactNode } from 'react';
 import { useState } from '../../../ui/state/public.ts';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ConversationGroups } from './groups.tsx';
 import { activityLabelOf, type ActivityState, type CardActivity } from '../../../../../core/domain/activity.ts';

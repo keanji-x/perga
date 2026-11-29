@@ -5,7 +5,7 @@ import { useMemo, useRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 
-declare module 'vitest/browser' { interface BrowserCommands { tap(selector: string): Promise<void> } }
+declare module 'vitest/browser' { interface BrowserCommands { tap(selector: string, force?: boolean): Promise<void> } }
 
 /* The whole cascade before the component: a CSS Module imported first registers `@layer features` ahead of everything. */
 import '../../../styles/entry.css';

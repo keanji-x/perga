@@ -1,7 +1,7 @@
 import { Button } from '../../../ui/button/public.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { Divider } from '../../../ui/divider/public.tsx';
-import { DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import type { AgentSessionDto, SessionItemsPageDto } from '../../../../../core/api/perga-v1.ts';
 import { conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';

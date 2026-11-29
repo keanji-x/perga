@@ -7,7 +7,7 @@ import { Button } from '../../../ui/button/public.tsx';
 // Level 2 drills into a compact master-detail provider rail + model list with global cross-provider search.
 // Every selection applies immediately on click/slide — zero Save/Cancel form chrome.
 
-import { Popover } from '@astryxdesign/core/Popover';
+import { Popover } from '../../../ui/popover/public.tsx';
 import { EllipsizedText, SupportingText } from '../../../ui/typography/public.tsx';
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
@@ -414,7 +414,6 @@ export function ModelPill<Provider extends string = AgentProvider>({
           width={popoverWidth}
           label="Select model and reasoning effort"
           hasCloseButton={false}
-          className={styles.compactPopover}
           isOpen={open && !triggerDisabled}
           onOpenChange={(next) => { handleOpenChange(next && !triggerDisabled); }}
           isEnabled={!triggerDisabled}

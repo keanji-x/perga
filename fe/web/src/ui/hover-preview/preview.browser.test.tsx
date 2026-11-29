@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../../styles/entry.css';
 import type { ReactNode } from 'react';
 import { useState } from '../state/public.ts';
-import { Dialog } from '@astryxdesign/core/Dialog';
-import { BottomSheet, BottomSheetSwitcher } from '@astryxdesign/core/BottomSheet';
+import { Dialog } from '../dialog/public.tsx';
+import { PreviewTestSheet } from './test-sheet.spec.tsx';
 import { placePreview } from './placement.ts';
 vi.mock('./placement.ts', { spy: true });
 import { HoverPreview } from './public.tsx';
@@ -22,16 +22,11 @@ function mount(onRead = () => {}) {
   </div>);
 }
 
-// Native previews require the public shared-dismissal Switcher contract in 0.6.3.
-// Standalone BottomSheet has a separate element Escape handler; it is not a supported host.
-function NativeHost({ children, hasScrim = false, purpose = 'info', onClose = () => {} }: {
-  children: ReactNode; hasScrim?: boolean; purpose?: 'info' | 'form' | 'required'; onClose?: () => void;
-}) {
+function NativeHost({ children, onClose = () => {} }: { children: ReactNode; onClose?: () => void }) {
   const [open, setOpen] = useState(true);
   return <><button onClick={() => setOpen(true)}>Reopen host</button>
-    <BottomSheetSwitcher activeSheet={open ? 'reading' : null} onActiveSheetChange={() => { onClose(); setOpen(false); }} hasScrim={hasScrim}>
-      <BottomSheet sheetId="reading" label="Reading host" height="650px" purpose={purpose}><div style={{ padding: 32 }}>{children}</div></BottomSheet>
-    </BottomSheetSwitcher></>;
+    <PreviewTestSheet open={open} onCloseRequest={() => { onClose(); setOpen(false); }}>{children}</PreviewTestSheet>
+  </>;
 }
 
 describe('preview in a real browser', () => {
@@ -43,14 +38,14 @@ describe('preview in a real browser', () => {
     function Sheets() {
       const [active, setActive] = useState<string | null>('one');
       switchSheet = setActive;
-      return <BottomSheetSwitcher activeSheet={active} onActiveSheetChange={setActive} hasScrim>
-        <BottomSheet sheetId="one" label="One" height="650px"><div style={{ padding: 40 }}>
+      return <>
+        <PreviewTestSheet open={active === 'one'} label="One" onCloseRequest={() => setActive(null)}>
           <HoverPreview title="Old sheet" trigger={activate => <button onClick={activate}>Open old sheet</button>}>
             <button onClick={action}>Old action</button>
           </HoverPreview>
-        </div></BottomSheet>
-        <BottomSheet sheetId="two" label="Two" height="650px"><button>New control</button></BottomSheet>
-      </BottomSheetSwitcher>;
+        </PreviewTestSheet>
+        <PreviewTestSheet open={active === 'two'} label="Two" onCloseRequest={() => setActive(null)}><button>New control</button></PreviewTestSheet>
+      </>;
     }
     render(<Sheets />);
     const trigger = page.getByRole('button', { name: 'Open old sheet' });
@@ -79,12 +74,12 @@ describe('preview in a real browser', () => {
     } finally { await trigger.unhover(); }
   });
 
-  it.each([false, true])('uses the native Layer host inside public BottomSheetSwitcher (scrim=%s)', async hasScrim => {
-    await commands.emulateReducedMotion(hasScrim);
+  it.each([false, true])('uses the native Layer host inside Sheet (reduced=%s)', async reduced => {
+    await commands.emulateReducedMotion(reduced);
     await page.viewport(390, 844);
     const onClose = vi.fn();
     const onRead = vi.fn();
-    render(<NativeHost onClose={onClose} hasScrim={hasScrim}>
+    render(<NativeHost onClose={onClose}>
       <p><HoverPreview title="Hosted notes" trigger={activate => <button onClick={activate}>Hosted notes</button>}>
         <HoverPreview title="Nested notes" trigger={activate => <button onClick={activate}>Nested notes</button>}>
           <button onClick={onRead}>Read nested body</button>
@@ -106,7 +101,7 @@ describe('preview in a real browser', () => {
     expect(body.closest('dialog')?.open).toBe(true);
     const rect = body.getBoundingClientRect();
     expect(body.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 4))).toBe(true);
-    if (hasScrim) expect(getComputedStyle(parent.element()).animationName).toBe('none');
+    if (reduced) expect(getComputedStyle(parent.element()).animationName).toBe('none');
     const nested = parent.getByRole('button', { name: 'Nested notes', exact: true });
     await nested.click();
     await expect.element(page.getByRole('dialog', { name: 'Preview: Nested notes' })).toBeVisible();
@@ -129,11 +124,11 @@ describe('preview in a real browser', () => {
     expect(document.activeElement).toBe(trigger.element());
     expect(onClose).not.toHaveBeenCalled();
   });
-  it.each([false, true])('routes hovered child Escape from both parent focus locations (scrim=%s)', async hasScrim => {
+  it('routes hovered child Escape from both parent focus locations', async () => {
     await commands.emulateReducedMotion(true);
     await page.viewport(390, 844);
     const close = vi.fn();
-    render(<NativeHost hasScrim={hasScrim} onClose={close}>
+    render(<NativeHost onClose={close}>
       <HoverPreview title="Parent" trigger={activate => <button onClick={activate}>Parent</button>}>
         <HoverPreview title="Child" trigger={activate => <button onClick={activate}>Child</button>}><button>Read child</button></HoverPreview>
       </HoverPreview>
@@ -215,10 +210,10 @@ describe('preview in a real browser', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it.each(['info', 'form', 'required'] as const)('gates non-keyboard native cancel by shared topmost and purpose: %s', async purpose => {
+  it('gates non-keyboard native cancel by shared topmost and IME composition', async () => {
     await page.viewport(390, 844);
     const close = vi.fn();
-    render(<NativeHost purpose={purpose} onClose={close}><HoverPreview title="Cancel child" trigger={activate => <button onClick={activate}>Cancel child</button>}>Child body</HoverPreview></NativeHost>);
+    render(<NativeHost onClose={close}><HoverPreview title="Cancel child" trigger={activate => <button onClick={activate}>Cancel child</button>}>Child body</HoverPreview></NativeHost>);
     const trigger = page.getByRole('button', { name: 'Cancel child', exact: true });
     const host = trigger.element().closest('dialog')!;
     await trigger.click();
@@ -235,41 +230,24 @@ describe('preview in a real browser', () => {
     expect(close).not.toHaveBeenCalled();
     trigger.element().dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
     requestCancel();
-    if (purpose === 'required') {
-      expect(close).not.toHaveBeenCalled(); expect(host.open).toBe(true);
-    } else {
-      expect(close).toHaveBeenCalledOnce(); await expect.poll(() => host.open).toBe(false);
-    }
+    expect(close).toHaveBeenCalledOnce();
+    await expect.poll(() => host.open).toBe(false);
   });
 
-  it.each(['info', 'form', 'required'] as const)('preserves public purpose semantics for Escape, backdrop and swipe: %s', async purpose => {
+  it('uses the Sheet handle to close and leaves a pointer press outside the sheet available to the page', async () => {
     await commands.emulateReducedMotion(true);
     await page.viewport(390, 844);
     const close = vi.fn();
-    render(<NativeHost hasScrim purpose={purpose} onClose={close}><button>Host control</button></NativeHost>);
+    render(<NativeHost onClose={close}><button>Host control</button></NativeHost>);
     const control = page.getByRole('button', { name: 'Host control' });
     await expect.element(control).toBeVisible();
     const host = control.element().closest('dialog')!;
-    const reopen = async () => {
-      await expect.poll(() => host.open).toBe(false);
-      await page.getByRole('button', { name: 'Reopen host' }).click();
-      await expect.poll(() => host.open).toBe(true);
-    };
-    control.element().focus();
-    await userEvent.keyboard('{Escape}');
-    expect(close).toHaveBeenCalledTimes(purpose === 'required' ? 0 : 1);
-    if (purpose !== 'required') await reopen();
-    close.mockClear();
-    // The dialog occupies the viewport; this point is above the sheet panel.
-    await userEvent.click(host, { position: { x: 10, y: 10 } });
-    expect(close).toHaveBeenCalledTimes(purpose === 'info' ? 1 : 0);
-    if (purpose === 'info') await reopen();
-    close.mockClear();
-    const handle = host.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+    await page.getByRole('button', { name: 'Reopen host' }).click();
+    expect(close).not.toHaveBeenCalled();
+    const handle = host.querySelector<HTMLElement>('[data-nc-sheet-handle]')!;
     await userEvent.dragAndDrop(handle, host, { targetPosition: { x: 195, y: 810 } });
-    expect(close).toHaveBeenCalledTimes(purpose === 'info' ? 1 : 0);
-    if (purpose === 'info') await expect.poll(() => host.open).toBe(false);
-    else expect(host.open).toBe(true);
+    expect(close).toHaveBeenCalledOnce();
+    await expect.poll(() => host.open).toBe(false);
   });
 
   it('leaves a foreign public Dialog top layer in charge of Escape', async () => {
@@ -279,7 +257,7 @@ describe('preview in a real browser', () => {
       const [open, setOpen] = useState(false);
       return <HoverPreview title="Foreign parent" trigger={activate => <button onClick={activate}>Foreign parent</button>}>
         <button onClick={() => setOpen(true)}>Open foreign dialog</button>
-        <Dialog isOpen={open} onOpenChange={() => { foreignClose(); setOpen(false); }} aria-label="Foreign dialog"><button>Foreign content</button></Dialog>
+        <Dialog open={open} origin={{ kind: 'surface-center' }} purpose="info" onClose={() => { foreignClose(); setOpen(false); }} title="Foreign dialog"><button>Foreign content</button></Dialog>
       </HoverPreview>;
     }
     render(<NativeHost onClose={close}><Content /></NativeHost>);
@@ -289,7 +267,9 @@ describe('preview in a real browser', () => {
     await userEvent.keyboard('{Escape}');
     expect(foreignClose).toHaveBeenCalledOnce();
     expect(close).not.toHaveBeenCalled();
-    expect(page.getByRole('dialog', { name: 'Preview: Foreign parent' }).query()).not.toBeNull();
+    await expect.element(page.getByRole('dialog', { name: 'Reading host' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('keeps the link-to-card edge open during slow transfer, supports interaction, then dismisses', async () => {

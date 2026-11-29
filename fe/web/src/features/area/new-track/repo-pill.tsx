@@ -2,7 +2,7 @@ import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { useRef, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import { Divider } from '../../../ui/divider/public.tsx';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { EllipsizedText } from '../../../ui/typography/public.tsx';
 
 import type { TrackWorkspaceOptions } from '../../../../../core/domain/track.ts';

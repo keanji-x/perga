@@ -6,7 +6,7 @@ import { Banner } from '../../../ui/banner/public.tsx';
 // One editor for both Area creation and Area settings; a pure form, the shell owns
 // the Dialog, mutations and directory transport.
 
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { useRef, type FormEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';

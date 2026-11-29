@@ -1,4 +1,4 @@
-import { LayerDepthProvider, useLayerDismissal, type UseLayerDismissalOptions, type UseLayerDismissalReturn } from '@astryxdesign/core/Layer';
+import { canDismissOnBackdrop, containsLayerTarget, LayerDepthProvider, useLayerDismissal, type UseLayerDismissalOptions, type UseLayerDismissalReturn } from '../layer/public.tsx';
 import { readSurfaceFrame, type LiftOrigin } from '../motion/geometry.ts';
 import { useSurfacePresence } from '../motion/surface-presence.ts';
 import styles from './dialog.module.css';
@@ -10,7 +10,7 @@ import { useVisibleViewport } from '../viewport/public.ts';
 import { useState } from '../state/public.ts';
 type LayerDismissalProps = UseLayerDismissalOptions & { ref?: Ref<UseLayerDismissalReturn> };
 
-/** Each open lifetime gets a new Astryx identity; ordinary rerenders retain its order.
+/** Each open lifetime gets a fresh stack entry; ordinary rerenders retain its order.
  * Mount beside (outside) the owner's LayerDepthProvider, just like the hook. */
 export function LayerDismissal(props: LayerDismissalProps) {
   return props.isActive ? <ActiveLayerDismissal {...props} /> : null;
@@ -222,6 +222,7 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
   const onPanelKeyDown: KeyboardEventHandler<HTMLDivElement> = (event) => {
     if (event.defaultPrevented || event.key !== 'Tab' || !panelRef.current) return;
     const panel = panelRef.current;
+    if (!panel.contains(event.target as Node) && containsLayerTarget(panel, event.target)) return;
     const items = focusables(panel);
     if (items.length === 0) { event.preventDefault(); panel.focus(); return; }
     const first = items[0]; const last = items[items.length - 1]; const active = document.activeElement;
@@ -230,9 +231,9 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
     }
   };
   return createPortal(<>{dismissalLayer}<LayerDepthProvider><DialogViewContext.Provider value={controller}><div
-    className={`dialog-overlay ${overlayClass}`} role="presentation"
+    className={`dialog-overlay ${overlayClass}`} data-nc-dialog-portal="" role="presentation"
     style={{ insetBlockStart: viewport.bottomEdge - viewport.height, insetBlockEnd: viewport.bottomInset }}
-    onMouseDown={(event) => { if (purpose === 'info' && !showingView && event.target === event.currentTarget) onClose(); }}>
+    onMouseDown={(event) => { if (purpose === 'info' && !showingView && event.target === event.currentTarget && canDismissOnBackdrop(panelRef.current)) onClose(); }}>
     <div ref={frameRef} className={`${styles.frame} ${top ? styles.topFrame : ''} ${bottom ? styles.bottomFrame : ''} ${fullscreen ? styles.fullscreenFrame : width === true ? styles.wide : width === 'medium' ? styles.medium : ''}`}
       style={maxBlockSize}>
     <CardFrame ref={panelRef} className={`dialog-panel ${styles.panel} ${bottom ? styles.bottomPanel : ''} ${fullscreen ? styles.fullscreenPanel : width === true ? 'dialog-panel-wide' : ''} ${flush && !showingView ? styles.flushPanel : ''}`} data-nc-escape-layer=""

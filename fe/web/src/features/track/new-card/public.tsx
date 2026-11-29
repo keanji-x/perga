@@ -8,7 +8,7 @@ import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 
 import { useId, useRef, type RefObject } from 'react';
 
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 
 import type { CardAddMenuEntry } from '../../../systems/cards/public.js';
 import type { ListDirectory } from '../../../ui/directory-browser/public.tsx';

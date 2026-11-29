@@ -1,0 +1,9 @@
+@layer ui {
+  .tooltip {
+    max-inline-size: min(var(--available-width, 100vi), var(--menu-w-max));
+    padding: var(--space-1);
+    color: var(--text-2);
+    font: var(--type-metadata);
+    overflow-wrap: anywhere;
+  }
+}

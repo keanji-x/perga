@@ -1,7 +1,7 @@
 import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { Divider } from '../../../ui/divider/public.tsx';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { SupportingText } from '../../../ui/typography/public.tsx';
 
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';

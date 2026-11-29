@@ -2,7 +2,7 @@ import { Button } from '../../../ui/button/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { useEffect, useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
-import { Popover } from '@astryxdesign/core/Popover';
+import { Popover } from '../../../ui/popover/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
@@ -141,9 +141,9 @@ export function ComposerPreferences({ folder, browsing }: Props) {
   return <div ref={hostRef} className={styles.host} data-nc-composer-preferences>
     {collapsed ? <Popover label="Track options" placement="above" isOpen={open} onOpenChange={setOpen}
       content={<div className={styles.panel}>{preferences}</div>}>
-      {(trigger) => <Button {...trigger} ref={(node) => { moreRef.current = node; trigger.ref(node); }}
+      <Button ref={moreRef}
         label="Track options" variant="secondary" className={styles.trigger} isIconOnly
-        icon={<Icon name="more" />} isDisabled={folder.isDisabled} />}
+        icon={<Icon name="more" />} isDisabled={folder.isDisabled} />
     </Popover> : preferences}
   </div>;
 }

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import '../../../styles/entry.css';
 import { CardFrame } from '../../../ui/card-frame/public.tsx';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip } from '../../../ui/tooltip/public.tsx';
 
 import { ChatComposer, ChatThread } from './public.tsx';
 import { Drawer } from '../../../ui/drawer/public.tsx';
@@ -206,18 +206,22 @@ describe('jump to the newest message', () => {
 });
 
 it('releases a pending real tooltip before fixture teardown detaches its anchor', async () => {
-  const show = vi.spyOn(HTMLElement.prototype, 'showPopover');
+  const positive = render(<Tooltip content="Connected tooltip" delay={80}><button type="button">Connected anchor</button></Tooltip>);
+  await page.getByRole('button', { name: 'Connected anchor' }).hover();
+  await expect.element(page.getByRole('tooltip')).toHaveTextContent('Connected tooltip');
+  positive.unmount();
+
+  render(<Tooltip content="Pending tooltip" delay={80}><button type="button">Delayed anchor</button></Tooltip>);
+  fireEvent.mouseEnter(page.getByRole('button', { name: 'Delayed anchor' }).element());
+  expect(page.getByRole('tooltip').query()).toBeNull();
+  disposeFixture();
+  const mounts = vi.fn();
+  const observer = new MutationObserver(() => {
+    if (document.querySelector('[role="tooltip"]')) mounts();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
   try {
-    const positive = render(<Tooltip content="Connected tooltip" delay={80}><button type="button">Connected anchor</button></Tooltip>);
-    fireEvent.mouseEnter(positive.getByRole('button', { name: 'Connected anchor' }));
-    await expect.poll(() => show.mock.calls.length).toBe(1);
-    positive.unmount(); show.mockClear();
-    const view = render(<Tooltip content="Pending tooltip" delay={80}><button type="button">Delayed anchor</button></Tooltip>);
-    const trigger = view.getByRole('button', { name: 'Delayed anchor' });
-    fireEvent.mouseEnter(trigger);
-    expect(show).not.toHaveBeenCalled();
-    disposeFixture();
     await new Promise(resolve => setTimeout(resolve, 160));
-    expect(show).not.toHaveBeenCalled();
-  } finally { show.mockRestore(); }
+    expect(mounts).not.toHaveBeenCalled();
+  } finally { observer.disconnect(); }
 });

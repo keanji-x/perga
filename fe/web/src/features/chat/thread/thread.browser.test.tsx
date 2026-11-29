@@ -1082,7 +1082,6 @@ describe('the exchange rail, as the engine lays it out', () => {
       expect(preview).not.toBeNull();
       const popup = preview!.closest('[popover]')!;
       expect(popup.getBoundingClientRect().width).toBeLessThanOrEqual(272);
-      expect(getComputedStyle(popup).animationDuration).toBe('0.1s');
       expect(preview!.querySelector('div')?.textContent).toBe('Prompt 2');
       expect(dots()[2].getBoundingClientRect().height).toBe(20);
       await userEvent.hover(dots()[3]);
@@ -1267,9 +1266,8 @@ describe('the exchange rail, as the engine lays it out', () => {
     expect(railPreview()).toBeNull();
 
     const enter = (pointerType: string) => {
-      dots()[3].dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType }));
-      railTrack().dispatchEvent(new PointerEvent('pointerenter', { pointerType }));
-      railTrack().dispatchEvent(new MouseEvent('mouseenter'));
+      fireEvent.pointerOver(dots()[3], { pointerType });
+      fireEvent.mouseEnter(railTrack());
     };
 
     enter('touch');

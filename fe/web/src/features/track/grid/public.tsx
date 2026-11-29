@@ -1,5 +1,5 @@
 import { LayerDismissal } from '../../../ui/dialog/public.tsx';
-import { LayerDepthProvider } from '@astryxdesign/core/Layer';
+import { LayerDepthProvider } from '../../../ui/layer/public.tsx';
 import { useRef, type ReactNode } from 'react';
 
 import { ActivePanelHost, type CardHostItem, type CardHost } from '../../../systems/cards/public.js';

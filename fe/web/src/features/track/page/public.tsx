@@ -2,7 +2,7 @@ import { IconButton, Button } from '../../../ui/button/public.tsx';
 import { activityLabelOf } from '../../../../../core/domain/activity.ts';
 import inventoryStyles from './inventory.module.css';
 import { LayerDismissal } from '../../../ui/dialog/public.tsx';
-import { LayerDepthProvider } from '@astryxdesign/core/Layer';
+import { LayerDepthProvider } from '../../../ui/layer/public.tsx';
 import type { TrackClosedControl } from './closed-control.ts';
 import { NO_ISOLATION_LABEL, NO_ISOLATION_EXPLANATION } from '../../../../../core/domain/workspace-isolation.ts';
 import { ExplanationBadge } from '../../../ui/explanation-badge/public.tsx';
@@ -13,8 +13,7 @@ import { TrackTitle } from '../title/public.tsx';
 // The `/track/$trackId` surface. Presentational: every mutation and navigation leaves through a callback,
 // and there is no `<a href>` anywhere on this page.
 
-import { DropdownMenu as AstryxDropdownMenu } from '@astryxdesign/core/DropdownMenu';
-import { MoreMenu as AstryxMoreMenu } from '@astryxdesign/core/MoreMenu';
+import { DropdownMenu, MoreMenu } from '../../../ui/menu/public.tsx';
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
@@ -349,7 +348,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
 
   const mobileActions = closeSurface === undefined && showWorkspaceIsolation ? (
     <span className={styles.mobilePanelButton} ref={mobileActionsRef}>
-      <AstryxMoreMenu
+      <MoreMenu
         label="Track actions"
         alignment="end"
         variant="ghost"
@@ -492,7 +491,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
         actions={(
           <span className={styles.headerActions}>
             {trackMutationActions.length > 0 && <span ref={desktopSourceRef} className={styles.trackActions}>
-              <AstryxDropdownMenu
+              <DropdownMenu
                 alignment="end"
                 button={{
                   ref: desktopActionsRef,

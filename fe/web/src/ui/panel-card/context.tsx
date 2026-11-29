@@ -1,8 +1,8 @@
 import { Button } from '../button/public.tsx';
 import type { ActivityState } from '../activity-indicator/public.tsx';
 import { useId, type ButtonHTMLAttributes, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
-import { useCollapsible } from '@astryxdesign/core/Collapsible';
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { useCollapsible } from '../collapsible/public.tsx';
+import { DropdownMenu } from '../menu/public.tsx';
 import { Icon, type IconName } from '../icon/public.tsx';
 import { ListText } from '../list-typography/public.tsx';
 import { SpringRotation } from '../motion/rotation.tsx';
