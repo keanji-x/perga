@@ -581,7 +581,7 @@ describe('shared desktop primary header', () => {
     expect(getComputedStyle(today.parentElement!).borderBlockEndWidth).toBe('0px');
     header.parentElement!.setAttribute('data-nc-scrolled', '');
     await settlePaint();
-    expect(getComputedStyle(header).borderBlockEndColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(header).borderBlockEndColor).toBe('rgba(0, 0, 0, 0)');
     const scroller = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
     expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
     const folders = rail.querySelector('[aria-label^="area "]')!.parentElement!;

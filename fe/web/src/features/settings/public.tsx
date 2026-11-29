@@ -3,7 +3,6 @@ import { Divider as AstryxDivider } from '@astryxdesign/core/Divider';
 import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { SideNav as AstryxSideNav, SideNavItem as AstryxSideNavItem } from '@astryxdesign/core/SideNav';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useEffect, type ReactNode } from 'react';
 
@@ -33,13 +32,17 @@ export function SettingsSurface({ presentation, section, sections = SETTINGS_SEC
   return (
     <div className={`${styles.surface} ${presentation === 'desktop' ? '' : styles.mobileSurface} ${presentation === 'mobile-detail' ? styles.mobileDetail : ''}`}>
       {presentation === 'mobile-index' && <SettingsIndex sections={sections} onSelectSection={onSelectSection} />}
-      {presentation === 'desktop' && <AstryxSideNav aria-label="Settings sections" className={styles.sectionNav}>
-        {sections.map((entry) => (
-          <AstryxSideNavItem key={entry.id} label={entry.label} icon={<Icon name={entry.icon} size="sm" />}
-            isSelected={entry.id === section} aria-current={entry.id === section ? 'page' : undefined}
-            onClick={() => onSelectSection(entry.id)} />
-        ))}
-      </AstryxSideNav>}
+      {presentation === 'desktop' && <nav aria-label="Settings sections" className={styles.sectionNav}>
+        <ul className={styles.sectionList}>
+          {sections.map((entry) => <li key={entry.id}>
+            <button type="button" className={styles.sectionLink} data-nc-role="row"
+              aria-current={entry.id === section ? 'page' : undefined} onClick={() => onSelectSection(entry.id)}>
+              <Icon name={entry.icon} size="sm" />
+              {entry.label}
+            </button>
+          </li>)}
+        </ul>
+      </nav>}
       {presentation === 'desktop' && onClose !== undefined && (
         <AstryxIconButton className={styles.close} icon={<Icon name="close" size="sm" />}
           label="Close" variant="ghost" size="sm" onClick={onClose} />

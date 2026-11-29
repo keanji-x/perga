@@ -61,7 +61,7 @@
     max-inline-size: none;
     counter-reset: report-section;
     /* Editorial print voice: crisp dark ink on warm parchment, generous leading, breathable CJK tracking. */
-    color: color-mix(in srgb, var(--text) 92%, var(--bg));
+    color: var(--text-prose);
     font: var(--type-reading);
     line-height: 1.85;
     letter-spacing: 0.012em;

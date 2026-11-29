@@ -4,6 +4,7 @@
     --font-display: var(--font-sans);
     --font-numeric: var(--font-sans);
     --font-code: var(--font-mono);
+    --font-wordmark: "Newsreader", "Noto Serif SC", var(--font-serif);
     --type-ui: 400 0.875rem/1.25rem var(--font-sans);
     --type-ui-family: var(--font-sans);
     --type-detail: 400 1rem/1.5rem var(--font-sans);
@@ -48,5 +49,11 @@
     --type-code-detail-family: var(--font-mono);
     --type-input: 400 1rem/1.5rem var(--font-sans);
     --type-input-family: var(--font-sans);
+    --type-wordmark: 500 1.03125rem/1.5rem var(--font-serif);
+    --type-wordmark-family: var(--font-serif);
+    --type-eyebrow: 500 0.65625rem/1rem var(--font-mono);
+    --type-eyebrow-family: var(--font-mono);
+    --type-companion: 400 0.78125rem/1rem var(--font-sans);
+    --type-companion-family: var(--font-sans);
   }
 }

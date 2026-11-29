@@ -162,7 +162,29 @@
       --workspace-header-bottom: calc(var(--workspace-header-inset) + var(--workspace-header-row-height));
       --workspace-sidebar-brand-height: var(--workspace-header-bottom);
       --nc-card-header-height: var(--workspace-header-row-height);
+      background: var(--surface-rail);
     }
+
+    .main {
+      --workspace-header-inset: 0px;
+      --workspace-drawer-inset: 0px;
+      --workspace-sheet-start: var(--sheet-gap);
+      --workspace-sheet-end: calc(var(--sheet-gap) + (var(--conversation-span) + var(--space-5)) * var(--nc-panel-open));
+      margin-block: var(--space-3);
+    }
+
+    .main::before {
+      position: absolute;
+      inset: 0;
+      inset-inline: var(--workspace-sheet-start) var(--workspace-sheet-end);
+      border-radius: var(--radius-lg);
+      background: var(--paper);
+      box-shadow: var(--shadow-sheet);
+      pointer-events: none;
+      content: '';
+    }
+
+    .stage { position: relative; }
 
     .shellCollapsed .main :is([data-nc-header-rows], [data-nc-headerless-route]) {
       padding-inline-start: max(calc(var(--space-5) + var(--document-start, 0px)), calc(var(--space-3) + var(--control-h) + var(--space-3)));

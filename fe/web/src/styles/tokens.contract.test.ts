@@ -32,10 +32,10 @@ const dark = declarations(darkSource);
 
 const POSITIONAL = [
   '--bg', '--paper', '--hairline', '--hairline-strong', '--text', '--text-2', '--text-3',
-  '--text-4', '--accent', '--accent-soft', '--warn', '--warn-soft',
+  '--text-4', '--text-prose', '--accent', '--accent-soft', '--warn', '--warn-soft',
 ] as const;
 const CONCRETE_SURFACES = [
-  '--surface-rail', '--surface-card', '--surface-chip',
+  '--surface-rail', '--surface-card', '--surface-chip', '--surface-companion',
 ] as const;
 /* `--surface-code` is an alpha tint over whatever it lands on, not a rank on the elevation ladder. */
 const PROSE_SURFACES = ['--surface-terminal', '--surface-code'] as const;
@@ -80,7 +80,7 @@ const AREA_IDENTITY = [
   '--area-1', '--area-2', '--area-3', '--area-4',
   '--area-5', '--area-6', '--area-7', '--area-8',
 ] as const;
-const SHADOW = ['--shadow-float'] as const;
+const SHADOW = ['--shadow-float', '--shadow-sheet'] as const;
 // This alias must resolve in both themes.
 const THEMED_ALIASES = ['--text-on-accent'] as const;
 const INVENTORY = [
@@ -105,6 +105,11 @@ const INVENTORY = [
   '--chip-success',
   '--chip-text-primary',
   '--chip-warning',
+  '--companion-column-gap',
+  '--companion-label-gap',
+  '--companion-list-max',
+  '--companion-row',
+  '--companion-slot',
   '--control-h',
   '--control-h-lg',
   '--control-h-sm',
@@ -127,6 +132,7 @@ const INVENTORY = [
   '--font-numeric',
   '--font-sans',
   '--font-serif',
+  '--font-wordmark',
   '--glyph',
   '--glyph-display',
   '--glyph-lg',
@@ -172,13 +178,17 @@ const INVENTORY = [
   '--rule-h',
   '--selection-bg',
   '--selection-hover-bg',
+  '--settings-nav-width',
   '--shadow-float',
+  '--shadow-sheet',
+  '--sheet-gap',
   '--slot-h',
   '--success',
   '--success-text',
   '--surface-card',
   '--surface-chip',
   '--surface-code',
+  '--surface-companion',
   '--surface-navigation',
   '--surface-rail',
   '--surface-terminal',
@@ -187,6 +197,7 @@ const INVENTORY = [
   '--text-3',
   '--text-4',
   '--text-on-accent',
+  '--text-prose',
   '--warn',
   '--warn-border',
   '--warn-soft',
@@ -195,6 +206,7 @@ const INVENTORY = [
   '--weight-medium',
   '--weight-normal',
   '--weight-semibold',
+  '--workspace-group-gap',
   '--z-base',
   '--z-modal',
   '--z-overlay',

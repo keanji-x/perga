@@ -69,5 +69,5 @@ export type IconName = keyof typeof glyphs;
 /** Every icon uses the same Lucide SVG renderer, theme size and stroke contract. */
 export function Icon({ name, size = 'md' }: { name: IconName; size?: 'sm' | 'md' }) {
   const Glyph = glyphs[name];
-  return <Glyph className={styles[size]} aria-hidden="true" focusable="false" />;
+  return <Glyph strokeWidth={1.5} className={styles[size]} aria-hidden="true" focusable="false" />;
 }

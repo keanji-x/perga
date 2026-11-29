@@ -1,4 +1,4 @@
-import { conversationName, type Conversation } from '../../../../../core/domain/conversation.ts';
+import { conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { formatCompactAge } from '../../../../../core/domain/relative-time.ts';
 import { Dialog } from '../../../ui/dialog/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
@@ -64,6 +64,7 @@ export function ConversationSwitcherSheet({
               {sorted.map((row) => {
                 const selected = row.id === selectedId;
                 const role = row.isLead === true ? 'Lead' : 'Collaborator';
+                const name = conversationDisplayTitle(row, trackTitle);
                 const age = formatCompactAge(row.updatedAt, now);
                 return (
                   <li key={row.id} className={`${styles.groupItem} ${selected ? styles.groupItemSelected : ''}`}>
@@ -71,16 +72,17 @@ export function ConversationSwitcherSheet({
                       type="button"
                       className={styles.rowButton}
                       aria-current={selected ? 'true' : undefined}
+                      aria-label={row.isLead === true ? `${role}: ${name}${age === '' ? '' : ` · ${age}`}` : undefined}
                       onClick={() => {
                         onSelect(row);
                         onClose();
                       }}
                     >
                       <span className={styles.rowIcon} aria-hidden="true">
-                        <Icon name={row.isLead === true ? 'agent' : 'chat'} size="sm" />
+                        <Icon name="chat" size="sm" />
                       </span>
                       <span className={styles.rowBody}>
-                        <span className={styles.rowTitle}>{row.isLead === true ? 'Lead' : conversationName(row)}</span>
+                        <span className={styles.rowTitle}>{name}</span>
                         <span className={styles.rowMeta}>
                           {role}{age !== '' ? ` · ${age}` : ''}
                         </span>

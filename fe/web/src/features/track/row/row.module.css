@@ -352,7 +352,6 @@
       transition: none;
     }
   }
-  .variantRail.hasMenu .title { text-overflow: clip; }
 
   .menuSlot {
     pointer-events: none;

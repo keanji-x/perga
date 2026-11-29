@@ -1,4 +1,12 @@
 @layer features {
+  .companionList {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .companionList > li + li { margin-block-start: var(--space-px); }
+
   /* Bleed: the list pulls back by the row's own fill padding so the text lands
      on the card's inset with the module's head label, while the fill keeps 4px
      of air from the card edge. See the scale note in ui/panel-card. */

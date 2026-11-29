@@ -18,7 +18,7 @@ describe('Icon', () => {
     const { container } = render(<Icon name={name} />);
     const svg = container.querySelector('svg');
     expect(svg).toBeTruthy();
-    expect(svg?.getAttribute('stroke-width')).toBe('2');
+    expect(svg?.getAttribute('stroke-width')).toBe('1.5');
   });
 
   it('renders running as a complete unfilled circle without a play triangle or loading gap', () => {

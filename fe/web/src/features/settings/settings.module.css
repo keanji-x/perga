@@ -9,17 +9,39 @@
   }
 
   .sectionNav {
-    inline-size: 12.75rem;
-    block-size: 100%;
+    inline-size: var(--settings-nav-width);
     padding: var(--space-5) var(--space-2);
-    background: var(--bg);
-    border-inline-end: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
-    --color-neutral: var(--paper);
-    --color-overlay-hover: var(--overlay-hover-faint);
+    background: var(--paper);
   }
 
-  .sectionNav [aria-current='page'] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 65%, transparent);
+  .sectionList {
+    display: grid;
+    gap: var(--space-half);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sectionLink {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    inline-size: 100%;
+    min-block-size: var(--navigation-row-height);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-highlight);
+    color: var(--text-2);
+    font: var(--type-ui);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .sectionLink:hover { background: var(--overlay-hover); }
+
+  .sectionLink[aria-current='page'] {
+    background: var(--selection-bg);
+    color: var(--text);
+    font-weight: var(--weight-medium);
   }
 
   .pane {

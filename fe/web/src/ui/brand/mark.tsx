@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 
 import canonicalMarkSvg from './perga-mark.svg?raw';
+import inlineMarkSvg from './perga-mark-inline.svg?raw';
 import styles from './mark.module.css';
 
-export type BrandMarkVariant = 'default';
+export type BrandMarkVariant = 'default' | 'inline';
 
 interface ParsedBrandMark {
   readonly viewBox: string;
@@ -27,17 +28,24 @@ function brandMarkSource(variant: BrandMarkVariant): string {
   switch (variant) {
     case 'default':
       return canonicalMarkSvg;
+    case 'inline':
+      return inlineMarkSvg;
   }
 }
 
 /** Static theme-owned brand mark rendered in currentColor. */
 export function BrandMark({ variant = 'default', className = '' }: Readonly<{ variant?: BrandMarkVariant; className?: string }>) {
   const { viewBox, paths } = useMemo(() => parseBrandMarkSvg(brandMarkSource(variant)), [variant]);
+  const inline = variant === 'inline';
   return (
     <svg
       className={`${styles.mark} ${className}`}
       viewBox={viewBox}
-      fill="currentColor"
+      fill={inline ? 'none' : 'currentColor'}
+      stroke={inline ? 'currentColor' : undefined}
+      strokeWidth={inline ? 1.5 : undefined}
+      strokeLinecap={inline ? 'round' : undefined}
+      strokeLinejoin={inline ? 'round' : undefined}
       aria-hidden="true"
       focusable="false"
       data-nc-brand-mark={variant}

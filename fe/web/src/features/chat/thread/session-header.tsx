@@ -1,8 +1,9 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu } from '@astryxdesign/core/DropdownMenu';
 import { Icon } from '../../../ui/icon/public.tsx';
 import type { AgentSessionDto, SessionItemsPageDto } from '../../../../../core/api/perga-v1.ts';
+import { conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
 import styles from './session-header.module.css';
 
 type StatusTone = 'live' | 'warning' | 'error' | 'muted';
@@ -25,7 +26,7 @@ export function MemorySaveButton({ pending = false, disabled = false, tooltip = 
     isDisabled={pending || disabled} onClick={onSave} />;
 }
 
-export function ConversationSessionHeader({ session, state, taskId, readonlyReason, workerPaused, mcpHealth, compactEnabled, resetEnabled, onCompact, onReset, onArchive }: Readonly<{
+export function ConversationSessionHeader({ session, state, taskId, readonlyReason, workerPaused, mcpHealth, compactEnabled, resetEnabled, onCompact, onReset, onArchive, childSwitcher }: Readonly<{
   session: AgentSessionDto | null;
   taskId: string | null;
   state: SessionItemsPageDto['state'] | null;
@@ -37,6 +38,7 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
   onCompact: () => void;
   onReset: () => void;
   onArchive?: () => void;
+  childSwitcher?: Readonly<{ conversations: readonly Conversation[]; onSelect: (conversation: Conversation) => void }>;
 }>) {
   const roleLabel = session === null ? null : taskId !== null ? 'Worker' : session.isLead ? 'Lead' : 'Assistant';
   // Live execution phases and background task liveness belong to the bottom turn status bar.
@@ -69,6 +71,10 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
         </div>
         <Divider />
       </>}
+      {childSwitcher !== undefined && <DropdownMenuSubMenu label="Child conversations">
+        {childSwitcher.conversations.map(child => <DropdownMenuItem key={child.id}
+          label={conversationDisplayTitle(child)} onClick={() => childSwitcher.onSelect(child)} />)}
+      </DropdownMenuSubMenu>}
       <DropdownMenuItem label="Compact context /compact" isDisabled={!compactEnabled} onClick={onCompact} />
       <DropdownMenuItem label="Reset context /reset" variant="destructive" isDisabled={!resetEnabled} onClick={onReset} />
       {onArchive !== undefined && <DropdownMenuItem label={readonlyReason === 'archived' ? 'Restore conversation' : 'Archive conversation'} onClick={onArchive} />}

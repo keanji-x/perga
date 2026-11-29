@@ -11,6 +11,13 @@
     padding-block: var(--space-3);
   }
 
+  .card.companion {
+    padding-block: 0;
+    border-radius: var(--radius-md);
+    background: var(--surface-companion);
+    box-shadow: none;
+  }
+
   .fill { block-size: 100%; max-block-size: 100%; min-block-size: 0; }
 
   .module {

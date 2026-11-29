@@ -3,7 +3,6 @@ import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import '../../styles/entry.css';
-import sidebarStyles from './desktop/sidebar.module.css';
 import styles from './shell.module.css';
 import { setup } from './mobile-browser-fixture.tsx';
 
@@ -16,16 +15,21 @@ function ShellProbe({ state }: { state: 'auto' | 'expanded' | 'collapsed' }) {
 }
 
 describe('responsive shell layout', () => {
-  it('renders the brand mark as a crisp theme-owned square mask', () => {
-    render(<span data-testid="brand-mark" className={sidebarStyles.brandMark} />);
-    const mark = document.querySelector('[data-testid="brand-mark"]')!;
+  it('renders the optical gate and the serif wordmark in desktop chrome', async () => {
+    await page.viewport(1400, 900);
+    setup('/track/w1');
+    const brand = await page.getByRole('button', { name: 'Go to Today', exact: true }).findElement();
+    const mark = brand.querySelector('svg[data-nc-brand-mark="inline"]')!;
     const box = mark.getBoundingClientRect();
-    const style = getComputedStyle(mark);
-
+    const style = getComputedStyle(brand);
     expect(box.width).toBe(16);
     expect(box.height).toBe(16);
-    expect(style.maskImage).not.toBe('none');
-    expect(style.backgroundColor).toBe(style.color);
+    expect(mark.getAttribute('stroke-width')).toBe('1.5');
+    expect(mark.getAttribute('stroke-linecap')).toBe('round');
+    expect(mark.getAttribute('stroke')).toBe('currentColor');
+    expect(style.fontFamily).toContain('Newsreader');
+    expect(style.fontSize).toBe('16.5px');
+    expect(await document.fonts.load('500 16.5px Newsreader', 'Perga')).toHaveLength(1);
   });
 
   it('uses one content column below the compact boundary and preserves desktop rail choices above it', async () => {

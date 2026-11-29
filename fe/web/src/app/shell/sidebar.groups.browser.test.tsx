@@ -502,7 +502,7 @@ it('reserves room for menu actions and metadata in Today compact rows', async ()
 });
 
 
-it('fades only overflowing rail titles and keeps the action menu distinct', async () => {
+it('ellipsizes overflowing rail titles and keeps the action menu distinct', async () => {
   await page.viewport(1400, 900);
   const base: Track = { id: 'long', title: '', areaId: 'a', sort: 0, cwd: '/tmp', isolation: 'none', agentCwd: '/tmp',
     pinnedAt: null, closedAt: null, createdAt: 1, updatedAt: 1, ...NEUTRAL_ACTIVITY };
@@ -519,8 +519,8 @@ it('fades only overflowing rail titles and keeps the action menu distinct', asyn
     view.rerender(tree(title, '14rem'));
     await page.getByRole('button', { name: `Track ${title}`, exact: true }).hover();
     expect(titleNode().scrollWidth).toBeGreaterThan(titleNode().clientWidth);
-    await expect.poll(() => getComputedStyle(titleNode()).maskImage).toContain('linear-gradient');
-    expect(getComputedStyle(titleNode()).textOverflow).toBe('clip');
+    expect(getComputedStyle(titleNode()).maskImage).toBe('none');
+    expect(getComputedStyle(titleNode()).textOverflow).toBe('ellipsis');
     expect(page.getByRole('button', { name: `Track ${title}`, exact: true }).element().getAttribute('aria-label')).toBe(`Track ${title}`);
     const menu = page.getByRole('button', { name: `Actions for track ${title}`, exact: true }).element();
     expect(titleNode().getBoundingClientRect().right).toBeLessThanOrEqual(menu.getBoundingClientRect().left);
@@ -529,10 +529,9 @@ it('fades only overflowing rail titles and keeps the action menu distinct', asyn
   await expect.poll(() => getComputedStyle(titleNode()).maskImage).toBe('none');
   expect(titleNode().scrollWidth).toBeLessThanOrEqual(titleNode().clientWidth);
   view.rerender(tree(english, '14rem'));
-  await expect.poll(() => getComputedStyle(titleNode()).maskImage).toContain('linear-gradient');
-  // A layout resize without changing React props must also remove the fade.
+  expect(titleNode().scrollWidth).toBeGreaterThan(titleNode().clientWidth);
   titleNode().closest('button')!.parentElement!.parentElement!.style.inlineSize = '40rem';
-  await expect.poll(() => getComputedStyle(titleNode()).maskImage).toBe('none');
+  await expect.poll(() => titleNode().scrollWidth - titleNode().clientWidth).toBeLessThanOrEqual(0);
 });
 
 

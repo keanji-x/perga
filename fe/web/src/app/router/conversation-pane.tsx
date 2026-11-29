@@ -237,6 +237,8 @@ export function useConversationPane(
   const chatLinks = useConversationLinks({ transport, unauthorized, conversationId: openRowId, trackId: imageTrackId,
     root: imageRoot, files: conversationFiles, onOpenLink: openChatLink, onOpenFile: openChatFile });
   const open = store.conversations.find((conversation) => conversation.id === openRowId) ?? null;
+  const directChildren = compactViewport || open === null ? []
+    : store.conversations.filter(conversation => conversation.parentSessionId === open.id);
   const openTurns = open === null ? [] : store.turns;
   const hasPendingMessages = store.pendingQueue.length > 0 || store.pendingSends.length > 0;
   const hasPendingInitialSend = useConversationInitialSend({
@@ -623,6 +625,7 @@ export function useConversationPane(
         titleActions={memorySave.headerButton}
         sessionHeader={open === null ? undefined : <ConversationSessionHeader session={store.session} state={store.sessionState}
           taskId={store.taskId} readonlyReason={store.readonlyReason} workerPaused={store.workerPaused} mcpHealth={store.mcpHealth}
+          childSwitcher={directChildren.length === 0 ? undefined : { conversations: directChildren, onSelect: openConversation }}
           compactEnabled={commandEnabled('compact') && store.manualCompactSupported}
           resetEnabled={commandEnabled('reset')}
           onCompact={compact} onReset={() => store.recover('reset_context')}

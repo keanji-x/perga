@@ -79,7 +79,7 @@ export function SidebarGroup({ title, label, icon, expanded, onToggle, level, ma
       <Icon name={icon} size="md" />
     </span>
     <span className={styles.folderTitleWrap}>
-      <ListText tone={presentation.tone} emphasis="medium" className={styles.areaName} title={title} fadeOverflow>{title}</ListText>
+      <ListText tone={presentation.tone} emphasis="medium" className={level === 'section' ? styles.sectionEyebrow : styles.areaName} title={title}>{title}</ListText>
       <SpringRotation className={styles.inlineChevron} angle={disclosure.isOpen ? 90 : 0}>
         <Icon name="chevron-right" size="sm" />
       </SpringRotation>

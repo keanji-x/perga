@@ -123,8 +123,7 @@ export function TrackRow(props: TrackRowProps) {
       <span className={styles.titleRow}>
         {hourLabel !== undefined && <span className={styles.hour}>{hourLabel}</span>}
         <ListText tone={presentation?.tone ?? "primary"} emphasis={active ? 'selected' : variant === 'default' ? 'medium' : undefined}
-          className={styles.title} title={renderReportPreview === undefined ? title : undefined}
-          fadeOverflow={variant === 'rail' && (actions !== undefined || activity !== 'quiet')}><TrackTitle track={track} /></ListText>
+          className={styles.title} title={renderReportPreview === undefined ? title : undefined}><TrackTitle track={track} /></ListText>
       </span>
       {!detachedStatus && (
         <span className={styles.age}>{relativeTime(track.updatedAt, now)}</span>

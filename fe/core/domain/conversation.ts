@@ -24,6 +24,8 @@ export type ConversationState =
 export type Conversation = Readonly<{
   id: string;
   isLead?: boolean;
+  /** Direct parent reported by the session lifecycle. */
+  parentSessionId?: string;
   trackId: string;
   /** Assistant archive metadata; other conversation kinds have no archive lifecycle. */
   archivedAt?: number | null;
@@ -74,6 +76,13 @@ export const CONVERSATION_KIND_LABEL: Readonly<Record<ConversationKind, string>>
 /** The one name a conversation shows, wherever it is shown. */
 export function conversationName(conversation: Conversation): string {
   return conversation.title ?? CONVERSATION_KIND_LABEL[conversation.kind];
+}
+
+/** Prefer the Track’s title when the kernel only supplies the default primary role name. */
+export function conversationDisplayTitle(conversation: Conversation, trackTitle = conversation.trackTitle): string {
+  return conversation.isLead === true && (conversation.title === null || conversation.title === 'Lead')
+    ? trackTitle ?? conversationName(conversation)
+    : conversationName(conversation);
 }
 
 /** A name taken from the first line said; roughly what `--panel-w` fits at `--text-base`. */
@@ -269,6 +278,7 @@ export function agentSessionDtoToConversation(dto: AgentSessionDto): Conversatio
     title: dto.title ?? null,
     kind: 'agent',
     isLead: dto.isLead,
+    ...(dto.parentSessionId == null ? {} : { parentSessionId: dto.parentSessionId }),
     ...(dto.sourceSessionId == null ? {} : { sourceCardId: dto.sourceSessionId }),
     provider,
     state: stateParsed.success ? stateParsed.data : 'idle',

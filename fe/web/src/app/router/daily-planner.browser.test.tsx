@@ -111,7 +111,7 @@ it.each([1024, 1440])('aligns reading and chat headers independently of sidebar 
   };
   await expect.poll(() => Math.abs(center(chatTitle) - center(chatHeader))).toBeLessThanOrEqual(1);
   expect(Math.abs(center(today) - center(chatHeader))).toBeLessThanOrEqual(1);
-  withFontRoleProbe('--type-ui', chatHeader as HTMLElement, expected => {
+  withFontRoleProbe('--type-companion', chatHeader as HTMLElement, expected => {
     expect(getComputedStyle(chatTitle)).toMatchObject({ fontFamily: expected.fontFamily, fontSize: expected.fontSize });
   });
   await expect.poll(() => {

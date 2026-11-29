@@ -12,7 +12,7 @@ it('keeps both statuses and persistent actions visible in distinct columns on to
   expect(matchMedia('(hover: none)').matches).toBe(true);
   expect(matchMedia('(pointer: coarse)').matches).toBe(true);
   const openWorker = vi.fn();
-  renderPage({ onStartConversation: vi.fn(), onOpenCard: openWorker, onDeleteCard: vi.fn(),
+  renderPage({ onStartConversation: vi.fn(), onMarkAllConversationsRead: vi.fn(), onOpenCard: openWorker, onDeleteCard: vi.fn(),
     cards: [card({ id: 'worker', title: 'Runtime' })],
     tasks: [
       { blockId: 'has-menu', key: 'Has menu', status: 'running', statusDetail: null, kind: 'codex', workerCardId: 'worker', state: 'ready', declaration: null, pendingReason: null },
@@ -35,7 +35,8 @@ it('keeps both statuses and persistent actions visible in distinct columns on to
   const slot = marker.parentElement!.getBoundingClientRect();
   const markerBox = marker.getBoundingClientRect();
   // The shared slot defines alignment; the rotating ring's painted box can be fractional.
-  expect(slot.right).toBeCloseTo(status.getBoundingClientRect().right, 2);
+  const read = page.getByRole('button', { name: 'Mark all read', exact: true }).element().getBoundingClientRect();
+  expect((slot.left + slot.right) / 2).toBeCloseTo((read.left + read.right) / 2, 2);
   expect((markerBox.left + markerBox.right) / 2).toBeCloseTo((slot.left + slot.right) / 2, 2);
   expect(markerBox.left).toBeGreaterThanOrEqual(slot.left);
   expect(markerBox.right).toBeLessThanOrEqual(slot.right);

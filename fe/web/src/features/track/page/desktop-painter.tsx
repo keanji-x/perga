@@ -223,7 +223,7 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
         </div>
       </PanelModule> : (parts.key === 'cards' || parts.key === 'temporary') ? <PanelModule key={parts.key} title={parts.title} bare
         moduleMarker={parts.key} titleFieldMarker={FIELD.moduleTitle}>
-        <ContextGroup title={parts.title} collapsible="controls" open={parts.key === 'cards' && (deps.workbenchDisclosure?.open ?? rows)}
+        <ContextGroup title={parts.title} collapsible="controls" companion={parts.key === 'cards' ? 'workbench' : undefined} open={parts.key === 'cards' && (deps.workbenchDisclosure?.open ?? rows)}
           onOpenChange={parts.key === 'cards' ? deps.workbenchDisclosure?.onOpenChange : undefined} secondaryAction={parts.key === 'cards' ? deps.cardsAction : undefined} actionVisibility="always">
           {open => open ? <>
             <div {...(parts.key === 'cards' ? { 'data-nc-card-inventory': '' } : {})}>{rows ? <ContextList aria-label={parts.key === 'cards' ? 'Workbench tools' : 'Temporary terminals'}>{children()}</ContextList> : children()}</div>

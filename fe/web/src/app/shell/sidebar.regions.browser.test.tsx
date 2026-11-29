@@ -274,7 +274,7 @@ it.each([200, 250])('keeps long shortcuts actionable with Areas hidden at height
 });
 
 
-it('uses the Today cadence and label column for adjacent collapsed folder headings', async () => {
+it('keeps collapsed folder headings on the Today label column with wider group spacing', async () => {
   const { preferences } = await scene(900);
   for (const label of ['Pinned', 'Focus', 'area Folder 0', 'area Folder 1']) {
     await button(`Collapse ${label}`).click();
@@ -299,8 +299,8 @@ it('uses the Today cadence and label column for adjacent collapsed folder headin
     const memory = button('Memory').element();
     expect(top(memory) - top(today)).toBeCloseTo(today.getBoundingClientRect().height + 4, 1);
     expect(Math.min(top(pinned), top(focus)) - top(memory)).toBeGreaterThan(stride);
-    expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(stride, 1);
-    expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 8, 1);
+    expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
+    expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
     const folders = first.closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
     const lastShortcut = top(focus) > top(pinned) ? focus : pinned;
     const above = top(folders) - lastShortcut.getBoundingClientRect().bottom;

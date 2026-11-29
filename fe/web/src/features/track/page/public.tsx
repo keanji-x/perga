@@ -679,15 +679,14 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
             aria-hidden={mobilePanelOpen ? true : undefined}
             inert={mobilePanelOpen}
           >
-          <PanelCard className={inventoryStyles.workCard}>
-            <ContextFrame>
+          <PanelCard className={inventoryStyles.workCard} companion>
+            <ContextFrame companion>
               {!compactViewport && panelHeader !== undefined && <div className={inventoryStyles.panelContext}>{panelHeader}</div>}
-              {hasDesktopConversations && <ContextGroup title="Conversations"
-                secondaryActionVisibility="always"
+              {hasDesktopConversations && <ContextGroup title="Conversations" companion="conversations"
                 secondaryAction={onMarkAllConversationsRead === undefined ? undefined : <ContextAction
-                  label="Mark all read" tooltip="Mark all read" icon="check-all" onClick={onMarkAllConversationsRead} />}
-                actionVisibility="always" action={onStartConversation === undefined ? undefined : <ContextAction
-                  label="New conversation" icon="plus" onClick={onStartConversation} />}>
+                  companion label="Mark all read" tooltip="Mark all read" icon="check-all" onClick={onMarkAllConversationsRead} />}
+                action={onStartConversation === undefined ? undefined : <ContextAction
+                  companion label="New conversation" icon="plus" onClick={onStartConversation} />}>
                 {desktopConversations}
               </ContextGroup>}
               {!compactViewport && panelContent !== undefined && <div className={inventoryStyles.panelContext}>{panelContent}</div>}

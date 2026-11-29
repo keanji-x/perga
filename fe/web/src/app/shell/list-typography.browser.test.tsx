@@ -82,7 +82,7 @@ it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side p
   const progressTitle = element(document.querySelector<HTMLElement>('[data-nc-work-inventory] h2'));
   expect(workbenchTitle.textContent).toBe('Workbench');
   expect(progressTitle.textContent).toBe('Progress');
-  assertRole(workbenchTitle, '--type-metadata');
+  assertRole(element(workbenchTitle.querySelector('button')), '--type-companion');
   assertRole(progressTitle, '--type-metadata');
 
 });
@@ -114,7 +114,7 @@ it('uses configured sidebar density and uses compact single-line contextual tool
     [element(document.querySelector<HTMLElement>('[data-nc-row="task:task-0"]')), element(document.querySelector<HTMLElement>('[data-nc-row="task:task-1"]'))],
     [element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"]')), element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat second"]'))],
   ];
-  for (const [index, [first, second]] of pairs.entries()) expect(second.getBoundingClientRect().top - first.getBoundingClientRect().top).toBeCloseTo(index === 0 ? 30 : 28, 0);
+  for (const [index, [first, second]] of pairs.entries()) expect(second.getBoundingClientRect().top - first.getBoundingClientRect().top).toBeCloseTo(index === 0 ? 32 : 28, 0);
 
 });
 

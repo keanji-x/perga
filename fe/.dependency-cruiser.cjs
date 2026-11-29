@@ -13,6 +13,8 @@ module.exports = {
     { name: 'layers-no-main-entry', severity: 'error', from: { path: '^(core/|web/src/(features|systems|ui)/)' }, to: { path: '^web/src/main\\.tsx$' } },
     { name: 'features-no-cross-domain', severity: 'error', from: { path: '^web/src/features/([^/]+)/' }, to: { path: '^web/src/features/', pathNot: '^web/src/features/$1/' } },
     { name: 'core-no-react', severity: 'error', from: { path: '^core/' }, to: { path: '(^|node_modules/)(react|react-dom)(/|$)' } },
+    // Cover the package root and resolved subpaths; an entry-only match would let features import primitives directly.
+    { name: 'base-ui-confined-to-ui', severity: 'error', from: { pathNot: '^web/src/ui/' }, to: { path: '(^|node_modules/)@base-ui/react(/|$)' } },
     { name: 'no-barrel-index', severity: 'error', from: { path: '(^|/)index\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$' }, to: { dependencyTypes: ['export', 'import'] } },
     { name: 'cards-public-entry-only', severity: 'error', from: { path: '^(core/|web/src/)', pathNot: '^web/src/systems/cards/' }, to: { path: '^web/src/systems/cards/(?!public\\.ts$)' } },
     { name: 'markdown-public-entry-only', severity: 'error', from: { path: '^(core/|web/src/)' }, to: { path: '^core/markdown/(?!public\\.ts$)' } },

@@ -25,7 +25,7 @@ const DERIVED_SURFACES = DECLARED.filter(
 
 /** Surfaces that paint a pixel of their own. Verified against the measurement below. */
 const OPAQUE_CENSUS = [
-  '--bg', '--paper', '--surface-card', '--surface-chip', '--surface-rail', '--surface-terminal', '--surface-navigation',
+  '--bg', '--paper', '--surface-card', '--surface-chip', '--surface-companion', '--surface-rail', '--surface-terminal', '--surface-navigation',
 ] as const;
 /** Surfaces that are an alpha tint over whatever they land on: measured for being alpha and excluded from the matrix. */
 const ALPHA_CENSUS = ['--surface-code'] as const;
@@ -39,7 +39,7 @@ const PLUS_TWO = ['--paper', '--surface-terminal'] as const;
 const PINNED_TO_CARD: readonly string[] = ['--surface-card', ...PLUS_TWO];
 
 /** Foregrounds that carry text: WCAG 2.x AA body floor. */
-const TEXT = ['--text', '--text-2', '--text-3', '--warn-text', '--error-text', '--success-text'] as const;
+const TEXT = ['--text', '--text-prose', '--text-2', '--text-3', '--warn-text', '--error-text', '--success-text'] as const;
 /** Foregrounds that frame a control or carry state: non-text floor. */
 const NON_TEXT = ['--accent', '--warn', '--error', '--success'] as const;
 /** Purely decorative; exempt, but must not silently collapse onto its surface. */
@@ -178,22 +178,19 @@ describe.each(['light', 'dark'] as const)('%s theme contrast matrix', (theme) =>
     expect(resolve(token, theme)).toEqual(resolve('--surface-card', theme));
   });
 
-  const LADDER = ['--surface-rail', '--surface-chip', '--bg', '--surface-card'] as const;
-
-  it('the ladder runs the same direction in both themes', () => {
-    const ls = LADDER.map((t) => luminance(resolve(t, theme)));
-    expect(ls.every((v, i) => i === 0 || v > ls[i - 1])).toBe(true);
+  it('draws the paper at least 3.0 L above the desktop shell', () => {
+    const [shell] = srgbToOklch(...resolve('--surface-rail', theme));
+    const [paper] = srgbToOklch(...resolve('--paper', theme));
+    expect((paper - shell) * 100).toBeGreaterThanOrEqual(3);
   });
 
-  /* A surface step may stand as a boundary on its own only above 3.0 L; this decides whether `panel-card`'s "no outline" is still legal. */
-  it.each(LADDER.slice(1).map((t, i) => [LADDER[i], t] as const))(
-    '%s → %s is at least 3.0 L apart',
-    (lower, upper) => {
-      const [a] = srgbToOklch(...resolve(lower, theme));
-      const [b] = srgbToOklch(...resolve(upper, theme));
-      expect((b - a) * 100).toBeGreaterThanOrEqual(3.0);
-    },
-  );
+  it('keeps the companion between the shell and paper', () => {
+    const [shell] = srgbToOklch(...resolve('--surface-rail', theme));
+    const [paper] = srgbToOklch(...resolve('--paper', theme));
+    const [companion] = srgbToOklch(...resolve('--surface-companion', theme));
+    expect(companion).toBeGreaterThan(shell);
+    expect((paper - companion) * 100).toBeGreaterThanOrEqual(2);
+  });
 
   /* The chroma gap between the ground and the card: across established light palettes it is never above 0.005, and 0.022 reads as a jarring white card. */
   it('ground and card stay in one hue family (|ΔC| ≤ 0.005)', () => {

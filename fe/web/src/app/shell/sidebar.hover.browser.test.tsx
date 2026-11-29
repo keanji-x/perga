@@ -161,8 +161,8 @@ it('keeps the clickable Area quieter and uses the same cadence as its Track rows
   expect(removedHeight).toBeGreaterThan(0);
   expect(areaRect.top).toBeCloseTo(areaTopBeforeEmptyCollapse - removedHeight, 3);
   expect(areaRect.height).toBeCloseTo(firstRect.height, 0);
-  expect(firstRect.top - areaRect.top).toBeCloseTo(31, 1);
-  expect(secondRect.top - firstRect.top).toBeCloseTo(30, 1);
+  expect(firstRect.top - areaRect.top).toBeCloseTo(32, 1);
+  expect(secondRect.top - firstRect.top).toBeCloseTo(32, 1);
   expect(nextRect.top - secondRect.bottom).toBeCloseTo(areaRect.top - emptyGroup.getBoundingClientRect().bottom, 2);
   for (const theme of ['light', 'dark']) {
     document.documentElement.dataset.theme = theme;

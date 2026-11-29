@@ -18,7 +18,6 @@ export const OPTIMIZED_DEPENDENCIES = Object.freeze([
   '@astryxdesign/core/HStack',
   '@astryxdesign/core/RadioList',
   '@astryxdesign/core/Selector',
-  '@astryxdesign/core/SideNav',
   '@astryxdesign/core/Text',
   '@astryxdesign/core/Thumbnail',
   '@astryxdesign/core/Tooltip',

@@ -14,6 +14,7 @@ TRACK_PATCH_FAILURES,TRACK_PATCH_TEXT,userVisibleTracks,type Track,
 import { SIDEBAR_SECTION_IDS,moveSidebarGroup,type SidebarGroupId,type SidebarMove,type SidebarSectionId } from '../../../../../core/view/sidebar-layout.ts';
 import { DELETE_TRACK_COPY } from '../../../features/track/delete-copy.ts';
 import { deleteAreaCopy } from '../../../features/area/delete-copy.ts';
+import { BrandMark } from '../../../ui/brand/mark.tsx';
 import { Icon, type IconName } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { Menu } from '../../../ui/menu/public.tsx';
@@ -253,7 +254,7 @@ export function Sidebar({
             aria-label="Go to Today"
             onClick={() => onGo({ name: 'today' })}
           >
-            <span className={rowLayout('leading')}><span className={styles.brandMark} aria-hidden="true" /></span>
+            <span className={rowLayout('leading')}><BrandMark variant="inline" className={styles.brandMark} /></span>
             <span className={styles.brandText}>Perga</span>
           </button>
         )}
@@ -270,8 +271,10 @@ export function Sidebar({
             <Icon name="panel-left" />
           </button>
         )}
-        <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
-        {collapsed && <SystemUpgradeBannerHost variant="collapsed" />}
+        {collapsed && <>
+          <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
+          <SystemUpgradeBannerHost variant="collapsed" />
+        </>}
         {!collapsed && (
           <div className={`${styles.brandActions} ${rowLayout('inlineActions')}`}>
             <DropdownMenu placement="below" button={{
@@ -400,6 +403,7 @@ export function Sidebar({
               )}
             />
             <span className={styles.userName} aria-hidden="true">{userLabel}</span>
+            <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
             <button
               type="button"
               data-nc-role="icon"

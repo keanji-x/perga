@@ -357,7 +357,7 @@ it('defers folded Workbench rows while keeping header actions and reopen destina
   };
   renderPage(content);
   const group = document.querySelector<HTMLElement>('[data-nc-desktop-panel] [data-nc-module="cards"]')!;
-  const disclosure = group.querySelector<HTMLButtonElement>('button[aria-labelledby]')!;
+  const disclosure = group.querySelector<HTMLButtonElement>('button[aria-expanded][aria-controls]')!;
   expect(disclosure).not.toBeNull();
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
   const tool = group.querySelector<HTMLButtonElement>('[data-nc-row="tool:server"] button')!;
