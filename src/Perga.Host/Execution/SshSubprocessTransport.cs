@@ -12,7 +12,6 @@ public sealed class SshSubprocessTransport : ISubprocessTransport
     private readonly SshTargetConfig _config;
     private readonly object _cacheLock = new();
     private readonly Func<CancellationToken, Task<string>>? _resolveTerminalBridge;
-    private volatile string? _shellAgent;
     private string? _resolvedNodePath;
     private string? _resolvedBridgeScriptPath;
 
@@ -26,9 +25,8 @@ public sealed class SshSubprocessTransport : ISubprocessTransport
 
     public CommandInvocation PrepareSessionLaunch(CommandInvocation invocation, IReadOnlyCollection<string> preservedEnvironment)
     {
-        var bridge = _shellAgent ?? ResolveShellAgentAsync().GetAwaiter().GetResult();
+        var bridge = ResolveShellAgentAsync().GetAwaiter().GetResult();
         if (bridge is null) return invocation;
-        _shellAgent = bridge;
         return invocation.WithWorkspaceShell(bridge,
             preservedEnvironment.Concat(_config.ExtraEnv.Keys).Where(SshCommandBuilder.IsValidPosixEnvName));
     }

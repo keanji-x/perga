@@ -411,6 +411,11 @@ public sealed class ExecutionTargetIntegrationTests
             await using var handle = transport.StartInteractive(launch);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             Assert.Equal($"{workspace}|target|provider", await handle.ReadStdoutLineAsync(deadline.Token));
+            if (supported)
+            {
+                await File.WriteAllTextAsync(bridge, "#!/bin/sh\nexit 2\n");
+                Assert.Same(original, transport.PrepareSessionLaunch(original, ["PROVIDER_SETTING"]));
+            }
         }
         finally
         {

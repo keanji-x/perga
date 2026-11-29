@@ -39,6 +39,11 @@ public sealed class SubprocessTransportTests
             await using var handle = transport.StartInteractive(launch);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             Assert.Equal("explicit provider value", await handle.ReadStdoutLineAsync(deadline.Token));
+            if (supported)
+            {
+                await File.WriteAllTextAsync(bridge, "#!/bin/sh\nexit 2\n");
+                Assert.Same(original, transport.PrepareSessionLaunch(original, ["PROVIDER_SETTING"]));
+            }
         }
         finally { workspace.Delete(recursive: true); }
     }

@@ -33,12 +33,11 @@ public interface ISubprocessTransport
 public sealed class LocalSubprocessTransport : ISubprocessTransport
 {
     public static LocalSubprocessTransport Instance { get; } = new();
-    private readonly Lazy<string?> _shellAgent;
+    private readonly Func<string?>? _resolveTerminalBridge;
 
     public LocalSubprocessTransport(Func<string?>? resolveTerminalBridge = null)
     {
-        _shellAgent = new(() => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
-            ? ResolveShellAgent(resolveTerminalBridge?.Invoke()) : null);
+        _resolveTerminalBridge = resolveTerminalBridge;
     }
 
     public bool IsLocal => true;
@@ -46,8 +45,12 @@ public sealed class LocalSubprocessTransport : ISubprocessTransport
     public ISubprocessHandle StartInteractive(CommandInvocation invocation) =>
         StdioSubprocess.Start(invocation);
 
-    public CommandInvocation PrepareSessionLaunch(CommandInvocation invocation, IReadOnlyCollection<string> preservedEnvironment) =>
-        _shellAgent.Value is { } bridge ? invocation.WithWorkspaceShell(bridge, preservedEnvironment) : invocation;
+    public CommandInvocation PrepareSessionLaunch(CommandInvocation invocation, IReadOnlyCollection<string> preservedEnvironment)
+    {
+        var bridge = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
+            ? ResolveShellAgent(_resolveTerminalBridge?.Invoke()) : null;
+        return bridge is null ? invocation : invocation.WithWorkspaceShell(bridge, preservedEnvironment);
+    }
 
     public string ResolveNodeExecutable(string? configuredExecutable, IReadOnlyDictionary<string, string>? environment) =>
         OarNodeResolver.ResolveNode24Executable(configuredExecutable, environment);
