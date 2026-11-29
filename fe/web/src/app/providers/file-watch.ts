@@ -10,14 +10,21 @@ export function watchTrackFiles(
   watchUrl?: string,
 ): () => void {
   let source: EventSource | undefined;
+  let hasOpened = false;
+  function onOpen() {
+    if (hasOpened) onChange();
+    else hasOpened = true;
+  }
+
   function connect() {
     if (watchUrl === undefined || typeof EventSource === 'undefined') return;
+    hasOpened = false;
     source = new EventSource(watchUrl);
-    source.addEventListener('open', onChange);
+    source.addEventListener('open', onOpen);
     source.addEventListener('changed', onChange);
   }
   function disconnect() {
-    source?.removeEventListener('open', onChange);
+    source?.removeEventListener('open', onOpen);
     source?.removeEventListener('changed', onChange);
     source?.close();
     source = undefined;
