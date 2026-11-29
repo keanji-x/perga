@@ -61,10 +61,10 @@ it('keeps draft text through draining, restart, and build changes and displays t
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Refresh' })).toHaveLength(1));
   expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Keep my unsent draft');
   expect(screen.getByText('w2')).toBeTruthy();
-  act(() => sink.frame({ type: 'event', meta: { id: 0, eventVersion: 1 }, event: { ev: 'system.upgrade_status', data: { draining: false, activeDispatches: 0, receipt: { jobId: 'j1', oldReleaseId: 'r1', newReleaseId: 'r2', status: 'completed', error: null, rollbackError: null, notifyTrackId: null, finishedAt: 100, changed: ['web'] } } } }));
+  act(() => sink.frame({ type: 'event', meta: { id: 0, eventVersion: 1 }, event: { ev: 'system.upgrade_status', data: { draining: false, activeDispatches: 0, receipt: { jobId: 'j1', oldReleaseId: 'r1', newReleaseId: 'r2', status: 'succeeded', error: null, rollbackError: null, notifyTrackId: null, finishedAt: 100, changed: ['web'] } } } }));
   expect(screen.getByText('Latest upgrade receipt')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Dismiss upgrade receipt' }));
-  expect(screen.getAllByText(/Upgrade completed/)).toHaveLength(1); // Settings retains the receipt.
+  expect(screen.getAllByText(/Upgrade succeeded/)).toHaveLength(1); // Settings retains the receipt.
   expect(screen.getAllByRole('button', { name: 'Refresh' })).toHaveLength(1);
 });
 

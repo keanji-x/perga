@@ -135,14 +135,56 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
         if (releaseId is null && !hostVersion.StartsWith('v'))
             return true;
         if (TryVersion(releaseId ?? hostVersion, out var currentVersion) && TryVersion(latest, out var latestVersion))
-            return latestVersion > currentVersion;
+            return latestVersion.CompareTo(currentVersion) > 0;
         return releaseId is null || !string.Equals(releaseId, latest, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool TryVersion(string value, out Version? version)
+    private static bool TryVersion(string value, out SemVer version)
     {
-        version = null;
-        return Regex.IsMatch(value, @"\Av?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z") &&
-            Version.TryParse(value.TrimStart('v'), out version);
+        const string identifier = @"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
+        var match = Regex.Match(value,
+            $@"\Av?(?<core>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:-(?<prerelease>{identifier}(?:\.{identifier})*))?\z");
+        version = default;
+        if (!match.Success)
+            return false;
+
+        var core = match.Groups["core"].Value.Split('.');
+        var prerelease = match.Groups["prerelease"];
+        version = new(core, prerelease.Success ? prerelease.Value.Split('.') : []);
+        return true;
+    }
+
+    private readonly record struct SemVer(string[] Core, string[] Prerelease)
+    {
+        public int CompareTo(SemVer other)
+        {
+            for (var i = 0; i < Core.Length; i++)
+            {
+                var comparison = CompareNumeric(Core[i], other.Core[i]);
+                if (comparison != 0) return comparison;
+            }
+
+            if (Prerelease.Length == 0 || other.Prerelease.Length == 0)
+                return other.Prerelease.Length.CompareTo(Prerelease.Length);
+
+            for (var i = 0; i < Math.Min(Prerelease.Length, other.Prerelease.Length); i++)
+            {
+                var left = Prerelease[i];
+                var right = other.Prerelease[i];
+                var leftNumeric = left.All(char.IsAsciiDigit);
+                var rightNumeric = right.All(char.IsAsciiDigit);
+                if (leftNumeric != rightNumeric) return leftNumeric ? -1 : 1;
+                var comparison = leftNumeric ? CompareNumeric(left, right) : string.Compare(left, right, StringComparison.Ordinal);
+                if (comparison != 0) return comparison;
+            }
+
+            return Prerelease.Length.CompareTo(other.Prerelease.Length);
+        }
+
+        private static int CompareNumeric(string left, string right)
+        {
+            var comparison = left.Length.CompareTo(right.Length);
+            return comparison != 0 ? comparison : string.Compare(left, right, StringComparison.Ordinal);
+        }
     }
 }
