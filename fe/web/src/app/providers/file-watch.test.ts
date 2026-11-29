@@ -70,28 +70,31 @@ it('watches the encoded Report path while visible and reconnects on return', () 
   expect(changed).toHaveBeenCalledTimes(4);
 });
 
-it('revalidates when the stream first opens and when it reconnects', () => {
+it('revalidates on automatic reconnect but skips the first open of each stream', () => {
   const { transport, unauthorized, client, sources, visibility } = setup();
   const changed = vi.fn();
   const files = createTrackWorkspaceFilesPort(transport, unauthorized, 'track', client);
   const stop = files.watch?.('page.html', changed);
   try {
     sources[0]?.dispatchEvent(new Event('open'));
-    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
     sources[0]?.dispatchEvent(new Event('open'));
-    expect(changed).toHaveBeenCalledTimes(2);
+    expect(changed).toHaveBeenCalledTimes(1);
 
     visibility(true);
     sources[0]?.dispatchEvent(new Event('open'));
-    expect(changed).toHaveBeenCalledTimes(2);
+    expect(changed).toHaveBeenCalledTimes(1);
     visibility(false);
+    expect(changed).toHaveBeenCalledTimes(2);
     sources[1]?.dispatchEvent(new Event('open'));
-    expect(changed).toHaveBeenCalledTimes(4);
+    expect(changed).toHaveBeenCalledTimes(2);
+    sources[1]?.dispatchEvent(new Event('open'));
+    expect(changed).toHaveBeenCalledTimes(3);
   } finally {
     stop?.();
   }
   sources[1]?.dispatchEvent(new Event('open'));
-  expect(changed).toHaveBeenCalledTimes(4);
+  expect(changed).toHaveBeenCalledTimes(3);
 });
 
 it.each(['/outside/log.txt', '~/log.txt'])('uses the same path for a card watch and raw read of %s', path => {

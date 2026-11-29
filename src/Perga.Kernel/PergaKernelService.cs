@@ -884,15 +884,8 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     {
         var env = await ResolveTrackExecutionEnvironmentAsync(trackId, ct).ConfigureAwait(false);
         var mounted = await Actors.GetOrActivate(trackId).EnsureMountedAsync(ct).ConfigureAwait(false);
-        try
-        {
-            return await env.Files.BrowseOrReadWorkspaceFileAsync(mounted.MergedCwd, relativePath, maxBytes, ct)
-                .ConfigureAwait(false);
-        }
-        catch (KernelException ex) when (ex.Code == KernelErrorCode.NotFound)
-        {
-            throw new KernelException(KernelErrorCode.PathNotFound, ex.Message, ex.NextStep, ex);
-        }
+        return await TranslatePathNotFoundAsync(() => env.Files.BrowseOrReadWorkspaceFileAsync(
+            mounted.MergedCwd, relativePath, maxBytes, ct)).ConfigureAwait(false);
     }
 
     public async Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(
@@ -900,7 +893,8 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     {
         var env = await ResolveTrackExecutionEnvironmentAsync(trackId, ct).ConfigureAwait(false);
         var mounted = await Actors.GetOrActivate(trackId).EnsureMountedAsync(ct).ConfigureAwait(false);
-        return await env.Files.PrepareWorkspaceFileWatchAsync(mounted.MergedCwd, path, ct).ConfigureAwait(false);
+        return await TranslatePathNotFoundAsync(() => env.Files.PrepareWorkspaceFileWatchAsync(
+            mounted.MergedCwd, path, ct)).ConfigureAwait(false);
     }
 
     public async Task<(string Path, Stream Content)> OpenWorkspaceRawFileAsync(
@@ -910,9 +904,20 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     {
         var env = await ResolveTrackExecutionEnvironmentAsync(trackId, ct).ConfigureAwait(false);
         var mounted = await Actors.GetOrActivate(trackId).EnsureMountedAsync(ct).ConfigureAwait(false);
-        return await env.Files
-            .OpenWorkspaceRawFileAsync(mounted.MergedCwd, relativePath, ct)
-            .ConfigureAwait(false);
+        return await TranslatePathNotFoundAsync(() => env.Files.OpenWorkspaceRawFileAsync(
+            mounted.MergedCwd, relativePath, ct)).ConfigureAwait(false);
+    }
+
+    private static async Task<T> TranslatePathNotFoundAsync<T>(Func<Task<T>> operation)
+    {
+        try
+        {
+            return await operation().ConfigureAwait(false);
+        }
+        catch (KernelException ex) when (ex.Code == KernelErrorCode.NotFound)
+        {
+            throw new KernelException(KernelErrorCode.PathNotFound, ex.Message, ex.NextStep, ex);
+        }
     }
 
     public async Task<WorkspaceFileSearchResultDto> SearchWorkspaceFilesAsync(

@@ -242,17 +242,36 @@ public sealed class WorkspaceFileWatchTests
     }
 
     [Theory]
-    [InlineData("bad\0path", HttpStatusCode.BadRequest)]
-    [InlineData("missing-parent/note.txt", HttpStatusCode.NotFound)]
-    public async Task WatchRejectsInvalidPathsAndMissingParents(string path, HttpStatusCode status)
+    [InlineData("/watch", "bad\0path", HttpStatusCode.BadRequest, "invalid_argument")]
+    [InlineData("", "missing-parent/note.txt", HttpStatusCode.NotFound, "path_not_found")]
+    [InlineData("/raw", "missing-parent/note.txt", HttpStatusCode.NotFound, "path_not_found")]
+    [InlineData("/watch", "missing-parent/note.txt", HttpStatusCode.NotFound, "path_not_found")]
+    public async Task WorkspaceFileRoutesReturnExpectedPathErrors(
+        string routeSuffix, string path, HttpStatusCode status, string code)
     {
         await using var cluster = new PergaHostTestCluster();
         var (trackId, _) = await cluster.CreateTrackAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var response = await cluster.AuthenticatedClient.GetAsync(
-            $"/api/v1/tracks/{trackId}/files/watch?path={Uri.EscapeDataString(path)}",
+            $"/api/v1/tracks/{trackId}/files{routeSuffix}?path={Uri.EscapeDataString(path)}",
             HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         Assert.Equal(status, response.StatusCode);
+        using var failure = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+        Assert.Equal(code, failure.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task WorkspaceFileRoutesKeepNotFoundForMissingTracks()
+    {
+        await using var cluster = new PergaHostTestCluster();
+        foreach (var routeSuffix in new[] { "", "/raw", "/watch" })
+        {
+            using var response = await cluster.AuthenticatedClient.GetAsync(
+                $"/api/v1/tracks/missing/files{routeSuffix}?path=note.txt");
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            using var failure = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("not_found", failure.RootElement.GetProperty("code").GetString());
+        }
     }
 
     private static async Task<long> ReadChangeAsync(StreamReader reader, CancellationToken ct)
