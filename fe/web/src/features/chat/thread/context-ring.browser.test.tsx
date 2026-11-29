@@ -10,6 +10,8 @@ afterEach(cleanup);
 it('updates the semantic reading immediately while the arc consumes the shared spring', () => {
   const usage = { used_tokens: 1000, context_window: 10000, percent: 10, at_ms: 0 };
   const { container, rerender } = render(<ContextRing usage={usage} />);
+  const size = container.querySelector('svg')!.getBoundingClientRect();
+  expect([size.width, size.height]).toEqual([14, 14]);
   const fill = container.querySelector('circle + circle')!;
   expect(fill.getAnimations()).toHaveLength(0);
   expect(getComputedStyle(fill).transitionProperty).toBe('none');

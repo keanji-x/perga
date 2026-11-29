@@ -1,19 +1,24 @@
+import { useLayoutEffect, useRef, type FocusEvent, type ReactNode, type RefObject } from 'react';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
-// A run of tool calls, one or more, as Astryx's `ChatToolCalls`, with what the reader did to it
-// (open state, opened failure details, focus) held outside the vendor's element.
-
-import { useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react';
-import { ChatToolCalls, type ChatToolCallItem } from '@astryxdesign/core/Chat';
-import { createPortal } from 'react-dom';
-
-import { useState } from '../../../ui/state/public.ts';
+import { ChronologyFold, ChronologyLine } from '../../../ui/thread/chronology.tsx';
 import { restoreDrawerFocus } from '../../../ui/drawer/restore-focus.ts';
-
-import styles from './activity-groups.module.css';
 import type { ConversationActivity } from '../../../../../core/domain/conversation.ts';
 import type { KeyedTranscriptGroup } from '../../../../../core/domain/conversation-groups.ts';
+import styles from './activity-groups.module.css';
 
-/** What the reader did to one run of calls, kept across the vendor's element. */
+export type ExecutionCall = Readonly<{
+  key: string;
+  name: string;
+  target?: string;
+  status: 'complete' | 'error' | 'running';
+  durationMs: number | null;
+  errorMessage?: string;
+  detail?: ReactNode;
+}>;
+
+/** What the reader did to one run of calls, kept across transcript updates. */
 export type ToolCallGroupUi = Readonly<{
   expanded: boolean;
   /** The calls, by their `key`, whose failure detail the reader has open. */
@@ -33,133 +38,94 @@ export function withDetailOpen(ui: ToolCallGroupUi, key: string, open: boolean):
   return { ...ui, openedDetails };
 }
 
-/** Whether the group, as the reader sees it, shows a call still running (the vendor's spinner), so `ChatThread` can keep its own `Working` mark down. */
-export function toolCallGroupShowsRunning(
-  calls: readonly ChatToolCallItem[], expanded: boolean,
-): boolean {
-  const running = (call: ChatToolCallItem | undefined) => call?.status === 'running';
-  return expanded ? calls.some(running) : running(calls[calls.length - 1]);
+export function toolCallGroupShowsRunning(calls: readonly ConversationActivity[], expanded: boolean): boolean {
+  return expanded ? calls.some(call => call.state === 'running') : calls.at(-1)?.state === 'running';
 }
 
-export type ToolCallGroupProps = Readonly<{
-  /** One or more: Astryx draws one call inline without the group header, two or more as a group. Each carries its activity id as `key`. */
-  calls: readonly ChatToolCallItem[];
-  /** The run's carried key — what `ChatThread` keys this element on — stamped as `data-nc-entry` for `useToolCallFocus`. */
+type ToolCallGroupProps = Readonly<{
+  calls: readonly ExecutionCall[];
   entry: string;
   ui: ToolCallGroupUi;
   onExpandedChange: (expanded: boolean) => void;
   onDetailOpenChange: (key: string, open: boolean) => void;
-  /** Execution evidence for the tail of this transcript. */
   live: boolean;
-  /** A quiet-sync summary owns the motion while its active child keeps its status. */
   showMotion: boolean;
 }>;
 
+function callMark(call: ExecutionCall, live: boolean, showMotion: boolean) {
+  if (call.status === 'complete') return <Icon name="check" size="xs" />;
+  if (call.status === 'error') return <ActivityIndicator state="failed" />;
+  if (!live) return <span data-nc-unconfirmed="" title="Completion unconfirmed"><Icon name="info" size="xs" /></span>;
+  return showMotion ? <ActivityIndicator state="working" /> : null;
+}
+
+function callLabel(call: ExecutionCall) {
+  return <span className={styles.call}>
+    <span className={styles.name}>{call.name}</span>{call.target !== undefined && <code className={styles.target}>{call.target}</code>}
+  </span>;
+}
+
+function executionStatus(call: ExecutionCall, live: boolean) {
+  if (call.status === 'error') return 'Failed';
+  if (call.status === 'complete') return 'Completed';
+  return live ? 'Running' : null;
+}
+
+function accessibleCallName(call: ExecutionCall, live: boolean) {
+  const status = call.status === 'error' && call.errorMessage !== undefined
+    ? `Error: ${call.errorMessage}`
+    : executionStatus(call, live);
+  return [status, call.name, call.target].filter(Boolean).join(' ');
+}
+
+function activityDuration(durationMs: number | null): string | undefined {
+  if (durationMs === null || durationMs < 1_000) return undefined;
+  const tenths = Math.round(durationMs / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
+  const seconds = Math.round(durationMs / 1_000);
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+}
+
 export function ToolCallGroup({ calls, entry, ui, onExpandedChange, onDetailOpenChange, live, showMotion }: ToolCallGroupProps) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const [statusHosts, setStatusHosts] = useState<readonly HTMLElement[]>([]);
-  // Astryx owns row/detail focus and live execution spinners; only unfinished non-live calls swap to an unconfirmed badge.
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const hosts = !live && root !== null
-      ? [...root.querySelectorAll<HTMLElement>('[role="progressbar"]')] : [];
-    setStatusHosts(previous => previous.length === hosts.length && previous.every((host, index) => host === hosts[index])
-      ? previous : hosts);
-  }, [calls, live, ui.expanded]);
-  /* True while this component is pressing rows itself, so the watcher below
-     does not mistake its own presses for the reader's. */
-  const replaying = useRef(false);
-  /* The calls the vendor had drawn rows for as of the last replay: a replay is once per rebuild, not once per effect run — StrictMode runs the mount effect twice before the first press has landed. */
-  const drawn = useRef<string | null>(null);
-  const { expanded, openedDetails } = ui;
-  /* After every commit rather than on a dependency: `calls` is a fresh array each render. */
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (root === null) return;
-    const drawing = calls.map((call) => call.key).join('\u001F');
-    if (drawn.current === drawing) return;
-    drawn.current = drawing;
-    const rows = detailRows(root);
-    replaying.current = true;
-    try {
-      detailCalls(calls).forEach((call, index) => {
-        if (call.key !== undefined && openedDetails.has(call.key) && !detailIsOpen(root, call.key)) rows[index]?.click();
-      });
-    } finally {
-      replaying.current = false;
-    }
+  const grouped = calls.length > 1;
+  const count = `${calls.length} tool calls`;
+  const latest = calls[calls.length - 1];
+  const duration = activityDuration(calls.reduce((sum, call) => sum + (call.status === 'running' ? 0 : call.durationMs ?? 0), 0));
+  const rows = calls.map(call => {
+    const mark = callMark(call, live, showMotion && (!grouped || ui.expanded));
+    const label = callLabel(call);
+    const status = executionStatus(call, live);
+    const time = call.status === 'running' ? undefined : activityDuration(call.durationMs);
+    return call.detail === undefined
+      ? <ChronologyLine key={call.key} mark={mark} meta={time}>
+          {status !== null && <VisuallyHidden>{status}. </VisuallyHidden>}{label}
+        </ChronologyLine>
+      : <ChronologyFold key={call.key} call={call.key} mark={mark} label={accessibleCallName(call, live)} summary={label} meta={time}
+          open={ui.openedDetails.has(call.key)} onOpenChange={open => onDetailOpenChange(call.key, open)}>{call.detail}</ChronologyFold>;
   });
-
-  const noteToggle = (event: SyntheticEvent<HTMLElement>) => {
-    const root = rootRef.current;
-    if (replaying.current || root === null || !(event.target instanceof Element)) return;
-    const row = event.target.closest<HTMLElement>('[role="button"]');
-    /* Both rows and the header expose aria-expanded in Astryx 0.6.3.
-       The direct-child header reports through onExpandedChange. */
-    if (row === null || row === headerOf(root) || !root.contains(row)) return;
-    const call = detailCalls(calls)[detailRows(root).indexOf(row)];
-    if (call?.key === undefined) return;
-    onDetailOpenChange(call.key, !detailIsOpen(root, call.key));
-  };
-
-  return (
-    <>
-      <ChatToolCalls
-        ref={rootRef}
-        className={styles.group}
-        /* A lone call is one row, not a group of one. */
-        {...(calls.length > 1 ? { role: 'group', 'aria-label': `${calls.length} tool calls` } : {})}
-        isExpanded={expanded}
-        onExpandedChange={onExpandedChange}
-        onClick={noteToggle}
-        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-          if (event.key === 'Enter' || event.key === ' ') noteToggle(event);
-        }}
-        data-nc-entry={entry}
-        {...(showMotion ? { 'data-nc-live': '' } : {})}
-        calls={[...calls]}
-      />
-      {statusHosts.map((host, index) => host.parentElement !== null
-        ? createPortal(<span className={styles.unconfirmed} data-nc-unconfirmed="" title="Completion unconfirmed" aria-hidden="true"><Icon name="info" size="xs" /></span>, host.parentElement, String(index))
-        : null)}
-    </>
-  );
+  return <div className={styles.group} data-nc-entry={entry} data-nc-chronology=""
+    data-nc-live={showMotion ? '' : undefined} role={grouped ? 'group' : undefined} aria-label={grouped ? count : undefined}>
+    {grouped ? <ChronologyFold mark={!ui.expanded && callMark(latest, live, showMotion)}
+      label={ui.expanded ? count : `${accessibleCallName(latest, live)} ${calls.length}`}
+      summary={ui.expanded ? count : <span className={styles.call}>
+        <strong className={styles.name}>{count} ·</strong> {callLabel(latest)}
+      </span>}
+      meta={ui.expanded ? undefined : duration}
+      open={ui.expanded} onOpenChange={onExpandedChange} keepMounted>{rows}</ChronologyFold> : rows}
+  </div>;
 }
 
-/** The calls the vendor makes rows-with-a-button of, in the order it draws them. */
-function detailCalls(calls: readonly ChatToolCallItem[]): readonly ChatToolCallItem[] {
-  return calls.filter((call) => call.resultDetail != null);
+function callAround(element: Element): string | null {
+  const call = element.closest('[data-nc-call], [data-nc-detail]');
+  return call?.getAttribute('data-nc-call') ?? call?.getAttribute('data-nc-detail') ?? null;
 }
 
-/** Those rows, in DOM order — the same order — excluding anything a detail itself contains. */
-function detailRows(root: HTMLElement): readonly HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>('[role="button"][aria-expanded]')]
-    .filter((row) => row !== headerOf(root) && row.closest('[data-nc-detail]') === null);
+function rowOf(root: HTMLElement, key: string): HTMLElement | undefined {
+  return [...root.querySelectorAll<HTMLElement>('[data-nc-call]')].find(row => row.dataset.ncCall === key);
 }
 
-/** Whether the vendor is showing `key`'s detail: it mounts the detail only while open. */
-function detailIsOpen(root: HTMLElement, key: string): boolean {
-  return [...root.querySelectorAll('[data-nc-detail]')].some((detail) => detail.getAttribute('data-nc-detail') === key);
-}
-
-/** The key of the call whose row, or whose open detail, `element` is in; `null` for the header or anything else. */
-function callAround(root: HTMLElement, calls: readonly ChatToolCallItem[], element: Element): string | null {
-  const detail = element.closest('[data-nc-detail]');
-  if (detail !== null && root.contains(detail)) return detail.getAttribute('data-nc-detail');
-  const row = element.closest<HTMLElement>('[role="button"][aria-expanded]');
-  if (row === null || row === headerOf(root) || !root.contains(row)) return null;
-  return detailCalls(calls)[detailRows(root).indexOf(row)]?.key ?? null;
-}
-
-/** The row-with-a-button the vendor draws for call `key`, if it draws one. */
-function rowOf(root: HTMLElement, calls: readonly ChatToolCallItem[], key: string): HTMLElement | undefined {
-  const index = detailCalls(calls).findIndex((call) => call.key === key);
-  return index === -1 ? undefined : detailRows(root)[index];
-}
-
-/** The group header is a direct child; detail rows carry aria-expanded too. A lone call has none: its row sits inside a wrapper. */
 function headerOf(root: HTMLElement): HTMLElement | null {
-  return root.querySelector<HTMLElement>(':scope > [role="button"][aria-expanded]');
+  return root.querySelector<HTMLElement>(':scope > [data-nc-chronology-toggle]:not([data-nc-call])');
 }
 
 /** The transcript's element for the entry keyed `key`: every child `ChatThread` draws for an entry carries `data-nc-entry`. */
@@ -175,7 +141,7 @@ function isRun(entry: KeyedTranscriptGroup): boolean {
   return entry.activities !== null;
 }
 
-/** A run of two or more calls — the vendor's group, with a header; one call is drawn inline. */
+/** A run of two or more calls with a header. */
 function isGroup(entry: KeyedTranscriptGroup): boolean {
   return entry.activities !== null && entry.activities.length > 1;
 }
@@ -193,7 +159,6 @@ export type ToolCallFocusHost = Readonly<{
 /** The transcript-level half of where focus goes when the element under it goes. */
 export function useToolCallFocus(
   entries: readonly KeyedTranscriptGroup[],
-  callsOf: (activities: readonly ConversationActivity[]) => readonly ChatToolCallItem[],
   uiOf: (run: string) => ToolCallGroupUi,
 ): ToolCallFocusHost {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -211,8 +176,7 @@ export function useToolCallFocus(
     element.removeAttribute('data-nc-landing');
   };
 
-  /* After every commit, and after every child's own layout effect — a
-     `ToolCallGroup`'s replay presses rows but moves no focus. */
+  // Recover focus after the rendered history or disclosure changes.
   useLayoutEffect(() => {
     const thread = ref.current;
     const was = shown.current;
@@ -235,7 +199,7 @@ export function useToolCallFocus(
     note.current = null;
     if (!dropped && !closedUnder) return;
 
-    const target = landingFor(thread, entries, was, focused, callsOf, uiOf);
+    const target = landingFor(thread, entries, was, focused, uiOf);
     if (target === null) return;
     if (!target.hasAttribute('tabindex')) {
       target.tabIndex = -1;
@@ -258,7 +222,7 @@ export function useToolCallFocus(
       if (child === null || entry?.activities == null) { note.current = null; return; }
       note.current = {
         run: entry.key,
-        call: isGroup(entry) ? callAround(child, callsOf(entry.activities), event.target) : entry.activities[0].id,
+        call: isGroup(entry) ? callAround(event.target) : entry.activities[0].id,
       };
     },
     onBlur: (event) => {
@@ -274,7 +238,6 @@ function landingFor(
   entries: readonly KeyedTranscriptGroup[],
   was: readonly KeyedTranscriptGroup[],
   focused: FocusNote,
-  callsOf: (activities: readonly ConversationActivity[]) => readonly ChatToolCallItem[],
   uiOf: (run: string) => ToolCallGroupUi,
 ): HTMLElement | null {
   /* The same call wherever it is drawn now — its row, when it has one and that row is shown — else the same run. */
@@ -285,7 +248,7 @@ function landingFor(
     const root = entryRoot(thread, same.key);
     if (root === null) return null;
     const shown = !isGroup(same) || uiOf(same.key).expanded;
-    const row = focused.call !== null && shown ? rowOf(root, callsOf(same.activities), focused.call) : undefined;
+    const row = focused.call !== null && shown ? rowOf(root, focused.call) : undefined;
     return row ?? (isGroup(same) ? headerOf(root) : root);
   }
   /* Where the run stood: before the first still-shown entry after it; at the end when only earlier entries survive; before everything when none do — unless the window went back. */

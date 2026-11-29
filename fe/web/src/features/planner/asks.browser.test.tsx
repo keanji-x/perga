@@ -34,26 +34,19 @@ for (const options of [["合并", "暂不合并"], []]) {
   });
 }
 
-it('scopes softened handle icon tokens to the drawer chrome while keeping ask content icon tokens intact', async () => {
+it('keeps the pending-input drawer borderless and the disclosure quiet', async () => {
   await page.viewport(800, 600);
-  render(
+  const { container } = render(
     <PlannerAskDrawer
       asks={[{ askId: 1, questions: [{ title: 'Approve?', options: ['Yes', 'No'] }], delivery: 'wake' }]}
       onAnswer={vi.fn<AnswerAsk>()}
     />,
   );
-  const resolveColor = (host: HTMLElement, variable: string) => {
-    const probe = document.createElement('span');
-    probe.style.color = `var(${variable})`;
-    host.appendChild(probe);
-    const computed = getComputedStyle(probe).color;
-    probe.remove();
-    return computed;
-  };
+  const drawer = container.querySelector('[data-nc-composer-drawer]')!;
+  expect(getComputedStyle(drawer).borderWidth).toBe('0px');
   const toggle = screen.getByRole('button', { name: 'Collapse Questions' });
-  const asks = document.querySelector<HTMLElement>('[data-nc-asks]')!;
-  expect(resolveColor(toggle, '--color-icon-secondary')).toBe(resolveColor(document.documentElement, '--hairline-strong'));
-  expect(resolveColor(toggle, '--color-icon-primary')).toBe(resolveColor(document.documentElement, '--text-3'));
-  expect(resolveColor(asks, '--color-icon-secondary')).toBe(resolveColor(document.documentElement, '--text-2'));
-  expect(resolveColor(asks, '--color-icon-primary')).toBe(resolveColor(document.documentElement, '--text'));
+  const ink = document.createElement('span');
+  ink.style.color = 'var(--text-3)';
+  container.append(ink);
+  expect(getComputedStyle(toggle.querySelector('svg')!).color).toBe(getComputedStyle(ink).color);
 });

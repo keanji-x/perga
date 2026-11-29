@@ -30,25 +30,29 @@ function renderForm() {
   );
 }
 
-/* The centered composer keeps its soft shadow through field and chip focus. */
+/* The centered composer adds a focus highlight to its resting shadow. */
 describe('the composer surface', () => {
-  /* `--shadow-float` is supplied because this project loads CSS Modules
-   * without `styles/tokens.css`, and an undefined `var()` makes the whole declaration invalid. */
+  /* `--shadow-sheet` is supplied because this project loads CSS Modules
+   * without the production stylesheet. */
   beforeEach(() => {
-    document.documentElement.style.setProperty('--shadow-float', '0px 2px 8px rgba(0, 0, 0, 0.08)');
+    document.documentElement.style.setProperty('--shadow-sheet', '0px 2px 8px rgba(0, 0, 0, 0.08)');
+    document.documentElement.style.setProperty('--rule-hairline', '1px');
+    document.documentElement.style.setProperty('--accent-soft', 'rgba(0, 30, 70, 0.15)');
   });
   afterEach(() => {
-    document.documentElement.style.removeProperty('--shadow-float');
+    document.documentElement.style.removeProperty('--shadow-sheet');
+    document.documentElement.style.removeProperty('--rule-hairline');
+    document.documentElement.style.removeProperty('--accent-soft');
   });
 
   function composerBody(): HTMLElement {
     const editable = screen.getByLabelText('What this track should do');
-    const body = editable.closest('[data-density] > *');
+    const body = editable.closest('[data-nc-composer-surface]');
     if (!(body instanceof HTMLElement)) throw new Error('composer body not found');
     return body;
   }
 
-  it('keeps its floating shadow without a border, outline, or focus ring on focus and blur', async () => {
+  it('keeps its air shadow and adds a subtle highlight on keyboard focus', async () => {
     renderForm();
     const field = screen.getByLabelText('What this track should do');
     /* The page focuses the field on arrival. */
@@ -61,7 +65,7 @@ describe('the composer surface', () => {
     expect(getComputedStyle(composerBody()).borderWidth).toBe('0px');
     expect(getComputedStyle(composerBody()).outlineStyle).toBe('none');
     field.focus();
-    expect(getComputedStyle(composerBody()).boxShadow).toBe(restingShadow);
+    expect(getComputedStyle(composerBody()).boxShadow).not.toBe(restingShadow);
     expect(getComputedStyle(composerBody()).borderWidth).toBe('0px');
     expect(getComputedStyle(composerBody()).outlineStyle).toBe('none');
     field.blur();

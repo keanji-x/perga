@@ -1,0 +1,312 @@
+import { useEffect, useId, useLayoutEffect, useRef, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
+import { createPortal } from 'react-dom';
+import { useState } from '../state/public.ts';
+import { isImeKeyEvent } from '../utils/public.ts';
+import { atEnd, editorSelection, placeCaret, readDraft, replaceSelection, type ComposerToken } from './editor.ts';
+import { PastedText } from './pasted-text.tsx';
+import { ComposerSuggestions } from './suggestions.tsx';
+import { groupOptions, queryAtCaret, type ComposerOption, type ComposerTrigger, type TriggerQuery } from './trigger.ts';
+import styles from './composer.module.css';
+
+const NO_TRIGGERS = Object.freeze([] as ComposerTrigger[]);
+const LONG_PASTE_LENGTH = 200;
+const TOKEN_GAP = '\u00a0';
+
+type Query = Readonly<{ text: string; character: string }>;
+type DismissedWord = Readonly<{ character: string; node: Node; offset: number }>;
+type Paste = Readonly<{ id: number; host: HTMLElement; spacer: Range; label: string; text: string }>;
+
+function makeToken(document: Document, token: ComposerToken) {
+  const chip = document.createElement('span');
+  chip.contentEditable = 'false';
+  chip.dataset.ncComposerToken = token.value;
+  chip.className = styles.token;
+  chip.title = token.value;
+  return chip;
+}
+
+function insertToken(editor: HTMLElement, range: Range, chip: HTMLElement) {
+  replaceSelection(editor, range, chip);
+  const gap = editor.ownerDocument.createTextNode(TOKEN_GAP);
+  chip.after(gap);
+  range.setStart(gap, gap.length);
+  range.collapse(true);
+  placeCaret(editor, range);
+  return gap;
+}
+
+/** A multiline textbox or editable combobox. Its controlled value always contains the serialized draft. */
+export function ComposerInput({
+  wrapperRef, className, label, placeholder, maxRows = 8, triggers = NO_TRIGGERS, suggestionSide = 'top',
+  value, onChange, onSubmit, onEscape, disabled = false, onFiles,
+}: Readonly<{
+  wrapperRef?: Ref<HTMLDivElement>;
+  className?: string;
+  label: string;
+  placeholder: string;
+  maxRows?: number;
+  triggers?: readonly ComposerTrigger[];
+  suggestionSide?: 'top' | 'bottom';
+  value: string;
+  onChange: (text: string) => void;
+  onSubmit: () => void;
+  onEscape?: () => void;
+  disabled?: boolean;
+  onFiles?: (files: File[]) => void;
+}>) {
+  const editor = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const composing = useRef(false);
+  const pasteSequence = useRef(0);
+  const dismissed = useRef<DismissedWord | null>(null);
+  const [pastes, setPastes] = useState<readonly Paste[]>([]);
+  const [query, setQuery] = useState<Query | null>(null);
+  const [answer, setAnswer] = useState<{ query: Query; trigger: ComposerTrigger; options: readonly ComposerOption[] } | null>(null);
+  const [highlighted, setHighlighted] = useState(0);
+  const trigger = disabled ? undefined : triggers.find(candidate => candidate.character === query?.character);
+  const open = query !== null && trigger !== undefined;
+  const options = open && answer?.query === query && answer.trigger === trigger ? answer.options : undefined;
+  const loading = open && options === undefined;
+
+  useLayoutEffect(() => {
+    const field = editor.current!;
+    if (readDraft(field) === value) return;
+    dismissed.current = null;
+    field.textContent = value;
+    if (field.ownerDocument.activeElement === field) placeCaret(field, atEnd(field));
+    setPastes(previous => previous.length === 0 ? previous : []);
+    setQuery(null);
+  }, [value]);
+
+  useLayoutEffect(() => { if (disabled) setQuery(null); }, [disabled]);
+
+  useEffect(() => {
+    if (query === null || trigger === undefined) return;
+    let current = true;
+    const publishAnswer = (items: readonly ComposerOption[]) => {
+      if (current) {
+        setAnswer({ query, trigger, options: [...groupOptions(items, option => option.group).values()].flat() });
+        setHighlighted(0);
+      }
+    };
+    const result = trigger.search(query.text);
+    if (result instanceof Promise) void result.then(publishAnswer);
+    else publishAnswer(result);
+    return () => {
+      current = false;
+      trigger.cancel?.();
+    };
+  }, [query, trigger]);
+
+  const isDismissed = (next: TriggerQuery | null) => {
+    const previous = dismissed.current;
+    if (previous === null) return false;
+    if (next !== null && next.trigger.character === previous.character
+      && next.range.startContainer === previous.node && next.range.startOffset === previous.offset) return true;
+    dismissed.current = null;
+    return false;
+  };
+
+  const updateQuery = (field: HTMLDivElement) => {
+    const next = queryAtCaret(field, triggers);
+    if (isDismissed(next)) return;
+    const character = next?.trigger.character;
+    if (character === query?.character && next?.text === query?.text) return;
+    setQuery(next === null ? null : { character: next.trigger.character, text: next.text });
+    setHighlighted(0);
+  };
+
+  const followCaret = (field: HTMLDivElement) => {
+    if (open) updateQuery(field);
+    else if (dismissed.current !== null) isDismissed(queryAtCaret(field, triggers));
+  };
+
+  const publish = (field: HTMLDivElement, search: boolean) => {
+    setPastes(previous => previous.every(paste => field.contains(paste.host)) ? previous : previous.filter(paste => field.contains(paste.host)));
+    onChange(readDraft(field));
+    if (search) updateQuery(field);
+    else setQuery(null);
+  };
+
+  const pick = (option: ComposerOption) => {
+    const field = editor.current!;
+    if (!open) return;
+    const current = queryAtCaret(field, triggers);
+    if (current?.trigger !== trigger || current?.text !== query.text) {
+      setQuery(null);
+      return;
+    }
+    const replacement = option.replacement;
+    if ('text' in replacement) {
+      replaceSelection(field, current.range, field.ownerDocument.createTextNode(replacement.text));
+      publish(field, replacement.continueQuery === true);
+    } else {
+      const chip = makeToken(field.ownerDocument, replacement);
+      const label = field.ownerDocument.createElement('span');
+      label.className = styles.tokenLabel;
+      label.textContent = replacement.label;
+      chip.append(label);
+      insertToken(field, current.range, chip);
+      publish(field, false);
+    }
+  };
+
+  const expandPaste = ({ host, spacer, text }: Paste) => {
+    const field = editor.current!;
+    field.focus({ preventScroll: true });
+    // The live range tracks the inserted character even when the reader types into the same node.
+    if (field.contains(spacer.startContainer) && spacer.toString() === TOKEN_GAP) spacer.deleteContents();
+    const range = field.ownerDocument.createRange();
+    range.selectNode(host);
+    replaceSelection(field, range, field.ownerDocument.createTextNode(text));
+    publish(field, false);
+  };
+
+  const copySelection = (event: ClipboardEvent<HTMLDivElement>, cut = false) => {
+    const field = event.currentTarget;
+    const range = editorSelection(field);
+    if (range === null || range.collapsed) return;
+    event.clipboardData.setData('text/plain', readDraft(range.cloneContents()));
+    event.preventDefault();
+    if (cut && !disabled) {
+      range.deleteContents();
+      publish(field, false);
+    }
+  };
+
+  const handleKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const field = event.currentTarget;
+    if (event.target !== field || event.defaultPrevented) return;
+    if (composing.current || isImeKeyEvent(event.nativeEvent)) {
+      if (event.key === 'Enter' || event.key === 'Tab' || event.key === 'Escape') event.stopPropagation();
+      return;
+    }
+    if (event.key === 'Escape' && (open || onEscape !== undefined)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (open) {
+        const word = queryAtCaret(field, triggers);
+        if (word !== null) {
+          dismissed.current = { character: word.trigger.character, node: word.range.startContainer, offset: word.range.startOffset };
+        }
+        setQuery(null);
+      } else onEscape?.();
+      return;
+    }
+    if (open && options !== undefined && options.length > 0
+      && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      setHighlighted(index => (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
+      return;
+    }
+    if (event.key === 'Backspace' && !disabled) {
+      const range = editorSelection(field);
+      const gap = range?.startContainer;
+      const chip = gap?.previousSibling;
+      if (range?.collapsed && range.startOffset === 1 && gap?.textContent === TOKEN_GAP
+        && chip instanceof HTMLElement && chip.dataset.ncComposerToken !== undefined) {
+        event.preventDefault();
+        range.setStartBefore(chip);
+        range.deleteContents();
+        publish(field, false);
+      }
+    }
+    if (event.key !== 'Enter' && event.key !== 'Tab') return;
+    const selected = options?.[highlighted];
+    if (loading || selected !== undefined) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (selected !== undefined) pick(selected);
+    } else if (event.key === 'Enter' && (!event.shiftKey || disabled)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (disabled) return;
+      setQuery(null);
+      onSubmit();
+    }
+  };
+
+  return <div ref={wrapperRef} className={[styles.field, className].filter(Boolean).join(' ')}>
+    <div ref={editor} className={styles.editor}
+      style={{ '--nc-composer-max-rows': maxRows } as CSSProperties}
+      role={triggers.length === 0 ? 'textbox' : 'combobox'}
+      data-nc-composer-editor="" contentEditable={!disabled} suppressContentEditableWarning tabIndex={0}
+      enterKeyHint="send" aria-label={label} aria-placeholder={placeholder} aria-disabled={disabled || undefined}
+      {...(triggers.length === 0 ? { 'aria-multiline': true } : {
+        'aria-expanded': open, 'aria-haspopup': 'listbox',
+        'aria-autocomplete': 'list', 'aria-controls': open ? menuId : undefined,
+        'aria-activedescendant': options?.[highlighted] === undefined ? undefined : `${menuId}-${highlighted}`,
+      })}
+      onInput={event => {
+        if (!disabled) publish(event.currentTarget, !composing.current && !isImeKeyEvent(event.nativeEvent));
+      }}
+      onCompositionStart={() => { composing.current = true; setQuery(null); }}
+      onCompositionEnd={event => {
+        composing.current = false;
+        if (!disabled) publish(event.currentTarget, true);
+      }}
+      onClick={event => followCaret(event.currentTarget)}
+      onKeyUp={event => {
+        if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') followCaret(event.currentTarget);
+      }}
+      onSelect={event => {
+        if (dismissed.current !== null) isDismissed(queryAtCaret(event.currentTarget, triggers));
+      }}
+      onBlur={() => { dismissed.current = null; setQuery(null); }}
+      onKeyDown={handleKey}
+      onPaste={event => {
+        event.preventDefault();
+        if (disabled) return;
+        const field = event.currentTarget;
+        const clipboard = event.clipboardData;
+        const files = Array.from(clipboard.files);
+        if (files.length === 0) {
+          for (const item of clipboard.items ?? []) {
+            if (item.kind === 'file' && item.type.startsWith('image/')) {
+              const file = item.getAsFile();
+              if (file !== null) files.push(file);
+            }
+          }
+        }
+        if (files.length > 0) onFiles?.(files);
+        const text = clipboard.getData('text/plain');
+        if (text === '') return;
+        const doc = field.ownerDocument;
+        const range = editorSelection(field) ?? atEnd(field);
+        if (text.length > LONG_PASTE_LENGTH) {
+          const label = `${text.length} chars`;
+          const chip = makeToken(doc, { value: text, label });
+          const id = ++pasteSequence.current;
+          const gap = insertToken(field, range, chip);
+          const spacer = doc.createRange();
+          spacer.setStart(gap, 0);
+          spacer.setEnd(gap, gap.length);
+          setPastes(previous => [...previous, { id, host: chip, spacer, label, text }]);
+        } else {
+          replaceSelection(field, range, doc.createTextNode(text));
+        }
+        publish(field, false);
+      }}
+      onCopy={event => copySelection(event)}
+      onCut={event => copySelection(event, true)}
+      onDragOver={event => {
+        if (!disabled && onFiles !== undefined && event.dataTransfer.types.includes('Files')) event.preventDefault();
+      }}
+      onDrop={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        if (!disabled) onFiles?.(Array.from(event.dataTransfer.files));
+      }}
+    />
+    {pastes.map(paste => createPortal(
+      <PastedText label={paste.label} text={paste.text} disabled={disabled} expand={() => expandPaste(paste)} />,
+      paste.host, String(paste.id),
+    ))}
+    {value === '' && <span aria-hidden="true" className={styles.placeholder}>{placeholder}</span>}
+    {open && <ComposerSuggestions side={suggestionSide} editor={editor} id={menuId} label={trigger.menuLabel}
+      options={options ?? []} highlighted={highlighted} onHighlight={setHighlighted} onPick={pick} onDismiss={() => setQuery(null)}>
+      {loading ? <div className={styles.optionHeading} role="status">Searching…</div>
+        : options?.length === 0 ? <div data-nc-empty-state="">{trigger.empty ?? <div className={styles.optionHeading}>No results</div>}</div> : null}
+    </ComposerSuggestions>}
+  </div>;
+}

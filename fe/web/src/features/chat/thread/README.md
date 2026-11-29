@@ -102,11 +102,9 @@ during a send to an already running conversation. No DOM windowing or delayed
 network dispatch is involved.
 
 The native Send/Stop control stays mounted through dispatch. Its public icon
-slot carries a decorative spinner for a pending Send while the control remains
-disabled through the vendor's authoritative composer context. Stop keeps its
-own label/icon and action. No hidden vendor props or alternate admission policy
-are used. Replacement uses the existing Button loading contract while Edit
-remains displayed.
+slot carries a decorative spinner while the conversation composer marks Send
+unavailable during dispatch. Stop keeps its own label, icon, and action.
+Replacement uses the Button loading contract while Edit remains displayed.
 
 The named Message composer group declares `aria-busy` for local dispatch, so a
 standalone composer exposes the pending fact even without a transcript status.

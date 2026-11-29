@@ -111,6 +111,7 @@ const INVENTORY = [
   '--companion-list-max',
   '--companion-row',
   '--companion-slot',
+  '--composer-role-slot-width',
   '--control-h',
   '--control-h-lg',
   '--control-h-sm',

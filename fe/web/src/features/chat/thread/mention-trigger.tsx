@@ -1,17 +1,16 @@
-import { withEmptyTrigger } from '../../../ui/empty-state/astryx-trigger.tsx';
+import { EmptyState } from '../../../ui/empty-state/public.tsx';
+import type { ComposerToken } from '../../../ui/composer/editor.ts';
+import type { ComposerTrigger } from '../../../ui/composer/trigger.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
-// Astryx's `@` menu over plugin guides and available Area tags, reports and blocks.
+// The `@` menu over plugin guides and available Area tags, reports and blocks.
 // The caller owns the search scope; this feature owns rows, chips and answer freshness.
 
 import { useMemo, useRef } from 'react';
-import type { ChatComposerToken, ChatComposerTrigger } from '@astryxdesign/core/Chat';
-import type { SearchableItem, SearchSource } from '@astryxdesign/core/Typeahead';
-import { Badge } from '../../../ui/badge/public.tsx';
 
 import type { MentionKind, MentionSearch, MentionSuggestion } from '../../../../../core/domain/mentions.ts';
 import styles from './mention-trigger.module.css';
 
-/** The headings Astryx's `groupItems` draws, in the order the suggestions arrive. */
+/** Group headings follow the order of the returned suggestions. */
 const GROUP_HEADING: Readonly<Record<MentionKind, string>> = Object.freeze({
   template: 'Templates',
   tag: 'Tags',
@@ -25,24 +24,24 @@ const ITEM_MARKER: Readonly<Record<MentionKind, string>> = Object.freeze({
   template: ':', tag: '#', track: '/', block: '>', plugin: '+', memory: '@',
 });
 
-/**
- * How long a keystroke waits before its request goes out. The wait is this source's, not
- * Astryx's: `useTriggerMenu` calls `search('')` on every keystroke only to learn whether the
- * source is async, discards the answer, and calls `cancel()` right before the real search, so
- * a source that fetched at once would send a second, empty-query request per keystroke. A
- * composer carrying this trigger therefore runs `ChatComposerInput` with `debounceMs={0}`:
- * Astryx's own delay would let that probe's timer fire before the `cancel()` arrives.
- */
+/** Coalesce keystrokes before requesting backend suggestions. */
 export const MENTION_SEARCH_DELAY_MS = 120;
 
 type MentionCategory = Readonly<{
   kind: MentionKind; label: string; detail: string; prefix: string;
 }>;
 
-type MentionItem = SearchableItem<
-  | Readonly<{ group?: string; suggestion: MentionSuggestion; preview: boolean }>
-  | Readonly<{ category: MentionCategory; more: boolean }>
->;
+type MentionItem = Readonly<{
+  id: string;
+  label: string;
+  auxiliaryData: Readonly<{ group?: string; suggestion: MentionSuggestion; preview: boolean }>
+    | Readonly<{ category: MentionCategory; more: boolean }>;
+}>;
+
+type MentionSource = Readonly<{
+  search: (query: string) => Promise<readonly MentionItem[]>;
+  cancel: () => void;
+}>;
 
 function categoryItems(suggestions: readonly MentionSuggestion[], memoryEnabled: boolean): MentionItem[] {
   return ([
@@ -76,24 +75,12 @@ function itemOf(suggestion: MentionSuggestion, preview = false): MentionItem {
  * The chip a pick becomes: its `value` is what the composer serializes, so the sent text holds
  * the source's `insert` exactly; the reader sees the short `chip` form instead.
  */
-export function mentionToken(suggestion: MentionSuggestion): ChatComposerToken {
-  // Prefer Astryx's structured Badge token. Only fall back to custom render when a
-  // serialized reference exceeds Astryx's 200-char pasted-text heuristic (e.g. plugin docs).
-  if (suggestion.insert.length <= 200) {
-    return { value: suggestion.insert, label: suggestion.chip, variant: 'neutral' };
-  }
-  return { value: suggestion.insert, render: () => <Badge>{suggestion.chip}</Badge> };
+export function mentionToken(suggestion: MentionSuggestion): ComposerToken {
+  return { value: suggestion.insert, label: suggestion.chip };
 }
 
-/**
- * An async `SearchSource` whose answers are only ever the latest search's.
- *
- * Astryx 0.7 fences stale results internally, while Perga still owns the debounce delay,
- * aborting superseded backend requests, and avoiding a real fetch on Astryx's empty probe.
- * A failed name search answers `[]`; bare `@` keeps its category entrances with no examples.
- * `bootstrap` is not used by the trigger menu.
- */
-export function createMentionSource(search: MentionSearch, delayMs: number, memoryEnabled = true): SearchSource<MentionItem> {
+/** Abort superseded requests and publish only the latest search's answer. */
+export function createMentionSource(search: MentionSearch, delayMs: number, memoryEnabled = true): MentionSource {
   type Attempt = { timer: ReturnType<typeof setTimeout> | null; controller: AbortController };
   let current: Attempt | null = null;
   const cancel = () => {
@@ -103,7 +90,6 @@ export function createMentionSource(search: MentionSearch, delayMs: number, memo
     current = null;
   };
   return {
-    bootstrap: () => [],
     cancel,
     search(query) {
       cancel();
@@ -137,30 +123,6 @@ function MentionRow({ suggestion, preview }: { suggestion: MentionSuggestion; pr
   );
 }
 
-/** Astryx closes after inserting text. Re-open the typed prefix in the same field on
- * the next frame, once insertion and reset have finished; never move focus back. */
-function enterCategory(category: MentionCategory): string {
-  const node = window.getSelection()?.anchorNode;
-  const element = node instanceof Element ? node : node?.parentElement;
-  const editable = element?.closest<HTMLElement>('[contenteditable="true"]');
-  if (editable !== undefined && editable !== null) {
-    requestAnimationFrame(() => {
-      if (editable.isConnected && document.activeElement === editable) {
-        const selection = window.getSelection();
-        if (selection === null || !selection.isCollapsed || selection.rangeCount === 0) return;
-        const range = selection.getRangeAt(0);
-        // Astryx inserts a text node and places the caret inside it; verify the caret is
-        // still at the inserted prefix before triggering a fresh query.
-        if (range.startContainer.nodeType !== Node.TEXT_NODE) return;
-        const text = range.startContainer.textContent ?? '';
-        if (!text.slice(0, range.startOffset).endsWith(category.prefix)) return;
-        editable.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
-  }
-  return category.prefix;
-}
-
 function CategoryRow({ category }: { category: MentionCategory }) {
   return (
     <span className={`${styles.item} ${styles.categoryHead}`} data-nc-mention-category={category.kind}>
@@ -177,32 +139,25 @@ function MoreRow({ category }: { category: MentionCategory }) {
   </span>;
 }
 
-export function mentionTrigger(source: SearchSource<MentionItem>): ChatComposerTrigger {
-  return withEmptyTrigger({
+export function mentionTrigger(source: MentionSource): ComposerTrigger {
+  return {
     character: '@',
-    searchSource: source,
     menuLabel: 'Mention',
-    renderItem: (item) => {
-      const data = (item as MentionItem).auxiliaryData!;
-      if ('category' in data) return data.more ? <MoreRow category={data.category} /> : <CategoryRow category={data.category} />;
-      return <MentionRow suggestion={data.suggestion} preview={data.preview} />;
+    cancel: source.cancel,
+    async search(query) {
+      return (await source.search(query)).map(({ id, label, auxiliaryData: data }) => 'category' in data
+        ? { id, label, content: data.more ? <MoreRow category={data.category} /> : <CategoryRow category={data.category} />,
+          replacement: { text: data.category.prefix, continueQuery: true } }
+        : { id, label, group: data.group, content: <MentionRow suggestion={data.suggestion} preview={data.preview} />,
+          replacement: mentionToken(data.suggestion) });
     },
-    onSelect: (item) => {
-      const data = (item as MentionItem).auxiliaryData!;
-      return 'category' in data ? enterCategory(data.category) : mentionToken(data.suggestion);
-    },
-  }, { icon: <Icon name="search" />, title: 'No matches', description: 'Try another keyword or reference type.' });
+    empty: <EmptyState icon={<Icon name="search" />} title="No matches"
+      description="Try another keyword or reference type." variant="compact" />,
+  };
 }
 
-/**
- * The `@` trigger, or `undefined` when the host disables references with `search: null`.
- *
- * Stable for as long as `search` stays non-null, whatever its identity: `useTriggerMenu`
- * compares the active trigger by identity on every input event, so a new object per render
- * would close the menu mid-query. Each search reads the latest `search`, so a change of
- * area or track applies from the next keystroke.
- */
-export function useMentionTrigger(search: MentionSearch | null, memoryEnabled = true): ChatComposerTrigger | undefined {
+/** Stable while references are available. Each new query sees the current scope. */
+export function useMentionTrigger(search: MentionSearch | null, memoryEnabled = true): ComposerTrigger | undefined {
   const searchRef = useRef(search);
   searchRef.current = search;
   const enabled = search !== null;

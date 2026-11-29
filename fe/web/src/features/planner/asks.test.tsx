@@ -21,9 +21,9 @@ describe('PlannerAskDrawer', () => {
   it('renders nothing without open questions', () => {
     expect(setup([]).container.innerHTML).toBe('');
   });
-  it('uses Astryx’s questions drawer and its collapse disclosure', async () => {
+  it('keeps the pending questions behind an operable disclosure', async () => {
     const { container } = setup([TWO]);
-    expect(container.firstElementChild?.className).toContain('astryx-chat-composer-drawer');
+    expect(container.firstElementChild?.hasAttribute('data-nc-composer-drawer')).toBe(true);
     const toggle = screen.getByRole('button', { name: 'Collapse Questions' });
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     await userEvent.click(toggle);

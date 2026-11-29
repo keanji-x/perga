@@ -74,8 +74,8 @@ it('uses the persisted tool wording and target and announces a truncated live fa
 
   await open();
   const label = await screen.findByText('Read report', { exact: true });
-  const tool = label.closest<HTMLElement>('[role="button"]')!;
-  expect(tool.textContent).toMatch(/^(Error|Failed)/);
+  const tool = label.closest<HTMLElement>('button')!;
+  expect(tool.getAttribute('aria-label')).toMatch(/^(Error|Failed)/);
   expect(within(tool).queryByText('another-track', { exact: true })).not.toBeNull();
   fireEvent.click(tool);
   expect(tool.parentElement?.textContent).toContain('Access denied…');
@@ -155,7 +155,12 @@ it.each(['completed', 'interrupted', 'failed'])('keeps recorded text when the ac
   await fixture.refresh();
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
   expect(historyTexts().slice(0, 2)).toEqual(['question', 'Stored answer']);
-  expect(historyTexts()[2]).toContain(status === 'completed' ? 'Done' : status === 'interrupted' ? 'Stopped' : 'Turn failed');
+  if (status === 'completed') {
+    const colophon = document.querySelector('[data-nc-colophon]');
+    expect(colophon?.querySelector('time')?.textContent).toMatch(/^\d{2}:\d{2}$/);
+  } else {
+    expect(historyTexts()[2]).toContain(status === 'interrupted' ? 'Stopped' : 'Turn failed');
+  }
 });
 it('never shows one session’s persisted replies in another', async () => {
   setup(runningPage());

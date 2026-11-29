@@ -297,27 +297,28 @@ it('restores a focused overflow trigger into inline preferences without moving u
 });
 
 
-it('uses the card radius for the composer while retaining full pill and send contours', async () => {
+it('uses concentric composer and send contours while preserving preference pills', async () => {
   await page.viewport(320, 844);
   const view = render(<ModelForm />);
   try {
     const input = screen.getByRole('textbox', { name: 'What this track should do' });
-    const body = input.closest('[data-density]')!.firstElementChild!;
-    expect(getComputedStyle(body).borderRadius).toBe('16px');
+    const body = input.closest('[data-nc-composer-surface]')!;
+    expect(getComputedStyle(body).borderRadius).toBe('12px');
     input.blur();
     const restingShadow = getComputedStyle(body).boxShadow;
     expect(restingShadow).not.toBe('none');
     await page.elementLocator(body).hover();
     expect(getComputedStyle(body).boxShadow).toBe(restingShadow);
     await page.getByRole('textbox', { name: 'What this track should do' }).click();
-    await expect.poll(() => getComputedStyle(body).boxShadow).toBe(restingShadow);
+    await expect.poll(() => getComputedStyle(body).boxShadow).not.toBe(restingShadow);
     expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
-    expect(getComputedStyle(body).borderRadius).toBe('16px');
+    expect(getComputedStyle(body).borderRadius).toBe('12px');
 
-    for (const name of ['Default folder', 'Model: Default', 'Create track']) {
+    for (const name of ['Default folder', 'Model: Default']) {
       expect(getComputedStyle(await screen.findByRole('button', { name })).borderRadius).toBe('999px');
     }
 
+    expect(getComputedStyle(screen.getByRole('button', { name: 'Create track' })).borderRadius).toBe('8px');
     await page.getByRole('button', { name: 'Model: Default', exact: true }).click();
     const modelMenu = await page.getByRole('dialog').findElement();
     expect(getComputedStyle(modelMenu).borderRadius).toBe('16px');

@@ -54,13 +54,13 @@ describe('tool groups alongside quiet syncs and turn outcomes', () => {
     expect(groups).toHaveLength(2);
     expect(groups[0]?.textContent).toContain('before-2');
     expect(groups[1]?.textContent).toContain('after-2');
-    const fold = container.querySelector<HTMLDetailsElement>('[data-nc-turn="quiet-sync"]')!;
+    const fold = container.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
     const quiet = screen.getByText('quiet-1');
-    expect(fold.open).toBe(false);
+    expect(fold.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     expect(fold.contains(quiet)).toBe(true);
     expect(quiet.checkVisibility()).toBe(false);
-    fireEvent.click(fold.querySelector('summary')!);
-    expect(fold.open).toBe(true);
+    fireEvent.click(fold.querySelector('button')!);
+    expect(fold.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
     expect(quiet.checkVisibility()).toBe(true);
     expect(fold.querySelector('[role="group"][aria-label="2 tool calls"]')).toBeNull();
     expect(container.querySelector('[data-nc-turn="outcome"]')).toBeNull();
@@ -70,10 +70,10 @@ describe('tool groups alongside quiet syncs and turn outcomes', () => {
     const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} lastSessionTurn={RUNNING_TURN} turns={[
       wake, activity('quiet-done'), activity('quiet-running', 'running'),
     ]} />);
-    const fold = container.querySelector<HTMLDetailsElement>('[data-nc-turn="quiet-sync"]')!;
+    const fold = container.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
     expect(workingMarks()).toHaveLength(1);
-    expect(fold.querySelector('summary [data-nc-activity="working"]')).not.toBeNull();
-    fireEvent.click(fold.querySelector('summary')!);
+    expect(fold.querySelector('button [data-nc-activity="working"]')).not.toBeNull();
+    fireEvent.click(fold.querySelector('button')!);
     expect(workingMarks()).toHaveLength(1);
     expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull();
   });

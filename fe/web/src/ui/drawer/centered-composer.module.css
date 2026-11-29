@@ -55,40 +55,14 @@
     color: var(--text);
   }
 
-  /* Astryx reflects density on the composer root. Use its editable to isolate
-     the writing surface from nested toolbars and menus. */
-  .composer [data-density]:has([contenteditable]) > * {
-    box-shadow: none;
-  }
-
-  /* Elevated composer card: distinct depth plane via surface + soft shadow, zero hard border. */
-  .composer [data-density] > *:has([contenteditable]) {
-    border: 0;
-    outline: none;
-    padding: var(--space-4);
+  .composer [data-nc-composer-surface] {
     gap: var(--space-3);
-    box-shadow: var(--shadow-float);
   }
 
-  .composer.compact [data-density] > *:has([contenteditable]) {
-    padding: var(--space-3) var(--space-4);
-  }
+  .composer [data-nc-composer-editor] { min-block-size: 4lh; }
+  .composer.compact [data-nc-composer-editor] { min-block-size: 2lh; }
 
-  /* The desktop request gets four lines so it remains the primary writing surface. */
-  .composer [contenteditable="true"] {
-    min-block-size: 88px;
-    min-block-size: 4lh;
-  }
-
-  /* Reserve the same writing space while a send temporarily disables editing. */
-  .composer.compact [contenteditable]:not([data-astryx-token]) {
-    min-block-size: 2lh;
-  }
-
-  .send,
-  .composer button[aria-label="Send"] { border-radius: var(--radius-pill); }
-
-  .send:is(:disabled, [aria-disabled="true"]) {
+  .composer .send:is(:disabled, [aria-disabled="true"]) {
     background: var(--surface-chip);
     color: var(--text);
   }
@@ -100,14 +74,15 @@
       padding: var(--space-5) var(--space-3) clamp(var(--space-5), 27dvh, 14rem);
     }
 
-    .composer [data-density] > *:has([contenteditable]) {
-      padding: var(--space-3);
+    .composer [data-nc-composer-surface] {
       gap: var(--space-2);
     }
 
-    .composer [contenteditable="true"] {
-      min-block-size: 54px;
-      min-block-size: 2lh;
+    .composer [data-nc-composer-editor] { min-block-size: 2lh; }
+
+    .composer [data-nc-composer-input-slot] :is([data-nc-composer-editor], [aria-hidden='true']) {
+      font-size: var(--font-step-3-size);
+      line-height: var(--font-step-3-line);
     }
   }
 }

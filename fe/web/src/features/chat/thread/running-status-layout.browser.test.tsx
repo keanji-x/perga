@@ -23,7 +23,7 @@ function inspectWorkingStatus(container: HTMLElement) {
   expect(marker).not.toBeNull();
   expect(marker.closest('[data-nc-current-meta]')).toBe(meta);
   const label = within(meta).getByText('Working…', { exact: true });
-  expect(getComputedStyle(label).clip).toBe('rect(0px, 0px, 0px, 0px)');
+  expect(getComputedStyle(label).clipPath).toBe('inset(50%)');
   return marker;
 }
 
@@ -32,7 +32,7 @@ it('keeps the unnamed tool announcement out of the visible running row', () => {
     conversation={conversation} turns={[]} runtimeStatus={{ kind: 'running', phase: 'tool' }} />);
   const meta = screen.getByRole('status', { name: 'Current response status' });
   expect(container.querySelector('svg[data-nc-activity="working"]')?.closest('[data-nc-current-meta]')).toBe(meta);
-  expect(getComputedStyle(within(meta).getByText('Tool running')).clip).toBe('rect(0px, 0px, 0px, 0px)');
+  expect(getComputedStyle(within(meta).getByText('Tool running')).clipPath).toBe('inset(50%)');
   expect(within(meta).queryByText('Tool: running')).toBeNull();
 });
 
@@ -64,7 +64,7 @@ it('hands the live mark between the status row and an executing tool without dup
   const running: ConversationActivity = { ...thought('tool'), verb: 'Calling tool', state: 'running' };
   rerender(<ChatThread {...props} turns={[...done, running]} lastSessionTurn={RUNNING_TURN} />);
   expect(container.querySelector('[data-nc-current-meta] [data-nc-activity="working"]')).toBeNull();
-  expect([...container.querySelectorAll('[data-nc-live] [role="progressbar"]')].filter(node => node.checkVisibility({ visibilityProperty: true }))).toHaveLength(1);
+  expect([...container.querySelectorAll('[data-nc-live] [data-nc-activity="working"]')].filter(node => node.checkVisibility({ visibilityProperty: true }))).toHaveLength(1);
   rerender(<ChatThread {...props} turns={[...done, { ...running, state: 'done' }]} lastSessionTurn={RUNNING_TURN} />);
   inspectWorkingStatus(container);
   rerender(<ChatThread {...props} turns={[...done, { ...running, state: 'done' }]} />);
@@ -99,8 +99,8 @@ it.each([false, true])('shows a static, truthful status for unfinished calls aft
   const icon = [...entry.querySelectorAll('svg')].find(node => node.checkVisibility() && node.closest('[data-nc-unconfirmed]'));
   expect(icon).toBeDefined();
   for (const label of within(entry).queryAllByText('Running', { exact: true })) expect(label.checkVisibility()).toBe(false);
-  expect(container.querySelector('[data-nc-live] [role="progressbar"]')).toBeNull();
+  expect(container.querySelector('[data-nc-live] [data-nc-activity="working"]')).toBeNull();
   const meta = within(screen.getByRole('status', { name: 'Current response status' }));
   expect(meta.getByText('Stopped')).toBeTruthy();
-  expect(meta.getByRole('separator')).toBeTruthy();
+  expect(meta.queryByRole('separator')).toBeNull();
 });

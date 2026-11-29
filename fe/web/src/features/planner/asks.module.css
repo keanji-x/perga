@@ -1,17 +1,4 @@
 @layer features {
-  .drawer {
-    --color-icon-primary: var(--text-3);
-    --color-icon-secondary: var(--hairline-strong);
-    padding-inline: var(--space-2);
-    padding-block-start: var(--space-1);
-    padding-block-end: calc(var(--space-2) + var(--radius-chat));
-    border: 1px solid var(--hairline);
-    border-block-end: 0;
-    background-image: none;
-  }
-  [data-nc-embedded-reading] .drawer {
-    --color-background-surface: color-mix(in oklab, var(--paper) 60%, var(--bg));
-  }
   .asks {
     --color-accent: var(--accent);
     --color-accent-muted: var(--accent-soft);

@@ -502,7 +502,7 @@ it.each(['Queue message', 'Send image'] as const)('queues from the icon-only %s 
   const composerBounds = composerGroup.element().getBoundingClientRect();
   expect(queueBounds.width).toBeCloseTo(queueBounds.height, 0);
   expect(queueBounds.width).toBeCloseTo(stopBounds.width, 0);
-  expect(Number.parseFloat(getComputedStyle(button).borderTopLeftRadius)).toBeGreaterThanOrEqual(queueBounds.width / 2);
+  expect(getComputedStyle(button).borderTopLeftRadius).toBe('8px');
   expect(queueBounds.left).toBeGreaterThanOrEqual(composer().element().getBoundingClientRect().right);
   expect(queueBounds.right).toBeLessThanOrEqual(stopBounds.left);
   for (const bounds of [queueBounds, stopBounds]) {

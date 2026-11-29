@@ -37,8 +37,8 @@ export function activeBackgroundTaskCount(runtimeTasks: RuntimeTasksProp | undef
     && (task.status === 'running' || task.status === 'pending' || task.status === 'paused')).length ?? 0;
 }
 
-function terminalStatusHeading(status: ConfirmedTurnStatus): string {
-  return status === 'completed' ? 'Done' : status === 'interrupted' ? 'Stopped' : 'Turn failed';
+function terminalStatusHeading(status: ConfirmedTurnStatus): string | null {
+  return status === 'completed' ? null : status === 'interrupted' ? 'Stopped' : 'Turn failed';
 }
 
 /** The current Turn line combines the server's lastTurn with live runtime phase and background task liveness. */
@@ -117,7 +117,7 @@ export function HistoricalTurnStatusNotice({ turn, detailsExpanded, onDetailsExp
 /** Imported outcomes remain at their historical position, with no execution actions. */
 export function HistoricalOutcomeNotice({ outcome }: { outcome: ConversationTurnOutcome }) {
   return <ThreadStatusNotice historical ariaLabel="Imported historical response" heading={`Imported history · ${outcomeHeading(outcome.status)}`}
-    outcome={outcome.status} clock={{ elapsedMs: outcome.elapsedMs,
+    tone={outcome.status === 'failed' ? 'error' : outcome.status === 'interrupted' ? 'warning' : 'neutral'} outcome={outcome.status} clock={{ elapsedMs: outcome.elapsedMs,
       timestamp: Number.isFinite(outcome.atMs) ? { kind: 'finished', atMs: outcome.atMs } : null }}>
     {outcome.status === 'completed' ? undefined : <OutcomeDetails outcome={outcome} canContinue={false} />}
   </ThreadStatusNotice>;

@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Archive, Forward, Copy, Check, CheckCheck, ChartColumn, Search, Star, ArrowLeft, ArrowUp, Bell, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, CircleStop, CircleX, Clock3, Ellipsis, File, Folder, FolderOpen, Info, Link2, ListChecks, Maximize, Menu, MessageSquare, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
+import { Archive, Forward, Copy, Check, CheckCheck, ChartColumn, Search, Square, Star, ArrowLeft, ArrowUp, Bell, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, CircleStop, CircleX, Clock3, Ellipsis, File, Folder, FolderOpen, Info, Link2, ListChecks, Maximize, Menu, MessageSquare, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
 import { PROVIDER_GLYPHS, type GlyphNode } from './provider-glyphs.ts';
 import styles from './icon.module.css';
 
@@ -17,6 +17,7 @@ const glyphs = Object.freeze({
   'arrow-up': (props: LucideProps) => <ArrowUp {...props} />,
   'plus': (props: LucideProps) => <Plus {...props} />,
   'delete': (props: LucideProps) => <Trash2 {...props} />,
+  'stop': (props: LucideProps) => <Square {...props} />,
   'close': (props: LucideProps) => <X {...props} />,
   'more': (props: LucideProps) => <Ellipsis {...props} />,
   'chat': (props: LucideProps) => <MessageSquare {...props} />,

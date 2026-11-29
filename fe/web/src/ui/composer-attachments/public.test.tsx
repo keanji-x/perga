@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ComposerAttachmentStrip, ComposerInputField } from './public.tsx';
+import { ComposerAttachmentStrip } from './public.tsx';
+import { ComposerInput } from '../composer/input.tsx';
 
 afterEach(cleanup);
 
@@ -34,14 +35,14 @@ describe('ComposerAttachmentStrip', () => {
   });
 });
 
-describe('ComposerInputField', () => {
+describe('ComposerInput', () => {
   it('ignores mixed-content paste outside the contenteditable region and forwards files inside it', () => {
     const onFiles = vi.fn();
     const clip = new File([new Uint8Array([1, 2])], 'shot.png', { type: 'image/png' });
     render(
       <div>
         <button type="button">Outside action</button>
-        <ComposerInputField
+        <ComposerInput value="" onChange={vi.fn()} onSubmit={vi.fn()}
           label="Draft"
           placeholder="Write..."
           onFiles={onFiles}
@@ -64,7 +65,7 @@ describe('ComposerInputField', () => {
     const onFiles = vi.fn();
     const clip = new File([new Uint8Array([1, 2])], 'shot.png', { type: 'image/png' });
     render(
-      <ComposerInputField
+      <ComposerInput value="" onChange={vi.fn()} onSubmit={vi.fn()}
         label="Draft"
         placeholder="Write..."
         disabled

@@ -26,7 +26,7 @@ function running(id: string, target = `tool-${id}`): ConversationActivity {
   return activity(id, { state: 'running', verb: 'Running', target, durationMs: null });
 }
 
-/** The group's disclosure header — Astryx's `role="button"` with `aria-expanded`. */
+/** The group's disclosure header. */
 function groupButton(container: HTMLElement): HTMLElement {
   const button = container.querySelector<HTMLElement>('[data-nc-thread] [aria-expanded]');
   expect(button).not.toBeNull();
@@ -34,12 +34,9 @@ function groupButton(container: HTMLElement): HTMLElement {
 }
 
 const thread = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-nc-thread]')!;
-/* Vendor spinners are decorative (`role="progressbar"` in 0.7.17); status is announced separately.
- * Count visible paint rather than asking for an aria-hidden live region. */
-const spinners = () => [...document.querySelectorAll('[data-nc-thread] [role="progressbar"]')]
-  .filter((node) => node.closest('[data-nc-current-meta]') === null && node.checkVisibility({ visibilityProperty: true }));
-/* The thread's working marks are decorative by contract; counted by the marker, not by a label. */
-const workingMarks = () => document.querySelectorAll('[data-nc-activity="working"]');
+const spinners = () => [...document.querySelectorAll('[data-nc-live] [data-nc-activity="working"]')]
+  .filter(node => node.checkVisibility({ visibilityProperty: true }));
+const workingMarks = () => document.querySelectorAll('[data-nc-current-meta] [data-nc-activity="working"]');
 const visible = (element: Element) => element.checkVisibility({ visibilityProperty: true });
 
 describe('tool activity groups', () => {
@@ -57,7 +54,7 @@ describe('tool activity groups', () => {
     await userEvent.keyboard('{Enter}');
     expect(button.getAttribute('aria-expanded')).toBe('true');
     await expect.poll(() => visible(screen.getByText('tool-0'))).toBe(true);
-    const names = [...group.querySelectorAll('span')]
+    const names = [...group.querySelectorAll('code')]
       .map((span) => span.textContent)
       .filter((text) => /^tool-\d+$/.test(text ?? ''));
     expect(names).toEqual(turns.map((turn) => turn.target));
@@ -157,7 +154,7 @@ describe('tool activity groups', () => {
     expect(button.textContent).toContain('Running');
     expect(button.textContent).toContain('cargo build');
     expect(spinners()).toHaveLength(0);
-    expect(container.querySelector('[data-nc-thread] [role="progressbar"]')!.checkVisibility()).toBe(false);
+    expect(container.querySelector('[data-nc-live] [data-nc-activity="working"]')).toBeNull();
     expect(workingMarks()).toHaveLength(0);
     act(() => { fireEvent.click(button); });
     expect(spinners()).toHaveLength(0);
@@ -182,7 +179,7 @@ describe('tool activity groups', () => {
       expect(workingMarks()).toHaveLength(0);
     };
     onlyFreshSpins();
-    expect(container.querySelector('[data-nc-thread] [role="progressbar"]')!.checkVisibility()).toBe(false);
+    expect(screen.getByRole('group', { name: '2 tool calls' }).querySelector('[data-nc-activity="working"]')).toBeNull();
     const button = groupButton(container);
     act(() => { fireEvent.click(button); });
     expect(button.getAttribute('aria-expanded')).toBe('true');
@@ -259,7 +256,7 @@ describe('tool activity groups', () => {
     act(() => { fireEvent.click(screen.getByRole('button', { name: /Ran npm test/ })); });
     const detail = screen.getByText('test failed');
     expect(visible(detail)).toBe(true);
-    const targets = (group: HTMLElement) => [...group.querySelectorAll('span')]
+    const targets = (group: HTMLElement) => [...group.querySelectorAll('code')]
       .map((span) => span.textContent)
       .filter((text) => /command|npm test|pwd|cargo/.test(text ?? ''));
 
@@ -319,7 +316,7 @@ describe('tool activity groups', () => {
     expect(detail.tagName).toBe('CODE');
     await expect.poll(() => visible(detail)).toBe(true);
     expect(group.contains(detail)).toBe(true);
-    const targets = [...group.querySelectorAll('span')]
+    const targets = [...group.querySelectorAll('code')]
       .map((span) => span.textContent)
       .filter((text) => /^(npm test|pwd)$/.test(text ?? ''));
     expect(targets).toEqual(['pwd', 'npm test']);
@@ -515,7 +512,7 @@ describe('tool activity groups', () => {
   });
 });
 
-/* Astryx 0.6.3 announces each call's status and error in its accessible name. */
+/* Errors remain available in the disclosure's accessible name. */
 describe('what a failed call says to assistive technology', () => {
   const failed = activity('bad', { state: 'failed', verb: 'Ran', target: 'npm test', detail: 'one suite failed' });
   const ok = activity('ok', { verb: 'Ran', target: 'pwd' });
@@ -555,7 +552,7 @@ describe('what a failed call says to assistive technology', () => {
     header.focus();
     await userEvent.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: /^Error: one suite failed Ran npm test$/ })).not.toBe(header);
-    expect(screen.getByRole('group', { name: '3 tool calls' }).textContent?.match(/failed/gi)).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /failed/i })).toHaveLength(1);
     expect(screen.queryByRole('button', { description: /failed/i })).toBeNull();
   });
 
@@ -589,19 +586,19 @@ it('reads Perga thoughts and tool details as live items update and a reply follo
   const updated = row(1, 'thinking', { text: 'Checking the inventory and shop counts' });
   const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false,
     pending: true, conversation: conversation({ provider: 'opencode' }) };
-  const { container, rerender } = render(<ChatThread {...props} turns={[thought]} />);
+  const { container, rerender } = render(<ChatThread {...props} turns={[thought]} lastSessionTurn={RUNNING_TURN} />);
   await userEvent.click(screen.getByRole('button', { name: /Thinking/ }));
   expect(screen.getByText('Checking the inventory')).toBeTruthy();
-  rerender(<ChatThread {...props} turns={read([updated, tool])} />);
+  rerender(<ChatThread {...props} turns={read([updated, tool])} lastSessionTurn={RUNNING_TURN} />);
   await userEvent.click(groupButton(container));
   expect(screen.getByText('Checking the inventory and shop counts')).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: /Calling.*Read inventory/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Running Calling.*Read inventory/ }));
   const inputDetail = screen.getByText(/inventory.csv/);
   expect(getComputedStyle(inputDetail).whiteSpace).toBe('pre-wrap');
   expect(inputDetail.textContent).toContain('Input\n{\n  "path": "inventory.csv"\n}');
   const completed = row(3, 'tool_result', { callId: 'call', output: { content: [{ type: 'text', text: '<script>plain tool output</script>' }] } });
   rerender(<ChatThread {...props} pending={false} turns={read([updated, tool, completed, row(4, 'assistant_text', { text: 'Inventory checked.' })])} />);
-  expect(screen.getByRole('button', { name: /Called.*Read inventory/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Completed Called.*Read inventory/ })).toBeTruthy();
   expect(screen.getByText(/<script>plain tool output<\/script>/)).toBeTruthy();
   expect(container.querySelector('[data-nc-detail] script')).toBeNull();
   expect(screen.getByText('Checking the inventory and shop counts')).toBeTruthy();

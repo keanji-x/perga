@@ -7,11 +7,12 @@ import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // puts the sentence on the create as `first_message`, verbatim.
 
 import { useEffect, useMemo, useRef, useId, type ReactNode } from 'react';
-import { ChatComposer, type ChatComposerTrigger } from '@astryxdesign/core/Chat';
+import { Composer } from '../../../ui/composer/public.tsx';
+import { ComposerInput } from '../../../ui/composer/input.tsx';
+import type { ComposerTrigger } from '../../../ui/composer/trigger.ts';
 import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
-import { ComposerInputField } from '../../../ui/composer-attachments/public.tsx';
 
 import type { CreateExecutionTargetBody, ExecutionTargetDto } from '../../../../../core/domain/area.ts';
 import { isBlankForKernel } from '../../../../../core/domain/track.ts';
@@ -19,7 +20,6 @@ import { DirectoryPicker } from '../directory-picker.tsx';
 import type { ListDirectory } from '../../../ui/directory-browser/public.tsx';
 import { PageHeader } from '../../../ui/page-header/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
-import { triggerMenuKeyRoute } from '../../../ui/trigger-menu-keys/public.ts';
 import { CenteredComposerIntroduction } from '../../../ui/drawer/centered-composer-introduction.tsx';
 import styles from './new-track.module.css';
 import { centeredComposerPageClassName, centeredComposerColumnClassName, centeredComposerClassName, centeredComposerSendClassName } from '../../../ui/drawer/centered-composer.ts';
@@ -63,7 +63,7 @@ export type NewTrackFormProps = Readonly<{
   /** Files dropped or pasted into the field; the caller owns validation and previews. */
   onFiles?: (files: File[]) => void;
   /** The `@` menu over this Area's reports, composed by the app: the sentence is the new track's Planner's first message. Kept stable by the caller. */
-  mentionTrigger?: ChatComposerTrigger;
+  mentionTrigger?: ComposerTrigger;
   submitting: boolean;
   error: string | null;
   /** Caller-owned read feedback; the draft remains editable while a read is pending. */
@@ -211,53 +211,20 @@ export function NewTrackForm({
 
         <div
           ref={composerHostRef}
-          className={`${styles.composer} ${centeredComposerClassName}`}
+          className={centeredComposerClassName}
           data-nc-new-track-message
-          /* Enter is ours: astryx's `ChatComposer.handleSubmit` clears the controlled value unconditionally after calling us, so a refused
-             submit would lose the sentence. Only when the field itself is the target; Enter while composing is accepting an IME candidate, not sending. */
-          onKeyDownCapture={(event) => {
-            if (event.key !== 'Enter' && event.key !== 'Tab') return;
-            const target = event.target as HTMLElement | null;
-            const field = target?.closest?.('[contenteditable="true"]') ?? null;
-            if (field === null) return;
-            const route = triggerMenuKeyRoute(event.nativeEvent, field);
-            if (route === 'composing' || route === 'swallow') {
-              if (route === 'swallow') event.preventDefault();
-              event.stopPropagation();
-              return;
-            }
-            if (route === 'menu' || event.key !== 'Enter' || event.shiftKey) return;
-            if (target !== field) {
-              /* A control inside the editable: Enter belongs to it, so this neither submits
-                               nor `preventDefault`s, but it must stop propagation or the editable
-                               hands the event to astryx's own Enter handling, which submits. */
-              event.stopPropagation();
-              return;
-            }
-            event.stopPropagation();
-            event.preventDefault();
-            submit(message);
-          }}
         >
-          <ChatComposer
-            density="spacious"
-            value={message}
-            onChange={setMessage}
-            placeholder={placeholder}
-            isDisabled={submitting}
-            onSubmit={submit}
+          <Composer
             {...(drawer === undefined ? {} : { drawer })}
             input={(
-              <ComposerInputField
-                className={styles.editor}
-                inputClassName={styles.input}
+              <ComposerInput
                 label={TASK_LABEL}
                 placeholder={placeholder}
                 disabled={submitting || locked}
                 onFiles={onFiles}
-                /* The `@` source delays its own requests; Astryx's delay would let its per-keystroke probe search fire. */
                 triggers={triggers}
-                debounceMs={triggers === undefined ? undefined : 0}
+                suggestionSide="bottom"
+                value={message} onChange={setMessage} onSubmit={() => submit(message)}
               />
             )}
             footerActions={<>

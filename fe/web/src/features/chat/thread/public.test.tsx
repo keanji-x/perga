@@ -156,7 +156,7 @@ describe('ChatThread', () => {
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[systemEntry()]} />,
     );
     const system = container.querySelector('[data-nc-turn="system"]');
-    const summary = system?.querySelector('[role="button"]') as HTMLElement;
+    const summary = system?.querySelector('button') as HTMLElement;
     expect(summary.closest('[title]')?.getAttribute('title'))
       .toBe('The report changed in the kernel.');
     expect(summary.textContent).toContain('Report edited');
@@ -473,9 +473,9 @@ describe('ChatThread', () => {
     const { container } = render(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ state: 'failed' })]} />,
     );
-    expect(screen.getByText('Failed')).toBeTruthy();
-    expect(container.querySelector('[data-nc-entry]')?.textContent).toBe('FailedRannpm test');
-    expect(container.querySelector('[data-nc-activity]')).toBeNull();
+    expect(screen.getByText('Failed.')).toBeTruthy();
+    expect(container.querySelector('[data-nc-activity="failed"]')).not.toBeNull();
+    expect(workingMarks()).toHaveLength(0);
   });
 
   it('opens a lone failure’s whole reason from its own row', () => {
@@ -487,18 +487,18 @@ describe('ChatThread', () => {
       />,
     );
     const row = screen.getByRole('button', { name: /Ran\s*npm test/, expanded: false });
-    expect(row.textContent).toContain(`Error: ${reason}`);
+    expect(row.getAttribute('aria-label')).toContain(`Error: ${reason}`);
     expect(screen.queryByText(reason)).toBeNull();
     fireEvent.click(row);
     expect(row.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText(reason).closest('[data-nc-detail]')).not.toBeNull();
   });
 
-  it('prints nothing but the line itself when the action succeeded', () => {
+  it('announces success for a completed inline action', () => {
     const { container } = render(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity()]} />,
     );
-    expect(container.textContent).toBe('CompleteRannpm test');
+    expect(container.textContent).toBe('Completed. Rannpm test');
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -517,14 +517,14 @@ describe('ChatThread', () => {
     rerender(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ durationMs: 120 })]} />,
     );
-    expect(container.textContent).toBe('CompleteRannpm test');
+    expect(container.textContent).toBe('Completed. Rannpm test');
   });
 
   it('draws the line at one second, to the millisecond', () => {
     const { container, rerender } = render(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ durationMs: 999 })]} />,
     );
-    expect(container.textContent).toBe('CompleteRannpm test');
+    expect(container.textContent).toBe('Completed. Rannpm test');
 
     rerender(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ durationMs: 1_000 })]} />,
@@ -942,7 +942,7 @@ function fieldText(field: HTMLElement): string {
 describe('ChatComposer', () => {
   it('uses a placeholder for the available desktop hints and keeps the short mobile prompt', () => {
     const onSend = vi.fn();
-    const mentionTrigger = { character: '@', searchSource: { search: () => [], bootstrap: () => [] }, onSelect: () => '' };
+    const mentionTrigger = { character: '@', menuLabel: 'Mention', search: () => [] };
     const { rerender } = render(<ChatComposer onSend={onSend} />);
     expect(screen.getByText('Write a message, or type / for commands…')).toBeTruthy();
     rerender(<ChatComposer onSend={onSend} mentionTrigger={mentionTrigger} />);
@@ -1297,8 +1297,7 @@ it('closes an open empty trigger menu on image-only Enter submission', async () 
   const onSend = vi.fn();
   const emptyTrigger = {
     character: '@',
-    searchSource: { search: () => [], bootstrap: () => [] },
-    onSelect: () => '',
+    menuLabel: 'Mention', search: () => [],
   };
   let draftText = '';
   const onChange: import('react').Dispatch<import('react').SetStateAction<string>> = (next) => {
