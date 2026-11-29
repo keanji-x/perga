@@ -119,7 +119,20 @@ public static class PergaHostServiceCollectionExtensions
             {
                 NodeExecutablePath = opts.OarNodeExecutablePath,
                 BridgeScriptPath = opts.OarBridgeScriptPath,
-                ProviderOverrides = opts.GetProviderOverrides()
+                ProviderOverrides = opts.GetProviderOverrides(),
+                SubprocessTransport = new LocalSubprocessTransport(() =>
+                {
+                    try
+                    {
+                        return TerminalBridgeDaemon.ResolveOrBuildExecutableAsync(
+                            opts.TerminalBridgeExecutablePath, buildIfMissing: false, CancellationToken.None)
+                            .GetAwaiter().GetResult();
+                    }
+                    catch (Exception ex) when (ex is TerminalBridgeException or FileNotFoundException)
+                    {
+                        return null;
+                    }
+                })
             });
         });
         services.TryAddSingleton<VcsService>();

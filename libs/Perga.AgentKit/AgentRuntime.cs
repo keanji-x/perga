@@ -134,7 +134,9 @@ public sealed class AgentRuntime : IAgentRuntime
         var env = BuildProcessEnvironment(extraEnv);
         var nodeExe = ResolveNodeExecutable(env);
 
-        var invocation = new CommandInvocation(nodeExe, [bridgeScript], fullCwd, env);
+        var invocation = _transport.PrepareSessionLaunch(
+            new CommandInvocation(nodeExe, [bridgeScript], fullCwd, env),
+            extraEnv?.Keys.ToArray() ?? []);
         lock (_sessionSync)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
