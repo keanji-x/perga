@@ -23,7 +23,7 @@ pub(crate) fn apply(command: &mut CommandBuilder) {
     }
 }
 
-fn is_host_reserved(name: &str) -> bool {
+pub(crate) fn is_host_reserved(name: &str) -> bool {
     RESERVED_NAMES
         .iter()
         .any(|reserved| name.eq_ignore_ascii_case(reserved))
