@@ -22,12 +22,18 @@ async function exerciseSearch(truncated: boolean, width = truncated ? 580 : 660)
     set: (key, value) => { values.set(key, value); },
   };
   const text = Array.from({ length: 300 }, (_, index) => `export const row${String(index).padStart(5, '0')} = "${[0, 140, 298].includes(index) ? 'needle' : 'ordinary'}"; // ${'.'.repeat(100)}`).join('\n');
+  let currentText = text;
+  let refresh = () => {};
   // FileViewer's real card is a shrinking flex column. Keep that production
   // frame; a plain fixed-height parent does not exercise its layout contract.
   render(<div className="fv-card" style={{ height: truncated ? 360 : 480, width }}>
     <FileViewer path="/repo" theme="light" slots={slots} files={{
       listDirectory: () => Promise.resolve({ path: '/repo', parent: '/', entries: [{ name: 'large.txt', is_dir: false }, { name: 'other.txt', is_dir: false }] }),
-      readFile: path => Promise.resolve({ path, size: text.length, text: path.endsWith('large.txt') ? text : 'Different file', truncated }),
+      readFile: path => Promise.resolve({ path, size: currentText.length, text: path.endsWith('large.txt') ? currentText : 'Different file', truncated }),
+      watch: (path, onChange) => {
+        if (path === '/repo/large.txt') refresh = onChange;
+        return () => {};
+      },
       gitStatus: () => Promise.resolve({ repo_root: '/repo', files: [] }), gitDiff: vi.fn(), rawUrl: path => path,
     }} />
   </div>);
@@ -97,6 +103,14 @@ async function exerciseSearch(truncated: boolean, width = truncated ? 580 : 660)
   await waitFor(() => expect(screen.getByText('3/3')).toBeDefined());
   await editorPaint();
   assertUsable();
+  currentText += '\nneedle';
+  await act(() => Promise.resolve().then(refresh));
+  expect(screen.getByRole('textbox', { name: 'File code' })).toBe(content);
+  expect(screen.getByRole('searchbox', { name: 'Search in file' })).toHaveProperty('value', 'needle');
+  expect(screen.getByText('3/4')).toBeDefined();
+  await editorPaint();
+  assertUsable();
+
   await page.getByRole('button', { name: 'Close search', exact: true }).click();
   expect(screen.queryByRole('search')).toBeNull();
   await page.getByRole('button', { name: /other\.txt/ }).click();

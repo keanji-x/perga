@@ -144,6 +144,24 @@ describe('generated OpenAPI integrity', () => {
     validateDocument(document, wire);
   });
 
+  it('publishes the file watch stream, its change payload and status codes', () => {
+    const document = JSON.parse(readFileSync(new URL('../../core/api/generated/openapi.json', import.meta.url), 'utf8')) as JsonObject;
+    const wire = readFileSync(new URL('../../core/api/generated/wire.ts', import.meta.url), 'utf8');
+    expect(document.paths).toMatchObject({
+      '/api/v1/tracks/{trackId}/files/watch': {
+        get: { responses: {
+          200: { content: { 'text/event-stream': {
+            schema: { type: 'string' },
+            'x-sse-data-schema': { $ref: '#/components/schemas/WorkspaceFileChange' },
+          } } },
+          204: { description: 'HTTP 204' },
+          401: { description: 'HTTP 401' },
+        } },
+      },
+    });
+    expect(wire).toContain('export type WorkspaceFileChange');
+  });
+
   it('publishes flow snapshots and the optional inline JSON commit input', () => {
     const document = JSON.parse(readFileSync(new URL('../../core/api/generated/openapi.json', import.meta.url), 'utf8')) as JsonObject;
     expect(document.paths).toMatchObject({

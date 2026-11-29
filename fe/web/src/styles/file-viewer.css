@@ -148,6 +148,10 @@
     border-block-end: 1px solid var(--hairline);
   }
 
+  .fv-refresh {
+    margin-inline-start: auto;
+  }
+
   .fv-tabs {
     display: flex;
     gap: var(--space-half);

@@ -23,7 +23,7 @@ import { useMemorySaveControl } from './memory-save-control.tsx';
 import { usePlannerSwitchControl } from './planner-switch-control.ts';
 
 import { HStack } from '@astryxdesign/core/HStack';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { createRef,useCallback,useEffect,useLayoutEffect,useMemo,useRef,type Dispatch,type SetStateAction } from 'react';
 
@@ -164,8 +164,9 @@ export function useConversationPane(
   });
   const imageRoot = source.workspaceRoot
     ?? (imageTrack.data === undefined ? null : toTrack(imageTrack.data.track).agentCwd);
+  const queryClient = useQueryClient();
   const conversationFiles = useMemo(() => imageTrackId === null ? null
-    : createTrackWorkspaceFilesPort(transport, unauthorized, imageTrackId), [imageTrackId, transport, unauthorized]);
+    : createTrackWorkspaceFilesPort(transport, unauthorized, imageTrackId, queryClient), [imageTrackId, transport, unauthorized, queryClient]);
   const imageFiles = useMemo(() => imageRoot === null || conversationFiles === null ? null : ({
     root: imageRoot, files: conversationFiles,
   }), [imageRoot, conversationFiles]);

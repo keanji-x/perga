@@ -128,6 +128,7 @@ export type UpdateSessionRequest = { "archived"?: boolean | null; "expectedConfi
 export type VcsDiffFileDto = { "headText": string | null; "isBinary": boolean; "patch": string; "path": string; "status": string; "workingText": string | null };
 export type WorkerActivityEvent = { "createdAtMs": number; "kind": string; "payload": unknown; "sequence": number };
 export type WorkerModelOption = { "defaultReasoningEffort": string | null; "id": string; "name": string; "reasoningEfforts": Array<string> };
+export type WorkspaceFileChange = { "rev": number };
 export type WorkspaceFileEntryDto = { "isDirectory": boolean; "name": string; "relativePath": string; "sizeBytes": number };
 export type WorkspaceFileResultDto = { "content": string | null; "entries": Array<WorkspaceFileEntryDto> | null; "isBinary": boolean; "isDirectory": boolean; "relativePath": string; "truncated": boolean };
 export type WorkspaceFileSearchResultDto = { "paths": Array<string>; "truncated": boolean };

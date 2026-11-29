@@ -145,10 +145,15 @@ export function trackWorkspaceRawFileUrl(
   return `/api/v1/tracks/${encodeURIComponent(trackId)}/files/raw?path=${encodeURIComponent(path)}`;
 }
 
+export function trackWorkspaceFileWatchUrl(trackId: string, path: string): string {
+  return `/api/v1/tracks/${encodeURIComponent(trackId)}/files/watch?path=${encodeURIComponent(path)}`;
+}
+
 /** Filesystem reads bound to the Track execution environment. */
 export type WorkspaceFilePort = Readonly<{
   readFile: (path: string) => Promise<ReadFileWire>;
   rawUrl: (path: string) => string;
+  watch?: (path: string, onChange: () => void) => () => void;
 }>;
 
 /** `status` is the kernel's word: modified / added / deleted / untracked / renamed. */
@@ -167,6 +172,9 @@ export type CardFilesPort = Readonly<{
   gitDiff: (path: string, oldPath?: string) => Promise<GitDiffWire>;
   /** The `<img src>` for an image file — see `rawFileUrl`. */
   rawUrl: (path: string) => string;
+  watch?: (path: string, onChange: () => void) => () => void;
+  /** Focus, becoming visible and completed turns also invalidate Git reads. */
+  watchRefresh?: (onChange: () => void) => () => void;
 }>;
 
 export type DirectoryListingEntry = Readonly<{

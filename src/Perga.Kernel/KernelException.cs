@@ -17,7 +17,8 @@ public enum KernelErrorCode
     SystemUpgradeLeadRequired,
     PayloadTooLarge,
     AttachmentsUnsupported,
-    AttachmentUnavailable
+    AttachmentUnavailable,
+    PathNotFound
 }
 
 public sealed class KernelException : Exception

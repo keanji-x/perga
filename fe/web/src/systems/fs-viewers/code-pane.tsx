@@ -74,7 +74,7 @@ function computeMatchState(view: EditorView, query: SearchQuery, knownTotal?: nu
 function buildCodeSearchAdapter(
   view: EditorView,
   onCount: (current: number, total: number) => void,
-): PaneSearchAdapter {
+): PaneSearchAdapter & { refreshCount: () => void } {
   let counted: { document: EditorState['doc']; query: SearchQuery; total: number } | null = null;
   const emit = () => {
     const query = getSearchQuery(view.state);
@@ -84,6 +84,7 @@ function buildCodeSearchAdapter(
     onCount(current, total);
   };
   return {
+    refreshCount: emit,
     setQuery(pattern) {
       const query = new SearchQuery({ search: pattern, caseSensitive: false });
       if (pattern !== '' && !searchPanelOpen(view.state)) openSearchPanel(view);
@@ -113,6 +114,7 @@ export function CodePane({
   const { support } = useCodeLanguage({ kind: 'filename', value: path }, text);
   const parentRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const refreshSearchCount = useRef<(() => void) | null>(null);
   const [configuration] = useState(() => new Compartment());
   /* Callbacks live in refs so a caller re-creating them per render cannot tear the editor down. */
   const onSearchAdapterReadyRef = useRef(onSearchAdapterReady);
@@ -162,8 +164,21 @@ export function CodePane({
 
   useEffect(() => {
     const view = viewRef.current;
-    if (view === null || view.state.doc.toString() === text) return;
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    if (view === null) return;
+    const previous = view.state.doc.toString();
+    const next = view.state.toText(text).toString();
+    if (previous === next) return;
+    let from = 0;
+    const shortest = Math.min(previous.length, next.length);
+    while (from < shortest && previous[from] === next[from]) from++;
+    let to = previous.length;
+    let end = next.length;
+    while (to > from && end > from && previous[to - 1] === next[end - 1]) {
+      to--;
+      end--;
+    }
+    view.dispatch({ changes: { from, to, insert: next.slice(from, end) } });
+    refreshSearchCount.current?.();
   }, [text]);
 
   useEffect(() => {
@@ -172,13 +187,15 @@ export function CodePane({
     const adapter = buildCodeSearchAdapter(view, (current, total) => {
       onSearchCountRef.current?.(current, total);
     });
+    refreshSearchCount.current = adapter.refreshCount;
     onSearchAdapterReadyRef.current?.(adapter);
     return () => {
+      refreshSearchCount.current = null;
       // The view may already have been destroyed by the owning effect.
       if (viewRef.current === view) adapter.dispose();
       onSearchAdapterReadyRef.current?.(null);
     };
-  }, [path, text]);
+  }, [path]);
 
   return <div ref={parentRef} style={{ flex: 1, minHeight: 0 }} />;
 }

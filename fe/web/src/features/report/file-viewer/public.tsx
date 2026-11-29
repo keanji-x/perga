@@ -51,7 +51,7 @@ export function ReportFileViewer({
   sourceInsertion?: ReportSourceInsertion;
 }>) {
   const layerRef = useRef<HTMLDivElement | null>(null);
-  const resource = useReportFileResource(path, files, { onOpened: onFileOpened, resolveImagePath: true });
+  const resource = useReportFileResource(path, files, { onOpened: onFileOpened, resolveImagePath: true, live: true });
   const highlightLines = useMemo(
     () => (line === undefined ? undefined : { start: line, end: endLine ?? line }),
     [line, endLine],

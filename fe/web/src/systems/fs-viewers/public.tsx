@@ -11,8 +11,9 @@ import { readFailureOf } from '../../../../core/domain/read-failure.ts';
 import { joinDirectoryPath } from '../../ui/directory-browser/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import type { PaneSearchAdapter, PaneTheme } from './code-pane.tsx';
-import { isImagePath } from './file-kind.ts';
 import { FileReadError } from './read-error.tsx';
+import { useFileResource, type ReportFileResource } from './report-file-resource.ts';
+import { createRevalidation } from './revalidate.ts';
 
 export { isImagePath } from './file-kind.ts';
 
@@ -32,13 +33,6 @@ type Nav = Readonly<{
   selectedPath: string | null;
   diffSelected: string | null;
 }>;
-
-type FileState =
-  | Readonly<{ kind: 'idle' }>
-  | Readonly<{ kind: 'loading' }>
-  | Readonly<{ kind: 'loaded'; path: string; text: string; truncated: boolean }>
-  | Readonly<{ kind: 'image'; path: string }>
-  | Readonly<{ kind: 'error'; failure: ApiFailure | null; resource: 'file' | 'image' }>;
 
 /** A failed read, kept for {@link FileReadError} to read: the failure it carried, or `null` when it carried none. */
 type ReadFailed = Readonly<{ failure: ApiFailure | null }>;
@@ -81,142 +75,143 @@ export type FileViewerProps = Readonly<{
 
 export function FileViewer({ path, files, theme, slots }: FileViewerProps) {
   const [nav, setNavState] = useState<Nav>(() => slots.get<Nav>(NAV_SLOT, () => seedNav(path)));
-  const setNav = (next: (current: Nav) => Nav) => {
+  const setNav = useCallback((next: (current: Nav) => Nav) => {
     setNavState((current) => {
       const value = next(current);
-      slots.set(NAV_SLOT, value);
+      if (value !== current) slots.set(NAV_SLOT, value);
       return value;
     });
-  };
+  }, [setNavState, slots]);
   const { tab, folderPath, selectedPath, diffSelected } = nav;
 
   const [listingRetry, setListingRetry] = useState(0);
-  const [fileRetry, setFileRetry] = useState(0);
   const [diffListRetry, setDiffListRetry] = useState(0);
   const [diffRetry, setDiffRetry] = useState(0);
   const [listing, setListing] = useState<DirectoryListingWire | null>(null);
   const [listingLoading, setListingLoading] = useState(false);
   const [listingError, setListingError] = useState<ReadFailed | null>(null);
-  const [fileState, setFileState] = useState<FileState>({ kind: 'idle' });
   const [gitRoot, setGitRoot] = useState<string | null>(null);
   const [changedFiles, setChangedFiles] = useState<readonly GitChangedFileWire[]>([]);
   const [diffListLoading, setDiffListLoading] = useState(false);
+  const [diffListError, setDiffListError] = useState<ReadFailed | null>(null);
   const [diffError, setDiffError] = useState<ReadFailed | null>(null);
   const [diff, setDiff] = useState<GitDiffWire | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
 
-  /* A card can be created on a file, and `listDirectory` answers 400 for one — so the card's own path (and only it) climbs to its parent once. */
+  const refreshStatus = useRef<(() => void) | null>(null);
+  const refreshDiff = useRef<(() => void) | null>(null);
+
+  /* A card can open on a file. Only its own path climbs to its parent after a failed initial listing. */
   useEffect(() => {
     if (files === null) return;
-    let cancelled = false;
     setListingLoading(true);
     setListingError(null);
-    files.listDirectory(folderPath)
-      .then((result) => {
-        if (cancelled) return;
+    let loaded = false;
+    const listingRead = createRevalidation(async isCurrent => {
+      try {
+        const result = await files.listDirectory(folderPath);
+        if (!isCurrent()) return;
+        loaded = true;
         setListing(result);
+        setListingError(null);
         if (result.path !== folderPath) {
-          setNav((current) => ({
+          setNav(current => ({
             ...current,
             folderPath: result.path,
             selectedPath: current.selectedPath === folderPath ? result.path : current.selectedPath,
           }));
         }
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
+      } catch (error: unknown) {
+        if (!isCurrent()) return;
+        const failure = readFailureOf(error);
+        if (loaded && !(failure?.kind === 'http' && failure.status === 404)) return;
         const parent = parentPath(folderPath);
-        if (folderPath === path && parent !== null && parent !== folderPath) {
-          setNav((current) => ({ ...current, folderPath: parent }));
+        if (!loaded && folderPath === path && parent !== null && parent !== folderPath) {
+          setNav(current => ({ ...current, folderPath: parent }));
           return;
         }
         setListing(null);
-        setListingError({ failure: readFailureOf(error) });
-      })
-      .finally(() => { if (!cancelled) setListingLoading(false); });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `setNav` is rebuilt every render by design; re-running the read on it would loop.
-  }, [files, folderPath, path, listingRetry]);
+        setListingError({ failure });
+      } finally {
+        if (isCurrent()) setListingLoading(false);
+      }
+    });
+    listingRead.refresh();
+    const unsubscribe = files.watch?.(folderPath, listingRead.refresh);
+    return () => { listingRead.dispose(); unsubscribe?.(); };
+  }, [files, folderPath, path, listingRetry, setNav]);
 
-  /* A folder is not a file to read; the selection becomes a read only once it names something other than the listed folder itself. */
   const selectedCodePath = selectedPath === folderPath
     && (listingLoading || listing === null || listing.path === selectedPath)
     ? null
     : selectedPath;
+  const fileState = useFileResource(tab === 'code' ? selectedCodePath : null, files, { live: true });
 
-  useEffect(() => {
-    if (files === null || tab !== 'code' || selectedCodePath === null) return;
-    if (isImagePath(selectedCodePath)) {
-      setFileState({ kind: 'image', path: selectedCodePath });
-      return;
-    }
-    let cancelled = false;
-    setFileState({ kind: 'loading' });
-    files.readFile(selectedCodePath)
-      .then((result) => {
-        if (cancelled) return;
-        setFileState({
-          kind: 'loaded', path: result.path, text: result.text, truncated: result.truncated,
-        });
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setFileState({ kind: 'error', failure: readFailureOf(error), resource: 'file' });
-      });
-    return () => { cancelled = true; };
-  }, [files, selectedCodePath, tab, fileRetry]);
-
-  /* `diffSelected` is dropped before the read and the loading flag raised, so nothing from the previous folder outlives the move. */
   useEffect(() => {
     if (files === null || tab !== 'diff') return;
-    let cancelled = false;
     setDiffListLoading(true);
-    setDiffError(null);
-    setNav((current) => (current.diffSelected === null ? current : { ...current, diffSelected: null }));
-    files.gitStatus(folderPath)
-      .then((result) => {
-        if (cancelled) return;
+    setDiffListError(null);
+    setGitRoot(null);
+    setNav(current => current.diffSelected === null ? current : { ...current, diffSelected: null });
+    let loaded = false;
+    const statusRead = createRevalidation(async isCurrent => {
+      try {
+        const result = await files.gitStatus(folderPath);
+        if (!isCurrent()) return;
+        loaded = true;
         setGitRoot(result.repo_root);
         setChangedFiles(result.files);
-        setNav((current) => ({
-          ...current,
-          diffSelected: current.diffSelected !== null
-            && result.files.some((file) => file.path === current.diffSelected)
-            ? current.diffSelected
-            : (result.files[0]?.path ?? null),
-        }));
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setGitRoot(null);
+        setDiffListError(null);
+        setNav(current => {
+          if (result.files.some(file => file.path === current.diffSelected)) return current;
+          const selection = result.files[0]?.path ?? null;
+          return selection === current.diffSelected ? current : { ...current, diffSelected: selection };
+        });
+      } catch (error: unknown) {
+        if (!isCurrent() || loaded) return;
         setChangedFiles([]);
-        setNav((current) => ({ ...current, diffSelected: null }));
-        setDiffError({ failure: readFailureOf(error) });
-      })
-      .finally(() => { if (!cancelled) setDiffListLoading(false); });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- as above: `setNav` identity changes every render.
-  }, [files, folderPath, tab, diffListRetry]);
+        setDiffListError({ failure: readFailureOf(error) });
+      } finally {
+        if (isCurrent()) setDiffListLoading(false);
+      }
+    });
+    refreshStatus.current = statusRead.refresh;
+    statusRead.refresh();
+    return () => { statusRead.dispose(); refreshStatus.current = null; };
+  }, [files, folderPath, tab, diffListRetry, setNav]);
 
+  const diffOldPath = changedFiles.find(file => file.path === diffSelected)?.old_path;
   useEffect(() => {
-    if (files === null || tab !== 'diff' || gitRoot === null || diffSelected === null) {
-      setDiff(null);
-      return;
-    }
-    let cancelled = false;
-    const selectedFile = changedFiles.find((file) => file.path === diffSelected);
-    setDiffLoading(true);
+    setDiff(null);
     setDiffError(null);
-    files.gitDiff(joinDirectoryPath(gitRoot, diffSelected), selectedFile?.old_path)
-      .then((result) => { if (!cancelled) setDiff(result); })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setDiff(null);
-        setDiffError({ failure: readFailureOf(error) });
-      })
-      .finally(() => { if (!cancelled) setDiffLoading(false); });
-    return () => { cancelled = true; };
-  }, [changedFiles, diffSelected, files, gitRoot, tab, diffRetry]);
+    if (files === null || tab !== 'diff' || gitRoot === null || diffSelected === null) return;
+    setDiffLoading(true);
+    let loaded = false;
+    const diffRead = createRevalidation(async isCurrent => {
+      try {
+        const result = await files.gitDiff(joinDirectoryPath(gitRoot, diffSelected), diffOldPath);
+        if (!isCurrent()) return;
+        loaded = true;
+        setDiff(result);
+        setDiffError(null);
+      } catch (error: unknown) {
+        if (isCurrent() && !loaded) setDiffError({ failure: readFailureOf(error) });
+      } finally {
+        if (isCurrent()) setDiffLoading(false);
+      }
+    });
+    refreshDiff.current = diffRead.refresh;
+    diffRead.refresh();
+    return () => { diffRead.dispose(); refreshDiff.current = null; };
+  }, [diffOldPath, diffSelected, files, gitRoot, tab, diffRetry]);
+
+  const refreshChanges = useCallback(() => {
+    refreshStatus.current?.();
+    refreshDiff.current?.();
+  }, []);
+  useEffect(() => {
+    if (tab === 'diff') return files?.watchRefresh?.(refreshChanges);
+  }, [files, refreshChanges, tab]);
 
   if (files === null) {
     return (
@@ -306,26 +301,23 @@ export function FileViewer({ path, files, theme, slots }: FileViewerProps) {
               ? diffSelected ?? 'No changed file selected'
               : selectedCodePath ?? 'Select a file'}
           </span>
+          {tab === 'diff' && (
+            <button type="button" className="fv-up fv-refresh"
+              aria-label="Refresh changes" title="Refresh changes" onClick={refreshChanges}>
+              <Icon name="reset" size="sm" />
+            </button>
+          )}
         </div>
 
         {tab === 'code'
-          ? (
-            <CodeTab
-              state={fileState}
-              selectedPath={selectedCodePath}
-              theme={theme}
-              rawUrl={files.rawUrl}
-              onRetry={() => setFileRetry((value) => value + 1)}
-              onImageError={() => setFileState({ kind: 'error', failure: null, resource: 'image' })}
-            />
-          )
+          ? <CodeTab state={fileState} selectedPath={selectedCodePath} theme={theme} />
           : (
             <DiffTab
               files={changedFiles}
               selected={diffSelected}
               listLoading={diffListLoading}
-              error={diffError}
-              onRetry={() => gitRoot === null
+              error={diffListError ?? diffError}
+              onRetry={() => diffListError !== null
                 ? setDiffListRetry((value) => value + 1)
                 : setDiffRetry((value) => value + 1)}
               diff={diff}
@@ -339,27 +331,24 @@ export function FileViewer({ path, files, theme, slots }: FileViewerProps) {
   );
 }
 
-function CodeTab({ state, selectedPath, theme, rawUrl, onRetry, onImageError }: {
-  state: FileState;
+function CodeTab({ state, selectedPath, theme }: {
+  state: ReportFileResource;
   selectedPath: string | null;
   theme: PaneTheme;
-  rawUrl: (path: string) => string;
-  onRetry: () => void;
-  onImageError: () => void;
 }): ReactNode {
   if (selectedPath === null) return <div className="fv-empty"><EmptyState variant="compact" icon={<Icon name="file" />} title="Select a file to view" description="File contents appear here." /></div>;
-  if (state.kind === 'idle' || state.kind === 'loading') {
+  if (state.kind === 'loading') {
     return <p className="fv-state">Loading file…</p>;
   }
-  if (state.kind === 'error') return <FileReadError failure={state.failure} resource={state.resource} onRetry={onRetry} />;
+  if (state.kind === 'error') return <FileReadError failure={state.failure} resource={state.resource} onRetry={state.retry} />;
   if (state.kind === 'image') {
     return (
       <div className="fv-image-wrap">
-        <img className="fv-image" src={rawUrl(state.path)} alt={state.path} onError={onImageError} />
+        <img className="fv-image" src={state.url} alt={state.path} onError={state.onError} />
       </div>
     );
   }
-  return <LoadedFile path={state.path} text={state.text} truncated={state.truncated} theme={theme} />;
+  return <LoadedFile path={state.path} text={state.text} truncated={state.kind === 'loaded' && state.truncated} theme={theme} />;
 }
 
 /** One file and its own find row; the bar is React's and the matching CodeMirror's, meeting at `PaneSearchAdapter`. `/` opens it from inside the editor, where focus is. */

@@ -502,6 +502,11 @@ public sealed class ExecutionTargetIntegrationTests
             File.CreateSymbolicLink(Path.Combine(root, "escape"), outsideFile);
             var missing = await Assert.ThrowsAsync<KernelException>(() => files.OpenWorkspaceRawFileAsync(root, "missing"));
             Assert.Equal(KernelErrorCode.NotFound, missing.Code);
+            var callsBeforeWatch = File.ReadAllLines(callsFile).Length;
+            Assert.Null(await files.PrepareWorkspaceFileWatchAsync(root, outsideFile));
+            var invalidWatch = await Assert.ThrowsAsync<KernelException>(() => files.PrepareWorkspaceFileWatchAsync(root, "bad\0path"));
+            Assert.Equal(KernelErrorCode.InvalidArgument, invalidWatch.Code);
+            Assert.Equal(callsBeforeWatch, File.ReadAllLines(callsFile).Length);
             var dirErr = await Assert.ThrowsAsync<KernelException>(() => files.OpenWorkspaceRawFileAsync(root, "."));
             Assert.Equal(KernelErrorCode.NotFound, dirErr.Code);
 
@@ -801,6 +806,12 @@ public sealed class ExecutionTargetIntegrationTests
                 var rawResp = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw?path=hello.txt");
                 Assert.Equal(HttpStatusCode.OK, rawResp.StatusCode);
                 Assert.Equal("hello from jasper", await rawResp.Content.ReadAsStringAsync());
+
+                using var watchResponse = await client.GetAsync($"/api/v1/tracks/{trackId}/files/watch?path=hello.txt");
+                Assert.Equal(HttpStatusCode.NoContent, watchResponse.StatusCode);
+
+                using var invalidWatchResponse = await client.GetAsync($"/api/v1/tracks/{trackId}/files/watch?path=bad%00path");
+                Assert.Equal(HttpStatusCode.BadRequest, invalidWatchResponse.StatusCode);
 
                 // 8. VCS diff routes to jasper's IVcsService.
                 var diffRes = await client.GetFromJsonAsync<DiffSummary>(
@@ -1106,6 +1117,14 @@ public sealed class ExecutionTargetIntegrationTests
 
         public Task<string> ResolveCanonicalPathAsync(string path, CancellationToken ct = default) =>
             LocalExecutionFileSystem.Instance.ResolveCanonicalPathAsync(path, ct);
+
+        public Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(
+            string workspaceRoot, string? relativePath, CancellationToken ct = default)
+        {
+            if (relativePath?.Contains('\0') == true)
+                throw KernelException.InvalidArgument("Path cannot contain a null character.");
+            return Task.FromResult<LocalWorkspaceFileWatcher?>(null);
+        }
 
         public Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(
             string workspaceRoot, string? relativePath, int maxBytes, CancellationToken ct = default)
