@@ -142,7 +142,19 @@ impl ShellTerminal {
         thread::Builder::new().spawn(move || {
             let _ = sent.send(writer.lock().unwrap().write_all(&command));
         })?;
-        written.await??;
+        if let Err(err) = written.await? {
+            // The PTY slave can close before the child's exit is observable.
+            for attempt in 0..=2 {
+                if attempt > 0 {
+                    sleep(POLL_INTERVAL).await;
+                }
+                ensure!(
+                    self.child.try_wait()?.is_none(),
+                    "shell exited without reporting its environment"
+                );
+            }
+            return Err(err.into());
+        }
         let mut exited = false;
         let (mut stream, _) = loop {
             tokio::select! {
@@ -239,6 +251,9 @@ pub async fn report(socket: &Path) -> Result<()> {
         .write_all(&(payload.len() as u32).to_be_bytes())
         .await?;
     stream.write_all(&payload).await?;
+    // Keep the peer connected until the receiver has checked its credentials
+    // and consumed or rejected the length-prefixed report.
+    let _ = stream.read(&mut [0; 1]).await;
     Ok(())
 }
 

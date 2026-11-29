@@ -217,16 +217,19 @@ fn answers_terminal_cursor_position_and_device_queries_during_startup() {
     startup(
         fixture.path(),
         r#"
+saved_tty=$(stty -g)
+stty -icanon -echo
 printf '\033['
 sleep 0.01
 printf '6n'
-IFS= read -rsN 6 -t 2 reply && [[ "$reply" == $'\e[1;1R' ]] || exit 81
+IFS= read -rsn 6 -t 2 reply && [ "$reply" = $'\e[1;1R' ] || exit 81
 printf '\033[c'
-IFS= read -rsN 7 -t 2 reply && [[ "$reply" == $'\e[?1;2c' ]] || exit 82
+IFS= read -rsn 7 -t 2 reply && [ "$reply" = $'\e[?1;2c' ] || exit 82
 printf '\033[0c'
-IFS= read -rsN 7 -t 2 reply && [[ "$reply" == $'\e[?1;2c' ]] || exit 83
+IFS= read -rsn 7 -t 2 reply && [ "$reply" = $'\e[?1;2c' ] || exit 83
 printf '\033[>q'
-IFS= read -rsN 16 -t 2 reply && [[ "$reply" == $'\eP>|xterm(390)\e\\' ]] || exit 84
+IFS= read -rsn 16 -t 2 reply && [ "$reply" = $'\eP>|xterm(390)\e\\' ] || exit 84
+stty "$saved_tty"
 export TEST_TERMINAL_QUERIES=answered
 "#,
     );
