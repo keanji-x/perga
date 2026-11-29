@@ -6,7 +6,7 @@ import { Icon } from '../../../ui/icon/public.tsx';
 import { useMemo, useRef } from 'react';
 import type { ChatComposerToken, ChatComposerTrigger } from '@astryxdesign/core/Chat';
 import type { SearchableItem, SearchSource } from '@astryxdesign/core/Typeahead';
-import { Badge } from '@astryxdesign/core/Badge';
+import { Badge } from '../../../ui/badge/public.tsx';
 
 import type { MentionKind, MentionSearch, MentionSuggestion } from '../../../../../core/domain/mentions.ts';
 import styles from './mention-trigger.module.css';
@@ -82,7 +82,7 @@ export function mentionToken(suggestion: MentionSuggestion): ChatComposerToken {
   if (suggestion.insert.length <= 200) {
     return { value: suggestion.insert, label: suggestion.chip, variant: 'neutral' };
   }
-  return { value: suggestion.insert, render: () => <Badge label={suggestion.chip} variant="neutral" /> };
+  return { value: suggestion.insert, render: () => <Badge>{suggestion.chip}</Badge> };
 }
 
 /**

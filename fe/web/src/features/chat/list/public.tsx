@@ -66,7 +66,7 @@ export function ChatList({
                   onClick={() => onOpen(conversation)}
                 >
                   <span className={styles.label}>
-                    <ListText tone="group" emphasis={active ? 'selected' : undefined} className={styles.name}>{name}</ListText>
+                    <ListText tone="group" activity={activity} emphasis={active ? 'selected' : undefined} className={styles.name}>{name}</ListText>
                     {showTrack && trackTitle !== undefined && (
                       <ListText tone="secondary" className={styles.track}>{trackTitle}</ListText>
                     )}
@@ -167,7 +167,7 @@ function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, chi
   const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
   const suffix = primary ? (count === undefined ? 'Primary' : `Primary · ${count}`) : count;
   return <ContextConversationItem conversation={conversation} onArchive={onArchive}
-    icon="chat" label={name} companion={{ child, disclosure, suffix, emphasized: activity !== 'quiet' && activity !== 'working' }}
+    icon="chat" label={name} companion={{ child, disclosure, suffix, activity }}
     trailing={activity === 'quiet' ? undefined : <ActivityIndicator state={activity} />}
     selected={active} buttonProps={{
       'aria-label': `Conversation ${name}${activity === 'working' ? ', working' : ''}`,

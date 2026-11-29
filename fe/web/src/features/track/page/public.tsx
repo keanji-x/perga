@@ -125,7 +125,7 @@ export type TrackPageProps = Readonly<{
   mobileHeaderActionsHost?: HTMLElement | null;
   /** `null` reserves the shell header while its title host mounts. */
   mobileHeaderTitleHost?: HTMLElement | null;
-  mobileAreaName?: string;
+  areaName?: string;
   onOpenMobileArea?: () => void;
   mobileReportTitleOnScroll?: boolean;
   mobileTitleReadView?: EditableTitleProps['readView'];
@@ -175,7 +175,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   shareLinks, onShareTrack, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
   cardsAction, recentFiles, onOpenCard, onDeleteCard, onSetWorkbench, onOpenTask, onOpenOutline, board, onCloseBoard, fileViewer,
   panel = null, onOpenPanel, onClosePanel,
-  mobileBackLabel = 'Workspace', mobileSurfaceBackLabel = 'Report', onMobileBack, mobileHeaderActionsHost = null, mobileHeaderTitleHost, mobileAreaName, onOpenMobileArea, mobileReportTitleOnScroll = false, mobileTitleReadView,
+  mobileBackLabel = 'Workspace', mobileSurfaceBackLabel = 'Report', onMobileBack, mobileHeaderActionsHost = null, mobileHeaderTitleHost, areaName, onOpenMobileArea, mobileReportTitleOnScroll = false, mobileTitleReadView,
   canReopenTrack, canCloseTrack, onRenameTrack, onOpenOriginTrack, closedControl, onDeleteTrack, onTrackDeleted,
 }: TrackPageProps) {
   const compactViewport = useCompactViewport();
@@ -380,11 +380,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   const showArticleMasthead = !compactViewport && usesMastheadHost;
   const isDirectFolder = showWorkspaceIsolation && track.isolation === 'none';
   const folioDate = isReportEmpty ? null : formatFolioDate(track.updatedAt);
-  const folioDir = directoryLeafOf(track.cwd, track.id);
-  const folioParts = [
-    ...(isDirectFolder ? [folioDir ?? NO_ISOLATION_LABEL] : folioDir !== null ? [folioDir] : []),
-    ...(folioDate !== null ? [folioDate] : []),
-  ];
+  const folioScope = areaName ?? directoryLeafOf(track.cwd, track.id) ?? (isDirectFolder ? NO_ISOLATION_LABEL : null);
   const { originTrackId } = track;
   const originLink = originTrackId === undefined || onOpenOriginTrack === undefined ? null : (
     <button type="button" className={styles.originLink} onClick={() => { onOpenOriginTrack(originTrackId); }}>
@@ -418,20 +414,23 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
                         titleRef: (node) => readControls.titleRef(node === null ? null : mobileDocTitleRef.current),
                       } : readControls)}
                       {!scrollTitleInHeader && originLink}
-                      {!scrollTitleInHeader && mobileAreaName === undefined && <ActivityIndicator state={activity} spoken={activityLabel} />}
+                      {!scrollTitleInHeader && areaName === undefined && activity !== 'working' && (
+                        <ActivityIndicator state={activity} spoken={activityLabel} />
+                      )}
                     </div>
                   )} /> : undefined} />}
         </h1>
         {(!compactViewport || (titleInHeader && !hasMobileTitleReadView)) && originLink}
         {!titleInHeader && !showArticleMasthead && isDirectFolder && <ExplanationBadge label={NO_ISOLATION_LABEL}>{NO_ISOLATION_EXPLANATION}</ExplanationBadge>}
         {!titleInHeader && <TrackClosedBadge closedAt={track.closedAt} />}
-        {/* Shared track activity and conversation unread state. */}
-        {(!titleInHeader || !hasMobileTitleReadView) && <ActivityIndicator state={activity} spoken={compactViewport ? activityLabel : null} />}
+        {compactViewport && !hasMobileTitleReadView && activity !== 'working' && (
+          <ActivityIndicator state={activity} spoken={activityLabel} />
+        )}
       </div>
     </div>
   );
 
-  const hasMobileDocArea = mobileAreaName !== undefined || onOpenMobileArea !== undefined;
+  const hasMobileDocArea = areaName !== undefined || onOpenMobileArea !== undefined;
   const fileTitle = fileViewer === undefined ? undefined
     : (fileViewer.title ?? <span className={styles.headerFilePath} title={fileViewer.fullPath}>{fileViewer.label}</span>);
 
@@ -476,14 +475,10 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
                   {isDirectFolder && <ExplanationBadge label={NO_ISOLATION_LABEL}>{NO_ISOLATION_EXPLANATION}</ExplanationBadge>}
                   <div className={styles.runningHeadSwap}>
                     <span className={styles.runningHeadFolio}>
-                      {folioParts.length > 0
-                        ? folioParts.map((part, index) => (
-                          <span key={part} className={styles.folioPart}>
-                            {index > 0 && <span className={styles.folioDot} aria-hidden="true">·</span>}
-                            <span>{part}</span>
-                          </span>
-                        ))
-                        : <span>Report</span>}
+                      {folioScope !== null && <span className={styles.folioScope}>{folioScope}</span>}
+                      {folioScope !== null && folioDate !== null && <span className={styles.folioDot} aria-hidden="true">·</span>}
+                      {folioDate !== null && <span>{folioDate}</span>}
+                      {folioScope === null && folioDate === null && <span>Report</span>}
                     </span>
                     <span className={styles.runningHeadTitle} aria-hidden={!pageScrolled}><TrackTitle track={track} /></span>
                   </div>
@@ -584,14 +579,14 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
               ) : <h2 className={styles.mobileDocTitle}><TrackTitle track={track} /></h2>}
               {(hasMobileDocArea || folioDate !== null || track.closedAt !== null || (scrollTitleInHeader && originLink !== null)) && (
                 <div className={styles.mobileDocMeta}>
-                  {onOpenMobileArea === undefined ? (mobileAreaName !== undefined && <span>{mobileAreaName}</span>) : (
+                  {onOpenMobileArea === undefined ? (areaName !== undefined && <span>{areaName}</span>) : (
                     <button type="button" className={styles.mobileDocArea} {...returnFocusProps('report-area')}
-                      aria-label={mobileAreaName === undefined ? 'Open workspace' : `Open area ${mobileAreaName}`}
+                      aria-label={areaName === undefined ? 'Open workspace' : `Open area ${areaName}`}
                       onClick={(event) => {
                         event.currentTarget.focus({ preventScroll: true });
                         onOpenMobileArea();
                       }}>
-                      <span>{mobileAreaName ?? 'Workspace'}</span>
+                      <span>{areaName ?? 'Workspace'}</span>
                       <Icon name="chevron-right" size="sm" />
                     </button>
                   )}
@@ -718,7 +713,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
           aria-description={activityLabel ?? undefined}
           variant="primary"
           size="lg"
-          icon={<><Icon name="chat" /><ActivityIndicator state={activity} /></>}
+          icon={<><Icon name="chat" />{activity !== 'working' && <ActivityIndicator state={activity} />}</>}
           onClick={onReply ?? onStartConversation}
         />
       ))}

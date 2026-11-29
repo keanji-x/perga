@@ -1,3 +1,4 @@
+import type { ActivityState } from '../activity-indicator/public.tsx';
 import { useId, type ButtonHTMLAttributes, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { useCollapsible } from '@astryxdesign/core/Collapsible';
 import { Button } from '@astryxdesign/core/Button';
@@ -21,7 +22,7 @@ export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu
   menuLabel?: string;
   selected?: boolean;
   unread?: boolean;
-  companion?: Readonly<{ child?: boolean; suffix?: ReactNode; disclosure?: ReactNode; emphasized?: boolean }>;
+  companion?: Readonly<{ child?: boolean; suffix?: ReactNode; disclosure?: ReactNode; activity?: ActivityState }>;
 }>) {
   const menuButton = menu === undefined ? null : <DropdownMenu button={{
     label: menuLabel ?? 'More options', icon: <Icon name="more" size="sm" />, isIconOnly: true,
@@ -29,7 +30,7 @@ export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu
   }} alignment="end" menuWidth="max-content">{menu}</DropdownMenu>;
   const glyph = typeof icon === 'string' ? <Icon name={icon} size="sm" /> : icon;
   if (companion !== undefined) return <div className={`${grid.row} ${companion.child ? grid.child : ''} ${selected ? styles.selected : ''}`}>
-    <button {...buttonProps} type="button" className={grid.open} data-nc-companion-emphasis={companion.emphasized ? '' : undefined}>
+    <button {...buttonProps} type="button" className={grid.open} data-nc-companion-activity={companion.activity}>
       <span className={companion.child ? grid.rail : grid.icon} aria-hidden="true">{companion.child ? null : glyph}</span>
       <span className={grid.label}>
         <span className={grid.name}>{label}</span>

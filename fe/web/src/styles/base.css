@@ -148,49 +148,6 @@
   }
 
   /*
-   * The one document flow. Vertical margin is forbidden everywhere else
-   * (§2.3); prose is the stated exception, because its rhythm is the
-   * document's, not a container's `gap`.
-   *
-   * The report and AI replies share the reading role; their owners retain
-   * their respective measure and responsive font-family adaptation.
-   */
-  .calm-prose {
-    max-inline-size: var(--measure-prose);
-    color: var(--text-2);
-    font: var(--type-reading);
-    letter-spacing: var(--type-reading-tracking);
-  }
-
-  .calm-prose > * + * {
-    margin-block-start: var(--space-4);
-  }
-
-  .calm-prose h1 {
-    letter-spacing: var(--type-chapter-tracking);
-    color: var(--text);
-    font: var(--type-chapter);
-  }
-
-  .calm-prose h2 {
-    color: var(--text);
-    font: var(--type-subheading);
-    letter-spacing: var(--type-subheading-tracking);
-  }
-
-  .calm-prose h3 {
-    color: var(--text-2);
-    font: var(--type-subheading-small);
-    letter-spacing: var(--type-subheading-small-tracking);
-  }
-
-  .calm-prose code {
-    color: var(--text-2);
-    font: var(--type-code);
-    letter-spacing: var(--type-code-tracking);
-  }
-
-  /*
    * The four action tiers (§4.1). This is a baseline, not component styling:
    * the tiers are keyed on a global attribute, §4.1 gives them one geometry, and
    * §9's gate measures `[data-nc-action]` as a single vocabulary — so a per-module

@@ -127,7 +127,7 @@ export function TrackRouteBody({
   const mobileAreaId = isMemoryTrack ? (typeof memoryAreaId === 'string' ? memoryAreaId : null) : track.areaId;
   const areasQuery = useQuery({ ...areaListQueryOptions(transport, unauthorized), enabled: mobileAreaId !== null && memoryAreaId !== false });
   const areas = visibleAreas(areasQuery.data ?? []);
-  const mobileAreaName = mobileAreaId === null ? undefined : areas.find((area) => area.id === mobileAreaId)?.name;
+  const areaName = mobileAreaId === null ? undefined : areas.find((area) => area.id === mobileAreaId)?.name;
   const alias = useMemo(() => trackPath === undefined ? undefined : { trackId: track.id, path: trackPath }, [track.id, trackPath]);
   const toolsQuery = useQuery(trackToolsQueryOptions(transport, snapshot.track.id, unauthorized));
   const rawCards = useMemo(() => (toolsQuery.data ?? []).map((terminal, index) => terminalPanelItem(terminal, 100 + index)), [toolsQuery.data]);
@@ -226,10 +226,10 @@ export function TrackRouteBody({
   const openReportArea = memoryAreaId === false ? undefined : (key: ReturnFocusKey) => {
     rememberReturnFocus(key);
     chat.close();
-    go(mobileAreaId !== null && mobileAreaName !== undefined
+    go(mobileAreaId !== null && areaName !== undefined
       ? { name: 'area', areaId: mobileAreaId } : { name: 'workspace' });
   };
-  const openMobileArea = openReportArea !== undefined && (mobileAreaName !== undefined || mobileReportTitleOnScroll)
+  const openMobileArea = openReportArea !== undefined && (areaName !== undefined || mobileReportTitleOnScroll)
     ? () => openReportArea('report-area') : undefined;
   const cardRegistry = cardRuntime.registry;
   const queryClient = useQueryClient();
@@ -568,7 +568,7 @@ export function TrackRouteBody({
       mobilePanelObscured={!centerActive && chat.isOpen}
       mobileHeaderActionsHost={mobileHeaderActionsHost}
       mobileHeaderTitleHost={mobileHeaderTitleHost}
-      mobileAreaName={mobileAreaName}
+      areaName={areaName}
       mobileReportTitleOnScroll={mobileReportTitleOnScroll}
       onOpenMobileArea={openMobileArea}
       mobileTitleReadView={openReportArea === undefined ? undefined : (controls) => <TrackSelector track={track} controls={controls}

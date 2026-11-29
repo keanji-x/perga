@@ -9,7 +9,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { ChatComposer, type ChatComposerTrigger } from '@astryxdesign/core/Chat';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
+import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { Icon as PergaIcon } from '../../../ui/icon/public.tsx';
 import { VStack } from '@astryxdesign/core/VStack';
 import { ComposerInputField } from '../../../ui/composer-attachments/public.tsx';
@@ -187,7 +187,7 @@ export function NewTrackForm({
     <div className={styles.areaSwitcher}>
       <DropdownMenu button={{
         label: `Area: ${area.name}`,
-        children: <Text type="inherit" color="inherit" maxLines={1}>{area.name}</Text>,
+        children: <EllipsizedText>{area.name}</EllipsizedText>,
         variant: 'ghost',
         size: 'sm',
         icon: <PergaIcon name="folder" size="sm" />,

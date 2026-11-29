@@ -65,7 +65,8 @@ it.each([1000, 768, 600])('keeps the composer inside its conversation card with 
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
   const drawer = page.getByRole('complementary', { name: 'Daily Planner conversation' });
   await expect.element(drawer).toBeVisible();
-  await drawer.getByText('Reply 30.', { exact: false }).findElement();
+  const reply = await drawer.getByText('Reply 30.', { exact: true }).findElement();
+  expect(getComputedStyle(reply).fontSize).toBe('14.2px');
   const field = page.getByRole('combobox', { name: 'Message', exact: true });
   const send = page.getByRole('button', { name: 'Send', exact: true });
   await expect.element(field).toBeVisible();
@@ -140,6 +141,9 @@ it('interrupts the working Today conversation from the transcript with Escape', 
   await expect.element(assistant.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
   // The transcript, rather than its portalled footer, must own interruption too.
   const evidence = await assistant.getByRole('link', { name: 'Release evidence', exact: true }).findElement();
+  const reply = evidence.closest('p')!;
+  expect(getComputedStyle(reply).fontSize).toBe('15.5px');
+  expect(getComputedStyle(reply).lineHeight).toBe('28.52px');
   evidence.focus();
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => requests.filter(request => request.path.endsWith('/control')).length).toBe(1);
@@ -233,7 +237,7 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeGreaterThanOrEqual(88);
   expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeCloseTo(4 * parseFloat(getComputedStyle(editable).lineHeight));
   expect(footerBox.width).toBeCloseTo(referenceWidth);
-  expect(footerBox.width).toBeCloseTo(parseFloat(getComputedStyle(host).getPropertyValue('--measure-doc')));
+  expect(footerBox.width).toBeCloseTo(parseFloat(getComputedStyle(host).getPropertyValue('--measure-reading')));
   expect(getComputedStyle(host).alignItems).toBe('safe center');
   expect(getComputedStyle(host).justifyContent).toBe('safe center');
   expect(getComputedStyle(assistant.getByRole('button', { name: 'Send', exact: true }).element()).borderRadius).toBe(referenceSendRadius);

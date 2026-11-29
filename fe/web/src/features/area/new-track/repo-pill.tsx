@@ -1,9 +1,9 @@
 import { useRef, type Ref } from 'react';
 import { flushSync } from 'react-dom';
-import { Divider } from '@astryxdesign/core/Divider';
+import { Divider } from '../../../ui/divider/public.tsx';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
+import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import type { TrackWorkspaceOptions } from '../../../../../core/domain/track.ts';
@@ -97,9 +97,9 @@ export function RepoPill({
         ...triggerProps,
         label: accessibleName,
         children: (
-          <Text key={visibleLabel} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!open}>
+          <EllipsizedText key={visibleLabel} tooltip={!open}>
             {visibleLabel}
-          </Text>
+          </EllipsizedText>
         ),
       }}
     >

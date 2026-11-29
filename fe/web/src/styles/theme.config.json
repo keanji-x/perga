@@ -59,6 +59,21 @@
         "line": 24,
         "tracking": -0.015
       },
+      "prose-document": {
+        "size": 15.5,
+        "line": 28.52,
+        "tracking": 0
+      },
+      "prose-compact": {
+        "size": 14.2,
+        "line": 24.992,
+        "tracking": 0
+      },
+      "mono-meta": {
+        "size": 11,
+        "line": 16,
+        "tracking": 0
+      },
       "eyebrow": {
         "size": 10.5,
         "line": 16,
@@ -110,6 +125,21 @@
       "reading": {
         "family": "reading",
         "step": "3",
+        "weight": "regular"
+      },
+      "prose-document": {
+        "family": "reading",
+        "step": "prose-document",
+        "weight": "regular"
+      },
+      "prose-compact": {
+        "family": "reading",
+        "step": "prose-compact",
+        "weight": "regular"
+      },
+      "mono-meta": {
+        "family": "code",
+        "step": "mono-meta",
         "weight": "regular"
       },
       "chapter": {
@@ -251,16 +281,22 @@
     "--rail-w-collapsed": "44px",
     "--panel-w": "280px",
     "--drawer-w": "396px",
-    "--measure-prose": "504px",
+    "--measure-reading": "640px",
     "--measure-form": "544px",
     "--measure-dialog-medium": "832px",
     "--measure-page": "1180px",
     "--measure-board": "1280px",
     "--measure-list": "720px",
-    "--measure-doc": "748px",
     "--slot-h": "240px",
     "--rule-h": "2px",
     "--dot-sm": "6px",
+    "--activity-arc-size": "11px",
+    "--motion-activity-spin": "1.2s",
+    "--motion-loading-spin": "0.9s",
+    "--rule-hairline": "1px",
+    "--rule-marginalia": "1.5px",
+    "--prose-code-size": "0.84em",
+    "--prose-code-padding": "0.08em 0.32em",
     "--dot-md": "8px",
     "--glyph-meta": "12px",
     "--glyph-sm": "14px",

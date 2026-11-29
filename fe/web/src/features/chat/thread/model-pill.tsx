@@ -8,7 +8,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
 import { Popover } from '@astryxdesign/core/Popover';
-import { Text } from '@astryxdesign/core/Text';
+import { EllipsizedText, SupportingText } from '../../../ui/typography/public.tsx';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
@@ -399,7 +399,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
       {appliesNextTurn && (
         <div className={styles.pickerNoteFooter}>
           <div className={styles.settingNote} role="note">
-            <Text type="supporting">{PERMISSION_NOTE}</Text>
+            <SupportingText>{PERMISSION_NOTE}</SupportingText>
           </div>
         </div>
       )}
@@ -431,9 +431,9 @@ export function ModelPill<Provider extends string = AgentProvider>({
             className={styles.trigger}
           >
             <span className={styles.triggerInner}>
-              <Text key={label} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!open}>
+              <EllipsizedText key={label} tooltip={!open}>
                 {label}
-              </Text>
+              </EllipsizedText>
               {!isCompactTrigger && !triggerDisabled && (
                 <AstryxIcon
                   icon="chevronDown"
@@ -707,12 +707,12 @@ function SingleGroupPane<Provider extends string>({
     <>
       {section.authNotice !== null && (
         <div className={styles.reason} role="note">
-          <Text type="supporting">{section.authNotice}</Text>
+          <SupportingText>{section.authNotice}</SupportingText>
         </div>
       )}
       {section.warningNotice !== null && (
         <div className={`${styles.reason} ${styles.warning}`} role="note">
-          <Text type="supporting" color="inherit">{section.warningNotice}</Text>
+          <SupportingText inheritColor>{section.warningNotice}</SupportingText>
         </div>
       )}
       {unavailableEmpty ? (
@@ -905,7 +905,7 @@ function UnavailableNoticeList<Provider extends string>({
   return <>
     {authNotices.map((notice) => (
       <div key={notice.key} className={styles.reason} role="note">
-        <Text type="supporting">{notice.text}</Text>
+        <SupportingText>{notice.text}</SupportingText>
       </div>
     ))}
     {groupedReasons.map(({ key, labels, reason, refused }) => {
@@ -915,9 +915,9 @@ function UnavailableNoticeList<Provider extends string>({
       const suffix = refused ? '' : ` ${unavailableCreationNote(labels.length === 1 ? labels[0] : 'the provider')}`;
       return (
         <div key={key} className={refused ? styles.reason : `${styles.reason} ${styles.warning}`} role="note">
-          <Text type="supporting" color={refused ? undefined : 'inherit'}>
+          <SupportingText inheritColor={!refused}>
             {`${subject}: ${reason}${suffix}`}
-          </Text>
+          </SupportingText>
         </div>
       );
     })}

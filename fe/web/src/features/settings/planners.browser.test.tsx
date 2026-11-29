@@ -28,7 +28,7 @@ describe('Settings Planners', () => {
       authentication_method: 'xai.api_key', checked_at_ms: 1,
     } }]} loadError={null} onRetryLoad={vi.fn()} onRecheck={vi.fn()}
       rechecking={false} recheckError={null} authenticationRecovery={null} />);
-    await expect.element(page.getByText('Authentication: xai.api_key')).toBeVisible();
+    await expect.element(page.getByRole('listitem').filter({ hasText: 'Grok' }).getByText('Authentication: xai.api_key')).toBeVisible();
     await expect.element(page.getByText('Ready', { exact: true })).toBeVisible();
     await page.screenshot({ path: '../../../../test-results/grok-api-key-auth.png' });
   });

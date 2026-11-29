@@ -1,4 +1,4 @@
-import { Badge } from '@astryxdesign/core/Badge';
+import { Badge } from '../../../ui/badge/public.tsx';
 import type { ReactNode } from 'react';
 import type { MemoryMention } from '../../../../../core/domain/memory.ts';
 import { sentMentionParts } from '../../../../../core/domain/mentions.ts';
@@ -27,9 +27,7 @@ export function OutgoingMessage({ text, mobile, speaker, queued = false, edited 
       {...(replacement ? { 'data-nc-replacement': '' } : {})}
     >{sentMentionParts(text).map((part, index) => {
       if (part.label === null) return part.text;
-      // Fragment keeps Astryx's own label truncation without Badge setting a nearer
-      // `title` to the abbreviated string that would shadow the outer full reference.
-      const pill = <Badge label={<>{part.label}</>} />;
+      const pill = <Badge>{part.label}</Badge>;
       return <span key={index} className={styles.mentionToken} data-nc-sent-mention="" title={part.text}>
         {part.memoryScope === undefined ? pill : renderMemoryMention?.(part.memoryScope, pill) ?? pill}
       </span>;

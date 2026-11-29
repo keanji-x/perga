@@ -1,7 +1,7 @@
-import { Divider } from '@astryxdesign/core/Divider';
+import { Divider } from '../../../ui/divider/public.tsx';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
+import { SupportingText } from '../../../ui/typography/public.tsx';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
@@ -119,10 +119,10 @@ function SettingPill<Value extends string>({
         hasChevron={false}
         button={{
           label,
-          children: <Text type="inherit" color="inherit" maxLines={1}>
+          children: <span>
             {`${name}: `}
             <span className={styles.settingValue} data-nc-tone={tone}>{current.label}</span>
-          </Text>,
+          </span>,
           'data-nc-tone': tone,
           variant: 'ghost',
           size: 'sm',
@@ -135,14 +135,14 @@ function SettingPill<Value extends string>({
           /* A node, not a string: Astryx cuts a string description to one line, and Full access's says what it risks. */
           <Choice key={option} label={options[option].label}
             variant={options[option].tone === 'danger' ? 'destructive' : 'default'}
-            description={<Text type="inherit" color="inherit">{options[option].description}</Text>}
+            description={<span>{options[option].description}</span>}
             isSelected={value === option} isDisabled={option === unavailableOption} onSelect={() => { if (option !== value) onChange(option); }} />
         ))}
         {note !== undefined && (
           <>
             <Divider />
             <div className={styles.settingNote} role="note">
-              <Text type="supporting">{note}</Text>
+              <SupportingText>{note}</SupportingText>
             </div>
           </>
         )}

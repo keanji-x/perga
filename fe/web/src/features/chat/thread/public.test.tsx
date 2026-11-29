@@ -1,7 +1,7 @@
 import { registerReadingHost } from '../../../ui/drawer/reading-host.tsx';
 import { conversationCommands } from './composer-command.ts';
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -134,6 +134,20 @@ describe('ChatThread', () => {
     expect(workingMarks()).toHaveLength(1);
     expect(screen.getByText('Working…')).toBeTruthy();
     expect(screen.queryByText('Start a conversation')).toBeNull();
+  });
+
+  it('announces an unnamed tool and uses the concrete phase label when named', () => {
+    const props = { conversation: conversation(), turns: [turn()], hasPendingMessages: false, canContinue: false, cards: {}, stalled: false };
+    const view = render(<ChatThread {...props} runtimeStatus={{ kind: 'running', phase: 'tool' }} />);
+    const meta = within(screen.getByRole('status', { name: 'Current response status' }));
+    expect(workingMarks()).toHaveLength(1);
+    expect(meta.getByText('Tool running')).toBeTruthy();
+    expect(meta.queryByText('Tool: running')).toBeNull();
+
+    view.rerender(<ChatThread {...props} runtimeStatus={{ kind: 'running', phase: 'tool', toolName: 'Read file' }} />);
+    expect(workingMarks()).toHaveLength(1);
+    expect(meta.getByText('Tool: Read file')).toBeTruthy();
+    expect(meta.queryByText('Tool running')).toBeNull();
   });
 
   it('renders an operable system disclosure, not either speaker', async () => {

@@ -35,10 +35,11 @@
     cursor: pointer;
   }
 
-  .child .open { font-size: var(--font-step-1-size); color: var(--text-3); }
+  .child .open { font-size: var(--font-step-1-size); }
+  .open[data-nc-companion-activity="quiet"] { color: var(--text-3); }
   .open:focus-visible { outline-offset: calc(var(--space-half) * -1); }
-  .open:is(:hover, :focus-visible, [aria-current], [data-nc-companion-emphasis]) { color: var(--text); }
-  .open:is([aria-current], [data-nc-companion-emphasis]) { font-weight: var(--weight-medium); }
+  .open:is(:hover, :focus-visible, [aria-current], :is([data-nc-companion-activity="unread"], [data-nc-companion-activity="attention"], [data-nc-companion-activity="failed"])) { color: var(--text); }
+  .open:is([aria-current], :is([data-nc-companion-activity="unread"], [data-nc-companion-activity="attention"], [data-nc-companion-activity="failed"])) { font-weight: var(--weight-medium); }
 
   .icon,
   .status,

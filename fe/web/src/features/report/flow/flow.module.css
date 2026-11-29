@@ -1,18 +1,8 @@
 @layer features {
-  @keyframes flowDotPulse {
-    0%, 100% {
-      transform: translateY(0);
-      opacity: 0.95;
-    }
-
-    50% {
-      transform: translateY(-2.5px);
-      opacity: 0.4;
-    }
-  }
-
   .root {
-    container-type: inline-size;
+    container: flow / inline-size;
+    padding-block: var(--space-4);
+    border-block: var(--rule-hairline) solid var(--hairline);
     color: var(--text);
     min-inline-size: 0;
   }
@@ -23,15 +13,12 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding-block-end: var(--space-2);
-    border-block-end: 1px solid var(--hairline);
   }
 
   .heading {
     margin: 0;
-    font-family: var(--font-sans);
-    font-size: 0.6875rem;
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.08em;
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
     color: var(--text-3);
   }
@@ -50,7 +37,7 @@
 
   .layerCountHint {
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: var(--type-mono-meta-size);
     font-variant-numeric: tabular-nums;
     color: var(--text-3);
     margin-inline-end: var(--space-1);
@@ -58,7 +45,7 @@
 
   .railStepButton {
     appearance: none;
-    border: 1px solid var(--hairline);
+    border: var(--rule-hairline) solid var(--hairline);
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-2);
@@ -96,7 +83,6 @@
   /* 1. Topological DAG rail: Swiss columns separated by quiet 1px hairlines */
   .graphRail {
     padding-block: var(--space-4) var(--space-3);
-    border-block-end: 1px solid var(--hairline);
     overflow-x: auto;
   }
 
@@ -130,12 +116,12 @@
 
   .layerColumn + .layerColumn {
     padding-inline-start: var(--space-3);
-    border-inline-start: 1px solid var(--hairline);
+    border-inline-start: var(--rule-hairline) solid var(--hairline);
   }
 
   .layerIndex {
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: var(--type-mono-meta-size);
     letter-spacing: 0.06em;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
@@ -152,7 +138,7 @@
   .nodeButton {
     appearance: none;
     border: 0;
-    border-inline-start: 2px solid transparent;
+    border-inline-start: var(--rule-marginalia) solid transparent;
     background: transparent;
     padding: var(--space-1) var(--space-2) var(--space-1) var(--space-2);
     text-align: start;
@@ -177,27 +163,9 @@
     border-radius: var(--radius-sm);
   }
 
-  .nodeSelected {
-    border-inline-start-color: var(--text);
-    background: var(--overlay-hover-faint);
-  }
-
-  .nodeAttention {
-    border-inline-start-color: var(--warn);
-  }
-
-  .nodeBlocked {
-    border-inline-start-color: var(--error);
-  }
-
-  .nodeSelected.nodeAttention {
-    border-inline-start-color: var(--warn);
-    background: var(--warn-soft);
-  }
-
-  .nodeSelected.nodeBlocked {
-    border-inline-start-color: var(--error);
-    background: var(--error-soft);
+  .nodeSelected,
+  .nodeButton[data-nc-flow-state='running'] {
+    border-inline-start-color: var(--accent);
   }
 
   .nodeTopLine {
@@ -209,99 +177,31 @@
 
   .stateMarker {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-inline-size: 0.875rem;
-    block-size: 0.875rem;
-    margin-block-start: 0.22em;
-  }
-
-  .markerOk {
-    color: var(--success-text);
-  }
-
-  .markerAttention {
-    color: var(--warn-text);
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-weight: var(--weight-bold);
-    line-height: 1;
-  }
-
-  .markerBlocked {
-    color: var(--error-text);
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-weight: var(--weight-bold);
-    line-height: 1;
-  }
-
-  .markerPending {
-    inline-size: var(--dot-sm);
-    block-size: var(--dot-sm);
-    border-radius: var(--radius-pill);
-    border: 1.5px solid var(--hairline-strong);
-  }
-
-  .markerWaiting {
-    inline-size: var(--dot-sm);
-    block-size: var(--dot-sm);
-    border-radius: var(--radius-pill);
-    border: 1.5px solid var(--accent);
-  }
-
-  .markerCanceled {
+    display: inline-grid;
+    place-items: center;
+    inline-size: var(--glyph-sm);
+    block-size: var(--type-companion-line);
     color: var(--text-3);
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    line-height: 1;
   }
 
-  .pulseDots {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    block-size: 0.75rem;
-  }
-
-  .pulseDot {
-    inline-size: 3.5px;
-    block-size: 3.5px;
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    animation: flowDotPulse 1.1s ease-in-out infinite;
-  }
-
-  .pulseDot:nth-child(2) {
-    animation-delay: 0.16s;
-  }
-
-  .pulseDot:nth-child(3) {
-    animation-delay: 0.32s;
-  }
+  .stateMarker:empty { display: none; }
 
   .nodeTitle {
-    font-family: var(--font-serif);
-    font-size: var(--font-step-2-size);
-    font-weight: var(--weight-normal);
-    line-height: 1.35;
+    font: var(--type-companion);
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
 
-  .nodeSelected .nodeTitle {
-    color: var(--text);
-    font-weight: var(--weight-bold);
-  }
-
-  .nodeCanceled .nodeTitle {
+  .nodeButton:where([data-nc-flow-state='ok'], [data-nc-flow-state='pending'], [data-nc-flow-state='canceled']) .nodeTitle {
     color: var(--text-3);
-    text-decoration: line-through;
   }
 
-  .nodeButton:hover .nodeTitle {
+  .nodeButton:where([data-nc-flow-state='canceled']) .nodeTitle { text-decoration: line-through; }
+
+  .nodeSelected .nodeTitle,
+  .nodeButton:is(:hover, [data-nc-flow-state='running'], [data-nc-flow-state='attention'], [data-nc-flow-state='blocked'], [data-nc-flow-state='failed']) .nodeTitle {
     color: var(--text);
+    font-weight: var(--weight-medium);
   }
 
   .nodeEdges {
@@ -309,7 +209,7 @@
     flex-wrap: wrap;
     gap: var(--space-1);
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: var(--type-mono-meta-size);
     line-height: 1.35;
     color: var(--text-3);
     overflow-wrap: anywhere;
@@ -329,7 +229,7 @@
     align-items: baseline;
     gap: 0 var(--space-1);
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: var(--type-mono-meta-size);
     font-variant-numeric: tabular-nums;
     line-height: 1.35;
     color: var(--text-3);
@@ -345,7 +245,6 @@
     overflow-wrap: anywhere;
   }
 
-  .captionRunning,
   .captionWaiting {
     color: var(--accent);
   }
@@ -371,31 +270,20 @@
     overflow: hidden;
   }
 
-  /* 2. Editorial detail panel */
   .detailArticle {
-    padding-block: var(--space-5) var(--space-4);
+    margin-block-start: var(--space-2);
+    margin-inline-start: var(--space-1);
+    padding-inline-start: var(--space-4);
+    border-inline-start: var(--rule-marginalia) solid var(--accent);
+    overflow-wrap: anywhere;
   }
 
-  .detailHeader {
-    margin-block-end: var(--space-3);
-  }
-
-  .detailTitleRow {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-4);
-  }
+  .detailHeader { margin-block-end: var(--space-2); }
 
   .detailTitle {
     margin: 0;
-    font-family: var(--font-serif);
-    font-size: var(--font-step-5-size);
-    line-height: var(--font-step-5-line);
-    letter-spacing: var(--font-step-5-tracking);
-    font-weight: var(--weight-bold);
     color: var(--text);
+    font: var(--type-subheading-small);
   }
 
   .metaLine {
@@ -404,11 +292,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1) var(--space-2);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font: var(--type-mono-meta);
     font-variant-numeric: tabular-nums;
     color: var(--text-3);
-    line-height: 1.45;
   }
 
   .metaSep {
@@ -418,48 +304,6 @@
 
   .contextReuseHint {
     color: var(--accent);
-  }
-
-  .attentionBanner {
-    margin-block-end: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    border-inline-start: 2px solid var(--warn);
-    background: var(--warn-soft);
-    color: var(--text);
-    font-family: var(--font-serif);
-    font-size: var(--font-step-3-size);
-    line-height: 1.65;
-  }
-
-  .blockedBanner {
-    margin-block-end: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    border-inline-start: 2px solid var(--error);
-    background: var(--error-soft);
-    color: var(--text);
-    font-family: var(--font-serif);
-    font-size: var(--font-step-3-size);
-    line-height: 1.65;
-  }
-
-  .detailProse {
-    font-family: var(--font-serif);
-    font-size: var(--font-step-3-size);
-    line-height: 1.72;
-    color: var(--text);
-    max-inline-size: 62ch;
-  }
-
-  .detailProse p {
-    margin: 0;
-  }
-
-  .promptPreview {
-    font-family: var(--font-sans);
-    font-size: var(--font-step-2-size);
-    line-height: 1.6;
-    color: var(--text-2);
-    margin: 0;
   }
 
   .cmdPreview {
@@ -478,7 +322,7 @@
   .watchPanel {
     margin-block-start: var(--space-3);
     padding: var(--space-2) 0 var(--space-2) var(--space-3);
-    border-inline-start: 1.5px solid var(--accent);
+    border-inline-start: var(--rule-marginalia) solid var(--accent);
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -515,7 +359,7 @@
   /* 2. First-class multi-column grid for standalone periodic rules */
   .cronSection {
     padding-block: var(--space-3);
-    border-block-end: 1px solid var(--hairline);
+    border-block-end: var(--rule-hairline) solid var(--hairline);
   }
 
   .cronHeaderRow {
@@ -529,7 +373,7 @@
   .footnoteHeading {
     margin: 0;
     font-family: var(--font-sans);
-    font-size: 0.6875rem;
+    font-size: var(--type-mono-meta-size);
     font-weight: var(--weight-semibold);
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -550,7 +394,7 @@
   }
 
   .periodicRow + .periodicRow {
-    border-block-start: 1px solid var(--hairline);
+    border-block-start: var(--rule-hairline) solid var(--hairline);
   }
 
   .periodicCell {
@@ -561,7 +405,7 @@
 
   .periodicCell + .periodicCell {
     padding-inline-start: var(--space-3);
-    border-inline-start: 1px solid var(--hairline);
+    border-inline-start: var(--rule-hairline) solid var(--hairline);
   }
 
   .periodicCard {
@@ -576,7 +420,7 @@
   /* 4. Collapsible archived history drawer */
   .archiveSection {
     padding-block-start: var(--space-3);
-    border-block-start: 1px solid var(--hairline);
+    border-block-start: var(--rule-hairline) solid var(--hairline);
   }
 
   .archiveToggle {
@@ -618,20 +462,20 @@
 
   .archiveTable th {
     text-align: start;
-    font-size: 0.6875rem;
+    font-size: var(--type-mono-meta-size);
     font-weight: var(--weight-semibold);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-3);
     padding: var(--space-1) var(--space-3) var(--space-1) 0;
-    border-block-end: 1px solid var(--hairline-strong);
+    border-block-end: var(--rule-hairline) solid var(--hairline-strong);
     white-space: nowrap;
   }
 
   .archiveTable td {
     vertical-align: top;
     padding: var(--space-2) var(--space-3) var(--space-2) 0;
-    border-block-end: 1px solid var(--hairline);
+    border-block-end: var(--rule-hairline) solid var(--hairline);
     color: var(--text-2);
   }
 
@@ -704,35 +548,20 @@
     color: var(--text-3);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .pulseDot {
-      animation: none;
+  /* Query the report stage because the reading column stays capped at 640px
+     even when the drawer is closed. */
+  @container report-stage (inline-size <= 42rem) {
+    .layers:not(.layersScrollable) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .layers:not(.layersScrollable) > .layerColumn:nth-child(odd) {
+      padding-inline-start: 0;
+      border-inline-start: 0;
     }
   }
 
-  @container (inline-size < 40rem) {
-    .railControls {
-      display: none;
-    }
-
-    .layers,
-    .layersScrollable {
-      grid-template-columns: 1fr;
-      grid-auto-flow: row;
-      min-inline-size: 0;
-    }
-
-    .layerColumn {
-      min-inline-size: 0;
-    }
-
-    .layerColumn + .layerColumn {
-      padding-inline-start: 0;
-      padding-block-start: var(--space-3);
-      border-inline-start: 0;
-      border-block-start: 1px solid var(--hairline);
-    }
-
+  @container flow (inline-size < 24rem) {
     .periodicRow {
       grid-template-columns: 1fr;
     }
@@ -741,7 +570,7 @@
       padding-inline-start: 0;
       padding-block-start: var(--space-2);
       border-inline-start: 0;
-      border-block-start: 1px solid var(--hairline);
+      border-block-start: var(--rule-hairline) solid var(--hairline);
     }
   }
 }

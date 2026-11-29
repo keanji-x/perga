@@ -1,3 +1,4 @@
+import { Prose } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
@@ -117,7 +118,7 @@ export function ReportDocument({
             flow={autoFlow}
             renderText={(text) => <PlainReportText text={text} context={textContext} />}
             renderMarkdown={(markdown, key) => (
-              <ProseBlock markdown={markdown} blockId={key} compact {...textContext} />
+              <ProseBlock markdown={markdown} blockId={key} density="compact" {...textContext} />
             )}
             onOpenWorker={onOpenWorker}
             onOpenTrack={onOpenTrack}
@@ -127,25 +128,17 @@ export function ReportDocument({
     );
   })();
 
-  if (prepared.kind === 'empty') {
-    if (autoFlowNode === null) return <>{empty}</>;
-    return (
-      <article className={`calm-prose ${styles.doc}`} data-nc-report={authored ? '' : undefined} tabIndex={-1}>
-        {rail}
-        {byline !== undefined && <div className={styles.byline}>{byline}</div>}
-        {autoFlowNode}
-      </article>
-    );
-  }
-  if (prepared.outlineOnly && outlineEmpty !== undefined && autoFlowNode === null) return <>{outlineEmpty}</>;
-  const outlineOnly = compactViewport && prepared.outlineOnly && autoFlowNode === null;
+  if (prepared.kind === 'empty' && autoFlowNode === null) return <>{empty}</>;
+  const hasOnlyOutline = prepared.kind !== 'empty' && prepared.outlineOnly && autoFlowNode === null;
+  if (hasOnlyOutline && outlineEmpty !== undefined) return <>{outlineEmpty}</>;
+  const outlineOnly = compactViewport && hasOnlyOutline;
 
-  return (
-    <article className={`calm-prose ${styles.doc} ${outlineOnly ? styles.outlineOnly : ''}`} data-nc-report={authored ? '' : undefined} tabIndex={-1}>
+  const article = (
+    <Prose as="article" density="document" className={`${styles.doc} ${outlineOnly ? styles.outlineOnly : ''}`} data-nc-report={authored ? '' : undefined} tabIndex={-1}>
       {outlineOnly && <div className={styles.mobileEmpty}><EmptyState icon={<Icon name="file" />} title="Progress will be compiled here" description="Describe what you want to accomplish; the plan and findings will take shape as you converse." /></div>}
       {rail}
       {byline !== undefined && <div className={styles.byline}>{byline}</div>}
-      {prepared.kind === 'legacy'
+      {prepared.kind === 'empty' ? autoFlowNode : prepared.kind === 'legacy'
         ? (
           <>
             {autoFlowNode}
@@ -202,8 +195,9 @@ export function ReportDocument({
             </>
           );
         })()}
-    </article>
+    </Prose>
   );
+  return <div className={styles.stage}>{article}</div>;
 }
 
 /** One block, plus the sidenote that belongs to it. Reports are read-only publications. */
@@ -285,7 +279,7 @@ function BlockBody({
           taskRows={taskRows}
           renderText={renderText}
           renderMarkdown={(markdown, key) => (
-            <ProseBlock markdown={markdown} blockId={`${block.id}-${key}`} compact {...textContext} />
+            <ProseBlock markdown={markdown} blockId={`${block.id}-${key}`} density="compact" {...textContext} />
           )}
           onOpenFile={onOpenFileLink}
           onOpenWorker={onOpenWorker}

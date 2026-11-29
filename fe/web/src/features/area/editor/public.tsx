@@ -6,7 +6,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
+import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -84,9 +84,9 @@ export function AreaEditorForm(props: AreaEditorFormProps) {
     icon: <Icon name="folder" size="sm" />,
     className: styles.folderPill,
     isDisabled: fieldsDisabled,
-    children: <Text key={visibleLabel} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!folderMenuOpen}>
+    children: <EllipsizedText key={visibleLabel} tooltip={!folderMenuOpen}>
       {visibleLabel}
-    </Text>,
+    </EllipsizedText>,
   };
 
   const openFolderPicker = () => {

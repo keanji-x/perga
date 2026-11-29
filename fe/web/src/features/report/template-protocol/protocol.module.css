@@ -5,7 +5,7 @@
     gap: var(--space-2);
     margin: 0 0 var(--space-4);
     margin-inline-start: var(--document-start, 0px);
-    max-inline-size: var(--document-measure, var(--measure-doc));
+    max-inline-size: var(--document-measure, var(--measure-reading));
     padding-block-end: var(--space-3);
     border-block-end: var(--space-px) solid color-mix(in srgb, var(--hairline) 70%, transparent);
     color: var(--text);

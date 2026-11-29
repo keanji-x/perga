@@ -4,6 +4,9 @@ import type {
   EditorialListStatus,
 } from '../../../../../core/domain/report-editorial.ts';
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { Icon } from '../../../ui/icon/public.tsx';
+import { Prose } from '../../../ui/prose/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { EditorialTable } from './table.tsx';
 import {
@@ -15,13 +18,11 @@ import {
 import styles from './chronicle.module.css';
 import editorialStyles from './editorial.module.css';
 
-function markerToneClass(status: EditorialListStatus): string {
-  switch (status) {
-    case 'done': return styles.markerDone;
-    case 'running': return styles.markerRunning;
-    case 'blocked': return styles.markerBlocked;
-    case 'pending': return styles.markerPending;
-  }
+function ChronicleMarker({ status }: Readonly<{ status: EditorialListStatus }>) {
+  if (status === 'running') return <ActivityIndicator state="working" spoken="Working" />;
+  if (status === 'blocked') return <ActivityIndicator state="failed" />;
+  if (status === 'done') return <Icon name="check" size="sm" />;
+  return null;
 }
 
 const INITIAL_VISIBLE_COUNT = 6;
@@ -88,7 +89,7 @@ export function EditorialChronicle({
   return (
     <section className={styles.root} aria-label={payload.title ?? 'Chronicle'}>
       {payload.summary != null && payload.summary !== '' && (
-        renderMarkdown?.(payload.summary, 'chronicle-summary') ?? <p>{text(payload.summary)}</p>
+        renderMarkdown?.(payload.summary, 'chronicle-summary') ?? <Prose density="compact"><p>{text(payload.summary)}</p></Prose>
       )}
       {buckets.map((bucket, bucketIndex) => (
         <div key={bucket.group ?? 'flat'} className={bucket.group !== null ? styles.chronicleGroup : undefined}>
@@ -100,7 +101,7 @@ export function EditorialChronicle({
           >
             {bucket.items.map((item) => {
               const isExpanded = expandedId === item.id;
-              const badge = item.badge ?? defaultStatusLabel(item.status);
+              const badge = item.badge ?? (item.status === 'running' ? null : defaultStatusLabel(item.status));
               const resolvedSessionId = resolveItemSessionId(item, taskRows);
               const canOpenWorker = resolvedSessionId !== null && onOpenWorker !== undefined;
               const meta = item.meta ?? (canOpenWorker ? 'Worker' : null);
@@ -123,9 +124,7 @@ export function EditorialChronicle({
                       }}
                     >
                       <span className={styles.chronicleDateCol}>
-                        <span className={`${styles.chronicleDot} ${markerToneClass(item.status)}`} aria-hidden="true">
-                          {item.status === 'running' && <span className={styles.chronicleDotCore} />}
-                        </span>
+                        <span className={styles.chronicleMarker}><ChronicleMarker status={item.status} /></span>
                         {item.date != null && <span className={styles.chronicleDate}>{item.date}</span>}
                       </span>
                       <span>
@@ -148,9 +147,9 @@ export function EditorialChronicle({
                           <span className={styles.chronicleMetaLabel}>{meta}</span>
                         )
                       )}
-                      <span className={`${styles.chronicleBadge} ${editorialStyles.tone}`} data-nc-tone={tone}>
-                        {badge}
-                      </span>
+                      {badge !== null && (
+                        <span className={`${styles.chronicleBadge} ${editorialStyles.tone}`} data-nc-tone={tone}>{badge}</span>
+                      )}
                     </span>
                   </div>
 

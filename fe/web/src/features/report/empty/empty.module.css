@@ -17,7 +17,7 @@
   }
 
   .description {
-    max-inline-size: var(--measure-prose);
+    max-inline-size: var(--measure-reading);
     margin: var(--space-2) 0 0;
     color: var(--text-2);
     font: var(--type-reading);

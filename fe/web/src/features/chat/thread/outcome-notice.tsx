@@ -24,7 +24,10 @@ function runtimePhaseLabel(runtimeStatus: SessionItemsPageDto['runtimeStatus'] |
     case 'responding': return 'Responding';
     case 'waiting_model': return 'Waiting for model';
     case 'compacting': return 'Compacting…';
-    case 'tool': return `Tool: ${runtimeStatus.toolName ?? 'running'}`;
+    case 'tool': {
+      const toolName = runtimeStatus.toolName?.trim();
+      return toolName ? `Tool: ${toolName}` : null;
+    }
     default: return null;
   }
 }
@@ -52,27 +55,31 @@ export function CurrentStatusNotice({ lastTurn, runtimeStatus, runtimeTasks, mes
 }) {
   const elapsed = useRunningElapsedMs(lastTurn?.status === 'running' ? lastTurn.startedAtMs : null);
   const phaseLabel = runtimePhaseLabel(runtimeStatus);
+  const runtimeRunning = runtimeStatus?.kind === 'running';
   const backgroundTasks = activeBackgroundTaskCount(runtimeTasks);
   const hasIdleActivity = runtimeStatus?.kind === 'idle' && runtimeStatus.idleActivity != null;
+  const running = lastTurn?.status === 'running' || runtimeRunning;
+  const spoken = running && phaseLabel === null
+    ? (runtimeStatus?.phase === 'tool' ? 'Tool running' : 'Working…')
+    : undefined;
 
   if (lastTurn === null) {
-    if (phaseLabel === null && backgroundTasks === 0 && !hasIdleActivity) return null;
+    if (!runtimeRunning && backgroundTasks === 0 && !hasIdleActivity) return null;
     const heading = phaseLabel ?? (backgroundTasks > 0
       ? `${backgroundTasks} background tasks`
-      : 'Recent background activity');
+      : hasIdleActivity ? 'Recent background activity' : null);
     const details = phaseLabel !== null && backgroundTasks > 0
       ? [`${backgroundTasks} background tasks`]
       : undefined;
-    const active = phaseLabel !== null || backgroundTasks > 0;
     return <ThreadStatusNotice messageActions={messageActions}
-      heading={heading} details={details} leading={active ? leading : undefined}
+      heading={heading} spoken={spoken} details={details} leading={runtimeRunning || backgroundTasks > 0 ? leading : undefined}
       clock={{ elapsedMs: null, timestamp: null }}
       copyAction={null} regenerateAction={null} />;
   }
 
   const status = lastTurn.status;
   const terminal = confirmedTurnStatus(status);
-  const heading = status === 'running' ? (phaseLabel ?? 'Working…')
+  const heading = status === 'running' ? phaseLabel
     : terminal !== undefined ? terminalStatusHeading(terminal) : 'Turn outcome unconfirmed';
   const details: string[] = [];
   if (status !== 'running' && phaseLabel !== null) details.push(phaseLabel);
@@ -80,8 +87,8 @@ export function CurrentStatusNotice({ lastTurn, runtimeStatus, runtimeTasks, mes
   else if (status !== 'running' && hasIdleActivity) details.push('Recent background activity');
   const clock = status === 'running' ? { elapsedMs: elapsed, timestamp: null } : turnCompletedClock(lastTurn);
   return <ThreadStatusNotice messageActions={messageActions} detailsExpanded={detailsExpanded} onDetailsExpandedChange={onDetailsExpandedChange}
-    heading={heading} details={details.length > 0 ? details : undefined}
-    leading={status === 'running' || phaseLabel !== null ? leading : undefined}
+    heading={heading} spoken={spoken} details={details.length > 0 ? details : undefined}
+    leading={running ? leading : undefined}
     tone={status === 'failed' ? 'error' : status === 'unknown' || status === 'interrupted' ? 'warning' : 'neutral'}
     clock={clock}
     outcome={terminal} copyAction={copyAction} regenerateAction={terminal === undefined ? null : regenerateAction}>

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { BuiltinTableView } from '../../../../../core/domain/report-editorial.ts';
+import { Prose } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import styles from './editorial.module.css';
 
@@ -19,7 +20,7 @@ export function EditorialTable({
   return (
     <div className={styles.tableRoot}>
       {payload.summary && (
-        renderMarkdown?.(payload.summary, 'table-summary') ?? <p>{text(payload.summary)}</p>
+        renderMarkdown?.(payload.summary, 'table-summary') ?? <Prose density="compact"><p>{text(payload.summary)}</p></Prose>
       )}
       {payload.rows.length === 0 ? (
         <div className={styles.emptyTable} role="note">

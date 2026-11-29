@@ -23,7 +23,7 @@ import {
 } from '@astryxdesign/core/Chat';
 import { ComposerInputField } from '../../../ui/composer-attachments/public.tsx';
 import { Button } from '@astryxdesign/core/Button';
-import { Divider } from '@astryxdesign/core/Divider';
+import { Divider } from '../../../ui/divider/public.tsx';
 import { useIcon } from '@astryxdesign/core/Icon';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
@@ -33,6 +33,7 @@ import { ExchangeNavigation } from './exchange-navigation.tsx';
 import { createScrollFollower } from '../../../ui/drawer/follow-scroll.ts';
 import { readingHostAround } from '../../../ui/drawer/reading-host.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
+import type { ProseDensity } from '../../../ui/prose/public.tsx';
 import { triggerMenuKeyRoute } from '../../../ui/trigger-menu-keys/public.ts';
 import { useState } from '../../../ui/state/public.ts';
 
@@ -77,6 +78,7 @@ export type ChatThreadProps = Readonly<{
   readingView?: ThreadReadingView;
   historyPrefetch?: HistoryPrefetch;
   conversation: Conversation;
+  density?: ProseDensity;
   /** Messages and the actions between them, in the order they happened. */
   turns: readonly TranscriptEntry[];
   /** Waiting inputs follow the current status without interleaving with its reply. */
@@ -127,7 +129,7 @@ export type ChatThreadProps = Readonly<{
   renderMemoryMention?: import('./outgoing-message.tsx').MemoryMentionRenderer;
 }>;
 
-export const ChatThread = memo(function ChatThread({ conversation, turns, pendingMessages, hasPendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
+export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, hasPendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
   const compactViewport = useCompactViewport();
   // Observe the browser timezone on render; keep formatters stable for memoized rows.
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -321,7 +323,7 @@ export const ChatThread = memo(function ChatThread({ conversation, turns, pendin
         attachments={turn.attachments} deliveryError={turn.deliveryError} messageStatus={turn.messageStatus} opens={opensExchange(turns, index)}
         gapLabel={opensAfterGap(turns, index) && index > 0 ? clockTime(gapClock, turn.atMs) : null}
         queued={isQueuedConversationTurn(turn)} edited={edited.has(turn.id)} replacement={turn.id === replacement}
-        imageFiles={imageFiles} renderLink={renderLink} renderMemoryMention={renderMemoryMention} copyText={copyText} />
+        density={density} imageFiles={imageFiles} renderLink={renderLink} renderMemoryMention={renderMemoryMention} copyText={copyText} />
     );
   };
 

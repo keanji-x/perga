@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo } from 'react';
 import type { ChatToolCallItem } from '@astryxdesign/core/Chat';
-import { Code } from '@astryxdesign/core/Code';
+import { InlineCode } from '../../../ui/code/inline.tsx';
 import type { ConversationActivity } from '../../../../../core/domain/conversation.ts';
 import { ToolCallGroup, withDetailOpen, type ToolCallGroupUi } from './activity-groups.tsx';
 import type { ThreadReadingView } from './reading-view.tsx';
@@ -49,6 +49,6 @@ export function toolCallOf(activity: ConversationActivity, live = true): ChatToo
     status: activity.state === 'done' ? 'complete' : activity.state === 'failed' ? 'error' : 'running',
     duration,
     errorMessage: activity.detail ?? undefined,
-    resultDetail: body === '' ? undefined : <div className={styles.detail} data-nc-detail={activity.id}><Code>{body}</Code></div>,
+    resultDetail: body === '' ? undefined : <div className={styles.detail} data-nc-detail={activity.id}><InlineCode>{body}</InlineCode></div>,
   };
 }

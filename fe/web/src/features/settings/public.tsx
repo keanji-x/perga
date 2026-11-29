@@ -1,6 +1,5 @@
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { Divider as AstryxDivider } from '@astryxdesign/core/Divider';
-import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
+import { Divider } from '../../ui/divider/public.tsx';
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -117,7 +116,7 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
 
   return (
     <section className={styles.settingsSection} aria-labelledby="nc-settings-updates">
-      <AstryxHeading level={4} className={styles.eyebrow} id="nc-settings-updates">Updates</AstryxHeading>
+      <h4 className={styles.eyebrow} id="nc-settings-updates">Updates</h4>
       <div className={styles.updateRow}>
         <span className={styles.updateDescription} role="status">{status}</span>
         {queued === null && <div className={styles.updateControls}>
@@ -205,15 +204,15 @@ export function AboutPane({ system, updates }: Readonly<{
         <VisuallyHidden role="status">{copyStatus === 'copied' ? 'Diagnostics copied.' : ''}</VisuallyHidden>
       </div>
       {copyStatus === 'failed' && <p className={styles.error} role="alert">Could not copy diagnostics.</p>}
-      <AstryxDivider />
+      <Divider />
       {updates && <ReleaseUpdatesSection updates={updates} draining={system?.draining ?? false} />}
       <MetadataList columns="single" className={styles.metadata}
-        title={<AstryxHeading level={4} className={styles.eyebrow}>Build</AstryxHeading>}>
+        title={<h4 className={styles.eyebrow}>Build</h4>}>
         {build.map(([label, value]) => <MetadataListItem key={label} label={label}>{value}</MetadataListItem>)}
       </MetadataList>
       {system && (
         <MetadataList columns="single" className={styles.metadata}
-          title={<AstryxHeading level={4} className={styles.eyebrow}>Runtime</AstryxHeading>}>
+          title={<h4 className={styles.eyebrow}>Runtime</h4>}>
           {runtime.map(([label, value, variant]) => (
             <MetadataListItem key={label} label={label}>
               {variant !== undefined ? <SettingStatus label={value} variant={variant} /> : value}

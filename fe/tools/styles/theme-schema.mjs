@@ -12,7 +12,8 @@ const recipe = z.strictObject({ family: name, step: z.string().min(1), weight: n
 export const typographySchema = z.strictObject({
   families: z.strictObject({ ui: z.string().min(1), reading: z.string().min(1), code: z.string().min(1) }),
   scale: z.record(z.string().regex(/^[1-9]$/), step).refine(value => Object.keys(value).length === 9, 'Scale requires all nine steps'),
-  exceptions: z.strictObject({ editor: step, compact: step, wordmark: step, eyebrow: step, companion: step }),
+  exceptions: z.strictObject({ editor: step, compact: step, wordmark: step, eyebrow: step, companion: step,
+    'prose-document': step, 'prose-compact': step, 'mono-meta': step }),
   weights: z.strictObject({ regular: z.number().min(100).max(900), medium: z.number().min(100).max(900),
     semibold: z.number().min(100).max(900), bold: z.number().min(100).max(900) }),
   roles: z.record(name, z.union([recipe, name])).refine(value => Object.keys(value).length > 0, 'Roles cannot be empty'),

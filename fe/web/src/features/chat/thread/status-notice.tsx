@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Divider } from '@astryxdesign/core/Divider';
+import { Divider } from '../../../ui/divider/public.tsx';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { MessageActions } from './message-actions.tsx';
 import { formatTurnTimestamp, type ConversationMetaClock } from '../../../../../core/domain/conversation-meta.ts';
 import { useState } from '../../../ui/state/public.ts';
@@ -47,13 +48,14 @@ function elapsedText(ms: number): string {
 }
 
 /** One native metadata row; clocks are evidence, never inferred from transcript gaps. */
-export function ThreadStatusNotice({ historical = false, ariaLabel, messageActions = 'all', heading, details, leading, children, clock, sending = false, tone = 'neutral', outcome, copyAction = null, regenerateAction = null, detailsExpanded, onDetailsExpandedChange }: {
+export function ThreadStatusNotice({ historical = false, ariaLabel, messageActions = 'all', heading, spoken, details, leading, children, clock, sending = false, tone = 'neutral', outcome, copyAction = null, regenerateAction = null, detailsExpanded, onDetailsExpandedChange }: {
   detailsExpanded?: boolean;
   onDetailsExpandedChange?: (expanded: boolean) => void;
   historical?: boolean;
   ariaLabel?: string;
   messageActions?: 'all' | 'copy-only';
   heading: ReactNode;
+  spoken?: string;
   details?: readonly string[];
   leading?: ReactNode;
   children?: ReactNode;
@@ -80,15 +82,22 @@ export function ThreadStatusNotice({ historical = false, ariaLabel, messageActio
   const timestamp = clock.timestamp;
   const formattedTime = timestamp === null ? null : formatTurnTimestamp(timestamp.atMs);
   const timePrefix = timestamp?.kind === 'paused' ? 'Paused' : 'Ended';
-  const title = <span className={styles.summary}><span className={styles.heading}>{leading ? <span className={styles.leading}>{leading}</span> : null}<span className={styles.label}>{heading}</span></span>
-    {clock.elapsedMs !== null && <span className={styles.clock} data-nc-meta-duration="">· {elapsedText(clock.elapsedMs)}</span>}
+  const hasHeading = leading != null || heading != null;
+  const title = <span className={styles.summary}>
+    {spoken !== undefined && <VisuallyHidden>{spoken}</VisuallyHidden>}
+    {hasHeading && <span className={styles.heading}>
+      {leading != null && <span className={styles.leading}>{leading}</span>}
+      {heading != null && <span className={styles.label}>{heading}</span>}
+    </span>}
+    {clock.elapsedMs !== null && <span className={styles.clock} data-nc-meta-duration="">{hasHeading && '· '}{elapsedText(clock.elapsedMs)}</span>}
     {formattedTime !== null && timestamp !== null && <span className={styles.timestamp} data-nc-meta-timestamp="">
       <span className={styles.detailSep} aria-hidden="true">·</span>{' '}
       <time dateTime={new Date(timestamp.atMs).toISOString()} aria-label={`${timePrefix} at ${formattedTime}`}>{timePrefix} {formattedTime}</time>
     </span>}
-    {details?.map((detail) => (
+    {details?.map((detail, index) => (
       <Fragment key={detail}>
-        <span className={styles.detailSep} aria-hidden="true">·</span>
+        {(hasHeading || clock.elapsedMs !== null || formattedTime !== null || index > 0)
+          && <span className={styles.detailSep} aria-hidden="true">·</span>}
         <span className={styles.detailItem}>{detail}</span>
       </Fragment>
     ))}

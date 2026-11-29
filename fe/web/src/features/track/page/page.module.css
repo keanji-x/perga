@@ -6,9 +6,8 @@
     /* One relative reading ceiling shared with the document and file overlay.
        The remaining space becomes equal margins inside the document track;
        opening a wider conversation spends those margins before shrinking text.
-       At the default root size, 40rem is 640px (about 35 CJK glyphs at 18px).
-       Keep this local: the global prose token also sizes unrelated UI surfaces. */
-    --document-measure-max: 45rem;
+       The ceiling matches the conversation-centered stage. */
+    --document-measure-max: var(--measure-reading);
     /* Preserve the reading measure whenever it fits. A wide
        conversation may consume the margin before the shell reaches compact
        mode; then the measure shrinks to the real first grid track instead of
@@ -767,17 +766,18 @@
     .runningHeadFolio {
       display: inline-flex;
       align-items: center;
-      font: var(--type-metadata);
-      letter-spacing: 0.01em;
+      font: var(--type-mono-meta);
       font-variant-numeric: tabular-nums;
       color: var(--text-3);
       opacity: 1;
     }
 
-    .folioPart {
-      display: inline-flex;
-      align-items: center;
+    .folioScope {
       min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-transform: uppercase;
+      letter-spacing: var(--type-eyebrow-tracking);
     }
 
     .folioDot {
@@ -814,7 +814,7 @@
        above subordinate numbered chapters. */
     .articleMasthead {
       margin-inline-start: var(--document-start, 0px);
-      inline-size: min(100%, var(--document-measure, 45rem));
+      inline-size: min(100%, var(--document-measure, var(--measure-reading)));
       padding-block-end: var(--space-5);
       margin-block-end: var(--space-6);
       border-block-end: 1px solid color-mix(in srgb, var(--hairline) 80%, transparent);

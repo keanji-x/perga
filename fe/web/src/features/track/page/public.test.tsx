@@ -39,19 +39,15 @@ describe('TrackPage header', () => {
     expect(screen.queryAllByRole('status', { name: 'Track closed' })).toHaveLength(0);
   });
 
-  it('paints one activity indicator beside the title, from the overlay rather than the open/closed state', () => {
-    const view = renderPage({ track: track({ working: false }) });
-    expect(view.container.querySelector('[data-nc-activity]')).toBeNull();
-    cleanup();
-    const working = renderPage({ track: track({ closedAt: 5, working: true }) });
-    expect(working.container.querySelectorAll('[data-nc-activity]')).toHaveLength(1);
-    expect(working.container.querySelector('[data-nc-activity="working"]')?.closest('h1, div')?.contains(
-      screen.getByRole('button', { name: 'Rename track' }),
-    )).toBe(true);
-    cleanup();
-    const failed = renderPage({ track: track({ attention: 'failed' }) });
-    expect(failed.container.querySelectorAll('[data-nc-activity]')).toHaveLength(1);
-    expect(failed.container.querySelector('[data-nc-activity="failed"]')).toBeTruthy();
+  it('keeps the masthead and running head still while a Track is working', () => {
+    const view = renderPage({
+      track: track({ title: 'Ship the rewrite', closedAt: 5, working: true, updatedAt: Date.UTC(2026, 10, 29, 12) }),
+      areaName: 'Perga Core',
+    });
+    expect(screen.getByRole('button', { name: 'Rename track' }).textContent).toBe('Ship the rewrite');
+    expect(screen.getByText('Perga Core')).toBeTruthy();
+    expect(screen.getByText(/^Updated 2026-11-/)).toBeTruthy();
+    expect(view.container.querySelector('[data-nc-activity="working"]')).toBeNull();
   });
 
   it('shows the Closed badge on a closed track', () => {

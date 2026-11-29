@@ -2,7 +2,7 @@
 # compares it against the actual non-module CSS both ways, so an unlisted class
 # and an unused entry both fail.
 #
-# base.css owns `calm-prose` and `live`; styles/dialog.css owns the nine the
+# base.css owns `live`; styles/dialog.css owns the nine the
 # frozen dialog primitive hard-codes (§0.2, §0.4 CR-4 / CR-7). Astryx and xterm
 # names are the vendor class surfaces this app restyles —
 # `astryx-text-input` is where astryx's boxed field and base.css's underlined
@@ -12,7 +12,6 @@
 - astryx-collapsible-trigger
 - astryx-number-input
 - astryx-text-input
-- calm-prose
 - card-grid-close
 - card-head
 - card-head-icon

@@ -52,7 +52,7 @@ const RADIUS = [
 const SPACING = GENERATED_TOKEN_CATEGORIES.SpacingToken;
 const MOTION = [
   '--motion-instant', '--motion-quick', '--motion-snappy', '--motion-medium', '--motion-slow',
-  '--motion-pulse',
+  '--motion-pulse', '--motion-activity-spin', '--motion-loading-spin',
 ] as const;
 const EASING = ['--ease-enter', '--ease-exit', '--ease-layout', '--ease-feedback', '--ease-emphasis'] as const;
 const STATUS = ['--success', '--error'] as const;
@@ -70,9 +70,9 @@ const BOX_SCALE = [
   '--row-h-sm', '--row-h', '--row-h-lg',
   '--control-h-sm', '--control-h', '--control-h-lg',
   '--rail-w', '--rail-w-collapsed', '--panel-w', '--drawer-w', '--header-baseline', '--header-primary-h',
-  '--measure-prose', '--measure-form', '--measure-dialog-medium', '--measure-page', '--measure-board',
-  '--measure-list', '--measure-doc',
-  '--slot-h', '--rule-h', '--dot-sm', '--dot-md',
+  '--measure-reading', '--measure-form', '--measure-dialog-medium', '--measure-page', '--measure-board',
+  '--measure-list',
+  '--slot-h', '--rule-h', '--rule-hairline', '--rule-marginalia', '--dot-sm', '--dot-md', '--activity-arc-size',
   '--glyph-meta', '--glyph-sm', '--glyph', '--menu-w-min', '--menu-w-max',
 ] as const;
 const WEIGHTS = ['--weight-normal', '--weight-medium', '--weight-semibold', '--weight-bold'] as const;
@@ -86,6 +86,7 @@ const THEMED_ALIASES = ['--text-on-accent'] as const;
 const INVENTORY = [
   '--accent',
   '--accent-soft',
+  '--activity-arc-size',
   '--area-1',
   '--area-2',
   '--area-3',
@@ -145,14 +146,15 @@ const INVENTORY = [
   '--header-primary-h',
   '--measure-board',
   '--measure-dialog-medium',
-  '--measure-doc',
   '--measure-form',
   '--measure-list',
   '--measure-page',
-  '--measure-prose',
+  '--measure-reading',
   '--menu-w-max',
   '--menu-w-min',
+  '--motion-activity-spin',
   '--motion-instant',
+  '--motion-loading-spin',
   '--motion-medium',
   '--motion-pulse',
   '--motion-quick',
@@ -165,6 +167,8 @@ const INVENTORY = [
   '--overlay-scrim',
   '--panel-w',
   '--paper',
+  '--prose-code-padding',
+  '--prose-code-size',
   '--radius-highlight',
   '--radius-lg',
   '--radius-md',
@@ -176,6 +180,8 @@ const INVENTORY = [
   '--row-h-lg',
   '--row-h-sm',
   '--rule-h',
+  '--rule-hairline',
+  '--rule-marginalia',
   '--selection-bg',
   '--selection-hover-bg',
   '--settings-nav-width',

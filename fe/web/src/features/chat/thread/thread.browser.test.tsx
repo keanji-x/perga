@@ -1800,12 +1800,12 @@ describe('the reply’s type, through shared markdown', () => {
     return snapshot;
   }
 
-  it('paints the reply in the report’s serif at the drawer’s step, not Astryx’s body sans', () => {
+  it('paints the reply with compact reading typography', () => {
     render(<RailPane turns={MARKDOWN_REPLY} />);
     const painted = getComputedStyle(paintedParagraph());
 
     const wanted = probe({
-      font: 'var(--type-reading)',
+      font: 'var(--type-prose-compact)',
     });
     expect(painted.fontFamily).toBe(wanted.fontFamily);
     expect(painted.fontSize).toBe(wanted.fontSize);
@@ -1814,7 +1814,6 @@ describe('the reply’s type, through shared markdown', () => {
     expect(painted.fontFamily).not.toBe(probe({ fontFamily: 'var(--font-sans)' }).fontFamily);
   });
 
-  /* Headings take `--font-family-heading`, which the app-wide bridge maps to the display sans. */
   it.each([390, 1440])('paints reply text and headings in the same serif at %ipx', async (width) => {
     await page.viewport(width, 900);
     render(<RailPane turns={MARKDOWN_REPLY} />);

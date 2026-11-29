@@ -22,7 +22,7 @@
     --track-row-background: transparent;
     background: var(--track-row-background);
     display: grid;
-    grid-template-columns: var(--dot-sm) minmax(0, 1fr) auto;
+    grid-template-columns: var(--activity-arc-size) minmax(0, 1fr) auto;
     column-gap: var(--space-1);
     row-gap: var(--space-half);
     align-items: center;
@@ -100,7 +100,7 @@
     --track-row-background: var(--navigation-active-hover-bg);
   }
 
-  /* The leading 6px column. It spans both lines and centres against the row,
+  /* The leading column centres the marker against the row,
      not the title baseline: it marks the row, not the sentence. */
   .leadingStatus { display: grid; place-items: center; }
 
@@ -124,10 +124,6 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-
-  .variantRail .title {
-    color: var(--text-2);
   }
 
   .variantRail:hover .title,

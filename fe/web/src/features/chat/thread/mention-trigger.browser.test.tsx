@@ -202,11 +202,11 @@ it.each(['standard', 'mobile'] as const)('aligns pasted text pills, structured m
   expect(pastedToken.textContent).toBe('360 chars');
   expect(customToken.textContent).toBe('Long plugin');
   // Custom tokens must portal directly into [data-astryx-token] with no extra wrapper <span>.
-  expect(customToken.firstElementChild?.getAttribute('data-variant')).toBe('neutral');
+  expect(customToken.firstElementChild?.hasAttribute('data-nc-badge')).toBe(true);
 
   const textMid = textNodeMidpoint(editable, '中文Abc');
   for (const token of tokens) {
-    const visual = token.querySelector<HTMLElement>('[data-variant]') ?? token.firstElementChild as HTMLElement;
+    const visual = token.querySelector<HTMLElement>('[data-nc-badge], [data-variant]') ?? token.firstElementChild as HTMLElement;
     expect(visual).not.toBeNull();
     expect(Math.abs(verticalMidpoint(visual.getBoundingClientRect()) - textMid)).toBeLessThanOrEqual(0.5);
   }
@@ -231,7 +231,7 @@ it('aligns persisted outgoing mention pills and memory links with adjacent text'
   const textMid = textNodeMidpoint(paragraph, '前面中文Abc');
   const expectedRefs = ['@`tag:release`', '@`memory:area/guide`'];
   pills.forEach((wrapper, index) => {
-    const badge = wrapper.querySelector<HTMLElement>('[data-variant]')!;
+    const badge = wrapper.querySelector<HTMLElement>('[data-nc-badge]')!;
     expect(badge).not.toBeNull();
     // Preserve full reference tooltip without the inner Badge shadowing it with the short label.
     expect(wrapper.getAttribute('title')).toBe(expectedRefs[index]);

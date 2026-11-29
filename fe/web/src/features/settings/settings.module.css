@@ -75,6 +75,8 @@
     border-block-end: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
   }
 
+  .lede { color: var(--text-2); font: var(--type-ui); }
+
   .categoryHeading,
   .brandName {
     font: var(--type-chapter);
@@ -165,14 +167,6 @@
 
   .statusIndicator[data-nc-status-tone='warning'] {
     color: var(--warn-text);
-  }
-
-  .statusDot {
-    inline-size: var(--dot-sm);
-    block-size: var(--dot-sm);
-    --color-success: var(--success);
-    --color-warning: var(--warn);
-    --color-icon-secondary: var(--text-4);
   }
 
   .providerIcon {

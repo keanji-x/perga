@@ -15,6 +15,12 @@
     --type-navigation-label-family: var(--font-sans);
     --type-reading: 400 1rem/1.5rem var(--font-serif);
     --type-reading-family: var(--font-serif);
+    --type-prose-document: 400 0.96875rem/1.7825rem var(--font-serif);
+    --type-prose-document-family: var(--font-serif);
+    --type-prose-compact: 400 0.8875rem/1.562rem var(--font-serif);
+    --type-prose-compact-family: var(--font-serif);
+    --type-mono-meta: 400 0.6875rem/1rem var(--font-mono);
+    --type-mono-meta-family: var(--font-mono);
     --type-chapter: 400 1.25rem/1.75rem var(--font-serif);
     --type-chapter-family: var(--font-serif);
     --type-table: 400 0.875rem/1.25rem var(--font-sans);

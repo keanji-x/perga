@@ -1,31 +1,8 @@
 @layer features {
-  @keyframes dotBounce {
-    0%, 100% { transform: translateY(0); opacity: 0.95; }
-    50% { transform: translateY(-2.5px); opacity: 0.45; }
-  }
-
   .root {
     container-type: inline-size;
     color: var(--text);
     min-inline-size: 0;
-  }
-
-  .markerDone {
-    background: var(--text);
-  }
-
-  .markerRunning {
-    background: transparent;
-    border: 1.5px solid var(--accent);
-  }
-
-  .markerPending {
-    background: transparent;
-    border: 1.5px solid var(--hairline-strong);
-  }
-
-  .markerBlocked {
-    background: var(--error);
   }
 
   .chronicleGroup + .chronicleGroup {
@@ -93,21 +70,12 @@
     min-inline-size: 0;
   }
 
-  .chronicleDot {
+  .chronicleMarker {
     flex: none;
-    inline-size: 0.5rem;
-    block-size: 0.5rem;
-    border-radius: var(--radius-pill);
-    display: grid;
+    display: inline-grid;
     place-items: center;
-  }
-
-  .chronicleDotCore {
-    inline-size: 0.25rem;
-    block-size: 0.25rem;
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    animation: dotBounce 1.2s ease-in-out infinite;
+    inline-size: var(--glyph-sm);
+    color: var(--text-3);
   }
 
   .chronicleDate {
@@ -211,13 +179,6 @@
   .chronicleMore:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-
-    .chronicleDotCore {
-      animation: none;
-    }
   }
 
   @container (inline-size < 40rem) {

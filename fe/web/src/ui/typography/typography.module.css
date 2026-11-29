@@ -1,0 +1,12 @@
+@layer ui {
+  .supporting { font: var(--type-metadata); }
+  .secondary { color: var(--text-2); }
+
+  .ellipsis {
+    display: block;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

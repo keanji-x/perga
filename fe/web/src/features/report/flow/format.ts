@@ -169,8 +169,10 @@ export function formatWhenRule(
 export function formatNodeCaption(
   node: FlowNodeProjection,
   titleById: ReadonlyMap<string, string>,
-): string {
+): string | null {
   const visual = classifyFlowNodeState(node);
+  if (visual === 'running') return node.status === 'verifying' ? 'Verifying' : node.model ?? null;
+  if (visual === 'ok') return null;
   if (visual === 'waiting') {
     if (node.watchProgress != null) {
       return formatWatchSummary(node.watchProgress);

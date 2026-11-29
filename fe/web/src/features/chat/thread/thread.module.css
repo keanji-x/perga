@@ -14,12 +14,7 @@
   /*
    * ── Two voices, and only one of them is yours ────────────────────────────
    *
-   * **What comes back is set in the report's type**, and that is the decision
-   * this file was rewritten around. The same agent writes the reply and writes
-   * the report; if the drawer answers in interface sans and the document
-   * answers in serif, one agent has two voices and the reader has to learn
-   * both. So the reply takes `--font-serif` at `--type-reading-size`, and the cost of
-   * that is stated in full on the `.reply` rule rather than glossed here.
+   * AI replies use the same reading family as the report through ui/prose.
    *
    * **What you said stays sans**, at `--type-ui-size`. It is not a second-class
    * turn; it is a *different author*. Your words are the ones you typed into
@@ -337,46 +332,6 @@
   }
 
   .deliveryNote { align-items: center; }
-
-  /*
-   * ── The reply is the report's voice, in the report's family ─────────────
-   *
-   * `--font-serif` and `--type-reading-leading` are taken straight off `.calm-prose`
-   * in base.css, which is what `features/report/document` renders authored text
-   * with. One agent, one voice: the thing that answers you in the drawer is the
-   * thing that writes the document, and for two rounds it said so in two
-   * different families.
-   *
-   * A previous round argued the other way and lost, and the argument is kept
-   * because it is the honest half of this decision: **a conversation is working
-   * type, a report is published type**, and the drawer's column is far too
-   * narrow for the report's size. That half is still true. What it got wrong
-   * was the conclusion — the narrow column is a reason to drop a *step*, not a
-   * reason to change families.
-   *
-   * The column is the wider `--conversation-span` less the drawer's two
-   * insets. It reaches a useful reading measure on a laptop while the report
-   * stays visible behind it, and still stops one type step short of the report
-   * because this remains a working conversation rather than published prose.
-   *
-   * `--type-reading-leading`, derived from the reading pair, the report's, not the `--type-ui-leading` your turn
-   * uses: yours is usually one line, this is the paragraph that gets read, and
-   * a short measure needs the extra leading more than a long one does.
-   */
-  /* Shared Markdown inherits the reply's reading type. Keep the vendor variables
-     for Astryx components that may appear inside the reply. */
-  .reply {
-    font: var(--type-reading);
-    letter-spacing: var(--type-reading-tracking);
-    --font-family-body: var(--type-reading-family);
-    --font-family-heading: var(--type-reading-family);
-    --text-body-size: var(--type-reading-size);
-    --text-body-leading: var(--type-reading-leading);
-
-    min-inline-size: 0;
-    overflow-wrap: anywhere;
-    color: var(--text);
-  }
 
   /* The time, where the conversation stopped and started again. Centred and
      faint: it is a seam in the transcript, not a property of the turn under

@@ -37,16 +37,6 @@
     color: var(--text-3);
   }
 
-  .spinner {
-    transition: opacity 1ms 150ms;
-  }
-
-  @starting-style {
-    .spinner {
-      opacity: 0;
-    }
-  }
-
   .list {
     min-block-size: 0;
     max-block-size: min(22rem, 50dvh);

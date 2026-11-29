@@ -3,7 +3,7 @@ import {
 } from '@astryxdesign/core/CommandPalette';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Kbd } from '@astryxdesign/core/Kbd';
-import { Spinner } from '@astryxdesign/core/Spinner';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { isImeKeyEvent } from '@astryxdesign/core/utils';
 import { useId, useRef, type KeyboardEvent } from 'react';
 
@@ -136,7 +136,7 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
       role="combobox" aria-controls={listId} aria-expanded={entries.length > 0} aria-autocomplete="list"
       aria-activedescendant={current === undefined ? undefined : optionId(selected)}
       endContent={<>
-        {busy && <Spinner size="sm" aria-label="Loading files" className={styles.spinner} />}
+        {busy && <ActivityIndicator state="working" spoken="Loading files" />}
         <IconButton label="Close" type="button" variant="ghost" size="sm" icon={<Icon name="close" size="sm" />} onClick={onClose} />
       </>} />
     <CommandPaletteList id={listId} ref={listRef} label="Files" className={styles.list} aria-hidden={entries.length === 0 || undefined}>

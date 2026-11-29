@@ -1,5 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
-import { Divider } from '@astryxdesign/core/Divider';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { Divider } from '../../../ui/divider/public.tsx';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu } from '@astryxdesign/core/DropdownMenu';
 import { Icon } from '../../../ui/icon/public.tsx';
 import type { AgentSessionDto, SessionItemsPageDto } from '../../../../../core/api/perga-v1.ts';
@@ -8,10 +9,11 @@ import styles from './session-header.module.css';
 
 type StatusTone = 'live' | 'warning' | 'error' | 'muted';
 
-function SessionChip({ label, tone }: Readonly<{ label: string; tone: StatusTone }>) {
-  return <span className={`${styles.chip} ${styles[tone]}`}>
-    {(tone === 'live' || tone === 'warning' || tone === 'error') && <span className={styles.dot} aria-hidden="true" />}
-    <span className={styles.chipText}>{label}</span>
+function SessionNotice({ label, tone }: Readonly<{ label: string; tone: StatusTone }>) {
+  return <span className={styles.notice} data-nc-tone={tone}>
+    {tone === 'warning' && <ActivityIndicator state="attention" />}
+    {tone === 'error' && <ActivityIndicator state="failed" />}
+    <span className={styles.noticeText}>{label}</span>
   </span>;
 }
 
@@ -60,9 +62,9 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
 
   return <div className={styles.header} data-nc-session-header="">
     <div className={styles.signals}>
-      {sessionNotice !== null && <SessionChip label={sessionNotice.label} tone={sessionNotice.tone} />}
-      {mcpHealth != null && <SessionChip label="Tools disconnected" tone="error" />}
-      {readonlyLabel !== null && <SessionChip label={readonlyLabel} tone="muted" />}
+      {sessionNotice !== null && <SessionNotice label={sessionNotice.label} tone={sessionNotice.tone} />}
+      {mcpHealth != null && <SessionNotice label="Tools disconnected" tone="error" />}
+      {readonlyLabel !== null && <SessionNotice label={readonlyLabel} tone="muted" />}
     </div>
     <DropdownMenu placement="below" alignment="end" button={{ label: 'Session actions', icon: <Icon name="more" size="sm" />, isIconOnly: true, variant: 'ghost', size: 'sm', className: styles.menuButton }}>
       {roleLabel !== null && <>

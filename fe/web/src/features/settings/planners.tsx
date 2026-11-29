@@ -1,7 +1,6 @@
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
-import { Text as AstryxText } from '@astryxdesign/core/Text';
+import { EllipsizedText } from '../../ui/typography/public.tsx';
 import { Tooltip as AstryxTooltip } from '@astryxdesign/core/Tooltip';
 
 import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
@@ -54,10 +53,10 @@ function PlannerDefaults({ snapshot, loadError, saveError, saving, onChange, onR
   return (
     <section className={styles.settingsSection} aria-label="Defaults" aria-busy={saving || undefined}>
       <header className={styles.sectionHeader}>
-        <AstryxHeading level={4} className={styles.eyebrow}>Defaults</AstryxHeading>
+        <h4 className={styles.eyebrow}>Defaults</h4>
       </header>
       {loadError !== null ? <ErrorBox message={loadError} actionLabel="Retry defaults" onRetry={onRetry} />
-        : snapshot === undefined ? <AstryxText as="p" color="secondary">Loading planner defaults…</AstryxText>
+        : snapshot === undefined ? <p className={styles.lede}>Loading planner defaults…</p>
           : <SettingFieldsList fields={fields} disabled={saving} density="compact" />}
       {loadError === null && saveError !== null && <p className={styles.error} role="alert">{saveError}</p>}
     </section>
@@ -102,12 +101,12 @@ export function PlannersPane({
       {settings !== undefined && <PlannerDefaults {...settings} />}
       {loadError !== null && <ErrorBox message={loadError} onRetry={onRetryLoad} />}
       {providers === undefined
-        ? loadError === null && <AstryxText as="p" color="secondary">Checking providers…</AstryxText>
+        ? loadError === null && <p className={styles.lede}>Checking providers…</p>
         : (
           <section className={styles.settingsSection} aria-label="Providers">
             <header className={styles.sectionHeader}>
               <div className={styles.sectionHeading}>
-                <AstryxHeading level={4} className={styles.eyebrow}>Providers</AstryxHeading>
+                <h4 className={styles.eyebrow}>Providers</h4>
                 <AstryxTooltip content="Recheck planners" placement="above">
                   <AstryxIconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
                     isLoading={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
@@ -131,10 +130,8 @@ export function PlannersPane({
                 const authText = entry.authentication_method !== null ? `Authentication: ${entry.authentication_method}` : null;
                 const inlineMeta = authText !== null || detail !== null
                   ? <span className={styles.plannerInlineMeta}>
-                    {authText !== null && <AstryxText className={styles.authenticationMethod} type="inherit" color="inherit"
-                      tabIndex={0} maxLines={1} hasTruncateTooltip="below">{authText}</AstryxText>}
-                    {detail !== null && <AstryxText className={styles.plannerNote} type="inherit" color="inherit"
-                      tabIndex={0} maxLines={1} hasTruncateTooltip="below">{detail}</AstryxText>}
+                    {authText !== null && <EllipsizedText className={styles.authenticationMethod} tabIndex={0}>{authText}</EllipsizedText>}
+                    {detail !== null && <EllipsizedText className={styles.plannerNote} tabIndex={0}>{detail}</EllipsizedText>}
                   </span>
                   : null;
                 return (
