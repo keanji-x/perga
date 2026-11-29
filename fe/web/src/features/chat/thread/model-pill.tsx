@@ -24,6 +24,8 @@ import {
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
+  modelNameWithSource,
+  openCodeModelSource,
   providerLabel,
   scoreModelSearch,
   shortProviderLabel,
@@ -107,9 +109,10 @@ export function ModelPill<Provider extends string = AgentProvider>({
   const defaultEntry = defaultName === null
     ? undefined
     : models.find((model) => model.model === defaultName || model.resolved_model === defaultName);
-  const named = activeSelection.model === null
+  const name = activeSelection.model === null
     ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
     : (chosen?.display_name ?? activeSelection.model);
+  const named = modelNameWithSource(activeProvider, name, activeSelection.model ?? defaultName);
 
   const { efforts, effortDefault } = effortsFor(activeGroup, activeSelection.model);
   const activeReason = activeGroup ? catalogReason(activeGroup) : { reason: null, refused: false, blocked: null };
@@ -741,7 +744,7 @@ function SingleGroupPane<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${group.provider}:${model.id}`}
-              label={modelRowLabel(model)}
+              label={modelRowLabel(group.provider, model)}
               isSelected={group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(group.provider, model.model, viaKeyboard)}
             />
@@ -802,7 +805,7 @@ function SearchResultsList<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${section.group.provider}:${model.id}`}
-              label={modelRowLabel(model)}
+              label={modelRowLabel(section.group.provider, model)}
               isSelected={section.group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(section.group.provider, model.model, viaKeyboard)}
             />
@@ -947,10 +950,11 @@ function defaultRowLabel<Provider extends string>(group: ModelGroup<Provider>): 
     : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={defaultName} />;
 }
 
-function modelRowLabel(model: CatalogEntry): ReactNode {
-  return model.resolved_model === null
+function modelRowLabel(provider: string, model: CatalogEntry): ReactNode {
+  const detail = openCodeModelSource(provider, model.model) ?? model.resolved_model;
+  return detail === null
     ? model.display_name
-    : <ResolvedLabel name={model.display_name} resolved={model.resolved_model} />;
+    : <ResolvedLabel name={model.display_name} resolved={detail} />;
 }
 
 function ModelRow({

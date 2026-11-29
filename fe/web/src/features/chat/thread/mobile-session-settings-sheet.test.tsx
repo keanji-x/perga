@@ -70,3 +70,21 @@ it('opens the picker when the only content is a blocked alternate provider notic
   fireEvent.click(trigger);
   expect(screen.getByRole('note').textContent).toBe('Sign in before sending.');
 });
+
+it.each(['acp:opencode', 'oar:opencode'])('distinguishes same-name OpenCode choices and the active model by source (%s)', (provider) => {
+  const groups: ModelGroup[] = [{ provider, availability: null, catalog: {
+    models: ['0g/kimi-k3', 'pojia/kimi-k3'].map((model) => ({
+      id: model, model, display_name: 'Kimi K3', resolved_model: null, description: '',
+      is_default: false, supported_reasoning_efforts: [], default_reasoning_effort: null,
+    })),
+    default: { model: '0g/kimi-k3', reasoning_effort: null, supported_reasoning_efforts: null },
+    default_source: 'config_read', source: 'live', fetched_at_ms: 1,
+  } }];
+  const onChangeModel = vi.fn();
+  render(<MobileSessionSettingsControl provider={provider} groups={groups} onChangeModel={onChangeModel}
+    selection={FOLLOW_INSTALLATION_DEFAULT} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Session model and mode: Kimi K3 · 0g' }));
+  expect(screen.getByRole('radio', { name: /Default.*Kimi K3 · 0g/ }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('radio', { name: /Kimi K3.*OpenCode · pojia/ }));
+  expect(onChangeModel).toHaveBeenCalledExactlyOnceWith({ model: 'pojia/kimi-k3', reasoning_effort: null }, provider);
+});

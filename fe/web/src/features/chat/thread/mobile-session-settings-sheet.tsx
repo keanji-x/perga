@@ -14,6 +14,8 @@ import {
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
+  modelNameWithSource,
+  openCodeModelSource,
   providerLabel,
   visibleModelGroups,
   type ModelGroup,
@@ -88,9 +90,10 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
   const defaultEntry = defaultName === null
     ? undefined
     : models.find((entry) => entry.model === defaultName || entry.resolved_model === defaultName);
-  const modelName = selection.model === null
+  const name = selection.model === null
     ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
     : (chosen?.display_name ?? selection.model);
+  const modelName = modelNameWithSource(provider, name, selection.model ?? defaultName);
 
   const activeBlockedReason = activeGroup === undefined ? null : catalogReason(activeGroup).blocked;
   const { efforts, effortDefault } = effortsFor(activeGroup, selection.model);
@@ -125,7 +128,9 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     const groupDefaultEntry = groupDefaultName === null
       ? undefined
       : groupModels.find((entry) => entry.model === groupDefaultName || entry.resolved_model === groupDefaultName);
-    const resolvedDefaultLabel = groupDefaultEntry?.display_name ?? groupDefaultName;
+    const resolvedDefaultName = groupDefaultEntry?.display_name ?? groupDefaultName;
+    const resolvedDefaultLabel = resolvedDefaultName === null ? null
+      : modelNameWithSource(group.provider, resolvedDefaultName, groupDefaultName);
 
     if (group.defaultAvailable !== false || groupModels.length === 0) {
       const selected = group.provider === provider && selection.model === null;
@@ -141,12 +146,13 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     }
 
     for (const entry of groupModels) {
+      const source = openCodeModelSource(group.provider, entry.model);
       modelChoices.push({
         key: `${group.provider}:${entry.id}`,
         provider: group.provider,
         model: entry.model,
         label: entry.display_name || entry.model,
-        meta: pName,
+        meta: source === null ? pName : `${pName} · ${source}`,
         selected: group.provider === provider && selection.model === entry.model,
         disabled: false,
       });

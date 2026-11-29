@@ -30,6 +30,19 @@ export function providerLabel<Provider extends string>(_group: ModelGroup<Provid
 
 export type CatalogEntry = ModelCatalog['models'][number];
 
+/** OpenCode identifies its models as providerID/modelID, where modelID itself can contain slashes. */
+export function openCodeModelSource(provider: string, model: string | null): string | null {
+  const runtime = provider.replace(/^oar:/, '');
+  if ((runtime !== 'acp:opencode' && runtime !== 'opencode') || model === null) return null;
+  const separator = model.indexOf('/');
+  return separator > 0 && separator < model.length - 1 ? model.slice(0, separator) : null;
+}
+
+export function modelNameWithSource(provider: string, name: string, model: string | null): string {
+  const source = openCodeModelSource(provider, model);
+  return source === null || name === model ? name : `${name} · ${source}`;
+}
+
 /**
  * The groups a menu shows. The selection's own group always shows, so a pick never passes for another
  * provider's. Any other group is hidden while its provider is `not_configured` on this server.
