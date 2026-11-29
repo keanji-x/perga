@@ -507,57 +507,209 @@ public sealed class OarBridgeTests : IDisposable
     }
 
     [Fact]
-    public async Task WorkspaceShellFeedsEnvironmentToTheActualAgentBridge()
+    public async Task WorkspaceLoginEnvironmentReachesOnlyTheAgentInItsActualDirectory()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
-        var shellLauncher = Environment.GetEnvironmentVariable("PERGA_TERM_BRIDGE_BIN");
-        if (string.IsNullOrWhiteSpace(shellLauncher)) return;
+        var terminalBridge = Environment.GetEnvironmentVariable("PERGA_TERM_BRIDGE_BIN");
+        var zsh = AgentRuntime.FindExecutableOnPath("zsh", null);
+        var direnv = AgentRuntime.FindExecutableOnPath("direnv", null);
+        var bridgeScript = FindBuiltBridge();
+        if (terminalBridge is null || zsh is null || direnv is null || bridgeScript is null) return;
 
         var home = Directory.CreateDirectory(Path.Combine(_tempDir, "home")).FullName;
-        const string shellSetup = """
-            export SHELL_SAW_OVERRIDE="${TEST_PROVIDER_OVERRIDE-unset}"
-            export TEST_PROVIDER_OVERRIDE="shell"
-            unset REMOVE_FROM_AGENT
-            PROMPT_COMMAND='export WORKSPACE_VALUE="$(cat workspace-value)"'
-            """;
-        await File.WriteAllTextAsync(Path.Combine(home, ".bashrc"), shellSetup);
-        await File.WriteAllTextAsync(Path.Combine(home, ".bash_profile"), shellSetup);
-        await File.WriteAllTextAsync(Path.Combine(_workspaceDir, "workspace-value"), "from-workspace");
-        await File.WriteAllTextAsync(_mockBridgePath, """
-            import {createInterface} from "node:readline";
-            for await (const line of createInterface({input: process.stdin})) {
-              const {id, method} = JSON.parse(line);
-              if (method !== "session/open") continue;
-              const sessionId = [
-                process.env.WORKSPACE_VALUE,
-                process.env.TEST_PROVIDER_OVERRIDE,
-                process.env.SHELL_SAW_OVERRIDE,
-                process.env.REMOVE_FROM_AGENT ?? "unset"
-              ].join("/");
-              console.log(JSON.stringify({jsonrpc:"2.0",id,result:{sessionId}}));
+        var original = Directory.CreateDirectory(Path.Combine(_tempDir, "original")).FullName;
+        var providerBin = Directory.CreateDirectory(Path.Combine(home, "profile-bin")).FullName;
+        var discoveryOnly = Directory.CreateDirectory(Path.Combine(home, ".local", "bin")).FullName;
+        File.CreateSymbolicLink(Path.Combine(providerBin, "direnv"), direnv);
+        await WriteCodexFixtureAsync(providerBin);
+        const string badNodeOptions = "--require=/perga-fixture/does-not-exist.cjs";
+        await File.WriteAllTextAsync(Path.Combine(home, ".zprofile"), $"export PATH={ShellQuote(providerBin)}:\"$PATH\"\n");
+        await File.WriteAllTextAsync(Path.Combine(home, ".zshrc"), """
+            print 'shell startup output stays in the PTY'
+            eval "$(direnv hook zsh)"
+            _perga_test_workspace() {
+              export FIRST_PROMPT_VALUE="$(cat workspace-value 2>/dev/null)"
+              if [[ "$FIXTURE_ORDINARY_TERM" == 1 ]]; then
+                print -rl -- "$FIRST_PROMPT_VALUE" "$DIRENV_VALUE" "$NODE_OPTIONS" "$PATH" > ordinary-terminal-env
+              fi
             }
+            precmd_functions+=(_perga_test_workspace)
+            unset REMOVE_FROM_AGENT
+            export PROVIDER_OVERRIDE_SEEN="${TEST_PROVIDER_OVERRIDE-unset}"
+            export TEST_PROVIDER_OVERRIDE="shell"
             """);
+        foreach (var (directory, value) in new[] { (original, "original"), (_workspaceDir, "isolated") })
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, ".envrc"),
+                $"export DIRENV_VALUE={value}\nexport NODE_OPTIONS={badNodeOptions}\n");
+            await File.WriteAllTextAsync(Path.Combine(directory, "workspace-value"), value + "-hook");
+        }
+
+        var baseEnv = new Dictionary<string, string>
+        {
+            ["HOME"] = home, ["ZDOTDIR"] = home, ["SHELL"] = zsh, ["PATH"] = "/usr/bin:/bin",
+            ["REMOVE_FROM_AGENT"] = "before-shell", ["TMPDIR"] = Path.GetTempPath()
+        };
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        foreach (var directory in new[] { original, _workspaceDir })
+        {
+            var allow = new System.Diagnostics.ProcessStartInfo(direnv) { WorkingDirectory = directory };
+            allow.ArgumentList.Add("allow");
+            Perga.Processes.ChildProcessEnvironment.Apply(allow, baseEnv);
+            using var process = System.Diagnostics.Process.Start(allow)!;
+            await process.WaitForExitAsync(deadline.Token);
+            Assert.Equal(0, process.ExitCode);
+        }
+
+        var resolutions = 0;
         await using var runtime = new AgentRuntime(new AgentRuntimeOptions
         {
-            BridgeScriptPath = _mockBridgePath,
+            BridgeScriptPath = bridgeScript,
+            NodeExecutablePath = OarNodeResolver.ResolveNode24Executable(null, null),
+            BaseEnvironment = baseEnv,
+            SubprocessTransport = new LocalSubprocessTransport(() =>
+            {
+                Interlocked.Increment(ref resolutions);
+                return Task.FromResult<string?>(terminalBridge);
+            }),
+            ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
+            {
+                ["codex"] = new("codex", new Dictionary<string, string> { ["TEST_PROVIDER_OVERRIDE"] = "configured" })
+            }
+        });
+
+        var statuses = await runtime.ProbeProvidersAsync(deadline.Token);
+        var codex = Assert.Single(statuses, status => status.Provider == "codex");
+        Assert.True(codex.Available, codex.Reason);
+        Assert.Equal("codex-cli 90.0.9", codex.Version);
+        Assert.Same(statuses, await runtime.ProbeProvidersAsync(deadline.Token));
+
+        foreach (var (directory, value) in new[] { (original, "original"), (_workspaceDir, "isolated") })
+        {
+            var ordinary = OperatingSystem.IsLinux() && AgentRuntime.FindExecutableOnPath("script", null) is { } script
+                ? await ReadOrdinaryTerminalAsync(script, zsh, directory, baseEnv, deadline.Token)
+                : null;
+            await using var session = runtime.CreateSession(new HarnessLaunchSpec("codex", null, directory, null, null, new Dictionary<string, McpServerConfig>()));
+            await session.InitializeAsync(deadline.Token);
+            using var env = JsonDocument.Parse(session.NativeThreadId!);
+            var launch = env.RootElement;
+            Assert.Equal(value + "-hook", launch.GetProperty("hook").GetString());
+            Assert.Equal(value, launch.GetProperty("direnv").GetString());
+            Assert.Equal(badNodeOptions, launch.GetProperty("nodeOptions").GetString());
+            Assert.Equal("unset", launch.GetProperty("removed").GetString());
+            Assert.Equal("configured", launch.GetProperty("configured").GetString());
+            Assert.Equal("unset", launch.GetProperty("seenByShell").GetString());
+            var path = launch.GetProperty("path").GetString()!;
+            Assert.StartsWith(providerBin + ":", path, StringComparison.Ordinal);
+            Assert.DoesNotContain(discoveryOnly, path, StringComparison.Ordinal);
+            if (ordinary is not null)
+                Assert.Equal(ordinary, new[] { "hook", "direnv", "nodeOptions", "path" }
+                    .Select(key => launch.GetProperty(key).GetString()));
+            Assert.Single(await File.ReadAllLinesAsync(Path.Combine(directory, "agent-launches"), deadline.Token));
+        }
+        Assert.Equal(1, resolutions);
+    }
+
+    [Fact]
+    public async Task MissingShellCaptureHelperFallsBackToOneAgentLaunch()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        var bridgeScript = FindBuiltBridge();
+        if (bridgeScript is null) return;
+
+        var executable = await WriteCodexFixtureAsync(_tempDir);
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            BridgeScriptPath = bridgeScript,
             NodeExecutablePath = OarNodeResolver.ResolveNode24Executable(null, null),
             BaseEnvironment = new Dictionary<string, string>
             {
-                ["HOME"] = home, ["SHELL"] = "/bin/bash", ["PATH"] = "/usr/bin:/bin",
-                ["REMOVE_FROM_AGENT"] = "before-shell", ["TMPDIR"] = Path.GetTempPath()
+                ["HOME"] = _tempDir, ["PATH"] = "/usr/bin:/bin", ["REMOVE_FROM_AGENT"] = "baseline"
             },
-            SubprocessTransport = new LocalSubprocessTransport(() => shellLauncher),
-            ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
-            {
-                ["codex"] = new("fake-codex", new Dictionary<string, string> { ["TEST_PROVIDER_OVERRIDE"] = "configured" })
-            }
+            SubprocessTransport = new LocalSubprocessTransport(() => Task.FromResult<string?>(Path.Combine(_tempDir, "absent"))),
+            ProviderOverrides = new Dictionary<string, ProviderCommandOverride> { ["codex"] = new(executable) }
         });
-        await using var session = runtime.CreateSession(
-            new HarnessLaunchSpec("codex", null, _workspaceDir, null, null, new Dictionary<string, McpServerConfig>()));
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var session = runtime.CreateSession(new HarnessLaunchSpec("codex", null, _workspaceDir, null, null, new Dictionary<string, McpServerConfig>()));
         await session.InitializeAsync(deadline.Token);
-        Assert.Equal("from-workspace/configured/unset/unset", session.NativeThreadId);
+        using var env = JsonDocument.Parse(session.NativeThreadId!);
+        Assert.Equal("baseline", env.RootElement.GetProperty("removed").GetString());
+        Assert.Single(await File.ReadAllLinesAsync(Path.Combine(_workspaceDir, "agent-launches"), deadline.Token));
     }
+
+    private static async Task<string[]> ReadOrdinaryTerminalAsync(
+        string script, string zsh, string cwd, IReadOnlyDictionary<string, string> baseEnv, CancellationToken ct)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(script)
+        {
+            WorkingDirectory = cwd, RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        foreach (var argument in new[] { "-qec", "exec " + ShellQuote(zsh) + " -i -l", "/dev/null" })
+            start.ArgumentList.Add(argument);
+        Perga.Processes.ChildProcessEnvironment.Apply(start, baseEnv);
+        start.Environment["FIXTURE_ORDINARY_TERM"] = "1";
+        using var terminal = System.Diagnostics.Process.Start(start)!;
+        var output = terminal.StandardOutput.ReadToEndAsync(ct);
+        await terminal.StandardInput.WriteLineAsync("exit");
+        terminal.StandardInput.Close();
+        await terminal.WaitForExitAsync(ct);
+        Assert.True(terminal.ExitCode == 0, await output);
+        return await File.ReadAllLinesAsync(Path.Combine(cwd, "ordinary-terminal-env"), ct);
+    }
+
+    private static string? FindBuiltBridge()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var script = Path.Combine(directory.FullName, "tools", "perga-oar-bridge", "dist", "perga-oar-bridge.mjs");
+            if (File.Exists(script)) return script;
+        }
+        return null;
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private async Task<string> WriteCodexFixtureAsync(string directory)
+    {
+        var stub = Path.Combine(_tempDir, "provider.mjs");
+        await File.WriteAllTextAsync(stub, """
+            import {appendFileSync} from "node:fs";
+            import {createInterface} from "node:readline";
+            for await (const line of createInterface({input: process.stdin})) {
+              const {id, method} = JSON.parse(line);
+              if (id === undefined) continue;
+              let result = {};
+              if (method === "model/list") result = {data: []};
+              if (method === "thread/start") {
+                appendFileSync("agent-launches", "launch\n");
+                const env = {
+                  hook: process.env.FIRST_PROMPT_VALUE,
+                  direnv: process.env.DIRENV_VALUE,
+                  nodeOptions: process.env.FIXTURE_NODE_OPTIONS,
+                  removed: process.env.REMOVE_FROM_AGENT ?? "unset",
+                  configured: process.env.TEST_PROVIDER_OVERRIDE,
+                  seenByShell: process.env.PROVIDER_OVERRIDE_SEEN,
+                  path: process.env.PATH
+                };
+                result = {thread: {id: JSON.stringify(env)}, model: "fixture-model"};
+              }
+              console.log(JSON.stringify({jsonrpc:"2.0",id,result}));
+            }
+            """);
+        var executable = Path.Combine(directory, "codex");
+        var node = OarNodeResolver.ResolveNode24Executable(null, null);
+        await File.WriteAllTextAsync(executable, $$"""
+            #!/bin/sh
+            if [ "$1" = --version ]; then echo 'codex-cli 90.0.9'; exit 0; fi
+            if [ "$1 $2" = 'app-server --help' ]; then echo 'Usage: codex app-server'; exit 0; fi
+            export FIXTURE_NODE_OPTIONS="$NODE_OPTIONS"
+            unset NODE_OPTIONS
+            exec {{ShellQuote(node)}} {{ShellQuote(stub)}}
+            """);
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return executable;
+    }
+
+    private static string ShellQuote(string path) => "'" + path.Replace("'", "'\\''") + "'";
 
     [Fact]
     public async Task AmbientHostSettingsDoNotReachProviderProbeOrSessionWhileDeveloperEnvPassesThrough()

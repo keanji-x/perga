@@ -120,13 +120,14 @@ public static class PergaHostServiceCollectionExtensions
                 NodeExecutablePath = opts.OarNodeExecutablePath,
                 BridgeScriptPath = opts.OarBridgeScriptPath,
                 ProviderOverrides = opts.GetProviderOverrides(),
-                SubprocessTransport = new LocalSubprocessTransport(() =>
+                SubprocessTransport = new LocalSubprocessTransport(async () =>
                 {
                     try
                     {
-                        return TerminalBridgeDaemon.ResolveOrBuildExecutableAsync(
-                            opts.TerminalBridgeExecutablePath, buildIfMissing: false, CancellationToken.None)
-                            .GetAwaiter().GetResult();
+                        if (!string.IsNullOrWhiteSpace(opts.TerminalBridgeExecutablePath))
+                            return Path.GetFullPath(opts.TerminalBridgeExecutablePath);
+                        return await TerminalBridgeDaemon.ResolveOrBuildExecutableAsync(
+                            buildIfMissing: false, ct: CancellationToken.None).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (ex is TerminalBridgeException or FileNotFoundException)
                     {

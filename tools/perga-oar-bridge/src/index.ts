@@ -45,6 +45,7 @@ async function shutdown(exitCode: number): Promise<void> {
     return;
   }
   shuttingDown = true;
+  server.cancelShellEnvironment();
   rl.close();
   await Promise.allSettled([...inFlight]);
   await server.dispose();
