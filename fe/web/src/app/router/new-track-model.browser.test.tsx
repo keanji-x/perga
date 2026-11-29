@@ -310,7 +310,8 @@ it('uses the card radius for the composer while retaining full pill and send con
     await page.elementLocator(body).hover();
     expect(getComputedStyle(body).boxShadow).toBe(restingShadow);
     await page.getByRole('textbox', { name: 'What this track should do' }).click();
-    await expect.poll(() => getComputedStyle(body).boxShadow).toContain('0px 0px 0px 2px');
+    await expect.poll(() => getComputedStyle(body).boxShadow).toBe(restingShadow);
+    expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
     expect(getComputedStyle(body).borderRadius).toBe('16px');
 
     for (const name of ['Default folder', 'Model: Default', 'Create track']) {

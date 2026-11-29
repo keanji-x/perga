@@ -250,7 +250,7 @@ export function TrackRouteBody({
     && (templateViews.projection.flow.nodes.length > 0 || templateViews.projection.flow.archived.length > 0);
   const hasTrackReportContent = reportPresentation.hasBody || hasFlowContent;
   const centerLead = center === undefined && reportEmpty === undefined && !isMemoryTrack
-    && !workspaceWaiting && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
+    && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
   const effectiveCenter = center ?? (centerLead ? deriveEmptyTrackCenter(track.title) : undefined);
   const centerAvailable = effectiveCenter !== undefined && !compactViewport;
   const plannerOpenIntent = usePlannerOpenIntent(track.id);
