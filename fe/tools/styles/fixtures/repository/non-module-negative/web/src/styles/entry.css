@@ -1,2 +1,2 @@
-@layer reset, vendor, tokens, base, astryx, ui, features, overrides;
+@layer reset, vendor, tokens, base, ui, features, overrides;
 @import "./tokens.css" layer(tokens);

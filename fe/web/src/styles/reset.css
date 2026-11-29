@@ -31,8 +31,7 @@
     min-block-size: 100dvh;
   }
 
-  /* Match Astryx's documented reset: use each control's own pressed paint,
-     not the browser's blue rectangular tap overlay. Keyboard focus is kept. */
+  /* Use each control's pressed styling for taps and preserve keyboard focus. */
   html {
     -webkit-tap-highlight-color: transparent;
   }

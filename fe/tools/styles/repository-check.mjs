@@ -8,7 +8,7 @@ import { auditLayeredCss, compareGlobalClassManifest, extractGlobalClasses, laye
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 export const EXPECTED_LAYER_ORDER = Object.freeze([
-  'reset', 'vendor', 'tokens', 'base', 'astryx', 'ui', 'features', 'overrides',
+  'reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'overrides',
 ]);
 export const CSS_SOURCE_ENTRY_FORMS = Object.freeze([
   'static-import-plain', 'static-import-query', 'static-import-fragment',
@@ -211,8 +211,8 @@ export function auditStyleRepository(feRoot) {
     if (path.endsWith('.module.css')) violations.push(...auditModuleLayer(css, file));
     if (!exceptionPaths.includes(file)) {
       const auditedCss = file === 'web/src/styles/entry.css'
-        ? css.replace(/@import "\.\/(vendor|astryx-theme)\.css"\s*;/g, (_match, name) =>
-          readFileSync(resolve(stylesRoot, `${name}.css`), 'utf8')) : css;
+        ? css.replace(/@import "\.\/vendor\.css"\s*;/g, () =>
+          readFileSync(resolve(stylesRoot, 'vendor.css'), 'utf8')) : css;
       violations.push(...auditLayeredCss(auditedCss, order).map(({ message }) => `${file}: ${message}`));
     }
   }

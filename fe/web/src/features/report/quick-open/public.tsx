@@ -2,8 +2,8 @@ import { isImeKeyEvent } from '../../../ui/utils/public.ts';
 import { IconButton } from '../../../ui/button/public.tsx';
 import {
   CommandPaletteEmpty, CommandPaletteFooter, CommandPaletteGroup, CommandPaletteInput, CommandPaletteItem, CommandPaletteList,
-} from '@astryxdesign/core/CommandPalette';
-import { Kbd } from '@astryxdesign/core/Kbd';
+} from '../../../ui/command-palette/public.tsx';
+import { Kbd } from '../../../ui/kbd/public.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { useId, useRef, type KeyboardEvent } from 'react';
 
@@ -47,7 +47,6 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
   const [activePath, setActivePath] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const activeRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<Readonly<{ x: number; y: number }> | null>(null);
   const listId = useId();
   const explicitIndex = entries.findIndex(entry => entry.path === activePath);
@@ -87,7 +86,8 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
     } else if (key === 'pageup' || key === 'pagedown') {
       event.preventDefault();
       if (current === undefined) return;
-      const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 0) / (activeRef.current?.offsetHeight || 1)));
+      const rowHeight = document.getElementById(optionId(selected))?.offsetHeight || 1;
+      const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 0) / rowHeight));
       const index = selected + (key === 'pageup' ? -page : page);
       setActivePath(entries[Math.max(0, Math.min(entries.length - 1, index))].path);
     } else if (key === 'tab' && !event.shiftKey && completion !== undefined && canChoose) {
@@ -104,10 +104,8 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
   };
   const rows = entries.map((entry, index) => {
     const isActive = index === selected;
-    return <CommandPaletteItem key={entry.path} id={optionId(index)} value={entry.path}
-      aria-label={entry.path} className={styles.option} isHighlighted={isActive} isSelected={isActive}
-      ref={isActive ? activeRef : undefined}
-      onMouseDown={event => event.preventDefault()} onSelect={() => choose(entry)}
+    return <CommandPaletteItem key={entry.path} id={optionId(index)}
+      aria-label={entry.path} className={styles.option} active={isActive} onClick={() => choose(entry)}
       onMouseMove={event => {
         const { clientX: x, clientY: y, movementX, movementY } = event;
         if ((movementX === 0 && movementY === 0) || (pointer.current?.x === x && pointer.current.y === y)) return;
@@ -131,27 +129,27 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
 
   return <Dialog open purpose="info" origin={{ kind: 'surface-center' }} placement="top" wide="medium" flush hideTitleRow
     title="Open a file" onClose={onClose} initialFocusRef={inputRef}>
-    <CommandPaletteInput ref={inputRef} hasAutoFocus={false} className={styles.input} label="File path or name"
+    <CommandPaletteInput ref={inputRef} label="File path or name"
       placeholder="File path or name" value={input} onValueChange={change} onKeyDown={onKeyDown}
-      role="combobox" aria-controls={listId} aria-expanded={entries.length > 0} aria-autocomplete="list"
+      aria-controls={listId} aria-expanded={entries.length > 0}
       aria-activedescendant={current === undefined ? undefined : optionId(selected)}
       endContent={<>
         {busy && <ActivityIndicator state="working" spoken="Loading files" />}
         <IconButton label="Close" type="button" variant="ghost" size="sm" icon={<Icon name="close" size="sm" />} onClick={onClose} />
       </>} />
-    <CommandPaletteList id={listId} ref={listRef} label="Files" className={styles.list} aria-hidden={entries.length === 0 || undefined}>
+    <CommandPaletteList id={listId} ref={listRef} label="Files" aria-hidden={entries.length === 0 || undefined}>
       {grouped ? <>
         {split > 0 && <CommandPaletteGroup heading="Recent">{rows.slice(0, split)}</CommandPaletteGroup>}
         {split < rows.length && <CommandPaletteGroup heading="Files">{rows.slice(split)}</CommandPaletteGroup>}
       </> : rows}
     </CommandPaletteList>
-    {!busy && entries.length === 0 && <CommandPaletteEmpty role="status">{emptyMessage}</CommandPaletteEmpty>}
+    {!busy && entries.length === 0 && <CommandPaletteEmpty>{emptyMessage}</CommandPaletteEmpty>}
     <CommandPaletteFooter className={styles.footer}>
-      <span><span className={styles.keyGroup}><Kbd keys="up" /><Kbd keys="down" /></span> Navigate</span>
-      <span><Kbd keys="enter" /> Open</span>
-      <span><Kbd keys="tab" /> Complete</span>
-      <span><Kbd className={styles.lineHint} keys=":line" /> Go to line</span>
-      <span className={styles.footerDismiss}><Kbd keys="escape" /> Close</span>
+      <span><span className={styles.keyGroup}><Kbd>↑</Kbd><Kbd>↓</Kbd></span> Navigate</span>
+      <span><Kbd>Enter</Kbd> Open</span>
+      <span><Kbd>Tab</Kbd> Complete</span>
+      <span><Kbd>:line</Kbd> Go to line</span>
+      <span className={styles.footerDismiss}><Kbd>Esc</Kbd> Close</span>
     </CommandPaletteFooter>
   </Dialog>;
 }

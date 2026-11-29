@@ -3,15 +3,8 @@
 # and an unused entry both fail.
 #
 # base.css owns `live`; styles/dialog.css owns the nine the
-# frozen dialog primitive hard-codes (§0.2, §0.4 CR-4 / CR-7). Astryx and xterm
-# names are the vendor class surfaces this app restyles —
-# `astryx-text-input` is where astryx's boxed field and base.css's underlined
-# one are reconciled (see astryx-theme.css).
-- astryx-button
-- astryx-icon
-- astryx-collapsible-trigger
-- astryx-number-input
-- astryx-text-input
+# frozen dialog primitive hard-codes (§0.2, §0.4 CR-4 / CR-7). xterm class
+# names are the published vendor styling hooks.
 - card-grid-close
 - card-head
 - card-head-icon

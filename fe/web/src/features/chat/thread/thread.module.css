@@ -16,12 +16,8 @@
    *
    * AI replies use the same reading family as the report through ui/prose.
    *
-   * **What you said stays sans**, at `--type-ui-size`. It is not a second-class
-   * turn; it is a *different author*. Your words are the ones you typed into
-   * the box, and the box is sans (`styles/astryx-theme.css` maps Astryx's
-   * `--font-family-body` onto `--font-sans`), so the family says the plain
-   * thing it should say: this side of the transcript is you, and it is the
-   * same you that is still typing.
+   * User messages and the composer share the sans UI type. Their typography
+   * keeps the author recognizable between drafting and reading a sent turn.
    *
    * Who spoke is therefore carried three ways, and each was earned separately:
    *
@@ -219,8 +215,7 @@
     outline-offset: 2px;
   }
 
-  /* Match Astryx ChatTokenizedText / ChatComposerInput token alignment (1lh + top)
-     so persisted mention pills center cleanly on the line box beside CJK and Latin text. */
+  /* Match composer token alignment so persisted mentions center beside CJK and Latin text. */
   .mentionToken {
     display: inline-flex;
     align-items: center;

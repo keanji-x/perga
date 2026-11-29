@@ -19,7 +19,7 @@ export function MessageImages({ attachments, edited = false }: {
             className={styles.attachmentButton}
             aria-haspopup="dialog"
             aria-label={`Image ${index + 1} of ${media.length}`}
-            onClick={() => lightbox.open(index)}
+            onClick={event => lightbox.open(index, event.currentTarget)}
           >
             <img src={image.url} alt="" />
           </button>

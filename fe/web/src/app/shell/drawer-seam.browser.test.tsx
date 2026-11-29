@@ -46,7 +46,7 @@ function registeredLayerOrder(): readonly string[] {
 }
 
 const PRODUCTION_LAYER_ORDER = [
-  'reset', 'vendor', 'tokens', 'base', 'astryx', 'ui', 'features', 'overrides',
+  'reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'overrides',
 ];
 
 /** Wait until the drawer has finished leaving and unmounted; the DOM is what the component keys its own unmount on. */
@@ -219,7 +219,7 @@ describe('the drawer against a real rendering engine', () => {
     expect(getComputedStyle(heading, '::before').opacity).toBe('1');
 
     await page.viewport(1600, 900);
-    expect(report.getBoundingClientRect().width).toBeCloseTo(720, 0);
+    expect(report.getBoundingClientRect().width).toBeCloseTo(640, 0);
     expect(getComputedStyle(outline).display).toBe('none');
     expect(getComputedStyle(heading, '::before').opacity).toBe('1');
 

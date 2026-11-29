@@ -1,0 +1,76 @@
+@layer ui {
+  .dialog {
+    inline-size: min(calc(100dvi - 2 * var(--space-4)), var(--measure-board));
+    block-size: calc(100dvb - 2 * var(--space-4));
+    max-inline-size: none;
+    max-block-size: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    color: var(--text);
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
+  }
+
+  .dialog::backdrop {
+    background: var(--overlay-scrim);
+  }
+
+  .frame {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    block-size: 100%;
+    gap: var(--space-2);
+    padding: var(--space-2);
+  }
+
+  .toolbar,
+  .gallery,
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .actions {
+    margin-inline-start: auto;
+  }
+
+  .counter {
+    color: var(--text-2);
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .stage {
+    display: grid;
+    place-items: safe center;
+    container-type: size;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: var(--radius-highlight);
+    background: var(--surface-code);
+  }
+
+  .stage:focus-visible {
+    outline: var(--rule-h) solid var(--accent);
+  }
+
+  .stage[data-nc-swipe] {
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .image {
+    max-inline-size: none;
+    inline-size: 100cqi;
+    block-size: 100cqb;
+    object-fit: contain;
+  }
+
+  .stage[data-nc-zoomed] .image {
+    inline-size: 200cqi;
+    block-size: 200cqb;
+  }
+}

@@ -1,0 +1,96 @@
+@layer ui {
+  .field {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--row-h-lg);
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-block-end: var(--rule-hairline) solid var(--hairline);
+  }
+
+  .field:focus-within {
+    border-block-end-color: var(--hairline-strong);
+  }
+
+  .input {
+    flex: 1;
+    min-inline-size: 0;
+    border: 0;
+    padding: 0;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
+    font: var(--type-input);
+    letter-spacing: var(--type-input-tracking);
+    color: var(--text);
+    caret-color: var(--accent);
+  }
+
+  .input::placeholder {
+    color: var(--text-3);
+  }
+
+  .list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-half);
+    min-block-size: 0;
+    max-block-size: min(calc(var(--slot-h) + var(--space-9)), 50dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-1);
+  }
+
+  .list[aria-hidden='true'] {
+    padding: 0;
+  }
+
+  .group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-half);
+    padding-block: var(--space-1);
+  }
+
+  .heading {
+    padding: var(--space-1) var(--space-3);
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+    letter-spacing: var(--type-mono-meta-tracking);
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--row-h);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-highlight);
+    color: var(--text);
+    font: var(--type-ui);
+    letter-spacing: var(--type-ui-tracking);
+    cursor: pointer;
+  }
+
+  .option[aria-selected='true'] {
+    background: var(--accent-soft);
+  }
+
+  .empty {
+    padding: var(--space-5) var(--space-4);
+    color: var(--text-2);
+    font: var(--type-ui);
+    text-align: center;
+  }
+
+  .footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-2) var(--space-4);
+    border-block-start: var(--rule-hairline) solid var(--hairline);
+    color: var(--text-3);
+    background: var(--paper);
+    font: var(--type-metadata);
+  }
+}

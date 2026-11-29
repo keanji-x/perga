@@ -38,7 +38,7 @@ function registeredLayerOrder(): readonly string[] {
 }
 
 const PRODUCTION_LAYER_ORDER = [
-  'reset', 'vendor', 'tokens', 'base', 'astryx', 'ui', 'features', 'overrides',
+  'reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'overrides',
 ];
 
 /** The composer as the drawer hands it over: a card that publishes the inset
@@ -59,8 +59,7 @@ function Card() {
   );
 }
 
-/** A card with an image picked and nothing typed, which is the one state that
- *  renders the composer's own send door beside Astryx's. */
+/** A composer card with an image attachment and no text. */
 function ImageOnlyCard({ sendWaiting = false, disabled = sendWaiting }: { sendWaiting?: boolean; disabled?: boolean }) {
   return (
     <div style={{ position: 'absolute', insetBlock: 20, insetInlineEnd: 24, inlineSize: 396 }}>
@@ -1843,7 +1842,7 @@ describe('the reply’s type, through shared markdown', () => {
   });
 });
 
-/* A lone call is Astryx's single-call row, the same row a group draws; jsdom computes no layout, so only this tier can count rows. */
+/* Lone and grouped tool calls share a row. The layout assertions need a browser. */
 describe('a lone tool call’s row, as the engine lays it out', () => {
   /** `clip()` cuts at `ACTIVITY_TARGET_MAX`, so 64 characters is the widest noun that can reach this component. */
   const LONG_TARGET = 'cargo clippy --workspace --all-targets --all-features -- -D war…';
@@ -1859,7 +1858,7 @@ describe('a lone tool call’s row, as the engine lays it out', () => {
   /** Each lone call's element: the transcript child that carries the call's target. */
   const runOf = (target: string) => [...document.querySelectorAll<HTMLElement>('[data-nc-thread] > [data-nc-entry]')]
     .find((element) => element.textContent?.includes(target))!;
-  /** The painted text, not Astryx's visually hidden status announcement. */
+  /** The visible row text. */
   const painted = (run: HTMLElement, text: string) => [...run.querySelectorAll<HTMLElement>('span, code')]
     .find((span) => span.textContent === text && span.getBoundingClientRect().width > 1)!;
 

@@ -43,7 +43,7 @@ export function ComposerAttachmentStrip({
               key={item.id}
               src={item.url}
               label={item.label ?? `Image ${index + 1}`}
-              onOpen={() => lightbox.open(index)}
+              onOpen={trigger => lightbox.open(index, trigger)}
               onRemove={disabled || onRemove === undefined ? undefined : () => onRemove(item.id)}
             />
           ))}

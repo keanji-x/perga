@@ -147,7 +147,7 @@ export function ReportFileViewer({
               className={styles.imageButton}
               aria-haspopup="dialog"
               aria-label={`Inspect ${basename(resource.path)}`}
-              onClick={() => imageLightbox.open()}
+              onClick={event => imageLightbox.open(0, event.currentTarget)}
             >
               <img
                 className={styles.image}

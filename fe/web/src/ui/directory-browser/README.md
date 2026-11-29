@@ -4,7 +4,10 @@
 
 The browser fills its host surface so Dialog can present it as a child view or a field can use it inline; it never creates a portal or second modal because nested modal ownership breaks Escape and focus restoration.
 
-Its controls are `@astryxdesign/core`'s — the path field, the parent button, the two actions, and the error banner — while the option list stays local markup with a CSS Module, because a listbox driven by `aria-activedescendant` from an input that keeps DOM focus is the one shape the library has no component for. The path renders mono — it is read by its separators, and a proportional font puts every `/` at a different offset down a list of them — and the module wins over astryx's body font because the `ui` layer sorts after `astryx` in `entry.css`. The list is a bounded scrolling window rather than a growing column, so the actions cannot be pushed off the panel by a large directory. A listing that is still loading keeps the entries it already has under the pointer and says so beside them; an empty directory and a filtered-out one are two different rows, because the reader's next move differs.
+The path field, navigation actions, and error banner use Perga's UI primitives.
+The path uses monospace so its separators are easy to scan. The bounded list
+scrolls within the panel and keeps its existing entries visible during loading.
+Separate empty states distinguish an empty directory from a filtered result.
 
 ## Accessibility contract
 
@@ -12,7 +15,7 @@ The editable absolute path is a combobox controlling a listbox; options retain f
 
 ## Test contract
 
-The injected `ListDirectory` port keeps listing behavior independent of business APIs. Pure path tests lock canonical trailing-slash and join semantics; DOM tests cover loading, validation, filtering reset, keyboard navigation, parent navigation and its unavailable case, the two empty rows, cancellation, selection, and post-load focus. The loading row is located by its text and its role asserted there, because every astryx `Button` ships an always-present `role="status"` live region of its own and the bare role query is therefore ambiguous on this surface.
+The injected `ListDirectory` port keeps listing behavior independent of business APIs. Pure path tests lock canonical trailing-slash and join semantics; DOM tests cover loading, validation, filtering reset, keyboard navigation, parent navigation and its unavailable case, the two empty rows, cancellation, selection, and post-load focus.
 
 ## Deliberately not done
 

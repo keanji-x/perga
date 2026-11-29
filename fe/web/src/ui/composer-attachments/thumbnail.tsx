@@ -5,11 +5,12 @@ import styles from './composer-attachments.module.css';
 export function AttachmentThumbnail({ src, label, onOpen, onRemove }: Readonly<{
   src: string;
   label: string;
-  onOpen: () => void;
+  onOpen: (trigger: HTMLButtonElement) => void;
   onRemove?: () => void;
 }>) {
   return <div className={styles.thumb}>
-    <button type="button" className={styles.preview} aria-label={`Open ${label}`} onClick={onOpen}>
+    <button type="button" className={styles.preview} aria-label={`Open ${label}`} aria-haspopup="dialog"
+      onClick={event => onOpen(event.currentTarget)}>
       <img src={src} alt="" />
     </button>
     {onRemove !== undefined && <IconButton label={`Remove ${label}`} icon={<Icon name="close" size="xs" />}

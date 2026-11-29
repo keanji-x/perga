@@ -43,7 +43,7 @@ function ReplyImage({ src, alt, inLink, imageFiles }: {
         className={styles.imageButton}
         aria-haspopup="dialog"
         aria-label={alt === '' ? 'Open Thumbnail' : undefined}
-        onClick={() => lightbox.open()}
+        onClick={event => lightbox.open(0, event.currentTarget)}
       >
         {image}
       </button>
