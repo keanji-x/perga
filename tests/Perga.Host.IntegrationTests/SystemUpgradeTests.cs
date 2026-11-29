@@ -418,6 +418,8 @@ public sealed class SystemUpgradeTests
     [InlineData("v1.1.0", "v1.1.0", false)]
     [InlineData("v1.1.0", "v1.10.0", true)]
     [InlineData("v1.1.0", "repo-abcd", true)]
+    [InlineData("v1.2.0-rc.1", "v1.1.0", false)]
+    [InlineData("v1.2.0-rc.1", "v1.2.0", true)]
     public async Task UnmanagedReleaseCheckReportsVersionNotesAndDownloadLink(string? version, string tag, bool updateAvailable)
     {
         var github = new ReleaseClient { LatestTag = tag };
@@ -437,6 +439,35 @@ public sealed class SystemUpgradeTests
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
         Assert.Equal((ReleaseClient.Repository, null), Assert.Single(github.Lookups));
         Assert.Empty(github.Downloads);
+    }
+
+    [Theory]
+    [InlineData("v1.2.0-rc.1", "v1.1.0", false)]
+    [InlineData("v1.2.0-rc.1", "v1.2.0", true)]
+    [InlineData("v1.2.0", "v1.2.0-rc.1", false)]
+    [InlineData("v1.2.0-rc.2", "v1.2.0-rc.10", true)]
+    [InlineData("v1.2.0-rc.10", "v1.2.0-rc.2", false)]
+    [InlineData("v1.2.0-alpha", "v1.2.0-alpha.1", true)]
+    [InlineData("v1.2.0-1", "v1.2.0-alpha", true)]
+    [InlineData("v1.2.0-rc.1", "v1.2.0-rc.1", false)]
+    [InlineData("repo-abcd", "v1.2.0", true)]
+    [InlineData("adopted-abcd", "v1.2.0", true)]
+    [InlineData("v1.2.2147483648", "v1.2.2147483648-rc.1", false)]
+    public async Task ManagedReleaseCheckReportsUpdateAvailability(string current, string latest, bool updateAvailable)
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var github = new ReleaseClient { LatestTag = latest, Manifest = null };
+        var root = CreateManagedRelease(current);
+        try
+        {
+            await using var host = ReleaseHost(github, root);
+            using var response = await host.AuthenticatedClient.PostAsync("/api/v1/system/updates/check", null);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var check = Assert.IsType<SystemReleaseCheckResponse>(await response.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>());
+            Assert.Equal(current, check.CurrentReleaseId);
+            Assert.Equal(updateAvailable, check.UpdateAvailable);
+        }
+        finally { root.Delete(true); }
     }
 
     [Fact]
@@ -781,13 +812,13 @@ public sealed class SystemUpgradeTests
             if (runner is not null) services.AddSingleton<IUpgradeProcessRunner>(runner);
         });
 
-    private static DirectoryInfo CreateManagedRelease()
+    private static DirectoryInfo CreateManagedRelease(string releaseId = "v1.1.0")
     {
         var root = Directory.CreateTempSubdirectory("perga-release-update-");
-        var current = Path.Combine(root.FullName, "releases", "v1.1.0");
+        var current = Path.Combine(root.FullName, "releases", releaseId);
         Directory.CreateDirectory(Path.Combine(current, "web"));
         Directory.CreateDirectory(Path.Combine(current, "templates"));
-        File.WriteAllBytes(Path.Combine(current, "manifest.json"), ReleaseManifest("v1.1.0", 33));
+        File.WriteAllBytes(Path.Combine(current, "manifest.json"), ReleaseManifest(releaseId, 33));
         Directory.CreateSymbolicLink(Path.Combine(root.FullName, "current"), current);
         Directory.CreateDirectory(Path.Combine(root.FullName, "bin"));
         File.WriteAllText(Path.Combine(root.FullName, "bin", "perga_ctl.py"), "");

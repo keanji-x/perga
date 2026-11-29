@@ -3,6 +3,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
+import { useEffect } from 'react';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -127,10 +128,11 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   const [error, setError] = useState<string | null>(null);
 
   const receipt = system?.receipt;
-  if (queued !== null && receipt?.jobId === queued.jobId) {
+  useEffect(() => {
+    if (queued === null || receipt?.jobId !== queued.jobId) return;
     setQueued(null);
-    if (receipt.status === 'succeeded' || receipt.status === 'completed') setResult(null);
-  }
+    if (receipt.status === 'succeeded') setResult(null);
+  }, [queued, receipt, setQueued, setResult]);
 
   async function check() {
     setPending('check');

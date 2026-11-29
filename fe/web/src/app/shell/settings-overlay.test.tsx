@@ -158,7 +158,7 @@ describe('Settings overlay', () => {
 });
 
 describe('Settings About release updates', () => {
-  it.each(['failed', 'succeeded', 'completed'])('reconciles a matching %s receipt after an unrelated receipt', async (status) => {
+  it.each(['failed', 'succeeded'])('reconciles a matching %s receipt after an unrelated receipt', async (status) => {
     const { receiveReceipt } = renderReleaseSettings();
     await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
