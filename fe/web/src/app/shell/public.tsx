@@ -15,6 +15,7 @@ import { useState } from '../../ui/state/public.ts';
 import { useCompactViewport, useVisibleViewport } from '../../ui/viewport/public.ts';
 import { AreaEditorDialog } from './area-editor-dialog.tsx';
 import { DesktopShellChrome } from './desktop/public.tsx';
+import { SidebarTrackReportPreview } from './desktop/track-report-preview.tsx';
 import { MobileWorkspaceHeader } from './mobile/header.tsx';
 import { MobileWorkspaceRoute, type WorkspaceRoutes } from './mobile/workspace-routes.tsx';
 import { useRouteParam } from '../router/navigation.ts';
@@ -115,6 +116,8 @@ export function AppShell({
           tracksByArea={controller.workspace.tracksByArea}
           tracks={controller.workspace.tracks}
           currentPath={controller.currentPath}
+          renderTrackReportPreview={(trackId, openReport) => <SidebarTrackReportPreview trackId={trackId}
+            transport={transport} unauthorized={unauthorized} onOpen={openReport} />}
           shareScope={shareScope}
           readError={controller.readError}
           readLoading={controller.readLoading || controller.workspace.overlaysLoading}

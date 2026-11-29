@@ -31,7 +31,7 @@ import { pathFor, routeParamFromPath } from '../../router/navigation.ts';
 import { AreaGroup } from './area-group.tsx';
 import { ConnectionIndicator } from './connection-indicator.tsx';
 import styles from './sidebar.module.css';
-import { SidebarTrackGroup,revealSidebarRow,type GroupManagement } from './sidebar-group.tsx';
+import { SidebarTrackGroup,revealSidebarRow,type GroupManagement,type RowProps } from './sidebar-group.tsx';
 import { SystemUpgradeBannerHost } from '../system-upgrade-banner.tsx';
 
 export type SidebarProps = Readonly<{
@@ -42,6 +42,7 @@ export type SidebarProps = Readonly<{
   /** The shell's one membership projection, shared with mobile shortcuts. */
   trackGroups: SidebarTrackGroups;
   currentPath: string;
+  renderTrackReportPreview?: RowProps['renderTrackReportPreview'];
   shareScope?: unknown;
   onGo: (target: NavTarget) => void;
   onShareTrack?: (track: Track, origin: DialogOrigin) => void;
@@ -84,7 +85,7 @@ export function initialsOf(label: string): string {
  * as well as in the query layer.
  */
 export function Sidebar({
-  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, shareScope = null, onGo,
+  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, renderTrackReportPreview, shareScope = null, onGo,
   onShareTrack, onShareArea, onRequestCreateArea, onRequestEditArea, onDeleteArea, onNewTrack, onSetPinned, onDeleteTrack,
   onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, collapsed, onToggleCollapsed,
   userLabel = 'You', nowMs, readError = null, activityError = null,
@@ -362,6 +363,7 @@ export function Sidebar({
                   onEdit={(origin) => onRequestEditArea(area, origin)}
                   onRequestDelete={areaConfirm.request}
                   onNewTrack={onNewTrack}
+                  renderTrackReportPreview={renderTrackReportPreview}
                   {...rowPropsFor(`area:${area.id}`)}
                 />
               ))}
