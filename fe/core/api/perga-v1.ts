@@ -24,6 +24,30 @@ export const systemDrainResponseSchema = z.object({
   draining: z.boolean(), activeDispatches: z.number().int().nonnegative(),
 });
 export const systemReloadRequestSchema = z.object({ releaseId: z.string(), webBuildId: z.string() });
+export const systemReleaseCheckResponseSchema = z.object({
+  currentReleaseId: z.string(),
+  currentVersion: z.string(),
+  repository: z.string(),
+  latestTag: z.string(),
+  releaseName: z.string().nullable(),
+  htmlUrl: z.string(),
+  publishedAt: z.string().nullable(),
+  body: z.string().nullable(),
+  updateAvailable: z.boolean(),
+  canApply: z.boolean(),
+  cannotApplyReason: z.string().nullable(),
+  changedComponents: z.array(z.string()).nullable(),
+  restartHost: z.boolean().nullable(),
+  restartTermBridge: z.boolean().nullable(),
+  checkedAtMs: z.number().int(),
+});
+export type SystemReleaseCheckResponse = z.infer<typeof systemReleaseCheckResponseSchema>;
+export const systemReleaseApplyRequestSchema = z.strictObject({
+  tag: z.string(), restartTermBridge: z.boolean().optional(),
+});
+export type SystemReleaseApplyRequest = z.infer<typeof systemReleaseApplyRequestSchema>;
+export const systemUpgradeHandoffSchema = z.object({ jobId: z.string(), status: z.string() });
+export type SystemUpgradeHandoff = z.infer<typeof systemUpgradeHandoffSchema>;
 export const systemUpgradeReceiptSchema = z.object({
   jobId: z.string(), oldReleaseId: z.string().nullable(), newReleaseId: z.string().nullable(),
   status: z.string(), error: z.string().nullable(), rollbackError: z.string().nullable(),
@@ -724,6 +748,7 @@ export const pergaPersistentEventKindSchema = z.enum([
   'track.schedules.updated',
   'report.updated',
   'task.updated',
+  'system.upgrade_result',
   'session.updated',
   'turn.completed',
   'ask.changed',
@@ -797,6 +822,7 @@ export type PergaPersistentEvent =
   | Readonly<{ kind: 'track.deleted'; eventId: number; areaId: string | null; trackId: string | null; payload: Readonly<{ id: string; areaId: string }>; createdAtMs: number }>
   | Readonly<{ kind: 'report.updated'; eventId: number; areaId: string | null; trackId: string | null; payload: Readonly<{ docRev?: number; summary?: string | null }>; createdAtMs: number }>
   | Readonly<{ kind: 'task.updated'; eventId: number; areaId: string | null; trackId: string | null; payload: Readonly<Record<string, never>>; createdAtMs: number }>
+  | Readonly<{ kind: 'system.upgrade_result'; eventId: number; areaId: string | null; trackId: string | null; payload: SystemUpgradeReceipt; createdAtMs: number }>
   | Readonly<{ kind: 'session.updated'; eventId: number; areaId: string | null; trackId: string | null; payload: AgentSessionDto; createdAtMs: number }>
   | Readonly<{ kind: 'turn.completed'; eventId: number; areaId: string | null; trackId: string | null; payload: SessionTurnDto; createdAtMs: number }>
   | Readonly<{ kind: 'ask.changed'; eventId: number; areaId: string | null; trackId: string | null; payload: AskDto; createdAtMs: number }>
@@ -947,6 +973,11 @@ export function decodePergaEventEnvelope(input: unknown): PergaEventDecodeResult
     }
     case 'task.updated':
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack, payload: {}, createdAtMs } };
+    case 'system.upgrade_result': {
+      const parsed = systemUpgradeReceiptSchema.safeParse(payload);
+      if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid system.upgrade_result payload', cause: parsed.error } };
+      return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack, payload: parsed.data, createdAtMs } };
+    }
     case 'session.updated': {
       const parsed = agentSessionDtoSchema.safeParse(payload);
       if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid session.updated payload', cause: parsed.error } };

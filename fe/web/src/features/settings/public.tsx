@@ -7,6 +7,7 @@ import { SideNav as AstryxSideNav, SideNavItem as AstryxSideNavItem } from '@ast
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useEffect, type ReactNode } from 'react';
 
+import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import { upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
 import { Icon } from '../../ui/icon/public.tsx';
 import { writeClipboardText as copyText } from '../../ui/operation-feedback/clipboard.ts';
@@ -75,7 +76,81 @@ export function AppearancePane({ themeMode, onThemeModeChange }: Readonly<{
   );
 }
 
-export function AboutPane({ system }: Readonly<{ system?: SystemUpgradeState | null }> = {}) {
+type ReleaseUpdates = Readonly<{
+  checking: boolean;
+  applying: boolean;
+  result: SystemReleaseCheckResponse | null;
+  queued: Readonly<{ jobId: string; tag: string }> | null;
+  error: string | null;
+  onCheck: () => void;
+  onApply: (tag: string, restartTermBridge: boolean) => void;
+}>;
+
+function updateImpact({ restartHost, restartTermBridge }: SystemReleaseCheckResponse): string {
+  if (restartTermBridge === true) return 'The Host and terminal bridge will restart.';
+  if (restartTermBridge === null) return 'The Host and terminal bridge may restart.';
+  if (restartHost === true) return 'The Host will restart.';
+  return 'Hot reload without restarting the Host.';
+}
+
+function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: ReleaseUpdates; draining: boolean }>) {
+  const { result, checking, applying, queued, error, onCheck, onApply } = updates;
+  const [confirmTag, setConfirmTag] = useState<string | null>(null);
+  const available = result?.updateAvailable ? result : null;
+  const applicable = available?.canApply ? available : null;
+  const confirming = applicable !== null && confirmTag === applicable.latestTag;
+  const blocked = draining || applying;
+  const checkLabel = result === null ? 'Check for updates' : 'Check again';
+  const notes = result?.body?.trim();
+
+  let status = 'Checks GitHub Releases only when you click.';
+  if (queued !== null) status = `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
+  else if (confirming) status = applicable.restartTermBridge === true
+    ? `${applicable.latestTag} restarts the terminal bridge. Open terminal sessions will disconnect.`
+    : `${applicable.latestTag} may restart the terminal bridge. Open terminal sessions will disconnect if it restarts.`;
+  else if (available !== null) status = `${available.latestTag} is available. ${available.canApply
+    ? updateImpact(available) : available.cannotApplyReason ?? 'In-app updates are unavailable for this release.'}`;
+  else if (result !== null) status = `Up to date (${result.latestTag}).`;
+
+  return (
+    <section className={styles.settingsSection} aria-labelledby="nc-settings-updates">
+      <AstryxHeading level={4} className={styles.eyebrow} id="nc-settings-updates">Updates</AstryxHeading>
+      <div className={styles.updateRow}>
+        <span className={styles.updateDescription} role="status">{status}</span>
+        {queued === null && <div className={styles.updateControls}>
+          {confirming ? <>
+            <AstryxButton label="Confirm update" variant="primary" size="sm" isDisabled={blocked}
+              onClick={() => {
+                setConfirmTag(null);
+                onApply(applicable.latestTag, true);
+              }} />
+            <AstryxButton label="Cancel" variant="secondary" size="sm" onClick={() => setConfirmTag(null)} />
+          </> : <>
+            <AstryxButton label={checkLabel} variant="secondary" size="sm" isLoading={checking} isDisabled={blocked} onClick={onCheck} />
+            {applicable !== null && <AstryxButton label="Pull & update" variant="primary" size="sm"
+              isDisabled={blocked || checking} isLoading={applying} onClick={() => {
+                if (applicable.restartTermBridge === false) onApply(applicable.latestTag, false);
+                else setConfirmTag(applicable.latestTag);
+              }} />}
+            {result !== null && !result.canApply && result.htmlUrl.startsWith('https://') &&
+              <AstryxButton label="View on GitHub" variant="ghost" size="sm"
+                href={result.htmlUrl} target="_blank" rel="noopener noreferrer" />}
+          </>}
+        </div>}
+      </div>
+      {error !== null && <p className={styles.error} role="alert">{error}</p>}
+      {notes && <details key={result?.latestTag} className={styles.releaseNotes}>
+        <summary>Release notes</summary>
+        <div>{notes}</div>
+      </details>}
+    </section>
+  );
+}
+
+export function AboutPane({ system, updates }: Readonly<{
+  system?: SystemUpgradeState | null;
+  updates?: ReleaseUpdates;
+}> = {}) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (copyStatus !== 'copied') return;
@@ -128,6 +203,7 @@ export function AboutPane({ system }: Readonly<{ system?: SystemUpgradeState | n
       </div>
       {copyStatus === 'failed' && <p className={styles.error} role="alert">Could not copy diagnostics.</p>}
       <AstryxDivider />
+      {updates && <ReleaseUpdatesSection updates={updates} draining={system?.draining ?? false} />}
       <MetadataList columns="single" className={styles.metadata}
         title={<AstryxHeading level={4} className={styles.eyebrow}>Build</AstryxHeading>}>
         {build.map(([label, value]) => <MetadataListItem key={label} label={label}>{value}</MetadataListItem>)}

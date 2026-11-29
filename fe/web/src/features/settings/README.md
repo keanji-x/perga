@@ -14,6 +14,14 @@ persistence, and the app shell supplies the binding. About displays build and
 runtime details with Astryx MetadataList and copies them as plain text.
 Planners and About show status labels using Astryx StatusDot indicators.
 
+## Release updates
+
+About checks GitHub only when the reader asks. It shows the available release,
+its notes and restart impact. When in-app updates are unavailable, About links
+to GitHub. A possible terminal bridge restart requires inline confirmation.
+The app shell handles requests and reconciles the queued job with its upgrade
+receipt. A failed recheck keeps the previous answer visible.
+
 ## Planner defaults and providers
 
 Planners renders the `planners` fields from `GET /api/v1/settings` above the

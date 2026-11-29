@@ -22,6 +22,7 @@ def build_launch(root, config, term_socket):
     settings = {
         'InstallationRoot': root,
         'InstallationName': config.name,
+        'ReleaseRepository': config.release_repo,
         'DataDir': data,
         'DbPath': data / 'perga.db',
         'WorkspacesRootDirectory': workspaces,

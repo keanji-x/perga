@@ -15,6 +15,69 @@ from perga_config import load_config
 from perga_platform import DeployError, NoRedirect, atomic_json, identifier, read_json, run_command, sync_dir
 
 COMPONENTS = ('host', 'web', 'templates', 'termBridge')
+GITHUB_DOWNLOAD_HOSTS = ('github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com')
+
+
+def migration_schema_version(repo):
+    migrations = Path(repo) / 'src/Perga.Storage.Sqlite/Migrations'
+    return max(int(path.name.split('_')[0]) for path in migrations.glob('*.sql'))
+
+
+def https_release_url(url):
+    parsed = urllib.parse.urlsplit(url)
+    return (parsed.scheme == 'https' and parsed.hostname is not None
+            and parsed.username is None and parsed.password is None and not parsed.fragment
+            and '..' not in urllib.parse.unquote(parsed.path).split('/'))
+
+
+class GitHubReleaseRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urllib.parse.urlsplit(newurl)
+        if (not https_release_url(newurl) or parsed.hostname not in GITHUB_DOWNLOAD_HOSTS
+                or parsed.port not in (None, 443)):
+            raise DeployError('release redirect is outside the GitHub HTTPS allowlist')
+        hops = getattr(req, 'release_redirects', 0) + 1
+        if hops > 3:
+            raise DeployError('release download exceeded 3 redirects')
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        redirected.remove_header('Proxy-authorization')
+        redirected.release_redirects = hops
+        return redirected
+
+
+class ReleaseProxyHandler(urllib.request.ProxyHandler):
+    def __init__(self, config):
+        if config.proxy_url and urllib.parse.urlsplit(config.proxy_url).scheme == 'https':
+            raise DeployError('HTTPS proxy URLs are not supported for release downloads; use an http:// proxy')
+        super().__init__({'https': config.proxy_url} if config.proxy_url else {})
+        self.exclusions = {'no': ','.join(config.no_proxy)}
+
+    def proxy_open(self, req, proxy, type):
+        # urllib invokes this again with a fresh request after each redirect.
+        if urllib.request.proxy_bypass_environment(req.host, self.exclusions):
+            return None
+        return super().proxy_open(req, proxy, type)
+
+
+def download_release(url, archive, config, expected):
+    prefix = config.release_url_prefix
+    github = url.startswith(config.github_release_prefix)
+    if (not https_release_url(url)
+            or not (github or (prefix.startswith('https://') and prefix.endswith('/') and url.startswith(prefix)))):
+        raise DeployError('release URL is outside configured HTTPS allowlist')
+    opener = urllib.request.build_opener(ReleaseProxyHandler(config),
+                                         GitHubReleaseRedirect() if github else NoRedirect())
+    digest = hashlib.sha256()
+    with opener.open(url, timeout=30) as response, archive.open('wb') as output:
+        size = 0
+        while chunk := response.read(1024 * 1024):
+            size += len(chunk)
+            if size > 2 * 1024**3:
+                raise DeployError('download exceeds size limit')
+            digest.update(chunk)
+            output.write(chunk)
+    if expected is not None and digest.hexdigest() != expected:
+        raise DeployError('release download SHA-256 mismatch')
 
 
 def component_hash(directory):
@@ -89,7 +152,7 @@ def unpack(archive, destination):
 
 class ReleaseStaging:
     @contextlib.contextmanager
-    def candidate(self, args):
+    def candidate(self, args, *, config=None):
         with tempfile.TemporaryDirectory(prefix='perga-build-') as tmp:
             dest = Path(tmp) / 'release'
             dest.mkdir()
@@ -98,27 +161,17 @@ class ReleaseStaging:
             elif args.from_tarball:
                 unpack(args.from_tarball, dest)
             elif args.from_release:
-                url = args.from_release
-                prefix = load_config(self.root, self.name).release_url_prefix
-                parsed = urllib.parse.urlsplit(url)
-                if (not prefix.startswith('https://') or not prefix.endswith('/')
-                        or not url.startswith(prefix) or parsed.scheme != 'https'
-                        or parsed.username or parsed.password or parsed.fragment
-                        or any(p == '..' for p in urllib.parse.unquote(parsed.path).split('/'))):
-                    raise DeployError('release URL is outside configured HTTPS allowlist')
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
                 archive = Path(tmp) / 'release.tar'
-                with opener.open(url, timeout=30) as response, archive.open('wb') as output:
-                    size = 0
-                    while chunk := response.read(1024 * 1024):
-                        size += len(chunk)
-                        if size > 2 * 1024**3:
-                            raise DeployError('download exceeds size limit')
-                        output.write(chunk)
+                download_release(args.from_release, archive, config or load_config(self.root, self.name),
+                                 getattr(args, 'expected_sha256', None))
                 unpack(archive, dest)
             else:
                 raise DeployError('a release source is required')
-            yield dest, verify_release(dest)
+            manifest = verify_release(dest)
+            expected = getattr(args, 'expected_release_id', None)
+            if expected is not None and manifest['releaseId'] != expected:
+                raise DeployError(f"release ID mismatch: expected {expected}, got {manifest['releaseId']}")
+            yield dest, manifest
 
 
     def build_repo(self, source, dest):
@@ -138,8 +191,7 @@ class ReleaseStaging:
         (dest / 'termBridge').mkdir()
         shutil.copy2(work / 'tools/perga-term-bridge/target/release/perga-term-bridge',
                      dest / 'termBridge/perga-term-bridge')
-        version = max(int(p.name.split('_')[0]) for p in (work / 'src/Perga.Storage.Sqlite/Migrations').glob('*.sql'))
-        make_manifest(dest, 'repo-' + uuid.uuid4().hex, version)
+        make_manifest(dest, 'repo-' + uuid.uuid4().hex, migration_schema_version(work))
 
 
     def stage(self, source, manifest):

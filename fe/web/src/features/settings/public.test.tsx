@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import { bindSettingField, SettingFieldsList } from './fields.tsx';
 import { SETTINGS_SECTIONS, settingsSection } from './navigation.tsx';
 import { SettingsPane } from './pane.tsx';
@@ -89,4 +90,91 @@ it('copies the displayed build diagnostics and confirms the copy', async () => {
   await user.click(screen.getByRole('button', { name: 'Copy diagnostics' }));
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
   expect(await navigator.clipboard.readText()).toBe(`Perga\nVersion: ${__NC_VERSION__}\nBuild: ${__NC_BUILD__}`);
+});
+
+const release: SystemReleaseCheckResponse = Object.freeze({
+  currentReleaseId: 'v1.0.0', currentVersion: '1.0.0', repository: 'keanji-x/perga', latestTag: 'v1.1.0',
+  releaseName: null, htmlUrl: 'https://github.com/keanji-x/perga/releases/tag/v1.1.0', publishedAt: null, body: null,
+  updateAvailable: true, canApply: true, cannotApplyReason: null, changedComponents: null,
+  restartHost: false, restartTermBridge: false, checkedAtMs: 123,
+});
+
+function updatesFor(result: SystemReleaseCheckResponse | null) {
+  return { result, checking: false, applying: false, queued: null, error: null, onCheck: vi.fn(), onApply: vi.fn() };
+}
+
+const statuses = () => screen.getAllByRole('status').map((status) => status.textContent);
+
+describe('Settings About updates', () => {
+  it('checks only when clicked and shows the checking state', async () => {
+    const updates = updatesFor(null);
+    const view = render(<AboutPane updates={updates} />);
+    const check = screen.getByRole('button', { name: 'Check for updates' });
+    expect(statuses()).toContain('Checks GitHub Releases only when you click.');
+    expect(updates.onCheck).not.toHaveBeenCalled();
+    await userEvent.click(check);
+    expect(updates.onCheck).toHaveBeenCalledTimes(1);
+    view.rerender(<AboutPane updates={{ ...updates, checking: true }} />);
+    expect(check.getAttribute('aria-busy')).toBe('true');
+    expect(check.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(check);
+    expect(updates.onCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the latest tag and GitHub link for an up-to-date unmanaged installation', () => {
+    render(<AboutPane updates={updatesFor({ ...release, updateAvailable: false, canApply: false })} />);
+    expect(statuses()).toContain('Up to date (v1.1.0).');
+    expect(screen.getByRole('link', { name: 'View on GitHub' }).getAttribute('href')).toBe(release.htmlUrl);
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+  });
+
+  it('starts a hot reload directly and shows the queued handoff', async () => {
+    const updates = updatesFor(release);
+    const view = render(<AboutPane updates={updates} />);
+    expect(statuses()).toContain('v1.1.0 is available. Hot reload without restarting the Host.');
+    await userEvent.click(screen.getByRole('button', { name: 'Pull & update' }));
+    expect(updates.onApply.mock.calls).toEqual([['v1.1.0', false]]);
+    expect(screen.queryByRole('button', { name: 'Confirm update' })).toBeNull();
+    view.rerender(<AboutPane updates={{ ...updates, queued: { jobId: 'job-1', tag: 'v1.1.0' } }} />);
+    expect(statuses()).toContain('Update to v1.1.0 queued. Follow progress in the upgrade banner.');
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+  });
+
+  it.each([true, null])('requires inline confirmation when the terminal bridge restart is %s', async restartTermBridge => {
+    const updates = updatesFor({ ...release, restartHost: restartTermBridge, restartTermBridge });
+    render(<AboutPane updates={updates} />);
+    const pull = () => userEvent.click(screen.getByRole('button', { name: 'Pull & update' }));
+    await pull();
+    expect(statuses()).toEqual(expect.arrayContaining([expect.stringContaining('Open terminal sessions will disconnect')]));
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+    expect(updates.onApply).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Confirm update' })).toBeNull();
+    expect(updates.onApply).not.toHaveBeenCalled();
+    await pull();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm update' }));
+    expect(updates.onApply.mock.calls).toEqual([['v1.1.0', true]]);
+  });
+
+  it('shows the manual update reason and links only to HTTPS', () => {
+    const manual = { ...release, canApply: false, cannotApplyReason: 'This instance is not managed by perga-ctl.' };
+    const view = render(<AboutPane updates={updatesFor(manual)} />);
+    expect(statuses()).toContain('v1.1.0 is available. This instance is not managed by perga-ctl.');
+    const link = screen.getByRole('link', { name: 'View on GitHub' });
+    expect(link.getAttribute('href')).toBe(release.htmlUrl);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+    view.rerender(<AboutPane updates={updatesFor({ ...manual, htmlUrl: 'http://example.com' })} />);
+    expect(screen.queryByRole('link', { name: 'View on GitHub' })).toBeNull();
+  });
+
+  it('retains available release information beside an error', () => {
+    render(<AboutPane updates={{ ...updatesFor({ ...release, restartHost: true }), error: 'Could not check GitHub Releases.' }} />);
+    expect(screen.getByRole('alert').textContent).toBe('Could not check GitHub Releases.');
+    expect(statuses()).toContain('v1.1.0 is available. The Host will restart.');
+    expect(screen.getByRole('button', { name: 'Pull & update' })).toBeTruthy();
+  });
 });

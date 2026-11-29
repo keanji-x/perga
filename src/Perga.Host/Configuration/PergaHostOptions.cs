@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Perga.AgentKit;
 using Perga.Host.Http;
@@ -73,6 +74,7 @@ public sealed class PergaHostOptions
 
     public string? InstallationRoot { get; set; }
     public string InstallationName { get; set; } = "perga";
+    public string ReleaseRepository { get; set; } = "keanji-x/perga";
     public string? BridgeBuildId { get; set; }
     public string? SystemManagementTokenSha256 { get; set; }
     public Dictionary<string, SystemUpgrade.UpgradeSourceOptions> UpgradeSources { get; set; } = new(StringComparer.Ordinal);
@@ -123,6 +125,13 @@ public sealed class PergaHostOptions
         var opts = new PergaHostOptions();
         var section = configuration.GetSection(SectionName);
         section.Bind(opts);
+        if (section[nameof(Version)] is null)
+        {
+            var versionPath = Path.Combine(resolvedBaseDir, "VERSION");
+            if (File.Exists(versionPath) && File.ReadLines(versionPath).Select(line => line.Trim())
+                    .FirstOrDefault(line => line.Length > 0) is { } version)
+                opts.Version = version;
+        }
         if (section[nameof(RequireAuth)] is null && configuration["PERGA_AUTH_REQUIRE"] is { } requireAuth)
             opts.RequireAuth = bool.Parse(requireAuth);
         if (section[nameof(AuthIngressMode)] is null && configuration["PERGA_AUTH_INGRESS_MODE"] is { } ingress)
@@ -206,6 +215,10 @@ public sealed class PergaHostOptions
             Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(web))) == "current")
             opts.InstallationRoot = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(web))!);
         opts.InstallationName = section["InstallationName"] ?? Environment.GetEnvironmentVariable("PERGA_INSTANCE_NAME") ?? "perga";
+        if (section[nameof(ReleaseRepository)] is null && configuration["PERGA_RELEASE_REPO"] is { } repository)
+            opts.ReleaseRepository = repository;
+        if (!Regex.IsMatch(opts.ReleaseRepository, @"\A[A-Za-z0-9][A-Za-z0-9-]*/(?!\.{1,2}\z)[A-Za-z0-9._-]+\z"))
+            throw new InvalidOperationException("Perga:ReleaseRepository must have owner/repo format.");
         opts.BridgeBuildId ??= Environment.GetEnvironmentVariable("PERGA_TERM_BRIDGE_BUILD_ID");
         return opts;
     }

@@ -213,12 +213,32 @@ jobs:
           shasum -a 256 -c "$PACKAGE.tar.gz.sha256"
           tar -xzf "$PACKAGE.tar.gz" -C "$RUNNER_TEMP"
           PERGA_EXPECTED_VERSION="$expected_version" bash tools/smoke-package.sh "$RUNNER_TEMP/perga"
+      - name: Build and verify the managed Linux package
+        if: runner.os == 'Linux'
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            release_id="$GITHUB_REF_NAME"
+          else
+            ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+            ref="${ref//[^a-zA-Z0-9._-]/-}"
+            release_id="ci-${ref:0:100}-${GITHUB_SHA:0:12}"
+          fi
+          python3 tools/perga-deploy/pack_release.py perga --release-id "$release_id"
+          sha256sum -c perga-release-linux-x64.tar.gz.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ matrix.package }}
           path: |
             ${{ matrix.package }}.tar.gz
             ${{ matrix.package }}.tar.gz.sha256
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: runner.os == 'Linux'
+        with:
+          name: perga-release-linux-x64
+          path: perga-release-linux-x64.*
           if-no-files-found: error
           overwrite: true
           compression-level: 0
@@ -243,6 +263,9 @@ jobs:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: perga-darwin-arm64
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: perga-release-linux-x64
       - name: Publish verified packages and the installer to the version tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -255,10 +278,15 @@ jobs:
             exit 1
           fi
           test -s install.sh
-          sha256sum -c perga-linux-x64.tar.gz.sha256 perga-darwin-arm64.tar.gz.sha256
+          sha256sum -c perga-linux-x64.tar.gz.sha256 perga-darwin-arm64.tar.gz.sha256 perga-release-linux-x64.tar.gz.sha256
           prerelease=false
           if [[ "$TAG" == *-* ]]; then prerelease=true; fi
-          assets=(perga-linux-x64.tar.gz perga-linux-x64.tar.gz.sha256 perga-darwin-arm64.tar.gz perga-darwin-arm64.tar.gz.sha256 install.sh)
+          assets=(
+            perga-linux-x64.tar.gz perga-linux-x64.tar.gz.sha256
+            perga-darwin-arm64.tar.gz perga-darwin-arm64.tar.gz.sha256
+            perga-release-linux-x64.tar.gz perga-release-linux-x64.tar.gz.sha256
+            perga-release-linux-x64.manifest.json install.sh
+          )
           is_draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null || true)
           if [[ "$is_draft" == "false" ]]; then
             echo "Release $TAG is already published; verifying state and assets without modifying it."
