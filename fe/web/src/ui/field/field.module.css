@@ -1,0 +1,71 @@
+@layer ui {
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .label {
+    color: var(--text);
+    font: var(--type-label);
+  }
+
+  .description, .error {
+    font: var(--type-metadata);
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+
+  .error { color: var(--error-text); }
+
+  .input {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: max(var(--control-h), 1lh);
+    color: var(--text);
+  }
+
+  :where(.input) {
+    font: var(--type-input);
+    letter-spacing: var(--type-input-tracking);
+  }
+
+  .small { min-block-size: max(var(--control-h-sm), 1lh); }
+
+  .boxed {
+    padding-inline: var(--space-2);
+    border: var(--rule-hairline) solid var(--hairline-strong);
+    border-radius: var(--radius-highlight);
+    background: var(--surface-card);
+  }
+
+  .inline {
+    padding-inline: var(--space-0);
+    border: 0;
+    border-block-end: var(--rule-hairline) solid var(--hairline-strong);
+  }
+
+  .input[aria-invalid='true'] { border-color: var(--error-text); }
+
+  .input:is(:disabled, [aria-disabled='true']) { color: var(--text-3); }
+
+  .boxed:focus {
+    border-color: var(--accent);
+    outline: var(--rule-hairline) solid var(--accent);
+    outline-offset: calc(-1 * var(--rule-hairline));
+    box-shadow: none;
+  }
+
+  .inline:focus {
+    border-block-end-color: var(--text);
+    box-shadow: inset 0 calc(-1 * var(--rule-hairline)) var(--text);
+  }
+
+  @media (forced-colors: active) {
+    .inline:focus-visible {
+      outline: var(--rule-hairline) solid var(--accent);
+      outline-offset: var(--space-half);
+    }
+  }
+}

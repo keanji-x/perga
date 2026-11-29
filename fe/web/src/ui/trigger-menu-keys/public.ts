@@ -1,4 +1,4 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import { isImeKeyEvent } from '../utils/public.ts';
 // Where Enter or Tab in a composer field goes while an Astryx trigger menu (`/`, `@`) may be open.
 // DOM-only: it reads the combobox attributes `useTriggerMenu` publishes on the field.
 

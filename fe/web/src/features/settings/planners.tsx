@@ -1,5 +1,4 @@
-import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
+import { Button, IconButton } from '../../ui/button/public.tsx';
 import { EllipsizedText } from '../../ui/typography/public.tsx';
 import { Tooltip as AstryxTooltip } from '@astryxdesign/core/Tooltip';
 
@@ -108,8 +107,8 @@ export function PlannersPane({
               <div className={styles.sectionHeading}>
                 <h4 className={styles.eyebrow}>Providers</h4>
                 <AstryxTooltip content="Recheck planners" placement="above">
-                  <AstryxIconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
-                    isLoading={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
+                  <IconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
+                    busy={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
                 </AstryxTooltip>
               </div>
               {checkedAt !== null && <span className={styles.checkTime}>
@@ -121,10 +120,10 @@ export function PlannersPane({
                 const notice = entry.authentication_notice;
                 const detail = describe({ availability: entry, accepts_unavailable_blank_track });
                 const recovery = authenticationRecovery?.provider === entry.provider && notice?.kind === 'sign_in_required'
-                  ? <AstryxButton label="Retry queued messages after server sign-in" variant="secondary" size="sm"
-                    isLoading={authenticationRecovery.pending} onClick={() => authenticationRecovery.onRetry(notice.revision)}>
+                  ? <Button label="Retry queued messages after server sign-in" variant="secondary" size="sm"
+                    busy={authenticationRecovery.pending} onClick={() => authenticationRecovery.onRetry(notice.revision)}>
                     Retry after server sign-in
-                  </AstryxButton>
+                  </Button>
                   : null;
                 const label = providerPresentation(entry.provider).label;
                 const authText = entry.authentication_method !== null ? `Authentication: ${entry.authentication_method}` : null;

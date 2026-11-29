@@ -1,4 +1,4 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import { isImeKeyEvent } from '../../ui/utils/public.ts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo } from 'react';
 

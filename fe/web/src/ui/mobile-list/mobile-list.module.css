@@ -55,29 +55,20 @@
     background: transparent;
   }
 
-  .item {
+  .list > .item {
     inline-size: 100%;
     min-block-size: var(--rail-w-collapsed);
-    padding-inline-start: var(--space-half) !important;
-    padding-inline-end: var(--space-2) !important;
-    gap: var(--space-3) !important;
+    padding-inline-start: var(--space-half);
+    gap: var(--space-3);
     border-radius: var(--radius-highlight);
     background: transparent;
-  }
-
-  /* #1234 — hover is an affordance, so it belongs to rows that do something.
-     A row with no `onSelect` renders no invisible button at all, and lighting
-     it up under the pointer promised a landing that does not exist. */
-  .item:not(.itemStatic):hover,
-  .item:not(.itemStatic):focus-visible {
-    background: var(--overlay-hover);
   }
 
   .itemStatic {
     cursor: default;
   }
 
-  .itemNested {
+  .list > .itemNested {
     padding-inline-start: var(--space-5);
   }
 
@@ -114,14 +105,4 @@
      (the same one `ui/schema-form/fields/DirectoryField` uses): `clip-path`
      alone would leave the node selectable, and `display: none` would take it
      out of the accessibility tree, which is the one tree it exists to be in. */
-  .srOnly {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: calc(-1 * var(--space-px));
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 }

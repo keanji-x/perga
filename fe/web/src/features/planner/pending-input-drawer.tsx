@@ -1,5 +1,5 @@
+import { Button } from '../../ui/button/public.tsx';
 import type { ReactNode } from 'react';
-import { Button } from '@astryxdesign/core/Button';
 import { ChatComposerDrawer } from '@astryxdesign/core/Chat';
 import { useState } from '../../ui/state/public.ts';
 import styles from './asks.module.css';

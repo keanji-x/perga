@@ -1,3 +1,4 @@
+import { Banner } from '../../ui/banner/public.tsx';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
 
 import { useMutation,useQuery } from '@tanstack/react-query';
@@ -5,7 +6,6 @@ import { useEffect,useMemo } from 'react';
 import type { ReportPreparationPort } from '../../features/report/document/preparation.ts';
 import { TrackPending } from '../../features/track/page/pending.tsx';
 
-import { Banner } from '@astryxdesign/core/Banner';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import {

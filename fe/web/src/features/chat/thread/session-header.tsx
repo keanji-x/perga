@@ -1,4 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
+import { Button } from '../../../ui/button/public.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { Divider } from '../../../ui/divider/public.tsx';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu } from '@astryxdesign/core/DropdownMenu';

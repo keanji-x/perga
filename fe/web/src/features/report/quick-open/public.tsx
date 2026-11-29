@@ -1,10 +1,10 @@
+import { isImeKeyEvent } from '../../../ui/utils/public.ts';
+import { IconButton } from '../../../ui/button/public.tsx';
 import {
   CommandPaletteEmpty, CommandPaletteFooter, CommandPaletteGroup, CommandPaletteInput, CommandPaletteItem, CommandPaletteList,
 } from '@astryxdesign/core/CommandPalette';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { Kbd } from '@astryxdesign/core/Kbd';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
 import { useId, useRef, type KeyboardEvent } from 'react';
 
 import type { QuickOpenEntry, QuickOpenQuery } from '../../../../../core/domain/quick-open.ts';

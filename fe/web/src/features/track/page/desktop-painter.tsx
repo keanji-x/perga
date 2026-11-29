@@ -1,3 +1,4 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
 import inventoryStyles from './inventory.module.css';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
@@ -11,7 +12,6 @@ import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 import { ContextGroup, ContextItem, ContextList } from '../../../ui/panel-card/context.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { type ReactNode } from 'react';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import { inventorySections, inventoryNeedsAttention, panelRowGroup, type InventoryGroupKey } from '../../../../../core/view/panel-groups.ts';
 import { InventoryGroups } from './inventory-groups.tsx';

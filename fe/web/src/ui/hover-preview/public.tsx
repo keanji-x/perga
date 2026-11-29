@@ -1,8 +1,8 @@
+import { isImeKeyEvent } from '../utils/public.ts';
 import { LayerDismissal } from '../dialog/public.tsx';
 export { PreviewSummary, PreviewTextLink } from './summary.tsx';
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
 import { LayerDepthProvider, useLayer } from '@astryxdesign/core/Layer';
 
 import { useSurfacePresence } from '../motion/surface-presence.ts';

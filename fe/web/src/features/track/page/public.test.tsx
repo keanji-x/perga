@@ -385,7 +385,6 @@ describe('TrackPage task inventory', () => {
       .toBe('failed — track 9a4c is not a git repository');
   });
 
-  /* Astryx lays the mobile row's meta lane out as a sibling of its invisible button, so the phrase arrives as the control's accessible description. */
   it('gives the mobile Task row the same reason, as its control’s description', () => {
     const { container } = renderPage({
       tasks: [running('delta', 'failed', 'card-4', 'codex', 'track 9a4c is not a git repository')],
@@ -393,8 +392,7 @@ describe('TrackPage task inventory', () => {
     });
     const row = container.querySelector('[data-nc-mobile-panel] [data-nc-row="b-delta"]');
     expect(row, 'the mobile task row must be on the page').not.toBeNull();
-    const control = within(row as HTMLElement).getByRole('button');
-    expect(control.textContent).toBe('delta');
+    const control = within(row as HTMLElement).getByRole('button', { name: 'delta' });
     const described = control.getAttribute('aria-describedby');
     expect(described, 'the mobile reveal control must carry a description').not.toBeNull();
     expect(document.getElementById(described!)?.textContent)

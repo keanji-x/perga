@@ -1,3 +1,4 @@
+import { HStack } from '../../ui/layout/public.tsx';
 import { permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
 import { providerPresentation } from '../../../../core/domain/provider-presentation.ts';
 import { conversationCommandEnabled } from '../../../../core/domain/conversation-action.ts';
@@ -22,7 +23,6 @@ import { useConversationLinks } from './conversation-links.tsx';
 import { useMemorySaveControl } from './memory-save-control.tsx';
 import { usePlannerSwitchControl } from './planner-switch-control.ts';
 
-import { HStack } from '@astryxdesign/core/HStack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { createRef,useCallback,useEffect,useLayoutEffect,useMemo,useRef,type Dispatch,type SetStateAction } from 'react';

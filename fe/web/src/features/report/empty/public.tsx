@@ -1,4 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
+import { Button } from '../../../ui/button/public.tsx';
 
 import styles from './empty.module.css';
 

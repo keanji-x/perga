@@ -215,24 +215,6 @@
     min-inline-size: 0;
   }
 
-  .answerInput {
-    font: var(--type-input);
-    letter-spacing: var(--type-input-tracking);
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .answerInput input {
-    font: var(--type-input);
-    letter-spacing: var(--type-input-tracking);
-  }
-
-  .answerInput:focus-within {
-    box-shadow: none;
-  }
-
   .answerButton {
     flex: none;
     border: 0;

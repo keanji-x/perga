@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import './entry.css';
 import { createElement } from 'react';
 import { render, cleanup } from '@testing-library/react';
-import { Button } from '@astryxdesign/core';
+import { Button } from '../ui/button/public.tsx';
 import tokensSource from './tokens.css?raw';
 
 type Rgb = [number, number, number];
@@ -201,16 +201,17 @@ describe.each(['light', 'dark'] as const)('%s theme contrast matrix', (theme) =>
 });
 
 
-describe.each(['light', 'dark'] as const)('%s Astryx filled actions', (theme) => {
-  it.each(['primary', 'destructive'] as const)('%s text clears 4.5:1 on its actual fill', (variant) => {
+describe.each(['light', 'dark'] as const)('%s Perga actions', (theme) => {
+  it.each(['primary', 'destructive'] as const)('%s text clears 4.5:1 on its resting surface', (variant) => {
     document.documentElement.dataset.theme = theme;
     const { getByRole } = render(createElement(Button, { variant, label: 'Action' }));
     try {
       const style = getComputedStyle(getByRole('button', { name: 'Action' }));
-      expect(paint(style.backgroundColor)[3]).toBe(255);
+      const background = paint(style.backgroundColor);
+      expect(background[3]).toBe(variant === 'primary' ? 255 : 0);
       const fg = paint(style.color).slice(0, 3) as Rgb;
-      const bg = paint(style.backgroundColor).slice(0, 3) as Rgb;
-      expect(contrast(fg, bg)).toBeGreaterThanOrEqual(AA_TEXT);
+      const backgrounds = variant === 'primary' ? [background.slice(0, 3) as Rgb] : SURFACES.map(surface => resolve(surface, theme));
+      for (const bg of backgrounds) expect(contrast(fg, bg)).toBeGreaterThanOrEqual(AA_TEXT);
     } finally { cleanup(); }
   });
 });

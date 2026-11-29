@@ -1,14 +1,12 @@
+import { HStack, VStack } from '../../../ui/layout/public.tsx';
+import { Field, TextInput } from '../../../ui/field/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
+import { Banner } from '../../../ui/banner/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // The CARDS module's `+`: which kind, and then what that kind needs to know. Neither piece calls an API.
 // `DirectoryField` pushes its browser into the surrounding dialog, so this form is only ever hosted inside `ui/dialog`.
 
 import { useId, useRef, type RefObject } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { Field } from '@astryxdesign/core/Field';
-import { HStack } from '@astryxdesign/core/HStack';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { VStack } from '@astryxdesign/core/VStack';
 
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
 
@@ -114,7 +112,6 @@ export function NewCardForm({
               placeholder={field.placeholder}
               description={field.hint}
               value={value}
-              width="100%"
               isRequired={field.required}
               onChange={set}
             />
@@ -122,15 +119,15 @@ export function NewCardForm({
         }
         /* A `<label htmlFor>` pointing at a button replaces that button's contents as its accessible name, which is what is wanted. */
         return (
-          <Field key={field.key} label={field.label} inputID={id} description={field.hint}>
-            <DirectoryField
-              id={id}
+          <Field key={field.key} label={field.label} id={id} description={field.hint}>
+            {control => <DirectoryField
+              {...control}
               value={value}
               onChange={set}
               listDirectory={listDirectory}
               mode={field.kind === 'file' ? 'file' : 'directory'}
               placeholder={field.placeholder}
-            />
+            />}
           </Field>
         );
       })}

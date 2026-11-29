@@ -1,7 +1,7 @@
+import { Button } from '../../../ui/button/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { useEffect, useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
-import { Button } from '@astryxdesign/core/Button';
 import { Popover } from '@astryxdesign/core/Popover';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';

@@ -1,15 +1,14 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { HStack } from '../../../ui/layout/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
 // Codex-style drill-down model & reasoning-effort picker for the composer footer and new-track page.
 // Presentational: every value is a prop; queries and writes live in `app/router`.
 // Level 1 shows the active model entry (`>`) above an instant-apply reasoning-effort slider.
 // Level 2 drills into a compact master-detail provider rail + model list with global cross-provider search.
 // Every selection applies immediately on click/slide — zero Save/Cancel form chrome.
 
-import { Button } from '@astryxdesign/core/Button';
-import { HStack } from '@astryxdesign/core/HStack';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
 import { Popover } from '@astryxdesign/core/Popover';
 import { EllipsizedText, SupportingText } from '../../../ui/typography/public.tsx';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
@@ -435,10 +434,9 @@ export function ModelPill<Provider extends string = AgentProvider>({
                 {label}
               </EllipsizedText>
               {!isCompactTrigger && !triggerDisabled && (
-                <AstryxIcon
-                  icon="chevronDown"
-                  size="xsm"
-                  color="inherit"
+                <Icon
+                  name="chevron-down"
+                  size="xs"
                   className={styles.triggerChevron}
                 />
               )}
@@ -973,7 +971,7 @@ function ModelRow({
       <span className={styles.pickerRowLabel}>{label}</span>
       {isSelected && (
         <>
-          <AstryxIcon icon="check" size="sm" color="accent" className={styles.pickerCheck} />
+          <Icon name="check" size="sm" tone="accent" className={styles.pickerCheck} />
           <VisuallyHidden>Selected</VisuallyHidden>
         </>
       )}

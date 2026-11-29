@@ -1,4 +1,4 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import { isImeKeyEvent } from '../../ui/utils/public.ts';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Conversation } from '../../../../core/domain/conversation.ts';
 import { useConversationCommands, useConversationDraftSlot, useConversationOpenRequest, type ConversationDraft, type ConversationRegistry } from './public.tsx';

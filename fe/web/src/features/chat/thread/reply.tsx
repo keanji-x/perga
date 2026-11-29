@@ -2,7 +2,6 @@ import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public
 import { MarkdownBlocks, markdownInlineText } from '../../../ui/markdown/public.tsx';
 import { parse, sanitizeAstPolicy } from '../../../../../core/markdown/public.ts';
 import { createElement, memo, useMemo, type ReactNode } from 'react';
-import { useTranslator } from '@astryxdesign/core/i18n';
 import { usePortalLightbox } from '../../../ui/lightbox/public.tsx';
 import { GitHubPreviewLink, useGitHubPreviewsEnabled } from '../../../systems/github-links/public.tsx';
 
@@ -22,7 +21,6 @@ export type ReplyImageFiles = Readonly<{
 function ReplyImage({ src, alt, inLink, imageFiles }: {
   src: string; alt: string; inLink: boolean; imageFiles: ReplyImageFiles | null;
 }) {
-  const t = useTranslator();
   const [failed, setFailed] = useState(false);
   // Preserve network images; local destinations must go through the Track-scoped port.
   const remote = /^(https?:\/\/|\/\/)/i.test(src);
@@ -44,7 +42,7 @@ function ReplyImage({ src, alt, inLink, imageFiles }: {
         type="button"
         className={styles.imageButton}
         aria-haspopup="dialog"
-        aria-label={alt === '' ? t('@astryx.thumbnail.open', { accessibleName: t('@astryx.thumbnail.fallbackName') }) : undefined}
+        aria-label={alt === '' ? 'Open Thumbnail' : undefined}
         onClick={() => lightbox.open()}
       >
         {image}

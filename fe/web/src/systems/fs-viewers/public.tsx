@@ -1,4 +1,4 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import { isImeKeyEvent } from '../../ui/utils/public.ts';
 import { EmptyState } from '../../ui/empty-state/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
 // The file card's body: a folder on the left, and one file — or one file's two sides — on the right.

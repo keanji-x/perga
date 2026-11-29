@@ -1,7 +1,7 @@
+import { HStack } from '../layout/public.tsx';
+import { Banner } from '../banner/public.tsx';
 import { useCallback, useMemo, useRef, type Ref } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
 import { ChatComposerInput, type ChatComposerInputHandle, type ChatComposerTrigger } from '@astryxdesign/core/Chat';
-import { HStack } from '@astryxdesign/core/HStack';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 
 import { withEmptyTriggerMarker } from '../empty-state/astryx-trigger.tsx';

@@ -1,5 +1,5 @@
+import { IconButton } from '../../ui/button/public.tsx';
 import { useCallback, useRef } from 'react';
-import { IconButton } from '@astryxdesign/core/IconButton';
 
 import { Icon } from '../../ui/icon/public.tsx';
 

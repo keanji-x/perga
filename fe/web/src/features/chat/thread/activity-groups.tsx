@@ -1,9 +1,9 @@
+import { Icon } from '../../../ui/icon/public.tsx';
 // A run of tool calls, one or more, as Astryx's `ChatToolCalls`, with what the reader did to it
 // (open state, opened failure details, focus) held outside the vendor's element.
 
 import { useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react';
 import { ChatToolCalls, type ChatToolCallItem } from '@astryxdesign/core/Chat';
-import { Icon } from '@astryxdesign/core/Icon';
 import { createPortal } from 'react-dom';
 
 import { useState } from '../../../ui/state/public.ts';
@@ -120,7 +120,7 @@ export function ToolCallGroup({ calls, entry, ui, onExpandedChange, onDetailOpen
         calls={[...calls]}
       />
       {statusHosts.map((host, index) => host.parentElement !== null
-        ? createPortal(<span className={styles.unconfirmed} data-nc-unconfirmed="" title="Completion unconfirmed" aria-hidden="true"><Icon icon="info" size="xsm" /></span>, host.parentElement, String(index))
+        ? createPortal(<span className={styles.unconfirmed} data-nc-unconfirmed="" title="Completion unconfirmed" aria-hidden="true"><Icon name="info" size="xs" /></span>, host.parentElement, String(index))
         : null)}
     </>
   );

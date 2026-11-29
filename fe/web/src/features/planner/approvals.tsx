@@ -1,8 +1,8 @@
+import { Button } from '../../ui/button/public.tsx';
 // Live execution-scoped approvals (provider tool requests and policy-guard pauses)
 // rendered above the owning session's composer. Distinct from durable Planner asks (`asks.tsx`).
 
 import { useRef } from 'react';
-import { Button } from '@astryxdesign/core/Button';
 import { PendingInputDrawer } from './pending-input-drawer.tsx';
 
 import {

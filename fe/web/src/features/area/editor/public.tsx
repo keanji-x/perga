@@ -1,15 +1,13 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { TextInput } from '../../../ui/field/public.tsx';
+import { HStack, VStack } from '../../../ui/layout/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
+import { Banner } from '../../../ui/banner/public.tsx';
 // One editor for both Area creation and Area settings; a pure form, the shell owns
 // the Dialog, mutations and directory transport.
 
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { HStack } from '@astryxdesign/core/HStack';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
 import { EllipsizedText } from '../../../ui/typography/public.tsx';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { VStack } from '@astryxdesign/core/VStack';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useRef, type FormEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -118,14 +116,13 @@ export function AreaEditorForm(props: AreaEditorFormProps) {
         placeholder="Area name"
         value={name}
         onChange={setName}
-        width="100%"
         isDisabled={fieldsDisabled}
       />
       <div className={styles.footer}>
         <DropdownMenu isMenuOpen={folderMenuOpen && !fieldsDisabled}
           onOpenChange={(open) => setFolderMenuOpen(open && !fieldsDisabled)} button={folderButton}>
           <DropdownMenuItem label="Default"
-            endContent={folderBound ? undefined : <><AstryxIcon icon="check" size="sm" color="accent" /><VisuallyHidden>Selected</VisuallyHidden></>}
+            endContent={folderBound ? undefined : <><Icon name="check" size="sm" tone="accent" /><VisuallyHidden>Selected</VisuallyHidden></>}
             onClick={folderBound ? () => {
               setCwd('');
               if (targetEditable) setTargetId('local');
@@ -144,11 +141,11 @@ export function AreaEditorForm(props: AreaEditorFormProps) {
             variant="primary"
             label={submitting ? 'Saving…' : submitLabel}
             isDisabled={normalizedName === ''}
-            isLoading={submitting}
+            busy={submitting}
             tooltip={submitting
               ? 'Saving in progress'
               : normalizedName === '' ? 'Enter a name to save' : submitLabel}
-          />
+          >{submitLabel}</Button>
         </HStack>
       </div>
       <DirectoryPicker

@@ -1,4 +1,4 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import { isImeKeyEvent } from '../utils/public.ts';
 // The one click-or-F2-to-rename title. Committing with Enter fires keyup on the restored title element, which browsers turn into a `click` that would reopen the editor; the suppressor guards that.
 
 import { useCallback, useEffect, useRef, type ReactNode } from 'react';
@@ -111,8 +111,7 @@ export function EditableTitle({
   /* The input and its failure are one focus boundary: moving into the failure's controls (Dismiss) is not leaving the
      editor, so it neither commits nor closes it, and Escape there cancels as it does in the input. A press there keeps
      focus in the input, which also covers browsers whose buttons take no focus on click; leaving the boundary is what
-     blurs the editor. Dismissing from the keyboard needs nothing here: the Astryx banner hands focus back to where it
-     came from, the input. */
+     blurs the editor. When dismissed from the keyboard, the banner restores focus to the input. */
   return (
     <span
       className={styles.editing}

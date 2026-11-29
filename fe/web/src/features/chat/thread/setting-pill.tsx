@@ -1,8 +1,8 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { Icon } from '../../../ui/icon/public.tsx';
 import { Divider } from '../../../ui/divider/public.tsx';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
 import { SupportingText } from '../../../ui/typography/public.tsx';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
@@ -171,7 +171,7 @@ function Choice({
       isDisabled={isDisabled}
       endContent={isSelected ? (
         <>
-          <AstryxIcon icon="check" size="sm" color={variant === 'destructive' ? 'error' : 'accent'} />
+          <Icon name="check" size="sm" tone={variant === 'destructive' ? 'error' : 'accent'} />
           <VisuallyHidden>Selected</VisuallyHidden>
         </>
       ) : undefined}

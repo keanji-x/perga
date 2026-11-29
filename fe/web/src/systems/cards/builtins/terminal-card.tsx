@@ -1,6 +1,6 @@
+import { Banner } from '../../../ui/banner/public.tsx';
 import { CardFrame } from '../../../ui/card-frame/public.tsx';
 import { Suspense, useCallback, useEffect, type ReactNode } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
 
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { useState } from '../../../ui/state/public.ts';

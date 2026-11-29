@@ -1,4 +1,4 @@
-import { IconButton } from '@astryxdesign/core/IconButton';
+import { IconButton } from '../../../ui/button/public.tsx';
 import styles from './meta.module.css';
 
 function ActionIcon({ kind }: { kind: 'copy' | 'copied' | 'edit' | 'regenerate' | 'undo' | 'return' }) {

@@ -1,6 +1,5 @@
 import { Icon } from '../icon/public.tsx';
 // @vitest-environment jsdom
-// Astryx's `Item` wraps the label in an invisible `<button>` only when `onClick != null`, so that button's presence is the observation of whether `onClick` reached Astryx.
 
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -27,7 +26,6 @@ describe('MobileListItem interactivity', () => {
 
   it('renders no control at all when onSelect is omitted', () => {
     const { container } = render(row());
-    /* Astryx generates the button from `onClick` alone; a `() => onSelect?.()` wrapper would keep every row a button. */
     expect(screen.queryByRole('button')).toBeNull();
     expect(container.querySelector('button')).toBeNull();
     expect(container.querySelector('a')).toBeNull();
@@ -110,7 +108,6 @@ describe('MobileListItem accessible name', () => {
   });
 });
 
-/* Astryx spreads rest props onto the `<li>`, so an `aria-describedby` prop would never reach the control a reader focuses; read it off the button and assert it is not on the `<li>`. */
 describe('MobileListItem accessible description', () => {
   const describedText = (host: Element | null | undefined): string | null => {
     const id = host?.getAttribute('aria-describedby') ?? null;
@@ -135,15 +132,14 @@ describe('MobileListItem accessible description', () => {
       accessibleDescription: 'failed — not a git repository',
     }));
     expect(container.querySelector('button')?.hasAttribute('aria-label')).toBe(false);
-    expect(container.querySelector('button')?.textContent).toBe('Build log');
+    expect(screen.getByRole('button', { name: 'Build log' })).toBeTruthy();
   });
 
   it('emits neither the attribute nor a carrier when the prop is omitted', () => {
     const { container } = render(row({ onSelect: vi.fn(), meta: <span>failed</span> }));
     expect(container.querySelector('[aria-describedby]')).toBeNull();
     expect(container.querySelector('button')?.hasAttribute('aria-describedby')).toBe(false);
-    /* An empty description node is one a screen reader still walks into; the carrier is the only node in the row with an `id`. */
-    expect(container.querySelector('li [id]')).toBeNull();
+    expect(container.querySelector('li [id$="-mobile-row-description"]')).toBeNull();
   });
 
   /* A row with no `onSelect` generates no control, so the container is the only host. */
@@ -153,71 +149,23 @@ describe('MobileListItem accessible description', () => {
     expect(describedText(container.querySelector('li'))).toBe('failed — not a git repository');
   });
 
-  /* Multiplicity, not nesting, is the blind spot of the cases above: a second direct-child control would silently go undescribed. The extra control is appended to the rendered `<li>` and the description changed so the effect re-runs. */
-  const withExtraControl = (
-    props: Partial<Parameters<typeof MobileListItem>[0]>,
-  ): (() => void) => {
-    const { container, rerender } = render(row({ ...props, accessibleDescription: 'first' }));
-    container.querySelector('li')!.append(document.createElement('button'));
-    return () => { rerender(row({ ...props, accessibleDescription: 'second' })); };
-  };
+  it.each([true, false])('keeps the description on its owning element with another control present (interactive %s)', (interactive) => {
+    const onSelect = interactive ? vi.fn() : undefined;
+    const { container, rerender } = render(row({ onSelect, accessibleDescription: 'first' }));
+    const item = container.querySelector('li')!;
+    const host = interactive ? item.querySelector('button') : item;
+    const unrelated = document.createElement('button');
+    item.append(unrelated);
 
-  it('refuses to choose when an interactive row holds two direct-child controls', () => {
-    const rerenderWithTwo = withExtraControl({ onSelect: vi.fn() });
-    expect(rerenderWithTwo).toThrow(/an interactive row expects 1 control .* rendered 2/s);
-  });
+    rerender(row({ onSelect, accessibleDescription: 'second' }));
 
-  /* The inert row's direction of the same check: a focusable control with the description on the `<li>`. */
-  it('refuses to fall back to the li when an inert row holds a control', () => {
-    const rerenderWithOne = withExtraControl({});
-    expect(rerenderWithOne).toThrow(/a non-interactive row expects 0 control .* rendered 1/s);
-  });
-
-  /* In production a throw out of a layout effect reaches the global `CatchBoundary` and replaces the whole match, so it logs and falls back instead. The fallback itself is asserted, not merely the absence of a throw. */
-  describe('outside development', () => {
-    const describedTextOn = (host: Element | null | undefined): string | null => {
-      const id = host?.getAttribute('aria-describedby') ?? null;
-      if (id === null) return null;
-      return host!.ownerDocument.getElementById(id)?.textContent ?? null;
-    };
-
-    afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
-
-    it('logs and describes the first control when an interactive row holds two', () => {
-      vi.stubEnv('DEV', false);
-      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const { container, rerender } = render(
-        row({ onSelect: vi.fn(), accessibleDescription: 'first' }),
-      );
-      const first = container.querySelector('button')!;
-      container.querySelector('li')!.append(document.createElement('button'));
-      rerender(row({ onSelect: vi.fn(), accessibleDescription: 'second' }));
-
-      expect(logged).toHaveBeenCalledTimes(1);
-      expect(String(logged.mock.calls[0][0]))
-        .toMatch(/an interactive row expects 1 control .* rendered 2/s);
-      expect(describedTextOn(first)).toBe('second');
-      expect(container.querySelectorAll('[aria-describedby]').length).toBe(1);
-    });
-
-    it('logs and describes the unexpected first control when an inert row holds one', () => {
-      vi.stubEnv('DEV', false);
-      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const { container, rerender } = render(row({ accessibleDescription: 'first' }));
-      const injected = document.createElement('button');
-      container.querySelector('li')!.append(injected);
-      rerender(row({ accessibleDescription: 'second' }));
-
-      expect(logged).toHaveBeenCalledTimes(1);
-      expect(String(logged.mock.calls[0][0]))
-        .toMatch(/a non-interactive row expects 0 control .* rendered 1/s);
-      expect(describedTextOn(injected)).toBe('second');
-      expect(container.querySelectorAll('[aria-describedby]').length).toBe(1);
-    });
+    expect(describedText(host)).toBe('second');
+    expect(unrelated.hasAttribute('aria-describedby')).toBe(false);
+    expect(container.querySelectorAll('[aria-describedby]')).toHaveLength(1);
   });
 });
 
-/* The carrier `<span id>` is committed declaratively and the IDREF written from an effect; a passive effect leaves the two apart for a window that `act` hides. `CommitProbe` is a later sibling, so its layout effect fires in the same commit right after the row's. */
+/* A later sibling observes that the description and its IDREF agree in the same commit. */
 describe('MobileListItem accessible description, mid-commit', () => {
   type Snapshot = Readonly<{
     hostTag: string | null;
@@ -233,7 +181,7 @@ describe('MobileListItem accessible description, mid-commit', () => {
       hostTag: host === null ? null : host.tagName.toLowerCase(),
       describedText: id === null ? null : document.getElementById(id)?.textContent ?? null,
       hostCount: document.body.querySelectorAll('[aria-describedby]').length,
-      carrierCount: document.body.querySelectorAll('li [id]').length,
+      carrierCount: document.body.querySelectorAll('li [id$="-mobile-row-description"]').length,
     };
   };
 

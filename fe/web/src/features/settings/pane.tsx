@@ -1,4 +1,4 @@
-import { List as AstryxList, ListItem as AstryxListItem } from '@astryxdesign/core/List';
+import { List, ListItem } from '../../ui/list/public.tsx';
 import { StatusDot } from '../../ui/activity-indicator/public.tsx';
 import type { ReactNode } from 'react';
 
@@ -31,7 +31,7 @@ export function SettingsList({ children, density = 'balanced', className }: Read
   density?: 'compact' | 'balanced';
   className?: string;
 }>) {
-  return <AstryxList hasDividers density={density} className={className === undefined ? styles.list : `${styles.list} ${className}`}>{children}</AstryxList>;
+  return <List hasDividers density={density} className={className === undefined ? styles.list : `${styles.list} ${className}`}>{children}</List>;
 }
 
 /** Inline status mark with a dot shared across Planners and About. */
@@ -59,7 +59,7 @@ export function SettingRow({
   stackControlOnMobile?: boolean;
 }>) {
   return (
-    <AstryxListItem
+    <ListItem
       className={`${styles.row} ${stackControlOnMobile ? styles.controlRow : ''}`}
       label={title}
       description={description}

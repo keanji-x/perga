@@ -67,7 +67,13 @@ const glyphs = Object.freeze({
 export type IconName = keyof typeof glyphs;
 
 /** Every icon uses the same Lucide SVG renderer, theme size and stroke contract. */
-export function Icon({ name, size = 'md' }: { name: IconName; size?: 'sm' | 'md' }) {
+export function Icon({ name, size = 'md', tone, className }: {
+  name: IconName;
+  size?: 'xs' | 'sm' | 'md';
+  tone?: 'accent' | 'error' | 'secondary';
+  className?: string;
+}) {
   const Glyph = glyphs[name];
-  return <Glyph strokeWidth={1.5} className={styles[size]} aria-hidden="true" focusable="false" />;
+  return <Glyph strokeWidth={1.5} className={[styles[size], tone && styles[tone], className].filter(Boolean).join(' ')}
+    aria-hidden="true" focusable="false" />;
 }

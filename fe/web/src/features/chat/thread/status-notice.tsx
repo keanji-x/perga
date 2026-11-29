@@ -1,7 +1,7 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Divider } from '../../../ui/divider/public.tsx';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { MessageActions } from './message-actions.tsx';
 import { formatTurnTimestamp, type ConversationMetaClock } from '../../../../../core/domain/conversation-meta.ts';
 import { useState } from '../../../ui/state/public.ts';

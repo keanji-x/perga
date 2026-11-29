@@ -1,4 +1,6 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
+import { isImeKeyEvent } from '../../../ui/utils/public.ts';
 import { useHistoryPrefetch, type HistoryPrefetch } from './history-prefetch.ts';
 import { PrependReading } from './prepend-reading.tsx';
 import { dispatchComposerCommand, executeComposerCommand, matchesCommandName } from './composer-command.ts';
@@ -22,10 +24,7 @@ import {
   type ChatComposerTrigger,
 } from '@astryxdesign/core/Chat';
 import { ComposerInputField } from '../../../ui/composer-attachments/public.tsx';
-import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '../../../ui/divider/public.tsx';
-import { useIcon } from '@astryxdesign/core/Icon';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { LoadingIndicator } from '../../../ui/activity-indicator/loading-indicator.tsx';
@@ -448,7 +447,7 @@ export function ChatComposer({
 }) {
   const [localDraft, setLocalDraft] = useState('');
   const draft = controlledDraft?.text ?? localDraft;
-  const sendIcon = useIcon('arrowUp');
+  const sendIcon = <Icon name="arrow-up" size="sm" />;
   const setDraft = controlledDraft?.onChange ?? setLocalDraft;
   const stopShown = onStop != null;
 
@@ -741,7 +740,7 @@ export function ChatComposer({
               }
             />
             : <Button label={sendWaiting ? 'Sending…' : editing.submitLabel ?? 'Replace message'} variant="primary" isIconOnly icon={sendIcon} className={styles.sendOwn}
-              isLoading={sendWaiting} isDisabled={disabled || editing.canSubmit === false || (draft.trim() === '' && !allowEmptyText)}
+              busy={sendWaiting} isDisabled={disabled || editing.canSubmit === false || (draft.trim() === '' && !allowEmptyText)}
               onClick={() => { submit(); }} />}
         />
       </SizeMotion>

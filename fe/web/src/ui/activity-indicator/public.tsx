@@ -1,4 +1,4 @@
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { VisuallyHidden } from '../visually-hidden/public.tsx';
 
 import styles from './activity-indicator.module.css';
 

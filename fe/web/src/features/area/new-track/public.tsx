@@ -1,17 +1,16 @@
+import { VStack } from '../../../ui/layout/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
+import { Banner } from '../../../ui/banner/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // The new-track page: one thing to say, with compact preferences in its footer. Presentational
 // plus local form state; the caller owns `POST /api/tracks`, `submitting`, `error` and
 // puts the sentence on the create as `first_message`, verbatim.
 
 import { useEffect, useMemo, useRef, useId, type ReactNode } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
 import { ChatComposer, type ChatComposerTrigger } from '@astryxdesign/core/Chat';
 import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon } from '@astryxdesign/core/Icon';
 import { EllipsizedText } from '../../../ui/typography/public.tsx';
-import { Icon as PergaIcon } from '../../../ui/icon/public.tsx';
-import { VStack } from '@astryxdesign/core/VStack';
+import { Icon } from '../../../ui/icon/public.tsx';
 import { ComposerInputField } from '../../../ui/composer-attachments/public.tsx';
 
 import type { CreateExecutionTargetBody, ExecutionTargetDto } from '../../../../../core/domain/area.ts';
@@ -190,18 +189,18 @@ export function NewTrackForm({
         children: <EllipsizedText>{area.name}</EllipsizedText>,
         variant: 'ghost',
         size: 'sm',
-        icon: <PergaIcon name="folder" size="sm" />,
+        icon: <Icon name="folder" size="sm" />,
       }}>
         {areas.map(({ id, name }) => (
           <DropdownMenuItem key={id} label={name}
-            endContent={id === area.id ? <Icon icon="check" size="sm" /> : undefined}
+            endContent={id === area.id ? <Icon name="check" size="sm" /> : undefined}
             onClick={() => { if (id !== area.id) onSelectArea(id); }} />
         ))}
       </DropdownMenu>
     </div>
   ) : (
     <span className={styles.areaLabel}>
-      <PergaIcon name="folder" size="sm" /><span>{area.name}</span>
+      <Icon name="folder" size="sm" /><span>{area.name}</span>
     </span>
   );
 
@@ -286,7 +285,7 @@ export function NewTrackForm({
                 className={centeredComposerSendClassName}
                 variant="primary"
                 isIconOnly
-                icon={<Icon icon="arrowUp" size="sm" />}
+                icon={<Icon name="arrow-up" size="sm" />}
                 label={submitting ? 'Creating…' : 'Create track'}
                 isDisabled={submitting || submitBlocked || !valid}
                 onClick={() => submit(message)}

@@ -1,8 +1,8 @@
+import { IconButton } from '../../../ui/button/public.tsx';
 // The source panel: what a `perga://source/…` citation opens.
 // Captured evidence has an inert reading view and an exact original-text view.
 
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { IconButton } from '@astryxdesign/core/IconButton';
 import { LayerDepthProvider, useLayerDismissal } from '@astryxdesign/core/Layer';
 
 import type {

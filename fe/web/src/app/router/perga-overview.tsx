@@ -1,5 +1,5 @@
+import { Button } from '../../ui/button/public.tsx';
 import { activityLabelOf } from '../../../../core/domain/activity.ts';
-import { Button } from '@astryxdesign/core/Button';
 import { useId, useMemo } from 'react';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';

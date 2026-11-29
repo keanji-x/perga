@@ -1,3 +1,4 @@
+import { IconButton, Button } from '../../../ui/button/public.tsx';
 import { activityLabelOf } from '../../../../../core/domain/activity.ts';
 import inventoryStyles from './inventory.module.css';
 import { LayerDismissal } from '../../../ui/dialog/public.tsx';
@@ -12,8 +13,6 @@ import { TrackTitle } from '../title/public.tsx';
 // The `/track/$trackId` surface. Presentational: every mutation and navigation leaves through a callback,
 // and there is no `<a href>` anywhere on this page.
 
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { DropdownMenu as AstryxDropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { MoreMenu as AstryxMoreMenu } from '@astryxdesign/core/MoreMenu';
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
@@ -487,7 +486,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
             ) : titleBlock}
           </>
         }
-        meta={!compactViewport && !boardOpen && onShareTrack !== undefined && <AstryxButton ref={shareTriggerRef}
+        meta={!compactViewport && !boardOpen && onShareTrack !== undefined && <Button ref={shareTriggerRef}
           isIconOnly label="Share" tooltip="Share" variant="ghost" size="sm" icon={<Icon name="share" size="sm" />} className={styles.shareTrigger}
           onClick={() => onShareTrack({ kind: 'anchor', anchor: { ref: shareTriggerRef }, unavailable: 'surface-center' })} />}
         actions={(
@@ -706,7 +705,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
         mobileChatComposer !== undefined ? <div className={styles.mobileReportChatDock} data-nc-mobile-report-chat="">
           <div className={styles.mobileChatInput}>{mobileChatComposer}</div>
         </div> : (
-        <AstryxButton
+        <Button
           className={styles.mobileReportChatFab}
           data-nc-mobile-report-chat=""
           label="Chat"
