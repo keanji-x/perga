@@ -25,7 +25,7 @@ import { usePlannerSwitchControl } from './planner-switch-control.ts';
 import { HStack } from '@astryxdesign/core/HStack';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { createRef,useCallback,useEffect,useMemo,useRef,type Dispatch,type SetStateAction } from 'react';
+import { createRef,useCallback,useEffect,useLayoutEffect,useMemo,useRef,type Dispatch,type SetStateAction } from 'react';
 
 import type { AgentProvider, AskAnswer } from '../../../../core/domain/presentation-types.ts';
 import { normalizeWireAgentProvider } from '../../../../core/api/schemas.ts';
@@ -106,7 +106,7 @@ export function useConversationPane(
   source: ConversationPanelSource,
   target: ReturnType<typeof useConversationPaneTarget>,
   options?: { onPresent?: () => void; onAdmittedMessage?: (id: string) => void; embedded?: EmbeddedConversationPresentation; onArchive?: (cardId: string, archived: boolean) => Promise<void>; onTerminal?: () => void; retainCompanion?: boolean; companionVisible?: boolean; reportComposer?: Readonly<{ ready: boolean; returnLabel: string; conversationId: string | null }>; showSideCommand?: boolean; stacked?: boolean; ownedCardIds?: readonly string[]; showTrack?: boolean; resizable?: boolean; inline?: boolean; slotId?: string; enabled?: boolean; presented?: boolean;
-    workspace?: ConversationPanelOptions['workspace']; mobileSheet?: boolean; allowNewConversation?: boolean; title?: string;
+    workspace?: ConversationPanelOptions['workspace']; mobileSheet?: boolean; allowNewConversation?: boolean; title?: string; initialFocusRowId?: string | null;
     companion?: (group: PaneResizeGroup) => React.ReactNode; onSide?: (source: Conversation, entries: readonly TranscriptEntry[], question: string) => void | boolean },
 ) {
   /* Existing conversation selection survives navigation; unfinished drafts
@@ -121,7 +121,18 @@ export function useConversationPane(
   /* The conversation whose composer this route was asked to put the caret in. Held
        here because the request is cleared in the same commit that opens the row;
        dropped when the drawer closes. */
-  const [composerFocusFor, setComposerFocusFor] = useState<string | null>(null);
+  const initialFocusRowId = options?.initialFocusRowId ?? null;
+  const [previousInitialFocusRowId, setPreviousInitialFocusRowId] = useState(initialFocusRowId);
+  const [composerFocusFor, setComposerFocusFor] = useState(initialFocusRowId);
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
+  const requestComposerFocus = useCallback((id: string) => {
+    setComposerFocusFor(id);
+    setComposerFocusRequest(count => count + 1);
+  }, [setComposerFocusFor, setComposerFocusRequest]);
+  if (previousInitialFocusRowId !== initialFocusRowId) {
+    setPreviousInitialFocusRowId(initialFocusRowId);
+    if (previousInitialFocusRowId === null && initialFocusRowId !== null) requestComposerFocus(initialFocusRowId);
+  }
   const openRowId = options?.enabled === false ? null : openTarget?.kind === 'row' ? openTarget.id : null;
   // A retained controller may keep reading resources while its pane is hidden.
   // App composition owns presentation; visible-only effects consume it here.
@@ -140,7 +151,8 @@ export function useConversationPane(
     ...managedProvidersQueryOptions(transport, unauthorized, source.executionTargetId),
     enabled: composerRowId !== null,
   });
-  useEffect(() => { if (openRowId === null) setComposerFocusFor(null); }, [openRowId]);
+  // Reset closed-pane focus before a queued open requests composer focus in the same commit.
+  useLayoutEffect(() => { if (openRowId === null) setComposerFocusFor(null); }, [openRowId]);
   const scope: PlannerConversationScope | null = composerRowId !== null
     ? source.scopeOf(composerRowId)
     : null;
@@ -198,11 +210,6 @@ export function useConversationPane(
     editComposer(composerId, current => ({ ...current, ...change(current) }));
   }, [composerId, editComposer]);
   const attachments = usePlannerAttachments({ attachments: heldAttachments, attachmentError }, changeAttachments);
-  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
-  const requestComposerFocus = useCallback((id: string) => {
-    setComposerFocusFor(id);
-    setComposerFocusRequest(count => count + 1);
-  }, [setComposerFocusFor, setComposerFocusRequest]);
   const shownComposer = useRef(composerId);
   shownComposer.current = composerId;
   const focusComposer = useCommittedCallback(sourceScopeId, (conversationId: string) => {

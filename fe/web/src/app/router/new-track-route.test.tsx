@@ -7,15 +7,16 @@ import { fixtureReport,fixtureSession,fixtureSnapshot,fixtureTrack } from './ses
 // The new-track page: `/area/{id}/new`, reached from each Area group's `+`.
 import { onlineManager,QueryClient,QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import { act,cleanup,render,screen,waitFor,within } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
+import { Profiler,StrictMode } from 'react';
 import { afterEach,describe,expect,it,vi } from 'vitest';
 
 import type { ApiRequest,ApiTransportPort,ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { CurrentUserScope } from '../auth/current-user.tsx';
+import { useConversationCommands } from '../conversations/public.tsx';
 import { createStorageKey } from '../../../../core/keys/storage.ts';
 import { PLANNER_OPEN_STATE_KEY } from './navigation.ts';
 import { createMemoryStorage } from './share-reuse-fixture.ts';
@@ -118,6 +119,8 @@ function harness(options: {
   /** Rows the planner card's item read answers with; defaults to `[]`, what the kernel answers before the queue drains. */
   plannerItems?: readonly SessionItemDto[];
   submittedStorage?: Storage;
+  onCommit?: () => void;
+  configureRouter?: (router: ReturnType<typeof createAppRouter>) => void;
 } = {}) {
   const sent: ApiRequest[] = [];
   let trackCreateIndex = 0;
@@ -230,13 +233,15 @@ function harness(options: {
     transport, unauthorized, client, cards: bootTestCardRuntime(),
     submittedStorage: options.submittedStorage === undefined ? undefined : () => options.submittedStorage!,
   });
+  options.configureRouter?.(router);
   /* `StrictMode`, because production runs it: its double-invoked effects are what
        catch a `useRef` latch written only in the cleanup arm. */
+  const app = <CurrentUserScope value={IDENTITY}><RouterProvider router={router} /></CurrentUserScope>;
   const { unmount } = render(
     <StrictMode>
       <QueryClientProvider client={client}>
         <ThemeProvider storage={memoryStorage()}>
-          <CurrentUserScope value={IDENTITY}><RouterProvider router={router} /></CurrentUserScope>
+          {options.onCommit === undefined ? app : <Profiler id="new-track" onRender={options.onCommit}>{app}</Profiler>}
         </ThemeProvider>
       </QueryClientProvider>
     </StrictMode>,
@@ -1112,6 +1117,36 @@ describe('the route refuses an area id that no longer exists', () => {
   });
 });
 
+it('focuses the composer when an open request is queued before the Track mounts', async () => {
+  function QueueOpenRequest() {
+    const registry = useConversationCommands();
+    return <button type="button" onClick={() => registry.requestOpen('card-planner', { focusComposer: true })}>
+      Queue open request
+    </button>;
+  }
+  const { router } = harness({
+    path: '/area/c1/new',
+    trackDetail: {
+      status: 200,
+      statusText: 'OK',
+      body: fixtureSnapshot(
+        { ...TRACK_ROW },
+        [fixtureSession('card-planner', TRACK_ROW.id, { title: 'Planner', isLead: true })],
+        fixtureReport('# Track\n\nBody'),
+      ),
+    },
+    configureRouter: router => {
+      router.routesByPath['/area/$areaId/new'].update({ component: QueueOpenRequest });
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Queue open request' }));
+  await act(async () => { await router.navigate({ to: '/track/w-new' }); });
+  const drawer = await screen.findByRole('complementary', { name: 'Planner' });
+  const composer = within(drawer).getByRole('combobox', { name: 'Message' });
+  await waitFor(() => expect(composer.getAttribute('contenteditable')).toBe('true'));
+  expect(document.activeElement).toBe(composer);
+});
+
 describe('the sentence is delivered by the create, and the track opens on it', () => {
   it('sends the sentence once, on the create, and by no second write', async () => {
     const { sent } = harness({ });
@@ -1141,6 +1176,69 @@ describe('the sentence is delivered by the create, and the track opens on it', (
 
     await waitFor(() => expect(window.location.pathname).toBe(`/track/w-new`));
     expect(await screen.findByRole('region', { name: 'Lead' })).toBeTruthy();
+  });
+
+  it('commits the Track drawer with its planner open and honors a close before disarm', async () => {
+    const drawerWithPanel = new Set<boolean>();
+    const recordPanel = () => {
+      if (document.querySelector('[data-nc-track-page] [data-nc-panel]') !== null) {
+        drawerWithPanel.add(document.querySelector('[data-nc-drawer-open]') !== null);
+      }
+    };
+    const observer = new MutationObserver(recordPanel);
+    const { router } = harness({
+      path: '/area/c1/new',
+      trackDetail: {
+        status: 200,
+        statusText: 'OK',
+        body: fixtureSnapshot(
+          { ...TRACK_ROW },
+          [fixtureSession('card-planner', TRACK_ROW.id, { title: 'Planner', isLead: true })],
+          fixtureReport('# Track\n\nBody'),
+        ),
+      },
+      onCommit: () => {
+        // React can make several commits before the observer's microtask runs.
+        if (observer.takeRecords().length > 0) recordPanel();
+      },
+    });
+    await userEvent.type(await findComposer(), 'Read it');
+
+    let releaseDisarm!: () => void;
+    const heldDisarm = new Promise<void>(resolve => { releaseDisarm = resolve; });
+    const navigate = router.navigate;
+    const navigation = vi.spyOn(router, 'navigate').mockImplementation(async options => {
+      if (options.to === '/track/w-new' && options.replace && typeof options.state === 'function') {
+        await heldDisarm;
+      }
+      return navigate(options);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-nc-drawer-open'] });
+    try {
+      await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
+      await screen.findByRole('complementary', { name: 'Planner' });
+      expect(drawerWithPanel).toEqual(new Set([true]));
+      observer.disconnect();
+
+      expect(router.state.location.state[PLANNER_OPEN_STATE_KEY]).toBe(true);
+      await userEvent.click(screen.getByRole('button', { name: 'Close conversation' }));
+      expect(router.state.location.state[PLANNER_OPEN_STATE_KEY]).toBe(true);
+      expect(document.querySelector('[data-nc-drawer-open]')).toBeNull();
+      releaseDisarm();
+      await waitFor(() => expect(router.state.location.state[PLANNER_OPEN_STATE_KEY]).toBeUndefined());
+      expect(document.querySelector('[data-nc-drawer-open]')).toBeNull();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Go to Today' }));
+      await waitFor(() => expect(window.location.pathname).toBe('/'));
+      await act(async () => { await router.navigate({ to: '/track/w-new' }); });
+      await screen.findByRole('button', { name: 'Rename track' });
+      expect(router.state.location.state[PLANNER_OPEN_STATE_KEY]).toBeUndefined();
+      expect(document.querySelector('[data-nc-drawer-open]')).toBeNull();
+    } finally {
+      observer.disconnect();
+      navigation.mockRestore();
+      releaseDisarm();
+    }
   });
 
   /* The kernel writes the sentence to the transcript when the queue drains it, so the

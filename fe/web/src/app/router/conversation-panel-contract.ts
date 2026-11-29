@@ -58,6 +58,7 @@ export type ConversationPanelSource = ConversationCreationSource & Readonly<{
  */
 export type ConversationPanelOptions = Readonly<{
   defaultRowId: string | null;
+  initialOpen?: Readonly<{ rowId: string; focusComposer?: boolean }> | null;
   onPresent?: () => void;
   embedded?: EmbeddedConversationPresentation;
   presented?: boolean;

@@ -252,17 +252,12 @@ export function TrackRouteBody({
     && !workspaceWaiting && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
   const effectiveCenter = center ?? (centerLead ? deriveEmptyTrackCenter(track.title) : undefined);
   const centerAvailable = effectiveCenter !== undefined && !compactViewport;
-  /* Redeeming the planner-open intent: `armed` is already "this track, this visit",
-   * and the planner card's id exists only once the detail has landed. `disarm()`
-   * before the open, unconditionally: an intent left armed on this entry would
-   * fire on the next visit to it (Back reaches one). */
   const plannerOpenIntent = usePlannerOpenIntent(track.id);
+  const plannerInitialOpen = plannerOpenIntent.armed && plannerCard !== undefined
+    ? { rowId: plannerCard.id, focusComposer: true } : null;
   useEffect(() => {
-    if (!plannerOpenIntent.armed) return;
-    plannerOpenIntent.disarm();
-    if (plannerCard === undefined) return;
-    registry.requestOpen(plannerCard.id, { focusComposer: true });
-  }, [registry, plannerCard, plannerOpenIntent]);
+    if (plannerOpenIntent.armed) plannerOpenIntent.disarm();
+  }, [plannerOpenIntent]);
   const rows = useMemo(() => snapshot.sessions.map(session => ({ ...agentSessionDtoToConversation(session), trackTitle }))
     .toSorted((left, right) => Number(right.isLead) - Number(left.isLead)), [snapshot.sessions, trackTitle]);
   const pendingApprovals = snapshot.pendingApprovals ?? NO_PENDING_APPROVALS;
@@ -352,6 +347,7 @@ export function TrackRouteBody({
       },
     },
     {
+      initialOpen: plannerInitialOpen,
       workspace: { waiting: workspaceWaiting, notice: workspaceNotice },
       defaultRowId: effectiveCenter === undefined ? null : plannerCard?.id ?? null,
       onPresent: effectiveCenter?.onOpenAssistant,

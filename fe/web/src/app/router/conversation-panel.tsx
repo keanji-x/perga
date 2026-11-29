@@ -25,7 +25,7 @@ export function useConversationPanel(
 ) {
   const registry = useConversationCommands();
   const compact = useCompactViewport();
-  const savedTarget = useConversationPaneTarget(source.scopeId, source.rows);
+  const savedTarget = useConversationPaneTarget(source.scopeId, source.rows, options.initialOpen?.rowId ?? null);
   // The declared default owns resources even when its surface is absent. Keep
   // that fallback out of preferences: only an explicit selection opens a Sheet.
   const declaredDefault = options.defaultRowId === null ? null : { kind: 'row' as const, id: options.defaultRowId };
@@ -74,6 +74,7 @@ export function useConversationPanel(
     ? (id: string) => savedTarget[1]({ kind: 'row', id }) : undefined;
   const main = useConversationPane(transport, unauthorized, source, mainTarget,
     { ...options, embedded, onAdmittedMessage, reportComposer: mainReportComposer, ownedCardIds, stacked: true, showSideCommand: !compact, retainCompanion: options.terminal !== undefined, onTerminal: options.terminal?.workbench.reveal,
+      initialFocusRowId: options.initialOpen?.focusComposer ? options.initialOpen.rowId : null,
       companionVisible: terminalVisible || (sidePresented && side.isOpen),
       companion: options.terminal !== undefined
         ? (group) => <TerminalCompanion workbench={options.terminal!.workbench} visible={companionVisible}

@@ -156,17 +156,27 @@ type OpenTarget = Readonly<{ kind: 'row'; id: string } | { kind: 'draft' }>;
 
 /** Only existing conversation IDs are persisted. Drafts keep their existing
  * provider lifecycle, and restoration must still resolve through live rows. */
-export function useConversationViewTarget(scopeId: string) {
+export function useConversationViewTarget(scopeId: string, initialRowId: string | null = null) {
   const preferences = useUiPreferences();
   const restore = (): OpenTarget | null => {
-    const id = preferences.conversation(scopeId);
+    const id = initialRowId ?? preferences.conversation(scopeId);
     return id === null ? null : { kind: 'row', id };
   };
-  const [selection, setSelection] = useState(() => ({ scopeId, target: restore() }));
-  const current = selection.scopeId === scopeId ? selection : { scopeId, target: restore() };
+  const [selection, setSelection] = useState(() => ({ scopeId, initialRowId, target: restore() }));
+  let current = selection;
+  if (selection.scopeId !== scopeId) {
+    current = { scopeId, initialRowId, target: restore() };
+  } else if (selection.initialRowId !== initialRowId) {
+    current = {
+      scopeId,
+      initialRowId,
+      target: selection.initialRowId === null && initialRowId !== null
+        ? { kind: 'row', id: initialRowId } : selection.target,
+    };
+  }
   if (current !== selection) setSelection(current);
   const setTarget = useCallback((target: OpenTarget | null) => {
-    setSelection({ scopeId, target });
+    setSelection(previous => ({ ...previous, scopeId, target }));
   }, [scopeId]);
   const { scopeId: currentScopeId, target } = current;
   useEffect(() => {

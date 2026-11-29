@@ -1,5 +1,5 @@
 import { isImeKeyEvent } from '@astryxdesign/core/utils';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Conversation } from '../../../../core/domain/conversation.ts';
 import { useConversationCommands, useConversationDraftSlot, useConversationOpenRequest, type ConversationDraft, type ConversationRegistry } from './public.tsx';
 import type { ConversationStore } from './contracts.ts';
@@ -19,9 +19,9 @@ export function useConversationDraftRetention({ discardUnsentDraft, sourceScopeI
 }
 
 /** Resolve selection before a panel derives parent/child ownership or presentation gates. */
-export function useConversationPaneTarget(sourceScopeId: string, rows: readonly Conversation[]) {
+export function useConversationPaneTarget(sourceScopeId: string, rows: readonly Conversation[], initialRowId: string | null = null) {
   const registry = useConversationCommands();
-  const [target, setOpenTarget] = useConversationViewTarget(sourceScopeId);
+  const [target, setOpenTarget] = useConversationViewTarget(sourceScopeId, initialRowId);
   const slot = useConversationDraftSlot(sourceScopeId);
   const adoptedDraftId = slot?.kind === 'adopted' ? slot.conversationId : null;
   const adoptedRow = adoptedDraftId === null ? undefined : rows.find(row => row.id === adoptedDraftId);
@@ -48,7 +48,7 @@ export function useRequestedConversationOpen({ registry, rows, setOpenTarget, re
   /* Consumed only when the rows are loaded AND contain the id, never cleared on
        absence: the list arrives a round trip after the request, and the id may
        belong to another track. */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const requestedOpenId = request?.id ?? null;
     if (requestedOpenId === null || inline === true) return;
     /* Captured here, not read at render time: the request is cleared in the same
