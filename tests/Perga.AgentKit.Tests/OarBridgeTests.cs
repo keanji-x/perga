@@ -507,6 +507,59 @@ public sealed class OarBridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkspaceShellFeedsEnvironmentToTheActualAgentBridge()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        var shellLauncher = Environment.GetEnvironmentVariable("PERGA_TERM_BRIDGE_BIN");
+        if (string.IsNullOrWhiteSpace(shellLauncher)) return;
+
+        var home = Directory.CreateDirectory(Path.Combine(_tempDir, "home")).FullName;
+        const string shellSetup = """
+            export SHELL_SAW_OVERRIDE="${TEST_PROVIDER_OVERRIDE-unset}"
+            export TEST_PROVIDER_OVERRIDE="shell"
+            unset REMOVE_FROM_AGENT
+            PROMPT_COMMAND='export WORKSPACE_VALUE="$(cat workspace-value)"'
+            """;
+        await File.WriteAllTextAsync(Path.Combine(home, ".bashrc"), shellSetup);
+        await File.WriteAllTextAsync(Path.Combine(home, ".bash_profile"), shellSetup);
+        await File.WriteAllTextAsync(Path.Combine(_workspaceDir, "workspace-value"), "from-workspace");
+        await File.WriteAllTextAsync(_mockBridgePath, """
+            import {createInterface} from "node:readline";
+            for await (const line of createInterface({input: process.stdin})) {
+              const {id, method} = JSON.parse(line);
+              if (method !== "session/open") continue;
+              const sessionId = [
+                process.env.WORKSPACE_VALUE,
+                process.env.TEST_PROVIDER_OVERRIDE,
+                process.env.SHELL_SAW_OVERRIDE,
+                process.env.REMOVE_FROM_AGENT ?? "unset"
+              ].join("/");
+              console.log(JSON.stringify({jsonrpc:"2.0",id,result:{sessionId}}));
+            }
+            """);
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            BridgeScriptPath = _mockBridgePath,
+            NodeExecutablePath = OarNodeResolver.ResolveNode24Executable(null, null),
+            BaseEnvironment = new Dictionary<string, string>
+            {
+                ["HOME"] = home, ["SHELL"] = "/bin/bash", ["PATH"] = "/usr/bin:/bin",
+                ["REMOVE_FROM_AGENT"] = "before-shell", ["TMPDIR"] = Path.GetTempPath()
+            },
+            SubprocessTransport = new LocalSubprocessTransport(() => shellLauncher),
+            ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
+            {
+                ["codex"] = new("fake-codex", new Dictionary<string, string> { ["TEST_PROVIDER_OVERRIDE"] = "configured" })
+            }
+        });
+        await using var session = runtime.CreateSession(
+            new HarnessLaunchSpec("codex", null, _workspaceDir, null, null, new Dictionary<string, McpServerConfig>()));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.InitializeAsync(deadline.Token);
+        Assert.Equal("from-workspace/configured/unset/unset", session.NativeThreadId);
+    }
+
+    [Fact]
     public async Task AmbientHostSettingsDoNotReachProviderProbeOrSessionWhileDeveloperEnvPassesThrough()
     {
         var previous = new Dictionary<string, string?>();

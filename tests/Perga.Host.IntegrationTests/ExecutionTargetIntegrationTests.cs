@@ -364,6 +364,66 @@ public sealed class ExecutionTargetIntegrationTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SshAgentLaunch_UsesWorkspaceShellWhenRemoteBridgeSupportsIt(bool supported)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateTempSubdirectory("perga-shell-agent-").FullName;
+        var workspace = Directory.CreateDirectory(Path.Combine(root, "worker's checkout")).FullName;
+        var ssh = Path.Combine(root, "ssh");
+        var bridge = Path.Combine(root, "terminal bridge");
+        await File.WriteAllTextAsync(ssh, "#!/bin/sh\nfor arg do last=$arg; done\nexec sh -c \"$last\"\n");
+        await File.WriteAllTextAsync(bridge, $$"""
+            #!/bin/sh
+            if [ "$2" = "--help" ]; then exit {{(supported ? 0 : 2)}}; fi
+            shift
+            while [ "$1" != "--" ]; do shift; done
+            shift
+            exec "$@"
+            """);
+        const UnixFileMode executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        File.SetUnixFileMode(ssh, executable);
+        File.SetUnixFileMode(bridge, executable);
+        var config = new SshTargetConfig("workspace-shell", new ExecutionTargetOptions
+        {
+            User = "test", WorkspacesRoot = root, SshExecutablePath = ssh, TerminalBridgeExecutablePath = bridge,
+            ExtraEnv = new Dictionary<string, string> { ["TARGET_SETTING"] = "target" }
+        });
+        try
+        {
+            ISubprocessTransport transport = new SshSubprocessTransport(config);
+            var original = new CommandInvocation("/bin/sh",
+                ["-c", "printf '%s|%s|%s\\n' \"$PWD\" \"$TARGET_SETTING\" \"$PROVIDER_SETTING\""], workspace,
+                new Dictionary<string, string> { ["PROVIDER_SETTING"] = "provider" });
+            var launch = transport.PrepareSessionLaunch(original, ["PROVIDER_SETTING"]);
+            if (supported)
+            {
+                Assert.Equal(bridge, launch.FileName);
+                Assert.Equal(["shell-agent", "--preserve-env=PROVIDER_SETTING", "--preserve-env=TARGET_SETTING", "--", "/bin/sh"],
+                    launch.Arguments.Take(5));
+            }
+            else
+            {
+                Assert.Same(original, launch);
+            }
+            await using var handle = transport.StartInteractive(launch);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            Assert.Equal($"{workspace}|target|provider", await handle.ReadStdoutLineAsync(deadline.Token));
+            if (supported)
+            {
+                await File.WriteAllTextAsync(bridge, "#!/bin/sh\nexit 2\n");
+                Assert.Same(original, transport.PrepareSessionLaunch(original, ["PROVIDER_SETTING"]));
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            if (Directory.Exists(config.ControlDir)) Directory.Delete(config.ControlDir, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task SshAdapters_StreamFiles_AndCleanUpCommandGroups()
     {
