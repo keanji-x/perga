@@ -3,12 +3,13 @@ import { TrackTitle } from '../title/public.tsx';
 // The one track row, rendered by the sidebar rail and Today. It stays under `features/track` because it reads track predicates, which `ui/` may not.
 
 import { ListText } from '../../../ui/list-typography/public.tsx';
-import { useId, useRef, type Ref } from 'react';
+import { useId, useRef, type ReactNode, type Ref } from 'react';
 import { activityLabelOf, activityNameBit } from '../../../../../core/domain/activity.ts';
 import {
   isClosed, trackActivityState, trackDisplayTitle, type Track,
 } from '../../../../../core/domain/track.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { HoverPreview } from '../../../ui/hover-preview/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import styles from './row.module.css';
 import { navigationRowClass as rowLayout, navigationRowPresentation, type NavigationEntrySpec } from '../../../ui/navigation-row/public.ts';
@@ -40,7 +41,12 @@ export type TrackRowProps = Readonly<{
     onShare?: (id: string, origin: DialogOrigin) => void;
   }>;
   rowRef?: Ref<HTMLButtonElement>;
-} & ({ variant: 'rail'; presentation: NavigationEntrySpec } | { variant?: Exclude<TrackRowVariant, 'rail'>; presentation?: never })>;
+} & ({
+  variant: 'rail';
+  presentation: NavigationEntrySpec;
+  /** Content mounted by the shared preview when the navigation button is previewed. */
+  renderReportPreview?: (openReport: () => void) => ReactNode;
+} | { variant?: Exclude<TrackRowVariant, 'rail'>; presentation?: never; renderReportPreview?: never })>;
 
 function variantClass(variant: TrackRowVariant): string {
   switch (variant) {
@@ -71,7 +77,7 @@ export function relativeTime(atMs: number, nowMs: number): string {
 /** The row is a `<button>` and the pin/delete affordances are siblings, not children: nesting interactive elements is invalid HTML. Sidebar pin actions appear on hover/focus or touch; other variants keep the pinned mark visible. */
 export function TrackRow(props: TrackRowProps) {
   const { track, variant = 'default', areaName, hourLabel, active = false, nowMs,
-    onOpen, onSetPinned, onDelete, actions, rowRef, unread = false } = props;
+    onOpen, onSetPinned, onDelete, actions, rowRef, renderReportPreview, unread = false } = props;
   const presentation = props.variant === 'rail' ? navigationRowPresentation(props.presentation) : undefined;
   const removeRef = useRef<HTMLSpanElement | null>(null);
   const descriptionId = useId();
@@ -90,40 +96,51 @@ export function TrackRow(props: TrackRowProps) {
   /* Rail and panel status sit in detached trailing slots outside the row button. */
   const detachedStatus = variant === 'rail' || variant === 'panel';
 
+  const open = (dismiss?: () => void) => {
+    dismiss?.();
+    onOpen(track.id);
+  };
+  const renderButton = (dismiss?: () => void) => (
+    <button
+      ref={rowRef}
+      type="button"
+      data-nc-role="row"
+      className={[
+        styles.row, variantClass(variant), variant === 'rail' ? rowLayout('content') : '',
+        variant === 'rail' && activity !== 'quiet' ? rowLayout('oneAction') : '',
+        variant === 'rail' && hasPin ? rowLayout('twoActions') : '',
+        active ? styles.rowActive : '',
+        hasPin ? styles.hasPin : '', hasRemove ? styles.hasRemove : '', actions !== undefined ? styles.hasMenu : '',
+      ].filter(Boolean).join(' ')}
+      aria-current={active ? 'page' : undefined}
+      aria-label={label}
+      aria-describedby={activity === 'unread' ? descriptionId : undefined}
+      onClick={() => open(dismiss)}
+    >
+      {!detachedStatus && (
+        <span className={styles.leadingStatus} aria-hidden="true"><ActivityIndicator state={activity} /></span>
+      )}
+      <span className={styles.titleRow}>
+        {hourLabel !== undefined && <span className={styles.hour}>{hourLabel}</span>}
+        <ListText tone={presentation?.tone ?? "primary"} emphasis={active ? 'selected' : variant === 'default' ? 'medium' : undefined}
+          className={styles.title} title={renderReportPreview === undefined ? title : undefined}
+          fadeOverflow={variant === 'rail' && (actions !== undefined || activity !== 'quiet')}><TrackTitle track={track} /></ListText>
+      </span>
+      {!detachedStatus && (
+        <span className={styles.age}>{relativeTime(track.updatedAt, now)}</span>
+      )}
+    </button>
+  );
+
   return (
     <div className={[
       styles.wrapper,
       variant === 'rail' ? `${styles.wrapperRail} ${presentation!.className} ${actions === undefined ? '' : rowLayout('revealActions')}` : '',
       variant === 'panel' ? styles.wrapperPanel : '',
     ].filter(Boolean).join(' ')}>
-      <button
-        ref={rowRef}
-        type="button"
-        data-nc-role="row"
-        className={[
-          styles.row, variantClass(variant), variant === 'rail' ? rowLayout('content') : '',
-          variant === 'rail' && activity !== 'quiet' ? rowLayout('oneAction') : '',
-          variant === 'rail' && hasPin ? rowLayout('twoActions') : '',
-          active ? styles.rowActive : '',
-          hasPin ? styles.hasPin : '', hasRemove ? styles.hasRemove : '', actions !== undefined ? styles.hasMenu : '',
-        ].filter(Boolean).join(' ')}
-        aria-current={active ? 'page' : undefined}
-        aria-label={label}
-        aria-describedby={activity === 'unread' ? descriptionId : undefined}
-        onClick={() => onOpen(track.id)}
-      >
-        {!detachedStatus && (
-          <span className={styles.leadingStatus} aria-hidden="true"><ActivityIndicator state={activity} /></span>
-        )}
-        <span className={styles.titleRow}>
-          {hourLabel !== undefined && <span className={styles.hour}>{hourLabel}</span>}
-          <ListText tone={presentation?.tone ?? "primary"} emphasis={active ? 'selected' : variant === 'default' ? 'medium' : undefined}
-            className={styles.title} title={title} fadeOverflow={variant === 'rail' && (actions !== undefined || activity !== 'quiet')}><TrackTitle track={track} /></ListText>
-        </span>
-        {!detachedStatus && (
-          <span className={styles.age}>{relativeTime(track.updatedAt, now)}</span>
-        )}
-      </button>
+      {renderReportPreview === undefined ? renderButton() : <HoverPreview title={title} trigger={(_activate, dismiss) => renderButton(dismiss)}>
+        {dismiss => renderReportPreview(() => open(dismiss))}
+      </HoverPreview>}
 
       {activity === 'unread' && <span hidden id={descriptionId}>{activityLabelOf('unread')}</span>}
       {detachedStatus && activity !== 'quiet' && <span className={`${styles.statusSlot} ${variant === 'rail' ? rowLayout('outer') : ''}`} aria-hidden="true">

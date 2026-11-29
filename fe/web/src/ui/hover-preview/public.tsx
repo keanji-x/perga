@@ -506,7 +506,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
         leave();
       }}>
       <div ref={header} className={styles.header}>
-        <span className={styles.title}>{title}</span>
+        <span className={styles.title} title={title}>{title}</span>
       </div>
       <div ref={body} className={styles.body} tabIndex={-1} role="region" aria-label={`Preview content: ${title}`}>
         <div ref={intrinsic} className={styles.intrinsic}>{typeof children === 'function' ? children(dismissForNavigation) : children}</div>

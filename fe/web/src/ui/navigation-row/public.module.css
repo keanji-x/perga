@@ -78,15 +78,16 @@
     place-items: center;
   }
 
-  .revealActions > .content { padding-inline-end: var(--space-2); }
-  .revealActions > .content.oneAction { padding-inline-end: calc(var(--navigation-inset) + var(--space-4) + var(--space-half)); }
-  .revealActions:hover > .content,
-  .revealActions:focus-within > .content,
-  .revealActions:has(:not([data-nc-role='row'])[aria-expanded='true']) > .content {
+  /* The content button can sit inside its hover preview anchor. */
+  .revealActions .content { padding-inline-end: var(--space-2); }
+  .revealActions .content.oneAction { padding-inline-end: calc(var(--navigation-inset) + var(--space-4) + var(--space-half)); }
+  .revealActions:hover .content,
+  .revealActions:focus-within .content,
+  .revealActions:has(:not([data-nc-role='row'])[aria-expanded='true']) .content {
     padding-inline-end: var(--navigation-two-actions);
   }
   @media (hover: none) {
-    .revealActions > .content,
-    .revealActions > .content.oneAction { padding-inline-end: var(--navigation-two-actions); }
+    .revealActions .content,
+    .revealActions .content.oneAction { padding-inline-end: var(--navigation-two-actions); }
   }
 }

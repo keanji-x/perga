@@ -33,6 +33,7 @@ export type RowProps = Readonly<{
   onDelete?: (trackId: string, origin: DialogOrigin) => void;
   trackActions?: (track: Track) => NonNullable<Parameters<typeof TrackRow>[0]['actions']>;
   trackRowRef?: (trackId: string, element: HTMLButtonElement | null) => void;
+  renderTrackReportPreview?: (trackId: string, openReport: () => void) => ReactNode;
 }>;
 
 export type GroupManagement = Readonly<{
@@ -107,7 +108,10 @@ export function SidebarGroup({ title, label, icon, expanded, onToggle, level, ma
 }
 
 /** One list implementation: retain the active row, limit/reveal, navigate, pin and delete. */
-export function SidebarTrackGroup({ emptyState, tracks, activeTrackId, areas, navigation, markCurrent = true, onGo, nowMs, onSetPinned, onDelete, isUnread, trackActions, trackRowRef, ...group }: GroupProps & RowProps & {
+export function SidebarTrackGroup({
+  emptyState, tracks, activeTrackId, areas, navigation, markCurrent = true, onGo, nowMs, onSetPinned, onDelete,
+  isUnread, trackActions, trackRowRef, renderTrackReportPreview, ...group
+}: GroupProps & RowProps & {
   emptyState: EmptyStateSchema | null;
   tracks: readonly Track[];
   activeTrackId: string | null;
@@ -148,6 +152,7 @@ export function SidebarTrackGroup({ emptyState, tracks, activeTrackId, areas, na
         onDelete={onDelete}
         actions={trackActions?.(track)}
         rowRef={trackRowRef === undefined ? undefined : (element) => trackRowRef(track.id, element)}
+        renderReportPreview={renderTrackReportPreview === undefined ? undefined : openReport => renderTrackReportPreview(track.id, openReport)}
       />)}
       {limited.hiddenCount > 0 && <button
         ref={toggleRef}
