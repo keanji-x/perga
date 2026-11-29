@@ -1,15 +1,17 @@
 use crate::child_environment::is_host_reserved;
 use anyhow::{Context, Result, ensure};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{FileType, fstat};
+use rustix::process::{Pid, Signal, geteuid, kill_process_group};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::Permissions;
 use std::io::{self, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
@@ -78,6 +80,7 @@ async fn initialize(
         _ = interrupt.recv() => ShellInitialization::Interrupted(SignalKind::interrupt().as_raw_value()),
         _ = terminate.recv() => ShellInitialization::Interrupted(SignalKind::terminate().as_raw_value()),
         _ = hangup.recv() => ShellInitialization::Interrupted(SignalKind::hangup().as_raw_value()),
+        _ = closed_input_pipe() => ShellInitialization::Interrupted(SignalKind::hangup().as_raw_value()),
         result = timeout(SHELL_TIMEOUT, capture(baseline, preserve_env)) => match result {
             Ok(Ok(environment)) => ShellInitialization::Captured(environment),
             Ok(Err(_)) | Err(_) => ShellInitialization::Unavailable,
@@ -85,11 +88,49 @@ async fn initialize(
     })
 }
 
+async fn closed_input_pipe() {
+    // This is the caller's RPC pipe, not the temporary terminal. The launcher
+    // must never read from it: an open pipe can already contain the Agent's
+    // first RPC request, and /dev/null is valid when there is no caller pipe.
+    let input = io::stdin();
+    if !fstat(&input).is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::Fifo) {
+        return std::future::pending().await;
+    }
+    let mut fds = [PollFd::new(&input, PollFlags::empty())];
+    let immediate = Timespec::default();
+    loop {
+        if poll(&mut fds, Some(&immediate)).is_ok() && fds[0].revents().contains(PollFlags::HUP) {
+            return;
+        }
+        sleep(POLL_INTERVAL).await;
+    }
+}
+
+fn trusted_temp_parent() -> Result<PathBuf> {
+    let parent = std::env::temp_dir().canonicalize()?;
+    let owner = geteuid().as_raw();
+    // Check from the root down. When each parent is trusted, another user
+    // cannot rename its already-validated child to replace the socket path.
+    let ancestors: Vec<_> = parent.ancestors().collect();
+    for path in ancestors.into_iter().rev() {
+        let metadata = path.symlink_metadata()?;
+        let mode = metadata.mode();
+        ensure!(
+            metadata.is_dir()
+                && (metadata.uid() == owner || metadata.uid() == 0)
+                && (mode & 0o022 == 0 || mode & 0o1000 != 0),
+            "untrusted shell capture directory"
+        );
+    }
+    Ok(parent)
+}
+
 async fn capture(baseline: &Environment, preserve_env: &HashSet<OsString>) -> Result<Environment> {
+    let worktree = std::env::current_dir()?;
     let private_dir = tempfile::Builder::new()
         .prefix("perga-shell-")
         .permissions(Permissions::from_mode(0o700))
-        .tempdir()?;
+        .tempdir_in(trusted_temp_parent()?)?;
     let socket_path = private_dir.path().join("env");
     let socket = UnixListener::bind(&socket_path)?;
 
@@ -118,7 +159,7 @@ async fn capture(baseline: &Environment, preserve_env: &HashSet<OsString>) -> Re
     if !baseline.contains_key(OsStr::new("TERM")) && !preserve_env.contains(OsStr::new("TERM")) {
         command.env("TERM", "xterm-256color");
     }
-    command.cwd(std::env::current_dir()?);
+    command.cwd(&worktree);
     command.arg("-i");
     if cfg!(target_os = "macos") {
         command.arg("-l");
@@ -131,7 +172,9 @@ async fn capture(baseline: &Environment, preserve_env: &HashSet<OsString>) -> Re
         child,
         master: pty.master,
     };
-    terminal.run_reporter(&socket, &report_command).await
+    terminal
+        .run_reporter(&socket, &report_command, &worktree)
+        .await
 }
 
 fn shell_path(path: &Path) -> Result<String> {
@@ -149,6 +192,7 @@ impl ShellTerminal {
         &mut self,
         listener: &UnixListener,
         command: &str,
+        worktree: &Path,
     ) -> Result<Environment> {
         let mut reader = self.master.try_clone_reader()?;
         // Startup can write arbitrary terminal output. Drain it on the private PTY;
@@ -169,7 +213,7 @@ impl ShellTerminal {
                 }
             }
         };
-        receive(&mut stream).await
+        receive(&mut stream, worktree).await
     }
 }
 
@@ -189,7 +233,8 @@ impl Drop for ShellTerminal {
 }
 
 pub fn report(socket: &Path) -> Result<()> {
-    let mut payload = Vec::new();
+    let mut payload = std::env::current_dir()?.into_os_string().into_vec();
+    payload.push(0);
     for (name, value) in clean_environment() {
         payload.extend_from_slice(name.as_bytes());
         payload.push(b'=');
@@ -206,7 +251,7 @@ pub fn report(socket: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn receive(stream: &mut UnixStream) -> Result<Environment> {
+async fn receive(stream: &mut UnixStream, worktree: &Path) -> Result<Environment> {
     let mut length = [0; 4];
     stream.read_exact(&mut length).await?;
     let length = u32::from_be_bytes(length) as usize;
@@ -216,14 +261,16 @@ async fn receive(stream: &mut UnixStream) -> Result<Environment> {
     );
     let mut payload = vec![0; length];
     stream.read_exact(&mut payload).await?;
-    let mut env = Environment::new();
-    if payload.is_empty() {
-        return Ok(env);
-    }
     let payload = payload
         .strip_suffix(&[0])
         .context("invalid shell environment")?;
-    for entry in payload.split(|byte| *byte == 0) {
+    let mut entries = payload.split(|byte| *byte == 0);
+    ensure!(
+        entries.next() == Some(worktree.as_os_str().as_bytes()),
+        "shell initialized outside the agent worktree"
+    );
+    let mut env = Environment::new();
+    for entry in entries {
         let separator = entry
             .iter()
             .position(|byte| *byte == b'=')

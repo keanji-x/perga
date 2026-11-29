@@ -63,8 +63,10 @@ PROMPT_COMMAND='export TEST_WORKSPACE="$(cat workspace-env)"'
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    writeln!(child.stdin.take().unwrap(), "protocol request").unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(input, "protocol request").unwrap();
     let output = child.wait_with_output().unwrap();
+    drop(input);
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     assert_eq!(
@@ -97,6 +99,47 @@ fn unavailable_terminal_environment_falls_back_without_restarting_the_agent() {
 }
 
 #[test]
+fn environment_reported_outside_agent_worktree_falls_back() {
+    let fixture = tempfile::tempdir().unwrap();
+    let worktree = fixture.path().join("project worktree");
+    fs::create_dir(&worktree).unwrap();
+    startup(
+        fixture.path(),
+        "PROMPT_COMMAND='cd ..; export TEST_WORKSPACE=wrong; touch shell-moved'",
+    );
+    let output = launch(fixture.path(), &worktree)
+        .args(["-c", r#"echo "${TEST_WORKSPACE-unset}"; pwd -P"#])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(fixture.path().join("shell-moved").is_file());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("unset\n{}\n", worktree.canonicalize().unwrap().display())
+    );
+}
+
+#[test]
+fn environment_capture_requires_trusted_socket_directory_ancestors() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = tempfile::tempdir().unwrap();
+    let temp = fixture.path().join("d");
+    fs::create_dir(&temp).unwrap();
+    startup(fixture.path(), "export TEST_WORKSPACE=initialized");
+
+    for (mode, expected) in [(0o777, b"unset\n".as_slice()), (0o1777, b"initialized\n")] {
+        fs::set_permissions(fixture.path(), fs::Permissions::from_mode(mode)).unwrap();
+        let output = launch(fixture.path(), fixture.path())
+            .env("TMPDIR", &temp)
+            .args(["-c", r#"echo "${TEST_WORKSPACE-unset}""#])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, expected, "ancestor mode {mode:o}");
+    }
+}
+
+#[test]
 fn stalled_terminal_environment_falls_back_within_a_deadline() {
     let fixture = tempfile::tempdir().unwrap();
     startup(fixture.path(), "sleep 60");
@@ -126,6 +169,7 @@ fn cancellation_stops_terminal_initialization_without_launching_agent() {
     let mut child = launch(fixture.path(), fixture.path())
         .env("TMPDIR", fixture.path())
         .args(["-c", "touch launched"])
+        .stdin(Stdio::null())
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -180,4 +224,52 @@ fn cancellation_stops_terminal_initialization_without_launching_agent() {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(socket_directory_mode & 0o777, 0o700);
+}
+
+#[test]
+fn closed_rpc_pipe_cancels_initialization_before_the_host_can_force_kill() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::thread;
+
+    let fixture = tempfile::tempdir().unwrap();
+    startup(fixture.path(), "touch startup-ready; sleep 60");
+    let mut child = launch(fixture.path(), fixture.path())
+        .env("TMPDIR", fixture.path())
+        .args(["-c", "touch launched"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(input, "queued RPC request").unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !fixture.path().join("startup-ready").exists() {
+        assert!(Instant::now() < deadline, "shell startup did not run");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let private_directory = fs::read_dir(fixture.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.join("env").exists())
+        .expect("private socket directory not found");
+    drop(input);
+
+    let deadline = Instant::now() + Duration::from_millis(250);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = kill_process(Pid::from_child(&child), Signal::TERM);
+            let _ = child.wait();
+            panic!("launcher survived loss of the RPC pipe");
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert!(!status.success());
+    assert!(!fixture.path().join("launched").exists());
+    assert!(
+        !private_directory.exists(),
+        "capture transport survived cancellation"
+    );
 }
