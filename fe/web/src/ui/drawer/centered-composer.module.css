@@ -68,15 +68,10 @@
     padding: var(--space-4);
     gap: var(--space-3);
     box-shadow: var(--shadow-float);
-    transition: box-shadow var(--motion-quick) var(--ease-feedback);
   }
 
   .composer.compact [data-density] > *:has([contenteditable]) {
     padding: var(--space-3) var(--space-4);
-  }
-
-  .composer [data-density]:has([contenteditable]) > *:has([contenteditable="true"]:focus) {
-    box-shadow: var(--shadow-float), 0 0 0 2px var(--accent-soft);
   }
 
   /* The desktop request gets four lines so it remains the primary writing surface. */

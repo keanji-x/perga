@@ -8,7 +8,7 @@
     block-size: var(--control-h-touch);
     padding: var(--space-1);
     background: var(--surface-card);
-    border: 1px solid color-mix(in srgb, var(--hairline) 85%, transparent);
+    border: 0;
     border-radius: var(--radius-pill);
     box-shadow: 0 4px 16px oklch(0% 0 0 / 8%);
   }

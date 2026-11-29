@@ -529,12 +529,6 @@
   .composer {
     flex: none;
     padding: 0 var(--nc-card-inset, var(--space-2)) var(--nc-card-inset, var(--space-2));
-    /* Astryx ChatComposer (`elevation="none"`) reads `--color-accent` +
-       `--color-accent-muted` on `:focus-within`; keep focus on the warm
-       hairline ramp without an inner tint halo, and scope `--text-3` to
-       child buttons (`ChatSendButton` Stop). */
-    --color-accent: var(--hairline-strong);
-    --color-accent-muted: transparent;
     /*
      * Astryx paints the well with `--color-background-popover` (= `--paper`),
      * which is the same rank as the card. Recess it one step to `--bg`, the
@@ -542,7 +536,7 @@
      *
      * **This is also the transcript's `.said` fill**, and the two are meant to
      * be read as one material — see the note on `.said`. It is load-bearing
-     * here in a way it is not there: Astryx's composer draws no border, so this
+     * here in a way it is not there: the composer draws no border, so this
      * fill is the only thing that makes the input findable on the card. Any
      * future move of `.said` must leave the well where it is, or the box stops
      * looking like a box.
@@ -561,6 +555,7 @@
     anchor-name: --nc-composer-menu;
   }
 
+  /* Keep ChatSendButton's Stop state on neutral ink. */
   .composer button {
     --color-accent: var(--text-3);
   }
@@ -571,13 +566,6 @@
     --color-background-popover: var(--paper);
     --color-background-muted: var(--surface-chip);
     --color-background-surface: var(--paper);
-    --color-border-emphasized: var(--hairline);
-  }
-
-  /* Share the same hairline contour when a Questions drawer is open above the well. */
-  .composer:has([data-nc-asks]) {
-    --color-border-emphasized: var(--hairline);
-    --color-accent: var(--hairline);
   }
 
   /*
@@ -602,7 +590,7 @@
    *
    * This removes nothing a keyboard user relies on: `tabindex="-1"` keeps the
    * box out of the tab ring entirely, and the one element inside it that *does*
-   * take input, Astryx's field, keeps its own ring untouched. Pinned in
+   * take input, Astryx's field, retains focus and caret handling. Pinned in
    * `thread.browser.test.tsx` ("draws no focus ring on the perch"), which reads
    * the computed `outline` after a real Enter — delete this rule and it is red.
    */

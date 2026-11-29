@@ -1,7 +1,6 @@
 import type { SessionTurnDto } from '../../../../../core/api/perga-v1.ts';
 import { useMemo, useRef } from 'react';
 import { conversationCommands } from './composer-command.ts';
-import { ChatComposer as SdkComposer, ChatComposerInput as SdkComposerInput } from '@astryxdesign/core/Chat';
 import { withFontRoleProbe } from '../../../../../tools/styles/font-role-fixture.ts';
 /* The composer, the exchange rail and the reply's type, measured against a real rendering engine. */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -112,18 +111,22 @@ async function openMenu() {
   expect(document.querySelector('[role="listbox"]')).not.toBeNull();
 }
 
-it('keeps the public flat composer border and resting material owned by the SDK', async () => {
+it('keeps the Drawer composer free of borders, shadows, and outlines at rest, on hover, and on focus', async () => {
   await page.viewport(1400, 900);
   render(<Card />);
-  const actualRoot = field().closest('[data-density]')!;
-  const reference = render(<SdkComposer density="compact" elevation="none" onSubmit={vi.fn()} input={<SdkComposerInput />} />);
-  const expectedRoot = reference.container.querySelector('[data-density]')!;
-  const actual = getComputedStyle(actualRoot.firstElementChild!);
-  const expected = getComputedStyle(expectedRoot.firstElementChild!);
-  expect(actual.borderTopStyle).toBe(expected.borderTopStyle);
-  expect(actual.borderTopWidth).toBe(expected.borderTopWidth);
-  expect(actual.borderTopColor).toBe(expected.borderTopColor);
-  expect(actual.boxShadow).toBe(expected.boxShadow);
+  const body = field().closest('[data-density]')!.firstElementChild!;
+  const expectCleanSurface = () => {
+    const style = getComputedStyle(body);
+    expect(style.borderTopWidth).toBe('0px');
+    expect(style.boxShadow).toBe('none');
+    expect(style.outlineStyle).toBe('none');
+  };
+  expectCleanSurface();
+  await page.elementLocator(body).hover();
+  expectCleanSurface();
+  await userEvent.keyboard('{Tab}');
+  await expect.element(page.getByRole('combobox', { name: 'Message' })).toHaveFocus();
+  expectCleanSurface();
 });
 
 describe('the / command menu, as the engine lays it out', () => {
@@ -1940,6 +1943,16 @@ describe('Send and Stop circular contours', () => {
 
 
 describe('Mobile conversation contours', () => {
+  it('keeps the mobile composer borderless and without an outline on keyboard focus', async () => {
+    await page.viewport(390, 844);
+    render(<ChatComposer layout="mobile" onSend={vi.fn()} />);
+    await userEvent.keyboard('{Tab}');
+    await expect.element(page.getByLabelText('Message', { exact: true })).toHaveFocus();
+    const body = field().closest('[data-density]')!.firstElementChild!;
+    expect(getComputedStyle(body).borderTopWidth).toBe('0px');
+    expect(getComputedStyle(body).outlineStyle).toBe('none');
+  });
+
   it('keeps the real chat composer and message radius rounded on the full mobile page', async () => {
     await page.viewport(390, 844);
     render(<Drawer open title="A very long conversation title that must remain within the mobile header"

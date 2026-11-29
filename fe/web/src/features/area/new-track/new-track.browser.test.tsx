@@ -30,20 +30,15 @@ function renderForm() {
   );
 }
 
-/* The composer's focus ring, in a real browser because that is where `:has()`
- * resolves: the editable sets `outline: none`, and axe-core does not test focus
- * visibility. `:has(… :focus)` rather than `:focus-within`, so a focused chip does
- * not also ring the composer. */
-describe('the composer focus ring', () => {
-  /* `--shadow-float` and `--accent-soft` are supplied because this project loads CSS Modules
+/* The centered composer keeps its soft shadow through field and chip focus. */
+describe('the composer surface', () => {
+  /* `--shadow-float` is supplied because this project loads CSS Modules
    * without `styles/tokens.css`, and an undefined `var()` makes the whole declaration invalid. */
   beforeEach(() => {
     document.documentElement.style.setProperty('--shadow-float', '0px 2px 8px rgba(0, 0, 0, 0.08)');
-    document.documentElement.style.setProperty('--accent-soft', 'rgba(0, 0, 255, 0.25)');
   });
   afterEach(() => {
     document.documentElement.style.removeProperty('--shadow-float');
-    document.documentElement.style.removeProperty('--accent-soft');
   });
 
   function composerBody(): HTMLElement {
@@ -53,19 +48,24 @@ describe('the composer focus ring', () => {
     return body;
   }
 
-  it('shows a ring while the field has focus, and none once it leaves', async () => {
+  it('keeps its floating shadow without a border, outline, or focus ring on focus and blur', async () => {
     renderForm();
     const field = screen.getByLabelText('What this track should do');
-    /* The page focuses the field on arrival, so "at rest" has to be reached by blurring. */
+    /* The page focuses the field on arrival. */
     await waitFor(() => { expect(document.activeElement).toBe(field); });
-    const focusedShadow = getComputedStyle(composerBody()).boxShadow;
-    expect(focusedShadow).toContain('0px 0px 0px 2px');
-
     field.blur();
     await waitFor(() => { expect(document.activeElement).not.toBe(field); });
     const restingShadow = getComputedStyle(composerBody()).boxShadow;
+    expect(restingShadow).toBe('rgba(0, 0, 0, 0.08) 0px 2px 8px 0px');
     expect(restingShadow).not.toContain('0px 0px 0px 2px');
-    expect(focusedShadow).not.toBe(restingShadow);
+    expect(getComputedStyle(composerBody()).borderWidth).toBe('0px');
+    expect(getComputedStyle(composerBody()).outlineStyle).toBe('none');
+    field.focus();
+    expect(getComputedStyle(composerBody()).boxShadow).toBe(restingShadow);
+    expect(getComputedStyle(composerBody()).borderWidth).toBe('0px');
+    expect(getComputedStyle(composerBody()).outlineStyle).toBe('none');
+    field.blur();
+    expect(getComputedStyle(composerBody()).boxShadow).toBe(restingShadow);
   });
 
   it('does not ring the whole composer when a chip takes focus', async () => {
