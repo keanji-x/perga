@@ -1,7 +1,6 @@
 use crate::child_environment::is_host_reserved;
 use anyhow::{Context, Result, ensure};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{FileType, fstat};
 use rustix::process::{Pid, Signal, geteuid, kill_process_group};
 use std::collections::{HashMap, HashSet};
@@ -16,6 +15,7 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
+use tokio::io::unix::AsyncFd;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::{sleep, timeout};
@@ -93,17 +93,29 @@ async fn closed_input_pipe() {
     // must never read from it: an open pipe can already contain the Agent's
     // first RPC request, and /dev/null is valid when there is no caller pipe.
     let input = io::stdin();
-    if !fstat(&input).is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::Fifo) {
-        return std::future::pending().await;
-    }
-    let mut fds = [PollFd::new(&input, PollFlags::empty())];
-    let immediate = Timespec::default();
-    loop {
-        if poll(&mut fds, Some(&immediate)).is_ok() && fds[0].revents().contains(PollFlags::HUP) {
-            return;
+    let is_channel = fstat(&input).is_ok_and(|stat| {
+        matches!(
+            FileType::from_raw_mode(stat.st_mode),
+            FileType::Fifo | FileType::Socket
+        )
+    });
+    if is_channel {
+        #[expect(
+            deprecated,
+            reason = "Stdin's descriptor stays valid throughout registration and the watcher does not read it"
+        )]
+        let registration = AsyncFd::with_interest(input, tokio::io::Interest::READABLE);
+        if let Ok(input) = registration {
+            while let Ok(mut event) = input.readable().await {
+                // On macOS the read filter reports EV_EOF even with queued bytes.
+                if event.ready().is_read_closed() {
+                    return;
+                }
+                event.clear_ready();
+            }
         }
-        sleep(POLL_INTERVAL).await;
     }
+    std::future::pending().await
 }
 
 fn trusted_temp_parent() -> Result<PathBuf> {
