@@ -11,6 +11,7 @@ using Perga.Contracts;
 using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Serialization;
 using Perga.Kernel;
+using Perga.Kernel.Ports;
 
 namespace Perga.Host.IntegrationTests;
 
@@ -88,6 +89,14 @@ public sealed class UnifiedSessionHttpTests
         var receipt = (await created.Content.ReadFromJsonAsync<SessionCreationReceipt>(PergaJsonDefaults.ApiOptions))!;
         Assert.Equal("create", receipt.RequestKey);
         Assert.Null(receipt.FirstInput);
+        Assert.False(receipt.Session.HasItems);
+        async Task<AgentSessionDto> ReadSession()
+        {
+            var snapshot = (await host.AuthenticatedClient.GetFromJsonAsync<TrackAggregateSnapshot>(
+                $"/api/v1/tracks/{trackId}", PergaJsonDefaults.ApiOptions))!;
+            return Assert.Single(snapshot.Sessions, session => session.Id == receipt.Session.Id);
+        }
+        Assert.False((await ReadSession()).HasItems);
         using var replay = await Post(host.AuthenticatedClient, path, "create", new { title = "Assistant" });
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal(receipt.Session.Id, (await replay.Content.ReadFromJsonAsync<SessionCreationReceipt>(PergaJsonDefaults.ApiOptions))!.Session.Id);
@@ -118,6 +127,9 @@ public sealed class UnifiedSessionHttpTests
         var message = (await sent.Content.ReadFromJsonAsync<SessionMessageReceipt>(PergaJsonDefaults.ApiOptions))!;
         Assert.False(message.Replay);
         Assert.NotNull(message.TurnId);
+        Assert.True((await ReadSession()).HasItems);
+        var stored = await host.Services.GetRequiredService<ITrackStore>().LoadTrackAggregateAsync(trackId, CancellationToken.None);
+        Assert.True(Assert.Single(stored!.Sessions, session => session.Id == receipt.Session.Id).HasItems);
         await host.Services.GetRequiredService<IPergaKernel>().WaitForTrackIdleAsync(trackId);
         using var repeated = await Post(host.AuthenticatedClient, sessionPath + "/messages", "message", new { content = "Hello" });
         var repeatedMessage = (await repeated.Content.ReadFromJsonAsync<SessionMessageReceipt>(PergaJsonDefaults.ApiOptions))!;

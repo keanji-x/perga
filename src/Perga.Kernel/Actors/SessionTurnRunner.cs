@@ -141,7 +141,7 @@ public sealed partial class TrackActor
                         throw KernelException.Conflict("The session changed during provider startup.");
                     if (work.FinalizePromptCore(prompt) is not { } finalPrompt) return null;
                     prompt = finalPrompt;
-                    var running = current with { Status = "running", UpdatedAtMs = actor.NowMs() };
+                    var running = current with { Status = "running", UpdatedAtMs = actor.NowMs(), HasItems = true };
                     var evt = actor.SessionUpdatedEvent(running);
                     await actor.FlushRuntimeOutputCoreAsync(current).ConfigureAwait(false);
                     var turn = await work.RecordTurnStartCoreAsync(claimed.Turn, prompt, running, ct).ConfigureAwait(false);

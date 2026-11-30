@@ -12,6 +12,8 @@ it.each(['main', 'draft'] as const)('dispatches /terminal from the %s pane to th
   const command = async (input: HTMLElement, text: string) => {
     await waitFor(() => expect(input.getAttribute('contenteditable')).toBe('true'));
     input.textContent = text; fireEvent.input(input);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })
+      .matches(':disabled, [aria-disabled="true"]')).toBe(false));
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
   };
   const input = await screen.findByRole('combobox', { name: 'Message' });

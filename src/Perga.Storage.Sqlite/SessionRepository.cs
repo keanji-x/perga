@@ -409,7 +409,8 @@ internal sealed class SessionRepository
         unknown_last_error AS UnknownLastError, reconnect_invalidated AS ReconnectInvalidated,
         parent_session_id AS ParentSessionId, spawn_depth AS SpawnDepth,
         config_version AS ConfigVersion, notify_parent AS NotifyParent, system_prompt AS SystemPrompt,
-        source_session_id AS SourceSessionId
+        source_session_id AS SourceSessionId,
+        EXISTS(SELECT 1 FROM session_items i WHERE i.session_id = agent_sessions.id) AS HasItems
         """;
 
     internal static bool IsLeadSession(string sessionId, string? leadSessionId) =>
@@ -437,7 +438,7 @@ internal sealed class SessionRepository
             UnknownLastError: r.UnknownLastError, ReconnectInvalidated: r.ReconnectInvalidated,
             ParentSessionId: r.ParentSessionId, SpawnDepth: r.SpawnDepth, ConfigVersion: r.ConfigVersion,
             NotifyParent: r.NotifyParent, SystemPrompt: r.SystemPrompt, LastNotifiableTurnAtMs: r.LastNotifiableTurnAtMs,
-            SourceSessionId: r.SourceSessionId);
+            SourceSessionId: r.SourceSessionId, HasItems: r.HasItems);
 
     private static SessionTurnDto MapTurn(SessionTurnRow r) =>
         new(
@@ -478,6 +479,7 @@ internal sealed class SessionRepository
         public long? LastNotifiableTurnAtMs { get; init; }
         public string? ParentSessionId { get; init; }
         public string? SourceSessionId { get; init; }
+        public bool HasItems { get; init; }
         public int SpawnDepth { get; init; }
         public long ConfigVersion { get; init; }
         public string NotifyParent { get; init; } = "none";

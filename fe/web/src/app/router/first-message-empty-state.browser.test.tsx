@@ -6,9 +6,9 @@ import type { ApiRequest } from '../../../../core/api/types.ts';
 import type { AgentSessionDto } from '../../../../core/api/perga-v1.ts';
 import emptyStyles from '../../ui/empty-state/empty-state.module.css';
 import { queryKeys } from '../providers/query-keys.ts';
-import { sessionInput, sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
+import { sessionInput, sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
-import { fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
+import { fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 import { FIRST_MESSAGE, renderFirstMessageFixture } from './tests/first-message-continuity-fixture.tsx';
 
 const message = 'Keep this first message visible.';
@@ -75,6 +75,141 @@ function hold() {
   return { promise, release };
 }
 
+it.each([
+  { initial: '/', hasItems: false },
+  { initial: '/track/daily', hasItems: false },
+  { initial: '/track/daily', hasItems: true },
+])('positions the cold composer on $initial from the first paint (has items: $hasItems)', async ({ initial, hasItems }) => {
+  await page.viewport(1400, 900);
+  const history = hold();
+  const session = fixtureSession('daily-planner', 'daily', { isLead: true, hasItems });
+  const snapshot = fixtureSnapshot(fixtureTrack('daily', { leadSessionId: session.id }), [session]);
+  const items = hasItems ? [sessionItem(session.id, 1, 'Existing message', 'user')] : [];
+  const positions = new Set<boolean>();
+  function sample() {
+    const host = document.querySelector('[data-nc-embedded-reading]:not([hidden])');
+    const field = host?.querySelector('[aria-label="Message composer"] [contenteditable]');
+    if (host !== null && field?.checkVisibility()) positions.add(host.matches(centeredFooter));
+    frame = requestAnimationFrame(sample);
+  }
+  let frame = requestAnimationFrame(sample);
+  const { client } = renderDailyFixture({ initial, reportBody: '', reply: async ({ path }) => {
+    if (path === '/api/v1/tracks/daily') return sessionReply(snapshot);
+    if (path === '/api/v1/tracks/daily/sessions') return sessionReply([session]);
+    if (path.startsWith(`/api/v1/sessions/${session.id}/items?`)) {
+      if (new URL(path, 'http://fixture').searchParams.get('limit') === '60') await history.promise;
+      return sessionReply(sessionPage(session, items));
+    }
+  } });
+  const historyStatus = () => client.getQueryState(queryKeys.conversationHistory(session.id))?.status;
+  try {
+    await expect.poll(() => [...positions]).toEqual([!hasItems]);
+    expect(historyStatus()).toBe('pending');
+    if (hasItems) await expectBottomComposer();
+    history.release();
+    await expect.poll(historyStatus).toBe('success');
+    await frames();
+    expect([...positions]).toEqual([!hasItems]);
+  } finally {
+    cancelAnimationFrame(frame); history.release(); cleanup(); client.clear();
+  }
+});
+
+it.each(['history', 'run'] as const)('keeps typed text while sending waits for both cold reads (%s arrives first)', async first => {
+  await page.viewport(1400, 900);
+  const history = hold();
+  const run = hold();
+  const session = fixtureSession('daily-planner', 'daily', { isLead: true });
+  const { client, requests } = renderDailyFixture({ initial: '/track/daily', reportBody: '', reply: async ({ path, method }) => {
+    const url = new URL(path, 'http://fixture');
+    if (url.pathname === `/api/v1/sessions/${session.id}/items`) {
+      await (url.searchParams.get('limit') === '1' ? run.promise : history.promise);
+      return sessionReply(sessionPage(session));
+    }
+    if (method === 'POST' && url.pathname === `/api/v1/sessions/${session.id}/messages`) {
+      return sessionReply(sessionInput(session.id, 'cold-input'));
+    }
+  } });
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  const posts = () => requests.filter(({ method }) => method === 'POST');
+  try {
+    await expect.element(composer()).toHaveAttribute('contenteditable', 'true');
+    await composer().click();
+    await userEvent.keyboard(message);
+    await expect.element(composer()).toHaveTextContent(message);
+    await expect.element(send).toBeDisabled();
+    await userEvent.keyboard('{Enter}');
+    expect(posts()).toHaveLength(0);
+    if (first === 'history') history.release();
+    else run.release();
+    const firstQuery = first === 'history' ? queryKeys.conversationHistory(session.id) : queryKeys.conversationRun(session.id);
+    await expect.poll(() => client.getQueryState(firstQuery)?.status).toBe('success');
+    await frames();
+    await expect.element(composer()).toHaveTextContent(message);
+    await expect.element(send).toBeDisabled();
+    history.release();
+    run.release();
+    await expect.element(send).toBeEnabled();
+    await send.click();
+    await expect.element(sentText(message)).toBeVisible();
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0].body).toMatchObject({ content: message });
+  } finally { history.release(); run.release(); cleanup(); client.clear(); }
+});
+
+it('can stop a running turn while cold history still blocks sending', async () => {
+  await page.viewport(1400, 900);
+  const history = hold();
+  const session = fixtureSession('daily-planner', 'daily', { isLead: true, status: 'running', hasItems: true });
+  const turn = sessionTurn(session.id);
+  const { client, requests } = renderDailyFixture({ initial: '/track/daily', reportBody: '', reply: async ({ path }) => {
+    if (path === `/api/v1/sessions/${session.id}/control`) return sessionReply(session);
+    if (!path.startsWith(`/api/v1/sessions/${session.id}/items?`)) return;
+    if (new URL(path, 'http://fixture').searchParams.get('limit') === '60') await history.promise;
+    return sessionReply(sessionPage(session, [], turn));
+  } });
+  const posts = () => requests.filter(({ method }) => method === 'POST');
+  try {
+    await expect.poll(() => client.getQueryState(queryKeys.conversationRun(session.id))?.status).toBe('success');
+    expect(client.getQueryState(queryKeys.conversationHistory(session.id))?.status).toBe('pending');
+    const stop = page.getByRole('button', { name: 'Stop', exact: true });
+    await expect.element(stop).toBeEnabled();
+    await composer().fill(message);
+    await userEvent.keyboard('{Enter}');
+    await expect.element(composer()).toHaveTextContent(message);
+    await expect.element(page.getByRole('button', { name: 'Queue message', exact: true })).not.toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+    await stop.click();
+    await expect.poll(posts).toMatchObject([{
+      path: `/api/v1/sessions/${session.id}/control`, body: { action: 'stop', turnId: turn.id },
+    }]);
+  } finally { history.release(); cleanup(); client.clear(); }
+});
+
+it.each(['closed Track', 'archived conversation'] as const)('keeps a cold %s read-only while run is pending', async reason => {
+  await page.viewport(1400, 900);
+  const run = hold();
+  const closed = reason === 'closed Track';
+  const track = fixtureTrack('daily', { closedAtMs: closed ? 3 : null });
+  const session = fixtureSession('reader', track.id, { title: 'Saved conversation', archivedAtMs: closed ? null : 3 });
+  const snapshot = fixtureSnapshot(track, [session], fixtureReport('# Saved report'));
+  const { client } = renderDailyFixture({ initial: '/track/daily?panel=conversations', reply: async ({ path }) => {
+    if (path === '/api/v1/tracks/daily') return sessionReply(snapshot);
+    if (path === '/api/v1/tracks/daily/sessions') return sessionReply([session]);
+    if (!path.startsWith(`/api/v1/sessions/${session.id}/items?`)) return;
+    if (new URL(path, 'http://fixture').searchParams.get('limit') === '1') await run.promise;
+    return sessionReply({ ...sessionPage(session), readonlyReason: closed ? 'track_closed' : 'archived' });
+  } });
+  try {
+    if (!closed) await page.getByRole('button', { name: 'Archived conversations', exact: true }).click();
+    await page.getByRole('button', { name: 'Conversation Saved conversation', exact: true }).click();
+    await expect.element(page.getByRole('complementary', { name: 'Saved conversation', exact: true })).toBeVisible();
+    expect(client.getQueryState(queryKeys.conversationRun(session.id))?.status).toBe('pending');
+    await frames();
+    await expect.element(composer()).not.toBeInTheDocument();
+  } finally { run.release(); cleanup(); client.clear(); }
+});
+
 function holdSend(session: AgentSessionDto, { withTurn = true } = {}) {
   const ack = hold();
   const refetch = hold();
@@ -139,6 +274,7 @@ it.each([
     }
     await expect.element(composer()).toHaveAttribute('contenteditable', 'true');
     await composer().fill(message);
+    await expect.element(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     await userEvent.keyboard('{Enter}');
     await expectAcceptedMessage(send, initial !== '/');
     expectContinuousMessage(observed);

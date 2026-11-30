@@ -40,6 +40,7 @@ export function Sheet(props: SheetProps) {
   const footerRef = useRef<HTMLDivElement>(null);
   const [present, setPresent] = useState(enabled && open);
   const [attached, setAttached] = useState(false);
+  const [openFooterAttached, setOpenFooterAttached] = useState(false);
   const latest = useRef(props); latest.current = props;
   const owner = useRef<Owner | null>(null);
   const retain = usePortalFocusRetention(host, dialog, enabled, open, attached);
@@ -183,7 +184,8 @@ export function Sheet(props: SheetProps) {
       if (destination !== null) presentationSnapshot.current = false;
     }
     setAttached(destination !== null);
-  }, [enabled, dialog, desktopFooterRef, host, retain, setAttached]);
+    if (!open || destination !== null) setOpenFooterAttached(open);
+  }, [enabled, open, dialog, desktopFooterRef, host, retain, setAttached, setOpenFooterAttached]);
   useLayoutEffect(() => () => { intent.current = {}; clearExitFocus(); host.remove(); if (dialog?.open) dialog.close(); }, [host, dialog, clearExitFocus]);
   useLayoutEffect(() => {
     // Bottom-inset layout changes move the untransformed footer too. Position
@@ -218,6 +220,9 @@ export function Sheet(props: SheetProps) {
     focus(); return stop;
   }, [enabled, open, props.focusInput, attached, dialog, panel, host]);
 
+  // Mount after the first desktop attachment so the editor can take focus.
+  // While open, keep the same footer through presentation changes.
+  const showFooter = enabled ? open || present : attached || (open && openFooterAttached);
   return <>{dismissalLayer}<LayerDepthProvider><dialog ref={captureDialog} className={styles.dialog} data-nc-sheet-open={active ? '' : undefined} aria-label={visible.label}
     onCancel={event => { event.preventDefault(); if (dismissal.current?.shouldDismissOnCloseRequest()) props.onCloseRequest('platform'); }}>
     {enabled && <div className={styles.frame} data-nc-sheet-frame="" style={{ height: visible.frame.heightPx, bottom: visible.frame.bottomInsetPx, '--sheet-open-top': `calc(100vh - ${visible.frame.heightPx}px - ${visible.frame.bottomInsetPx}px)` } as CSSProperties}>
@@ -232,5 +237,5 @@ export function Sheet(props: SheetProps) {
     </div>}
   </dialog>{createPortal(<div ref={footerRef} className={enabled ? styles.footer : undefined} data-nc-sheet-footer=""
     inert={enabled && !open} aria-hidden={enabled && !open ? true : undefined}
-    style={enabled ? { bottom: visible.frame.bottomInsetPx } : undefined}>{open || (enabled ? present : attached) ? visible.footer : null}</div>, host)}</LayerDepthProvider></>;
+    style={enabled ? { bottom: visible.frame.bottomInsetPx } : undefined}>{showFooter ? visible.footer : null}</div>, host)}</LayerDepthProvider></>;
 }

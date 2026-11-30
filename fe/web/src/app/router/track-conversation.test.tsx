@@ -198,7 +198,13 @@ async function typeInto(field: HTMLElement, text: string) {
 async function write(text: string) {
   const field = messageField();
   await typeInto(field, text);
+  await waitForSend();
   await submit();
+}
+
+async function waitForSend() {
+  await waitFor(() => expect(screen.getByRole('button', { name: /^(Send|Queue message)$/ })
+    .matches(':disabled, [aria-disabled="true"]')).toBe(false));
 }
 
 /** A bare command first completes the open menu; only the following Enter submits. */
@@ -206,6 +212,7 @@ async function completeAndSubmit(name: string) {
   await typeInto(messageField(), `/${name}`);
   await screen.findByRole('option', { name: new RegExp(`^${name}`) });
   await submit();
+  await waitForSend();
   await submit();
 }
 
@@ -684,7 +691,9 @@ it('model select: says the change is unconfirmed', async () => {
         return undefined;
       });
       await openAssistant();
-      fireEvent.click(within(drawerElement()).getByRole('button', { name: /^Model:/ }));
+      const model = within(drawerElement()).getByRole('button', { name: /^Model:/ });
+      await waitFor(() => expect(model.matches(':disabled, [aria-disabled="true"]')).toBe(false));
+      fireEvent.click(model);
       fireEvent.click(await screen.findByRole('radio', { name: /^gpt-5/ }));
       expect((await screen.findByRole('alert')).textContent).toContain('The model change is unconfirmed.');
       expect(chatText()).not.toMatch(CONNECTIVITY);
@@ -870,7 +879,8 @@ it('keeps an in-flight draft locked across a route remount', async () => {
     expect(screen.getByRole('group', { name: 'Message composer' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByText('Sending…')).toBeNull();
     expect(messageField().getAttribute('contenteditable')).toBe('false');
-    await write('edited while the first request is pending');
+    await typeInto(messageField(), 'edited while the first request is pending');
+    await submit();
     expect(creates(requests, CONVERSATIONS)).toHaveLength(1);
 
     const first = creates(requests, CONVERSATIONS)[0];
@@ -986,7 +996,8 @@ it('[G5] lets no stale request re-open a composer whose own message is still in 
     await act(async () => { await Promise.resolve(); });
 
     /* B's message is still unanswered, so this third message does not go out. */
-    await write('and a third the store must refuse');
+    await typeInto(messageField(), 'and a third the store must refuse');
+    await submit();
     await act(async () => { await Promise.resolve(); });
     expect(sends()).toHaveLength(1);
     /* Nor did A's failure surface under B's composer. */
@@ -1344,7 +1355,7 @@ it('shows the MCP error in the conversation header and footer without disabling 
     : undefined);
   await openAssistant();
   const drawer = within(drawerElement());
-  expect(drawer.getByText('Tools disconnected', { exact: true })).toBeTruthy();
+  expect(await drawer.findByText('Tools disconnected', { exact: true })).toBeTruthy();
   expect(within(drawer.getByRole('alert')).getByText('Perga tools are not connected — this conversation cannot access Track tools.')).toBeTruthy();
   expect(within(drawer.getByRole('alert')).getByText('Connection refused')).toBeTruthy();
   expect(messageField().getAttribute('contenteditable')).toBe('true');

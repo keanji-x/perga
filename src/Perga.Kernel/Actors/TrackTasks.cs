@@ -480,6 +480,9 @@ public sealed partial class TrackActor
                     FinishedAtMs = null,
                     UpdatedAtMs = now
                 };
+                var writeNewRunBoundary = previousSession is not null && task.RunCount > 0 && !preserveSessionContext;
+                if (subagent is not null && writeNewRunBoundary)
+                    subagent = subagent with { HasItems = true };
                 var sessionEvent = subagent is null ? null : actor.SessionUpdatedEvent(subagent);
                 var prompt = subagent is null ? null : TrackActor.BuildContractSubagentPrompt(effectiveTask with { SessionId = subagent.Id, RunCount = nextRunCount });
                 var initial = subagent is null ? null : new SessionMessage(
@@ -498,7 +501,7 @@ public sealed partial class TrackActor
                 {
                     var taskEvent = CreateTaskUpdatedEventCore(now);
                     await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
-                    await actor._store.UpsertTaskAsync(runningTask, taskEvent, ct, subagent, sessionEvent, initialMessage: initial, writeNewRunBoundary: previousSession is not null && task.RunCount > 0 && !preserveSessionContext).ConfigureAwait(false);
+                    await actor._store.UpsertTaskAsync(runningTask, taskEvent, ct, subagent, sessionEvent, initialMessage: initial, writeNewRunBoundary: writeNewRunBoundary).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {

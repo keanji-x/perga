@@ -185,6 +185,33 @@ it('accepts drops, picker files and mixed clipboard images in a new conversation
   await expect.poll(() => transcriptImages().map(image => image.getAttribute('src'))).toEqual([mediaUrl]);
 });
 
+it('previews a submitted image-only draft before its conversation is created', async () => {
+  await page.viewport(1280, 900);
+  let respond!: (response: ApiTransportResponse) => void;
+  const heldCreation = new Promise<ApiTransportResponse>(resolve => { respond = resolve; });
+  const path = '/api/v1/tracks/daily/sessions';
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+    if (request.method === 'POST' && request.path === path) return heldCreation;
+  } });
+  const draft = page.getByRole('complementary', { name: 'Untitled', exact: true });
+  const posts = () => view.requests.filter(request => request.method === 'POST' && request.path === path);
+  try {
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await expect.element(draft.getByRole('button', { name: 'Attach an image' })).toBeEnabled();
+    paste(composer().element(), screenshot(), true);
+    await expect.poll(() => previews().length).toBe(1);
+    const blobUrl = previews()[0].src;
+    await send();
+    await expect.poll(() => posts().length).toBe(1);
+    await expect.poll(() => draft.element().querySelector<HTMLImageElement>('[data-nc-turn-attachments] img')?.naturalWidth).toBe(320);
+    expect(draft.element().querySelector('[data-nc-turn-attachments] img')?.getAttribute('src')).toBe(blobUrl);
+  } finally {
+    cleanup();
+    respond(sessionReply(fixtureCreation(fixtureSession('image-draft', 'daily'))));
+    view.client.clear();
+  }
+});
+
 it('rejects unsupported, oversized and surplus images in a draft and releases its previews on close', async () => {
   const view = renderSessionFixture({ initial: '/track/daily?panel=conversations' });
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();

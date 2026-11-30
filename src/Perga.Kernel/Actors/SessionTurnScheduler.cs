@@ -184,7 +184,7 @@ public sealed partial class TrackActor
             if (actor._store.SessionMessages is not null &&
                 await actor.Messages.NextAsync(sessionId, CancellationToken.None).ConfigureAwait(false) is { } next)
             {
-                var queued = session with { Status = "queued", UpdatedAtMs = actor.NowMs() };
+                var queued = session with { Status = "queued", UpdatedAtMs = actor.NowMs(), HasItems = true };
                 var evt = actor.SessionUpdatedEvent(queued);
                 await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, CancellationToken.None).ConfigureAwait(false);
                 var input = await actor._store.SessionInputs.PromoteQueuedBatchAsync(queued, next, evt, CancellationToken.None).ConfigureAwait(false);

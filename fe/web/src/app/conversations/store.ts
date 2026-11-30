@@ -285,9 +285,9 @@ export function useConversationStore(
       return sessionSteeringOutcome(result.delivery);
     }) : undefined;
 
-  const sessionBlocksComposer = recoveryHoldsSend || readonlyReason !== null || sessionState === null || sessionState === 'stopping'
+  const sessionBlocksComposer = recoveryHoldsSend || readonlyReason !== null || sessionState === 'stopping'
     || sessionState === 'compacting' || history.error !== null || runReadError !== null;
-  const sendBlocked = sessionBlocksComposer || view.blocked;
+  const sendBlocked = !historyKnown || sessionState === null || sessionBlocksComposer || view.blocked;
   const composerBlocked = sessionBlocksComposer || view.sending || view.failed?.delivery === 'unknown';
   return {
     pendingApprovals: run.data?.pendingInteractions?.flatMap(interaction => interaction.kind === 'approval' && interaction.canRespond && interaction.executionId != null && interaction.options != null

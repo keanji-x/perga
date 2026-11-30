@@ -294,9 +294,11 @@ public sealed partial class TrackActor
         if (tool is not null) items.Add(tool);
         if (items.Count == 0) return;
 
+        session = session with { HasItems = true };
         var evt = SessionUpdatedEvent(session) with { CreatedAtMs = NowMs() };
         await _eventHub.EnsureInitializedFromStoreAsync(_store, CancellationToken.None).ConfigureAwait(false);
         await _store.AppendSessionItemsAsync(session.Id, items, CancellationToken.None, evt).ConfigureAwait(false);
+        _sessions[session.Id] = session;
         state.Output.Clear();
         state.OutputKind = null;
         state.OutputTimer?.Dispose();

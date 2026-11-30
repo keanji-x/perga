@@ -131,7 +131,8 @@ public sealed record AgentSessionDto(
     long ConfigVersion = 0,
     string NotifyParent = "none",
     string? SystemPrompt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSessionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSessionId = null,
+    bool HasItems = false);
 
 public sealed record SessionTurnDto(
     string Id,

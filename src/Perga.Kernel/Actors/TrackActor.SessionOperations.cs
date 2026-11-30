@@ -175,7 +175,7 @@ public sealed partial class TrackActor
                 NotifyQueueChangedCore(sessionId);
                 return Task.FromResult(MessageReceipt(message));
             }
-            session = session with { Status = "queued", UpdatedAtMs = NowMs() };
+            session = session with { Status = "queued", UpdatedAtMs = NowMs(), HasItems = true };
             var evt = SessionUpdatedEvent(session);
             await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
             var accepted = await _store.SessionInputs.AcceptAsync(session,

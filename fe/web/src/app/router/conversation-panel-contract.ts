@@ -19,6 +19,7 @@ export type ConversationPanelSource = ConversationCreationSource & Readonly<{
     /** The Track this draft belongs to. */
     scopeId: string;
     rows: readonly Conversation[];
+    trackClosed: boolean;
     /** Default provider to seed new subagent drafts on this Track. */
     defaultProvider?: AgentProvider;
     /** Execution target owning this Track's provider catalog. */
@@ -46,7 +47,6 @@ export type ConversationPanelSource = ConversationCreationSource & Readonly<{
       /** Use the report Area by default, null for Global, false in a share. */
       memoryAreaId?: string | null | false;
       hideMemoryCommand?: boolean;
-      trackClosed?: boolean;
       answerAsk: (askId: import('../../../../core/domain/activity.ts').AskId, answers: readonly AskAnswer[]) => Promise<void>;
       commands?: (stop: (() => void) | undefined) => CommandBindings;
     }> | null;

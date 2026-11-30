@@ -8,7 +8,7 @@ export function fixtureTrack(id: string, overrides: Partial<TrackDto> = {}): Tra
 
 export function fixtureSession(id: string, trackId: string, overrides: Partial<AgentSessionDto> = {}): AgentSessionDto {
   return { id, trackId, isLead: false, provider: 'codex', title: null, model: null, nativeThreadId: null, epoch: 1,
-    spawnDepth: 0, configVersion: 0, notifyParent: 'none', reconnectInvalidated: false, status: 'idle', lastNotifiableTurnAtMs: null, contextUsage: null, archivedAtMs: null, createdAtMs: 1, updatedAtMs: 2, ...overrides };
+    spawnDepth: 0, configVersion: 0, notifyParent: 'none', reconnectInvalidated: false, status: 'idle', hasItems: false, lastNotifiableTurnAtMs: null, contextUsage: null, archivedAtMs: null, createdAtMs: 1, updatedAtMs: 2, ...overrides };
 }
 
 export function fixtureReport(markdown = '', docRev = 1): ReportDocumentDto {

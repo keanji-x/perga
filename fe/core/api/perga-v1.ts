@@ -358,6 +358,7 @@ export const agentSessionDtoSchema = z.object({
   nativeThreadId: z.string().nullish(),
   epoch: z.number().int().default(1),
   status: z.string().default('idle'),
+  hasItems: z.boolean().optional(),
   contextUsage: z.object({
     usedTokens: z.number().int().nonnegative(),
     windowTokens: z.number().int().positive().nullable(),

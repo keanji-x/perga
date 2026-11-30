@@ -30,7 +30,9 @@ public sealed class TrackCreationTests
         using var created = await PostAsync(host, path, "create-with-prompt", body);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var snapshot = await ReadAsync(created);
-        Assert.Equal("queued", Assert.Single(snapshot.GetProperty("sessions").EnumerateArray()).GetProperty("status").GetString());
+        var lead = Assert.Single(snapshot.GetProperty("sessions").EnumerateArray());
+        Assert.Equal("queued", lead.GetProperty("status").GetString());
+        Assert.True(lead.GetProperty("hasItems").GetBoolean());
         var track = snapshot.GetProperty("track");
         var trackId = track.GetProperty("id").GetString()!;
         var leadId = track.GetProperty("leadSessionId").GetString()!;

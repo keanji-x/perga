@@ -78,7 +78,7 @@ public sealed partial class TrackActor
                         RequireNewSessionImagesSupported(EffectiveAgentRuntime, session.Provider, providers);
                     }
                     first = new(key, firstHash, content, intent.AuthorId, request.SourceExcerpt) { MediaWrites = images };
-                    session = session with { Status = "queued" };
+                    session = session with { Status = "queued", HasItems = true };
                 }
 
                 var sessionEvent = SessionUpdatedEvent(session);
