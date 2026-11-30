@@ -22,7 +22,7 @@ import { type ReportLinkPreviewResources } from '../link-preview/public.tsx';
 import type { ReportSourceInsertion } from '../source/placement.ts';
 import { prepareReportDocument, type PreparedReport, type PreparedReportBlock } from './preparation.ts';
 import { revealReportAnchor } from '../anchor/public.ts';
-import { ReportFlowBlock } from '../flow/public.tsx';
+import { ReportFlowBlock, type FlowArrival } from '../flow/public.tsx';
 import { ReportWidgetBlock } from '../widget/public.tsx';
 import styles from './document.module.css';
 
@@ -66,6 +66,7 @@ export type ReportDocumentProps = Readonly<{
   templateViews?: TemplateViewsProjection | TemplateViewsState;
   /** Whether to auto-inject `builtin:flow` when the Track has flow nodes but no explicit flow widget. Defaults to true. */
   allowAutoFlow?: boolean;
+  flowArrival?: FlowArrival;
   /** Whether this document represents a committed Track report (`data-nc-report`). Defaults to true. */
   authored?: boolean;
   /** Optional 1-based source line range to highlight in standalone Markdown documents. */
@@ -97,7 +98,7 @@ function isTargetSectionProse(slot: PreparedReportBlock | undefined): boolean {
 /** Agent-authored destinations become admitted preview controls. Navigation stays behind typed callbacks or explicit external activation. */
 export function ReportDocument({
   report, preparation, empty, outlineEmpty, rail, byline, sourceInsertion, backlinkCounts, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
-  templateViews, allowAutoFlow = true, authored = true, arrivalAnchorId, taskRows, highlightLines,
+  templateViews, flowArrival, allowAutoFlow = true, authored = true, arrivalAnchorId, taskRows, highlightLines,
 }: ReportDocumentProps) {
   const compactViewport = useCompactViewport();
   const prepared = useMemo(() => preparation ?? prepareReportDocument(report), [preparation, report]);
@@ -116,6 +117,7 @@ export function ReportDocument({
         <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="">
           <ReportFlowBlock
             flow={autoFlow}
+            arrival={flowArrival}
             renderText={(text) => <PlainReportText text={text} context={textContext} />}
             renderMarkdown={(markdown, key) => (
               <ProseBlock markdown={markdown} blockId={key} density="compact" {...textContext} />
@@ -178,6 +180,7 @@ export function ReportDocument({
               fileBasePath={fileBasePath}
               linkPreview={linkPreview}
               templateViews={templateViews}
+              flowArrival={flowArrival}
             />
           );
           return (
@@ -202,7 +205,7 @@ export function ReportDocument({
 
 /** One block, plus the sidenote that belongs to it. Reports are read-only publications. */
 function BlockSlot({
-  slot, backlinks, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, sourceInsertion,
+  slot, backlinks, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, flowArrival, sourceInsertion,
 }: {
   referenceRepository: ReferenceRepository | null;
   slot: PreparedReportBlock;
@@ -217,6 +220,7 @@ function BlockSlot({
   fileBasePath?: string;
   linkPreview?: ReportLinkPreviewResources;
   templateViews?: ReportDocumentProps['templateViews'];
+  flowArrival?: FlowArrival;
   sourceInsertion?: ReportSourceInsertion;
 }) {
   const { block, prose } = slot;
@@ -238,7 +242,7 @@ function BlockSlot({
           )
           : <BlockBody block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink}
               onOpenFileLink={onOpenFileLink} onOpenWorker={onOpenWorker} onOpenTrack={onOpenTrack} fileRoot={fileRoot} fileBasePath={fileBasePath}
-              onOpenSourceLink={onOpenSourceLink} linkPreview={linkPreview} templateViews={templateViews} />}
+              onOpenSourceLink={onOpenSourceLink} linkPreview={linkPreview} templateViews={templateViews} flowArrival={flowArrival} />}
         {!prose && sourceInsertion?.content}
       </div>
       {backlinks > 0 && (
@@ -252,7 +256,7 @@ function BlockSlot({
 
 /** One bad block may not cost the page: an unknown kind or an unparsable payload degrades to one line. */
 function BlockBody({
-  block, taskRows, referenceRepository, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews,
+  block, taskRows, referenceRepository, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews, flowArrival,
 }: {
   referenceRepository: ReferenceRepository | null;
   onOpenLink?: (target: ReportLinkTarget) => void;
@@ -267,6 +271,7 @@ function BlockBody({
   onOpenSourceLink?: (target: ReportSourceLinkTarget) => void;
   linkPreview?: ReportLinkPreviewResources;
   templateViews?: ReportDocumentProps['templateViews'];
+  flowArrival?: FlowArrival;
 }): ReactNode {
   const textContext = { referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview };
   const renderText = (text: string) => <PlainReportText text={text} context={textContext} />;
@@ -276,6 +281,7 @@ function BlockBody({
         <ReportWidgetBlock
           payload={block.payload}
           projection={templateViews}
+          flowArrival={flowArrival}
           taskRows={taskRows}
           renderText={renderText}
           renderMarkdown={(markdown, key) => (

@@ -57,7 +57,7 @@ export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu
 
 /** Shared group title, disclosure, spacing and optional host action.
  * A content callback lets the owner admit or retain content from the current open state. */
-export function ContextGroup({ title, children, collapsible = false, open, onOpenChange, count, action, secondaryAction, secondaryActionVisibility = 'intent', actionVisibility = 'intent', companion }: Readonly<{
+export function ContextGroup({ title, children, collapsible = false, open, onOpenChange, count, action, secondaryAction, secondaryActionVisibility = 'intent', actionVisibility = 'intent', collapsedIndicator, companion }: Readonly<{
   title: string;
   children: GroupContent;
   /** Controls mode preserves a region heading, including when header actions are absent. */
@@ -67,6 +67,7 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
   count?: number;
   action?: ReactNode;
   secondaryAction?: ReactNode;
+  collapsedIndicator?: ReactNode;
   secondaryActionVisibility?: 'intent' | 'always';
   actionVisibility?: 'intent' | 'always';
   companion?: 'conversations' | 'workbench';
@@ -86,7 +87,7 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
     {secondaryAction === undefined ? null : <span className={`${styles.action} ${secondaryActionVisibility === 'always' ? styles.alwaysAction : ''}`}>{secondaryAction}</span>}
     {action === undefined ? null : <span className={`${styles.action} ${actionVisibility === 'always' ? styles.alwaysAction : ''}`}>{action}</span>}
   </span>;
-  if (collapsible) return <GroupDisclosure title={title} heading={heading} actions={actions} open={open} onOpenChange={onOpenChange}
+  if (collapsible) return <GroupDisclosure title={title} heading={heading} actions={actions} collapsedIndicator={collapsedIndicator} open={open} onOpenChange={onOpenChange}
     workspace={companion === 'workbench'}>{children}</GroupDisclosure>;
   return <section className={styles.group} aria-label={title}>
     <div className={styles.head}>{heading}{actions}</div>
@@ -95,16 +96,18 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
 }
 
 /** Collapsible groups retain ordinary children; callback children own their mounting policy. */
-function GroupDisclosure({ title, heading, actions, children, open, onOpenChange, workspace }: Readonly<{
+function GroupDisclosure({ title, heading, actions, collapsedIndicator, children, open, onOpenChange, workspace }: Readonly<{
   title: string;
   heading: ReactNode;
   actions: ReactNode;
+  collapsedIndicator?: ReactNode;
   children: GroupContent;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   workspace: boolean;
 }>) {
   const headingId = useId();
+  const indicatorId = useId();
   const contentId = useId();
   const disclosure = useCollapsible({ isCollapsible: {
     defaultIsOpen: open ?? false,
@@ -133,8 +136,12 @@ function GroupDisclosure({ title, heading, actions, children, open, onOpenChange
   </section>;
   return <section className={styles.group} aria-label={title}>
     <div className={`${styles.head} ${styles.disclosureHead}`}>
-      <div id={headingId} className={styles.disclosureHeading}>{heading}</div>
+      <div className={styles.disclosureHeading}>
+        <div id={headingId}>{heading}</div>
+        {!disclosure.isOpen && collapsedIndicator !== undefined && <span id={indicatorId}>{collapsedIndicator}</span>}
+      </div>
       <button type="button" className={styles.disclosureToggle} aria-labelledby={headingId}
+        aria-describedby={!disclosure.isOpen && collapsedIndicator !== undefined ? indicatorId : undefined}
         aria-expanded={disclosure.isOpen} aria-controls={contentId} onClick={disclosure.toggle}>
         <SpringRotation className={styles.endSlot} angle={disclosure.isOpen ? 90 : 0}><Icon name="chevron-right" size="sm" /></SpringRotation>
       </button>
@@ -159,10 +166,10 @@ export function ContextAction({ label, tooltip, icon, onClick, companion = false
     className={companion ? grid.trigger : styles.trigger} onClick={onClick} />;
 }
 
-export function ContextBranchToggle({ label, controls, expanded, onToggle }: {
-  label: string; controls: string; expanded: boolean; onToggle: () => void;
+export function ContextBranchToggle({ label, title, controls, expanded, onToggle }: {
+  label: string; title?: string; controls: string; expanded: boolean; onToggle: () => void;
 }) {
-  return <button type="button" className={grid.action} aria-label={label} aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>
+  return <button type="button" className={grid.action} title={title} aria-label={label} aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>
     <SpringRotation className={grid.icon} angle={expanded ? 90 : 0}><Icon name="chevron-right" size="sm" /></SpringRotation>
   </button>;
 }

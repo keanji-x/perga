@@ -9,9 +9,10 @@ import type { WorkspaceIsolation } from './presentation-types.js';
 import { compiledTemplateManifestDtoSchema, overlaysListDtoSchema, terminalDtoSchema, trackAggregateSnapshotDtoSchema, trackDtoSchema, trackWorkspaceOptionsDtoSchema, type TrackDto, type AgentSessionDto, type AskDto, type TaskDto, type TerminalDto, type TrackAggregateSnapshotDto, type TrackWorkspaceOptionsDto } from '../api/perga-v1.js';
 import type { ApiFailure,ApiOperation } from '../api/types.js';
 import {
-activityStateOf,type ActivityItem,type ActivityState,type AttentionKind,type CardActivity,
+activityStateOf,type ActivityItem,type ActivityState,type AttentionKind,type CardActivity,type TrackActivitySource,
 } from './activity.js';
 import { visibleAreas,type Area } from './area.js';
+import { agentSessionDtoToConversation, conversationDisplayTitle } from './conversation.js';
 import { normalizeAskQuestions } from './ask.js';
 import {
 classifyFailure,NotSentError,refusedText,writeFailureOf,
@@ -34,6 +35,7 @@ export type TrackActivity = Readonly<{
   attentionItems: readonly ActivityItem[];
   /** Per-session activity verdicts, keyed by session id. Read through `cardActivityOf`. */
   cards: Readonly<Record<string, CardActivity>>;
+  activitySources: readonly TrackActivitySource[];
 }>;
 
 /* Nested containers are frozen too: `no-module-runtime-state` only credits a fully frozen literal,
@@ -47,6 +49,7 @@ export const NEUTRAL_ACTIVITY: TrackActivity = Object.freeze({
   previewKind: null,
   attentionItems: Object.freeze([]),
   cards: Object.freeze({}),
+  activitySources: Object.freeze([]),
 });
 
 export type Track = Readonly<{
@@ -144,6 +147,7 @@ export function trackActivityFromOverlay(item: TrackOverlayItemDto): TrackActivi
     previewKind: item.previewKind,
     attentionItems: Object.freeze([]),
     cards: Object.freeze({}),
+    activitySources: Object.freeze([]),
   };
 }
 
@@ -203,16 +207,15 @@ export type LimitedAreaTracks = Readonly<{ rows: readonly Track[]; hiddenCount: 
 
 /**
  * The collapsed projection of an Area's already-sorted, already-visible Tracks:
- * the first `limit`, plus the open Track at its own position when it sorts past
- * them, so the current row never disappears. `hiddenCount` is what the rows
- * leave out, so it never counts the open Track. The input is not modified.
+ * the first `limit`, the open Track, and Tracks that are working or need attention.
+ * Retained rows keep their original positions relative to one another.
  */
 export function limitAreaTracks(
   sorted: readonly Track[],
   limit: number,
   activeTrackId: string | null,
 ): LimitedAreaTracks {
-  const rows = sorted.filter((track, index) => index < limit || track.id === activeTrackId);
+  const rows = sorted.filter((track, index) => index < limit || track.id === activeTrackId || track.attention !== 'none' || track.working);
   return { rows, hiddenCount: sorted.length - rows.length };
 }
 
@@ -281,56 +284,109 @@ function askDtoToActivityItem(ask: AskDto): ActivityItem {
   };
 }
 
+function countsBySession(ids: Iterable<string>): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return counts;
+}
+
+function snapshotActivitySources(
+  snapshot: TrackAggregateSnapshotDto, sessions: readonly AgentSessionDto[], openAsks: readonly AskDto[],
+): TrackActivitySource[] {
+  const sources: TrackActivitySource[] = [];
+  const byId = new Map(snapshot.sessions.map(session => [session.id, session]));
+  const workerIds = new Set(snapshot.tasks.map(task => task.sessionId));
+  const leadSessionId = snapshot.track.leadSessionId ?? snapshot.sessions.find(session => session.isLead)?.id;
+  const labelOf = (session: AgentSessionDto | undefined, fallback: string) => {
+    if (session === undefined) return fallback;
+    return session.title?.trim()
+      ? conversationDisplayTitle(agentSessionDtoToConversation(session), trackDisplayTitle(snapshot.track.title))
+      : session.isLead ? 'Primary' : workerIds.has(session.id) ? 'Worker' : 'Conversation';
+  };
+
+  if (snapshot.workspacePreparation === 'failed' || snapshot.workspacePreparation === 'unknown') {
+    sources.push({ id: 'workspace', state: 'failed', kind: 'workspace_failed', label: 'Workspace',
+      reason: 'Workspace setup failed', target: { kind: 'workspace' } });
+  }
+  for (const session of sessions) {
+    if (!isSessionBlockingTrack(session, snapshot.tasks)) continue;
+    sources.push({ id: `session:${session.id}`, state: 'failed', kind: 'session_blocked',
+      label: labelOf(session, 'Conversation'), reason: 'Status unknown',
+      target: { kind: 'conversation', sessionId: session.id } });
+  }
+  for (const [sessionId, count] of countsBySession((snapshot.pendingApprovals ?? []).map(approval => approval.sessionId))) {
+    const session = byId.get(sessionId);
+    sources.push({ id: `approval:${sessionId}`, state: 'attention', kind: 'approval',
+      label: labelOf(session, 'Conversation'), reason: count > 1 ? `${count} approvals waiting` : 'Waiting for approval',
+      target: { kind: 'conversation', sessionId, archived: session?.archivedAtMs != null } });
+  }
+  const askOwners = openAsks.flatMap(ask => {
+    const id = ask.sessionId ?? leadSessionId;
+    return id === undefined ? [] : [id];
+  });
+  for (const [sessionId, count] of countsBySession(askOwners)) {
+    const session = byId.get(sessionId);
+    sources.push({ id: `ask:${sessionId}`, state: 'attention', kind: 'ask',
+      label: labelOf(session, 'Primary'), reason: count > 1 ? `${count} open questions` : 'Waiting for answer',
+      target: { kind: 'conversation', sessionId, archived: session?.archivedAtMs != null } });
+  }
+  const covered = new Set(sources.flatMap(({ target }) => target.kind === 'conversation' ? [target.sessionId] : []));
+  for (const session of sessions) {
+    if (covered.has(session.id) || !isWorkingSessionStatus(session.status)) continue;
+    sources.push({ id: `session:${session.id}`, state: 'working', kind: 'session_working',
+      label: labelOf(session, 'Conversation'),
+      reason: session.status === 'compacting' ? 'Compacting' : session.status === 'stopping' ? 'Stopping' : 'Running',
+      target: { kind: 'conversation', sessionId: session.id } });
+    covered.add(session.id);
+  }
+  for (const task of snapshot.tasks) {
+    if (task.status !== 'running' && task.status !== 'verifying') continue;
+    if (task.sessionId != null && covered.has(task.sessionId)) continue;
+    const context = task.context;
+    const title = typeof context === 'object' && context !== null && 'title' in context && typeof context.title === 'string'
+      ? context.title : null;
+    sources.push({ id: `task:${task.id}`, state: 'working', kind: 'task_running',
+      label: title || task.taskKey, reason: task.status === 'verifying' ? 'Verifying' : 'Running task',
+      target: { kind: 'task', taskId: task.id, blockId: task.blockId, sessionId: task.sessionId ?? null } });
+  }
+  if (snapshot.workspacePreparation === 'pending') {
+    sources.push({ id: 'workspace', state: 'working', kind: 'workspace_pending', label: 'Workspace',
+      reason: 'Preparing workspace', target: { kind: 'workspace' } });
+  }
+  return sources;
+}
+
 /** Direct activity projection from a Track aggregate snapshot. */
 export function trackActivityFromSnapshot(snapshot: TrackAggregateSnapshotDto): TrackActivity {
-  const openAsks = snapshot.openAsks.filter((ask) => ask.status === 'open');
-  const openAskItems = openAsks.map(askDtoToActivityItem);
+  const openAsks = snapshot.openAsks.filter(ask => ask.status === 'open');
   const closed = snapshot.track.closedAtMs != null;
-  const sessions = snapshot.sessions.filter(s => s.archivedAtMs == null);
-  const blockedSessionIds = new Set(
-    sessions.filter(s => isSessionBlockingTrack(s, snapshot.tasks)).map(s => s.id),
-  );
-  const failed = blockedSessionIds.size > 0
-    || snapshot.workspacePreparation === 'failed'
-    || snapshot.workspacePreparation === 'unknown';
-  const working = !closed && (
-    snapshot.tasks.some(t => t.status === 'running' || t.status === 'verifying')
-    || sessions.some(s => isWorkingSessionStatus(s.status))
-    || snapshot.workspacePreparation === 'pending'
-  );
-  const attention: AttentionKind = closed
-    ? 'none'
-    : failed
-      ? 'failed'
-      : openAskItems.length > 0 || (snapshot.pendingApprovals?.length ?? 0) > 0
-        ? 'input'
-        : 'none';
-  const leadSessionId = snapshot.sessions.find(s => s.isLead)?.id;
-  const inputIds = new Set<string>([
-    ...(snapshot.pendingApprovals ?? []).map(a => a.sessionId),
-    ...openAsks.flatMap(a => {
-      const target = a.sessionId ?? leadSessionId;
-      return target === undefined ? [] : [target];
-    }),
-  ]);
+  const sessions = snapshot.sessions.filter(session => session.archivedAtMs == null);
+  const activitySources = closed ? [] : snapshotActivitySources(snapshot, sessions, openAsks);
+  const activeIds = new Set(sessions.map(session => session.id));
   const cards: Record<string, CardActivity> = {};
-  if (!closed) {
-    for (const session of sessions) {
-      if (blockedSessionIds.has(session.id)) cards[session.id] = 'failed';
-      else if (inputIds.has(session.id)) cards[session.id] = 'input';
-      else if (isWorkingSessionStatus(session.status)) cards[session.id] = 'working';
+  for (const { target, state } of activitySources) {
+    if (target.kind === 'conversation' && activeIds.has(target.sessionId)) {
+      cards[target.sessionId] ??= state === 'attention' ? 'input' : state;
     }
   }
+  const topState = activitySources[0]?.state;
   return {
     notifiableSessions: sessions
       .filter((s): s is AgentSessionDto & { lastNotifiableTurnAtMs: number } => !snapshot.tasks.some(task => task.sessionId === s.id) && s.lastNotifiableTurnAtMs != null)
       .map(s => ({ sessionId: s.id, lastNotifiableTurnAtMs: s.lastNotifiableTurnAtMs })),
-    working,
-    attention,
+    // Track-level working matches backend liveness even when a running session is paused on approval.
+    working: !closed && (
+      activitySources.some(source => source.state === 'working')
+      || sessions.some(session => isWorkingSessionStatus(session.status))
+      || snapshot.tasks.some(task => task.status === 'running' || task.status === 'verifying')
+      || snapshot.workspacePreparation === 'pending'
+    ),
+    attention: topState === 'failed' ? 'failed' : topState === 'attention' ? 'input' : 'none',
+    activitySources,
     recentAt: finiteOrNull(snapshot.track.updatedAtMs),
     previewText: null,
     previewKind: null,
-    attentionItems: closed ? Object.freeze([]) : openAskItems,
+    attentionItems: closed ? Object.freeze([]) : openAsks.map(askDtoToActivityItem),
     cards,
   };
 }

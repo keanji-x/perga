@@ -2,7 +2,7 @@
 // Renders topologically layered DAG steps, balanced multi-row periodic cards, watch probe
 // progress, a read-only editorial detail panel, and a collapsible archived history drawer.
 
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { EditorialCheck } from '../../../../../core/domain/report-editorial.ts';
 import type {
   FlowArchivedNodeProjection,
@@ -13,6 +13,7 @@ import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { Prose } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
+import { revealReportAnchor } from '../anchor/public.ts';
 import { EditorialGateStrip } from '../editorial/primitives.tsx';
 import {
   archivedOutcomeLabel,
@@ -31,8 +32,11 @@ import {
 import { balanceFlowRows, buildFlowLayout, type FlowLayeredNode } from './layout.ts';
 import styles from './flow.module.css';
 
+export type FlowArrival = Readonly<{ anchorId: string; intent?: string }>;
+
 export type ReportFlowBlockProps = Readonly<{
   flow: FlowProjection;
+  arrival?: FlowArrival;
   title?: string;
   renderText?: (text: string) => ReactNode;
   renderMarkdown?: (markdown: string, key: string) => ReactNode;
@@ -102,6 +106,7 @@ function FlowDagNodeCard({
   return (
     <button
       type="button"
+      id={`flow:${node.id}`}
       aria-pressed={isSelected}
       aria-description={visual === 'ok' ? 'Completed' : undefined}
       data-nc-flow-state={visual}
@@ -170,6 +175,7 @@ function FlowPeriodicNodeCard({
   return (
     <button
       type="button"
+      id={`flow:${node.id}`}
       aria-pressed={isSelected}
       aria-description={visual === 'ok' ? 'Completed' : undefined}
       data-nc-flow-state={visual}
@@ -208,6 +214,7 @@ function FlowPeriodicNodeCard({
 
 export function ReportFlowBlock({
   flow,
+  arrival,
   title,
   renderText,
   renderMarkdown,
@@ -217,6 +224,18 @@ export function ReportFlowBlock({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeGateKey, setActiveGateKey] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const arrivalNodeId = flow.nodes.find(node => arrival?.anchorId === `flow:${node.id}`)?.id;
+  const [lastArrival, setLastArrival] = useState<FlowArrival>();
+  if (arrival !== lastArrival && (arrival === undefined || arrivalNodeId !== undefined)) {
+    setLastArrival(arrival);
+    if (arrivalNodeId !== undefined) {
+      setSelectedId(arrivalNodeId);
+      setActiveGateKey(null);
+    }
+  }
+  useLayoutEffect(() => {
+    if (arrival !== undefined && arrivalNodeId !== undefined) revealReportAnchor(arrival.anchorId);
+  }, [arrival, arrivalNodeId]);
 
   const layout = useMemo(() => buildFlowLayout(flow.nodes), [flow.nodes]);
   const periodicRows = useMemo(

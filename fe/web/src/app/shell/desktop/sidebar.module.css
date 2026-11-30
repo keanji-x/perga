@@ -266,6 +266,13 @@
       color var(--motion-quick) var(--ease-feedback);
   }
 
+  .areaRow:has(.groupActivity) {
+    grid-template-columns: minmax(0, 1fr) var(--glyph-sm);
+    gap: var(--space-1);
+  }
+
+  .groupActivity { display: grid; place-items: center; }
+
   .groupHeading,
   .newAreaAnchor { display: grid; min-inline-size: 0; margin: 0; }
 
@@ -273,6 +280,10 @@
     grid-template-columns: minmax(0, max-content) auto;
     justify-content: start;
     gap: var(--space-half);
+  }
+
+  .sectionDisclosure:has(.groupActivity) {
+    grid-template-columns: minmax(0, max-content) auto var(--glyph-sm);
   }
 
   .disclosureChevron {

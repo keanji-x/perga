@@ -38,3 +38,15 @@ it('uses explicit pending-question ownership without changing other conversation
     ['owner', 'attention'], ['other', 'working'], ['broken', 'failed'],
   ]);
 });
+
+it('orders the mobile switcher by activity, using Primary and recency to break ties', () => {
+  const conversations = [
+    { ...conversation('primary'), isLead: true },
+    { ...conversation('recent-worker'), updatedAt: 4 },
+    ...['unread', 'quiet', 'failed', 'waiting', 'worker'].map(conversation),
+  ];
+  const rows = deriveConversationList({ conversations, order: 'activity-first',
+    cards: { failed: 'failed', waiting: 'input', worker: 'working', 'recent-worker': 'working' },
+    unreadIds: new Set(['unread']) });
+  expect(rows.map(row => row.name)).toEqual(['failed', 'waiting', 'recent-worker', 'worker', 'unread', 'primary', 'quiet']);
+});

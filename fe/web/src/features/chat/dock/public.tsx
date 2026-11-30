@@ -1,5 +1,7 @@
+import { activityLabelOf, type ActivityState } from '../../../../../core/domain/activity.ts';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { conversationCommands, dispatchComposerCommand, executeComposerCommand, type ComposerCommand } from '../thread/composer-command.ts';
-import type { Dispatch, SetStateAction } from 'react';
+import { useId, type Dispatch, type SetStateAction } from 'react';
 import { useState } from '../../../ui/state/public.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
 import styles from './dock.module.css';
@@ -7,6 +9,7 @@ import styles from './dock.module.css';
 export type ChatDockRoleSlot = Readonly<{
   label: string;
   ariaLabel?: string;
+  activityState?: ActivityState;
   onOpen: () => void;
 }>;
 
@@ -28,6 +31,7 @@ export function ChatDock({
   disabled: boolean;
   roleSlot?: ChatDockRoleSlot;
 }>) {
+  const activityId = useId();
   const [commandError, setCommandError] = useState<string | null>(null);
   return (
     <form
@@ -53,8 +57,12 @@ export function ChatDock({
           type="button"
           className={styles.roleSlot}
           aria-label={roleSlot.ariaLabel ?? `Switch conversation, current: ${roleSlot.label}`}
+          aria-describedby={roleSlot.activityState === undefined ? undefined : activityId}
           onClick={roleSlot.onOpen}
         >
+          {roleSlot.activityState !== undefined && <span id={activityId}>
+            <ActivityIndicator state={roleSlot.activityState} spoken={activityLabelOf(roleSlot.activityState)} />
+          </span>}
           <span className={styles.roleLabel}>{roleSlot.label}</span>
           <span className={styles.roleChevron} aria-hidden="true">
             <Icon name="chevron-down" size="sm" />

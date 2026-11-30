@@ -6,7 +6,7 @@ import type { ConversationCreationSource,PlannerConversationScope } from '../con
 import { type ReactNode } from 'react';
 
 import type { AgentProvider, AskAnswer } from '../../../../core/domain/presentation-types.ts';
-import { type CardActivity } from '../../../../core/domain/activity.ts';
+import { type CardActivity, type TrackActivitySource } from '../../../../core/domain/activity.ts';
 import { type PendingApproval } from '../../../../core/domain/approval.ts';
 import { type OpenAsk } from '../../../../core/domain/ask.ts';
 import {
@@ -27,6 +27,7 @@ export type ConversationPanelSource = ConversationCreationSource & Readonly<{
 
     /** The kernel's per-card verdicts for the track these rows are on; required, because a caller that passes no overlay has a list on which nothing can ever be working. */
     cards: Readonly<Record<string, CardActivity>>;
+    activitySources?: readonly TrackActivitySource[];
     /** The Track these rows may be sent to. */
     rememberOn: string;
     /** Known on the Track route; Today resolves the open conversation's Track on demand. */
@@ -57,6 +58,7 @@ export type ConversationPanelSource = ConversationCreationSource & Readonly<{
  * sent there is no card id and nothing to fetch.
  */
 export type ConversationPanelOptions = Readonly<{
+  onRevealActivitySource?: (source: TrackActivitySource) => void;
   defaultRowId: string | null;
   initialOpen?: Readonly<{ rowId: string; focusComposer?: boolean }> | null;
   onPresent?: () => void;

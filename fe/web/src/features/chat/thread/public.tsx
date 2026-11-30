@@ -1,3 +1,4 @@
+import type { ChatDockRoleSlot } from '../dock/public.tsx';
 import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { Button } from '../../../ui/button/public.tsx';
 import { useHistoryPrefetch, type HistoryPrefetch } from './history-prefetch.ts';
@@ -12,7 +13,7 @@ import mobileStyles from './mobile-composer.module.css';
 // The conversation itself: a transcript and the box you write into. The unit is the
 // exchange — one thing you said and everything that came back.
 
-import { Fragment, memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { Composer } from '../../../ui/composer/public.tsx';
 import { ComposerInput } from '../../../ui/composer/input.tsx';
@@ -409,7 +410,7 @@ export function ChatComposer({
   /** Whisper-quiet single row rendered directly above the mobile composer pill (Model · Effort + Attach). */
   mobileMetaBar?: ReactNode;
   /** Fixed-width left role switcher slot rendered inside the mobile composer pill. */
-  mobileRoleSlot?: Readonly<{ label: string; ariaLabel?: string; onOpen: () => void }>;
+  mobileRoleSlot?: ChatDockRoleSlot;
   /** Something to stand immediately before Send, in the `sendActions` slot; rendered before the send-door button, not instead of it. */
   sendAdornment?: ReactNode;
   /** The composer's two slots, passed as nodes: `features-no-cross-domain` forbids importing `features/planner`. */
@@ -422,6 +423,7 @@ export function ChatComposer({
   /** The `@` menu (`useMentionTrigger`), present only where a Planner reads what is sent; the caller keeps it stable. */
   mentionTrigger?: ComposerTrigger;
 }) {
+  const activityId = useId();
   const [localDraft, setLocalDraft] = useState('');
   const draft = controlledDraft?.text ?? localDraft;
   const sendIcon = <Icon name="arrow-up" size="sm" />;
@@ -594,11 +596,15 @@ export function ChatComposer({
                 type="button"
                 className={mobileStyles.roleSlot}
                 aria-label={mobileRoleSlot.ariaLabel ?? `Switch conversation, current: ${mobileRoleSlot.label}`}
+                aria-describedby={mobileRoleSlot.activityState === undefined ? undefined : activityId}
                 onClick={(event) => {
                   event.stopPropagation();
                   mobileRoleSlot.onOpen();
                 }}
               >
+              {mobileRoleSlot.activityState !== undefined && <span id={activityId}>
+                <ActivityIndicator state={mobileRoleSlot.activityState} spoken={activityLabelOf(mobileRoleSlot.activityState)} />
+              </span>}
               <span className={mobileStyles.roleLabel}>{mobileRoleSlot.label}</span>
               <span className={mobileStyles.roleChevron} aria-hidden="true"><Icon name="chevron-down" size="sm" /></span>
             </button>

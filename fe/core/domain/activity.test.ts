@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   activityLabelOf, activityNameBit, activityStateOf, attentionOfCard, cardActivityOf, cardActivityState,
-  notificationPlainText, type ActivityState, type AttentionKind, type CardActivity,
+  notificationPlainText, priorityConversation, type ActivityState, type AttentionKind, type CardActivity,
 } from './activity.js';
 
 const ATTENTION: readonly AttentionKind[] = ['none', 'input', 'failed'];
@@ -100,4 +100,9 @@ describe('notificationPlainText', () => {
     expect(notificationPlainText("400: The 'gpt-6-astra' model requires a newer version of Codex."))
       .toBe("400: The 'gpt-6-astra' model requires a newer version of Codex.");
   });
+});
+
+it('prefers a running conversation over an unread conversation or Primary', () => {
+  const rows = [{ id: 'lead', isLead: true }, { id: 'unread' }, { id: 'worker' }];
+  expect(priorityConversation(rows, { worker: 'working' }, row => row.id === 'unread')?.id).toBe('worker');
 });

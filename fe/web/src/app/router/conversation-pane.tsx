@@ -1,3 +1,5 @@
+import { CrossSessionAttention } from '../../features/chat/thread/activity-switcher.tsx';
+import { activityOrder, cardActivityState, type ActivityState } from '../../../../core/domain/activity.ts';
 import { HStack } from '../../ui/layout/public.tsx';
 import { permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
 import { providerPresentation } from '../../../../core/domain/provider-presentation.ts';
@@ -108,6 +110,7 @@ export function useConversationPane(
   source: ConversationPanelSource,
   target: ReturnType<typeof useConversationPaneTarget>,
   options?: { onPresent?: () => void; onAdmittedMessage?: (id: string) => void; embedded?: EmbeddedConversationPresentation; onArchive?: (cardId: string, archived: boolean) => Promise<void>; onTerminal?: () => void; retainCompanion?: boolean; companionVisible?: boolean; reportComposer?: Readonly<{ ready: boolean; returnLabel: string; conversationId: string | null }>; showSideCommand?: boolean; stacked?: boolean; ownedCardIds?: readonly string[]; showTrack?: boolean; resizable?: boolean; inline?: boolean; slotId?: string; enabled?: boolean; presented?: boolean;
+    onRevealActivitySource?: ConversationPanelOptions['onRevealActivitySource'];
     workspace?: ConversationPanelOptions['workspace']; mobileSheet?: boolean; allowNewConversation?: boolean; title?: string; initialFocusRowId?: string | null;
     companion?: (group: PaneResizeGroup) => React.ReactNode; onSide?: (source: Conversation, entries: readonly TranscriptEntry[], question: string) => void | boolean },
 ) {
@@ -548,13 +551,32 @@ export function useConversationPane(
     )}
   </>, [existingId, sessionModelGroups, activeProvider, canSwitchProvider, composerView, permissionControl]);
 
+  const openConversation = useCommittedCallback(sourceScopeId, (conversation: Conversation) => {
+    options?.onPresent?.();
+    requestComposerFocus(conversation.id);
+    setOpenTarget({ kind: 'row', id: conversation.id });
+  });
+  const unreadIds = useMemo(() => new Set(rows.filter(row => receipts.isUnread('conversation', row.id,
+    row.lastTurnCompletedAt ?? null)).map(row => row.id)), [rows, receipts]);
+  const currentId = open?.id ?? dockRowId;
+  const otherSources = source.activitySources?.filter(({ target }) =>
+    target.kind === 'workspace' || currentId === null || target.sessionId !== currentId) ?? [];
+  const revealActivity = options?.inline === true || options?.embedded?.active === true
+    ? undefined : options?.onRevealActivitySource;
+  const otherConversationState = [
+    ...rows.filter(row => row.id !== currentId && row.archivedAt == null).map(row => {
+      const card = source.cards[row.id];
+      return card === undefined ? 'quiet' : cardActivityState(card);
+    }),
+    ...otherSources.filter(item => item.target.kind === 'conversation').map(item => item.state),
+  ].reduce<ActivityState>((top, state) => (activityOrder[state] < activityOrder[top] ? state : top), 'quiet');
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const mobileRoleSlotEnabled = mobileSheet || compactComposer;
   if (!mobileRoleSlotEnabled && switcherOpen) setSwitcherOpen(false);
   const activeDockRow = dockRowId === null ? null : rows.find((row) => row.id === dockRowId) ?? null;
   const mobileRoleSlot = useMemo(
-    () => mobileConversationRoleSlot(mobileRoleSlotEnabled, open ?? activeDockRow, () => setSwitcherOpen(true)),
-    [mobileRoleSlotEnabled, open, activeDockRow],
+    () => mobileConversationRoleSlot(mobileRoleSlotEnabled, open ?? activeDockRow, () => setSwitcherOpen(true), otherConversationState),
+    [mobileRoleSlotEnabled, open, activeDockRow, otherConversationState],
   );
   const mobileMetaBar = useMemo(() => (
     !mobileSheet ? undefined : (
@@ -644,6 +666,8 @@ export function useConversationPane(
         titleActions={memorySave.headerButton}
         sessionHeader={open === null ? undefined : <ConversationSessionHeader session={store.session} state={store.sessionState}
           taskId={store.taskId} readonlyReason={store.readonlyReason} workerPaused={store.workerPaused} mcpHealth={store.mcpHealth}
+          activitySwitcher={compactViewport || revealActivity === undefined ? undefined
+            : { conversations: store.conversations, currentId: open.id, otherSources, onSelect: openConversation, onReveal: revealActivity }}
           childSwitcher={directChildren.length === 0 ? undefined : { conversations: directChildren, onSelect: openConversation }}
           compactEnabled={commandEnabled('compact') && store.manualCompactSupported}
           resetEnabled={commandEnabled('reset')}
@@ -755,6 +779,7 @@ export function useConversationPane(
           <>
             {memorySave.notice}
             {mcpNotice}
+            {revealActivity !== undefined && <CrossSessionAttention sources={otherSources} onReveal={revealActivity} />}
             {actionArea}
             {store.readonlyReason === null && composerNode}
             {store.readonlyReason === 'waiting_task' && <HStack gap={1} align="center" wrap="wrap" className={footerStyles.group}>
@@ -817,24 +842,18 @@ export function useConversationPane(
           open={switcherOpen}
           onClose={() => setSwitcherOpen(false)}
           conversations={store.conversations}
-          selectedId={open?.id ?? dockRowId}
+          selectedId={currentId}
+          cards={source.cards}
+          unreadIds={unreadIds}
+          activitySources={source.activitySources}
           trackTitle={scope?.title}
-          onSelect={(conversation) => {
-            openConversation(conversation);
-          }}
+          onSelect={openConversation}
           onNew={allowNewConversation ? start : undefined}
         />
       )}
       </>
   );
 
-  const openConversation = useCommittedCallback(sourceScopeId, (conversation: Conversation) => {
-    options?.onPresent?.();
-    requestComposerFocus(conversation.id);
-    setOpenTarget({ kind: 'row', id: conversation.id });
-  });
-  const unreadIds = useMemo(() => new Set(rows.filter(row => receipts.isUnread('conversation', row.id,
-    row.lastTurnCompletedAt ?? null)).map(row => row.id)), [rows, receipts]);
   const markAllRead = useCommittedCallback(sourceScopeId, () => {
     for (const row of rows) {
       if (unreadIds.has(row.id)) receipts.markRead('conversation', row.id, row.lastTurnCompletedAt ?? 0);

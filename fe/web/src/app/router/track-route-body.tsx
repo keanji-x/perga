@@ -1,5 +1,4 @@
 import type { TrackAggregateSnapshotDto } from "../../../../core/api/perga-v1.ts";
-import { priorityConversation } from '../../../../core/domain/activity.ts';
 import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../core/domain/failure-class.ts';
 import { TemplateProtocolBar } from '../../features/report/template-protocol/public.tsx';
 import { useTrackClosedControl } from '../../features/track/page/closed-control.ts';
@@ -21,6 +20,7 @@ import { useTrackViews, useTrackViewState } from './track-view-state.tsx';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
+import { priorityConversation, type TrackActivitySource } from '../../../../core/domain/activity.ts';
 import { NO_PENDING_APPROVALS } from '../../../../core/domain/approval.ts';
 import { openAsksOf } from '../../../../core/domain/ask.ts';
 import {
@@ -195,6 +195,7 @@ export function TrackRouteBody({
       executionTargetId: snapshot.track.executionTargetId,
       /* The track's own overlay-derived verdicts (`toTrack(detail, detailActivity)`). */
       cards: track.cards,
+      activitySources: track.activitySources,
       /* These rows are on a track the reader can be sent to, so Today may hold and
                open them; the store checks each row's `trackId` against this. */
       rememberOn: track.id,
@@ -227,6 +228,7 @@ export function TrackRouteBody({
     },
     {
       initialOpen: plannerInitialOpen,
+      onRevealActivitySource: revealActivitySource,
       workspace: { waiting: workspaceWaiting, notice: workspaceNotice },
       defaultRowId: effectiveCenter === undefined ? null : plannerCard?.id ?? null,
       onPresent: effectiveCenter?.onOpenAssistant,
@@ -269,7 +271,11 @@ export function TrackRouteBody({
   /* Every report arrival follows the current committed content boundary. */
   const arrivalAnchorId = useRouteHash();
   const reportAnchorIntent = useRouterState({ select: (state) => state.location.state.ncReportAnchorIntent });
-  useTrackReportArrival(arrivalAnchorId, reportAnchorIntent, reportPresentation.current);
+  const reportCurrent = reportPresentation.current;
+  const flowArrival = useMemo(() => reportCurrent && arrivalAnchorId?.startsWith('flow:')
+    ? { anchorId: arrivalAnchorId, intent: reportAnchorIntent } : undefined,
+  [reportCurrent, arrivalAnchorId, reportAnchorIntent]);
+  useTrackReportArrival(flowArrival === undefined ? arrivalAnchorId : null, reportAnchorIntent, reportPresentation.current);
   const openReportLink = (target: ReportLinkTarget) => {
     if (target.trackId === track.id) {
       // A report anchor opens the report itself.
@@ -304,12 +310,26 @@ export function TrackRouteBody({
   const openReportAnchor = (blockId: string) => {
     go({ name: 'track', trackId: track.id, blockId });
   };
+  function revealActivitySource({ target }: TrackActivitySource) {
+    const sessionId = target.kind === 'workspace' ? null : target.sessionId;
+    if (sessionId != null && (target.kind === 'conversation' || rows.some(row => row.id === sessionId))) {
+      effectiveCenter?.onOpenAssistant();
+      registry.requestOpen(sessionId, { focusComposer: false });
+      return;
+    }
+    const anchor = target.kind === 'workspace' ? 'workspace-setup'
+      : target.kind === 'task' ? target.blockId : undefined;
+    if (anchor === undefined) return;
+    chat.close();
+    openReportAnchor(anchor);
+  }
   const openRelatedTrack = (trackId: string) => { go({ name: 'track', trackId }); };
 
   const openConversation = (destination: (typeof rows)[number] | undefined) => {
     if (destination === undefined) { chat.startConversation(); return; }
     chat.openConversation(destination);
   };
+  const hasPanelActivity = track.activitySources.some(source => source.state !== 'working' || source.kind === 'task_running');
   const emptyState = workspaceWaiting ? 'workspace-waiting'
     : track.working ? 'working'
     : rows.some(row => (row.turns ?? 0) > 0 || row.lastTurnCompletedAt != null) ? 'conversing' : 'blank';
@@ -323,6 +343,7 @@ export function TrackRouteBody({
         trackId={track.id}
         openedAt={navigationCompletedAt}
         templateViews={templateViews}
+        flowArrival={flowArrival}
         taskRows={tasks}
         rail={<ReportOutline items={outline} />}
 
@@ -348,7 +369,7 @@ export function TrackRouteBody({
       fillReading={centerActive}
       articleMasthead={effectiveCenter === undefined}
       hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && terminals.length === 0
-        && tasks.length === 0 && fileViewer.recent === undefined}
+        && !hasPanelActivity && tasks.length === 0 && fileViewer.recent === undefined}
       showWorkspaceIsolation={showWorkspaceIsolation}
       shareLinks={undefined}
       progressDisclosure={progressDisclosure}
@@ -364,6 +385,7 @@ export function TrackRouteBody({
       mobileTitleReadView={openReportArea === undefined ? undefined : (controls) => <TrackSelector track={track} controls={controls}
         onOpenTracks={() => openReportArea('report-title')} onVisible={restoreReturnFocus} />}
       track={track}
+      onRevealActivitySource={revealActivitySource}
       onOpenOriginTrack={openRelatedTrack}
       canReopenTrack={canReopenTrack}
       canCloseTrack={canCloseTrack}
@@ -395,8 +417,10 @@ export function TrackRouteBody({
         {effectiveCenter !== undefined && <div className={mobileChatStyles.embeddedSlot} hidden={!centerActive}>
           {effectiveCenter.render(<div ref={setCenterHost} className={mobileChatStyles.embeddedSlot} />)}
         </div>}
-        {!centerActive && <>{(!chat.isOpen || chat.selectedConversationId !== plannerCard?.id) && workspaceNotice}
-        {reportRegion}</>}
+        {workspaceNotice != null && (arrivalAnchorId === 'workspace-setup'
+          || (!centerActive && (!chat.isOpen || chat.selectedConversationId !== plannerCard?.id)))
+          && <div id="workspace-setup">{workspaceNotice}</div>}
+        {!centerActive && reportRegion}
       </>}
       mobileChatComposer={chat.dock}
       onMarkAllConversationsRead={!centerActive || rows.length > 1 ? chat.markAllRead : undefined}
