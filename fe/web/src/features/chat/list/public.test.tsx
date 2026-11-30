@@ -83,7 +83,7 @@ describe('conversation rows read activity.cards, not session state', () => {
 });
 
 
-it('distinguishes Lead and Assistant by their declared role even when their names are swapped', () => {
+it('distinguishes Primary and Assistant by their declared role even when their names are swapped', () => {
   const onOpen = vi.fn();
   const planner = conversation({ id: 'planner', title: 'Assistant', kind: 'agent', isLead: true });
   const assistant = conversation({ id: 'assistant', title: 'Planner', kind: 'agent' });
@@ -91,12 +91,13 @@ it('distinguishes Lead and Assistant by their declared role even when their name
   const plannerRow = screen.getByRole('button', { name: 'Conversation Assistant' });
   const assistantRow = screen.getByRole('button', { name: 'Conversation Planner' });
   const description = (row: HTMLElement) => document.getElementById(row.getAttribute('aria-describedby') ?? '')?.textContent;
-  expect(description(plannerRow)).toBe('Lead');
-  expect(plannerRow.title).toBe('Lead: Assistant');
+  expect(description(plannerRow)).toBe('Primary');
+  expect(plannerRow.title).toBe('Primary: Assistant');
   expect(assistantRow.title).toBe('Assistant: Planner');
   expect(description(assistantRow)).toBe('Assistant');
   expect(plannerRow.textContent).toContain('Primary');
-  expect(plannerRow.querySelector('svg')?.innerHTML).toBe(assistantRow.querySelector('svg')?.innerHTML);
+  expect(plannerRow.querySelector('svg')?.classList.contains('lucide-compass')).toBe(true);
+  expect(assistantRow.querySelector('svg')?.classList.contains('lucide-message-square')).toBe(true);
   plannerRow.click(); assistantRow.click();
   expect(onOpen.mock.calls).toEqual([[planner], [assistant]]);
 });

@@ -19,8 +19,9 @@ it('gives the daily mobile page one header and opens its scoped conversation swi
   const headers = [...document.querySelectorAll('[data-nc-mobile-header]')].filter(header => header.getBoundingClientRect().width > 0);
   expect(headers).toHaveLength(1);
   await page.getByRole('button', { name: /^Switch conversation,/ }).click();
-  await expect.element(page.getByRole('heading', { name: 'Switch conversation', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^Lead/ }).click();
+  const switcher = page.getByRole('dialog', { name: 'Switch conversation', exact: true });
+  await expect.element(switcher.getByRole('heading', { name: 'Switch conversation', exact: true })).toBeVisible();
+  await switcher.getByRole('button', { name: /^Primary: Daily Planner conversation/ }).click();
   await expect.element(page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true })).toBeVisible();
 });
 

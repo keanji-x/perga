@@ -20,7 +20,7 @@ it('separates conversation switcher from workspace navigation and hands a select
   await expect.element(switcher).toBeVisible();
   expect(page.getByRole('searchbox').query()).toBeNull();
   await expect.element(page.getByRole('button', { name: 'New conversation', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: /^Lead/ }).click();
+  await switcher.getByRole('button', { name: /^Primary: Daily Planner conversation/ }).click();
   await expect.poll(() => switcher.query()).toBeNull();
   await expect.element(page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true })).toBeVisible();
   expect(requests.filter((request) => request.method !== 'GET')).toHaveLength(0);

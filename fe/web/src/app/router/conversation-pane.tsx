@@ -478,7 +478,7 @@ export function useConversationPane(
     }),
     ...plannerCommands?.(composerStop),
     mem: memorySave.commandBinding,
-    planner: plannerSwitchBinding,
+    primary: plannerSwitchBinding,
     ...Object.fromEntries((['stop', 'compact', 'reconnect', 'reset'] as const).map(command => [command, {
       execute: () => { if (!commandEnabled(command)) return;
         if (command === 'stop') interrupt(); else if (command === 'compact') compact();

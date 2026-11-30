@@ -162,12 +162,12 @@ function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, chi
   const name = conversationDisplayTitle(conversation);
   const active = conversation.id === activeId;
   const primary = conversation.isLead === true;
-  const role = primary ? 'Lead' : CONVERSATION_KIND_LABEL[conversation.kind];
+  const role = primary ? 'Primary' : CONVERSATION_KIND_LABEL[conversation.kind];
   const description = [name === role ? null : role, activity === 'working' ? null : activityLabelOf(activity)].filter(Boolean).join(' · ');
   const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
   const suffix = primary ? (count === undefined ? 'Primary' : `Primary · ${count}`) : count;
   return <ContextConversationItem conversation={conversation} onArchive={onArchive}
-    icon="chat" label={name} companion={{ child, disclosure, suffix, activity }}
+    icon={primary ? 'primary' : 'chat'} label={name} companion={{ child, disclosure, suffix, activity }}
     trailing={activity === 'quiet' ? undefined : <ActivityIndicator state={activity} />}
     selected={active} buttonProps={{
       'aria-label': `Conversation ${name}${activity === 'working' ? ', working' : ''}`,

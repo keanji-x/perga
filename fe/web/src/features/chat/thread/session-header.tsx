@@ -42,7 +42,7 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
   onArchive?: () => void;
   childSwitcher?: Readonly<{ conversations: readonly Conversation[]; onSelect: (conversation: Conversation) => void }>;
 }>) {
-  const roleLabel = session === null ? null : taskId !== null ? 'Worker' : session.isLead ? 'Lead' : 'Assistant';
+  const roleLabel = session === null ? null : taskId !== null ? 'Worker' : session.isLead ? 'Primary' : 'Assistant';
   // Live execution phases and background task liveness belong to the bottom turn status bar.
   // Keep the header quiet unless a session-level condition or readonly lock needs attention.
   const sessionNotice: Readonly<{ label: string; tone: StatusTone }> | null = state === 'unknown'

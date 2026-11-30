@@ -27,7 +27,7 @@ async function type(input: HTMLElement, text: string) {
   const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
   await act(async () => { fireEvent.input(input); await Promise.resolve(); });
 }
-async function submit(input: HTMLElement, text = '/planner') {
+async function submit(input: HTMLElement, text = '/primary') {
   await type(input, text); fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 }
 const writes = (fixture: ReturnType<typeof renderPlannerSwitchFixture>) => fixture.requests.filter(request => request.method === 'PATCH' && typeof request.body === 'object' && request.body !== null && 'leadSessionId' in request.body);
@@ -48,17 +48,17 @@ it.each(['/track/daily?panel=conversations', '/'])('switches the selected Assist
 });
 
 it('refuses arguments before any write and keeps the command draft', async () => {
-  const fixture = renderPlannerSwitchFixture(); const input = await open(); await submit(input, '/planner now');
-  await screen.findByText('Use /planner without arguments.');
-  await waitFor(() => expect(input.textContent).toBe('/planner now')); expect(writes(fixture)).toHaveLength(0);
+  const fixture = renderPlannerSwitchFixture(); const input = await open(); await submit(input, '/primary now');
+  await screen.findByText('Use /primary without arguments.');
+  await waitFor(() => expect(input.textContent).toBe('/primary now')); expect(writes(fixture)).toHaveLength(0);
 });
 
 it('shows the specific refusal and blocking role, preserves draft, and never retries', async () => {
   const fixture = renderPlannerSwitchFixture({ switch: () => ({ status: 409, statusText: 'Conflict',
     body: { error: 'busy', code: 'planner_pending_messages', card_id: 'daily-planner' } }) });
   const input = await open(); await submit(input);
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Wait for pending messages to finish. (Original Planner: Daily Planner conversation)'));
-  await waitFor(() => expect(input.textContent).toBe('/planner')); expect(writes(fixture)).toHaveLength(1);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Wait for pending messages to finish. (Current Primary: Daily Planner conversation)'));
+  await waitFor(() => expect(input.textContent).toBe('/primary')); expect(writes(fixture)).toHaveLength(1);
 });
 
 it('releases an offline refusal before reconciliation, restores the draft, and never resends', async () => {
@@ -78,13 +78,13 @@ it('releases an offline refusal before reconciliation, restores the draft, and n
   try {
     act(() => { finish(); });
     await waitFor(() => expect(screen.getByRole('alert').textContent)
-      .toContain('Resolve the open questions first. (Original Planner: Daily Planner conversation)'));
-    await waitFor(() => expect(input.textContent).toBe('/planner'));
+      .toContain('Resolve the open questions first. (Current Primary: Daily Planner conversation)'));
+    await waitFor(() => expect(input.textContent).toBe('/primary'));
     expect(writes(fixture)).toHaveLength(1);
     // A new explicit intent can proceed after the pending guard has been released.
     await submit(input);
-    await screen.findByText('Planner switching was not sent.');
-    await waitFor(() => expect(input.textContent).toBe('/planner')); expect(writes(fixture)).toHaveLength(1);
+    await screen.findByText('Primary switching was not sent.');
+    await waitFor(() => expect(input.textContent).toBe('/primary')); expect(writes(fixture)).toHaveLength(1);
   } finally {
     act(() => { releaseReads.forEach(release => release()); });
     onlineManager.setOnline(true);
@@ -107,13 +107,13 @@ it.each(['success', 'response lost'])('settles %s offline as unconfirmed without
   onlineManager.setOnline(false);
   try {
     act(() => { finish(); });
-    await screen.findByText('Planner switching is unconfirmed. Refresh to check.');
-    await waitFor(() => expect(input.textContent).toBe('/planner'));
+    await screen.findByText('Primary switching is unconfirmed. Refresh to check.');
+    await waitFor(() => expect(input.textContent).toBe('/primary'));
     expect(fixture.requests.filter(request => request.method === 'GET' &&
       (request.path === '/api/v1/tracks/daily' || request.path === '/api/v1/tracks/daily/sessions')).length).toBeGreaterThan(1);
     expect(writes(fixture)).toHaveLength(1);
     await submit(input);
-    await screen.findByText('Planner switching was not sent.');
+    await screen.findByText('Primary switching was not sent.');
     expect(writes(fixture)).toHaveLength(1);
   } finally { onlineManager.setOnline(true); }
 });
@@ -142,7 +142,7 @@ it('does not put a late refusal in another composer and restores only the origin
   act(() => { finish(); });
   expect(input.textContent).toBe('Other draft'); expect(screen.queryByRole('alert')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Close conversation' }));
-  input = await open(); await waitFor(() => expect(input.textContent).toBe('/planner'));
+  input = await open(); await waitFor(() => expect(input.textContent).toBe('/primary'));
 });
 
 it.each(['response lost', 'decode'])('reconciles %s without resubmitting and reports unconfirmed', async mode => {
@@ -151,28 +151,28 @@ it.each(['response lost', 'decode'])('reconciles %s without resubmitting and rep
     return { status: 200, statusText: 'OK', body: {} };
   } });
   await submit(await open());
-  await screen.findByText('Planner switching is unconfirmed. Refresh to check.');
+  await screen.findByText('Primary switching is unconfirmed. Refresh to check.');
   expect(writes(fixture)).toHaveLength(1);
 });
 
-it('does not offer planner in the current Planner composer', async () => {
+it('does not offer /primary in the current Primary composer', async () => {
   renderPlannerSwitchFixture(); const input = await open('Daily Planner conversation'); await type(input, '/');
   await screen.findByRole('listbox', { name: 'Commands' });
-  expect(screen.queryByRole('option', { name: /^planner/ })).toBeNull();
+  expect(screen.queryByRole('option', { name: /^primary/ })).toBeNull();
 });
 
-it.each(['/planner', '/planner now'])('never sends unavailable typed %s from the Planner composer', async command => {
+it.each(['/primary', '/primary now'])('never sends unavailable typed %s from the Primary composer', async command => {
   const fixture = renderPlannerSwitchFixture(); const input = await open('Daily Planner conversation');
   await submit(input, command);
-  await screen.findByText('Planner switching is not available in this conversation.');
+  await screen.findByText('Primary switching is not available in this conversation.');
   await waitFor(() => expect(input.textContent).toBe(command)); expect(writes(fixture)).toHaveLength(0);
 });
 
-it.each(['/planner', '/planner now'])('recognizes unavailable %s without a scope binding', async command => {
+it.each(['/primary', '/primary now'])('recognizes unavailable %s without a scope binding', async command => {
   const send = vi.fn();
   render(<ChatComposer onSend={send} commands={conversationCommands({})} />);
   const input = screen.getByRole('textbox', { name: 'Message' }); await submit(input, command);
-  await screen.findByText('Planner switching is not available in this conversation.');
+  await screen.findByText('Primary switching is not available in this conversation.');
   await waitFor(() => expect(input.textContent).toBe(command)); expect(send).not.toHaveBeenCalled();
 });
 
@@ -181,8 +181,8 @@ it('reports a definitely unsent switch without a POST', async () => {
   onlineManager.setOnline(false);
   try {
     await submit(input);
-    await screen.findByText('Planner switching was not sent.');
-    await waitFor(() => expect(input.textContent).toBe('/planner')); expect(writes(fixture)).toHaveLength(0);
+    await screen.findByText('Primary switching was not sent.');
+    await waitFor(() => expect(input.textContent).toBe('/primary')); expect(writes(fixture)).toHaveLength(0);
   } finally { onlineManager.setOnline(true); }
 });
 
@@ -202,7 +202,7 @@ it('uses the selected scope rather than the page Track, reads an uncached pair o
   const hook = renderHook(() => usePlannerSwitchControl(transport, createUnauthorizedChannel({ enqueue: task => task() }), {
     id: 'actual-track', cardId: 'second-planner', provider: 'codex', kind: 'agent', isLead: false, cardTitle: null, updatedAt: 2,
   }), { wrapper });
-  await act(async () => { await expect(hook.result.current()).rejects.toThrow('The Planner changed.'); });
+  await act(async () => { await expect(hook.result.current()).rejects.toThrow('The Primary changed.'); });
   expect(requests.filter(request => request.method === 'PATCH').map(({ path, body }) => ({ path, body }))).toEqual([{
     path: '/api/v1/tracks/actual-track', body: { leadSessionId: 'second-planner' },
   }]);
@@ -229,7 +229,7 @@ it('does not pause or write when the uncached detail preflight fails offline', a
   act(() => { outcome = hook.result.current().then(() => undefined, error => { failure = error; }); });
   try {
     await waitFor(() => expect(failure).toBeInstanceOf(Error));
-    expect((failure as Error).message).toContain('Planner switching is unconfirmed.');
+    expect((failure as Error).message).toContain('Primary switching is unconfirmed.');
   } finally { onlineManager.setOnline(true); await act(async () => { await outcome; await paused; }); }
   expect(preflightRequests.map(request => request.method)).toEqual(['GET']);
   expect(writes(fixture)).toHaveLength(0); expect(input.textContent).toBe('');
@@ -302,6 +302,6 @@ it.each(['missing-target', 'still-lead', 'valid'] as const)('confirms a switch f
   }), { wrapper });
   await act(async () => {
     if (mode === 'valid') expect(await hook.result.current()).toBe(true);
-    else await expect(hook.result.current()).rejects.toThrow('Planner switching is unconfirmed.');
+    else await expect(hook.result.current()).rejects.toThrow('Primary switching is unconfirmed.');
   });
 });
