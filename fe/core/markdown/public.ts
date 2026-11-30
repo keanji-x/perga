@@ -1,9 +1,13 @@
-import { fromMarkdown } from 'mdast-util-from-markdown';
+import { LinkifyIt } from 'linkify-it';
+import type { Parent, RootContent } from 'mdast';
+import { fromMarkdown, type Transform } from 'mdast-util-from-markdown';
+import type { Construct, Event, State, Token, TokenizeContext } from 'micromark-util-types';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
+import type {} from 'micromark-extension-gfm-autolink-literal';
+import type {} from 'micromark-extension-gfm-strikethrough';
 import { mathFromMarkdown } from 'mdast-util-math';
 import { math } from 'micromark-extension-math';
-import { parseGitHubReferenceUrl } from '../domain/issue-url.js';
 
 export type MarkdownDepth = 1 | 2 | 3 | 4 | 5 | 6;
 export type MarkdownPosition = Readonly<{
@@ -267,19 +271,9 @@ function referenceLiteral(node: MdNode): string {
 }
 
 function normalizeInlines(nodes: readonly MdNode[] | undefined, definitions: ReadonlyMap<string, Definition>): readonly NormalizedInline[] {
-  return (nodes ?? []).flatMap((node): readonly NormalizedInline[] => {
+  return (nodes ?? []).flatMap((node) => {
     const normalized = normalizeInline(node, definitions);
-    if (normalized === null) return [];
-    // The GFM text transform can generate bare links after tokenization, without positions.
-    if (node.type === 'link' && node.position === undefined && normalized.type === 'link') {
-      const { destination, position } = normalized;
-      const url = githubAutolinkPrefix(destination);
-      if (url !== null) return [
-        { ...normalized, destination: url, children: [{ type: 'text', value: url, position }] },
-        { type: 'text', value: destination.slice(url.length), position },
-      ];
-    }
-    return [normalized];
+    return normalized === null ? [] : [normalized];
   });
 }
 
@@ -454,60 +448,338 @@ function isInvalidInlineMath(source: string, start: number, end: number, boundar
   );
 }
 
-function githubAutolinkPrefix(source: string, offset = 0): string | null {
-  const candidate = /https:\/\/github\.com\/[\w./-]*\d(?=[（），。])/iy;
-  candidate.lastIndex = offset;
-  const url = candidate.exec(source)?.[0];
-  return url !== undefined && parseGitHubReferenceUrl(url) !== null ? url : null;
+const wwwPrefixLength = 'www.'.length;
+
+function webLinkifier(): LinkifyIt {
+  return new LinkifyIt({ fuzzyEmail: false, urlAuth: true }).add('www.', {
+    // WWW literals have a prefix but no scheme. The library's relative URL
+    // validator accepts a hostname at an offset and applies the same path rules.
+    validate: (text, offset, linkify) => Math.max(0, linkify.testSchemaAt(text, '//', offset - wwwPrefixLength) - wwwPrefixLength),
+  });
 }
 
-function gfmExtensions(source: string): ReturnType<typeof gfm>[] {
-  const base = gfm();
-  const lowercaseH = 'h'.charCodeAt(0);
-  const constructs = base.text?.[lowercaseH];
-  const protocol = (Array.isArray(constructs) ? constructs : [constructs])
-    .find(construct => construct?.name === 'protocolAutolink');
-  if (protocol === undefined) return [base];
-  // Micromark omits a leading BOM from its source offsets.
-  const bomLength = source.startsWith('\uFEFF') ? 1 : 0;
+function isNonAsciiPunctuation(code: number | null | undefined): boolean {
+  return code != null && code > 127 && /\p{P}/u.test(String.fromCodePoint(code));
+}
 
-  // GFM checks the preceding character and open labels before consuming the first character.
-  // Stop the lookahead there to avoid rescanning the rest of a line for each link.
-  const startsProtocol: typeof protocol = {
-    partial: true,
-    tokenize(effects, ok, nok) {
-      const offset = this.now().offset;
-      const start = protocol.tokenize.call(this, effects, ok, nok);
-      return code => {
-        const next = start(code);
-        return this.now().offset > offset ? ok : next;
-      };
-    },
-  };
-  const githubLink: typeof protocol = {
+function insideOpenLabel(events: Event[], checked: WeakMap<Token, Token | null>): boolean {
+  const last = events.at(-1)?.[1];
+  if (last === undefined) return false;
+  let open = null;
+  for (let index = events.length - 1; index >= 0; index--) {
+    const [kind, token] = events[index];
+    const cached = checked.get(token);
+    if (cached === null || (cached !== undefined && !cached._balanced)) {
+      open = cached;
+      break;
+    }
+    if (kind === 'exit' && (token.type === 'link' || token.type === 'image')) {
+      // Label resolution moves the already-parsed label events inside this
+      // media token. Ignore their cached openers when inspecting outer text.
+      while (--index > 0 && events[index][1] !== token) { /* skip label */ }
+    } else if ((token.type === 'labelLink' || token.type === 'labelImage') && !token._balanced) {
+      open = token;
+      break;
+    }
+  }
+  checked.set(last, open);
+  return open !== null;
+}
+
+function nativeDelimiter(context: TokenizeContext, code: number): Construct | undefined {
+  const entry = context.parser.constructs.text[code];
+  return (Array.isArray(entry) ? entry : [entry]).find(construct => (
+    construct?.name === 'attention' || construct?.name === 'strikethrough'
+  ));
+}
+
+type Delimiter = { key: string; token: Token };
+
+type DelimiterPrefix = {
+  eventCount: number;
+  firstDelimiter?: 'attention' | 'strikethrough';
+  pending: Map<string, Token[]>;
+  deferredOpeners: Set<number>;
+  deferred: { delimiters: Delimiter[]; hasCloser: boolean }[];
+};
+
+function resolveDelimiterBatch(context: TokenizeContext, prefix: DelimiterPrefix, added: Delimiter[]) {
+  const attention = nativeDelimiter(context, '*'.charCodeAt(0))?.resolveAll;
+  const strikethrough = nativeDelimiter(context, '~'.charCodeAt(0))?.resolveAll;
+  const resolvers = prefix.firstDelimiter === 'attention' ? [attention, strikethrough] : [strikethrough, attention];
+  const firstAdded = added[0].token.start.offset;
+  const selected = new Map<string, number>();
+
+  for (;;) {
+    const previous = [...selected].flatMap(([key, count]) =>
+      (prefix.pending.get(key) ?? []).slice(-count).map(token => ({ key, token })),
+    );
+    previous.sort((left, right) => left.token.start.offset - right.token.start.offset);
+    const originals = new Map<Token, Delimiter>();
+    let events: Event[] = previous.concat(added).flatMap(delimiter => {
+      const copy = { ...delimiter.token };
+      originals.set(copy, delimiter);
+      return [['enter', copy, context], ['exit', copy, context]];
+    });
+    for (const resolve of resolvers) events = resolve?.(events, context) ?? events;
+
+    let depth = 0;
+    let coveredFrom = Infinity;
+    const closed = new Map<number, number>();
+    const earlierScopes: Token[] = [];
+    const openers: Delimiter[] = [];
+    for (const [index, [kind, token]] of events.entries()) {
+      if (token.type === 'emphasis' || token.type === 'strong' || token.type === 'strikethrough') {
+        depth += kind === 'enter' ? 1 : -1;
+        const earlier = (token.type === 'strikethrough') === (prefix.firstDelimiter === 'strikethrough');
+        if (kind === 'enter' && earlier && token.start.offset >= (earlierScopes.at(-1)?.end.offset ?? 0)) {
+          earlierScopes.push(token);
+        }
+        if (kind === 'exit') {
+          const closer = events[index - 1][1];
+          closed.set(closer.start.offset, closer.end.offset);
+          // A pair reaching into the previous prefix hides other openers
+          // inside it, including those in buckets we did not need to read.
+          if (closer.start.offset >= firstAdded) coveredFrom = Math.min(coveredFrom, token.start.offset);
+        }
+      }
+      const original = originals.get(token);
+      if (depth === 0 && kind === 'enter' && token._open && original && token.type === 'data') {
+        openers.push({ key: original.key, token: { ...token, type: original.token.type } });
+      }
+    }
+
+    // Completed local pairs cannot use earlier openers. Only widen the
+    // snapshot for a marker whose new closer was not fully used as a closer.
+    const widen = new Set<string>();
+    let scopeIndex = 0;
+    for (const { key, token } of added) {
+      if (!token._close || (selected.get(key) ?? 0) >= (prefix.pending.get(key)?.length ?? 0)) continue;
+      let scope = earlierScopes[scopeIndex];
+      while (scope && scope.end.offset <= token.start.offset) scope = earlierScopes[++scopeIndex];
+      const later = (token.type === 'strikethroughSequenceTemporary') !== (prefix.firstDelimiter === 'strikethrough');
+      // The first resolver already isolated this later delimiter inside a
+      // completed span. No opener outside that span can affect the prefix.
+      if (later && scope && scope.start.offset <= token.start.offset && token.end.offset <= scope.end.offset) continue;
+      let offset = token.start.offset;
+      while (offset < token.end.offset) {
+        const end = closed.get(offset);
+        if (end === undefined) {
+          widen.add(key);
+          break;
+        }
+        offset = end;
+      }
+    }
+    if (widen.size > 0) {
+      for (const key of widen) {
+        const count = selected.get(key) ?? 0;
+        selected.set(key, Math.min(prefix.pending.get(key)?.length ?? 0, Math.max(1, count * 2)));
+      }
+      continue;
+    }
+
+    for (const [key, tokens] of prefix.pending) {
+      tokens.length -= selected.get(key) ?? 0;
+      while ((tokens.at(-1)?.start.offset ?? -1) >= coveredFrom) tokens.pop();
+    }
+    return openers;
+  }
+}
+
+function openDelimiter(
+  context: TokenizeContext,
+  prefixes: WeakMap<TokenizeContext, DelimiterPrefix>,
+  marker: number,
+): string | undefined {
+  let prefix = prefixes.get(context);
+  if (prefix === undefined) {
+    prefix = { eventCount: 0, pending: new Map(), deferredOpeners: new Set(), deferred: [] };
+    prefixes.set(context, prefix);
+  }
+
+  // Read only new events, outside open labels. Resolved link/image labels
+  // hide their raw delimiter tokens from their enclosing text scope.
+  const added: Delimiter[] = [];
+  let hasCloser = false;
+  for (let index = prefix.eventCount; index < context.events.length; index++) {
+    const [kind, token] = context.events[index];
+    if (kind !== 'enter') continue;
+    const attention = token.type === 'attentionSequence';
+    const strikethrough = token.type === 'strikethroughSequenceTemporary';
+    // Micromark registers each resolver on its first successful token.
+    if (prefix.firstDelimiter === undefined) {
+      if (attention || token.type === 'emphasisSequence' || token.type === 'strongSequence') {
+        prefix.firstDelimiter = 'attention';
+      } else if (strikethrough || token.type === 'strikethroughSequence') {
+        prefix.firstDelimiter = 'strikethrough';
+      }
+    }
+    if (attention || strikethrough) {
+      const sequence = context.sliceSerialize(token);
+      // Native strikethrough pairs equal-length sequences; attention can
+      // pair different run lengths of the same character.
+      added.push({ key: strikethrough ? sequence : sequence[0], token });
+      if (token._open) prefix.deferredOpeners.add(sequence.charCodeAt(0));
+      hasCloser ||= Boolean(token._close);
+    }
+  }
+  prefix.eventCount = context.events.length;
+  if (added.length > 0) prefix.deferred.push({ delimiters: added, hasCloser });
+  const hasPendingOpener = [...prefix.pending].some(([key, tokens]) => key.charCodeAt(0) === marker && tokens.length > 0);
+  if (!prefix.deferredOpeners.has(marker) && !hasPendingOpener) return undefined;
+
+  // Preserve the parser's existing batch boundaries if a later URL needs
+  // the deferred history. Without an opener we can leave the URL intact.
+  for (const batch of prefix.deferred) {
+    const openers = batch.hasCloser ? resolveDelimiterBatch(context, prefix, batch.delimiters) : batch.delimiters;
+    for (const { key, token } of openers) {
+      if (!token._open) continue;
+      const tokens = prefix.pending.get(key);
+      if (tokens === undefined) prefix.pending.set(key, [token]);
+      else tokens.push(token);
+    }
+  }
+  prefix.deferred.length = 0;
+  prefix.deferredOpeners.clear();
+  let opener: Token | undefined;
+  for (const [key, tokens] of prefix.pending) {
+    const tail = tokens.at(-1);
+    if (tail && key.charCodeAt(0) === marker && (!opener || tail.start.offset > opener.start.offset)) opener = tail;
+  }
+  return opener && context.sliceSerialize(opener);
+}
+
+function bareLinkConstruct(source: string, linkify: LinkifyIt): Construct {
+  const checkedLabels = new WeakMap<Token, Token | null>();
+  const delimiterPrefixes = new WeakMap<TokenizeContext, DelimiterPrefix>();
+  return {
     tokenize(effects, ok, nok) {
       const start = this.now().offset;
-      const url = githubAutolinkPrefix(source, start + bomLength);
-      if (url === null) return nok;
-      const end = start + url.length;
+      const match = linkify.matchAtStart(source.slice(start));
+      // Let native GFM handle ordinary links, including its trailing Markdown
+      // markers. Only intervene at a Unicode punctuation boundary it misses.
+      if (match === null || !isNonAsciiPunctuation(source.codePointAt(start + match.lastIndex))
+        || insideOpenLabel(this.events, checkedLabels)) return nok;
+
+      const marker = match.raw.charCodeAt(match.raw.length - 1);
+      const delimiter = nativeDelimiter(this, marker);
+      const opener = delimiter === undefined ? undefined : openDelimiter(this, delimiterPrefixes, marker);
+      let end = start + match.lastIndex;
+      const content = match.schema === 'www.' ? 'literalAutolinkWww' : 'literalAutolinkHttp';
       const consume: typeof ok = code => {
         if (this.now().offset === end) {
-          effects.exit('autolinkProtocol');
-          effects.exit('autolink');
+          effects.exit(content);
+          effects.exit('literalAutolink');
           return ok(code);
         }
+        if (code === null || code < 0) return nok(code);
         effects.consume(code);
         return consume;
       };
-      const begin: typeof ok = code => {
-        effects.enter('autolink');
-        effects.enter('autolinkProtocol');
+      const begin: State = code => {
+        effects.enter('literalAutolink');
+        effects.enter(content);
         return consume(code);
       };
-      return effects.check(startsProtocol, begin, nok);
+      if (delimiter === undefined || !opener || !match.raw.endsWith(opener)) return begin;
+
+      // Probe the real suffix with the native tokenizer. It determines
+      // whether these characters can close in their actual source context.
+      const closerStart = end - opener.length;
+      return effects.check({
+        partial: true,
+        tokenize(probe, yes, no) {
+          const read: State = code => {
+            if (this.now().offset === closerStart) {
+              probe.exit('data');
+              return delimiter.tokenize.call(this, probe, next => {
+                if (this.events.at(-1)?.[1]._close) end = closerStart;
+                return yes(next);
+              }, no)(code);
+            }
+            if (code === null || code < 0) return no(code);
+            probe.consume(code);
+            return read;
+          };
+          return code => {
+            probe.enter('data');
+            return read(code);
+          };
+        },
+      }, begin, begin);
     },
   };
-  return [base, { text: { [lowercaseH]: githubLink, ['H'.charCodeAt(0)]: githubLink } }];
+}
+
+function adjustGfmFallbackLinks(linkify: LinkifyIt): Transform {
+  function visit(node: RootContent): RootContent[] {
+    if (node.type !== 'link') {
+      if ('children' in node && node.type !== 'linkReference') visitChildren(node);
+      return [node];
+    }
+
+    const label = node.children[0];
+    if (node.position !== undefined || node.children.length !== 1 || label?.type !== 'text'
+      || node.url.startsWith('mailto:')) return [node];
+
+    // GFM may place several adjacent URLs in a single positionless link.
+    const matches = (linkify.match(label.value) ?? []).filter(({ schema }) => (
+      schema === 'www.' || schema === 'http:' || schema === 'https:'
+    ));
+    if (!matches.some(match => isNonAsciiPunctuation(label.value.codePointAt(match.lastIndex)))) return [node];
+    const children: RootContent[] = [];
+    let cursor = 0;
+    for (const match of matches) {
+      const www = match.schema === 'www.';
+      if (match.index > cursor) children.push({ type: 'text', value: label.value.slice(cursor, match.index) });
+      cursor = match.lastIndex;
+      const value = match.raw;
+      children.push({ type: 'link', title: null, url: www ? 'http://' + value : value, children: [{ type: 'text', value }] });
+    }
+    if (cursor < label.value.length) children.push({ type: 'text', value: label.value.slice(cursor) });
+    return children;
+  }
+
+  function visitChildren(node: Parent): void {
+    node.children = node.children.flatMap(visit);
+  }
+
+  return visitChildren;
+}
+
+function gfmOptions(source: string) {
+  const nativeGfm = gfm();
+  const linkify = webLinkifier();
+  // Micromark reports offsets after omitting the leading BOM.
+  const markdown = source.startsWith('\uFEFF') ? source.slice(1) : source;
+  const autolink = bareLinkConstruct(markdown, linkify);
+  const h = 'h'.charCodeAt(0);
+  const w = 'w'.charCodeAt(0);
+
+  function nativePrevious(code: number, name: string) {
+    const entry = nativeGfm.text?.[code];
+    return (Array.isArray(entry) ? entry : [entry]).find(construct => construct?.name === name)?.previous;
+  }
+
+  const httpPrevious = nativePrevious(h, 'protocolAutolink');
+  const wwwPrevious = nativePrevious(w, 'wwwAutolink');
+  const http: Construct = { ...autolink, previous(code) { return httpPrevious?.call(this, code) === true; } };
+  const www: Construct = {
+    ...autolink,
+    previous(code) {
+      if (wwwPrevious?.call(this, code)) return true;
+      // Micromark reports UTF-16 code units. Recover a supplementary
+      // punctuation character when the previous unit is its low surrogate.
+      const point = code !== null && code >= 0xdc00 && code <= 0xdfff
+        ? markdown.codePointAt(this.now().offset - 2) : code;
+      return isNonAsciiPunctuation(point);
+    },
+  };
+  return {
+    extensions: [nativeGfm, { text: { ['H'.charCodeAt(0)]: http, [h]: http, ['W'.charCodeAt(0)]: www, [w]: www } }],
+    mdastExtensions: [...gfmFromMarkdown(), { transforms: [adjustGfmFallbackLinks(linkify)] }],
+  };
 }
 
 function mathExtension(source: string, boundaries: readonly (readonly [number, number])[]) {
@@ -527,21 +799,17 @@ function mathExtension(source: string, boundaries: readonly (readonly [number, n
   return extension;
 }
 
-function disambiguateSegment(source: string, boundaries: readonly (readonly [number, number])[]): MdNode {
-  return fromMarkdown(source, {
-    extensions: [...gfmExtensions(source), mathExtension(source, boundaries)],
-    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
-  }) as MdNode;
-}
-
 /** Reject currency-like dollar pairs without changing source offsets used by report anchors. */
 function mathRoot(source: string): MdNode {
-  const options = { extensions: [...gfmExtensions(source), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] };
-  if (!source.includes('$')) return fromMarkdown(source, options) as MdNode;
+  const gfm = gfmOptions(source);
+  const mdastExtensions = [...gfm.mdastExtensions, mathFromMarkdown()];
+  if (!source.includes('$')) return fromMarkdown(source, {
+    extensions: [...gfm.extensions, math()], mdastExtensions,
+  }) as MdNode;
   const boundaries: [number, number][] = [];
   if (source.includes('[')) {
     // Resolve GFM boundaries on the original source so math cannot consume across them.
-    const gfmRoot = fromMarkdown(source, { extensions: gfmExtensions(source), mdastExtensions: [gfmFromMarkdown()] }) as MdNode;
+    const gfmRoot = fromMarkdown(source, gfm) as MdNode;
     const visit = (node: MdNode): void => {
       for (const child of node.children ?? []) visit(child);
       const start = node.position?.start.offset;
@@ -561,7 +829,9 @@ function mathRoot(source: string): MdNode {
     };
     visit(gfmRoot);
   }
-  const root = disambiguateSegment(source, boundaries);
+  const root = fromMarkdown(source, {
+    extensions: [...gfm.extensions, mathExtension(source, boundaries)], mdastExtensions,
+  }) as MdNode;
   const restore = (node: MdNode): MdNode => {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;

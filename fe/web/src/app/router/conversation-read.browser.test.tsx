@@ -8,15 +8,17 @@ import { sessionItem, sessionReply, sessionTurn } from './conversation-session-d
 
 afterEach(cleanup);
 
-it('opens a bare GitHub PR link followed by Chinese prose at the PR address', async () => {
-  const url = 'https://github.com/keanji-x/perga/pull/301';
+it.each([
+  ['https://github.com/keanji-x/perga/pull/301', '（分支 `feat/session-search`）'],
+  ['https://docs.example.com/install', '（安装命令 `npm install`）'],
+])('opens %s without adjacent Chinese prose in its address', async (url, note) => {
   await page.viewport(1280, 844);
   const fixture = renderSessionFixture({ initial: '/track/daily?panel=conversations' });
-  fixture.items.set('daily-planner', [sessionItem('daily-planner', 1, `- PR: ${url}（分支 \`feat/session-search\`）`)]);
+  fixture.items.set('daily-planner', [sessionItem('daily-planner', 1, `- Link: ${url}${note}`)]);
 
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
-  await page.getByRole('button', { name: /github\.com\/keanji-x\/perga\/pull\/301/ }).click();
-  const preview = await screen.findByRole('dialog', { name: /^Preview: https:\/\/github\.com/ });
+  await page.getByRole('button', { name: url, exact: true }).click();
+  const preview = await screen.findByRole('dialog', { name: `Preview: ${url}` });
   expect(within(preview).getByRole('link', { name: 'Open in new tab ↗' }).getAttribute('href')).toBe(url);
 });
 
