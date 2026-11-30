@@ -33,5 +33,5 @@ The explicit `ui/typography-scope` class regenerates only inherited-family
 emissions. Mobile font assets select the existing self-hosted stacks on that
 scope. CodeMirror geometry, terminal font/grid and host RGB retain their existing
 contracts. Semantic colors, shadows, radii and component interactions are outside
-the typography/spacing migration. See the repository design-system document for
-the scale and the limited editor/compact-number exceptions.
+the typography/spacing migration. See [Perga Design System & Taste Guide](../../../../docs/design/design-system.md)
+for the Editorial Silk taste rules, surface hierarchy, typography roles, and scale exceptions.
