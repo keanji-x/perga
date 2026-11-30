@@ -6,8 +6,10 @@ div props and ref without adding a wrapper. Callers own layout, accessible
 role/name, focus/keyboard behavior, motion and lifecycle; the frame owns radius,
 background, border, theme-aware shadow and rounded clipping.
 
-Raised cards all use the same material. `elevation="flat"` suppresses only the
-shadow for persistent context panels; it keeps the shared radius, fill and clip.
+The default `elevation="raised"` uses `--shadow-sheet`. Transient previews use
+`elevation="preview"` for `--shadow-preview`. Use `elevation="flat"` to suppress
+the frame shadow when the caller supplies its own shadow, as `PanelCard` does,
+or sits flush, as inline source readers do. All three share the radius, fill and clip.
 A nested content host may suppress its outer elevation/clipping while a framed
 child owns them, or use an edge-to-edge compact layout. Those adaptations belong
 to the composition rather than another radius or shadow recipe.

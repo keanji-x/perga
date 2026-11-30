@@ -104,6 +104,7 @@ const TOKEN_INVENTORY = [
   '--selection-hover-bg',
   '--settings-nav-width',
   '--shadow-float',
+  '--shadow-preview',
   '--shadow-sheet',
   '--sheet-gap',
   '--slot-h',

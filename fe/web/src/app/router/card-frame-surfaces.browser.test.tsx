@@ -29,10 +29,10 @@ function reference(theme: 'light' | 'dark') {
   return style;
 }
 
-function expectFrame(element: Element, expected: CSSStyleDeclaration, flat = false) {
+function expectFrame(element: Element, expected: CSSStyleDeclaration, shadow = expected.boxShadow) {
   const actual = getComputedStyle(element);
   expect(actual.borderRadius).toBe(expected.borderRadius);
-  expect(actual.boxShadow).toBe(flat ? 'none' : expected.boxShadow);
+  expect(actual.boxShadow).toBe(shadow);
   expect(actual.borderWidth).toBe(expected.borderWidth);
   expect(actual.backgroundColor).toBe(expected.backgroundColor);
   expect(actual.overflow).toBe('hidden');
@@ -62,8 +62,17 @@ for (const theme of ['light', 'dark'] as const) {
     expectFrame(document.querySelector('[data-nc-file-card]')!, expected);
   });
 
-  it(`shares the conversation frame with real file link previews (${theme})`, async () => {
+  it(`uses the shared card frame with preview elevation for real file links (${theme})`, async () => {
     const expected = reference(theme);
+    const { container } = render(<>
+      <div style={{ boxShadow: 'var(--shadow-sheet)' }} />
+      <div style={{ boxShadow: 'var(--shadow-preview)' }} />
+    </>);
+    const sheetShadow = getComputedStyle(container.children[0]).boxShadow;
+    const previewShadow = getComputedStyle(container.children[1]).boxShadow;
+    expect(expected.boxShadow).toBe(sheetShadow);
+    expect(previewShadow).not.toBe('none');
+    expect(previewShadow).not.toBe(sheetShadow);
     const files: WorkspaceFilePort = {
       readFile: path => Promise.resolve({ path, text: '# File contents', size: 15, truncated: false }),
       rawUrl: path => `/workspace/${path}`,
@@ -74,7 +83,7 @@ for (const theme of ['light', 'dark'] as const) {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Notes' }), { key: 'ArrowDown' });
     const preview = await screen.findByRole('dialog', { name: 'Preview: Notes' });
     await screen.findByRole('heading', { name: 'File contents' });
-    expectFrame(preview, expected);
+    expectFrame(preview, expected, previewShadow);
   });
 
   it(`shares the conversation frame with modal card surfaces (${theme})`, () => {

@@ -494,7 +494,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
         // ancestor does not deliver another trigger enter to cancel a leave.
         if (admitted() && !(event.relatedTarget instanceof Node && anchor.current?.contains(event.relatedTarget))) leave();
       }}>
-      <CardFrame ref={attachCard} className={styles.card} role="dialog" data-nc-preview-owner={`${id}-owner`}
+      <CardFrame ref={attachCard} className={styles.card} elevation="preview" role="dialog" data-nc-preview-owner={`${id}-owner`}
       aria-label={`Preview: ${title}`} id={id} inert aria-hidden="true"
       onFocus={() => { if (intent.current === 'open') enter(); }} onBlur={(event) => {
         if (!admitted()) return;

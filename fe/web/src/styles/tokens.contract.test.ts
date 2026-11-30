@@ -78,7 +78,7 @@ const AREA_IDENTITY = [
   '--area-1', '--area-2', '--area-3', '--area-4',
   '--area-5', '--area-6', '--area-7', '--area-8',
 ] as const;
-const SHADOW = ['--shadow-float', '--shadow-sheet'] as const;
+const SHADOW = Object.freeze(['--shadow-float', '--shadow-preview', '--shadow-sheet'] as const);
 // This alias must resolve in both themes.
 const THEMED_ALIASES = ['--text-on-accent'] as const;
 const INVENTORY = [
@@ -165,6 +165,7 @@ const INVENTORY = [
   '--selection-hover-bg',
   '--settings-nav-width',
   '--shadow-float',
+  '--shadow-preview',
   '--shadow-sheet',
   '--sheet-gap',
   '--slot-h',

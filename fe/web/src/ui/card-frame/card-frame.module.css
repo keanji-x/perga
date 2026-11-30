@@ -7,5 +7,6 @@
     box-shadow: var(--shadow-sheet);
   }
   .flat { box-shadow: none; }
+  .preview { box-shadow: var(--shadow-preview); }
 
 }
