@@ -641,7 +641,7 @@ export function useConversationPane(
         sessionHeader={open === null ? undefined : <ConversationSessionHeader session={store.session} state={store.sessionState}
           taskId={store.taskId} readonlyReason={store.readonlyReason} workerPaused={store.workerPaused} mcpHealth={store.mcpHealth}
           activitySwitcher={compactViewport || revealActivity === undefined ? undefined
-            : { conversations: store.conversations, currentId: open.id, otherSources, onSelect: openConversation, onReveal: revealActivity }}
+            : { conversations: store.conversations, currentId: open.id, otherSources, trackTitle: scope?.title, onSelect: openConversation, onReveal: revealActivity }}
           childSwitcher={directChildren.length === 0 ? undefined : { conversations: directChildren, onSelect: openConversation }}
           compactEnabled={commandEnabled('compact') && store.manualCompactSupported}
           resetEnabled={commandEnabled('reset')}

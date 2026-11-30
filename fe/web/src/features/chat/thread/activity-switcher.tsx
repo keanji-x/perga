@@ -10,11 +10,12 @@ export type ActivitySwitcherProps = Readonly<{
   conversations: readonly Conversation[];
   currentId: string;
   otherSources: readonly TrackActivitySource[];
+  trackTitle?: string;
   onSelect: (conversation: Conversation) => void;
   onReveal: (source: TrackActivitySource) => void;
 }>;
 
-export function ActivitySwitcher({ conversations, currentId, otherSources, onSelect, onReveal }: ActivitySwitcherProps) {
+export function ActivitySwitcher({ conversations, currentId, otherSources, trackTitle, onSelect, onReveal }: ActivitySwitcherProps) {
   const [open, setOpen] = useState(false);
   const active = conversations.filter(row => row.archivedAt == null);
   if (active.length < 2 && otherSources.length === 0) return null;
@@ -50,7 +51,7 @@ export function ActivitySwitcher({ conversations, currentId, otherSources, onSel
             if (row.id !== currentId) onSelect(row);
           }}>
           <span className={styles.rowIcon} aria-hidden="true"><Icon name={row.id === currentId ? 'check' : 'chat'} size="sm" /></span>
-          <span className={styles.label}>{conversationDisplayTitle(row)}</span>
+          <span className={styles.label}>{conversationDisplayTitle(row, trackTitle ?? row.trackTitle ?? (row.isLead === true ? 'Primary' : undefined))}</span>
         </button>)}
       </div>}
     </div>}>
