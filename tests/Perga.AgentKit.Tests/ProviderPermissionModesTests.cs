@@ -24,6 +24,8 @@ public sealed class ProviderPermissionModesTests
     [InlineData("acp:opencode", "bypassPermissions", "codex", PermissionInheritanceScope.ReadWriteTask, "never")]
     [InlineData("acp:custom", null, "codex", PermissionInheritanceScope.ReadWriteTask, "never")]
     [InlineData("acp:custom", "full", "codex", PermissionInheritanceScope.ReadWriteTask, "never")]
+    [InlineData("dsh", null, "codex", PermissionInheritanceScope.ReadWriteTask, "never")]
+    [InlineData("dsh", null, "claude", PermissionInheritanceScope.ReadWriteTask, "dontAsk")]
     [InlineData("acp:antigravity", "bypassPermissions", "codex", PermissionInheritanceScope.ReadWriteTask, "never")]
     // Isolated temporary workaround: acp:antigravity with null mode maps to Full for read_write/collaborator inheritance only.
     [InlineData("acp:antigravity", null, "codex", PermissionInheritanceScope.ReadWriteTask, "full")]

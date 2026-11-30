@@ -11,17 +11,20 @@ public sealed class SessionLaunchValidationTests
     private static readonly InteropPrincipal Human = new InteropPrincipal.Human();
 
     [Theory]
-    [InlineData(null, null, "shared-model")]
-    [InlineData("dsh", null, null)]
-    [InlineData("oar:dsh", null, null)]
-    [InlineData("dsh", "deepseek-official/deepseek-v4-pro", "deepseek-official/deepseek-v4-pro")]
-    public async Task NewTrackDoesNotPassAnotherProvidersDefaultModelToDsh(string? provider, string? model, string? expectedModel)
+    [InlineData(null, "codex", null, "shared-model")]
+    [InlineData("dsh", "dsh", null, null)]
+    [InlineData(" DSH ", "dsh", null, null)]
+    [InlineData("oar:dsh", "oar:dsh", null, null)]
+    [InlineData("dsh", "dsh", "deepseek-official/deepseek-v4-pro", "deepseek-official/deepseek-v4-pro")]
+    public async Task NewTrackStoresCanonicalProviderAndUsesItsOwnModel(string? provider, string expectedProvider, string? model, string? expectedModel)
     {
         await using var ctx = new KernelTestContext(new KernelOptions { DefaultProvider = "codex", DefaultModel = "shared-model" });
         var area = await ctx.Kernel.CreateAreaAsync(new("Provider model defaults"));
         var snapshot = await ctx.Kernel.CreateTrackAsync(new(AreaId: area.Id, Provider: provider, Model: model));
 
-        Assert.Equal(expectedModel, Assert.Single(snapshot.Sessions).Model);
+        var lead = Assert.Single(snapshot.Sessions);
+        Assert.Equal(expectedProvider, lead.Provider);
+        Assert.Equal(expectedModel, lead.Model);
     }
 
     [Theory]

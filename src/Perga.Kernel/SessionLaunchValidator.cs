@@ -12,7 +12,7 @@ internal static class SessionLaunchValidator
         return normalized switch
         {
             "antigravity" or "opencode" => $"acp:{normalized}",
-            "codex" or "claude" => normalized,
+            "codex" or "claude" or "dsh" => normalized,
             _ when normalized.StartsWith("acp:", StringComparison.Ordinal) => normalized,
             _ => trimmed
         };

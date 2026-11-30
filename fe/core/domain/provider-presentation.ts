@@ -28,12 +28,15 @@ export const PROVIDER_PRESENTATION: Readonly<Record<string, Readonly<{
     unavailable: 'DeepSeek Harness cannot run on this server right now', hiddenUntilKnown: true,
     switchNote: false,
   }),
+  'oar:dsh': Object.freeze({
+    label: 'oar:dsh', unavailable: 'oar:dsh cannot run on this server right now', hiddenUntilKnown: false,
+    switchNote: false,
+  }),
 });
 
 /** Resolve known product labels without changing the runtime provider identity. */
 export function providerPresentation(provider: string) {
-  // Keep a separately configured DSH executable distinguishable in the picker.
-  const labelKey = provider === 'oar:dsh' ? provider : provider.slice(provider.lastIndexOf(':') + 1);
+  const labelKey = Object.hasOwn(PROVIDER_PRESENTATION, provider) ? provider : provider.slice(provider.lastIndexOf(':') + 1);
   return (Object.hasOwn(PROVIDER_PRESENTATION, labelKey) ? PROVIDER_PRESENTATION[labelKey] : undefined) ?? {
     icon: undefined,
     shortLabel: undefined,
