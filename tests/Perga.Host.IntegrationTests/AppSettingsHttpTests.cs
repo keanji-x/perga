@@ -234,6 +234,19 @@ public sealed class AppSettingsHttpTests
     }
 
     [Fact]
+    public async Task ConfiguredDshDefaultUsesCanonicalProviderId()
+    {
+        await using var host = new PergaHostTestCluster(configureHostOptions: options => options.DefaultProvider = "DSH");
+        var settings = await GetAsync(host);
+        Assert.Equal("dsh", settings.Values[Provider].GetString());
+
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var area = await kernel.CreateAreaAsync(new("Planner settings", DefaultCwd: host.DataDir));
+        var track = await kernel.CreateTrackAsync(new(AreaId: area.Id));
+        Assert.Equal("dsh", Assert.Single(track.Sessions).Provider);
+    }
+
+    [Fact]
     public async Task TrackPermissionChoiceDoesNotApplyTheHostModelToAnotherProvider()
     {
         await using var host = new PergaHostTestCluster(configureHostOptions: options =>

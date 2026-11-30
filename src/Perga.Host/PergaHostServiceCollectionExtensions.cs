@@ -225,7 +225,7 @@ public static class PergaHostServiceCollectionExtensions
                 TemplatesDirectory = opts.TemplatesDirectory,
                 DataDir = paths.DataDir,
                 WorkspacesRootDirectory = paths.WorkspacesRootDir,
-                DefaultProvider = opts.DefaultProvider,
+                DefaultProvider = AgentRuntime.NormalizeProviderName(opts.DefaultProvider),
                 DefaultModel = opts.DefaultModel,
                 DefaultWorkspaceDriver = opts.DefaultWorkspaceDriver,
                 McpBaseUri = baseUri,
