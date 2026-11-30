@@ -7,8 +7,8 @@
   <style>
     :root {
       color-scheme: light dark;
-      --bg: #fdfcfa;
-      --paper: #fdfcfa;
+      --bg: oklch(98.4% 0.004 90);
+      --paper: oklch(98.4% 0.004 90);
       --text: #1e2026;
       --text-2: #525763;
       --text-3: #868b98;
@@ -20,8 +20,8 @@
 
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #24272e;
-        --paper: #24272e;
+        --bg: oklch(23.8% 0.006 85);
+        --paper: oklch(23.8% 0.006 85);
         --text: #eef0f4;
         --text-2: #b5bac7;
         --text-3: #828898;
@@ -34,7 +34,7 @@
 
     html, body {
       width: 100%;
-      background: var(--bg);
+      background: transparent;
       color: var(--text);
       font-family: var(--font-sans);
       -webkit-font-smoothing: antialiased;
@@ -383,7 +383,6 @@
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "perga:theme") {
           applyTheme(msg);
-          render();
         } else if (msg.type === "perga:data") {
           currentData = msg.data;
           render();

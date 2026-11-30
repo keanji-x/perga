@@ -123,7 +123,9 @@ export type HtmlWidgetToHostMessage =
   | { type: "perga:intent"; kind: "open_session"; sessionId: string };
 
 /** Theme values are sent via postMessage. Apply them to CSS variables in the iframe.
- * bg, paper, and surface map to --bg, --paper, and a surface color (derived from --paper).
+ * bg maps to --bg and resolves to the active host Report surface across desktop,
+ * mobile, and light/dark schemes so seamless widgets blend with the page.
+ * paper maps to --paper, and surface carries the same color.
  * text, text2, and text3 map to --text, --text-2, and --text-3.
  * hairline and accent map to --hairline and --accent.
  * fontSans, fontSerif, and fontMono map to --font-sans, --font-serif, and --font-mono. */

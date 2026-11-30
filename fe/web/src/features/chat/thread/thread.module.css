@@ -185,7 +185,7 @@
     margin-inline-start: auto;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
-    background: var(--bg);
+    background: var(--surface-rail);
     overflow-wrap: anywhere;
     white-space: pre-wrap;
     color: var(--text);
@@ -195,20 +195,17 @@
     max-inline-size: 78%;
     padding: var(--space-3) var(--space-4);
     border: 0;
-    background: var(--paper);
   }
 
-  /*
-   * The message an open Edit would replace: still here, quieter, and edged.
-   * `--text-3` on the bubble's `--bg` is a pair already measured for
-   * `.queuedNote` below with `check-contrast.mjs`'s arithmetic: 6.34 light /
-   * 8.10 dark, over the 4.5:1 floor. The dashed edge is decoration; the edit
-   * bar above the composer is what says it in words.
-   */
   @media (prefers-reduced-motion: reduce) {
     .said { transition: none; }
   }
 
+  /*
+   * Keep the original message visible while its replacement is drafted.
+   * `--text-3` on `--surface-rail` clears 4.5:1 (6.01:1 light, 7.30:1 dark).
+   * The edit bar above the composer identifies the state.
+   */
   .said[data-nc-editing] {
     color: var(--text-3);
     outline: 1px dashed var(--hairline-strong);

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /* The whole cascade before the component: `thread.module.css` declares `@layer features` of its own, and whichever registers first wins. */
 import '../../../styles/entry.css';
-import { useReadingHostRef } from '../../../ui/drawer/reading-host.tsx';
+import { EmbeddedReadingHost, useReadingHostRef } from '../../../ui/drawer/reading-host.tsx';
 import { CardFrame } from '../../../ui/card-frame/public.tsx';
 import { DepthFeedback } from '../../../ui/motion/depth-feedback.tsx';
 
@@ -2031,6 +2031,35 @@ it('keeps long mention pills inside a narrow transcript', async () => {
   }
   await page.screenshot({ path: '../../../../../test-results/planner-long-mentions.png' });
   await page.viewport(1280, 720);
+});
+
+it.each(['drawer', 'embedded'] as const)('matches the sent message and composer surfaces in %s chat', async (host) => {
+  await page.viewport(1280, 800);
+  const thread = <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+    conversation={railConversation()} turns={railTurns(1, 0)} />;
+  const footer = <ChatComposer onSend={vi.fn()} />;
+  render(host === 'drawer'
+    ? <Drawer open title="Review" onClose={vi.fn()} footer={footer}>{thread}</Drawer>
+    : <EmbeddedReadingHost id="c1" label="Review" hidden={false} footer={footer}>{thread}</EmbeddedReadingHost>);
+
+  const message = await page.getByText('Ask 0', { exact: true }).findElement();
+  expect(message.matches('[data-nc-turn="you"]')).toBe(true);
+  const composerSurface = field().closest('[data-nc-composer-surface]')!;
+  const rail = document.body.appendChild(document.createElement('span'));
+  rail.style.backgroundColor = 'var(--surface-rail)';
+  const root = document.documentElement;
+  const previousTheme = root.getAttribute('data-theme');
+  try {
+    for (const theme of ['light', 'dark']) {
+      root.dataset.theme = theme;
+      const expected = getComputedStyle(rail).backgroundColor;
+      expect(getComputedStyle(composerSurface).backgroundColor, theme).toBe(expected);
+      expect(getComputedStyle(message).backgroundColor, theme).toBe(expected);
+    }
+  } finally {
+    if (previousTheme === null) root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', previousTheme);
+  }
 });
 
 it('renders three distinct command icons and runs compact by keyboard', async () => {
