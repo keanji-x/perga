@@ -168,6 +168,18 @@
     white-space: nowrap;
   }
 
+  .stackedResolvedRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .stackedResolvedRow .resolvedId {
+    max-inline-size: none;
+    margin-inline-start: 0;
+    text-align: start;
+  }
+
   /* A standing explanation, not a menu row: it must not look pressable. */
   .settingNote {
     max-inline-size: none;

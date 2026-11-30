@@ -6,6 +6,29 @@ import { MobileSessionSettingsControl } from './mobile-session-settings-sheet.ts
 
 afterEach(cleanup);
 
+it('shows the route of same-named models in the mobile picker', () => {
+  const models = ['deepseek-official/deepseek-v4-flash', 'custom-gateway/deepseek-v4-flash'];
+  const groups: ModelGroup[] = [{
+    provider: 'dsh',
+    availability: null,
+    catalog: {
+      models: models.map(model => ({ id: model, model, display_name: 'DeepSeek V4.1 Flash', description: '',
+        resolved_model: null, is_default: false, supported_reasoning_efforts: [], default_reasoning_effort: null })),
+      default: { model: null, reasoning_effort: null, supported_reasoning_efforts: null },
+      default_source: 'unknown',
+      source: 'live',
+      fetched_at_ms: 1,
+    },
+  }];
+  const onChangeModel = vi.fn();
+  render(<MobileSessionSettingsControl groups={groups} provider="dsh" selection={FOLLOW_INSTALLATION_DEFAULT} onChangeModel={onChangeModel} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Session model and mode:/ }));
+
+  expect(screen.getByRole('radio', { name: /^DeepSeek V4\.1 Flash.*deepseek-official\/deepseek-v4-flash/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: /^DeepSeek V4\.1 Flash.*custom-gateway\/deepseek-v4-flash/ }));
+  expect(onChangeModel).toHaveBeenCalledExactlyOnceWith({ model: models[1], reasoning_effort: null }, 'dsh');
+});
+
 it('exposes Claude effort only after switching a Codex draft to Claude', () => {
   const groups: ModelGroup[] = [{
     provider: 'claude',
