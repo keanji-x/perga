@@ -35,6 +35,7 @@ import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { approvalsForSession,type PendingApproval } from '../../../../core/domain/approval.ts';
 import { type OpenAsk } from '../../../../core/domain/ask.ts';
 import {
+conversationDisplayTitle,
 conversationName,
 isUserConversationTurn,
 type Conversation,
@@ -641,7 +642,7 @@ export function useConversationPane(
         /* A draft has no name yet, and naming it after the words being typed
            would rename the drawer on every keystroke. */
         title={options?.title ?? (options?.inline === true ? `Side conversation · ${providerPresentation(open?.provider ?? draft?.provider ?? activeProvider).label}`
-          : open !== null ? conversationName(open) : draftOpen ? 'Untitled' : '')}
+          : open !== null ? conversationDisplayTitle(open, scope?.title) : draftOpen ? 'Untitled' : '')}
         mobileBackLabel={options?.reportComposer?.returnLabel ?? 'Conversations'}
         onClose={closeDrawer}
         resize={options?.resizable === false ? undefined : drawerResize}

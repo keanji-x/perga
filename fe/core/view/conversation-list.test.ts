@@ -5,6 +5,15 @@ import { deriveConversationList } from './conversation-list.js';
 const conversation = (id: string): Conversation => ({ id, provider: 'codex', trackId: 'work', title: id,
   kind: 'agent', isLead: false, state: 'running', updatedAt: 1 });
 
+it.each(['Lead', null])('pins Primary above newer conversations and uses the track title when its title is %s', title => {
+  const primary = { ...conversation('primary'), isLead: true, title, trackTitle: 'Release planning' };
+  const rows = deriveConversationList({
+    conversations: [conversation('older'), { ...conversation('newer'), updatedAt: 3 }, primary],
+    cards: {},
+  });
+  expect(rows.map(row => row.name)).toEqual(['Release planning', 'newer', 'older']);
+});
+
 it('keeps questions, failures and unread distinct from idle session state', () => {
   const rows = deriveConversationList({ conversations: ['input', 'failed', 'unread', 'idle'].map(conversation),
     cards: { input: 'input', failed: 'failed' }, unreadIds: new Set(['unread']) });

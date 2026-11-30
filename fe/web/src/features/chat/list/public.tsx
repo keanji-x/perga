@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ConversationGroups } from './groups.tsx';
 import { activityLabelOf, type ActivityState, type CardActivity } from '../../../../../core/domain/activity.ts';
-import { conversationDisplayTitle, conversationName, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
+import { conversationName, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { deriveConversationList } from '../../../../../core/view/conversation-list.ts';
 import { ContextBranchToggle, ContextItem, ContextMoreRow } from '../../../ui/panel-card/context.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
@@ -99,12 +99,14 @@ const activityOrder = Object.freeze({ failed: 0, attention: 1, working: 2, unrea
 const INITIAL_CHILDREN = 6;
 
 function CompanionList({ rows, ...actions }: CompanionActions & { rows: readonly ConversationRow[] }) {
-  const rootIds = new Set(rows.filter(row => row.conversation.parentSessionId === undefined).map(row => row.conversation.id));
+  const rootIds = new Set(rows
+    .filter(({ conversation }) => conversation.isLead === true || conversation.parentSessionId === undefined)
+    .map(({ conversation }) => conversation.id));
   const childrenByParent = new Map<string, ConversationRow[]>();
   const roots = rows.filter(row => {
     const parentId = row.conversation.parentSessionId;
     // Deeper descendants and children whose parent is outside this archive group remain reachable.
-    if (parentId === undefined || !rootIds.has(parentId)) return true;
+    if (rootIds.has(row.conversation.id) || parentId === undefined || !rootIds.has(parentId)) return true;
     const children = childrenByParent.get(parentId) ?? [];
     children.push(row);
     childrenByParent.set(parentId, children);
@@ -137,10 +139,9 @@ function CompanionBranch({ row, children, ...actions }: CompanionActions & { row
   const activity = !expanded && activityOrder[childActivity] < activityOrder[row.activity] ? childActivity : row.activity;
   const visible = showAll ? ordered : ordered.slice(0, INITIAL_CHILDREN);
   const hiddenCount = ordered.length - INITIAL_CHILDREN;
-  const name = conversationDisplayTitle(row.conversation);
   return <li>
     <CompanionRow row={row} activity={activity} count={expanded ? undefined : children.length}
-      disclosure={<ContextBranchToggle label={`Child conversations for ${name}`} controls={branchId} expanded={expanded}
+      disclosure={<ContextBranchToggle label={`Child conversations for ${row.name}`} controls={branchId} expanded={expanded}
         onToggle={() => setExpanded(!expanded)} />} {...actions} />
     <ul className={styles.companionList} id={branchId} hidden={!expanded}>
       {expanded && visible.map(child => <li key={child.conversation.id}>
@@ -158,8 +159,7 @@ function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, chi
   disclosure?: ReactNode;
   activity?: ActivityState;
 }) {
-  const { conversation } = row;
-  const name = conversationDisplayTitle(conversation);
+  const { conversation, name } = row;
   const active = conversation.id === activeId;
   const primary = conversation.isLead === true;
   const role = primary ? 'Lead' : CONVERSATION_KIND_LABEL[conversation.kind];

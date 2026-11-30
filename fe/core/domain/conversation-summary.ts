@@ -33,7 +33,7 @@ export function describeConversation(
     title: facts.cardTitle
       ?? conversationNameFrom(turns.find(isOptimisticConversationTurn)?.text ?? ''),
     kind: facts.kind,
-    isLead: facts.isLead,
+    ...(facts.isLead === undefined ? {} : { isLead: facts.isLead }),
     state: facts.stalled ? 'failed' : facts.working ? 'running' : facts.state,
     updatedAt: turns.at(-1)?.atMs ?? facts.fallbackUpdatedAt,
     turns: turns.length,

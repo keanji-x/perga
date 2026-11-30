@@ -1,4 +1,4 @@
-import { conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
+import { byPrimaryThenRecency, conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { formatCompactAge } from '../../../../../core/domain/relative-time.ts';
 import { Dialog } from '../../../ui/dialog/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
@@ -25,11 +25,7 @@ export function ConversationSwitcherSheet({
   trackTitle,
 }: ConversationSwitcherSheetProps) {
   const activeRows = conversations.filter((row) => row.archivedAt == null);
-  const sorted = [...activeRows].toSorted((left, right) => {
-    if (left.isLead === true && right.isLead !== true) return -1;
-    if (right.isLead === true && left.isLead !== true) return 1;
-    return right.updatedAt - left.updatedAt;
-  });
+  const sorted = activeRows.toSorted(byPrimaryThenRecency);
   const now = Date.now();
 
   return (

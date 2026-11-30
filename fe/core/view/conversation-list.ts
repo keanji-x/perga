@@ -1,5 +1,5 @@
 import { activityStateOf, attentionOfCard, cardActivityOf, type ActivityState, type CardActivity } from '../domain/activity.js';
-import { byRecency, conversationName, type Conversation } from '../domain/conversation.js';
+import { byPrimaryThenRecency, conversationDisplayTitle, type Conversation } from '../domain/conversation.js';
 
 export type ConversationListInput = Readonly<{
   conversations: readonly Conversation[];
@@ -16,13 +16,13 @@ export function deriveConversationList(input: ConversationListInput): readonly R
   activity: ActivityState;
   unread: boolean;
 }>[] {
-  return input.conversations.toSorted(byRecency).map(conversation => {
+  return input.conversations.toSorted(byPrimaryThenRecency).map(conversation => {
     const verdict = cardActivityOf(input, conversation.id);
     const unread = input.unreadIds?.has(conversation.id) ?? false;
     const cardAttention = attentionOfCard(verdict);
     const activity = activityStateOf({ working: verdict === 'working',
       attention: cardAttention === 'failed' ? 'failed'
         : input.awaitingInputIds?.has(conversation.id) ? 'input' : cardAttention, unread });
-    return { conversation, name: conversationName(conversation), activity, unread };
+    return { conversation, name: conversationDisplayTitle(conversation), activity, unread };
   });
 }
