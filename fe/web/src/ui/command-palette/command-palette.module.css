@@ -72,7 +72,7 @@
   }
 
   .option[aria-selected='true'] {
-    background: var(--accent-soft);
+    background: var(--overlay-hover-strong);
   }
 
   .empty {

@@ -122,10 +122,15 @@ it('keeps the desktop dialog and navigation rail in place across all settings se
   await Promise.all(dialog.element().getAnimations().map(animation => animation.finished));
   const start = dialog.element().getBoundingClientRect();
   const rail = nav.element().getBoundingClientRect();
+  const { container } = render(<div hidden style={{ boxShadow: 'var(--shadow-sheet)' }} />);
+  const sheetShadow = getComputedStyle(container.firstElementChild!).boxShadow;
 
   for (const [section, region] of [['Planners', 'Providers'], ['Account', 'Security'], ['About', 'Updates'], ['Appearance', 'Display']]) {
-    await nav.getByRole('button', { name: section, exact: true }).click();
+    const link = nav.getByRole('button', { name: section, exact: true });
+    await link.click();
     await expect.element(dialog.getByRole('region', { name: region })).toBeVisible();
+    await expect.element(link).toHaveAttribute('aria-current', 'page');
+    expect(getComputedStyle(link.element()).boxShadow).toBe(sheetShadow);
     const frame = dialog.element().getBoundingClientRect();
     expect(frame.height, section).toBeCloseTo(start.height, 0);
     expect(frame.top, section).toBeCloseTo(start.top, 0);

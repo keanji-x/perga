@@ -41,8 +41,6 @@
     --type-interface-heading-family: var(--font-sans);
     --type-empty-heading: 400 1.25rem/1.75rem var(--font-serif);
     --type-empty-heading-family: var(--font-serif);
-    --type-display-title: 500 1.75rem/2.25rem var(--font-sans);
-    --type-display-title-family: var(--font-sans);
     --type-compact-metadata: 400 0.75rem/0.75rem var(--font-sans);
     --type-compact-metadata-family: var(--font-sans);
     --type-code-detail: 400 1rem/1.5rem var(--font-mono);

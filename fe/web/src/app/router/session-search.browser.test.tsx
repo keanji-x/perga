@@ -1,5 +1,5 @@
 import '../../styles/entry.css';
-import { act, cleanup } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
@@ -8,6 +8,26 @@ import { platformShortcutLabel } from './search-interaction.ts';
 import { fixtureReport, fixtureSession, fixtureSessionSearchItem, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
+
+it.each(['light', 'dark'] as const)('uses a neutral selection and accent match text in the %s palette', async theme => {
+  await page.viewport(1440, 900);
+  renderSessionFixture({
+    themeStorage: { getItem: () => theme, setItem: () => undefined },
+    reply: request => request.path.startsWith('/api/v1/sessions/search')
+      ? sessionReply({ items: [fixtureSessionSearchItem()], nextCursor: null }) : undefined,
+  });
+  await expect.element(page.getByRole('button', { name: 'Search conversations', exact: true })).toBeVisible();
+  await userEvent.keyboard('{Control>}k{/Control}');
+  await page.getByRole('combobox', { name: 'Search conversations' }).fill('Other');
+  const option = await page.getByRole('option', { selected: true }).findElement();
+  const match = option.querySelector('mark');
+  expect(match?.textContent).toBe('Other');
+
+  const { container } = render(<div hidden style={{ backgroundColor: 'var(--overlay-hover-strong)', color: 'var(--accent)' }} />);
+  const reference = getComputedStyle(container.firstElementChild!);
+  expect(getComputedStyle(option).backgroundColor).toBe(reference.backgroundColor);
+  expect(getComputedStyle(match!).color).toBe(reference.color);
+});
 
 it('opens same- and cross-Track transcripts from the file reader via the sidebar trigger and shortcut', async () => {
   await page.viewport(1440, 900);

@@ -185,11 +185,6 @@
         "weight": "semibold"
       },
       "empty-heading": "chapter",
-      "display-title": {
-        "family": "ui",
-        "step": "7",
-        "weight": "medium"
-      },
       "compact-metadata": {
         "family": "ui",
         "step": "compact",
