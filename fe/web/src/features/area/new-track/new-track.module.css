@@ -53,8 +53,8 @@
     [data-nc-new-track-message] [data-nc-composer-footer] { align-items: center; }
 
     [data-nc-new-track-message] [data-nc-composer-tools] {
-      /* Reserve space for Attach and Repo when packing a row, then give Repo
-         the remaining width. The send slot can still wrap when it cannot fit. */
+      /* On coarse pointers, control-h-touch sets the button's minimum inline
+         size. Budget two touch targets and extra room for the Repo trigger. */
       flex-basis: calc(2 * var(--control-h-touch) + var(--space-4));
       flex-wrap: nowrap;
     }

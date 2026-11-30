@@ -189,7 +189,6 @@ it.each([
     await repo.click();
     await page.getByRole('menuitem', { name: /^OverlayFS workspace/ }).click();
     await expect.element(repo).toHaveAccessibleName('Repo: perga · OverlayFS workspace (/src/perga)');
-    if (singleRow) await page.elementLocator(footer).screenshot({ path: './__screenshots__/new-track-overlayfs.png' });
     expectReachableControls();
     await repo.click();
     await expect.element(page.getByRole('menuitem', { name: /^OverlayFS workspace/ })).toHaveTextContent('Selected');
