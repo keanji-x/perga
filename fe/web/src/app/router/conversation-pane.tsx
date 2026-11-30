@@ -56,6 +56,7 @@ toTrack
 } from '../../../../core/domain/track.ts';
 import { ConversationSwitcherSheet } from '../../features/chat/dock/conversation-switcher-sheet.tsx';
 import { ChatList } from '../../features/chat/list/public.tsx';
+import { RenameConversationDialog } from '../../features/chat/rename-dialog.tsx';
 import { ContextRing } from '../../features/chat/thread/context-ring.tsx';
 import { useMentionTrigger } from '../../features/chat/thread/mention-trigger.tsx';
 import { ModelPill,PermissionModePill } from '../../features/chat/thread/model-pill.tsx';
@@ -106,7 +107,7 @@ export function useConversationPane(
   unauthorized: UnauthorizedChannel,
   source: ConversationPanelSource,
   target: ReturnType<typeof useConversationPaneTarget>,
-  options?: { onPresent?: () => void; onAdmittedMessage?: (id: string) => void; embedded?: EmbeddedConversationPresentation; onArchive?: (cardId: string, archived: boolean) => Promise<void>; onTerminal?: () => void; retainCompanion?: boolean; companionVisible?: boolean; reportComposer?: Readonly<{ ready: boolean; returnLabel: string; conversationId: string | null }>; showSideCommand?: boolean; stacked?: boolean; ownedCardIds?: readonly string[]; showTrack?: boolean; resizable?: boolean; inline?: boolean; slotId?: string; enabled?: boolean; presented?: boolean;
+  options?: { onPresent?: () => void; onAdmittedMessage?: (id: string) => void; embedded?: EmbeddedConversationPresentation; onArchive?: (cardId: string, archived: boolean) => Promise<void>; onRename?: ConversationPanelOptions['onRename']; onTerminal?: () => void; retainCompanion?: boolean; companionVisible?: boolean; reportComposer?: Readonly<{ ready: boolean; returnLabel: string; conversationId: string | null }>; showSideCommand?: boolean; stacked?: boolean; ownedCardIds?: readonly string[]; showTrack?: boolean; resizable?: boolean; inline?: boolean; slotId?: string; enabled?: boolean; presented?: boolean;
     onRevealActivitySource?: ConversationPanelOptions['onRevealActivitySource'];
     workspace?: ConversationPanelOptions['workspace']; mobileSheet?: boolean; allowNewConversation?: boolean; title?: string; initialFocusRowId?: string | null;
     companion?: (group: PaneResizeGroup) => React.ReactNode; onSide?: (source: Conversation, entries: readonly TranscriptEntry[], question: string) => void | boolean },
@@ -116,6 +117,10 @@ export function useConversationPane(
   const [openTarget, setOpenTarget] = target;
   const registry = useConversationCommands();
   const sourceScopeId = options?.slotId ?? source.scopeId;
+  const onRename = options?.onRename;
+  const [renameTarget, setRenameTarget] = useState<Conversation | null>(null);
+  if (onRename === undefined && renameTarget !== null) setRenameTarget(null);
+  const requestRename = onRename === undefined ? undefined : setRenameTarget;
   // Terminal intent belongs to this pane's scope, including its draft. Keep the
   // event identity stable while dispatching to the latest committed Track view.
   const revealTerminal = useCommittedCallback(sourceScopeId, () => { options?.onTerminal?.(); });
@@ -660,6 +665,8 @@ export function useConversationPane(
            would rename the drawer on every keystroke. */
         title={options?.title ?? (options?.inline === true ? `Side conversation · ${providerPresentation(open?.provider ?? draft?.provider ?? activeProvider).label}`
           : open !== null ? conversationDisplayTitle(open, scope?.title) : draftOpen ? 'Untitled' : '')}
+        titleDialogAction={open !== null && requestRename !== undefined && options?.inline !== true && options?.title === undefined
+          ? { label: 'Rename conversation', onOpen: () => requestRename(open) } : undefined}
         mobileBackLabel={options?.reportComposer?.returnLabel ?? 'Conversations'}
         onClose={closeDrawer}
         resize={options?.resizable === false ? undefined : drawerResize}
@@ -825,6 +832,8 @@ export function useConversationPane(
           onNew={allowNewConversation ? start : undefined}
         />
       )}
+      {renameTarget !== null && onRename !== undefined && <RenameConversationDialog
+        key={renameTarget.id} conversation={renameTarget} onRename={onRename} onClose={() => setRenameTarget(null)} />}
       </>
   );
 
@@ -835,8 +844,8 @@ export function useConversationPane(
   });
   const listProps = useMemo(() => ({
     conversations: store.conversations, cards: source.cards, unreadIds, activeId: existingId,
-    showTrack: options?.showTrack ?? true, onOpen: openConversation, onArchive: options?.onArchive,
-  }), [store.conversations, source.cards, unreadIds, existingId, options?.showTrack, options?.onArchive, openConversation]);
+    showTrack: options?.showTrack ?? true, onOpen: openConversation, onArchive: options?.onArchive, onRequestRename: requestRename,
+  }), [store.conversations, source.cards, unreadIds, existingId, options?.showTrack, options?.onArchive, requestRename, openConversation]);
   const mobileList = useMemo(() => <ChatList {...listProps} variant="mobile-page" />, [listProps]);
   const contextList = useMemo(() => <ChatList {...listProps} context />, [listProps]);
 
@@ -873,6 +882,7 @@ export function useConversationPane(
     markAllRead: unreadIds.size === 0 ? undefined : markAllRead,
     openConversation,
     startConversation: start,
+    requestRename,
     drawer: renderDrawer(),
     drawerFor: renderDrawer,
   };

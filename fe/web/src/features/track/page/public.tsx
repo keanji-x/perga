@@ -127,6 +127,7 @@ export type TrackPageProps = Readonly<{
   canReopenTrack: boolean;
   canCloseTrack: boolean;
   onRenameTrack?: (title: string) => void | Promise<void>;
+  onRenamePrimaryConversation?: () => void;
   closedControl?: TrackClosedControl;
   onDeleteTrack?: (signal: AbortSignal) => void | Promise<void>;
   /** After a delete that holds, the server's answer or a 404 to a retry alike. */
@@ -170,7 +171,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
   panel = null, onOpenPanel, onClosePanel,
   mobileBackLabel = 'Workspace', mobileSurfaceBackLabel = 'Report', onMobileBack, mobileHeaderActionsHost = null, mobileHeaderTitleHost, areaName, onOpenMobileArea, mobileReportTitleOnScroll = false, mobileTitleReadView,
-  canReopenTrack, canCloseTrack, onRenameTrack, onOpenOriginTrack, closedControl, onDeleteTrack, onTrackDeleted,
+  canReopenTrack, canCloseTrack, onRenameTrack, onRenamePrimaryConversation, onOpenOriginTrack, closedControl, onDeleteTrack, onTrackDeleted,
 }: TrackPageProps) {
   const compactViewport = useCompactViewport();
   const headerActionsHost = compactViewport ? mobileHeaderActionsHost : null;
@@ -249,6 +250,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   const desktopSourceRef = useRef<HTMLSpanElement | null>(null);
   const deleteTrackAction = (origin: DialogOrigin) => ({ label: 'Delete track', variant: 'destructive' as const, onClick: () => deletion.request(track.id, origin) });
   const trackMutationActions = [
+    ...(onRenamePrimaryConversation === undefined ? [] : [{ label: 'Rename Primary conversation', onClick: onRenamePrimaryConversation }]),
     ...trackWorkActions,
     ...(!compactViewport && onShareTrack !== undefined ? [{ label: 'Share track', onClick: () => onShareTrack({ kind: 'anchor', anchor: { ref: desktopSourceRef }, unavailable: 'surface-center' }) }] : []),
     ...(trackWorkActions.length > 0 && onDeleteTrack !== undefined ? [{ type: 'divider' as const }] : []),

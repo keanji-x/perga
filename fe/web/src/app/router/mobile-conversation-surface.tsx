@@ -6,6 +6,7 @@ import { Icon } from '../../ui/icon/public.tsx';
 import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Drawer } from '../../ui/drawer/public.tsx';
+import { DrawerTitle } from '../../ui/drawer/header.tsx';
 import { Sheet } from '../../ui/sheet/public.tsx';
 import styles from './mobile-chat.module.css';
 
@@ -96,7 +97,7 @@ export function ConversationSurface({ embedded, centerEmptyComposer = false, mob
           {titleActions}
         </div>
         <div className={styles.headerTitleStack}>
-          <h2 className={styles.conversationHeading}>{frame.title || frame.contextTitle}</h2>
+          <DrawerTitle title={frame.title || frame.contextTitle} className={styles.conversationHeading} dialogAction={props.titleDialogAction} />
           {mobileSubtitle !== undefined && <span className={styles.conversationSubtitle}>{mobileSubtitle}</span>}
         </div>
         <div className={styles.headerTrailing}>

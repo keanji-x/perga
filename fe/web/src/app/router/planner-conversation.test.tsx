@@ -217,16 +217,19 @@ it('says nothing when the conversation is not blocked', async () => {
     expect(screen.queryByText(/Pick a model to start it again/)).toBeNull();
   });
 
-it('offers exactly the close, the resize edge, Send, the model picker, the role, and no other control at all', async () => {
+it('offers the exact Planner conversation controls, including the title rename trigger and resize edge', async () => {
     setupWithTurns();
     await openConversationWithTurns();
     const drawer = screen.getByRole('complementary', { name: 'Planner chat' });
+    const title = within(drawer).getByRole('heading', { name: 'Planner chat' });
+    const rename = within(title).getByRole('button', { name: 'Planner chat', description: 'Rename conversation' });
+    expect(rename.getAttribute('aria-haspopup')).toBe('dialog');
     const names = within(drawer)
       .getAllByRole('button', { hidden: true })
       .map((button) => button.getAttribute('aria-label') ?? button.textContent);
     /* Bootstrap declares no models, so the trigger reads `Model: Default` and no effort control or Save/Cancel chrome appears. */
     expect([...names].sort()).toEqual([
-      'Attach an image', 'Close conversation', 'Model: Default', 'Save to memory', 'Send', 'Session actions',
+      'Attach an image', 'Close conversation', 'Model: Default', 'Planner chat', 'Save to memory', 'Send', 'Session actions',
     ]);
     /* One shell contract and one shared host edge serve the conversation layout. */
     expect(screen.getAllByRole('separator').map((edge) => edge.getAttribute('aria-label'))).toEqual(['Resize conversation']);

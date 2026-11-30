@@ -239,6 +239,7 @@ export function TrackRouteBody({
         defaultRowOnly: centerLead, retainDefaultOnSend: centerLead,
       },
       onArchive: conversationMutations.archive,
+      onRename: !isMemoryTrack && track.closedAt === null ? conversationMutations.rename : undefined,
       terminal: { workbench, render: () => <TerminalWorkbenchView workbench={workbench}
         terminals={terminals} visible={!compactViewport && workbench.open}
         onRemove={(id) => terminalDeletion.request(id, { kind: 'surface-center' })} /> },
@@ -247,6 +248,7 @@ export function TrackRouteBody({
     },
   );
   const centerActive = chat.embeddedActive;
+  const centeredPrimary = centerActive && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;
   // Desktop bookmarks still reveal their terminal in the companion.
   const admittedTerminalRoute = useRef<string | null>(null);
   const linkedTerminal = terminals.some(terminal => terminal.id === requestedCardId);
@@ -431,6 +433,8 @@ export function TrackRouteBody({
       unread={trackReceipts.isTrackUnread(track.id, track.notifiableSessions)}
       onReply={() => openConversation(priorityConversation(rows, track.cards,
         row => trackReceipts.isUnread('conversation', row.id, row.lastTurnCompletedAt ?? null)))}
+      onRenamePrimaryConversation={centeredPrimary !== undefined && chat.requestRename !== undefined
+        ? () => chat.requestRename?.(centeredPrimary) : undefined}
       onRenameTrack={isMemoryTrack ? undefined : (title) => trackMutations.patch(track.id, track.areaId, { title }).then(() => undefined)}
       closedControl={closedControl}
       onDeleteTrack={isMemoryTrack ? undefined : (signal) => trackMutations.remove(track.id, track.areaId, signal)}
