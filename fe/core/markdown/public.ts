@@ -1,12 +1,8 @@
-import { LinkifyIt } from 'linkify-it';
-import type { Parent, RootContent } from 'mdast';
-import { fromMarkdown, type Transform } from 'mdast-util-from-markdown';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
-import { mathFromMarkdown } from 'mdast-util-math';
 import { gfm } from 'micromark-extension-gfm';
-import type {} from 'micromark-extension-gfm-autolink-literal';
+import { mathFromMarkdown } from 'mdast-util-math';
 import { math } from 'micromark-extension-math';
-import type { Construct, Event, Token } from 'micromark-util-types';
 
 export type MarkdownDepth = 1 | 2 | 3 | 4 | 5 | 6;
 export type MarkdownPosition = Readonly<{
@@ -447,168 +443,6 @@ function isInvalidInlineMath(source: string, start: number, end: number, boundar
   );
 }
 
-const wwwPrefixLength = 'www.'.length;
-
-function webLinkifier(): LinkifyIt {
-  return new LinkifyIt({ fuzzyEmail: false, urlAuth: true }).add('www.', {
-    // WWW literals have a prefix but no scheme. The library's relative URL
-    // validator accepts a hostname at an offset and applies the same path rules.
-    validate: (text, offset, linkify) => Math.max(0, linkify.testSchemaAt(text, '//', offset - wwwPrefixLength) - wwwPrefixLength),
-  });
-}
-
-function isNonAsciiPunctuation(code: number | null | undefined): boolean {
-  return code != null && code > 127 && /\p{P}/u.test(String.fromCodePoint(code));
-}
-
-function hasUnicodeLinkBoundary(source: string, offset: number): boolean {
-  // LinkifyIt can stop before ASCII punctuation that itself precedes the
-  // Unicode separator, as in an unmatched closing parenthesis.
-  let boundary = offset;
-  while (/[!"'),.:;?*_~\]]/.test(source.charAt(boundary))) boundary++;
-  return isNonAsciiPunctuation(source.codePointAt(boundary));
-}
-
-function trimGfmLinkTrail(url: string): string {
-  // Apply GFM trailing marks before Unicode punctuation too. LinkifyIt
-  // already decided which balanced parentheses and brackets belong to the URL.
-  let end = url.length;
-  while (/[!*,.:;?_~]/.test(url.charAt(end - 1))) {
-    end--;
-    if (url[end] === ';') {
-      let referenceStart = end;
-      while (/[A-Za-z]/.test(url.charAt(referenceStart - 1))) referenceStart--;
-      if (referenceStart < end && url[referenceStart - 1] === '&') end = referenceStart - 1;
-    }
-  }
-  return url.slice(0, end);
-}
-
-function insideOpenLabel(events: Event[], checked: WeakMap<Token, Token | null>): boolean {
-  const last = events.at(-1)?.[1];
-  if (last === undefined) return false;
-  let open = null;
-  for (let index = events.length - 1; index >= 0; index--) {
-    const [kind, token] = events[index];
-    const cached = checked.get(token);
-    if (cached === null || (cached !== undefined && !cached._balanced)) {
-      open = cached;
-      break;
-    }
-    if (kind === 'exit' && (token.type === 'link' || token.type === 'image')) {
-      // Label resolution moves the already-parsed label events inside this
-      // media token. Ignore their cached openers when inspecting outer text.
-      while (--index > 0 && events[index][1] !== token) { /* skip label */ }
-    } else if ((token.type === 'labelLink' || token.type === 'labelImage') && !token._balanced) {
-      open = token;
-      break;
-    }
-  }
-  checked.set(last, open);
-  return open !== null;
-}
-
-function bareLinkConstruct(source: string, linkify: LinkifyIt): Construct {
-  const checkedLabels = new WeakMap<Token, Token | null>();
-  return {
-    tokenize(effects, ok, nok) {
-      const start = this.now().offset;
-      const match = linkify.matchAtStart(source.slice(start));
-      // Let native GFM handle ordinary links, including its trailing Markdown
-      // markers. Only intervene at a Unicode punctuation boundary it misses.
-      if (match === null || !hasUnicodeLinkBoundary(source, start + match.lastIndex)
-        || insideOpenLabel(this.events, checkedLabels)) return nok;
-
-      const end = start + trimGfmLinkTrail(match.raw).length;
-      const content = match.schema === 'www.' ? 'literalAutolinkWww' : 'literalAutolinkHttp';
-      const consume: typeof ok = code => {
-        if (this.now().offset === end) {
-          effects.exit(content);
-          effects.exit('literalAutolink');
-          return ok(code);
-        }
-        if (code === null || code < 0) return nok(code);
-        effects.consume(code);
-        return consume;
-      };
-      return code => {
-        effects.enter('literalAutolink');
-        effects.enter(content);
-        return consume(code);
-      };
-    },
-  };
-}
-
-function adjustGfmFallbackLinks(linkify: LinkifyIt): Transform {
-  function visit(parent: Parent): void {
-    parent.children = parent.children.flatMap((node): RootContent[] => {
-      if (node.type !== 'link') {
-        if ('children' in node && node.type !== 'linkReference') visit(node);
-        return [node];
-      }
-
-      const label = node.children[0];
-      if (node.position !== undefined || node.children.length !== 1 || label?.type !== 'text'
-        || node.url.startsWith('mailto:')) return [node];
-
-      // GFM may place several adjacent URLs in a single positionless link.
-      const matches = (linkify.match(label.value) ?? []).filter(({ schema }) => (
-        schema === 'www.' || schema === 'http:' || schema === 'https:'
-      ));
-      if (!matches.some(match => hasUnicodeLinkBoundary(label.value, match.lastIndex))) return [node];
-      const children: RootContent[] = [];
-      let cursor = 0;
-      for (const match of matches) {
-        const www = match.schema === 'www.';
-        if (match.index > cursor) children.push({ type: 'text', value: label.value.slice(cursor, match.index) });
-        const value = hasUnicodeLinkBoundary(label.value, match.lastIndex)
-          ? trimGfmLinkTrail(match.raw) : match.raw;
-        cursor = match.index + value.length;
-        children.push({ type: 'link', title: null, url: www ? 'http://' + value : value, children: [{ type: 'text', value }] });
-      }
-      if (cursor < label.value.length) children.push({ type: 'text', value: label.value.slice(cursor) });
-      return children;
-    });
-  }
-
-  return visit;
-}
-
-function gfmWithUnicodeAutolinks(source: string) {
-  const nativeGfm = gfm();
-  const linkify = webLinkifier();
-  // Micromark reports offsets after omitting the leading BOM.
-  const markdown = source.startsWith('\uFEFF') ? source.slice(1) : source;
-  const autolink = bareLinkConstruct(markdown, linkify);
-  const h = 'h'.charCodeAt(0);
-  const w = 'w'.charCodeAt(0);
-
-  function nativePrevious(code: number, name: string) {
-    const entry = nativeGfm.text?.[code];
-    return (Array.isArray(entry) ? entry : [entry]).find(construct => construct?.name === name)?.previous;
-  }
-
-  const httpPrevious = nativePrevious(h, 'protocolAutolink');
-  const wwwPrevious = nativePrevious(w, 'wwwAutolink');
-  const http: Construct = { ...autolink, previous(code) { return httpPrevious?.call(this, code) === true; } };
-  const www: Construct = {
-    ...autolink,
-    previous(code) {
-      if (wwwPrevious?.call(this, code)) return true;
-      // Micromark reports UTF-16 code units. Recover a supplementary
-      // punctuation character when the previous unit is its low surrogate.
-      const point = code !== null && code >= 0xdc00 && code <= 0xdfff
-        ? markdown.codePointAt(this.now().offset - 2) : code;
-      return isNonAsciiPunctuation(point);
-    },
-  };
-  return {
-    extensions: [nativeGfm, { text: { ['H'.charCodeAt(0)]: http, [h]: http, ['W'.charCodeAt(0)]: www, [w]: www } }],
-    mdastExtensions: [...gfmFromMarkdown(), { transforms: [adjustGfmFallbackLinks(linkify)] }],
-  };
-}
-
 function mathExtension(source: string, boundaries: readonly (readonly [number, number])[]) {
   const extension = math();
   const base = extension.text?.[36];
@@ -626,17 +460,21 @@ function mathExtension(source: string, boundaries: readonly (readonly [number, n
   return extension;
 }
 
+function disambiguateSegment(source: string, boundaries: readonly (readonly [number, number])[]): MdNode {
+  return fromMarkdown(source, {
+    extensions: [gfm(), mathExtension(source, boundaries)],
+    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
+  }) as MdNode;
+}
+
 /** Reject currency-like dollar pairs without changing source offsets used by report anchors. */
 function mathRoot(source: string): MdNode {
-  const gfm = gfmWithUnicodeAutolinks(source);
-  const mdastExtensions = [...gfm.mdastExtensions, mathFromMarkdown()];
-  if (!source.includes('$')) return fromMarkdown(source, {
-    extensions: [...gfm.extensions, math()], mdastExtensions,
-  }) as MdNode;
+  const options = { extensions: [gfm(), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] };
+  if (!source.includes('$')) return fromMarkdown(source, options) as MdNode;
   const boundaries: [number, number][] = [];
   if (source.includes('[')) {
     // Resolve GFM boundaries on the original source so math cannot consume across them.
-    const gfmRoot = fromMarkdown(source, gfm) as MdNode;
+    const gfmRoot = fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as MdNode;
     const visit = (node: MdNode): void => {
       for (const child of node.children ?? []) visit(child);
       const start = node.position?.start.offset;
@@ -656,9 +494,7 @@ function mathRoot(source: string): MdNode {
     };
     visit(gfmRoot);
   }
-  const root = fromMarkdown(source, {
-    extensions: [...gfm.extensions, mathExtension(source, boundaries)], mdastExtensions,
-  }) as MdNode;
+  const root = disambiguateSegment(source, boundaries);
   const restore = (node: MdNode): MdNode => {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;

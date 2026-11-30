@@ -30,12 +30,16 @@ it('ends a bare documentation link before Chinese punctuation', () => {
 it.each([
   [gitlab, '，详情', gitlab],
   ['http://localhost:5173/health', '。状态', 'http://localhost:5173/health'],
+  ['https://example.org', '𐩐说明', 'https://example.org'],
+  ['www.𠀀.test', '𐩐说明', 'http://www.𠀀.test'],
   [www, '：步骤', `http://${www}`],
   ['www.例子.测试/安装', '：步骤', 'http://www.例子.测试/安装'],
   ['WWW.example.org/path', '；说明', 'http://WWW.example.org/path'],
   ['https://例子.测试/安装指南?版本=中文#步骤', '、参考', 'https://例子.测试/安装指南?版本=中文#步骤'],
   ['https://example.org/wiki/term_(x)?a=1,b=2#part', '！详情', 'https://example.org/wiki/term_(x)?a=1,b=2#part'],
   ['https://example.org/wiki/条目%EF%BC%88v1%EF%BC%89', '？详情', 'https://example.org/wiki/条目%EF%BC%88v1%EF%BC%89'],
+  ['https://docs.example.com/icons/😀', '（图标）', 'https://docs.example.com/icons/😀'],
+  ['https://docs.example.com/prices/￥10', '（金额）', 'https://docs.example.com/prices/￥10'],
 ])('uses the bare URL boundary for %s%s', (url, note, destination) => {
   expect(inlines(url + note)).toMatchObject([
     { type: 'link', destination, children: [{ type: 'text', value: url }] },
@@ -88,10 +92,22 @@ it.each(['*', '_', '~', '.*!?:;,'])('leaves the trailing %s outside a bare link 
 
 it('keeps trailing markers outside a bare link produced by the GFM fallback', () => {
   const url = 'https://docs.example.org/search?q=release';
-  expect(inlines('[see ' + url + '*_~（说明）')).toMatchObject([
+  const [prefix, link, ...prose] = inlines('[see ' + url + '*_~（说明）');
+  expect([prefix, link]).toMatchObject([
     { type: 'text', value: '[see ' },
     { type: 'link', destination: url, children: [{ type: 'text', value: url }] },
-    { type: 'text', value: '*_~（说明）' },
+  ]);
+  const text = prose.filter(node => node.type === 'text');
+  expect(text).toHaveLength(prose.length);
+  expect(text.map(node => node.value).join('')).toBe('*_~（说明）');
+});
+
+it('keeps the native GFM fallback before whitespace', () => {
+  const url = 'https://docs.example.org/search?q=release*';
+  expect(inlines('[see ' + url + ' next')).toMatchObject([
+    { type: 'text', value: '[see ' },
+    { type: 'link', destination: url },
+    { type: 'text', value: ' next' },
   ]);
 });
 
@@ -186,6 +202,18 @@ it('uses the same matching for adjacent URLs in the GFM text fallback', () => {
     { type: 'text', value: '（' },
     { type: 'inlineCode', value: 'topic' },
     { type: 'text', value: '）' },
+  ]);
+});
+
+it('links an internationalized domain after another URL in the GFM fallback', () => {
+  const first = 'https://docs.example.org/install';
+  const second = 'https://例子.测试/指南';
+  expect(inlines(`[see ${first}，${second}。说明`)).toMatchObject([
+    { type: 'text', value: '[see ' },
+    { type: 'link', destination: first },
+    { type: 'text', value: '，' },
+    { type: 'link', destination: second, children: [{ type: 'text', value: second }] },
+    { type: 'text', value: '。说明' },
   ]);
 });
 
