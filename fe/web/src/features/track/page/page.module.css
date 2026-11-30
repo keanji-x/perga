@@ -45,8 +45,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    /* Same as Today: fill `.main` so the panel sits on the trailing page pad
-       (24px), not 24px plus leftover from a 1180px page cap. */
     max-inline-size: none;
     inline-size: 100%;
 
@@ -274,8 +272,6 @@
     display: contents;
   }
 
-  /* Main column plus the `--panel-span` track, separated by the standard
-     24px gutter. At 1440 / rail 240 that is leftover / 24 / 300. */
   /*
    * One row, and it fills. Left implicit, the row is sized by its tallest item
    * — the panel card — so the document column ended where the card ended and an
@@ -284,9 +280,9 @@
    */
   .content {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--panel-span, 25%);
+    grid-template-columns: minmax(0, 1fr) calc(var(--panel-rest-span, 25%) * clamp(0, 1 - var(--nc-panel-open, 0), 1));
     grid-template-rows: minmax(0, 1fr);
-    gap: var(--track-column-gap);
+    gap: var(--track-column-gap) calc(var(--track-column-gap) * clamp(0, 1 - var(--nc-panel-open, 0), 1));
     min-block-size: 0;
   }
 
@@ -295,7 +291,7 @@
   .fileSurface {
     position: absolute;
     inset: 0;
-    inset-inline-end: calc(var(--panel-span, 25%) + var(--track-column-gap));
+    inset-inline-end: calc((var(--panel-rest-span, 25%) + var(--track-column-gap)) * clamp(0, 1 - var(--nc-panel-open, 0), 1));
   }
 
   /*
@@ -715,8 +711,10 @@
   }
   /* Desktop controls stay separate from the compact Report action. */
   @media (width >= 60rem) {
-    .workHeaderBesideDrawer {
-      padding-inline-end: calc(var(--conversation-span) + var(--space-6));
+    .page {
+      inline-size: auto;
+      margin-inline: var(--workspace-sheet-start, 0px) var(--workspace-sheet-end, 0px);
+      border-radius: var(--radius-lg);
     }
 
     /* Running folio: restrained sans metadata (`dir · Updated YYYY-MM-DD`) anchors the top bar
@@ -840,9 +838,7 @@
     }
 
     .panel {
-      /* Give the floating card's soft shadow room inside the sticky scroll container so none of the 4 edges clip. */
-      margin-inline: calc(var(--space-3) * -1);
-      padding: var(--space-5) var(--space-3) var(--space-5);
+      padding-block: var(--space-5);
     }
 
     /* Running head: quiet, poised sans so the Report's serif Chapter 1 owns the visual hierarchy. */

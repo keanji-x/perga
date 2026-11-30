@@ -449,7 +449,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
     >
       {dismissalLayer}
       <PageHeader
-        className={`${styles.workHeader} ${!usesMastheadHost && compactViewport && closeSurface === undefined ? styles.workHeaderInShell : ''} ${conversationOpen ? styles.workHeaderBesideDrawer : ''}`}
+        className={`${styles.workHeader} ${!usesMastheadHost && compactViewport && closeSurface === undefined ? styles.workHeaderInShell : ''}`}
         title={
           <>
             {closeSurface !== undefined && (

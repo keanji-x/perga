@@ -159,18 +159,8 @@
       margin-inline: calc(var(--space-5) * -1);
       padding-inline: var(--space-5);
       border-block-end-color: transparent;
-      background: transparent;
-      isolation: isolate;
-    }
-    .header::before {
-      position: absolute;
-      z-index: -1;
-      inset: 0;
-      inset-inline: var(--workspace-sheet-start, 0px) var(--workspace-sheet-end, 0px);
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
       background: var(--paper);
-      pointer-events: none;
-      content: '';
     }
     [data-nc-scrolled] .header { border-block-end-color: transparent; }
     .header[data-nc-align='document'] {
