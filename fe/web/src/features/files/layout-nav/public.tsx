@@ -7,8 +7,13 @@ import {
   splitWorkspaceRelativePath,
   type BreadcrumbSegment,
 } from '../../../../../core/domain/report-file-layout.ts';
+import { isAbsoluteFilePath } from '../../../../../core/domain/report-file.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
+import { writeClipboardText } from '../../../ui/operation-feedback/clipboard.ts';
+import { useState } from '../../../ui/state/public.ts';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import styles from './file-layout-nav.module.css';
 
 export type FileLayoutNavProps = Readonly<{
@@ -18,6 +23,8 @@ export type FileLayoutNavProps = Readonly<{
   /** Optional line range suffix (e.g. `:125-127`) appended quietly after the filename. */
   lineSuffix?: string;
   fileRoot: string;
+  /** Copy actions require the path returned by the workspace file read. */
+  canCopyPath?: boolean;
   onOpenQuickOpen?: (initialQuery: string) => void;
 }>;
 
@@ -25,10 +32,10 @@ export type FileLayoutNavProps = Readonly<{
  * Stateless header breadcrumb trigger hosted in `TrackPage`'s file-viewer title slot.
  * - Desktop (`>= 60rem`): clickable path segments opening Quick Open scoped to that folder,
  *   or clicking the filename to open global Quick Open (`Recent` + `Files`).
- * - Mobile (`< 60rem`): single compact tap target showing the filename with extension-preserving
+ * - Mobile (`< 60rem`): compact tap target showing the filename with extension-preserving
  *   middle ellipsis and opening global Quick Open (`Recent` + `Files`).
  */
-export function FileLayoutNav({ path, fullPath, lineSuffix, fileRoot, onOpenQuickOpen }: FileLayoutNavProps) {
+export function FileLayoutNav({ path, fullPath, lineSuffix, fileRoot, canCopyPath, onOpenQuickOpen }: FileLayoutNavProps) {
   const compactViewport = useCompactViewport();
   const pathParts = useMemo(() => splitWorkspaceRelativePath(path, fileRoot), [path, fileRoot]);
   const tooltipPath = fullPath ?? path;
@@ -41,9 +48,10 @@ export function FileLayoutNav({ path, fullPath, lineSuffix, fileRoot, onOpenQuic
     );
   }
 
+  const copyMenu = canCopyPath && <FilePathCopyMenu key={tooltipPath} fullPath={tooltipPath} relativePath={pathParts.normalizedPath} />;
   if (compactViewport) {
     const mobileFile = splitFileNameTail(pathParts.fileName);
-    return (
+    return <>
       <button
         type="button"
         className={styles.mobileTrigger}
@@ -61,7 +69,8 @@ export function FileLayoutNav({ path, fullPath, lineSuffix, fileRoot, onOpenQuic
         </span>
         <span className={styles.chevron} aria-hidden="true"><Icon name="chevron-down" size="sm" /></span>
       </button>
-    );
+      {copyMenu}
+    </>;
   }
 
   const collapsed = collapseBreadcrumbSegments(pathParts.directorySegments, 3);
@@ -83,7 +92,7 @@ export function FileLayoutNav({ path, fullPath, lineSuffix, fileRoot, onOpenQuic
     </Fragment>
   );
 
-  return (
+  return <>
     <nav className={styles.breadcrumb} aria-label="File path" title={tooltipPath}>
       {leadingPrefix !== '' && <span className={styles.separator} aria-hidden="true">{leadingPrefix}</span>}
       {collapsed.leading.map(renderSegment)}
@@ -114,5 +123,36 @@ export function FileLayoutNav({ path, fullPath, lineSuffix, fileRoot, onOpenQuic
         <span className={styles.chevron} aria-hidden="true"><Icon name="chevron-down" size="sm" /></span>
       </button>
     </nav>
-  );
+    {copyMenu}
+  </>;
+}
+
+function FilePathCopyMenu({ fullPath, relativePath }: Readonly<{ fullPath: string; relativePath: string }>) {
+  const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
+  const statusText = status === 'copied' ? 'File path copied' : status === 'failed' ? 'Could not copy file path' : '';
+  const canCopyRelative = relativePath !== '' && !isAbsoluteFilePath(relativePath) && !/^~(?:\/|$)/.test(relativePath);
+
+  const copy = async (value: string) => {
+    setStatus('copying');
+    try {
+      await writeClipboardText(value);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+  };
+
+  return <>
+    <DropdownMenu alignment="end" button={{
+      label: 'Copy file path', title: statusText || 'Copy file path', variant: 'ghost', size: 'sm', isIconOnly: true,
+      icon: <Icon name={status === 'copied' ? 'check' : status === 'failed' ? 'info' : 'copy'}
+        tone={status === 'failed' ? 'error' : 'secondary'} size="sm" />,
+    }}>
+      <DropdownMenuItem label="Copy Path" isDisabled={status === 'copying' || !isAbsoluteFilePath(fullPath)}
+        onClick={() => { void copy(fullPath); }} />
+      <DropdownMenuItem label="Copy Relative Path" isDisabled={status === 'copying' || !canCopyRelative}
+        onClick={() => { void copy(relativePath); }} />
+    </DropdownMenu>
+    <VisuallyHidden role="status">{statusText}</VisuallyHidden>
+  </>;
 }
