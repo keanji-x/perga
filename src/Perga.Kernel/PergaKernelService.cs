@@ -808,7 +808,8 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
             CreatedAtMs: now,
             UpdatedAtMs: now,
             ReasoningEffort: string.IsNullOrWhiteSpace(req.ReasoningEffort) ? null : req.ReasoningEffort.Trim(),
-            PermissionMode: leadPermissionMode);
+            PermissionMode: leadPermissionMode,
+            HasItems: firstInput is not null);
 
         TrackFlowUpdate? initialFlow = null;
         if (policy is not null)

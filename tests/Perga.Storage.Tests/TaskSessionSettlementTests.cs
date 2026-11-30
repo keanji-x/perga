@@ -87,7 +87,7 @@ public sealed class TaskSessionSettlementTests
         await store.UpsertTaskAsync(task, null, default);
         var result = await store.SettleTaskAsync(settled, evt, default, session.Id);
         Assert.True(result.QueueChanged);
-        Assert.Equal(session with { Status = "idle", UpdatedAtMs = 3000 }, result.Session);
+        Assert.Equal(session with { Status = "idle", UpdatedAtMs = 3000, HasItems = true }, result.Session);
         Assert.Equal(status, Assert.Single((await store.LoadTrackAggregateAsync(session.TrackId, default))!.Tasks).Status);
 
         var turn = Assert.Single(await store.ListSessionTurnsAsync(session.Id, default));

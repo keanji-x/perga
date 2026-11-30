@@ -427,7 +427,7 @@ export function ChatComposer({
   const sendIcon = <Icon name="arrow-up" size="sm" />;
   const setDraft = controlledDraft?.onChange ?? setLocalDraft;
   const stopShown = onStop != null;
-  const showStop = stopShown && !sendDisabled;
+  const showStop = stopShown;
 
   const feedbackIdentity = useMemo(() => ({ commandScope }), [commandScope]);
   const currentFeedbackIdentity = useRef(feedbackIdentity);
@@ -637,7 +637,7 @@ export function ChatComposer({
               busy={sendWaiting} isDisabled={disabled || editing.canSubmit === false || (emptyText && !allowEmptyText)}
               onClick={submit} />
             : <Button label={showStop ? 'Stop' : 'Send'} variant={showStop ? 'secondary' : 'primary'} size="md" isIconOnly
-              isDisabled={sendDisabled || (!stopShown && (disabled || sendWaiting || (emptyText && (!mobile || !allowEmptyText))))}
+              isDisabled={!stopShown && (sendDisabled || disabled || sendWaiting || (emptyText && (!mobile || !allowEmptyText)))}
               icon={showStop ? <Icon name="stop" size="sm" /> : (
                 <span className={styles.sendGlyph} data-nc-waiting={sendWaiting} aria-hidden="true">
                   <span className={styles.sendArrow}>{sendIcon}</span>

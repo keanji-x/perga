@@ -975,8 +975,7 @@ it('focuses the composer when an open request is queued before the Track mounts'
   await act(async () => { await router.navigate({ to: '/track/w-new' }); });
   const drawer = await screen.findByRole('complementary', { name: 'Planner' });
   const composer = within(drawer).getByRole('combobox', { name: 'Message' });
-  await waitFor(() => expect(composer.getAttribute('contenteditable')).toBe('true'));
-  expect(document.activeElement).toBe(composer);
+  await waitFor(() => expect(document.activeElement).toBe(composer));
 });
 
 describe('the sentence is delivered by the create, and the track opens on it', () => {

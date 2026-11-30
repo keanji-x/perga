@@ -21,7 +21,9 @@ async function type(input: HTMLElement, text: string) {
 }
 async function submit(input: HTMLElement, text: string) {
   await type(input, text);
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const send = screen.getByRole('button', { name: 'Send' });
+  await waitFor(() => expect(send.matches(':disabled, [aria-disabled="true"]')).toBe(false));
+  fireEvent.click(send);
 }
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 

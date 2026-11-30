@@ -217,6 +217,7 @@ export function useConversationPane(
   });
   /* The one readiness every response action and the continue guidance share. */
   const archived = rows.find(row => row.id === composerRowId)?.archivedAt != null;
+  const coldReadonly = !store.runReady && (archived || source.trackClosed);
   const canContinue = !archived && store.runReady && store.runError === null && store.historyReady && !store.sendBlocked && !store.working && !store.stopping;
   /* An existing conversation keeps its provider once it has history; before the first input it can switch freely. */
   const scopeProvider: AgentProvider = scope === null ? 'codex' : scope.provider;
@@ -406,7 +407,6 @@ export function useConversationPane(
     attachmentsSupported: store.attachmentsSupported,
     contextUsage: store.contextUsage,
     historyReady: store.historyReady,
-    runReady: store.runReady,
     interrupt: interrupt,
     model: store.model,
     modelCatalog: store.modelCatalog,
@@ -422,7 +422,7 @@ export function useConversationPane(
     setPermissionMode: setPermissionMode,
     stopping: store.stopping,
     working: store.working
-  }), [compact, store.compacting, store.manualCompactSupported, store.attachmentsSupported, store.contextUsage, store.historyReady, store.runReady, interrupt, store.model, store.modelCatalog, store.modelDefaultAvailable, store.modelChangeDisabled, store.permissionChangeDisabled,
+  }), [compact, store.compacting, store.manualCompactSupported, store.attachmentsSupported, store.contextUsage, store.historyReady, interrupt, store.model, store.modelCatalog, store.modelDefaultAvailable, store.modelChangeDisabled, store.permissionChangeDisabled,
     store.permissionMode, store.sendBlocked, store.composerBlocked, store.sending, store.canQueueWhileRunning, setModel, setPermissionMode, store.stopping, store.working]);
   const permissionOptions = store.permissionOptions ?? scopePermissionModes;
   const permissionControl = useMemo(() => resolvePermissionControl({
@@ -435,16 +435,16 @@ export function useConversationPane(
   const replacing = false;
   const editingQueue = false;
   const changeComposer = setComposerText;
-  const composerStop = store.canStop ? composerView.interrupt : undefined;
-  const plannerCommands = plannerRow?.commands;
   const draftOnly = options?.workspace?.waiting === true;
+  const composerStop = !draftOnly && store.canStop ? composerView.interrupt : undefined;
+  const plannerCommands = plannerRow?.commands;
   const memorySave = useMemorySaveControl({
     transport,
     unauthorized,
     trackId: scope?.id ?? source.rememberOn,
     eligible: plannerRow !== null && !plannerRow.hideMemoryCommand && memoryAreaId !== false,
     hasUserArea: typeof memoryAreaId === 'string',
-    trackClosed: plannerRow?.trackClosed === true || store.readonlyReason === 'track_closed',
+    trackClosed: source.trackClosed || store.readonlyReason === 'track_closed',
     sendBlocked: store.sendBlocked,
     draftOnly,
     openConversationId: open?.id ?? null,
@@ -560,7 +560,7 @@ export function useConversationPane(
               focusOnMount={panePresented && composerFocusFor === existingId}
               focusRequest={composerFocusRequest}
               changeText={changeComposer}
-              disabled={(!draftOnly && composerView.composerBlocked) || !composerView.historyReady || !composerView.runReady || replacing}
+              disabled={composerView.composerBlocked || replacing}
               sendDisabled={draftOnly || composerView.sendBlocked}
               sendWaiting={composerView.sending}
               /* Admission transfers these previews to the conversation outbox. */
@@ -602,7 +602,10 @@ export function useConversationPane(
   const { actionArea, mcpNotice, changeArchive } = useConversationActionArea({ open, options, store, shownComposer, existingId,
     conversationAsks, conversationApprovals, decideApproval, answerAsk, retrySend, focusComposer });
 
-  const centeredEmpty = options?.embedded?.active === true && open !== null && store.historyReady && openTurns.length === 0 && !hasPendingMessages && !(pendingPresentation?.conversationId === existingId && pendingPresentation.visible) && !store.sending && !store.working && store.failedSend === null;
+  const centeredEmpty = options?.embedded?.active === true && open !== null && openTurns.length === 0
+    && (store.historyReady || (open.hasItems === false && open.state === 'idle'))
+    && !hasPendingMessages && !(pendingPresentation?.conversationId === existingId && pendingPresentation.visible)
+    && !store.sending && !store.working && store.failedSend === null;
 
   const mobileSubtitle = mobileConversationSubtitle(open, draftOpen, scope?.title);
 
@@ -730,7 +733,7 @@ export function useConversationPane(
             {memorySave.notice}
             {mcpNotice}
             {actionArea}
-            {store.readonlyReason === null && composerNode}
+            {store.readonlyReason === null && !coldReadonly && composerNode}
             {store.readonlyReason === 'waiting_task' && <HStack gap={1} align="center" wrap="wrap" className={footerStyles.group}>
               {sessionConfigurationControls}
             </HStack>}
@@ -744,6 +747,7 @@ export function useConversationPane(
         )}
         {/* Keep the submitted draft visible after the composer clears its field. */}
         {draftOpen && draft?.text != null && draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} />}
+        {draftOpen && draft?.submitted?.attachments?.length ? <MessageImages attachments={draft.submitted.attachments} /> : null}
         {open !== null && (
           <>
             {!conversationBodyVisible && !store.historyReady && store.historyError === null && (

@@ -99,10 +99,15 @@ describe('track conversations', () => {
       id: 'card-3', trackId: 'track-1', title: null, kind: 'agent', isLead: false,
       provider: 'codex', state: 'starting', updatedAt: 7, archivedAt: null, lastTurnCompletedAt: null,
     });
-    expect(agentSessionDtoToConversation({ ...row, isLead: true, provider: 'acp:opencode', status: 'queued' }))
-      .toMatchObject({ kind: 'agent', isLead: true, provider: 'acp:opencode', state: 'turn_pending' });
+    expect(agentSessionDtoToConversation({ ...row, isLead: true, provider: 'acp:opencode', status: 'queued', hasItems: true }))
+      .toMatchObject({ kind: 'agent', isLead: true, provider: 'acp:opencode', state: 'turn_pending', hasItems: true });
     expect(agentSessionDtoToConversation({ ...row, parentSessionId: 'parent', spawnDepth: 1 }))
       .toMatchObject({ parentSessionId: 'parent' });
+  });
+
+  it('preserves explicit empty history and leaves missing history metadata unknown', () => {
+    expect(agentSessionDtoToConversation(agentSessionDtoSchema.parse({ ...row, hasItems: false })).hasItems).toBe(false);
+    expect(agentSessionDtoToConversation(agentSessionDtoSchema.parse({ ...row, hasItems: undefined }))).not.toHaveProperty('hasItems');
   });
 
   it('requires the declared provider on the session DTO', () => {

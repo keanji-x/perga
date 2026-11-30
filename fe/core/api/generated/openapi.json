@@ -414,6 +414,9 @@
           "epoch": {
             "type": "integer"
           },
+          "hasItems": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -568,6 +571,7 @@
           "contextUsage",
           "createdAtMs",
           "epoch",
+          "hasItems",
           "id",
           "isLead",
           "lastNotifiableTurnAtMs",

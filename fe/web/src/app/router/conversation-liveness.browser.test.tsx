@@ -134,7 +134,9 @@ it('keeps a fresh post-reset send across a stale skipped-turn read and hung post
     await page.getByRole('menuitem', { name: 'Reset context /reset', exact: true }).click();
     const field = page.getByRole('combobox', { name: 'Message' });
     await expect.element(field).toHaveAttribute('contenteditable', 'true');
-    await field.fill('Fresh epoch intent'); await userEvent.keyboard('{Enter}');
+    await field.fill('Fresh epoch intent');
+    await expect.element(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await userEvent.keyboard('{Enter}');
     await expect.poll(() => view.requests.some(request => request.path.endsWith('/messages'))).toBe(true);
     releaseRun();
     await expect.poll(() => view.client.getQueryCache().getAll().some(query => query.state.fetchStatus === 'fetching')).toBe(false);

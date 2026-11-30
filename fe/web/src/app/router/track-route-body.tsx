@@ -191,6 +191,7 @@ export function TrackRouteBody({
     {
       scopeId: track.id,
       rows,
+      trackClosed: track.closedAt != null,
       defaultProvider: plannerCard === undefined ? undefined : agentSessionDtoToConversation(plannerCard).provider,
       executionTargetId: snapshot.track.executionTargetId,
       /* The track's own overlay-derived verdicts (`toTrack(detail, detailActivity)`). */
@@ -217,7 +218,7 @@ export function TrackRouteBody({
       decideApproval: (approval, optionId) => trackMutations.decideApproval(track.id, approval, optionId),
       planner: plannerCard === undefined ? null : {
         cardId: plannerCard.id, areaId: track.areaId, memoryAreaId, asks: openAsks,
-        hideMemoryCommand: isMemoryTrack, trackClosed: track.closedAt != null,
+        hideMemoryCommand: isMemoryTrack,
         answerAsk: (askId, answers) => {
           const ask = openAsks.find(item => item.askId === askId);
           return trackMutations.answerAsk(track.id, askId, answers, ask?.questions);

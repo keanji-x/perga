@@ -42,6 +42,8 @@ export type Conversation = Readonly<{
   provider: AgentProvider;
   /** The live session's state, or `null` when there is no live session to read — a fact, not a gap. */
   state: ConversationState | null;
+  /** Whether the session has persisted history items. */
+  hasItems?: boolean;
   /** Last turn, or the session's own update time when it has no turns yet. */
   updatedAt: number;
   /**
@@ -286,6 +288,7 @@ export function agentSessionDtoToConversation(dto: AgentSessionDto): Conversatio
     ...(dto.sourceSessionId == null ? {} : { sourceCardId: dto.sourceSessionId }),
     provider,
     state: stateParsed.success ? stateParsed.data : 'idle',
+    ...(dto.hasItems === undefined ? {} : { hasItems: dto.hasItems }),
     updatedAt: dto.updatedAtMs,
     lastTurnCompletedAt: dto.lastNotifiableTurnAtMs ?? null,
   };
