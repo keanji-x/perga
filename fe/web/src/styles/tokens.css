@@ -207,12 +207,12 @@
     --type-input-size: 1rem;
     --type-input-line: 1.5rem;
     --type-input-leading: 1.5;
-    --type-wordmark: 500 1.03125rem/1.5rem var(--font-serif);
-    --type-wordmark-tracking: -0.015em;
+    --type-wordmark: 500 1.1875rem/1.5rem var(--font-serif);
+    --type-wordmark-tracking: -0.012em;
     --type-wordmark-family: var(--font-serif);
-    --type-wordmark-size: 1.03125rem;
+    --type-wordmark-size: 1.1875rem;
     --type-wordmark-line: 1.5rem;
-    --type-wordmark-leading: 1.4545454545454546;
+    --type-wordmark-leading: 1.263157894736842;
     --type-eyebrow: 500 0.65625rem/1rem var(--font-mono);
     --type-eyebrow-tracking: 0.08em;
     --type-eyebrow-family: var(--font-mono);

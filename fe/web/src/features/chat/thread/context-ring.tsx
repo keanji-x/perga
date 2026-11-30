@@ -39,8 +39,8 @@ export function contextRingState(usage: PlannerRunTokenUsage | null): ContextRin
 }
 
 // SVG coordinates. The CSS glyph token controls the rendered dimensions.
-const CENTER = 7;
-const RADIUS = 6;
+const CENTER = 8;
+const RADIUS = 6.25;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /** The meter. `aria-hidden`; the accessible text lives on the tooltip's trigger. */

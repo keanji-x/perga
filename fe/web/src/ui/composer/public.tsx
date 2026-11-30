@@ -20,7 +20,10 @@ export function Composer({ className, drawer, headerActions, input, footerAction
       <div className={styles.inputSlot} data-nc-composer-input-slot="">{input}</div>
       <div className={styles.footer} data-nc-composer-footer="">
         <div className={styles.footerActions} data-nc-composer-tools="">{footerActions}</div>
-        <div className={styles.sendActions} data-nc-composer-send="">{sendActions}{sendButton}</div>
+        <div className={styles.sendActions} data-nc-composer-send="">
+          {sendActions}
+          <span className={styles.sendButtonSlot} data-nc-composer-send-button="">{sendButton}</span>
+        </div>
       </div>
     </div>
   </div>;

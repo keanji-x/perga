@@ -647,10 +647,10 @@ export function ChatComposer({
             />
           )}
           sendButton={editing !== undefined
-            ? <Button label={sendWaiting ? 'Sending…' : editing.submitLabel ?? 'Replace message'} variant="primary" size="lg" isIconOnly icon={sendIcon}
+            ? <Button label={sendWaiting ? 'Sending…' : editing.submitLabel ?? 'Replace message'} variant="primary" size="md" isIconOnly icon={sendIcon}
               busy={sendWaiting} isDisabled={disabled || editing.canSubmit === false || (emptyText && !allowEmptyText)}
               onClick={submit} />
-            : <Button label={showStop ? 'Stop' : 'Send'} variant={showStop ? 'secondary' : 'primary'} size="lg" isIconOnly
+            : <Button label={showStop ? 'Stop' : 'Send'} variant={showStop ? 'secondary' : 'primary'} size="md" isIconOnly
               isDisabled={sendDisabled || (!stopShown && (disabled || sendWaiting || (emptyText && (!mobile || !allowEmptyText))))}
               icon={showStop ? <Icon name="stop" size="sm" /> : (
                 <span className={styles.sendGlyph} data-nc-waiting={sendWaiting} aria-hidden="true">

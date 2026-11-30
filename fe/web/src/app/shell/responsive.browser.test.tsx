@@ -15,21 +15,59 @@ function ShellProbe({ state }: { state: 'auto' | 'expanded' | 'collapsed' }) {
 }
 
 describe('responsive shell layout', () => {
-  it('renders the optical gate and the serif wordmark in desktop chrome', async () => {
+  it('centers the canonical gate seal and serif wordmark on the desktop navigation grid', async () => {
     await page.viewport(1400, 900);
-    setup('/track/w1');
+    setup('/');
     const brand = await page.getByRole('button', { name: 'Go to Today', exact: true }).findElement();
-    const mark = brand.querySelector('svg[data-nc-brand-mark="inline"]')!;
-    const box = mark.getBoundingClientRect();
-    const style = getComputedStyle(brand);
-    expect(box.width).toBe(16);
-    expect(box.height).toBe(16);
-    expect(mark.getAttribute('stroke-width')).toBe('1.5');
-    expect(mark.getAttribute('stroke-linecap')).toBe('round');
-    expect(mark.getAttribute('stroke')).toBe('currentColor');
-    expect(style.fontFamily).toContain('Newsreader');
-    expect(style.fontSize).toBe('16.5px');
-    expect(await document.fonts.load('500 16.5px Newsreader', 'Perga')).toHaveLength(1);
+    const rail = brand.closest('nav')!;
+    const today = await page.getByRole('button', { name: 'Today', exact: true }).findElement();
+    const mark = brand.querySelector('svg[data-nc-brand-mark="default"]')!;
+    expect(mark).not.toBeNull();
+    expect(mark.getAttribute('viewBox')).toBe('0 0 384 384');
+    expect(mark.getAttribute('fill')).toBe('currentColor');
+
+    const badge = mark.parentElement!;
+    const wordmark = brand.lastElementChild!;
+    const markBox = mark.getBoundingClientRect();
+    const badgeBox = badge.getBoundingClientRect();
+    const brandBox = brand.getBoundingClientRect();
+    expect(markBox).toMatchObject({ width: 21, height: 21 });
+    expect(badgeBox).toMatchObject({ width: 28, height: 28, left: today.getBoundingClientRect().left });
+    expect(brandBox.height).toBe(28);
+    expect(getComputedStyle(badge).borderRadius).toBe('8px');
+    expect(wordmark.textContent).toBe('Perga');
+    expect(getComputedStyle(wordmark).fontFamily).toContain('Newsreader');
+    expect(getComputedStyle(wordmark)).toMatchObject({ fontSize: '19px', fontWeight: '500', lineHeight: '19px' });
+
+    const centerY = (box: DOMRect) => box.top + box.height / 2;
+    for (const element of [badge, mark, wordmark]) {
+      expect(getComputedStyle(element)).toMatchObject({ transform: 'none', translate: 'none' });
+      expect(centerY(element.getBoundingClientRect())).toBe(centerY(brandBox));
+    }
+    const centerX = (box: DOMRect) => box.left + box.width / 2;
+    expect(centerX(markBox)).toBe(centerX(badgeBox));
+    expect(centerX(badgeBox)).toBe(centerX(today.querySelector('svg')!.getBoundingClientRect()));
+    expect(await document.fonts.load('500 19px Newsreader', 'Perga')).toHaveLength(1);
+
+    expect(today.getAttribute('aria-current')).toBe('page');
+    const { container } = render(<div style={{ boxShadow: 'var(--shadow-sheet)' }} />);
+    const sheet = container.firstElementChild!;
+    const root = document.documentElement;
+    const originalTheme = root.dataset.theme;
+    try {
+      for (const theme of ['light', 'dark']) {
+        root.dataset.theme = theme;
+        const { backgroundColor, boxShadow } = getComputedStyle(badge);
+        expect(getComputedStyle(root).colorScheme).toBe(theme);
+        expect(backgroundColor).not.toBe(getComputedStyle(rail).backgroundColor);
+        expect(boxShadow).toBe(getComputedStyle(sheet).boxShadow);
+        expect(boxShadow).not.toBe('none');
+        expect(getComputedStyle(mark).fill).not.toBe(backgroundColor);
+      }
+    } finally {
+      if (originalTheme === undefined) delete root.dataset.theme;
+      else root.dataset.theme = originalTheme;
+    }
   });
 
   it('uses one content column below the compact boundary and preserves desktop rail choices above it', async () => {

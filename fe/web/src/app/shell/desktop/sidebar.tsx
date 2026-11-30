@@ -250,11 +250,11 @@ export function Sidebar({
           <button
             type="button"
             data-nc-role="row"
-            className={`${styles.brand} ${rowLayout('row')} ${rowLayout('labelStart')}`}
+            className={styles.brand}
             aria-label="Go to Today"
             onClick={() => onGo({ name: 'today' })}
           >
-            <span className={rowLayout('leading')}><BrandMark variant="inline" className={styles.brandMark} /></span>
+            <span className={styles.brandBadge} aria-hidden="true"><BrandMark className={styles.brandMark} /></span>
             <span className={styles.brandText}>Perga</span>
           </button>
         )}

@@ -87,6 +87,13 @@ it.each(['send', 'stop', 'image', 'edit'] as const)('keeps the %s action reachab
   const box = button.getBoundingClientRect();
   expect(box.left).toBeGreaterThanOrEqual(bounds.left - 1);
   expect(box.right).toBeLessThanOrEqual(bounds.right + 1);
+  if (mode !== 'image') {
+    expect([box.width, box.height]).toEqual([28, 28]);
+    expect(Number.parseFloat(getComputedStyle(button).borderTopLeftRadius)).toBeGreaterThanOrEqual(box.width / 2);
+    const ring = screen.getByRole('img', { name: '5k of 10k in context' }).getBoundingClientRect();
+    expect(box.left - ring.right).toBe(8);
+    expect(box.top + box.height / 2).toBe(ring.top + ring.height / 2);
+  }
   await userEvent.click(button); expect(run).toHaveBeenCalledTimes(1);
 });
 

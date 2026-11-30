@@ -55,9 +55,9 @@
     },
     "exceptions": {
       "wordmark": {
-        "size": 16.5,
+        "size": 19,
         "line": 24,
-        "tracking": -0.015
+        "tracking": -0.012
       },
       "prose-document": {
         "size": 15.5,

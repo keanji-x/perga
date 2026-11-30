@@ -211,11 +211,12 @@ describe('the / command menu, as the engine lays it out', () => {
     const box = waiting.getBoundingClientRect();
     expect([box.width, box.height, box.right]).toEqual([send.width, send.height, send.right]);
     expect(screen.queryByText(/^(Sending…|正在发送…)$/)).toBeNull();
-    expect(getComputedStyle(waiting).borderTopLeftRadius).toBe('8px');
+    const waitingStyle = getComputedStyle(waiting);
+    expect(waitingStyle.borderRadius).toBe(waitingStyle.getPropertyValue('--radius-pill').trim());
     const probe = document.createElement('div');
     probe.style.backgroundColor = 'var(--surface-companion)';
     document.body.append(probe);
-    expect(getComputedStyle(waiting).backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
+    expect(waitingStyle.backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
     probe.remove();
     view.rerender(<ImageOnlyCard disabled />);
     const settledNodes = [...control.querySelectorAll('*')];
@@ -251,7 +252,7 @@ describe('the / command menu, as the engine lays it out', () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   });
 
-  it('paints the composer\'s own send door in Send\'s material and on its baseline', async () => {
+  it('paints the image send action in the shared material and centers it beside Send', async () => {
     await page.viewport(1400, 900);
     render(<ImageOnlyCard />);
 
@@ -269,9 +270,9 @@ describe('the / command menu, as the engine lays it out', () => {
 
     const doorBox = door.getBoundingClientRect();
     const sendBox = send.getBoundingClientRect();
-    expect(doorBox.height).toBe(sendBox.height);
-    expect(Math.abs(doorBox.top - sendBox.top)).toBeLessThan(1);
-    expect(doorBox.right).toBeLessThanOrEqual(sendBox.left + 1);
+    expect(doorBox.height).toBe(parseFloat(painted.getPropertyValue('--control-h-lg')));
+    expect(doorBox.top + doorBox.height / 2).toBeCloseTo(sendBox.top + sendBox.height / 2);
+    expect(sendBox.left - doorBox.right).toBe(8);
   });
 
   /* `check-contrast.mjs` does not read this stylesheet, so the 4.5:1 this text needs has no gate of its own. */
@@ -1946,19 +1947,18 @@ function contrast(a: string, b: string): number {
 
 
 describe('Send and Stop contours', () => {
-  it.each(['Send', 'Stop'] as const)('keeps %s full even inside the concentric composer radius', async (label) => {
+  it.each(['Send', 'Stop'] as const)('keeps %s circular and evenly inset from the composer corner', async (label) => {
     await page.viewport(1180, 800);
     render(label === 'Send' ? <Card /> : <ChatComposer commands={conversationCommands({ newConversation: vi.fn() })} onSend={vi.fn()} onStop={vi.fn()} />);
     const button = await page.getByRole('button', { name: label, exact: true }).findElement();
     const box = button.getBoundingClientRect();
-    expect(box.width).toBe(box.height);
-    const innerRadius = parseFloat(getComputedStyle(button).borderBottomRightRadius);
+    expect([box.width, box.height]).toEqual([28, 28]);
+    const buttonStyle = getComputedStyle(button);
+    expect(buttonStyle.borderRadius).toBe(buttonStyle.getPropertyValue('--radius-pill').trim());
     const surface = button.closest('[data-nc-composer-surface]')!;
-    const outerRadius = parseFloat(getComputedStyle(surface).borderBottomRightRadius);
+    expect(getComputedStyle(surface).borderBottomRightRadius).toBe('16px');
     const corner = surface.getBoundingClientRect();
-    expect(innerRadius).toBe(8);
-    expect(innerRadius).toBe(Math.max(4, outerRadius - (corner.right - box.right)));
-    expect(innerRadius).toBe(Math.max(4, outerRadius - (corner.bottom - box.bottom)));
+    expect([corner.right - box.right, corner.bottom - box.bottom]).toEqual([8, 8]);
   });
 });
 

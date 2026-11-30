@@ -232,13 +232,13 @@ it.each(['light', 'dark'] as const)('preserves label alignment and trailing stat
 it('keeps long rail labels within the shared columns without horizontal scrolling', async () => {
   const areaName = 'A long workspace area 用于验证窄侧边栏的对齐与截断';
   const title = 'A long task title 用于验证文字与右侧操作之间的边界';
-  const { view, sidebar, tracks, today } = await scene(areaName);
+  const { view, sidebar, tracks } = await scene(areaName);
   view.rerender(sidebar(tracks.map(track => ({ ...track, title }))));
   const rail = page.getByRole('navigation', { name: 'Workspace' }).element();
+  const todayLabel = page.getByRole('button', { name: 'Today', exact: true }).element().querySelector('[title="Today"]')!;
   for (const width of ['11rem', '18rem']) {
     rail.style.inlineSize = width;
-    await today.hover();
-    const expected = today.element().lastElementChild!.getBoundingClientRect().left;
+    const expected = todayLabel.getBoundingClientRect().left;
     const areaButton = page.getByRole('button', { name: `Collapse area ${areaName}`, exact: true });
     await areaButton.hover();
     const areaTitle = areaButton.element().querySelector<HTMLElement>('[title]')!;
