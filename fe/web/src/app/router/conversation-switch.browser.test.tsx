@@ -3,7 +3,7 @@ import { act, cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import type { ApiTransportResponse } from '../../../../core/api/types.ts';
-import { fixtureTrack, fixtureSession, fixtureSnapshot } from './session-contract-fixture.ts';
+import { fixtureReport, fixtureTrack, fixtureSession, fixtureSnapshot } from './session-contract-fixture.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { historyRows, type History } from '../conversations/history.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
@@ -67,6 +67,30 @@ it('switches directly from the desktop drawer to a spawned child conversation', 
   await expect.element(drawer.getByText('Direct child transcript.', { exact: true })).toBeVisible();
 });
 
+it('reopens an empty conversation with cached history without mounting a loading label', async () => {
+  await page.viewport(1400, 900);
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations' });
+  const drawer = page.getByRole('complementary', { name: 'Other conversation', exact: true });
+  const open = () => page.getByRole('button', { name: 'Conversation Other conversation', exact: true }).click();
+  const thread = () => drawer.query()?.querySelector('[data-nc-thread]') ?? null;
+  await open();
+  await expect.poll(thread).not.toBeNull();
+  await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+  await expect.poll(() => drawer.query()).toBeNull();
+  expect(view.client.getQueryState(transcriptKey('second-planner'))?.status).toBe('success');
+
+  const loading = page.getByText('Loading conversation…', { exact: true });
+  let sawLoading = false;
+  const observer = new MutationObserver(() => { sawLoading ||= loading.query() !== null; });
+  observer.observe(document.body, { childList: true, subtree: true });
+  try {
+    await open();
+    await expect.element(drawer).toBeVisible();
+    await expect.poll(thread).not.toBeNull();
+    expect(sawLoading).toBe(false);
+  } finally { observer.disconnect(); }
+});
+
 it('cancels a closing v1 items read and rejects its late body before fetching fresh history', async () => {
   await page.viewport(1400, 900);
   let release: ((response: ApiTransportResponse) => void) | undefined;
@@ -79,7 +103,8 @@ it('cancels a closing v1 items read and rejects its late body before fetching fr
   view.items.set('second-planner', [sessionItem('second-planner', 1, 'Fresh history.')]);
   try {
     await page.getByRole('button', { name: 'Conversation Other conversation', exact: true }).click();
-    await expect.element(page.getByText('Loading conversation…')).toBeVisible();
+    const loading = await page.getByText('Loading conversation…', { exact: true }).findElement();
+    await expect.poll(() => getComputedStyle(loading).opacity).toBe('1');
     await expect.poll(() => reads).toBe(1);
     const first = view.requests.find(request => request.path.includes('/sessions/second-planner/items?') && !request.path.includes('limit=1'))!;
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
@@ -102,7 +127,7 @@ it('retains expanded Track A → B → A histories without requesting earlier pa
   const projectSession = fixtureSession('project-planner', 'project', { isLead: true, title: 'Project conversation' });
   const projectItems = Array.from({ length: 120 }, (_, index) => sessionItem(projectSession.id, index + 1, `Project reply ${index}.`));
   const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
-    if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(project, [projectSession]));
+    if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(project, [projectSession], fixtureReport('# Project notes')));
     if (request.path === '/api/v1/tracks/project/sessions') return sessionReply([projectSession]);
     if (request.path.includes('/sessions/project-planner/items?')) return sessionReply(sessionPage(projectSession, projectItems));
     return undefined;
