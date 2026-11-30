@@ -180,5 +180,5 @@ it('loads v1 template documentation after @ and preserves its chip in the first 
     areaId: 'c1',
     provider: 'codex',
   });
-  expect(requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')!.body).not.toHaveProperty('first_message');
+  expect(requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')!.body).toHaveProperty('prompt', 'Use @`template:small-change`\u00a0');
 });

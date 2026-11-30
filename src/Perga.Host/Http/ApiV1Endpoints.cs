@@ -176,10 +176,25 @@ public static class ApiV1Endpoints
 
         v1.MapPost("/tracks", async (HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
-            var req = await ReadRequiredJsonBodyAsync<CreateTrackRequest>(ctx, ct).ConfigureAwait(false);
-            var snapshot = await kernel.CreateTrackAsync(req, ct, HttpIdempotency.OptionalKey(ctx)).ConfigureAwait(false);
+            string? key;
+            CreateTrackRequest req;
+            if (MultipartImageInput.IsMultipart(ctx.Request))
+            {
+                key = RequiredMessageKey(ctx);
+                var (payload, images) = await MultipartImageInput.ReadAsync<CreateTrackRequest>(ctx, PergaJsonDefaults.ApiOptions, ct).ConfigureAwait(false);
+                req = payload with { Images = images };
+            }
+            else
+            {
+                req = await ReadRequiredJsonBodyAsync<CreateTrackRequest>(ctx, ct).ConfigureAwait(false);
+                key = HttpIdempotency.OptionalKey(ctx);
+            }
+            var snapshot = await kernel.CreateTrackAsync(req, ct, key).ConfigureAwait(false);
             return TypedResults.Json(snapshot, PergaJsonDefaults.ApiOptions, statusCode: StatusCodes.Status201Created);
-        }).Produces<TrackAggregateSnapshot>(StatusCodes.Status201Created).WithMetadata(new JsonRequestContract(typeof(CreateTrackRequest), IsOptional: false)).WithMetadata(new SuccessStatus(201)).WithMetadata(new RequestHeader("Idempotency-Key", false));
+        }).Produces<TrackAggregateSnapshot>(StatusCodes.Status201Created).WithMetadata(
+            new JsonRequestContract(typeof(CreateTrackRequest), IsOptional: false),
+            new MultipartImageRequest(typeof(CreateTrackRequest), "prompt may be omitted or empty for image-only input.", StrictPayload: false))
+            .WithMetadata(new SuccessStatus(201), new RequestHeader("Idempotency-Key", false, "Required for multipart requests."));
 
         v1.MapGet("/tracks/{trackId}", async (string trackId, IPergaKernel kernel, CancellationToken ct) =>
         {

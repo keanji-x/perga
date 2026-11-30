@@ -38,7 +38,7 @@ internal sealed class TrackCreationRepository
         var blocksJson = SqliteJsonUpcaster.SerializeReportBlocks(initialReport.Blocks);
         var initialBlocksZstd = SqliteJsonUpcaster.CompressReportBlocksZstd(initialReport.Blocks);
 
-        return _context.Writer.EnqueueAsync<string>(
+        return _context.WriteWithMediaAsync<string>(track.Id, firstInput?.MediaWrites ?? [],
             async (conn, tx, innerCt) =>
             {
                 var memory = creation.MemoryBinding;
@@ -185,6 +185,6 @@ internal sealed class TrackCreationRepository
                     await EventRepository.InsertEventInternalAsync(conn, tx, evt, innerCt).ConfigureAwait(false);
                 return track.Id;
             },
-            ct);
+            ct, shouldSaveMedia: id => id == track.Id);
     }
 }

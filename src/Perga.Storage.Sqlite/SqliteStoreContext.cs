@@ -139,7 +139,8 @@ internal sealed class SqliteStoreContext : IAsyncDisposable
     }
 
     internal Task<T> WriteWithMediaAsync<T>(string trackId, IReadOnlyList<ImageMediaWrite> images,
-        Func<SqliteConnection, SqliteTransaction, CancellationToken, ValueTask<T>> write, CancellationToken ct) =>
+        Func<SqliteConnection, SqliteTransaction, CancellationToken, ValueTask<T>> write, CancellationToken ct,
+        Func<T, bool>? shouldSaveMedia = null) =>
         images.Count == 0 ? Writer.EnqueueAsync(write, ct) :
         Writer.EnqueueNonTransactionalAsync(async (conn, innerCt) =>
         {
@@ -149,7 +150,8 @@ internal sealed class SqliteStoreContext : IAsyncDisposable
                 await using var tx = conn.BeginTransaction(deferred: false);
                 // Check SQL admission before touching CAS. Both the message and refs stay invisible until commit.
                 var result = await write(conn, tx, innerCt).ConfigureAwait(false);
-                await Media.SaveAsync(trackId, images, created, innerCt).ConfigureAwait(false);
+                if (shouldSaveMedia?.Invoke(result) ?? true)
+                    await Media.SaveAsync(trackId, images, created, innerCt).ConfigureAwait(false);
                 await tx.CommitAsync(CancellationToken.None).ConfigureAwait(false);
                 return result;
             }

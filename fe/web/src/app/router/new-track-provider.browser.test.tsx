@@ -68,7 +68,7 @@ it.each([['claude', 'Claude', 1280], ['claude', 'Claude', 390], ['opencode', 'Op
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0].body).toMatchObject({ provider: provider === 'opencode' ? 'acp:opencode' : provider, areaId: 'c1', model: `${provider}-model` });
-  expect(creates[0].body).not.toHaveProperty('first_message');
+  expect(creates[0].body).toHaveProperty('prompt', 'Plan the release');
   expect(creates[0].headers?.['Idempotency-Key']).toBeTruthy();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 });

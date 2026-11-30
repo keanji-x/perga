@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { WorkspaceIsolation } from './presentation-types.js';
 import { compiledTemplateManifestDtoSchema, overlaysListDtoSchema, terminalDtoSchema, trackAggregateSnapshotDtoSchema, trackDtoSchema, trackWorkspaceOptionsDtoSchema, type TrackDto, type AgentSessionDto, type AskDto, type TaskDto, type TerminalDto, type TrackAggregateSnapshotDto, type TrackWorkspaceOptionsDto } from '../api/perga-v1.js';
 import type { ApiFailure,ApiOperation } from '../api/types.js';
+import { imageMessageBody, type MultipartFile } from '../api/multipart.js';
 import {
 activityStateOf,type ActivityItem,type ActivityState,type AttentionKind,type CardActivity,
 } from './activity.js';
@@ -382,20 +383,21 @@ export function trackWorkspaceOptionsOperation(
 /**
  * `POST /api/v1/tracks`, keyed per draft on every create.
  */
-export function createTrackOperation(body: NewTrackBody, idempotencyKey: string): ApiOperation<TrackDto> {
+export function createTrackOperation(body: NewTrackBody, idempotencyKey: string, attachments: readonly MultipartFile[] = []): ApiOperation<TrackAggregateSnapshotDto> {
+  const payload = Object.fromEntries(Object.entries({
+    areaId: body.areaId, title: body.title, cwd: body.cwd, provider: body.provider,
+    model: body.model, reasoningEffort: body.reasoningEffort, permissionMode: body.permissionMode,
+    workspaceDriver: body.workspaceDriver, workspaceOptionId: body.workspaceOptionId,
+    executionTargetId: body.executionTargetId, baseRevision: body.baseRevision,
+    templateId: body.templateId, templateInputs: body.templateInputs,
+    enabledPlugins: body.enabledPlugins, sortOrder: body.sortOrder, prompt: body.prompt,
+  } satisfies CreateTrackRequest).filter(([, value]) => value !== undefined));
   return {
     method: 'POST',
     path: '/api/v1/tracks',
-    body: Object.fromEntries(Object.entries({
-      areaId: body.areaId, title: body.title, cwd: body.cwd, provider: body.provider,
-      model: body.model, reasoningEffort: body.reasoningEffort, permissionMode: body.permissionMode,
-      workspaceDriver: body.workspaceDriver, workspaceOptionId: body.workspaceOptionId,
-      executionTargetId: body.executionTargetId, baseRevision: body.baseRevision,
-      templateId: body.templateId, templateInputs: body.templateInputs,
-      enabledPlugins: body.enabledPlugins, sortOrder: body.sortOrder,
-    } satisfies CreateTrackRequest).filter(([, value]) => value !== undefined)),
+    body: imageMessageBody(payload, attachments),
     headers: { 'Idempotency-Key': idempotencyKey },
-    responseSchema: trackAggregateSnapshotDtoSchema.transform((snapshot) => snapshot.track),
+    responseSchema: trackAggregateSnapshotDtoSchema,
   };
 }
 

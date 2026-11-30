@@ -371,7 +371,7 @@ it('shows inline composer previews without an external drawer and zooms any clic
 it('pastes, previews, zooms, and sends an initial image from the New Track composer', async () => {
   await page.viewport(1280, 900);
   const createdTrack = fixtureTrack('created-track', { areaId: 'project-area', leadSessionId: 'created-lead' });
-  const createdLead = fixtureSession('created-lead', 'created-track', { title: 'Lead planner', isLead: true });
+  const createdLead = fixtureSession('created-lead', 'created-track', { title: 'Lead planner', isLead: true, status: 'queued' });
   const view = renderSessionFixture({
     initial: '/area/project-area/new',
     attachmentsSupported: true,
@@ -387,10 +387,7 @@ it('pastes, previews, zooms, and sends an initial image from the New Track compo
         return sessionReply([createdLead]);
       }
       if (request.method === 'GET' && request.path.startsWith('/api/v1/sessions/created-lead/items?')) {
-        return sessionReply(sessionPage(createdLead, [], null, undefined, true));
-      }
-      if (request.method === 'POST' && request.path === '/api/v1/sessions/created-lead/messages') {
-        return sessionReply(sessionInput('created-lead', 'init-msg'));
+        return sessionReply(sessionPage(createdLead, [savedItem(createdLead.id, 'init-msg', '')], null, undefined, true));
       }
       return undefined;
     },
@@ -408,12 +405,12 @@ it('pastes, previews, zooms, and sends an initial image from the New Track compo
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).not.toBeInTheDocument();
 
   await page.getByRole('button', { name: 'Create track' }).click();
-  await expect.poll(() => view.requests.some(request =>
-    request.method === 'POST' && request.path === '/api/v1/sessions/created-lead/messages')).toBe(true);
-  const initialSend = view.requests.find(request =>
-    request.method === 'POST' && request.path === '/api/v1/sessions/created-lead/messages')!;
-  const body = form(initialSend);
-  expect(payload(body)).toMatchObject({ content: '' });
+  await expect.poll(() => transcriptImages().length).toBe(1);
+  const posts = view.requests.filter(request => request.method === 'POST');
+  expect(posts.map(request => request.path)).toEqual(['/api/v1/tracks']);
+  const body = form(posts[0]);
+  expect(payload(body)).toMatchObject({ areaId: 'project-area' });
+  expect(payload(body)).not.toHaveProperty('prompt');
   expect((body.get('attachments') as File).name).toBe('screenshot.png');
 });
 
