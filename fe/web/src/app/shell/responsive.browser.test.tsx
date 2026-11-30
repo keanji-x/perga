@@ -21,6 +21,7 @@ describe('responsive shell layout', () => {
     const brand = await page.getByRole('button', { name: 'Go to Today', exact: true }).findElement();
     const rail = brand.closest('nav')!;
     const today = await page.getByRole('button', { name: 'Today', exact: true }).findElement();
+    const avatar = await page.getByRole('button', { name: /^Account menu for / }).findElement();
     const mark = brand.querySelector('svg[data-nc-brand-mark="default"]')!;
     expect(mark).not.toBeNull();
     expect(mark.getAttribute('viewBox')).toBe('0 0 384 384');
@@ -62,6 +63,8 @@ describe('responsive shell layout', () => {
         expect(backgroundColor).not.toBe(getComputedStyle(rail).backgroundColor);
         expect(boxShadow).toBe(getComputedStyle(sheet).boxShadow);
         expect(boxShadow).not.toBe('none');
+        expect(getComputedStyle(today).boxShadow).toBe(boxShadow);
+        expect(getComputedStyle(avatar).boxShadow).toBe(boxShadow);
         expect(getComputedStyle(mark).fill).not.toBe(backgroundColor);
       }
     } finally {
