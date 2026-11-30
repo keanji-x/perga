@@ -116,7 +116,7 @@ it.each(['report', 'flow'] as const)('hands the centered Lead conversation to th
   const report = page.getByRole('region', { name: 'Track report', exact: true });
   await expect.element(report.getByRole('heading', { name: content === 'report' ? 'Initial plan' : 'Plan the release', exact: true })).toBeVisible();
   await expect.element(stage).not.toBeInTheDocument();
-  const drawer = page.getByRole('complementary', { name: 'Lead', exact: true });
+  const drawer = page.getByRole('complementary', { name: content === 'report' ? 'Untitled track' : 'Untitled Track', exact: true });
   await expect.element(drawer.getByText(firstMessage, { exact: true })).toBeVisible();
   await expect.element(drawer.getByRole('combobox', { name: 'Message', exact: true })).toHaveTextContent(followUp);
 });

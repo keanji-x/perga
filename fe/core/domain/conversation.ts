@@ -101,6 +101,10 @@ export function byRecency(left: Conversation, right: Conversation): number {
   return right.updatedAt - left.updatedAt;
 }
 
+export function byPrimaryThenRecency(left: Conversation, right: Conversation): number {
+  return Number(right.isLead === true) - Number(left.isLead === true) || byRecency(left, right);
+}
+
 /** Who wrote a turn. Tool calls, shell runs and the like are not speech; they arrive as `ConversationActivity`. */
 export type TurnAuthor = 'you' | 'agent' | 'human' | 'unknown';
 

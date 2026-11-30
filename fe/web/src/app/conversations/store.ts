@@ -262,7 +262,7 @@ export function useConversationStore(
   /* Server rows own names. The open projection adds local send feedback and activity. */
   const conversations = useMemo(() => conversation === null
     ? serverRows
-    : serverRows.map((row) => row.id === conversation.id ? { ...conversation, archivedAt: row.archivedAt } : row), [conversation, serverRows]);
+    : serverRows.map((row) => row.id === conversation.id ? { ...row, ...conversation, archivedAt: row.archivedAt } : row), [conversation, serverRows]);
   const modelId = run.data?.session.model ?? null;
   const reasoningEffort = run.data?.session.reasoningEffort ?? null;
   const hasRun = run.data !== undefined;

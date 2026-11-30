@@ -142,6 +142,18 @@ it.each([false, true])('keeps archive and restore available on a parent assistan
   expect(onArchive).toHaveBeenCalledExactlyOnceWith(parent.id, !archived);
 });
 
+it.each([undefined, 'former-parent'])('pins Primary above a newer root (parent: %s)', parentSessionId => {
+  const primary = conversation({ id: 'primary', title: 'Lead', trackTitle: 'Release planning', isLead: true, parentSessionId });
+  const other = conversation({ id: 'former-parent', title: 'Recent discussion', updatedAt: 3 });
+  const child = conversation({ id: 'child', title: 'Worker', parentSessionId: primary.id });
+  render(<ChatList context cards={{}} onOpen={vi.fn()} conversations={[other, child, primary]} />);
+
+  expect(screen.getAllByRole('button', { name: /^Conversation / }).map(row => row.getAttribute('aria-label')))
+    .toEqual(['Conversation Release planning', 'Conversation Recent discussion']);
+  fireEvent.click(screen.getByRole('button', { name: 'Child conversations for Release planning' }));
+  expect(screen.getByRole('button', { name: 'Conversation Worker' })).toBeTruthy();
+});
+
 it('rolls up direct child activity and reopens a manually closed branch on new attention', () => {
   const parent = conversation({ id: 'parent', title: 'Lead', trackTitle: 'Release planning', isLead: true });
   const child = conversation({ id: 'kid', title: 'Review changes', parentSessionId: parent.id });
