@@ -6,7 +6,7 @@
     min-block-size: 0;
     min-inline-size: 0;
     overflow: auto;
-    background: var(--bg);
+    background: var(--report-surface, var(--bg));
   }
 
   .layer:has(> [data-nc-workspace-file-line-jump]) {
