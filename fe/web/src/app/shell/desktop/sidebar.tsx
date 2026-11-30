@@ -112,9 +112,9 @@ export function Sidebar({
   const userTracks = userVisibleTracks(tracks, areas);
   const receipts = useReadReceipts();
   const isUnread = (track: Track) => receipts.isTrackUnread(track.id, track.notifiableSessions);
-  const groups: ReadonlyArray<{ id: Exclude<SidebarSectionId, 'areas'>; title: string; icon: 'star' | 'pin'; tracks: readonly Track[] }> = [
-    { id: 'focus', title: 'Focus', icon: 'star', tracks: memberships.focus },
-    { id: 'pinned', title: 'Pinned', icon: 'pin', tracks: memberships.pinned },
+  const groups: ReadonlyArray<{ id: Exclude<SidebarSectionId, 'areas'>; title: string; tracks: readonly Track[] }> = [
+    { id: 'focus', title: 'Focus', tracks: memberships.focus },
+    { id: 'pinned', title: 'Pinned', tracks: memberships.pinned },
   ];
 
   // Saved section slots remain intact; only shortcut siblings may swap within the top region.
@@ -310,7 +310,7 @@ export function Sidebar({
           {shownShortcuts.length > 0 && <div className={styles.shortcuts} data-nc-sidebar-scrollport="">
             {shownShortcuts.map((id) => {
               const group = groups.find((group) => group.id === id)!;
-              return <SidebarTrackGroup key={id} title={group.title} label={group.title} icon={group.icon} level="section"
+              return <SidebarTrackGroup key={id} title={group.title} label={group.title} level="section"
                 management={management(id, `Group actions for ${group.title}`)}
                 emptyState={null} tracks={group.tracks} areas={userAreas} activeTrackId={activeTrackId} markCurrent={false}
                 expanded={preferences.sidebarGroupExpanded(id)}
@@ -324,7 +324,7 @@ export function Sidebar({
           </div>}
           {sectionVisible('areas') && <div className={styles.areaGroups} data-nc-sidebar-scrollport="">
               <div className={styles.areasHeader}>
-                <ListText tone="section" className={styles.areasHeading}>Areas</ListText>
+                <span className={styles.eyebrow}>Areas</span>
                 <span ref={createRef} className={styles.newAreaAnchor}>
                   <button
                     type="button"

@@ -1,9 +1,5 @@
 @layer features {
   .asks {
-    --color-accent: var(--accent);
-    --color-accent-muted: var(--accent-soft);
-    --color-icon-primary: var(--text);
-    --color-icon-secondary: var(--text-2);
     font-family: var(--font-sans);
     font-size: var(--font-step-2-size);
     line-height: var(--font-step-2-line);

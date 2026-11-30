@@ -71,8 +71,7 @@ export function ComposerPreferences({ folder, browsing }: Props) {
 
   useLayoutEffect(() => {
     const host = hostRef.current;
-    // Closed popovers hide their content (zero measurable width even though Astryx 0.7
-    // retains closed DOM). Keep observing the footer and reuse its last measured control width.
+    // While the popover is hidden, use the last measured control width.
     const items = itemsRef.current;
     // ChatComposer exposes footer slots, but not a ref for their shared row.
     const row = host?.parentElement?.parentElement;

@@ -175,7 +175,6 @@
     flex-shrink: 0;
   }
 
-  .section,
   .areaGroup {
     display: flex;
     flex-direction: column;
@@ -208,12 +207,13 @@
     align-items: center;
     justify-content: space-between;
     min-block-size: var(--row-h-sm);
-    padding-inline: var(--space-2) var(--navigation-label-inset);
+    padding-inline-end: var(--navigation-label-inset);
     margin-block-end: var(--space-half);
   }
 
-  .areasHeading {
-    color: var(--text-3);
+  .areasHeader,
+  .sectionDisclosure {
+    padding-inline-start: var(--space-2);
   }
 
   .newAreaButton {
@@ -253,34 +253,17 @@
   .groupHeading,
   .newAreaAnchor { display: grid; min-inline-size: 0; margin: 0; }
 
-  .folderIcon { line-height: 1; color: var(--text-2); pointer-events: none; }
-
-  .folderRow:hover .folderIcon,
-  .folderRow:focus-visible .folderIcon { color: var(--text); }
-
-  .folderTitleWrap {
-    display: inline-flex;
-    align-items: center;
+  .sectionDisclosure {
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: start;
     gap: var(--space-half);
-    min-inline-size: 0;
-    max-inline-size: 100%;
   }
 
-  .inlineChevron {
+  .disclosureChevron {
     display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
     color: var(--text-3);
-    opacity: 0.72;
-    scale: 0.8;
     pointer-events: none;
-    transition: none;
   }
-
-  .folderRow:hover .inlineChevron,
-  .folderRow:focus-visible .inlineChevron { color: var(--text-2); opacity: 1; }
 
   .areaRow:hover { background: var(--overlay-hover); }
   .areaRow:focus-visible { outline-offset: -2px; }
@@ -297,7 +280,7 @@
 
   /* Category captions stay quiet; actual Area names retain the group text role. */
   .areaName,
-  .sectionEyebrow {
+  .eyebrow {
     display: block;
     min-inline-size: 0;
     overflow: hidden;
@@ -305,16 +288,14 @@
     text-overflow: ellipsis;
   }
 
-  .sectionEyebrow,
-  .areasHeader .areasHeading {
+  .eyebrow {
     font: var(--type-eyebrow);
     letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
     color: var(--text-3);
   }
 
-  .primaryNavRow .areaName,
-  .folderRow .areaName { color: var(--text-2); }
+  .areaRow .areaName { color: var(--text-2); }
   .primaryNavActive .areaName,
   .areaRow:hover .areaName,
   .areaRow:focus-visible .areaName { color: var(--text); }

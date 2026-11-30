@@ -41,101 +41,14 @@ function luminance(color) { return 0.2126 * color[0] + 0.7152 * color[1] + 0.072
 /** @param {readonly number[]} a @param {readonly number[]} b */
 function ratio(a, b) { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); }
 
-/**
- * Reads a recipe's declarations back out of the stylesheet that owns it. Fail-closed: a missing
- * block is an error, not a skipped recipe.
- *
- * @param {URL} url @param {string} selector
- */
-function declarationsInRule(url, selector) {
-  const css = fs.readFileSync(url, 'utf8');
-  const start = css.indexOf(selector);
-  if (start === -1) throw new Error(`Missing rule ${selector} in ${url.pathname}`);
-  const open = css.indexOf('{', start);
-  const end = css.indexOf('}', open);
-  if (open === -1 || end === -1) throw new Error(`Unterminated rule ${selector} in ${url.pathname}`);
-  return declarations(css.slice(open, end + 1));
-}
-
-const chipModule = new URL('../../web/src/features/settings/settings.module.css', import.meta.url);
-const chipLight = declarationsInRule(chipModule, '\n  .pluginStateChip {');
-const chipDark = new Map([...dark, ...chipLight]);
-const themedChipLight = new Map([...light, ...chipLight]);
-/** The chip's fill and the type painted on it, named as astryx names them. */
-const chipPairs = [
-  { label: 'running chip', foreground: '--color-on-success', background: '--color-success' },
-  { label: 'crashed chip', foreground: '--color-on-error', background: '--color-error' },
-  { label: 'unavailable chip', foreground: '--color-on-warning', background: '--color-warning' },
-  { label: 'spawning/installing/installed chip', foreground: '--color-on-accent', background: '--color-accent' },
-  { label: 'unknown chip', foreground: '--color-text-primary', background: '--color-neutral' },
-];
-
 let failed = false;
 
-/*
- * `chipPairs` is checked against the stylesheet by set equality over every `--color-*` the rule
- * declares in either theme: a declared name no pair measures is an error, and so is a measured name
- * the rule no longer declares. `neutral` breaks the `--color-<v>` / `--color-on-<v>` convention, which
- * is why the check is over the declaration set and not name suffixes.
- */
-{
-  const declared = new Set(
-    [...chipLight.keys(), ...chipDark.keys()].filter((name) => name.startsWith('--color-')),
-  );
-  const measured = new Set(chipPairs.flatMap(({ foreground, background }) => [foreground, background]));
-  for (const name of declared) {
-    if (!measured.has(name)) {
-      failed = true;
-      console.error(`.pluginStateChip declares ${name} but no contrast recipe measures it`);
-    }
-  }
-  for (const name of measured) {
-    if (!declared.has(name)) {
-      failed = true;
-      console.error(`contrast recipe names ${name}, which .pluginStateChip no longer declares`);
-    }
-  }
-  /* And the convention itself, so a fill added *with* its `on-` twin cannot be
-     covered by naming only one of the two. */
-  for (const name of declared) {
-    if (name.startsWith('--color-on-')) continue;
-    const twin = name.replace('--color-', '--color-on-');
-    if (declared.has(twin) && !(measured.has(name) && measured.has(twin))) {
-      failed = true;
-      console.error(`${name}/${twin} are declared as a pair but are not measured as one`);
-    }
-  }
-}
 /** @type {Array<[string, Map<string, string>]>} */
 const themes = [['light', light], ['dark', dark]];
-/** @type {Array<[string, Map<string, string>]>} */
-const chipThemes = [['light', themedChipLight], ['dark', chipDark]];
-
-for (const [theme, vars] of chipThemes) {
-  for (const { label, foreground, background } of chipPairs) {
-    const fill = rgb(resolve(background, vars));
-    const type = rgb(resolve(foreground, vars));
-    /* Both sides: a channel outside [0, 1] means the value is outside the space the ratio was computed
-           in, whichever side of the pair it came from. */
-    /** @type {ReadonlyArray<[string, readonly number[]]>} */
-    const sides = [['fill', fill], ['type', type]];
-    for (const [side, color] of sides) {
-      if (color.slice(0, 3).some((channel) => channel < 0 || channel > 1)) {
-        failed = true;
-        console.error(`${theme} ${label} ${side}: outside sRGB gamut`);
-      }
-    }
-    const measured = ratio(type, fill);
-    console.log(`${theme} plugin ${label}: ${measured.toFixed(2)}:1`);
-    if (measured < 4.5) {
-      failed = true;
-      console.error(`${theme} plugin ${label}: ${measured.toFixed(2)}:1 (requires 4.50:1)`);
-    }
-  }
-}
 
 /** A small semantic-pair check over the listed text/fill recipes, not a CSS/DOM contrast audit. */
 const pairs = [
+  { label: 'failed activity chip', foreground: '--chip-on-error', background: '--chip-error', underlay: '--chip-error' },
   { label: 'destructive action text on solid error fill', foreground: '--text-on-accent', background: '--error', underlay: '--error' },
   { label: 'warning text on soft warning over card', foreground: '--warn-text', background: '--warn-soft', underlay: '--surface-card' },
   { label: 'warning text on soft warning over paper', foreground: '--warn-text', background: '--warn-soft', underlay: '--paper' },
@@ -148,7 +61,7 @@ const pairs = [
   { label: 'warning fill on page ground', foreground: '--warn', background: '--bg', underlay: '--bg', minimum: 3 },
   { label: 'error text on soft error over ground', foreground: '--error-text', background: '--error-soft', underlay: '--bg' },
 ];
-/* Ghost settings and destructive menu text share Astryx's hover/pressed overlays.
+/* Ghost settings and destructive menu text share the hover and pressed overlays.
  * Expanded triggers use the pressed overlay too. New tones need one recipe here
  * and their interaction checks in planner-approvals.browser.test.tsx; no test census.
  */

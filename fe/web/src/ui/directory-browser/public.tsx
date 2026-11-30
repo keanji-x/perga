@@ -3,7 +3,7 @@ import { Button } from '../button/public.tsx';
 import { Banner } from '../banner/public.tsx';
 import { isImeKeyEvent } from '../utils/public.ts';
 import { EmptyState } from '../empty-state/public.tsx';
-// The directory browser: an editable absolute path that is also a combobox over the listing it names. The listbox stays local markup: astryx's `List`/`Item` hard-code roles and cannot host an `aria-activedescendant` list driven from a focused input.
+// The path input keeps focus and points aria-activedescendant at options in its directory listing.
 
 import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from 'react';
 

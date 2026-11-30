@@ -10,7 +10,7 @@ import { makeDesktopPainter, paintDesktopPanel } from '../../features/track/page
 import { ChatList } from '../../features/chat/list/public.tsx';
 import { PanelCard } from '../../ui/panel-card/public.tsx';
 import { SidebarFixture as Sidebar } from './sidebar-fixture.tsx';
-import { withFontRoleProbe } from '../../../../tools/styles/font-role-fixture.ts';
+import { fontRoleSnapshot, withFontRoleProbe } from '../../../../tools/styles/font-role-fixture.ts';
 import { readReceiptsFixture } from '../providers/read-receipts-fixture.tsx';
 
 const receipts = readReceiptsFixture();
@@ -53,11 +53,6 @@ function element(node: HTMLElement | null) {
   expect(node).not.toBeNull();
   return node!;
 }
-function typography(node: HTMLElement) {
-  const style = getComputedStyle(node);
-  return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight, style.letterSpacing, style.color];
-}
-
 it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side panels', async theme => {
   await page.viewport(1400, 900);
   draw(); document.documentElement.dataset.theme = theme;
@@ -70,14 +65,17 @@ it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side p
     });
   };
   expect(getComputedStyle(name).fontFamily).toBe(getComputedStyle(primary[0]).fontFamily);
-  expect(getComputedStyle(name).fontSize).toBe('13px');
+  expect(getComputedStyle(name).fontSize).toBe(fontRoleSnapshot('--type-companion', document.documentElement).fontSize);
   for (const node of primary) assertRole(node, '--type-content');
   const group = element(document.querySelector<HTMLElement>('[title="Work"]'));
   assertRole(group, '--type-content');
   assertRole(element(document.querySelector<HTMLElement>('[title="Today"]')), '--type-content');
   const inventoryGroup = element(document.querySelector<HTMLElement>('[data-nc-work-inventory] h2'));
   assertRole(inventoryGroup, '--type-metadata');
-  expect(typography(element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"] > span > span')))).toEqual(typography(primary[0]));
+  const chat = element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"] > span > span'));
+  assertRole(chat, '--type-ui');
+  const quietInk = render(<span style={{ color: 'var(--text-3)' }} />).container.firstElementChild!;
+  expect(getComputedStyle(chat).color).toBe(getComputedStyle(quietInk).color);
   const workbenchTitle = element(document.querySelector<HTMLElement>('section[aria-label="Workbench"] h2'));
   const progressTitle = element(document.querySelector<HTMLElement>('[data-nc-work-inventory] h2'));
   expect(workbenchTitle.textContent).toBe('Workbench');

@@ -248,18 +248,18 @@
   }
 
   .trackActions button {
-    inline-size: var(--control-h) !important;
-    min-inline-size: var(--control-h) !important;
-    block-size: var(--control-h) !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    color: inherit !important;
+    inline-size: var(--control-h);
+    min-inline-size: var(--control-h);
+    block-size: var(--control-h);
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
   }
 
   .trackActions button:hover,
   .trackActions button:focus-visible,
   .trackActions button[aria-expanded='true'] {
-    color: var(--text) !important;
+    color: var(--text);
   }
 
   .mobilePanelButton,
@@ -545,14 +545,12 @@
     }
 
     .mobilePanelButton button {
-      /* Astryx's `lg` icon button is 36px. Mobile keeps its ghost appearance
-         but expands the actual button—not a fake wrapper—to the 44px target. */
-      inline-size: var(--rail-w-collapsed) !important;
-      min-inline-size: var(--rail-w-collapsed) !important;
-      block-size: var(--rail-w-collapsed) !important;
-      min-block-size: var(--rail-w-collapsed) !important;
-      background: transparent !important;
-      box-shadow: none !important;
+      inline-size: var(--rail-w-collapsed);
+      min-inline-size: var(--rail-w-collapsed);
+      block-size: var(--rail-w-collapsed);
+      min-block-size: var(--rail-w-collapsed);
+      background: transparent;
+      box-shadow: none;
     }
 
     /* Timeout is independent of attention; old ask/down mobile presentation stays unchanged. */

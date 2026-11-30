@@ -1,7 +1,6 @@
 import { TextInput } from '../../ui/field/public.tsx';
 import { HStack } from '../../ui/layout/public.tsx';
 import { Button } from '../../ui/button/public.tsx';
-// The Planner's questions use Astryx’s drawer above the message field.
 import { useLayoutEffect, useRef } from 'react';
 import { PendingInputDrawer } from './pending-input-drawer.tsx';
 
@@ -66,7 +65,6 @@ function AskForm({ ask, state, onChange, onAnswer, onBusy, onSettled }: {
   const send = async (next: readonly AskDraft[]) => {
     const answers = askAnswers(ask.questions, next);
     if (answers === null || lock.current) return;
-    // This form owns the write lifecycle; option onClick keeps its shared lock outside Astryx’s async transition.
     lock.current = true;
     setBusy(true);
     onBusy(true);

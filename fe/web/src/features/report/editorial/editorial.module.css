@@ -78,7 +78,7 @@
     padding: var(--space-1) 0 var(--space-1) var(--space-3);
     border-inline-start: var(--rule-marginalia) solid var(--hairline-strong);
     font-family: var(--font-mono);
-    font-size: 0.75rem;
+    font-size: var(--type-code-size);
     line-height: 1.55;
     color: var(--text-2);
     overflow-x: auto;
@@ -123,9 +123,8 @@
   }
 
   .table th {
-    font-size: 0.6875rem;
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.06em;
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
     color: var(--text-3);
     border-block-start: 1px solid var(--hairline);
@@ -156,7 +155,7 @@
   .cellCode,
   .cellTag {
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: var(--type-code-size);
     white-space: nowrap;
   }
 

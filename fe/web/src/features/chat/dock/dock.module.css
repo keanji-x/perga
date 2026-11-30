@@ -9,7 +9,7 @@
     background: var(--surface-card);
     border: 0;
     border-radius: var(--radius-pill);
-    box-shadow: 0 4px 16px oklch(0% 0 0 / 8%);
+    box-shadow: var(--shadow-float);
   }
 
   /* Fixed-width left role slot: locked at 76px (390px) / 66px (320px) so the divider never jitters. */

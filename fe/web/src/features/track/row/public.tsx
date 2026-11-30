@@ -154,7 +154,7 @@ export function TrackRow(props: TrackRowProps) {
           aria-pressed={pinned}
           onClick={() => onSetPinned(track.id, !pinned)}
         >
-          <Icon name="arrow-up" size="sm" />
+          <Icon name="pin" size="sm" />
         </button>
       )}
       {actions !== undefined && <span className={`${styles.menuSlot} ${variant === 'rail' ? rowLayout('inner') : ''}`}>

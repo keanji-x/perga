@@ -4,22 +4,12 @@ The primitive owns hover/leave/travel timers, nested portal dismissal and keyboa
 focus handoff. Hosts inject content, navigation and optional reading/avoid surfaces;
 no application identity or admission policy belongs here.
 
-Astryx `useLayer` owns native popover presentation and safe hosting (including
-BottomSheetSwitcher). Its zero-size custom-position wrapper surrounds the slot;
-`LayerDepthProvider` and `useLayerDismissal` preserve the shared Escape/IME stack.
-The Layer render marker is portalled to the nearest native `dialog` root, or the
-trigger document's body outside a native dialog. These are public platform hosts,
-not vendor selectors. This keeps independent viewport slots outside ancestor paint
-and CSS zoom while retaining native dialog accessibility/top-layer scope. Layer
-still owns popover presentation, invoker wiring and safe host handling; the UI
-does not duplicate its unsafe-content host policy.
-Native presentation follows `present`, including retained exit paint. Shared
-Escape participation reads current post-bind admission at event time, so pending,
-suspended and revoked paint cannot consume Escape. Trigger-local pending Escape
-still cancels preparation; editor consumption and IME flags remain authoritative.
-Layer lazy mounting may commit open intent before the slot: observation starts
-only when the actual slot exists. The slot/actual/card owners below retain all
-measurement, visual forwarding, intrinsic sizing and interaction permissions.
+The preview portals to the nearest native `dialog`, or to the trigger document's
+body. This keeps its viewport slot outside ancestor paint and CSS zoom and
+preserves native dialog scope. `ui/layer` presents the manual popover while paint
+is present, including retained exit paint. The shared Escape stack reads current
+admission to decide which layer can dismiss. A pending preview can still be
+cancelled from its trigger. Slot observation begins when the portal mounts.
 
 `placePreview` is the only placement/collision owner. Its result is a fixed
 reservation slot, independent of natural content height. Perga-owned portal DOM

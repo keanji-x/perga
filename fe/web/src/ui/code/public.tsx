@@ -46,7 +46,7 @@ export function ReadOnlyCode({ theme, ...props }: ReadOnlyCodeProps) {
   </div>;
 }
 
-/** Astryx Markdown's declared fence renderer contract. */
+/** Renders a Markdown code fence with its optional language label. */
 export function MarkdownCode({ code, language }: Readonly<{ code: string; language?: string }>) {
   return <ReadOnlyCode text={code} source={{ kind: 'language', value: language ?? '' }} />;
 }

@@ -589,7 +589,6 @@ export function useConversationPane(
               /* The kernel reads the selection when it hands a batch to codex, so a change
                                lands on the next turn not yet issued; a REFUSED turn is re-issued and
                                reads it again. */
-              /* With `headerActions` unset Astryx does not render that row at all. */
               footerActions={(
                 /* The same controls can live in a desktop sidebar or the phone's options panel. */
                 <HStack gap={1} align="center" wrap="wrap" className={footerStyles.group}>

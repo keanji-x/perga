@@ -59,7 +59,7 @@ function taskBadge(badge: RowBadge): ReactNode {
   );
 }
 
-/** The status, in the meta lane: `data-nc-status` holds the bare token and `title` the phrase. Astryx lays this out as a sibling of the invisible button, so `taskRow` also hands the phrase to the row's accessible description. A pending reason owns the row root's title, so the status word then omits its own. */
+/** The status, in the meta lane: `data-nc-status` holds the bare token and `title` the phrase. `taskRow` includes the phrase in the row's accessible description. A pending reason owns the row root's title, so the status word then omits its own. */
 function statusWord(status: RowStatus, ownsTitle: boolean): ReactNode {
   return (
     <span

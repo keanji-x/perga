@@ -74,8 +74,5 @@ export type StyleToken =
   | ColorToken | ScalarToken | EasingToken | FontToken | ZIndexToken | BoxScaleToken | ShadowToken
   | TypographyToken | NavigationToken | WorkspaceLayoutToken | ProseCodeToken;
 
-
-
-/** Filled status-chip pairs, independently calibrated in both modes. */
-export type ChipColorToken =
-  '--chip-success' | '--chip-on-success' | '--chip-error' | '--chip-on-error' | '--chip-warning' | '--chip-on-warning' | '--chip-accent' | '--chip-on-accent' | '--chip-neutral' | '--chip-text-primary';
+/** Filled failed-item chip, calibrated in both modes. */
+export type ChipColorToken = '--chip-error' | '--chip-on-error';

@@ -7,7 +7,7 @@
   }
   .compact {
     font: var(--type-content);
-    font-size: 0.8125rem;
+    font-size: var(--type-companion-size);
     letter-spacing: var(--type-content-tracking);
     color: var(--text);
   }

@@ -73,14 +73,14 @@ describe('INV-SIDEBAR-012 the pin is always reachable, and names its action', ()
     expect(screen.getByRole('button', { name: 'Unpin Open track' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('keeps the arrow-up icon while the accessible action changes', () => {
+  it('keeps the pin icon while the accessible action changes', () => {
     const view = render(<TrackRow track={track()} onOpen={vi.fn()} onSetPinned={vi.fn()} nowMs={NOW} />);
     const before = screen.getByRole('button', { name: 'Pin Open track' }).querySelector('svg');
     expect(before).toBeTruthy();
     view.rerender(<TrackRow track={track({ pinnedAt: 10 })} onOpen={vi.fn()} onSetPinned={vi.fn()} nowMs={NOW} />);
     const after = screen.getByRole('button', { name: 'Unpin Open track' }).querySelector('svg');
-    expect(before!.classList.contains('lucide-arrow-up')).toBe(true);
-    expect(after!.classList.contains('lucide-arrow-up')).toBe(true);
+    expect(before!.classList.contains('lucide-pin')).toBe(true);
+    expect(after!.classList.contains('lucide-pin')).toBe(true);
   });
 
   it('renders no pin and no delete unless the surface supplies the callback', () => {

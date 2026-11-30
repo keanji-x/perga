@@ -39,7 +39,7 @@
     border-inline: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
     border-radius: calc(var(--radius-md) * 2) calc(var(--radius-md) * 2) 0 0;
     background: var(--paper);
-    box-shadow: 0 -10px 32px oklch(0% 0 0 / 16%), 0 -1px 0 color-mix(in srgb, var(--hairline) 80%, transparent);
+    box-shadow: var(--shadow-sheet);
     overflow: hidden;
     pointer-events: auto;
   }

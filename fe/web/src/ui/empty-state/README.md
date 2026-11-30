@@ -55,16 +55,11 @@ search, charts, records/tables, execution history, report previews, historical
 days and report changes. Loading, failures, invalid references,
 missing permissions and pending synchronization keep their owning state UI.
 
-## Pinned dependency integration
+## Composer suggestions
 
-Astryx 0.7.x declares `ChatComposerTrigger.emptySearchText` as a `ReactNode`.
-`astryx-trigger.tsx` is the single explicit adapter that supplies our shared
-compact `EmptyState` to that slot without inserting a fake option, replacing
-keyboard handling, or mutating the DOM. Real browser checks cover both `@` and
-`/` empty menus, including zero options and unchanged input. No dependency
-files are patched for this integration.
-
-The consistency work uses one neutral UI primitive shared by independent features.
+The mention and command triggers supply a compact `EmptyState` to the suggestion
+panel's empty slot. Browser checks cover zero options and unchanged input in
+both the `@` and `/` menus.
 
 ## Consolidation acceptance and review
 
@@ -85,7 +80,7 @@ production page/component entry points rather than copies of their rendering.
 The browser scenario file owns viewport changes and user flows. Its fixture
 module owns explicit test data and component staging; the assertion module owns
 schema/interaction checks; the capture module owns rendering readiness and file
-export. Production rendering and the pinned Astryx adapter remain authoritative.
+export.
 
 The approved empty-state typography and pixel gaps are preserved on current
 main's token scale by composing its existing font/spacing tokens locally. No

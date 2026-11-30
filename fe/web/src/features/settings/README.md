@@ -1,7 +1,7 @@
 # Settings
 
 `navigation.tsx` owns the frozen `SETTINGS_SECTIONS` registry used by the desktop
-Astryx SideNav, mobile category list and header, and detail pane headings and
+sidebar, mobile category list and header, and detail pane headings and
 ledes. Top-level panes pass their category ID to `SettingsPane`. The app shell
 owns navigation and the dialog lifetime. Compact mode uses the mobile header
 and keeps the detail panes mounted across viewport changes.
@@ -9,10 +9,10 @@ and keeps the detail panes mounted across viewport changes.
 To add a browser-local preference, declare a frozen field and bind its value
 and change handler with `bindSettingField`. `SettingFieldsList` renders the
 descriptors with the shared list and row layout. Appearance declares the Theme
-options once and renders them through Astryx SegmentedControl. `app/theme` owns
+options once and renders them through `ui/segmented-control`. `app/theme` owns
 persistence, and the app shell supplies the binding. About displays build and
-runtime details with Astryx MetadataList and copies them as plain text.
-Planners and About show status labels using Astryx StatusDot indicators.
+runtime details with `MetadataList` and copies them as plain text.
+Planners and About show status labels with `StatusDot`.
 
 ## Release updates
 
@@ -28,7 +28,7 @@ Planners renders the `planners` fields from `GET /api/v1/settings` above the
 provider checks. The Host-backed registry supplies these field definitions.
 [Settings TOML design](../../../../../docs/design/settings-toml.md)
 
-`SettingFieldsList` renders Astryx SegmentedControl and Selector from the schema.
+`SettingFieldsList` renders `SegmentedControl` and `Selector` from the schema.
 If the current TOML value falls outside the preset list, the control adds it
 with the schema unit and sends its original value type when selected.
 

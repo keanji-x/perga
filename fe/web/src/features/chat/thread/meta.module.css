@@ -41,11 +41,7 @@
     }
   }
   .action { inline-size: var(--control-h); block-size: var(--control-h); min-inline-size: var(--control-h); min-block-size: var(--control-h); }
-  .icon {
-    inline-size: var(--glyph-meta);
-    block-size: var(--glyph-meta);
-    color: var(--text-3);
-  }
+  .icon { color: var(--text-3); }
   .action:hover .icon,
   .action:focus-visible .icon {
     color: var(--text);

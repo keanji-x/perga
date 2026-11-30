@@ -3,7 +3,7 @@
     display: contents;
   }
 
-  /* Constrain Astryx Popover's internal inline-flex anchor wrapper so the trigger shrinks inside narrow composers. */
+  /* Let the trigger shrink inside narrow composers. */
   .host > * {
     max-inline-size: 100%;
     min-inline-size: 0;
@@ -17,18 +17,17 @@
    */
   .trigger,
   .setting {
+    border-radius: var(--radius-highlight);
     font-size: var(--font-step-1-size);
     color: var(--text-3);
   }
 
   /* Fixed short settings keep their width rather than truncating. */
   .setting {
-    border-radius: var(--radius-pill);
     flex: none;
   }
 
   .trigger {
-    border-radius: var(--radius-pill);
     max-inline-size: min(14.5rem, 240px, 100%);
     min-inline-size: 0;
   }
@@ -81,11 +80,6 @@
   .settingValue[data-nc-tone='danger'] {
     color: var(--error-text);
     font-weight: var(--weight-medium);
-  }
-
-  /* Astryx's public destructive variant colors the label, description and check. */
-  .destructiveChoice {
-    --color-error: var(--error-text);
   }
 
   /* Long model labels stay capped, while the owning composer and this
@@ -237,9 +231,8 @@
 
   .modelSummaryCaption {
     color: var(--text-3);
-    font-size: 0.6875rem;
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.04em;
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
     line-height: 1.25;
   }
@@ -264,13 +257,13 @@
   .modelSummaryDot {
     flex: none;
     color: var(--text-3);
-    font-size: 0.8125rem;
+    font-size: var(--type-companion-size);
   }
 
   .effortReadoutInline {
     flex: none;
     color: var(--text-2);
-    font-size: 0.8125rem;
+    font-size: var(--type-companion-size);
     font-weight: var(--weight-normal);
     text-transform: capitalize;
     line-height: 1.35;
@@ -279,7 +272,7 @@
   .effortReadoutWarning {
     flex: none;
     color: var(--warn-text);
-    font-size: 0.8125rem;
+    font-size: var(--type-companion-size);
     font-weight: var(--weight-medium);
     line-height: 1.35;
   }
@@ -341,7 +334,7 @@
     background: transparent;
     color: var(--accent);
     font: inherit;
-    font-size: 0.75rem;
+    font-size: var(--type-label-size);
     cursor: pointer;
   }
 
@@ -723,9 +716,8 @@
   .sectionHeading {
     padding: var(--space-1) var(--space-2) var(--space-half);
     color: var(--text-3);
-    font-size: 0.6875rem;
-    font-weight: var(--weight-medium);
-    letter-spacing: 0.05em;
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
     user-select: none;
   }

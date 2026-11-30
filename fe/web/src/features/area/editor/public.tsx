@@ -19,10 +19,6 @@ import { basenameOf, compactPathDescription, folderLabelParts } from '../default
 import { DirectoryPicker } from '../directory-picker.tsx';
 import styles from './area-editor.module.css';
 
-// Astryx's public type does not expose the native `required` constraint, and
-// `isRequired` would duplicate this dialog's only field label with "· Required".
-const NATIVE_REQUIRED_INPUT_PROPS = Object.freeze({ required: true });
-
 export type AreaEditorValues = Readonly<{
   name: string;
   defaultCwd: string | null;
@@ -109,7 +105,7 @@ export function AreaEditorForm(props: AreaEditorFormProps) {
     <VStack as="form" gap={3} className={styles.form} onSubmit={submit}>
       {error !== null && <Banner status="error" role="alert" title={error} data-nc-area-editor-error />}
       <TextInput
-        {...NATIVE_REQUIRED_INPUT_PROPS}
+        required
         ref={nameInputRef}
         label="Name"
         isLabelHidden

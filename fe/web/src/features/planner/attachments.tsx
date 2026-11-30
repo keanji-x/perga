@@ -59,7 +59,7 @@ export function usePlannerAttachments(
 
 const NO_IMAGES: readonly ConversationAttachment[] = Object.freeze([]);
 
-/** The attach control: an `IconButton` with a hidden `<input type="file">` behind it, opened by `click()`. The unavailable reason rides on `tooltip` rather than `title`: Astryx switches a tooltipped disabled button to `aria-disabled` so it stays focusable. */
+/** The attach button opens the hidden file input and explains why attachment is unavailable when disabled. */
 export function PlannerAttachButton({ attachments, available, disabled = false }: {
   attachments: PlannerAttachments;
   available: boolean;

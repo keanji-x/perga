@@ -46,7 +46,6 @@ export function AreaGroup({
     emptyState={readReady ? { icon: <Icon name="file" />, title: 'No active tracks', description: 'Open tracks in this area appear here.' } : null}
     title={areaTitle}
     label={`area ${area.name}`}
-    icon="folder"
     level="area"
     tracks={tracks}
     activeTrackId={activeTrackId}

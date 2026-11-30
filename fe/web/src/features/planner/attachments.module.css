@@ -1,10 +1,3 @@
-/* #1505 S6 — what is left after the strip became Astryx `Thumbnail`s and the
-   attach control became an `IconButton`.
-   Two rules: a positioning context for the hidden file input, and the input's
-   own visually-hidden recipe. Everything the old file held — the pill, the
-   glyph, the 56px tile, the overlaid × with its hard-coded black — is the
-   design system's now, which is where the theme and the contrast maths live. */
-
 @layer features {
   .attach {
     position: relative;
