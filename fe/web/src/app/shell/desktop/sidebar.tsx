@@ -1,10 +1,9 @@
-import { Kbd } from '../../../ui/kbd/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import type { SidebarTrackGroups } from '../sidebar-track-groups.ts';
 // The workspace rail: shared groups with owner-defined membership and actions.
 import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
-import { useEffect,useRef,type ReactNode } from 'react';
+import { useEffect,useRef } from 'react';
 
 import { visibleAreas,type Area,type ExecutionTargetDto } from '../../../../../core/domain/area.ts';
 import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../../core/domain/failure-class.ts';
@@ -276,7 +275,7 @@ export function Sidebar({
         )}
         {collapsed && shareScope === null && onSearchConversations !== undefined &&
           <button type="button" data-nc-role="icon" className={styles.iconButton}
-            aria-label="Search conversations" title="Search conversations" aria-keyshortcuts="Control+K Meta+K"
+            aria-label="Search conversations" title={`Search conversations (${platformShortcutLabel('K')})`} aria-keyshortcuts="Control+K Meta+K"
             onClick={onSearchConversations}><Icon name="search" /></button>}
         {collapsed && <>
           <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
@@ -310,11 +309,10 @@ export function Sidebar({
       {!collapsed && (
         <>
           <div className={styles.primaryNav} data-nc-primary-nav="">
+            {shareScope === null && onSearchConversations !== undefined &&
+              <SearchTrigger onSearchConversations={onSearchConversations} />}
             <PrimaryNavRow title="Today" icon="calendar" active={todayActive} onSelect={() => onGo({ name: 'today' })} />
             {shareScope === null && <PrimaryNavRow title="Memory" icon="book-open" active={memoryActive} onSelect={() => onGo({ name: 'memory' })} />}
-            {shareScope === null && onSearchConversations !== undefined &&
-              <PrimaryNavRow title="Search conversations" icon="search" active={false} onSelect={onSearchConversations}
-                shortcut={<Kbd>{platformShortcutLabel('K')}</Kbd>} />}
           </div>
           <div className={styles.sidebarSections}>
           {shownShortcuts.length > 0 && <div className={styles.shortcuts} data-nc-sidebar-scrollport="">
@@ -437,17 +435,27 @@ export function Sidebar({
   );
 }
 
-function PrimaryNavRow({ title, icon, active, onSelect, shortcut }: Readonly<{
-  title: string; icon: IconName; active: boolean; onSelect: () => void; shortcut?: ReactNode;
+function SearchTrigger({ onSearchConversations }: Readonly<{ onSearchConversations: () => void }>) {
+  const row = navigationRowPresentation({ kind: 'entry', depth: 0 });
+  return <div className={`${styles.areaRowWrap} ${styles.searchTriggerWrap} ${row.className}`}>
+    <button type="button" data-nc-role="row" className={`${styles.searchTrigger} ${rowLayout('content')}`}
+      aria-label="Search conversations" aria-keyshortcuts="Control+K Meta+K" onClick={onSearchConversations}>
+      <span className={rowLayout('leading')} aria-hidden="true"><Icon name="search" /></span>
+      <span className={styles.searchTriggerLabel}>Search</span>
+      <span className={styles.searchShortcut} aria-hidden="true">{platformShortcutLabel('K')}</span>
+    </button>
+  </div>;
+}
+
+function PrimaryNavRow({ title, icon, active, onSelect }: Readonly<{
+  title: string; icon: IconName; active: boolean; onSelect: () => void;
 }>) {
   const row = navigationRowPresentation({ kind: 'entry', depth: 0 });
   return <div className={`${styles.areaRowWrap} ${row.className}`}>
-    <button type="button" data-nc-role="row" className={`${styles.areaRow} ${styles.primaryNavRow} ${active ? styles.primaryNavActive : ''} ${shortcut === undefined ? '' : styles.primaryNavWithShortcut} ${rowLayout('content')}`}
-      aria-current={active ? 'page' : undefined} aria-label={shortcut === undefined ? undefined : title}
-      aria-keyshortcuts={shortcut === undefined ? undefined : 'Control+K Meta+K'} onClick={onSelect}>
+    <button type="button" data-nc-role="row" className={`${styles.areaRow} ${styles.primaryNavRow} ${active ? styles.primaryNavActive : ''} ${rowLayout('content')}`}
+      aria-current={active ? 'page' : undefined} onClick={onSelect}>
       <span className={`${styles.primaryNavIcon} ${rowLayout('leading')}`} aria-hidden="true"><Icon name={icon} /></span>
       <ListText tone={row.tone} emphasis={active ? 'selected' : 'medium'} className={styles.areaName} title={title}>{title}</ListText>
-      {shortcut}
     </button>
   </div>;
 }

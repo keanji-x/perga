@@ -65,6 +65,8 @@ it('opens through the collapsed desktop rail and mobile Workspace entries', asyn
   renderSessionFixture({ initial: '/track/daily', reply });
   fireEvent.click(await screen.findByRole('button', { name: 'Collapse sidebar' }));
   const collapsed = screen.getByRole('button', { name: 'Search conversations' });
+  expect(collapsed.getAttribute('aria-label')).toBe('Search conversations');
+  expect(collapsed.getAttribute('title')).toBe(`Search conversations (${platformShortcutLabel('K')})`);
   expect(collapsed.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K');
   fireEvent.click(collapsed);
   await searchBox();

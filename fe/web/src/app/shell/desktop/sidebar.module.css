@@ -253,9 +253,9 @@
   .areaRowWrap { position: relative; display: grid; }
 
   /* Navigation-row owns icon/text/action columns; the shell owns appearance. */
-  .areaRow {
+  .areaRow,
+  .searchTrigger {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
     align-items: center;
     min-block-size: var(--navigation-entry-height);
     padding-block: 0;
@@ -266,6 +266,8 @@
       color var(--motion-quick) var(--ease-feedback);
   }
 
+  .areaRow { grid-template-columns: minmax(0, 1fr); }
+
   .areaRow:has(.groupActivity) {
     grid-template-columns: minmax(0, 1fr) var(--glyph-sm);
     gap: var(--space-1);
@@ -273,10 +275,36 @@
 
   .groupActivity { display: grid; place-items: center; }
 
-  .primaryNavWithShortcut {
+  .searchTriggerWrap { margin-block-end: var(--space-1); }
+
+  .searchTrigger {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--space-1);
+    border: 0;
+    background: var(--surface-companion);
+    color: var(--text-3);
   }
+
+  .searchTrigger:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--text) 3.5%, var(--surface-companion));
+    color: var(--text);
+  }
+
+  .searchTriggerLabel {
+    font: var(--type-ui);
+    font-weight: var(--weight-normal);
+    letter-spacing: var(--type-ui-tracking);
+  }
+
+  .searchShortcut {
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+
+  .searchTrigger:is(:hover, :focus-visible) .searchShortcut { color: var(--text-2); }
+
   .groupHeading,
   .newAreaAnchor { display: grid; min-inline-size: 0; margin: 0; }
 
@@ -297,7 +325,8 @@
   }
 
   .areaRow:hover { background: var(--overlay-hover); }
-  .areaRow:focus-visible { outline-offset: -2px; }
+  .areaRow:focus-visible,
+  .searchTrigger:focus-visible { outline-offset: -2px; }
 
   .primaryNavActive {
     background: var(--navigation-active-bg);
@@ -311,7 +340,8 @@
 
   /* Category captions stay quiet; actual Area names retain the group text role. */
   .areaName,
-  .eyebrow {
+  .eyebrow,
+  .searchTriggerLabel {
     display: block;
     min-inline-size: 0;
     overflow: hidden;
@@ -497,6 +527,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .areaRow,
+    .searchTrigger,
     .areaActions,
     .areaNew,
     .iconButton {
