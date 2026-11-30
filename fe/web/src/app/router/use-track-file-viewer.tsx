@@ -196,7 +196,7 @@ export function useTrackFileViewer({ trackId, fileRoot, alias, transport, unauth
       backLabel: backPath === null ? undefined : normalizeWorkspaceDisplayPath(backPath, fileRoot),
       fullPath,
       title: <FileLayoutNav path={displayPath} fullPath={fullPath} lineSuffix={lineSuffix} fileRoot={fileRoot}
-        onOpenQuickOpen={showQuickOpen} />,
+        canCopyPath={canonicalPath !== undefined} onOpenQuickOpen={showQuickOpen} />,
       onClose: close,
       render: hasBackFocus => <WorkspaceFileOverlay key={path} {...view} path={path} {...parseFileLine(line)}
         silent={silent} openRequest={openRequest} files={files} wide onClose={close} hasBackFocus={hasBackFocus}

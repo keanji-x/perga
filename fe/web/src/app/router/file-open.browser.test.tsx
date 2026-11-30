@@ -438,6 +438,75 @@ it('opens from Ctrl+P, positions the range, and updates recency when returning t
   await expect.element(recent.nth(1)).toHaveAttribute('aria-label', 'src/code.ts');
 });
 
+it.each([1280, 390])('copies both file paths from the Ctrl+P viewer header at %ipx', async (width) => {
+  await page.viewport(width, 720);
+  fileFixture();
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  try {
+    await expect.element(page.getByRole('button', { name: 'Read report file' })).toBeVisible();
+    await userEvent.keyboard('{Control>}p{/Control}');
+    await query().fill('example:125-127');
+    await expect.element(dialog().getByRole('option', { name: 'docs/example.txt' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Enter}');
+
+    const trigger = page.getByRole('button', { name: 'Copy file path' });
+    const menu = page.getByRole('menu', { name: 'Copy file path' });
+    await trigger.click();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(menu).not.toBeInTheDocument();
+    await expect.element(trigger).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    await expect.element(menu.getByRole('menuitem', { name: 'Copy Path', exact: true })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => write.mock.calls).toEqual([['/tmp/docs/example.txt']]);
+
+    await trigger.click();
+    await menu.getByRole('menuitem', { name: 'Copy Relative Path', exact: true }).click();
+    await expect.poll(() => write.mock.calls).toEqual([['/tmp/docs/example.txt'], ['docs/example.txt']]);
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it('waits for the resolved file path before copying and reports clipboard failures', async () => {
+  await page.viewport(1280, 720);
+  const alias = 'alias-dir/../outside.txt';
+  const absolute = '/home/outside.txt';
+  const read = '/api/v1/tracks/daily/files?path=' + encodeURIComponent(alias);
+  const response = { status: 200, statusText: 'OK', body: { relativePath: absolute, isDirectory: false, content: 'Outside the workspace', truncated: false } };
+  let finishRead: (value: ApiTransportResponse) => void = () => {};
+  const pending = new Promise<ApiTransportResponse>(resolve => { finishRead = resolve; });
+  const { requests } = fileFixture({ reply: request => request.path === read ? pending : undefined });
+  const write = vi.spyOn(navigator.clipboard, 'writeText')
+    .mockRejectedValueOnce(new Error('Permission denied')).mockResolvedValue();
+  try {
+    const trigger = page.getByRole('button', { name: 'Copy file path' });
+    const menu = page.getByRole('menu', { name: 'Copy file path' });
+    await expect.element(page.getByRole('button', { name: 'Read report file' })).toBeVisible();
+    await userEvent.keyboard('{Control>}p{/Control}');
+    await query().fill('alias-dir/../out');
+    await dialog().getByRole('option', { name: alias, exact: true }).click();
+    await expect.poll(() => requests.some(request => request.path === read)).toBe(true);
+    await expect.element(page.getByRole('navigation', { name: 'File path' })).toBeVisible();
+    expect(trigger.query()).toBeNull();
+
+    finishRead(response);
+    await trigger.click();
+    await expect.element(menu.getByRole('menuitem', { name: 'Copy Relative Path' })).toHaveAttribute('aria-disabled', 'true');
+    await menu.getByRole('menuitem', { name: 'Copy Path', exact: true }).click();
+    await expect.element(trigger).toHaveAttribute('title', 'Could not copy file path');
+
+    await trigger.click();
+    await menu.getByRole('menuitem', { name: 'Copy Path', exact: true }).click();
+    await expect.element(trigger).toHaveAttribute('title', 'File path copied');
+    expect(write.mock.calls).toEqual([[absolute], [absolute]]);
+  } finally {
+    finishRead(response);
+    write.mockRestore();
+  }
+});
+
 it('opens the Daily Track from Today with Ctrl+P and ignores silent AI opens there', async () => {
   await page.viewport(1280, 850);
   const { stream, emit } = fileOpenEvents();
