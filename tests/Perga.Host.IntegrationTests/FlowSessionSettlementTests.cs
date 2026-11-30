@@ -20,6 +20,35 @@ public sealed class FlowSessionSettlementTests
     private static readonly InteropPrincipal.Human Human = new();
 
     [Fact]
+    public async Task FlowWorkerLineageSurvivesHostRestart()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var directory = Directory.CreateTempSubdirectory("perga-flow-worker-lineage-");
+        try
+        {
+            string trackId, leadId, workerId;
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+            {
+                (trackId, leadId) = await host.CreateTrackAsync();
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var (worker, _) = await FlowFixture.StartWorkerAsync(kernel, trackId, "review", "Review", ct);
+                workerId = worker.Id;
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+                await kernel.CompleteTaskDoneAsync(trackId, workerId, ct: ct);
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+            }
+
+            await using var reopened = new PergaHostTestCluster(directory.FullName);
+            var reopenedKernel = reopened.Services.GetRequiredService<IPergaKernel>();
+            var children = await reopenedKernel.ListSessionsAsync(trackId, new(ParentSessionId: leadId), Human, ct);
+            var restored = Assert.Single(children).Session;
+            Assert.Equal((workerId, leadId, 1, "none"), (restored.Id, restored.ParentSessionId, restored.SpawnDepth, restored.NotifyParent));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task WakeSettlementBeforeClaimPreservesThePromotedInput()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));

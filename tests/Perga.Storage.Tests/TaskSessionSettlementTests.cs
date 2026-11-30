@@ -9,6 +9,47 @@ namespace Perga.Storage.Tests;
 public sealed class TaskSessionSettlementTests
 {
     [Theory]
+    [InlineData("flow-owned", "none", false, true)]
+    [InlineData("flow-owned", "none", true, true)]
+    [InlineData("flow-owned", "turn_end", false, true)]
+    [InlineData("flow-owned", "turn_end", true, true)]
+    [InlineData("flow-owned", "task_settled", false, true)]
+    [InlineData("flow-owned", "task_settled", true, false)]
+    [InlineData("reuse", "none", false, false)]
+    [InlineData("reuse", "none", true, false)]
+    [InlineData("reuse", "turn_end", false, false)]
+    [InlineData("reuse", "turn_end", true, false)]
+    [InlineData("reuse", "task_settled", false, true)]
+    [InlineData("reuse", "task_settled", true, false)]
+    public async Task SettlementRoutesWakeByTaskOwnershipAndNotificationPolicy(
+        string kind, string notify, bool parentArchived, bool emitsWake)
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        var worker = await SeedTrackAsync(h);
+        var parent = worker with { Id = "parent", ArchivedAtMs = parentArchived ? 3000 : null };
+        await h.Store.UpsertSessionAsync(parent, null, default);
+        worker = worker with { ParentSessionId = parent.Id, SpawnDepth = 1, NotifyParent = notify };
+        await h.Store.UpsertSessionAsync(worker, null, default);
+        var task = CreateTask(worker, kind);
+        await h.Store.UpsertTaskAsync(task, null, default);
+
+        await h.Store.SettleTaskAsync(task with { Status = TaskRunStatus.Done, UpdatedAtMs = 4000, FinishedAtMs = 4000 },
+            null, default);
+
+        var wakes = await h.Store.TrackWakes.ListAsync(worker.TrackId, default);
+        if (emitsWake)
+        {
+            var wake = Assert.Single(wakes);
+            Assert.Equal(TrackWakeKinds.TaskSettled, wake.Kind);
+            Assert.Equal(notify == "task_settled" ? parent.Id : null, wake.TargetSessionId);
+        }
+        else
+        {
+            Assert.Empty(wakes);
+        }
+    }
+
+    [Theory]
     [InlineData(TaskRunStatus.Done)]
     [InlineData(TaskRunStatus.Canceled)]
     public async Task SettlementCommitsTaskQueueSessionAndWakeTogether(TaskRunStatus status)

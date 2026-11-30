@@ -790,12 +790,13 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             if (!suppressDefaultWake)
             {
                 var child = task.SessionId is { } childId ? _sessions.GetValueOrDefault(childId) : null;
-                if (child?.ParentSessionId is { } parentId)
+                if (child?.ParentSessionId is { } parentId && child.NotifyParent == "task_settled")
                 {
-                    if (child.NotifyParent == "task_settled" && _sessions.GetValueOrDefault(parentId)?.ArchivedAtMs is null)
+                    if (_sessions.TryGetValue(parentId, out var parent) && parent.ArchivedAtMs is null)
                         EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey) with { TargetSessionId = parentId }, once: true);
                 }
-                else EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey), once: true);
+                else if (child?.ParentSessionId is null || TaskSessionOwnership.OwnsSessionLifecycle(task))
+                    EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey), once: true);
             }
 
             if (evt is not null)

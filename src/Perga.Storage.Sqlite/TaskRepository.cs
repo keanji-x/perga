@@ -105,11 +105,13 @@ internal sealed class TaskRepository
         {
             var child = task.SessionId is null ? null : await conn.QuerySingleOrDefaultAsync<(string? Parent, string Notify)?>(new CommandDefinition(
                 "SELECT parent_session_id, notify_parent FROM agent_sessions WHERE id = @Id;", new { Id = task.SessionId }, tx, cancellationToken: ct)).ConfigureAwait(false);
-            if (child?.Parent is { } parentId && child.Value.Notify == "task_settled" &&
-                await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
+            if (child?.Parent is { } parentId && child.Value.Notify == "task_settled")
+            {
+                if (await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
                     "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE id = @Id AND archived_at_ms IS NULL);", new { Id = parentId }, tx, cancellationToken: ct)).ConfigureAwait(false))
-                await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey) with { TargetSessionId = parentId }, task.UpdatedAtMs, ct).ConfigureAwait(false);
-            else if (child?.Parent is null)
+                    await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey) with { TargetSessionId = parentId }, task.UpdatedAtMs, ct).ConfigureAwait(false);
+            }
+            else if (child?.Parent is null || TaskSessionOwnership.OwnsSessionLifecycle(task))
                 await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey), task.UpdatedAtMs, ct).ConfigureAwait(false);
         }
 
