@@ -11,7 +11,7 @@ import { providerPresentation } from '../../../../core/domain/provider-presentat
 import { ErrorBox } from '../../ui/error-box/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
 import { bindSettingsSection, SettingFieldsList } from './fields.tsx';
-import { SettingRow, SettingsList, SettingsPane, SettingStatus } from './pane.tsx';
+import { SettingRow, SettingsList, SettingsPane, SettingsSection, SettingStatus } from './pane.tsx';
 import styles from './settings.module.css';
 
 export type PlannersPaneProps = Readonly<{
@@ -50,15 +50,12 @@ function PlannerDefaults({ snapshot, loadError, saveError, saving, onChange, onR
   if (snapshot !== undefined && fields.length === 0 && loadError === null) return null;
 
   return (
-    <section className={styles.settingsSection} aria-label="Defaults" aria-busy={saving || undefined}>
-      <header className={styles.sectionHeader}>
-        <h4 className={styles.eyebrow}>Defaults</h4>
-      </header>
+    <SettingsSection title="Defaults" busy={saving}>
       {loadError !== null ? <ErrorBox message={loadError} actionLabel="Retry defaults" onRetry={onRetry} />
         : snapshot === undefined ? <p className={styles.lede}>Loading planner defaults…</p>
-          : <SettingFieldsList fields={fields} disabled={saving} density="compact" />}
+          : <SettingFieldsList fields={fields} disabled={saving} />}
       {loadError === null && saveError !== null && <p className={styles.error} role="alert">{saveError}</p>}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -81,7 +78,7 @@ function describe({ availability: entry, accepts_unavailable_blank_track }: Plan
   if (entry.authentication_notice !== null) return entry.authentication_notice.text;
   if (entry.reason === null) return null;
   return entry.status === 'unavailable' && accepts_unavailable_blank_track
-    ? `${entry.reason} ${unavailableCreationNote(providerPresentation(entry.provider).label)}`
+    ? `${entry.reason}${/[.!?]$/.test(entry.reason) ? ' ' : ' — '}${unavailableCreationNote(providerPresentation(entry.provider).label)}`
     : entry.reason;
 }
 
@@ -102,20 +99,15 @@ export function PlannersPane({
       {providers === undefined
         ? loadError === null && <p className={styles.lede}>Checking providers…</p>
         : (
-          <section className={styles.settingsSection} aria-label="Providers">
-            <header className={styles.sectionHeader}>
-              <div className={styles.sectionHeading}>
-                <h4 className={styles.eyebrow}>Providers</h4>
-                <Tooltip content="Recheck planners" placement="above">
-                  <IconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
-                    busy={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
-                </Tooltip>
-              </div>
-              {checkedAt !== null && <span className={styles.checkTime}>
-                Last checked at {new Date(checkedAt).toLocaleTimeString()}
-              </span>}
-            </header>
-            <SettingsList density="compact" className={styles.providerList}>
+          <SettingsSection title="Providers" busy={rechecking}
+            headingAction={<Tooltip content="Recheck planners" placement="above">
+              <IconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
+                busy={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
+            </Tooltip>}
+            meta={checkedAt !== null && <span className={styles.checkTime}>
+              Last checked at {new Date(checkedAt).toLocaleTimeString()}
+            </span>}>
+            <SettingsList>
               {providers.map(({ availability: entry, accepts_unavailable_blank_track }) => {
                 const notice = entry.authentication_notice;
                 const detail = describe({ availability: entry, accepts_unavailable_blank_track });
@@ -125,31 +117,26 @@ export function PlannersPane({
                     Retry after server sign-in
                   </Button>
                   : null;
-                const label = providerPresentation(entry.provider).label;
-                const authText = entry.authentication_method !== null ? `Authentication: ${entry.authentication_method}` : null;
-                const inlineMeta = authText !== null || detail !== null
-                  ? <span className={styles.plannerInlineMeta}>
-                    {authText !== null && <EllipsizedText className={styles.authenticationMethod} tabIndex={0}>{authText}</EllipsizedText>}
-                    {detail !== null && <EllipsizedText className={styles.plannerNote} tabIndex={0}>{detail}</EllipsizedText>}
-                  </span>
-                  : null;
+                const { label, icon } = providerPresentation(entry.provider);
+                const auth = entry.authentication_method === null ? null : `Authentication: ${entry.authentication_method}`;
+                const description = [detail, entry.version, auth].filter(Boolean).join(' · ');
                 return (
                   <SettingRow
                     key={entry.provider}
                     title={<span className={styles.providerHeadline}>
                       <span className={styles.providerName}>{label}</span>
-                      <SettingStatus label={STATUS_META[entry.status].label} variant={STATUS_META[entry.status].variant} />
-                      {inlineMeta}
+                      <SettingStatus {...STATUS_META[entry.status]} />
                     </span>}
-                    startContent={<span className={styles.providerIcon}><Icon size="sm"
-                      name={entry.provider === 'claude' ? 'claude' : entry.provider === 'codex' ? 'codex' : 'agent'} /></span>}
+                    description={description === '' ? undefined : <EllipsizedText
+                      className={detail === null ? styles.machineValue : undefined} tabIndex={0}>{description}</EllipsizedText>}
+                    startContent={<span className={styles.providerIcon}><Icon name={icon ?? 'agent'} /></span>}
                     stackControlOnMobile={recovery !== null}
                     control={recovery}
                   />
                 );
               })}
             </SettingsList>
-          </section>
+          </SettingsSection>
         )}
       {authenticationRecovery?.error !== null && authenticationRecovery?.error !== undefined
         && <p className={styles.error} role="alert">{authenticationRecovery.error}</p>}

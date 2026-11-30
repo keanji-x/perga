@@ -66,23 +66,22 @@ export function bindSettingsSection(
   });
 }
 
-export function SettingFieldsList({ fields, disabled = false, density }: Readonly<{
+export function SettingFieldsList({ fields, disabled = false }: Readonly<{
   fields: readonly BoundSettingField[];
   disabled?: boolean;
-  density?: 'compact' | 'balanced';
 }>) {
   return (
-    <SettingsList density={density}>
+    <SettingsList>
       {fields.map((field) => (
         <SettingRow key={field.id}
           title={field.label}
-          description={field.description === undefined ? undefined : <span>{field.description}</span>}
+          description={field.description}
           control={field.control === 'select' ? (
-            <div className={styles.selectorSlot}>
+            <span className={styles.selectorSlot}>
               <Selector width="100%" label={field.label}
                 options={field.options} value={field.value} onChange={field.onChange}
                 isDisabled={disabled} disabledMessage="Saving setting…" />
-            </div>
+            </span>
           ) : (
             <SegmentedControl size="sm" label={field.label}
               value={field.value} onChange={field.onChange} isDisabled={disabled}>

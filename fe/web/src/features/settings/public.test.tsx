@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
+import { AccountPane } from './account.tsx';
 import { bindSettingField, SettingFieldsList } from './fields.tsx';
 import { SETTINGS_SECTIONS, settingsSection } from './navigation.tsx';
 import { SettingsPane } from './pane.tsx';
@@ -65,7 +66,8 @@ describe('Settings appearance', () => {
   it('states the current theme in the radio group and reports the one the reader picks', async () => {
     const onThemeModeChange = vi.fn();
     render(<AppearancePane themeMode="system" onThemeModeChange={onThemeModeChange} />);
-    const row = within(screen.getByRole('listitem'));
+    const display = within(screen.getByRole('region', { name: 'Display' }));
+    const row = within(display.getByRole('listitem'));
     expect(row.getByText("System follows your operating system's appearance.")).toBeTruthy();
     const control = within(row.getByRole('radiogroup', { name: 'Theme' }));
     expect(control.getByRole('radio', { name: 'System', checked: true })).toBeTruthy();
@@ -82,6 +84,27 @@ describe('Settings appearance', () => {
     await userEvent.keyboard('{ArrowRight}');
     expect(onThemeModeChange).toHaveBeenCalledExactlyOnceWith('dark');
   });
+});
+
+it('copies the host password reset command from the Security section', async () => {
+  const user = userEvent.setup();
+  render(<AccountPane user={{ mode: 'owner', userId: 'test', sessionId: 'test', username: 'mira', displayName: 'Mira',
+    role: 'owner', expiresAtMs: 2_000_000_000_000 }} />);
+  const security = within(screen.getByRole('region', { name: 'Security' }));
+  await user.click(security.getByRole('button', { name: 'Copy password reset command' }));
+  expect(security.getByRole('status').textContent).toBe('Password reset command copied.');
+  expect(await navigator.clipboard.readText()).toBe('perga auth passwd');
+});
+
+it('shows an alert in Security when copying the command fails', async () => {
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Clipboard blocked'));
+  render(<AccountPane user={{ mode: 'owner', userId: 'test', sessionId: 'test', username: 'mira', displayName: 'Mira',
+    role: 'owner', expiresAtMs: 2_000_000_000_000 }} />);
+  const security = within(screen.getByRole('region', { name: 'Security' }));
+  await user.click(security.getByRole('button', { name: 'Copy password reset command' }));
+  write.mockRestore();
+  expect(security.getByRole('alert').textContent).toBe('Could not copy command.');
 });
 
 it('copies the displayed build diagnostics and confirms the copy', async () => {
@@ -109,7 +132,9 @@ describe('Settings About updates', () => {
   it('checks only when clicked and shows the checking state', async () => {
     const updates = updatesFor(null);
     const view = render(<AboutPane updates={updates} />);
-    const check = screen.getByRole('button', { name: 'Check for updates' });
+    const row = within(within(screen.getByRole('region', { name: 'Updates' })).getByRole('listitem'));
+    expect(row.getByText('Release updates')).toBeTruthy();
+    const check = row.getByRole('button', { name: 'Check for updates' });
     expect(statuses()).toContain('Checks GitHub Releases only when you click.');
     expect(updates.onCheck).not.toHaveBeenCalled();
     await userEvent.click(check);

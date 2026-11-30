@@ -9,6 +9,10 @@ import type { CreateTrackRequest, PatchSettingsRequestDto, SettingsSnapshotDto }
 import type { ApiTransportPort, ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
+import type { SettingsSection } from '../../features/settings/navigation.tsx';
+import { CurrentUserScope } from '../auth/current-user.tsx';
+import { SystemUpgradeProvider } from '../providers/connection-status.tsx';
+import { SystemUpgradeMonitor } from '../providers/system-upgrade.tsx';
 import { createAppRouter } from '../router/public.tsx';
 import { fixtureBootstrap } from '../router/session-contract-fixture.ts';
 import { ThemeProvider, type ResolvedTheme } from '../theme/public.tsx';
@@ -19,10 +23,14 @@ const TIMEOUT = 'sessions.idle_timeout_minutes';
 
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme; });
 
-function openPlanners(theme: ResolvedTheme, { rejectTimeout = false, acknowledgeSave, codexReady = true }: {
+function openSettings(theme: ResolvedTheme, {
+  section = 'planners', rejectTimeout = false, acknowledgeSave, codexReady = true, auditProviders = false,
+}: {
+  section?: SettingsSection;
   rejectTimeout?: boolean;
   acknowledgeSave?: (snapshot: SettingsSnapshotDto) => Promise<ApiTransportResponse>;
   codexReady?: boolean;
+  auditProviders?: boolean;
 } = {}) {
   const patches: PatchSettingsRequestDto[] = [];
   const creates: CreateTrackRequest[] = [];
@@ -48,6 +56,13 @@ function openPlanners(theme: ResolvedTheme, { rejectTimeout = false, acknowledge
   };
   const ok = (body: unknown) => Promise.resolve({ status: 200, statusText: 'OK', body });
   const bootstrap = fixtureBootstrap(['codex', 'claude']);
+  if (auditProviders) bootstrap.providers = [
+    { provider: 'codex', available: true, version: 'codex-cli 0.172.0', reason: null },
+    { provider: 'claude', available: true, version: '2.1.280 (Claude Code)', reason: null },
+    { provider: 'acp:antigravity', available: true, version: '1.5.20', reason: null },
+    { provider: 'acp:opencode', available: true, version: 'opencode v2.1.4', reason: null },
+    { provider: 'dsh', available: false, version: null, reason: 'not_found' },
+  ].map(provider => ({ ...provider, models: [], modelCatalog: [], permissionModes: [] }));
   if (!codexReady) Object.assign(bootstrap.providers[0], { available: false, reason: 'Codex is unavailable.' });
   const transport: ApiTransportPort = {
     send(request) {
@@ -65,6 +80,10 @@ function openPlanners(theme: ResolvedTheme, { rejectTimeout = false, acknowledge
       if (request.path === '/api/v1/areas') return ok([
         { id: 'work', name: 'Work', color: '#5B8DEF', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 },
       ]);
+      if (request.path === '/api/v1/system/info') return ok({
+        releaseId: 'v0.18.2', webBuildId: 'web-9a2c38f', hostBuildId: 'host-234ae61',
+        bridgeBuildId: 'bridge-90e32ac', schemaVersion: 11, draining: false, activeDispatches: 0,
+      });
       if (request.path === '/api/v1/tracks' && request.method === 'POST') {
         creates.push(request.body as CreateTrackRequest);
         return new Promise(() => undefined);
@@ -79,14 +98,42 @@ function openPlanners(theme: ResolvedTheme, { rejectTimeout = false, acknowledge
   const unauth = createUnauthorizedChannel({ enqueue: task => task() });
   const router = createAppRouter({ transport, unauthorized: unauth, client,
     prepareReport: prepareReportDocument });
-  router.update({ history: createMemoryHistory({ initialEntries: ['/settings/planners'] }) });
+  router.update({ history: createMemoryHistory({ initialEntries: [`/settings/${section}`] }) });
   render(<QueryClientProvider client={client}>
     <ThemeProvider storage={{ getItem: () => theme, setItem: () => undefined }}>
-      <RouterProvider router={router} />
+      <CurrentUserScope value={{ mode: 'owner', username: 'mira', displayName: 'Mira', role: 'owner',
+        userId: 'test-owner', sessionId: 'test-session', expiresAtMs: 2_000_000_000_000 }}>
+        <SystemUpgradeProvider>
+          {section === 'about' && <SystemUpgradeMonitor transport={transport} unauthorized={unauth} />}
+          <RouterProvider router={router} />
+        </SystemUpgradeProvider>
+      </CurrentUserScope>
     </ThemeProvider>
   </QueryClientProvider>);
   return { patches, creates, router };
 }
+
+it('keeps the desktop dialog and navigation rail in place across all settings sections', async () => {
+  await page.viewport(1280, 800);
+  openSettings('light', { section: 'appearance', auditProviders: true });
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const nav = dialog.getByRole('navigation', { name: 'Settings sections' });
+  await expect.element(dialog.getByRole('region', { name: 'Display' })).toBeVisible();
+  await Promise.all(dialog.element().getAnimations().map(animation => animation.finished));
+  const start = dialog.element().getBoundingClientRect();
+  const rail = nav.element().getBoundingClientRect();
+
+  for (const [section, region] of [['Planners', 'Providers'], ['Account', 'Security'], ['About', 'Updates'], ['Appearance', 'Display']]) {
+    await nav.getByRole('button', { name: section, exact: true }).click();
+    await expect.element(dialog.getByRole('region', { name: region })).toBeVisible();
+    const frame = dialog.element().getBoundingClientRect();
+    expect(frame.height, section).toBeCloseTo(start.height, 0);
+    expect(frame.top, section).toBeCloseTo(start.top, 0);
+    const currentRail = nav.element().getBoundingClientRect();
+    expect(currentRail.top, section).toBeCloseTo(rail.top, 0);
+    expect(currentRail.left, section).toBeCloseTo(rail.left, 0);
+  }
+});
 
 it.each([
   { theme: 'light', width: 1280, height: 800 },
@@ -95,7 +142,7 @@ it.each([
 ] as const)(
   'renders $theme defaults above the provider checks at $width×$height with the saved TOML values', async ({ theme, width, height }) => {
     await page.viewport(width, height);
-    const { patches } = openPlanners(theme);
+    const { patches } = openSettings(theme, { auditProviders: true });
     const defaults = page.getByRole('region', { name: 'Defaults' });
     const providers = page.getByRole('region', { name: 'Providers' });
     const timeout = defaults.getByRole('combobox', { name: 'Session idle timeout' });
@@ -103,8 +150,8 @@ it.each([
     await expect.element(defaults.getByRole('radio', { name: '85%' })).toHaveAttribute('aria-checked', 'true');
     await expect.element(providers.getByRole('button', { name: 'Recheck planners' })).toBeVisible();
 
-    const dialog = page.getByRole('dialog', { name: 'Settings' }).element();
-    await Promise.all(dialog.getAnimations().map(animation => animation.finished));
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await Promise.all(dialog.element().getAnimations().map(animation => animation.finished));
     expect(defaults.element().getBoundingClientRect().bottom).toBeLessThan(providers.element().getBoundingClientRect().top);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     const controlWidth = timeout.element().parentElement!.getBoundingClientRect().width;
@@ -113,7 +160,42 @@ it.each([
     expect(controlWidth).toBeCloseTo(expectedWidth, 0);
     expect(patches).toEqual([]);
 
-    await page.screenshot({ path: `../../../../test-results/settings-defaults-${theme}-${width}.png` });
+    const rows = providers.getByRole('listitem').elements();
+    expect(rows).toHaveLength(5);
+    for (const [name, status] of [['Antigravity (agy)', 'Ready'], ['DeepSeek Harness (DSH)', 'Unavailable']]) {
+      const row = providers.getByRole('listitem').filter({ hasText: name });
+      const nameRect = row.getByText(name, { exact: true }).element().getBoundingClientRect();
+      const statusText = row.getByText(status, { exact: true }).element();
+      const statusRect = statusText.closest('[data-nc-status-tone]')!.getBoundingClientRect();
+      expect(nameRect.right, name).toBeLessThan(statusRect.left);
+    }
+    for (const version of ['codex-cli 0.172.0', '2.1.280 (Claude Code)', '1.5.20', 'opencode v2.1.4']) {
+      await expect.element(providers.getByText(version, { exact: true })).toBeVisible();
+    }
+    const outage = providers.getByText(/^not_found — A track can still be created/);
+    await expect.element(outage).toBeVisible();
+    for (const row of rows) {
+      const style = getComputedStyle(row);
+      expect(style.borderTopLeftRadius).toBe('0px');
+      if (row !== rows[0]) expect(style.borderBlockStartWidth).toBe('1px');
+      const icon = row.querySelector('svg')!.getBoundingClientRect();
+      expect(icon.width).toBeCloseTo(16, 0);
+      expect(Math.abs(icon.width - icon.height)).toBeLessThanOrEqual(1);
+    }
+    await dialog.screenshot({
+      path: `../../../../test-results/settings-unified/planners-${theme}-${width}.png`,
+    });
+    const frame = dialog.element().getBoundingClientRect();
+    if (width === 1280 && providers.element().getBoundingClientRect().bottom > frame.bottom) {
+      providers.element().scrollIntoView({ block: 'end', behavior: 'instant' });
+      const providerBounds = providers.element().getBoundingClientRect();
+      expect(providerBounds.top).toBeGreaterThan(frame.top);
+      expect(providerBounds.bottom).toBeLessThanOrEqual(frame.bottom);
+      await dialog.screenshot({
+        path: `../../../../test-results/settings-unified/planners-providers-${theme}-${width}.png`,
+      });
+    }
+    expect(outage.element().getBoundingClientRect().bottom).toBeLessThan(frame.bottom);
     await timeout.click();
     await expect.element(page.getByRole('option', { name: '45 min' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{Escape}');
@@ -121,9 +203,33 @@ it.each([
   },
 );
 
+it.each([
+  { section: 'account', theme: 'light' },
+  { section: 'account', theme: 'dark' },
+  { section: 'appearance', theme: 'light' },
+  { section: 'about', theme: 'light' },
+  { section: 'about', theme: 'dark' },
+] as const)('captures the $theme $section settings dialog', async ({ section, theme }) => {
+  await page.viewport(1280, 800);
+  openSettings(theme, { section });
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  if (section === 'appearance') {
+    await expect.element(dialog.getByRole('region', { name: 'Display' }).getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  } else if (section === 'account') {
+    await expect.element(dialog.getByRole('region', { name: 'Profile' }).getByText('Mira', { exact: true })).toBeVisible();
+    await expect.element(dialog.getByRole('region', { name: 'Security' }).getByText('perga auth passwd')).toBeVisible();
+  } else {
+    await expect.element(dialog.getByRole('button', { name: 'Check for updates' })).toBeVisible();
+    await expect.element(dialog.getByRole('region', { name: 'Build' }).getByText('v0.18.2')).toBeVisible();
+    await expect.element(dialog.getByRole('region', { name: 'Runtime' }).getByText('Active', { exact: true })).toBeVisible();
+  }
+  await Promise.all(dialog.element().getAnimations().map(animation => animation.finished));
+  await dialog.screenshot({ path: `../../../../test-results/settings-unified/${section}-${theme}-1280.png` });
+});
+
 it('saves one typed field on selection and reports a rejected edit alongside the other defaults', async () => {
   await page.viewport(1280, 800);
-  const { patches } = openPlanners('light', { rejectTimeout: true });
+  const { patches } = openSettings('light', { rejectTimeout: true });
   const defaults = page.getByRole('region', { name: 'Defaults' });
   const provider = defaults.getByRole('combobox', { name: 'Default provider' });
   await expect.element(provider).toHaveTextContent('codex');
@@ -149,7 +255,7 @@ it.each([
   { scenario: 'the newly saved Claude default when both providers are ready', codexReady: true },
 ])('shows and submits $scenario for an untouched New Track draft', async ({ codexReady }) => {
   await page.viewport(1280, 800);
-  const { creates, router } = openPlanners('light', { codexReady });
+  const { creates, router } = openSettings('light', { codexReady });
   const provider = page.getByRole('combobox', { name: 'Default provider' });
   await expect.element(provider).toHaveTextContent('codex');
   if (codexReady) {
@@ -168,7 +274,7 @@ it.each([
 
 it('reconciles an unconfirmed save before the next edit', async () => {
   await page.viewport(1280, 800);
-  const { patches } = openPlanners('light', {
+  const { patches } = openSettings('light', {
     acknowledgeSave: snapshot => Promise.resolve({
       status: 200, statusText: 'OK', body: snapshot.rev === 22 ? {} : snapshot,
     }),
@@ -190,7 +296,7 @@ it('keeps keyboard focus on the provider selector during and after a pending sav
   await page.viewport(1280, 800);
   let releaseSave!: () => void;
   const pending = new Promise<void>(resolve => { releaseSave = resolve; });
-  const { patches } = openPlanners('light', {
+  const { patches } = openSettings('light', {
     acknowledgeSave: async snapshot => {
       await pending;
       return { status: 200, statusText: 'OK', body: snapshot };

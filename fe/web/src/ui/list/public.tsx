@@ -34,18 +34,10 @@ export function ListItem({
   </li>;
 }
 
-export function MetadataList({ title, className, children }: {
-  title: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  const titleId = useId();
-  return <section className={[styles.metadata, className].filter(Boolean).join(' ')} aria-labelledby={titleId}>
-    <div id={titleId}>{title}</div>
-    <dl className={styles.terms}>{children}</dl>
-  </section>;
+export function MetadataList({ className, children }: { className?: string; children: ReactNode }) {
+  return <dl className={[styles.terms, className].filter(Boolean).join(' ')}>{children}</dl>;
 }
 
 export function MetadataListItem({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return <><dt>{label}</dt><dd>{children}</dd></>;
+  return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }

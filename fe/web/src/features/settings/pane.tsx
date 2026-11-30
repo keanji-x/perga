@@ -1,13 +1,13 @@
 import { List, ListItem } from '../../ui/list/public.tsx';
 import { StatusDot } from '../../ui/activity-indicator/public.tsx';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
-import { settingsSection, type SettingsSection } from './navigation.tsx';
+import { settingsSection, type SettingsSection as SectionId } from './navigation.tsx';
 import styles from './settings.module.css';
 
 /** A pane: its heading, one sentence saying what the group is for, and its rows. */
 export function SettingsPane({ category, lede: ledeOverride, children }: Readonly<{
-  category: SettingsSection;
+  category: SectionId;
   lede?: string;
   children: ReactNode;
 }>) {
@@ -25,13 +25,30 @@ export function SettingsPane({ category, lede: ledeOverride, children }: Readonl
   );
 }
 
-/** The rows of a pane. Hairlines between them and nothing else. */
-export function SettingsList({ children, density = 'balanced', className }: Readonly<{
+export function SettingsSection({ title, headingAction, meta, busy, children }: Readonly<{
+  title: string;
+  headingAction?: ReactNode;
+  meta?: ReactNode;
+  busy?: boolean;
   children: ReactNode;
-  density?: 'compact' | 'balanced';
-  className?: string;
 }>) {
-  return <List hasDividers density={density} className={className === undefined ? styles.list : `${styles.list} ${className}`}>{children}</List>;
+  const headingId = useId();
+  return (
+    <section className={styles.settingsSection} aria-labelledby={headingId} aria-busy={busy || undefined}>
+      <header className={styles.sectionHeader}>
+        <div className={styles.sectionHeading}>
+          <h4 id={headingId} className={styles.eyebrow}>{title}</h4>
+          {headingAction}
+        </div>
+        {meta}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+export function SettingsList({ children }: Readonly<{ children: ReactNode }>) {
+  return <List hasDividers>{children}</List>;
 }
 
 /** Inline status mark with a dot shared across Planners and About. */
@@ -61,7 +78,7 @@ export function SettingRow({
   return (
     <ListItem
       className={`${styles.row} ${stackControlOnMobile ? styles.controlRow : ''}`}
-      label={title}
+      label={<span className={styles.rowTitle}>{title}</span>}
       description={description}
       startContent={startContent}
       endContent={control}
