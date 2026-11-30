@@ -1,7 +1,7 @@
 import '../../styles/entry.css';
 import { fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 import emptyStyles from '../../ui/empty-state/empty-state.module.css';
-import { noop, ok, area, navigationActions, mount, EmptySearchComposer, mountEmptyFileViewer, mountEmptyDirectoryBrowser, mountReportComponentStates, mountMissingReportSources, mountEmptyReportReference } from './normal-empty-fixtures.tsx';
+import { noop, ok, area, navigationActions, mount, EmptySearchComposer, mountEmptyDirectoryBrowser, mountReportComponentStates, mountMissingReportSources, mountEmptyReportReference } from './normal-empty-fixtures.tsx';
 import { assertNormalEmptySurface } from './normal-empty-assertions.ts';
 import { captureEmptySurface, waitForEmptySurfaceRendering } from './normal-empty-capture.ts';
 import { cleanup } from '@testing-library/react';
@@ -80,13 +80,6 @@ it.each(['areas','tracks'] as const)('catalog mobile navigation %s', async view 
     : <AreaLevelTwo {...props} areaId={area.id} onOpenAreaMemory={noop} />);
   await expect.element(page.getByText(view === 'areas' ? 'No areas yet' : 'No tracks in this area')).toBeVisible();
   await shot(view === 'areas' ? '07-mobile-no-areas' : '08-mobile-no-tracks', [view === 'areas' ? 'No areas yet' : 'No tracks in this area']);
-});
-it.each(['code','diff'] as const)('catalog file viewer %s', async tab => {
-  await page.viewport(1000,650);
-  mountEmptyFileViewer(tab);
-  await expect.element(page.getByText(tab === 'code' ? 'Select a file to view' : 'No uncommitted changes')).toBeVisible();
-  await expect.element(page.getByRole('heading', { name: 'This folder is empty', exact: true })).toBeVisible();
-  await shot(tab === 'code' ? '17-files-empty-folder-and-unselected' : '18-files-no-changes', tab === 'code' ? ['This folder is empty','Select a file to view'] : ['No uncommitted changes','Select a changed file']);
 });
 it.each([false,true])('catalog directory browser filtered %s', async filtered => {
   await page.viewport(900,650);

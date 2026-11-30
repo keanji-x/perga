@@ -7,7 +7,7 @@ import { Icon } from '../../ui/icon/public.tsx';
 import { DepthFeedback } from '../../ui/motion/depth-feedback.tsx';
 import type { ReportTaskRow } from '../../../../core/domain/track-task-inventory.ts';
 import { ChatList } from '../../features/chat/list/public.tsx';
-import { RecentFiles } from '../../features/report/recent-files/public.tsx';
+import { RecentFiles } from '../../features/files/recent-files/public.tsx';
 import { terminalFixture, renderPage, track } from '../../features/track/page/test-fixtures.tsx';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); });

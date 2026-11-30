@@ -14,7 +14,6 @@ export function isMarkdownPath(path: string): boolean {
   return lower.endsWith('.md') || lower.endsWith('.markdown');
 }
 
-/** HTML pages are shown as source in the file viewer. */
 export function isHtmlPath(path: string): boolean {
   return isHtmlPagePath(path);
 }

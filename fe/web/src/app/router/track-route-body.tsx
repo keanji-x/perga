@@ -8,16 +8,16 @@ import { IconButton } from '../../ui/button/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
 import { PanelModule } from '../../ui/panel-card/public.tsx';
 import { trackCommandBindings } from './track-composer-command.ts';
-import { useTrackQuickOpen } from './track-file-open.tsx';
+import { useTrackFileViewer } from './use-track-file-viewer.tsx';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
 useRouterState
 } from '@tanstack/react-router';
-import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,type ReactNode } from 'react';
+import { useCallback,useEffect,useMemo,useRef,type ReactNode } from 'react';
 import type { ReportPreparationPort } from '../../features/report/document/preparation.ts';
 import { TrackReportRegion,useTrackReportArrival,useTrackReportPresentation } from './track-report-presentation.tsx';
-import { useTrackFileView, useTrackViews, useTrackViewState } from './track-view-state.tsx';
+import { useTrackViews, useTrackViewState } from './track-view-state.tsx';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
@@ -26,8 +26,6 @@ import { openAsksOf } from '../../../../core/domain/ask.ts';
 import {
 agentSessionDtoToConversation
 } from '../../../../core/domain/conversation.ts';
-import { isAbsoluteFilePath, joinFilePath, parseFileLine, type ReportFileLinkTarget } from '../../../../core/domain/report-file.ts';
-import { normalizeWorkspaceDisplayPath } from '../../../../core/domain/report-file-layout.ts';
 import type { ReportSourceLinkTarget } from '../../../../core/domain/report-source.ts';
 import type { ReportLinkTarget } from '../../../../core/domain/report.ts';
 import { trackTaskInventory } from '../../../../core/domain/track-task-inventory.ts';
@@ -35,11 +33,9 @@ import {
 toTrack,trackActivityFromSnapshot,trackDisplayTitle
 } from '../../../../core/domain/track.ts';
 import { ReportEmpty } from '../../features/report/empty/public.tsx';
-import { FileLayoutNav, ReportFileViewer } from '../../features/report/file-viewer/public.tsx';
 import { ReportOutline } from '../../features/report/outline/public.tsx';
-import { RecentFiles } from '../../features/report/recent-files/public.tsx';
 import { reportSourcePosition,type ReportSourcePosition } from '../../features/report/source/placement.ts';
-import { TrackPage, type TrackPageProps } from '../../features/track/page/public.tsx';
+import { TrackPage } from '../../features/track/page/public.tsx';
 import { DELETE_TERMINAL_COPY } from '../../features/track/delete-copy.ts';
 import { DeleteConfirmDialog,useDeleteConfirm } from '../../ui/operation-feedback/public.tsx';
 import type { ReturnFocusKey } from '../../ui/return-focus/public.ts';
@@ -48,7 +44,6 @@ import { useCompactViewport } from '../../ui/viewport/public.ts';
 import {
 useConversationCommands
 } from '../conversations/public.tsx';
-import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 import { useReadReceipts } from '../providers/read-receipts.tsx';
 import {
@@ -70,9 +65,8 @@ import {
 isSameTrackEntry,renderedMobilePanel,
 useAppBack,useGo,useGoSameTrack,
 usePlannerOpenIntent,
-useRouteCardId,useRouteFileBackPath,useRouteFileLine,useRouteFilePath,useRouteHash,
+useRouteCardId,useRouteHash,
 useRoutePanel,
-useTrackFileNavigation,
 useTrackPanelNavigation
 } from './navigation.ts';
 import { ReportReferencePreview } from './report-reference.tsx';
@@ -137,59 +131,15 @@ export function TrackRouteBody({
   const surfaceBackEntry = isSameTrackEntry(previousEntry, track.id, alias) ? previousEntry : null;
   const surfaceBackLabel = mobileBackLabel(surfaceBackEntry, 'Report', areas);
   const goSameTrack = useGoSameTrack(alias);
-  const fileNavigation = useTrackFileNavigation(alias);
   const { openPanel, closePanel } = useTrackPanelNavigation(alias);
   const requestedCardId = useRouteCardId();
-  const requestedFilePath = useRouteFilePath();
-  const requestedFileLine = useRouteFileLine();
-  const backFilePath = useRouteFileBackPath(track.id, alias);
-  const fileEntryKey = useRouterState({ select: (state) => state.location.state.__TSR_key
-    ?? (state.location.state.__TSR_index === undefined ? undefined : `index:${state.location.state.__TSR_index}`) });
-  const fileView = useTrackFileView(track.id, fileEntryKey, requestedFilePath);
-  const silentFile = useRouterState({ select: (state) => state.location.state.ncFileSilent === true });
-  const fileOpenRequest = useRouterState({ select: (state) => state.location.state.ncFileOpenRequest });
-  const [resolvedFile, setResolvedFile] = useState<Readonly<{ requested: string; canonical: string }> | null>(null);
-  useEffect(() => () => { setResolvedFile(null); }, [requestedFilePath, setResolvedFile]);
-  const [recentFilePaths, setRecentFilePaths] = useState<readonly string[]>(
-    () => recentFiles.read(track.id),
-  );
-  const fileReturnFocusRef = useRef<HTMLElement | null>(null);
-  const rememberReportFile = useCallback((path: string) => {
-    setRecentFilePaths(recentFiles.record(track.id, path));
-  }, [recentFiles, setRecentFilePaths, track.id]);
-  const displayFile = resolvedFile?.requested === requestedFilePath ? resolvedFile.canonical : requestedFilePath;
-  const { openFile } = fileNavigation;
-  const openReportFile = useCallback((target: ReportFileLinkTarget, focus = true, opener: Element | null = document.activeElement) => {
-    const opened = openFile(track.id, target.path, { ...target, focus, fromPath: displayFile ?? undefined });
-    if (opened && focus && requestedFilePath === null && opener instanceof HTMLElement) {
-      fileReturnFocusRef.current = opener;
-    }
-    return opened;
-  }, [displayFile, openFile, requestedFilePath, track.id]);
-  const quickOpen = useTrackQuickOpen({
-    trackId: track.id, transport, unauthorized, recent: recentFilePaths,
-    open: openReportFile, remember: rememberReportFile,
-  });
-  const previousFilePathRef = useRef(requestedFilePath);
-  useLayoutEffect(() => {
-    const previous = previousFilePathRef.current;
-    previousFilePathRef.current = requestedFilePath;
-    if (previous === null || requestedFilePath !== null) return;
-    const opener = fileReturnFocusRef.current;
-    fileReturnFocusRef.current = null;
-    if (document.activeElement !== document.body) return;
-    // The stable region exists even when report preparation has not completed.
-    const target = opener?.isConnected === true
-      ? opener
-      : document.querySelector<HTMLElement>('section[aria-label="Track report"]');
-    target?.focus({ preventScroll: true });
-  }, [requestedFilePath]);
+  const fileViewer = useTrackFileViewer({ trackId: track.id, fileRoot: track.agentCwd, alias, transport, unauthorized, recentFiles });
   const routePanel = useRoutePanel();
   /* Whether `?panel=` describes anything at all on this viewport. */
   const compactViewport = useCompactViewport();
   const mobilePanel = renderedMobilePanel(routePanel, {
     compact: compactViewport,
-    overlayOpen: requestedFilePath !== null,
+    overlayOpen: fileViewer.path !== null,
   });
   const { rememberReturnFocus, restoreReturnFocus } = useHistoryReturnFocus(compactViewport && mobileHeaderTitleHost != null);
   const openReportArea = memoryAreaId === false ? undefined : (key: ReturnFocusKey) => {
@@ -200,7 +150,6 @@ export function TrackRouteBody({
   };
   const openMobileArea = openReportArea !== undefined && (areaName !== undefined || mobileReportTitleOnScroll)
     ? () => openReportArea('report-area') : undefined;
-  const queryClient = useQueryClient();
   // Role and conversation metadata come directly from the aggregate sessions.
   const trackReceipts = useReadReceipts();
   const plannerCard = snapshot.sessions.find(session => session.isLead);
@@ -250,8 +199,8 @@ export function TrackRouteBody({
                open them; the store checks each row's `trackId` against this. */
       rememberOn: track.id,
       workspaceRoot: track.agentCwd,
-      openFile: openReportFile,
-      openFileCommand: quickOpen.command,
+      openFile: fileViewer.open,
+      openFileCommand: fileViewer.command,
       scopeOf: (conversationId) => {
         const row = rows.find(candidate => candidate.id === conversationId);
         /* `id: row.trackId`, never `track.id`: this is the line the `rememberOn`
@@ -317,10 +266,6 @@ export function TrackRouteBody({
     (id, signal) => trackMutations.removeTerminal(track.id, id, signal), writeFailureText(DELETE_FAILURES, DELETE_TEXT),
   );
 
-  const reportFiles = useMemo(
-    () => createTrackWorkspaceFilesPort(transport, unauthorized, track.id, queryClient),
-    [track.id, transport, unauthorized, queryClient],
-  );
   /* Every report arrival follows the current committed content boundary. */
   const arrivalAnchorId = useRouteHash();
   const reportAnchorIntent = useRouterState({ select: (state) => state.location.state.ncReportAnchorIntent });
@@ -338,25 +283,23 @@ export function TrackRouteBody({
   const [sourceSelection, setSourceSelection] = useState<{
     trackId: string; target: ReportSourceLinkTarget; opener: HTMLElement | null; filePath: string | null; position: ReportSourcePosition | null;
   } | null>(null);
-  if (sourceSelection !== null && sourceSelection.filePath !== requestedFilePath) setSourceSelection(null);
+  if (sourceSelection !== null && sourceSelection.filePath !== fileViewer.path) setSourceSelection(null);
   const openSource = (trackId: string, target: ReportSourceLinkTarget) => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setSourceSelection({ trackId, target, opener, filePath: requestedFilePath, position: reportSourcePosition(opener) });
+    setSourceSelection({ trackId, target, opener, filePath: fileViewer.path, position: reportSourcePosition(opener) });
   };
   const openReportSource = (target: ReportSourceLinkTarget) => { openSource(track.id, target); };
-  const linkPreview = { files: reportFiles, trackId: track.id, report,
+  const linkPreview = { files: fileViewer.files, trackId: track.id, report,
     renderSource: (target: ReportSourceLinkTarget) => <ReportSourcePreview transport={transport} trackId={track.id} target={target} unauthorized={unauthorized} />,
     renderReference: (target: ReportLinkTarget) => <ReportReferencePreview transport={transport} unauthorized={unauthorized} target={target}
       onOpenLink={openReportLink} onOpenSource={openSource}
-      onOpenFile={(owner, file) => { if (owner === track.id) openReportFile(file); else openFile(owner, file.path, file); }} />,
+      onOpenFile={fileViewer.openForTrack} />,
   };
   const sourceInsertion = sourceSelection === null ? undefined : {
     position: sourceSelection.position,
     content: <ReportSourceInDocument key={`${sourceSelection.trackId}:${sourceSelection.target.destination}`}
       transport={transport} unauthorized={unauthorized} selection={sourceSelection} onClose={() => { setSourceSelection(null); }} />,
   };
-
-  const closeFile = () => { fileNavigation.closeFile(track.id); };
 
   const openReportAnchor = (blockId: string) => {
     go({ name: 'track', trackId: track.id, blockId });
@@ -376,7 +319,7 @@ export function TrackRouteBody({
     {centerActive && !hasTrackReportContent ? null : (
         <TrackReportRegion
         presentation={reportPresentation}
-        sourceInsertion={requestedFilePath === null ? sourceInsertion : undefined}
+        sourceInsertion={fileViewer.path === null ? sourceInsertion : undefined}
         trackId={track.id}
         openedAt={navigationCompletedAt}
         templateViews={templateViews}
@@ -384,7 +327,7 @@ export function TrackRouteBody({
         rail={<ReportOutline items={outline} />}
 
         onOpenLink={openReportLink}
-        onOpenFileLink={openReportFile}
+        onOpenFileLink={fileViewer.open}
         onOpenTrack={openRelatedTrack}
         onOpenWorker={id => { if (existingSessionIds.has(id)) registry.requestOpen(id, { focusComposer: false }); }}
         onOpenSourceLink={openReportSource}
@@ -398,51 +341,6 @@ export function TrackRouteBody({
       >{reportEvidence}</TrackReportRegion>
     )}
   </>;
-  let fileViewer: TrackPageProps['fileViewer'];
-  if (requestedFilePath !== null) {
-    const displayFile = resolvedFile?.requested === requestedFilePath ? resolvedFile.canonical : requestedFilePath;
-    const lineSuffix = requestedFileLine === undefined ? undefined : `:${requestedFileLine}`;
-    const fullPath = isAbsoluteFilePath(track.agentCwd) && !isAbsoluteFilePath(displayFile) && !/^~(?:\/|$)/.test(displayFile)
-      ? joinFilePath(track.agentCwd, displayFile) : displayFile;
-    fileViewer = {
-      label: displayFile + (lineSuffix ?? ''),
-      backLabel: backFilePath === null ? undefined : normalizeWorkspaceDisplayPath(backFilePath, track.agentCwd),
-      fullPath,
-      title: (
-        <FileLayoutNav
-          path={displayFile}
-          fullPath={fullPath}
-          lineSuffix={lineSuffix}
-          fileRoot={track.agentCwd}
-          onOpenQuickOpen={quickOpen.open}
-        />
-      ),
-      onClose: closeFile,
-      render: hasBackFocus => (
-        <ReportFileViewer
-          key={requestedFilePath}
-          {...fileView}
-          path={requestedFilePath}
-          {...parseFileLine(requestedFileLine)}
-          silent={silentFile}
-          openRequest={fileOpenRequest}
-          files={reportFiles}
-          sourceInsertion={sourceInsertion}
-          linkPreview={linkPreview}
-          fileRoot={track.agentCwd}
-          wide
-          onClose={closeFile}
-          hasBackFocus={hasBackFocus}
-          onFileOpened={(path) => {
-            setResolvedFile({ requested: requestedFilePath, canonical: path });
-            rememberReportFile(path);
-          }}
-          onOpenFileLink={openReportFile}
-          onOpenSourceLink={openReportSource}
-        />
-      ),
-    };
-  }
   return (
     <>
     <TrackPage
@@ -450,7 +348,7 @@ export function TrackRouteBody({
       fillReading={centerActive}
       articleMasthead={effectiveCenter === undefined}
       hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && terminals.length === 0
-        && tasks.length === 0 && recentFilePaths.length === 0}
+        && tasks.length === 0 && fileViewer.recent === undefined}
       showWorkspaceIsolation={showWorkspaceIsolation}
       shareLinks={undefined}
       progressDisclosure={progressDisclosure}
@@ -482,13 +380,10 @@ export function TrackRouteBody({
       cardsAction={compactViewport ? undefined : <IconButton label="New terminal" tooltip="New terminal"
         variant="ghost" size="sm" icon={<Icon name="plus" size="sm" />} isDisabled={workbench.pending}
         onClick={event => workbench.newSession(event.currentTarget)} />}
-      recentFiles={recentFilePaths.length === 0 ? undefined : <RecentFiles inline
-        paths={recentFilePaths}
-        onOpen={(path) => openReportFile({ path })}
-      />}
+      recentFiles={fileViewer.recent}
       onOpenCard={workbench.reveal}
       onDeleteCard={terminalDeletion.request}
-      fileViewer={fileViewer}
+      fileViewer={fileViewer.overlay({ sourceInsertion, linkPreview, onOpenSourceLink: openReportSource })}
       panel={mobilePanel}
       onOpenPanel={(kind) => { openPanel(track.id, kind); }}
       onClosePanel={() => { closePanel(track.id); }}
@@ -517,7 +412,7 @@ export function TrackRouteBody({
       onDeleteTrack={isMemoryTrack ? undefined : (signal) => trackMutations.remove(track.id, track.areaId, signal)}
       onTrackDeleted={() => go({ name: 'today' })}
     />
-    {quickOpen.dialog}
+    {fileViewer.dialog}
     <DeleteConfirmDialog confirm={terminalDeletion} copy={DELETE_TERMINAL_COPY} />
     <div data-nc-conversation-drawer-host="">
       <div className={mobileChatStyles.history}>{chat.drawer}</div>

@@ -156,27 +156,6 @@ export type WorkspaceFilePort = Readonly<{
   watch?: (path: string, onChange: () => void) => () => void;
 }>;
 
-/** `status` is the kernel's word: modified / added / deleted / untracked / renamed. */
-export type GitChangedFileWire = Readonly<{ path: string; status: string; old_path?: string }>;
-export type GitStatusWire = Readonly<{ repo_root: string; files: readonly GitChangedFileWire[] }>;
-export type GitDiffWire = Readonly<{ path: string; status: string; head_text: string | null; working_text: string | null; truncated: boolean }>;
-
-/**
- * The filesystem reads a card may make, as a port: `systems/**` holds no transport, so the reads
- * arrive as injected functions.
- */
-export type CardFilesPort = Readonly<{
-  listDirectory: (path: string) => Promise<DirectoryListingWire>;
-  readFile: (path: string) => Promise<ReadFileWire>;
-  gitStatus: (path: string) => Promise<GitStatusWire>;
-  gitDiff: (path: string, oldPath?: string) => Promise<GitDiffWire>;
-  /** The `<img src>` for an image file — see `rawFileUrl`. */
-  rawUrl: (path: string) => string;
-  watch?: (path: string, onChange: () => void) => () => void;
-  /** Focus, becoming visible and completed turns also invalidate Git reads. */
-  watchRefresh?: (onChange: () => void) => () => void;
-}>;
-
 export type DirectoryListingEntry = Readonly<{
   name: string;
   path: string;

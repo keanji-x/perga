@@ -123,7 +123,7 @@ export function useTrackFileView(trackId: string, entryKey: string | undefined, 
       }
     };
     const scan = () => {
-      const file = document.querySelector<HTMLElement>('[data-nc-report-file-viewer][data-nc-report-file-ready]');
+      const file = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]:has(> [data-nc-workspace-file-ready])');
       for (const port of ports) {
         const node = port === 'file' ? file : file?.querySelector<HTMLElement>('[data-nc-code-scroller]');
         if (node == null) continue;
@@ -153,12 +153,12 @@ export function useTrackFileView(trackId: string, entryKey: string | undefined, 
     };
     const resize = new ResizeObserver(schedule);
     const mutations = new MutationObserver(scan);
-    const root = document.querySelector('[data-nc-report-file-viewer]') ?? document.querySelector('[data-nc-track-page]');
-    if (root !== null) mutations.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-nc-report-file-ready', 'data-nc-code-scroller'] });
+    const root = document.querySelector('[data-nc-workspace-file-overlay]') ?? document.querySelector('[data-nc-track-page]');
+    if (root !== null) mutations.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-nc-workspace-file-ready', 'data-nc-code-scroller'] });
     const input = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (!isUserScrollInput(event, target)) return;
-      if (target?.closest('[data-nc-report-file-viewer]') == null) return;
+      if (target?.closest('[data-nc-workspace-file-overlay]') == null) return;
       const port = target.closest('[data-nc-code-scroller]') === null ? 'file' : 'code';
       acted.add(port);
       pending.delete(port);

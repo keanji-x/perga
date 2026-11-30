@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
 import { renderPage } from '../../features/track/page/test-fixtures.tsx';
 import { ReportDocument } from '../../features/report/document/public.tsx';
-import { ReportFileViewer } from '../../features/report/file-viewer/public.tsx';
+import { WorkspaceFileOverlay } from '../../features/files/viewer/public.tsx';
+import { WorkspaceMarkdownDocument } from './use-track-file-viewer.tsx';
 import shell from '../shell/shell.module.css';
 
 const markdown = '# Findings\n\n报告正文保持稳定的行长。窗口变窄时自动重排，打开文件时继续使用相同的阅读宽度。';
@@ -24,7 +25,8 @@ function renderReport(file = false, wide = false) {
   const view = renderPage({
     report: <ReportDocument report={{ summary: '', body: markdown, blocks: null }} empty={<></>} />,
     fileViewer: file ? { label: 'report.md', fullPath: '/repo/report.md', onClose: vi.fn(),
-      render: hasBackFocus => <ReportFileViewer path="report.md" files={files} fileRoot="/repo" wide={wide}
+      render: hasBackFocus => <WorkspaceFileOverlay path="report.md" files={files} wide={wide}
+        renderMarkdown={args => <WorkspaceMarkdownDocument {...args} fileRoot="/repo" />}
         onClose={vi.fn()} hasBackFocus={hasBackFocus} /> } : undefined,
   });
   // Use the shell's production container and panel sizing, including its cqi scope.
@@ -34,7 +36,7 @@ function renderReport(file = false, wide = false) {
 
 function prose(file = false) {
   return file
-    ? document.querySelector<HTMLElement>('[data-nc-report-file-viewer] [data-nc-report] p')!
+    ? document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay] [data-nc-report] p')!
     : document.querySelector<HTMLElement>('[data-nc-report] p')!;
 }
 
@@ -53,7 +55,7 @@ it.each([320, 768, 1000, 1440, 1920])('keeps Report and Markdown reading widths 
     expect(actual.left).toBeCloseTo(expected.left, 0);
     const fileName = document.querySelector('header [title="/repo/report.md"]');
     expect(fileName?.textContent).toBe('report.md');
-    const layer = document.querySelector<HTMLElement>('[data-nc-report-file-viewer]')!;
+    const layer = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!;
     expect(layer.scrollWidth).toBeLessThanOrEqual(layer.clientWidth);
     fileView.unmount();
   }

@@ -7,17 +7,18 @@ export function watchTrackFiles(
   client: QueryClient,
   trackId: string,
   onChange: () => void,
-  watchUrl?: string,
+  watchUrl: string,
 ): () => void {
   let source: EventSource | undefined;
   let hasOpened = false;
+  let windowBlurred = false;
   function onOpen() {
     if (hasOpened) onChange();
     else hasOpened = true;
   }
 
   function connect() {
-    if (watchUrl === undefined || typeof EventSource === 'undefined') return;
+    if (typeof EventSource === 'undefined') return;
     hasOpened = false;
     source = new EventSource(watchUrl);
     source.addEventListener('open', onOpen);
@@ -39,15 +40,25 @@ export function watchTrackFiles(
     }
   }
 
+  // The first focus can come from the file overlay itself during a cold load.
+  function onBlur() { windowBlurred = true; }
+  function onFocus() {
+    if (!windowBlurred) return;
+    windowBlurred = false;
+    onChange();
+  }
+
   if (!document.hidden) connect();
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', onChange);
+  window.addEventListener('blur', onBlur);
+  window.addEventListener('focus', onFocus);
   const unsubscribe = watchCompletedTurns(client, trackId, onChange);
 
   return () => {
     disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', onChange);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('focus', onFocus);
     unsubscribe();
   };
 }

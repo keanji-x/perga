@@ -21,7 +21,7 @@ const track: Track = {
 
 const assigned: ReportTaskRow = {
   blockId: 'b-bench', key: 'bench-harness', state: 'ready',
-  declaration: null, status: 'running', statusDetail: null, kind: 'terminal', workerCardId: 'c-4', pendingReason: null,
+  declaration: null, status: 'running', statusDetail: null, kind: 'codex', workerCardId: 'ses_worker', pendingReason: null,
 };
 
 function renderTasks(
@@ -36,15 +36,13 @@ function renderTasks(
         track={track}
         terminals={[]}
         tasks={tasks}
-        /* `assigned`'s worker is drawable here; the case with no card sets
-           `workerCardId: null` on the task itself. */
         onOpenCard={onOpenCard}
         onOpenTask={onOpenTask}
         canReopenTrack={false}
         canCloseTrack={false}
         onRenameTrack={vi.fn()}
         closedControl={{ pending: false, setClosed: () => Promise.resolve(true), feedback: { error: null, clear: () => undefined, run: () => Promise.resolve(true) } }}
-        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingSessionIds={new Set(['c-4'])}
+        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingSessionIds={new Set(['ses_worker'])}
       />
     </div>,
   );
@@ -113,7 +111,7 @@ describe('a compact desktop TASKS row', () => {
     expect(reveal.getAttribute('aria-description')).toBe(`pending — ${message}`);
   });
 
-  it('keeps the full row as reveal and the execution destination in its menu', async () => {
+  it('uses the full worker task row to reveal the report block', async () => {
     await browserPage.viewport(1200, 800);
     const onOpenCard = vi.fn();
     const onOpenTask = vi.fn();
@@ -125,10 +123,8 @@ describe('a compact desktop TASKS row', () => {
     expect(onOpenTask).toHaveBeenCalledWith('b-bench');
     expect(onOpenCard).not.toHaveBeenCalled();
     await userEvent.hover(row);
-    await browserPage.getByRole('button', { name: 'Actions for bench-harness', exact: true }).click();
-    await browserPage.getByRole('menuitem', { name: 'View execution', exact: true }).click();
-    expect(onOpenCard).toHaveBeenCalledWith('c-4');
-    expect(onOpenTask).toHaveBeenCalledTimes(1);
+    expect(browserPage.getByRole('button', { name: 'Actions for bench-harness', exact: true }).query()).toBeNull();
+    expect(onOpenTask).toHaveBeenCalledExactlyOnceWith('b-bench');
   });
 
   it('keeps the provider icon within the reveal action when there is no execution', async () => {

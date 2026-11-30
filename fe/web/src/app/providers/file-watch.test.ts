@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { createTrackCardFilesPort, createTrackWorkspaceFilesPort } from './directory.ts';
+import { createTrackWorkspaceFilesPort } from './directory.ts';
 import { queryKeys } from './query-keys.ts';
 
 afterEach(() => {
@@ -53,6 +53,9 @@ it('watches the encoded Report path while visible and reconnects on return', () 
 
     sources[0]?.dispatchEvent(new Event('changed'));
     window.dispatchEvent(new Event('focus'));
+    expect(changed).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
     expect(changed).toHaveBeenCalledTimes(3);
 
     visibility(true);
@@ -66,6 +69,7 @@ it('watches the encoded Report path while visible and reconnects on return', () 
     stop?.();
   }
   expect(sources[1]?.close).toHaveBeenCalledOnce();
+  window.dispatchEvent(new Event('blur'));
   window.dispatchEvent(new Event('focus'));
   expect(changed).toHaveBeenCalledTimes(4);
 });
@@ -97,9 +101,9 @@ it('revalidates on automatic reconnect but skips the first open of each stream',
   expect(changed).toHaveBeenCalledTimes(3);
 });
 
-it.each(['/outside/log.txt', '~/log.txt'])('uses the same path for a card watch and raw read of %s', path => {
+it.each(['/outside/log.txt', '~/log.txt'])('uses the same path for a workspace file watch and raw read of %s', path => {
   const { transport, unauthorized, client, sources } = setup();
-  const files = createTrackCardFilesPort(transport, unauthorized, 'track', '/repo', client);
+  const files = createTrackWorkspaceFilesPort(transport, unauthorized, 'track', client);
   const stop = files.watch?.(path, vi.fn());
   try {
     expect(sources[0]?.url).toBe(`/api/v1/tracks/track/files/watch?path=${encodeURIComponent(path)}`);
@@ -109,33 +113,26 @@ it.each(['/outside/log.txt', '~/log.txt'])('uses the same path for a card watch 
   }
 });
 
-it('refreshes card files and Diff on the owning Track completion and sends only saves to the file watcher', () => {
+it('refreshes the workspace file on saves and owning Track completions', () => {
   const { transport, unauthorized, client, sources, completeTurn } = setup();
-  const files = createTrackCardFilesPort(transport, unauthorized, 'track-1', '/repo', client);
+  const files = createTrackWorkspaceFilesPort(transport, unauthorized, 'track-1', client);
   completeTurn('track-1', 100);
   const fileChanged = vi.fn();
-  const refreshDiff = vi.fn();
-  const stopFile = files.watch?.('/repo/sub/file.ts', fileChanged);
-  const stopDiff = files.watchRefresh?.(refreshDiff);
+  const stopFile = files.watch?.('sub/file.ts', fileChanged);
   try {
     expect(sources).toHaveLength(1);
     expect(sources[0]?.url).toBe('/api/v1/tracks/track-1/files/watch?path=sub%2Ffile.ts');
     sources[0]?.dispatchEvent(new Event('changed'));
     expect(fileChanged).toHaveBeenCalledOnce();
-    expect(refreshDiff).not.toHaveBeenCalled();
 
     completeTurn('track-2', 110);
     completeTurn('track-1', 100);
     expect(fileChanged).toHaveBeenCalledOnce();
-    expect(refreshDiff).not.toHaveBeenCalled();
     completeTurn('track-1', 120);
     expect(fileChanged).toHaveBeenCalledTimes(2);
-    expect(refreshDiff).toHaveBeenCalledOnce();
   } finally {
     stopFile?.();
-    stopDiff?.();
   }
   completeTurn('track-1', 130);
   expect(fileChanged).toHaveBeenCalledTimes(2);
-  expect(refreshDiff).toHaveBeenCalledOnce();
 });

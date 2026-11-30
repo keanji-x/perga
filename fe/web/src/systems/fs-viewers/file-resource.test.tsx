@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../../../core/domain/failure-class.ts';
 import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
-import { useReportFileResource } from './public.tsx';
+import { useFileResource } from './public.tsx';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -15,14 +15,14 @@ function Probe({ path, files, onOpened, live = false, resolveImagePath = false }
   live?: boolean;
   resolveImagePath?: boolean;
 }) {
-  const resource = useReportFileResource(path, files, { onOpened, live, resolveImagePath });
+  const resource = useFileResource(path, files, { onOpened, live, resolveImagePath, renderPage: true });
   if (resource.kind === 'image') return <img alt={path} src={resource.url} onError={resource.onError} onLoad={resource.onLoad} />;
   return <div data-url={resource.kind === 'html' ? resource.url : undefined} data-kind={resource.kind} data-format={resource.kind === 'loaded' ? resource.format : ''}>
     {resource.kind === 'loaded' ? resource.text : resource.kind}
   </div>;
 }
 
-describe('useReportFileResource', () => {
+describe('useFileResource', () => {
   it('classifies and loads Markdown through the injected workspace port', async () => {
     const readFile = vi.fn(() => Promise.resolve({
       path: 'docs/guide.md', size: 7, text: '# Guide', truncated: false,

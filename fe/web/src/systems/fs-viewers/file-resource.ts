@@ -18,7 +18,7 @@ type ResourceState =
   | (FileLocation & Readonly<{ kind: 'html'; url: string; text: string }>)
   | (FileLocation & Readonly<{ kind: 'error'; failure: ApiFailure | null; resource: 'file' | 'image' }>);
 
-export type ReportFileResource =
+export type FileResource =
   | Exclude<ResourceState, { kind: 'image' | 'error' }>
   | (Extract<ResourceState, { kind: 'error' }> & Readonly<{ retry: () => void }>)
   | (Extract<ResourceState, { kind: 'image' }> & Readonly<{ onLoad: () => void; onError: () => void }>);
@@ -40,35 +40,22 @@ function preloadImage(url: string): Promise<void> {
   });
 }
 
-export function useReportFileResource(
+export function useFileResource(
   path: string,
   files: WorkspaceFilePort,
-  { onOpened, resolveImagePath = false, live = false }: Readonly<{
-    onOpened?: (path: string) => void;
-    resolveImagePath?: boolean;
-    live?: boolean;
-  }> = {},
-): ReportFileResource {
-  return useFileResource(path, files, { renderPage: true, live, onOpened, resolveImagePath });
-}
-
-export function useFileResource(
-  path: string | null,
-  files: WorkspaceFilePort | null,
   { renderPage = false, live = false, onOpened, resolveImagePath = false }: Readonly<{
     renderPage?: boolean;
     live?: boolean;
     onOpened?: (path: string) => void;
     resolveImagePath?: boolean;
   }> = {},
-): ReportFileResource {
+): FileResource {
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
   const [retryKey, setRetryKey] = useState(0);
   const [state, setState] = useState<ResourceState>({ kind: 'loading' });
 
   useEffect(() => {
-    if (path === null || files === null) return;
     const isImage = isImagePath(path);
     const isPage = renderPage && isHtmlPath(path);
     let revision = 0;

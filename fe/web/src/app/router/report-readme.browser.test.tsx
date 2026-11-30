@@ -15,7 +15,7 @@ declare module 'vitest/browser' {
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
-function fileLayer() { return document.querySelector<HTMLElement>('[data-nc-report-file-viewer]')!; }
+function fileLayer() { return document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!; }
 function trackPage() { return document.querySelector<HTMLElement>('[data-nc-track-page]')!; }
 
 function expectHit(element: Element) {
@@ -33,7 +33,7 @@ async function visibleReadme() {
   expect(within(layer).getAllByRole('table')).toHaveLength(2);
   expect(within(layer).getByRole('button', { name: 'Using Perga' }).getAttribute('title')).toBe('docs/using-perga.md');
   expect(layer.querySelector('pre')).toBeNull();
-  expect(layer.querySelector('[data-nc-report-file-source]')).toBeNull();
+  expect(layer.querySelector('[data-nc-workspace-file-source]')).toBeNull();
   expect(layer.closest('[data-nc-track-page]')).toBe(trackPage());
   expect(layer.closest('[data-nc-conversation-drawer-host], [inert]')).toBeNull();
   const heading = within(layer).getByRole('heading', { name: 'Documentation' });
@@ -59,7 +59,7 @@ async function wheel(surface: 'file' | 'report', deltaY: number) {
   const position = { x: 12, y: Math.floor(rect.height / 2) };
   const hit = document.elementFromPoint(rect.left + position.x, rect.top + position.y);
   expect(hit !== null && scroller.contains(hit), 'wheel target must be exposed').toBe(true);
-  await commands.wheelScroll(surface === 'file' ? '[data-nc-report-file-viewer]' : '[data-nc-track-page]', deltaY, position);
+  await commands.wheelScroll(surface === 'file' ? '[data-nc-workspace-file-overlay]' : '[data-nc-track-page]', deltaY, position);
 }
 
 async function scrollSettled(scroller: HTMLElement) {

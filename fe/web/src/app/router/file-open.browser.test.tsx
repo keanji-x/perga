@@ -66,13 +66,13 @@ async function typeCommand(text: string) {
 }
 
 function markedLines() {
-  return [...document.querySelectorAll('[data-nc-report-file-viewer] [data-nc-code-highlight-line]')].map(line => line.textContent);
+  return [...document.querySelectorAll('[data-nc-workspace-file-overlay] [data-nc-code-highlight-line]')].map(line => line.textContent);
 }
 
 function highlightIsCentered() {
   const line = document.querySelector('[data-nc-code-highlight-line]');
   if (line === null) return false;
-  const region = line.closest('[data-nc-report-file-viewer]')!.getBoundingClientRect();
+  const region = line.closest('[data-nc-workspace-file-overlay]')!.getBoundingClientRect();
   const scroller = line.closest('[data-nc-code-scroller]')!.getBoundingClientRect();
   const rect = line.getBoundingClientRect();
   const middle = (rect.bottom + rect.top) / 2;
@@ -192,7 +192,7 @@ it('keeps filenames legible beside long directories and gives matches 4.5:1 cont
 it('anchors the input and filters a warm index locally across opens', async () => {
   await page.viewport(1280, 800);
   const indexPath = '/api/v1/tracks/daily/files/search?q=&limit=20000';
-  const filename = 'fe/web/src/features/report/quick-open/public.tsx';
+  const filename = 'fe/web/src/features/files/quick-open/public.tsx';
   const { requests } = fileFixture({ reply(request) {
     if (request.path === indexPath) return searchReply(['README', 'src/code.ts', filename]);
     return undefined;
@@ -490,7 +490,7 @@ it.each(['docs/example.txt', 'src/code.ts'])('re-centers a repeated jump to the 
   const command = `/open ${path}:125-127`;
   await typeCommand(command);
   await expect.poll(highlightIsCentered).toBe(true);
-  const scroller = document.querySelector<HTMLElement>('[data-nc-report-file-viewer] [data-nc-code-scroller]')!;
+  const scroller = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay] [data-nc-code-scroller]')!;
   scroller.scrollTop = 0;
   await expect.poll(highlightIsCentered).toBe(false);
 
@@ -707,9 +707,12 @@ it('shows the canonical path of an explicitly opened image in the page header an
       return { status: 200, statusText: 'OK', body: { relativePath: canonical, isDirectory: false, isBinary: true } };
     } });
     await openComposer();
-    await typeCommand('/open ' + alias);
-    const header = page.getByText(canonical, { exact: true });
+    await composer().fill('/open ' + alias);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const header = page.getByRole('navigation', { name: 'File path', exact: true });
     await expect.element(header).toHaveAttribute('title', '/tmp/docs/image.png');
+    await expect.element(header.getByRole('button', { name: 'Folder docs', exact: true })).toBeVisible();
+    await expect.element(header.getByRole('button', { name: 'Open file switcher for image.png', exact: true })).toBeVisible();
     expect(header.element().parentElement).toBe(back().element().parentElement);
     expect(requests.filter(request => request.path === read)).toHaveLength(1);
     await userEvent.keyboard('{Control>}p{/Control}');
@@ -718,10 +721,10 @@ it('shows the canonical path of an explicitly opened image in the page header an
     expect(recent.getByRole('option', { name: alias, exact: true }).query()).toBeNull();
     await query().fill('code');
     await dialog().getByRole('option', { name: 'src/code.ts' }).click();
-    await expect.element(page.getByText('src/code.ts', { exact: true })).toHaveAttribute('title', '/tmp/src/code.ts');
-    expect(header.query()).toBeNull();
+    await expect.element(header).toHaveAttribute('title', '/tmp/src/code.ts');
+    expect(header.getByRole('button', { name: 'Open file switcher for image.png', exact: true }).query()).toBeNull();
     await page.getByRole('button', { name: 'Back to ' + canonical, exact: true }).click();
-    await expect.element(header).toBeVisible();
+    await expect.element(header).toHaveAttribute('title', '/tmp/docs/image.png');
     await back().click();
     await expect.element(page.getByRole('button', { name: 'Read report file' })).toBeVisible();
   } finally {
@@ -896,7 +899,7 @@ it('opens Quick Open in literal directory mode or globally from TrackPage header
   await expect.element(folderDocs).toHaveFocus();
   await expect.poll(() => router.state.location.search as TrackSearch).toMatchObject({ file: 'docs/example.txt' });
 
-  // Second Escape from the restored header breadcrumb closes ReportFileViewer back to Report.
+  // Second Escape from the restored header breadcrumb closes WorkspaceFileOverlay back to Report.
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => router.state.location.search as TrackSearch).not.toHaveProperty('file');
 
@@ -949,7 +952,7 @@ it('opens global Quick Open from the filename-only mobile header trigger, hides 
   await expect.element(trigger).toHaveFocus();
   await expect.poll(() => router.state.location.search as TrackSearch).toMatchObject({ file: '!docs/note.md' });
 
-  // Second Escape from the restored mobile trigger closes ReportFileViewer back to Report.
+  // Second Escape from the restored mobile trigger closes WorkspaceFileOverlay back to Report.
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => router.state.location.search as TrackSearch).not.toHaveProperty('file');
 });
@@ -960,9 +963,13 @@ it('restores the code scrollport through file Back and recenters a repeated open
   await openComposer();
   await typeCommand('/open docs/example.txt:125-127');
   await expect.poll(markedLines).toEqual(['content on line 125', 'content on line 126', 'content on line 127']);
-  const scroller = () => document.querySelector<HTMLElement>('[data-nc-report-file-viewer] [data-nc-code-scroller]')!;
-  scroller().scrollTop = 40;
-  await expect.poll(() => scroller().scrollTop).toBe(40);
+  await expect.poll(highlightIsCentered).toBe(true);
+  const scroller = () => document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay] [data-nc-code-scroller]')!;
+  const initialScroller = scroller();
+  const scrolled = new Promise<void>(resolve => initialScroller.addEventListener('scroll', () => resolve(), { once: true }));
+  initialScroller.scrollTop = 40;
+  await scrolled;
+  expect(initialScroller.scrollTop).toBe(40);
   await typeCommand('/open src/code.ts:12');
   await expect.poll(markedLines).toEqual(['content on line 12']);
   await page.getByRole('button', { name: 'Back to docs/example.txt', exact: true }).click();
@@ -984,8 +991,12 @@ it.each(['md', 'html'])('restores the selected Source view and code scroll offse
   await expect.element(file().getByLabelText('Code')).toBeVisible();
   const scroller = () => file().element().querySelector<HTMLElement>('[data-nc-code-scroller]')!;
   await expect.poll(() => scroller().scrollHeight - scroller().clientHeight).toBeGreaterThan(400);
-  scroller().scrollTop = 320;
-  await expect.poll(() => scroller().scrollTop).toBe(320);
+  const initialScroller = scroller();
+  await expect.poll(() => initialScroller.dataset.ncCodeScroller).toBe('');
+  const scrolled = new Promise<void>(resolve => initialScroller.addEventListener('scroll', () => resolve(), { once: true }));
+  initialScroller.scrollTop = 320;
+  await scrolled;
+  expect(initialScroller.scrollTop).toBe(320);
   await typeCommand('/open src/code.ts:12');
   await expect.poll(markedLines).toEqual(['content on line 12']);
   await page.getByRole('button', { name: `Back to ${path}`, exact: true }).click();

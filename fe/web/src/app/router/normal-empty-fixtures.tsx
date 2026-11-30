@@ -6,7 +6,6 @@ import { ReportReferencePreview } from './report-reference.tsx';
 import { BarChart, MeterChart, TimeSeriesChart, DistributionChart } from '../../ui/data-visualization/public.tsx';
 import { Dialog } from '../../ui/dialog/public.tsx';
 import { DirectoryBrowser } from '../../ui/directory-browser/public.tsx';
-import { FileViewer, type ViewerSlots } from '../../systems/fs-viewers/public.tsx';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 // Test data and component staging; no assertions or screenshot export.
 import { render } from '@testing-library/react';
@@ -30,14 +29,6 @@ export function EmptySearchComposer() {
   return <ChatComposer commands={conversationCommands({ newConversation: noop })} mentionTrigger={trigger} onSend={noop} />;
 }
 
-
-export function mountEmptyFileViewer(tab: 'code' | 'diff') {
-  const values = new Map<string,unknown>();
-  values.set('fs-viewer-nav',{tab,folderPath:'/repo',selectedPath:null,diffSelected:null});
-  const slots: ViewerSlots = { get: <T,>(key:string,initial:T|(()=>T)) => values.has(key) ? values.get(key) as T : typeof initial === 'function' ? (initial as ()=>T)() : initial, set: (key,value)=> {values.set(key,value);} };
-  const files = { listDirectory: ()=>Promise.resolve({path:'/repo',parent:'/',entries:[]}),readFile:()=>Promise.resolve({path:'/repo',size:0,text:'',truncated:false}),gitStatus:()=>Promise.resolve({repo_root:'/repo',files:[]}),gitDiff:()=>Promise.resolve({path:'',status:'modified',head_text:'',working_text:'',truncated:false}),rawUrl:()=>'' };
-  mount(<div style={{height:500}}><FileViewer path="/repo" files={files} slots={slots} theme="light" /></div>,true);
-}
 
 export function mountEmptyDirectoryBrowser(filtered: boolean) {
   mount(<Dialog purpose="info" origin={{ kind: 'surface-center' }} open title="选择文件夹" onClose={noop}><DirectoryBrowser initialPath="/work" listDirectory={()=>Promise.resolve({path:'/work',parent:'/',entries:filtered ? [{name:'src',path:'/work/src',isDirectory:true}] : []})} onCancel={noop} onSelect={noop}/></Dialog>);

@@ -5,7 +5,7 @@ import { parseReportLink, type ReportLinkTarget } from '../../../../../core/doma
 import { parseReportFileLink, reportFileNavigationPath, type ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
 import { parseReportSourceLink, type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { reportTextReferences, qualifiedReportFileReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
-import { isImagePath, useReportFileResource } from '../../../systems/fs-viewers/public.tsx';
+import { isImagePath, useFileResource } from '../../../systems/fs-viewers/public.tsx';
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
 import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public.tsx';
 import { MarkdownBlocks } from '../../../ui/markdown/public.tsx';
@@ -153,7 +153,7 @@ function UnavailableImage({ label }: { label: string }) {
 function WorkspaceImage({ path, label, files, context }: {
   path: string; label: string; files: WorkspaceFilePort; context: BlockContext;
 }) {
-  const resource = useReportFileResource(path, files);
+  const resource = useFileResource(path, files);
   if (resource.kind === 'error') return <UnavailableImage label={label} />;
   if (resource.kind !== 'image') return <span className={styles.imageAlt}>{label}</span>;
   const image = <img className={styles.image} src={resource.url} alt={label} loading="lazy"

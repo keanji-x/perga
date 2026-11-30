@@ -1,36 +1,30 @@
-@layer features {
-  .layer {
-    position: absolute;
-    inset: 0;
-    z-index: var(--z-overlay);
-    min-block-size: 0;
-    min-inline-size: 0;
-    overflow: auto;
-    background: var(--bg);
-  }
-
-  .lineJump {
-    container-type: size;
-  }
-
+@layer ui {
   .body {
     display: grid;
-    grid-template-columns:
+    --file-view-reading-columns:
       var(--document-start, 0px)
       minmax(0, var(--document-measure, var(--measure-reading)))
       minmax(0, 1fr);
+    grid-template-columns: var(--file-view-columns, var(--file-view-reading-columns));
     align-content: start;
     inline-size: 100%;
     min-block-size: 100%;
     padding-block: var(--space-2) var(--space-6);
   }
 
-  /* Give code, images and rendered pages more of the file viewer's own width. */
-  .bodyWide {
-    grid-template-columns:
-      minmax(var(--space-4), 1fr)
-      minmax(0, 64rem)
-      minmax(var(--space-4), 1fr);
+  .bodyProse {
+    grid-template-columns: var(--file-view-reading-columns);
+  }
+
+  .preview {
+    min-inline-size: 0;
+  }
+
+  .previewImage {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+    margin-inline: auto;
   }
 
   .state,
@@ -48,6 +42,10 @@
     font-size: var(--font-step-2-size);
     margin: 0;
     color: var(--text-3);
+  }
+
+  .preview .notice {
+    margin-block-end: var(--space-2);
   }
 
   .error {
@@ -74,7 +72,6 @@
     gap: var(--space-2);
   }
 
-  /* A page gets the viewport's height under the header, like an image's cap. */
   .pageWrap {
     display: flex;
     flex-direction: column;
@@ -91,16 +88,16 @@
 
   /* Fit the editor to the actual reading pane so its centered line is visible
      through the outer viewer as well as the CodeMirror scroller. */
-  .lineJump .sourceWrap {
+  [data-nc-workspace-file-line-jump] .sourceWrap {
     --read-only-code-max-height: max(var(--space-9), calc(100cqb - var(--space-9)));
   }
 
-  .lineJump .pageWrap {
+  [data-nc-workspace-file-line-jump] .pageWrap {
     block-size: calc(100cqb - var(--space-6));
     min-block-size: 0;
   }
 
-  .lineJump .pageSource {
+  [data-nc-workspace-file-line-jump] .pageSource {
     --read-only-code-max-height: max(var(--space-9), calc(100cqb - var(--space-9) - var(--space-7)));
   }
 
@@ -165,7 +162,6 @@
       grid-column: 1;
     }
 
-    /* Match the compact Report column. */
     .bodyProse {
       grid-template-columns:
         minmax(0, 1fr)

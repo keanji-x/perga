@@ -346,6 +346,22 @@ describe('P8b2 forward style gates', () => {
     expect(auditModuleLayer('.rail {}', shell)).toEqual([`${shell}: unlayered selector: .rail`]);
   });
 
+  it('allows only the workspace file viewer to import its UI-layer module from systems', () => {
+    const viewer = 'web/src/systems/fs-viewers/workspace-file-view';
+    const module = `${viewer}.module.css`;
+    const source = `${viewer}.tsx`;
+    const otherSource = 'web/src/systems/fs-viewers/other.tsx';
+    const otherModule = 'web/src/systems/fs-viewers/other.module.css';
+    const importModule = "import styles from './workspace-file-view.module.css';";
+    const denied = 'CSS must enter through styles/entry.css, not a source import';
+    expect(auditModuleLayer('@layer ui { .content {} }', module)).toEqual([]);
+    expect(auditModuleLayer('@layer features { .content {} }', module)).toEqual([`${module}: unknown layer features`]);
+    expect(auditModuleLayer('@layer ui { .content {} }', otherModule)).toHaveLength(1);
+    expect(auditCssImports(importModule, source)).toEqual([]);
+    expect(auditCssImports(importModule, otherSource)).toEqual([`${otherSource}: ${denied}`]);
+    expect(auditCssImports("import styles from './other.module.css';", source)).toEqual([`${source}: ${denied}`]);
+  });
+
   it('admits a colocated CSS Module import and nothing wider', () => {
     const green = "import styles from './today.module.css';";
     for (const importer of [
