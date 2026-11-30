@@ -3,7 +3,7 @@ import { act, cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ApiRequest } from '../../../../core/api/types.ts';
-import type { AgentSessionDto } from '../../../../core/api/perga-v1.ts';
+import type { AgentSessionDto, SessionItemDto } from '../../../../core/api/perga-v1.ts';
 import emptyStyles from '../../ui/empty-state/empty-state.module.css';
 import { queryKeys } from '../providers/query-keys.ts';
 import { sessionInput, sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
@@ -19,17 +19,21 @@ const messageCopies = (text: string) => [...document.querySelectorAll('[data-nc-
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
-function watchConversation(text: string) {
+function watchConversation(text: string, startWhen?: () => boolean) {
   let started = false;
   let sawCard = false;
+  let sawLoading = false;
   let recentered = false;
   const counts = new Set<number>();
   const sample = () => {
+    sawLoading ||= Array.from(document.querySelectorAll('[role="status"]')).some(
+      status => status.textContent === 'Loading conversation…',
+    );
     sawCard ||= Array.from(document.querySelectorAll('[data-nc-drawer-scroll] h3')).some(
       heading => heading.parentElement?.parentElement?.classList.contains(emptyStyles.center),
     );
     const count = messageCopies(text).filter(node => node.checkVisibility({ visibilityProperty: true })).length;
-    started ||= count > 0;
+    started ||= count > 0 || startWhen?.() === true;
     if (started) {
       recentered ||= document.querySelector(centeredFooter) !== null;
       counts.add(count);
@@ -39,7 +43,7 @@ function watchConversation(text: string) {
   observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['class', 'style', 'hidden', 'data-nc-centered-footer'] });
   sample();
-  return { counts, sawCard: () => sawCard, recentered: () => recentered, stop: () => observer.disconnect() };
+  return { counts, sawCard: () => sawCard, sawLoading: () => sawLoading, recentered: () => recentered, stop: () => observer.disconnect() };
 }
 
 async function expectBottomComposer() {
@@ -66,12 +70,14 @@ function hold() {
   return { promise, release };
 }
 
-function holdSend(session: AgentSessionDto, { withTurn = true, delayFirstRun = false } = {}) {
+function holdSend(session: AgentSessionDto, { withTurn = true, delayFirstRun = false, initialItems = [] }: {
+  withTurn?: boolean; delayFirstRun?: boolean; initialItems?: SessionItemDto[];
+} = {}) {
   const ack = hold();
   const refetch = hold();
   const firstRun = hold();
-  const receipt = sessionInput(session.id, 'input-1');
-  const item = sessionItem(session.id, 1, message, 'user');
+  const item = sessionItem(session.id, initialItems.length + 1, message, 'user');
+  const receipt = sessionInput(session.id, `input-${item.id}`);
   let accepted = false;
   let historyRefetches = 0;
   const reply = async ({ method, path }: ApiRequest) => {
@@ -86,11 +92,11 @@ function holdSend(session: AgentSessionDto, { withTurn = true, delayFirstRun = f
     if (accepted) {
       if (limit === '60') historyRefetches++;
       await refetch.promise;
-      const reply = sessionItem(session.id, 2, 'History has caught up.');
-      return sessionReply(sessionPage(session, limit === '60' ? [item, reply] : [reply]));
+      const reply = sessionItem(session.id, item.id + 1, 'History has caught up.');
+      return sessionReply(sessionPage(session, limit === '60' ? [...initialItems, item, reply] : [reply]));
     }
     if (delayFirstRun && limit === '1') await firstRun.promise;
-    return sessionReply(sessionPage(session));
+    return sessionReply(sessionPage(session, initialItems));
   };
   return { reply, ack, refetch, firstRun, historyRefetches: () => historyRefetches };
 }
@@ -138,19 +144,26 @@ it.each([
   } finally { observed.stop(); send.ack.release(); send.refetch.release(); cleanup(); client.clear(); }
 });
 
-it('keeps the New Track first message free of empty states while run and history arrive separately', async () => {
+it.each([false, true])('keeps the New Track first message visible while run and history arrive separately (system history: %s)', async withSystemHistory => {
   await page.viewport(1400, 900);
   const track = fixtureTrack('created-track', { areaId: 'project-area', leadSessionId: 'created-lead' });
   const lead = fixtureSession('created-lead', track.id, { title: 'Lead planner', isLead: true });
   const snapshot = fixtureSnapshot(track, [lead]);
-  const send = holdSend(lead, { delayFirstRun: true });
-  const { router, client, requests } = renderDailyFixture({ initial: '/area/project-area/new', reply: request => {
+  const send = holdSend(lead, {
+    delayFirstRun: true,
+    initialItems: withSystemHistory ? [sessionItem(lead.id, 1, 'Workspace is ready.', 'system')] : [],
+  });
+  const history = hold();
+  const { router, client, requests } = renderDailyFixture({ initial: '/area/project-area/new', reply: async request => {
     if (request.path === '/api/v1/tracks' && request.method === 'POST') return sessionReply(snapshot);
     if (request.path === `/api/v1/tracks/${track.id}`) return sessionReply(snapshot);
     if (request.path === `/api/v1/tracks/${track.id}/sessions`) return sessionReply([lead]);
+    const url = new URL(request.path, 'http://fixture');
+    if (url.pathname === `/api/v1/sessions/${lead.id}/items` && url.searchParams.get('limit') === '60') await history.promise;
     return send.reply(request);
   } });
-  const observed = watchConversation(message);
+  const sends = () => requests.filter(({ method, path }) => method === 'POST' && path === `/api/v1/sessions/${lead.id}/messages`);
+  const observed = watchConversation(message, () => document.querySelector('[data-nc-embedded-reading][aria-label="Lead"]:not([hidden])') !== null);
   try {
     await expect.element(page.getByRole('heading', { name: 'What would you like to work on?', exact: true })).toBeVisible();
     await page.getByRole('combobox', { name: 'What this track should do' }).fill(message);
@@ -158,16 +171,26 @@ it('keeps the New Track first message free of empty states while run and history
     await expect.poll(() => router.state.location.pathname).toBe(`/track/${track.id}`);
     const stage = page.getByRole('region', { name: 'Lead', exact: true });
     await expect.element(stage.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
+    await expect.element(sentText(message)).toBeVisible();
+    expect(messageCopies(message)).toHaveLength(1);
+    expect(sends()).toHaveLength(0);
+    await expectBottomComposer();
+    history.release();
     await expect.poll(() => client.getQueryState(queryKeys.conversationHistory(lead.id))?.status).toBe('success');
     await frames();
-    expect(requests.filter(({ method, path }) => method === 'POST' && path.endsWith('/messages'))).toHaveLength(0);
-    expect(document.querySelector('[data-nc-thread]')).toBeNull();
-    await expectBottomComposer();
+    expect(sends()).toHaveLength(0);
+    const systemUpdate = stage.getByText('System update', { exact: true });
+    if (withSystemHistory) await expect.element(systemUpdate).toBeVisible();
+    expect(messageCopies(message)).toHaveLength(1);
+    await expect.element(sentText(message)).toBeVisible();
     send.firstRun.release();
+    await expect.poll(() => sends().length).toBe(1);
     await expectAcceptedMessage(send, true);
+    if (withSystemHistory) await expect.element(systemUpdate).toBeVisible();
+    expect(observed.sawLoading(), 'conversation loading status appeared').toBe(false);
     expectContinuousMessage(observed);
   } finally {
-    observed.stop(); send.firstRun.release(); send.ack.release(); send.refetch.release(); cleanup(); client.clear();
+    observed.stop(); history.release(); send.firstRun.release(); send.ack.release(); send.refetch.release(); cleanup(); client.clear();
   }
 });
 

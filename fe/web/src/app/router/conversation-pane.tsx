@@ -37,10 +37,12 @@ import { type OpenAsk } from '../../../../core/domain/ask.ts';
 import {
 conversationDisplayTitle,
 conversationName,
+isOptimisticConversationTurn,
 isUserConversationTurn,
 type Conversation,
 type ConversationTurn,
 type ModelSelection,
+type OptimisticConversationTurn,
 type PendingQueueEntry,
 type TranscriptEntry
 } from '../../../../core/domain/conversation.ts';
@@ -239,18 +241,37 @@ export function useConversationPane(
   const open = store.conversations.find((conversation) => conversation.id === openRowId) ?? null;
   const directChildren = compactViewport || open === null ? []
     : store.conversations.filter(conversation => conversation.parentSessionId === open.id);
-  const openTurns = open === null ? [] : store.turns;
   const hasPendingMessages = store.pendingQueue.length > 0 || store.pendingSends.length > 0;
-  const hasPendingInitialSend = useConversationInitialSend({
+  const pendingInitialSend = useConversationInitialSend({
     primaryPlanner: options?.slotId === undefined && source.planner != null && open?.id === source.planner.cardId,
     scopeId: source.scopeId, plannerCardId: source.planner?.cardId, open, store, registry, focusComposer,
   });
+  const hasPendingInitialSend = pendingInitialSend !== undefined;
+  const initialPreview = useMemo<OptimisticConversationTurn | undefined>(() => {
+    if (pendingInitialSend === undefined || (pendingInitialSend.text === '' && !pendingInitialSend.attachments?.length)) return undefined;
+    return {
+      id: `initial-${pendingInitialSend.key}`,
+      author: 'you',
+      text: pendingInitialSend.text,
+      atMs: 0,
+      localSend: true,
+      queued: false,
+      attachments: pendingInitialSend.attachments,
+    };
+  }, [pendingInitialSend]);
+  const openTurns = useMemo<readonly TranscriptEntry[]>(() => {
+    if (open === null) return [];
+    if (initialPreview === undefined) return store.turns;
+    const storeOwnsInitialSend = store.pendingSends.length > 0 || store.turns.some(entry =>
+      isOptimisticConversationTurn(entry) || (isUserConversationTurn(entry) && entry.requestKey === pendingInitialSend?.key));
+    return storeOwnsInitialSend ? store.turns : [...store.turns, initialPreview];
+  }, [open, initialPreview, pendingInitialSend?.key, store.pendingSends.length, store.turns]);
   const canSwitchProvider = open !== null && canSwitchSessionProvider({
     ready: store.historyReady && store.runReady,
     sessionState: store.sessionState,
     readonlyReason: store.readonlyReason,
     taskId: store.taskId,
-    hasHistory: openTurns.length > 0 || store.hasEarlier || store.lastTurn !== null,
+    hasHistory: store.turns.length > 0 || store.hasEarlier || store.lastTurn !== null,
     hasPendingInput: hasPendingMessages || hasPendingInitialSend || store.failedSend !== null,
     busy: store.working || store.sending || store.recovering,
   });
@@ -260,9 +281,7 @@ export function useConversationPane(
     openTarget?.kind === 'draft' || canSwitchProvider,
     source.executionTargetId,
   );
-  const waitingForInitialRun = hasPendingInitialSend && !store.runReady && store.runError === null && store.historyError === null;
-  const threadAvailable = open !== null
-    && (openTurns.length > 0 || hasPendingMessages || (!waitingForInitialRun && (store.historyReady || store.stopFeedback !== null)));
+  const threadAvailable = open !== null && (store.historyReady || openTurns.length > 0 || hasPendingMessages || store.stopFeedback !== null);
   const threadPresented = useContentAdmission(open?.id ?? null, threadAvailable);
   const outgoingPreview = open === null || threadPresented ? undefined : openTurns.findLast((entry): entry is ConversationTurn & { author: 'you' | 'human' | 'unknown' } =>
     isUserConversationTurn(entry) && (entry.text !== '' || (entry.attachments?.length ?? 0) > 0));
@@ -753,7 +772,7 @@ export function useConversationPane(
         {draftOpen && draft?.text != null && draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} />}
         {open !== null && (
           <>
-            {!conversationBodyVisible && (!threadPresented || !store.historyReady) && store.historyError === null && (
+            {!conversationBodyVisible && !store.historyReady && store.historyError === null && (
               <LoadingStatus>Loading conversation…</LoadingStatus>
             )}
             {/* Keyed on the conversation: the drawer stays mounted across a switch, and
