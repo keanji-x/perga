@@ -53,7 +53,7 @@ export type BoxScaleToken =
   '--row-h-sm' | '--row-h' | '--row-h-lg' | '--control-h-sm' | '--control-h' | '--control-h-lg' | '--rail-w-collapsed' | '--composer-role-slot-width' | '--header-baseline' | '--header-primary-h' | '--measure-reading' | '--measure-form' | '--measure-dialog-medium' | '--measure-page' | '--measure-board' | '--measure-list' | '--slot-h' | '--rule-h' | '--rule-hairline' | '--rule-marginalia' | '--activity-arc-size' | '--dot-sm' | '--dot-md' | '--glyph-meta' | '--glyph-sm' | '--glyph' | '--glyph-lg' | '--glyph-xl' | '--control-h-touch' | '--menu-w-min' | '--menu-w-max';
 
 /** A composite box-shadow: neither a colour nor a scalar. */
-export type ShadowToken = '--shadow-float' | '--shadow-sheet';
+export type ShadowToken = '--shadow-float' | '--shadow-preview' | '--shadow-sheet';
 
 export type FontToken =
   | '--font-sans' | '--font-serif' | '--font-mono'
