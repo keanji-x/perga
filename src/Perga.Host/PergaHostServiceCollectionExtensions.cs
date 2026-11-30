@@ -247,7 +247,7 @@ public static class PergaHostServiceCollectionExtensions
                 TemplatesDirectory = opts.TemplatesDirectory,
                 DataDir = paths.DataDir,
                 WorkspacesRootDirectory = paths.WorkspacesRootDir,
-                DefaultProvider = opts.DefaultProvider,
+                DefaultProvider = AgentRuntime.NormalizeProviderName(opts.DefaultProvider),
                 DefaultModel = opts.DefaultModel,
                 DefaultWorkspaceDriver = opts.DefaultWorkspaceDriver,
                 McpBaseUri = baseUri,
@@ -263,7 +263,7 @@ public static class PergaHostServiceCollectionExtensions
             new TomlAppSettingsStore(sp.GetRequiredService<ResolvedHostStoragePaths>().DataDir));
         services.TryAddSingleton(sp => new AppSettingsRegistry(
             sp.GetRequiredService<KernelOptions>(),
-            AgentRuntime.GetRegisteredProviderIds(sp.GetRequiredService<PergaHostOptions>().ProviderExecutables.Keys)));
+            AgentRuntime.GetRegisteredProviderIds(sp.GetRequiredService<PergaHostOptions>().ProviderExecutables.Keys, isLocal: true)));
         services.TryAddSingleton<AppSettingsService>();
 
         services.TryAddSingleton<IPergaKernel>(sp =>

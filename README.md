@@ -36,6 +36,10 @@ Start any track with a single sentence — no upfront template required. Attach 
 - **Node.js 24 or later** for the bundled OAR agent bridge.
 - At least one configured provider CLI you already use, such as `claude`, `codex`, Antigravity (`agy` standalone CLI `>= 1.5.0` via `curl -fsSL https://antigravity.google/cli/install.sh | bash`, not just the IDE app), `opencode`, `kimi`, `qwen`, `devin`, or `grok`.
 
+To use **DeepSeek Harness (DSH)**, install `dsh` 0.2.1-rc.5 or later and configure its model credentials on the Perga Host. Perga discovers `dsh` on the local `PATH` and marks it available when DSH reports an enabled model. Set `Perga:ProviderExecutables:dsh` to use a different executable path. DSH sessions use OAR's full-access default and run with the execution account's filesystem permissions. Perga disables DSH's optional session event-log upload when opening or resuming a session.
+
+If DSH is your default provider, choose a different default in **Settings › Planners** before downgrading to a build that supports planner settings but predates built-in DSH discovery.
+
 ### One-line install (macOS Apple Silicon & Linux x64)
 
 ```sh

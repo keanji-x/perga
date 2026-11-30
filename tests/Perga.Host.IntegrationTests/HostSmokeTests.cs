@@ -39,7 +39,8 @@ public sealed class HostSmokeTests
                 ("agy", "acp:antigravity", "90.0.0", "90.0.0", "--help", "Usage of agy: Start the Agent Client Protocol (ACP) stdio server"),
                 ("codex", "codex", "codex-cli 90.0.1", "codex-cli 90.0.1", "app-server --help", "Usage: codex app-server"),
                 ("opencode", "acp:opencode", "opencode v2.90.2", "opencode v2.90.2", "--help", "OpenCode command line interface"),
-                ("claude", "claude", "90.0.3 (Claude Code)", "90.0.3 (Claude Code)", "--help", "Usage: claude")
+                ("claude", "claude", "90.0.3 (Claude Code)", "90.0.3 (Claude Code)", "--help", "Usage: claude"),
+                ("DSH", "dsh", "0.2.0", "0.2.0", "--help", "Usage: dsh --profile <name>")
             };
             var arguments = new string[providersToProbe.Length];
             for (var index = 0; index < providersToProbe.Length; index++)
@@ -68,7 +69,10 @@ public sealed class HostSmokeTests
             foreach (var spec in providersToProbe)
             {
                 var provider = providers[spec.Provider];
-                Assert.True(provider.GetProperty("available").GetBoolean(), $"Expected provider '{spec.Provider}' to be available. Raw: {provider.GetRawText()}");
+                // Check the DSH executable override without booting DSH's native profile.
+                Assert.Equal(spec.Provider != "dsh", provider.GetProperty("available").GetBoolean());
+                if (spec.Provider == "dsh")
+                    Assert.Contains("below the supported floor", provider.GetProperty("reason").GetString());
                 Assert.Equal(spec.ExpectedVersion, provider.GetProperty("version").GetString());
             }
         }

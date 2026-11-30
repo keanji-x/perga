@@ -230,12 +230,13 @@ export class OarBridgeServer {
       timeoutMs,
       env,
     );
+    const available = runtimeId !== "dsh" || enabledModels.length > 0;
 
     return {
       runtime: runtimeId,
-      available: true,
+      available,
       version: installationVersion(installation),
-      reason: probeReason,
+      reason: probeReason ?? (available ? null : "DSH did not report any enabled models. Check the execution target's DSH configuration."),
       supportsNativeSteer: caps?.steer === true,
       supportsImages: caps?.images ?? null,
       supportsManualCompaction,
@@ -315,6 +316,7 @@ export class OarBridgeServer {
 
     const sessionOptions: SessionOptions = {
       cwd,
+      ...(runtimeId === "dsh" ? { sessionLogUpload: "off" } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(resume ? { resume } : {}),

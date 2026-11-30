@@ -311,7 +311,7 @@ public sealed class OarBridgeTests : IDisposable
     }
 
     [Fact]
-    public async Task AgentRuntimeCoversProbeTurnSteerCompactAndReopenForAllFourProviders()
+    public async Task AgentRuntimeCoversProbeTurnSteerCompactAndReopenForBuiltInProviders()
     {
         var node24 = OarNodeResolver.ResolveNode24Executable(null, null);
 
@@ -329,12 +329,13 @@ public sealed class OarBridgeTests : IDisposable
         });
 
         var statuses = await runtime.ProbeProvidersAsync(forceRefresh: true, CancellationToken.None);
-        Assert.Equal(["codex", "claude", "acp:antigravity", "acp:opencode"], statuses.Select(s => s.Provider).ToArray());
+        Assert.Equal(["codex", "claude", "acp:antigravity", "acp:opencode", "dsh"], statuses.Select(s => s.Provider).ToArray());
         Assert.All(statuses, s => Assert.True(s.Available));
+        Assert.Equal("deepseek-official/deepseek-v4-pro", Assert.Single(Assert.Single(statuses, s => s.Provider == "dsh").Models));
         Assert.True(runtime.CanResumeSession("codex"));
         Assert.False(runtime.CanResumeSession("acp:custom-cli"));
 
-        foreach (var provider in new[] { "codex", "claude", "acp:opencode", "acp:antigravity" })
+        foreach (var provider in new[] { "codex", "claude", "acp:opencode", "acp:antigravity", "dsh" })
         {
             var mcpServers = new Dictionary<string, McpServerConfig>
             {
@@ -349,6 +350,7 @@ public sealed class OarBridgeTests : IDisposable
 
             Assert.IsType<OarAgentSession>(session);
             Assert.NotNull(session.NativeThreadId);
+            if (provider == "dsh") Assert.Equal("dsh-sess-1", session.NativeThreadId);
             Assert.NotNull(session.ConfigurationState);
 
             Assert.IsType<SessionConfigurationOutcome.Applied>(
@@ -382,6 +384,25 @@ public sealed class OarBridgeTests : IDisposable
             Assert.Contains(logLines, l => l.Contains($"\"runtime\":\"{rt}\"", StringComparison.Ordinal));
         }
         Assert.Contains(logLines, l => l.Contains("\"method\":\"session/compact\"", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("grok")]
+    [InlineData("oar:dsh")]
+    public async Task DshDiscoveryPreservesExistingConfiguredProviders(string configuredProvider)
+    {
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            BridgeScriptPath = _mockBridgePath,
+            ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
+            {
+                [configuredProvider] = new("configured-executable")
+            }
+        });
+
+        var statuses = await runtime.ProbeProvidersAsync(CancellationToken.None);
+        var relevantProviders = statuses.Select(s => s.Provider).Where(id => id == configuredProvider || id == "dsh");
+        Assert.Equal([configuredProvider, "dsh"], relevantProviders);
     }
 
     [Fact]
@@ -800,7 +821,12 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
 
   if (req.method === 'probe') {
     const rt = req.params.runtime;
-    const modelId = rt === 'codex' ? 'gpt-5.4' : rt === 'claude' ? 'claude-sonnet-4-6' : rt === 'antigravity' ? 'gemini-4-neon' : 'opencode/default';
+    const modelId = {
+      codex: 'gpt-5.4',
+      claude: 'claude-sonnet-4-6',
+      antigravity: 'gemini-4-neon',
+      dsh: 'deepseek-official/deepseek-v4-pro',
+    }[rt] ?? 'opencode/default';
     send({ jsonrpc: '2.0', id: req.id, result: { runtime: rt, available: true, version: 'mock-1.0.0', reason: null, supportsNativeSteer: true, supportsManualCompaction: true, models: [{ id: modelId, displayName: modelId, description: '', isDefault: true, defaultEffort: 'high', effortLevels: ['low', 'high'] }] } });
     return;
   }
