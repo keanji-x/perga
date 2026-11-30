@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import type { WorkspaceFileSearchResultDto } from '../api/generated/wire.js';
 
-import { diffSummaryDtoSchema, hostDirListDtoSchema, workspaceFileResultDtoSchema, type DiffSummaryDto } from '../api/perga-v1.js';
+import { hostDirListDtoSchema, workspaceFileResultDtoSchema } from '../api/perga-v1.js';
 import type { ApiAbortSignal, ApiOperation } from '../api/types.js';
 import { fileParentDirectory } from './report-file.js';
 import type { FailureTable } from './failure-class.js';
@@ -116,24 +116,6 @@ export function listTrackWorkspaceDirectoryOperation(
       })),
       directoryListingWireSchema,
     ]),
-  };
-}
-
-export function trackVcsDiffOperation(
-  trackId: string,
-  fromRev?: string,
-  toRev?: string,
-  filePath?: string,
-): ApiOperation<DiffSummaryDto> {
-  const parts: string[] = [];
-  if (fromRev !== undefined && fromRev !== '') parts.push(`fromRev=${encodeURIComponent(fromRev)}`);
-  if (toRev !== undefined && toRev !== '') parts.push(`toRev=${encodeURIComponent(toRev)}`);
-  if (filePath !== undefined && filePath !== '') parts.push(`path=${encodeURIComponent(filePath)}`);
-  const query = parts.join('&');
-  return {
-    method: 'GET',
-    path: `/api/v1/tracks/${encodeURIComponent(trackId)}/vcs-diff${query === '' ? '' : `?${query}`}`,
-    responseSchema: diffSummaryDtoSchema,
   };
 }
 

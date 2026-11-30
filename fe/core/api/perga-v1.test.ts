@@ -32,7 +32,6 @@ import {
 listDirectoryOperation,
 listTrackWorkspaceDirectoryOperation,
 readTrackWorkspaceFileOperation,
-trackVcsDiffOperation,
 trackWorkspaceRawFileUrl,
 } from '../domain/fs.js';
 import { selectedReadyTemplateId } from '../domain/mentions.js';
@@ -542,7 +541,6 @@ describe('Perga /api/v1 protocol contracts', () => {
     expect(readTrackWorkspaceFileOperation('trk_1', 'src/index.ts').path)
       .toBe('/api/v1/tracks/trk_1/files?path=src%2Findex.ts');
     expect(listTrackWorkspaceDirectoryOperation('trk_1').path).toBe('/api/v1/tracks/trk_1/files');
-    expect(trackVcsDiffOperation('trk_1').path).toBe('/api/v1/tracks/trk_1/vcs-diff');
 
     const delta = decodePergaEventEnvelope({
       eventId: null,

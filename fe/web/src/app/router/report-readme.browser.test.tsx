@@ -136,7 +136,8 @@ async function readWithPointerAndKeyboard(reportScroll: number, screenshot: stri
 it.each([390, 1000, 1440])('cold-loads docs/README.md in the document viewport at %ipx', async width => {
   await page.viewport(width, 900);
   const { router, requests } = renderReadmeFixture(README_FILE_URL);
-  await visibleReadme();
+  const file = await visibleReadme();
+  await expect.element(file).toHaveFocus();
   expect(router.history.location.href).toBe(README_FILE_URL);
   expect(requests.filter(request => request.path.includes('/files?path=')).map(request => request.path))
     .toEqual([`/api/v1/tracks/${README_TRACK_ID}/files?path=docs%2FREADME.md`]);

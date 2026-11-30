@@ -39,11 +39,13 @@ function draw(selected = false) {
       tracks={tracks} currentPath={selected ? '/track/track-0' : '/'} onGo={vi.fn()} onRequestCreateArea={vi.fn()} onRequestEditArea={vi.fn()}
       onDeleteArea={vi.fn()} onNewTrack={vi.fn()} onSetPinned={vi.fn()} onDeleteTrack={vi.fn()}
       onOpenSettings={vi.fn()} onOpenPlugins={vi.fn()} onSignOut={vi.fn()} collapsed={false} onToggleCollapsed={vi.fn()} /></div>
-    <div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ progressDisclosure: { open: true, onOpenChange: vi.fn() }, taskSummary: '2',
-      cardEntries: <ChatList activeId={selected ? 'chat-0' : null} showTrack={false} onOpen={vi.fn()} cards={{}}
+    <div style={{ inlineSize: 300 }}><PanelCard>
+      {paintDesktopPanel(makeDesktopPainter({ progressDisclosure: { open: true, onOpenChange: vi.fn() }, taskSummary: '2' }),
+        { ...view, rowModules: view.desktop.rowModules })}
+      <ChatList activeId={selected ? 'chat-0' : null} showTrack={false} onOpen={vi.fn()} cards={{}}
         conversations={['Chat first', 'Chat second'].map((title, i) => ({ provider: 'codex' as const, id: `chat-${i}`, trackId: 'track-0', title,
-          isLead: false, kind: 'agent', state: 'idle', updatedAt: 1 }))} />,
-    }), { ...view, rowModules: view.desktop.rowModules })}</PanelCard></div>
+          isLead: false, kind: 'agent', state: 'idle', updatedAt: 1 }))} />
+    </PanelCard></div>
   </div>));
   return { tracks };
 }

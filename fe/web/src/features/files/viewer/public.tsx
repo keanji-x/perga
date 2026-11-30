@@ -7,7 +7,7 @@ import styles from './workspace-file-overlay.module.css';
 
 export function WorkspaceFileOverlay({
   path, line, endLine, openRequest, restoreScroll, silent = false, wide, onClose, hasBackFocus, renderMarkdown, ...view
-}: Omit<WorkspaceFileViewProps, 'mode' | 'live' | 'resolveImagePath' | 'onReadyChange'> & Readonly<{
+}: Omit<WorkspaceFileViewProps, 'mode' | 'live' | 'resolveImagePath'> & Readonly<{
   silent?: boolean;
   wide: boolean;
   onClose: () => void;

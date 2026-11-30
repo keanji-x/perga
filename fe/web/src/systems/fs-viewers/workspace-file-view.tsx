@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 
 import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
 import type { LineRange } from '../../../../core/domain/markdown-line-target.ts';
@@ -24,20 +24,18 @@ export type WorkspaceFileViewProps = Readonly<{
   initialSourceMode?: boolean;
   onSourceModeChange?: (sourceMode: boolean) => void;
   onOpened?: (path: string) => void;
-  onReadyChange?: (ready: boolean) => void;
   renderMarkdown?: (args: Readonly<{ text: string; basePath: string; highlightLines?: LineRange }>) => ReactNode;
 }>;
 
 /** Renders a file through the supplied port and releases its read and watch on unmount. */
 export function WorkspaceFileView({
   path, files, mode = 'full', live, resolveImagePath, line, endLine, openRequest, restoreScroll,
-  initialSourceMode, onSourceModeChange, onOpened, onReadyChange, renderMarkdown,
+  initialSourceMode, onSourceModeChange, onOpened, renderMarkdown,
 }: WorkspaceFileViewProps) {
   const full = mode === 'full';
   const resource = useFileResource(path, files, { renderPage: full, live, resolveImagePath, onOpened });
   const highlightLines = useMemo(() => line === undefined ? undefined : { start: line, end: endLine ?? line }, [line, endLine]);
   const ready = resource.kind !== 'loading' && resource.kind !== 'error';
-  useLayoutEffect(() => { onReadyChange?.(ready); }, [onReadyChange, ready]);
 
   const jumpKey = JSON.stringify([path, line, endLine, openRequest]);
   const [markdownSourceKey, setMarkdownSourceKey] = useState<string | null>(() => initialSourceMode === true ? jumpKey : null);

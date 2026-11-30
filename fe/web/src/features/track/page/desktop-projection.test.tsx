@@ -31,8 +31,7 @@ const CARDS: readonly TerminalDto[] = [
 ];
 
 const TASKS: readonly ReportTaskRow[] = [
-  /* A dispatched task with a reason: `phrase !== token`, a kind *and* a worker
-     card, so the kind is a control and carries `open-card`. */
+  /* A dispatched task with a provider and a status reason (`phrase !== token`). */
   {
     blockId: 'block-1', key: 'alpha-gate', state: 'ready', declaration: null,
     status: 'running', statusDetail: 'step 2 of 3', kind: 'codex', workerCardId: 'card-worker', pendingReason: null,

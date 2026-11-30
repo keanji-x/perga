@@ -10,7 +10,7 @@ import { EventStream, type EventStreamSink } from '../../systems/events/event-st
 import { renderCommandFixture } from './composer-command-fixture.tsx';
 import { fixtureSnapshot, fixtureTrack, fixtureWidgetReport } from './session-contract-fixture.ts';
 import { setupWorkbench, terminal as terminalFixture } from './terminal-workbench-fixture.tsx';
-import { workbenchSockets } from './terminal-workbench-socket-fixture.ts';
+import { workbenchSockets } from '../../features/track/workbench/socket-fixture.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); vi.unstubAllGlobals(); });
 

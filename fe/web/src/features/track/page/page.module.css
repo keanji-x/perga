@@ -315,9 +315,8 @@
     margin-block-end: var(--space-4);
   }
 
-  /* Compact/mobile is a navigation redesign, not a squeezed desktop grid.
-     Report is the root page. The inventory becomes a right-pushed page, and a
-     selected card becomes a second list-detail page without loading Grid. */
+  /* Compact navigation opens the inventory alongside the report and gives
+     the file viewer the full document column. */
   @media (width < 60rem) {
     .page {
       /* The mobile panel overlays the report instead of sharing its grid. */
@@ -329,7 +328,7 @@
       padding-right: calc(env(safe-area-inset-right) + var(--space-4));
     }
 
-    /* The compact header and page gap form the content edge for a cold `?card=` open. */
+    /* The compact header and page gap set the top of the file overlay. */
     .pageOverlay > .workspace {
       inset-block-start: calc(env(safe-area-inset-top) + var(--header-primary-h) + var(--space-3));
     }
@@ -534,10 +533,7 @@
       display: none;
     }
 
-    /* The mobile Cards row's quiet rank: the kind and `kernel-owned`, each its
-       own element because each is its own field carrier (#1234). They sit in
-       `MobileListItem`'s meta lane, which supplies the type scale; this only
-       keeps the two words apart. */
+    /* Keep the mobile inventory row's metadata fields spaced within the meta lane. */
     .mobileRowMeta {
       display: inline-flex;
       align-items: center;

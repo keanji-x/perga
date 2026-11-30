@@ -1,4 +1,4 @@
-import { encodeTerminalInputFrame, TERMINAL_FRAME_CONTROL_JSON } from '../../systems/terminal/protocol.ts';
+import { encodeTerminalInputFrame, TERMINAL_FRAME_CONTROL_JSON } from '../../../systems/terminal/protocol.ts';
 
 /** Binary v1 wire simulator; real xterm, input, fit and lifecycle execute in browser tests. */
 export function workbenchSockets() {
@@ -16,9 +16,17 @@ export function workbenchSockets() {
     constructor(url: string) { this.url = url; sockets.push(this); }
     send(data: Uint8Array) { this.sent.push(data.slice()); }
     close() { this.readyState = 3; }
-    open() {
-      this.readyState = 1; this.onopen?.();
-      this.onmessage?.({ data: encodeTerminalInputFrame('workbench prompt') });
+    open(text = 'workbench prompt') {
+      this.readyState = 1;
+      this.onopen?.();
+      this.output(text);
+    }
+    output(text: string) {
+      this.onmessage?.({ data: encodeTerminalInputFrame(text) });
+    }
+    disconnect() {
+      this.readyState = 3;
+      this.onclose?.({ code: 1006, reason: '', wasClean: false });
     }
     exit(code: number) {
       const payload = new TextEncoder().encode(JSON.stringify({ type: 'exit', exit_code: code }));

@@ -8,5 +8,3 @@
 /* The frozen dialog primitive's hard-coded global class names (§0.4 CR-4). */
 @import "./dialog.css" layer(ui);
 @import "./xterm-view.css" layer(overrides);
-/* The file card's frame. `ui`, not `overrides`: it styles a system's own
-   component, so anything a feature says about the same box must win. */

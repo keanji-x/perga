@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { commands, page, userEvent } from 'vitest/browser';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { openTerminalCommand, setupWorkbench, terminal as terminalFixture } from './terminal-workbench-fixture.tsx';
-import { workbenchSockets } from './terminal-workbench-socket-fixture.ts';
+import { workbenchSockets } from '../../features/track/workbench/socket-fixture.ts';
 
 beforeAll(async () => { await import('../../systems/terminal/xterm-view.tsx'); });
 afterEach(async () => { cleanup(); document.getElementById('root')?.remove(); vi.unstubAllGlobals(); delete document.documentElement.dataset.theme; await commands.emulateReducedMotion(false); });

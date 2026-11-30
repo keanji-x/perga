@@ -11,7 +11,6 @@ export function watchTrackFiles(
 ): () => void {
   let source: EventSource | undefined;
   let hasOpened = false;
-  let windowBlurred = false;
   function onOpen() {
     if (hasOpened) onChange();
     else hasOpened = true;
@@ -40,24 +39,22 @@ export function watchTrackFiles(
     }
   }
 
-  // The first focus can come from the file overlay itself during a cold load.
-  function onBlur() { windowBlurred = true; }
+  // On a cold mount, the overlay can synchronously focus the window after its
+  // child starts watching. Real refocus can arrive without an observed blur.
+  let mounting = true;
+  queueMicrotask(() => { mounting = false; });
   function onFocus() {
-    if (!windowBlurred) return;
-    windowBlurred = false;
-    onChange();
+    if (!mounting) onChange();
   }
 
   if (!document.hidden) connect();
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('blur', onBlur);
   window.addEventListener('focus', onFocus);
   const unsubscribe = watchCompletedTurns(client, trackId, onChange);
 
   return () => {
     disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('blur', onBlur);
     window.removeEventListener('focus', onFocus);
     unsubscribe();
   };

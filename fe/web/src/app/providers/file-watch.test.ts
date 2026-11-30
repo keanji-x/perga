@@ -39,7 +39,7 @@ function setup() {
   return { transport, unauthorized, client, sources, visibility, completeTurn };
 }
 
-it('watches the encoded Report path while visible and reconnects on return', () => {
+it('watches the encoded Report path while visible and reconnects on return', async () => {
   const { transport, unauthorized, client, sources, visibility } = setup();
   visibility(true);
   const changed = vi.fn();
@@ -54,6 +54,7 @@ it('watches the encoded Report path while visible and reconnects on return', () 
     sources[0]?.dispatchEvent(new Event('changed'));
     window.dispatchEvent(new Event('focus'));
     expect(changed).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
     window.dispatchEvent(new Event('blur'));
     window.dispatchEvent(new Event('focus'));
     expect(changed).toHaveBeenCalledTimes(3);
@@ -69,7 +70,6 @@ it('watches the encoded Report path while visible and reconnects on return', () 
     stop?.();
   }
   expect(sources[1]?.close).toHaveBeenCalledOnce();
-  window.dispatchEvent(new Event('blur'));
   window.dispatchEvent(new Event('focus'));
   expect(changed).toHaveBeenCalledTimes(4);
 });
@@ -99,6 +99,24 @@ it('revalidates on automatic reconnect but skips the first open of each stream',
   }
   sources[1]?.dispatchEvent(new Event('open'));
   expect(changed).toHaveBeenCalledTimes(3);
+});
+
+it('revalidates on the first focus when subscribed in a visible unfocused window', async () => {
+  const { transport, unauthorized, client } = setup();
+  const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  const changed = vi.fn();
+  const files = createTrackWorkspaceFilesPort(transport, unauthorized, 'track', client);
+  const stop = files.watch?.('page.html', changed);
+  try {
+    // Let the subscription's mount turn finish before the user refocuses.
+    await Promise.resolve();
+    expect(changed).not.toHaveBeenCalled();
+    hasFocus.mockReturnValue(true);
+    window.dispatchEvent(new Event('focus'));
+    expect(changed).toHaveBeenCalledOnce();
+  } finally {
+    stop?.();
+  }
 });
 
 it.each(['/outside/log.txt', '~/log.txt'])('uses the same path for a workspace file watch and raw read of %s', path => {

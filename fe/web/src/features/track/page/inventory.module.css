@@ -116,19 +116,7 @@
     text-decoration: line-through;
   }
 
-  /*
-   * ── The worker kind ──────────────────────────────────────────────────────
-   *
-   * One word, two elements, and the difference between them is the whole point:
-   * a `<span>` when there is no worker card (a codex row today — the registry
-   * has no adapter, so `app/router` cleared the id), a `<button>` when there
-   * is. They share every typographic property, because the fact is the same
-   * fact; what a control adds is the things a control has — a pointer cursor,
-   * an underline offer on hover, a focus ring of its own.
-   *
-   */
-  .taskKind,
-  .taskKindButton {
+  .taskKind {
     grid-column: 1;
     grid-row: 1;
     inline-size: var(--control-h-sm);
@@ -140,28 +128,6 @@
     text-align: start;
     overflow: hidden;
     white-space: nowrap;
-  }
-
-  /* Full row height, so the target is a 28px band and not an 11px line of type
-     — the word is small because it is quiet, which is a typographic decision
-     and must not also be a pointing one. */
-  .taskKindButton {
-    /* Positioned so it paints above `.taskReveal::before`, which covers the
-       whole row — an unpositioned sibling would sit under that sheet and lose
-       its click. Nothing here depends on where `relative` puts it. */
-    position: relative;
-    display: flex;
-    align-items: center;
-    align-self: start;
-    border-radius: var(--radius-highlight);
-    color: var(--text-2);
-    cursor: pointer;
-  }
-
-  .taskKindButton:hover,
-  .taskKindButton:focus-visible {
-    color: var(--text);
-    text-decoration: underline;
   }
 
   @media (width >= 60rem) {
