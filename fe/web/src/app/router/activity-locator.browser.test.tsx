@@ -172,3 +172,36 @@ it('keeps an archived pending approval reachable from the mobile dock switcher',
   await sheet.getByRole('button', { name: /^Archived reviewer/ }).click();
   await expect.element(page.getByRole('button', { name: 'Restore conversation', exact: true })).toBeVisible();
 });
+
+it('displays the Track title rather than Lead for an untitled Primary in the drawer switcher', async () => {
+  await page.viewport(1440, 900);
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'Release checklist', leadSessionId: 'primary' });
+  const primary = fixtureSession('primary', track.id, { isLead: true, title: 'Lead' });
+  const reviewer = fixtureSession('reviewer', track.id, { title: 'Reviewer' });
+  const approval = {
+    id: 'approve-review', executionId: 'execution', sessionId: reviewer.id, title: 'Approve the review?',
+    options: [{ id: 'approve', label: 'Approve', isApproval: true }], createdAtMs: 1,
+  };
+  const sessions = [primary, reviewer];
+  renderDailyFixture({ initial: '/track/project', reply: ({ path }) => {
+    if (path === '/api/v1/tracks/project') return {
+      status: 200, statusText: 'OK', body: {
+        ...fixtureSnapshot(track, sessions, fixtureReport('# Project report')), pendingApprovals: [approval],
+      },
+    };
+    const session = sessions.find(row => path.startsWith(`/api/v1/sessions/${row.id}/items?`));
+    if (session !== undefined) return {
+      status: 200, statusText: 'OK', body: {
+        ...sessionPage(session),
+        pendingInteractions: session.id === reviewer.id ? [{ ...approval, kind: 'approval', canRespond: true }] : [],
+      },
+    };
+    return undefined;
+  } });
+  await page.getByRole('region', { name: 'Needs you', exact: true })
+    .getByRole('button', { name: 'Reviewer Waiting for approval' }).click();
+  await page.getByRole('button', { name: /^Switch conversation/ }).click();
+  const popover = page.getByRole('dialog', { name: 'Conversations and activity' });
+  await expect.element(popover.getByRole('button', { name: 'Release checklist', exact: true })).toBeVisible();
+  expect(popover.getByRole('button', { name: 'Lead', exact: true }).query()).toBeNull();
+});
