@@ -90,7 +90,7 @@ export function ComposerInput({
       }
     };
     const result = trigger.search(query.text);
-    if (result instanceof Promise) void result.then(publishAnswer);
+    if (result instanceof Promise) void result.then(publishAnswer, () => publishAnswer([]));
     else publishAnswer(result);
     return () => {
       current = false;
