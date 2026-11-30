@@ -1,3 +1,4 @@
+import type { SessionSearchItemDto } from '../../../../core/api/generated/wire.ts';
 import type { BootstrapDto, AgentSessionDto, ReportDocumentDto, SessionCreationReceipt, TrackAggregateSnapshotDto, TrackDto } from '../../../../core/api/perga-v1.ts';
 
 export function fixtureTrack(id: string, overrides: Partial<TrackDto> = {}): TrackDto {
@@ -34,4 +35,12 @@ export function fixtureCreation(session: AgentSessionDto): SessionCreationReceip
 
 export function fixtureBootstrap(providers = ['codex'], models: string[] = []): BootstrapDto {
   return { version: 'browser-test', providers: providers.map(provider => ({ provider, available: true, version: 'test', reason: null, models, modelCatalog: [], permissionModes: [] })), templates: [], areas: [] };
+}
+
+export function fixtureSessionSearchItem(overrides: Partial<SessionSearchItemDto> = {}): SessionSearchItemDto {
+  return {
+    sessionId: 'second-planner', trackId: 'daily', title: 'Other conversation', trackTitle: 'Renamed daily Track',
+    areaId: 'daily-area', areaName: 'Work', trackKind: 'track', dailyDate: null, memoryAreaId: null,
+    isLead: false, provider: 'codex', status: 'idle', archivedAtMs: null, trackClosedAtMs: null, updatedAtMs: 1, ...overrides,
+  };
 }

@@ -65,3 +65,64 @@ export function registerLayer(doc: Document, layer: Layer): () => void {
     stacks.delete(doc);
   };
 }
+
+type BackgroundAttributes = Readonly<{ inert: string | null; ariaHidden: string | null }>;
+type DialogStack = {
+  portals: HTMLElement[];
+  background: Map<Element, BackgroundAttributes>;
+  overflow: string;
+};
+const dialogStacks = new WeakMap<Document, DialogStack>();
+
+function restoreBackground(element: Element, { inert, ariaHidden }: BackgroundAttributes) {
+  if (inert === null) element.removeAttribute('inert');
+  else element.setAttribute('inert', inert);
+  if (ariaHidden === null) element.removeAttribute('aria-hidden');
+  else element.setAttribute('aria-hidden', ariaHidden);
+}
+
+export function activeDialogPortal(doc: Document): HTMLElement | undefined {
+  const stack = dialogStacks.get(doc);
+  return stack?.portals.at(-1);
+}
+
+function syncDialogBackground(body: HTMLElement, stack: DialogStack) {
+  const active = stack.portals.at(-1);
+  for (const element of body.children) {
+    if (element === active) {
+      const original = stack.background.get(element);
+      if (original !== undefined) {
+        restoreBackground(element, original);
+        stack.background.delete(element);
+      }
+    } else if (!stack.background.has(element)) {
+      stack.background.set(element, { inert: element.getAttribute('inert'), ariaHidden: element.getAttribute('aria-hidden') });
+      element.setAttribute('inert', '');
+      element.setAttribute('aria-hidden', 'true');
+    }
+  }
+}
+
+export function registerDialogPortal(portal: HTMLElement): () => void {
+  const doc = portal.ownerDocument;
+  const { body } = doc;
+  let stack = dialogStacks.get(doc);
+  if (stack === undefined) {
+    stack = { portals: [], background: new Map(), overflow: body.style.overflow };
+    dialogStacks.set(doc, stack);
+    body.style.overflow = 'hidden';
+  }
+  const activeStack = stack;
+  activeStack.portals.push(portal);
+  syncDialogBackground(body, activeStack);
+  return () => {
+    activeStack.portals = activeStack.portals.filter(candidate => candidate !== portal);
+    if (activeStack.portals.length > 0) {
+      syncDialogBackground(body, activeStack);
+      return;
+    }
+    for (const [element, original] of activeStack.background) restoreBackground(element, original);
+    body.style.overflow = activeStack.overflow;
+    dialogStacks.delete(doc);
+  };
+}

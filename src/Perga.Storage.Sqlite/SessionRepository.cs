@@ -412,12 +412,14 @@ internal sealed class SessionRepository
         source_session_id AS SourceSessionId
         """;
 
+    internal static bool IsLeadSession(string sessionId, string? leadSessionId) =>
+        !string.IsNullOrWhiteSpace(leadSessionId) && string.Equals(sessionId, leadSessionId, StringComparison.Ordinal);
+
     internal static AgentSessionDto MapSession(SessionRow r, string? leadSessionId) =>
         new(
             Id: r.Id,
             TrackId: r.TrackId,
-            IsLead: !string.IsNullOrWhiteSpace(leadSessionId) &&
-                    string.Equals(r.Id, leadSessionId, StringComparison.Ordinal),
+            IsLead: IsLeadSession(r.Id, leadSessionId),
             Title: r.Title,
             Provider: r.Provider,
             Model: r.Model,

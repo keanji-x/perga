@@ -3,9 +3,11 @@ import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../core/d
 import { TemplateProtocolBar } from '../../features/report/template-protocol/public.tsx';
 import { useTrackClosedControl } from '../../features/track/page/closed-control.ts';
 import { TerminalWorkbenchView,useTerminalWorkbench } from '../../features/track/workbench/public.tsx';
+import { Banner } from '../../ui/banner/public.tsx';
 import { IconButton } from '../../ui/button/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
 import { PanelModule } from '../../ui/panel-card/public.tsx';
+import { useSessionOpenIntent } from './session-open-intent.ts';
 import { trackCommandBindings } from './track-composer-command.ts';
 import { useTrackFileViewer } from './use-track-file-viewer.tsx';
 
@@ -53,7 +55,7 @@ import { useTrackConversationMutations } from '../providers/track-conversation-m
 import { useTrackMutations } from '../providers/track-mutations.ts';
 import { trackToolsQueryOptions } from '../providers/track-queries.ts';
 import { areaListQueryOptions } from '../providers/workspace-queries.ts';
-import { useMobileHeaderActionsHost,useMobileHeaderTitleHost } from '../shell/public.tsx';
+import { useMobileHeaderActionsHost,useMobileHeaderTitleHost,useRegisterActiveSearchTrack } from '../shell/public.tsx';
 import { mobileBackLabel, useMobileShellBack } from './mobile-back.ts';
 import { visibleAreas } from '../../../../core/domain/area.ts';
 import { useHistoryReturnFocus, useHistoryTrack } from './app-history.tsx';
@@ -75,11 +77,12 @@ import { useTrackTemplateViews } from './report-views.ts';
 
 import { useConversationPanel } from './conversation-panel.tsx';
 export function TrackRouteBody({
-  transport, unauthorized, snapshot, memoryAreaId, trackPath, showWorkspaceIsolation = true, recentFiles, reportEvidence, reportHeader, reportEmpty, panelContent, mobileReportIntro, mobileReportTitleOnScroll, prepareReport, center, workspaceWaiting = false, workspaceNotice,
+  transport, unauthorized, snapshot, snapshotReady = true, memoryAreaId, trackPath, showWorkspaceIsolation = true, recentFiles, reportEvidence, reportHeader, reportEmpty, panelContent, mobileReportIntro, mobileReportTitleOnScroll, prepareReport, center, workspaceWaiting = false, workspaceNotice,
 }: {
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   snapshot: TrackAggregateSnapshotDto;
+  snapshotReady?: boolean;
   memoryAreaId?: string | null | false;
   trackPath?: string;
   recentFiles: RecentFileHistory;
@@ -99,6 +102,10 @@ export function TrackRouteBody({
   const track = useMemo(() => toTrack(snapshot.track, trackActivityFromSnapshot(snapshot)), [snapshot]);
   useHistoryTrack(track.id);
   const isMemoryTrack = track.areaId === 'sys_memory';
+  const sessionSearchEnabled = useRegisterActiveSearchTrack({
+    trackId: track.id, areaId: track.areaId, isSystemArea: isMemoryTrack || memoryAreaId === null,
+  });
+  const sessionArrival = useSessionOpenIntent(snapshot, sessionSearchEnabled, snapshotReady);
   const canReopenTrack = !isMemoryTrack && snapshot.track.closedAtMs != null;
   const canCloseTrack = !isMemoryTrack && !canReopenTrack;
   const mobileAreaId = isMemoryTrack ? (typeof memoryAreaId === 'string' ? memoryAreaId : null) : track.areaId;
@@ -413,6 +420,7 @@ export function TrackRouteBody({
       onMobileBack={shellBack.onBack}
       mobileSurfaceBackLabel={surfaceBackLabel}
       report={<>
+        {sessionArrival.missing && <Banner title="This conversation no longer exists." onDismiss={sessionArrival.dismiss} />}
         {reportHeader}
         {effectiveCenter !== undefined && <div className={mobileChatStyles.embeddedSlot} hidden={!centerActive}>
           {effectiveCenter.render(<div ref={setCenterHost} className={mobileChatStyles.embeddedSlot} />)}

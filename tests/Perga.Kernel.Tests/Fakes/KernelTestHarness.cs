@@ -271,6 +271,10 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
+    public Task<IReadOnlyList<SessionSearchItemDto>> ReadSessionSearchItemsAsync(string? areaId, string? trackId,
+        (long UpdatedAtMs, string SessionId)? before, int? limit, CancellationToken ct) =>
+        throw new NotSupportedException();
+
     public Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(string sessionId, long afterId = 0, int limit = 100, CancellationToken ct = default, bool latest = false, long? beforeId = null)
     {
         lock (_gate)

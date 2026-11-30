@@ -30,7 +30,7 @@ export function DailyTodayRoute({ transport, unauthorized, selectedDate, onOpenT
   transport: ApiTransportPort; unauthorized: UnauthorizedChannel; selectedDate?: string;
   onOpenTrack: (trackId: string) => void;
   onSelectDate?: (date: string | undefined) => void;
-  renderTrack: (detail: TrackAggregateSnapshotDto, evidence: ReactNode, panelContent: ReactNode, intro: ReactNode, supervisor: ReactNode, center?: CenteredStagePresentation) => ReactNode;
+  renderTrack: (detail: TrackAggregateSnapshotDto, evidence: ReactNode, panelContent: ReactNode, intro: ReactNode, supervisor: ReactNode, center?: CenteredStagePresentation, snapshotReady?: boolean) => ReactNode;
 }>) {
   const [view, setView] = useState<DailyCenterView>('assistant');
   const previousView = useRef(view);
@@ -146,7 +146,7 @@ export function DailyTodayRoute({ transport, unauthorized, selectedDate, onOpenT
       render: (assistant) => <TodayCenter view={view} backRef={backRef} onBack={() => { restoreGuide.current = true; setView('assistant'); }} assistant={assistant}
         changes={<DailyReportChanges key={date} standalone isToday date={shiftDailyDate(date, -1)} transport={transport} unauthorized={unauthorized} onOpenTrack={onOpenTrack} />}
         supervisor={showSupervisor ? supervisor : undefined} />,
-    } : undefined);
+    } : undefined, daily.fetchStatus === 'idle' && detail.isSuccess && detail.fetchStatus === 'idle');
 }
 
 /** View state is visit-local; keep the live conversation mounted so its draft and history survive. */

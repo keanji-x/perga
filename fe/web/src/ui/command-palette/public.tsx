@@ -50,3 +50,19 @@ export function CommandPaletteEmpty({ children }: { children: ReactNode }) {
 export function CommandPaletteFooter({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={[styles.footer, className].filter(Boolean).join(' ')}>{children}</div>;
 }
+
+export function MatchedText({ text, positions, offset = 0 }: Readonly<{
+  text: string; positions: ReadonlySet<number>; offset?: number;
+}>) {
+  if (positions.size === 0) return text;
+  const runs: { start: number; text: string; matched: boolean }[] = [];
+  let start = offset;
+  for (const character of text) {
+    const matched = positions.has(start) || (character.length === 2 && positions.has(start + 1));
+    const last = runs.at(-1);
+    if (last?.matched === matched) last.text += character;
+    else runs.push({ start, text: character, matched });
+    start += character.length;
+  }
+  return runs.map(run => run.matched ? <mark key={run.start}>{run.text}</mark> : run.text);
+}

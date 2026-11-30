@@ -376,6 +376,11 @@ public static class ApiV1Endpoints
             new ResponseHeader(200, "Content-Security-Policy")).Produces<ApiErrorResponse>(404);
 
         // ------------------- Unified sessions -------------------
+        v1.MapGet("/sessions/search", async (string? q, string? areaId, string? trackId, int? limit, string? cursor,
+            IPergaKernel kernel, CancellationToken ct) =>
+            TypedResults.Json(await kernel.SearchSessionsAsync(q, areaId, trackId, limit, cursor, ct).ConfigureAwait(false),
+                PergaJsonDefaults.ApiOptions)).Produces<ApiErrorResponse>(400);
+
         v1.MapGet("/tracks/{trackId}/sessions", async (string trackId, bool? includeArchived, string? parentSessionId,
             HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
             TypedResults.Json(await kernel.ListSessionsAsync(trackId, new(includeArchived ?? false, parentSessionId),

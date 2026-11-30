@@ -20,12 +20,13 @@ import styles from './navigation.module.css';
 
 export function WorkspaceLevelOne({
   areas, currentTrackId, tracksByArea, backLabel, onBack, scrollRef, initialClosedExpanded, onClosedExpandedChange,
-  onCreateArea, onSelectArea, onOpenTrack, onOpenSettings, onOpenToday, onOpenMemory,
+  onCreateArea, onSelectArea, onOpenTrack, onOpenSettings, onSearchConversations, onOpenToday, onOpenMemory,
   isUnread, readError, readLoading, onRetryRead, accountLabel = 'Account', onSignOut, onSetupAccount, nowMs,
 }: WorkspaceListProps & Readonly<{
   onCreateArea: (origin: DialogOrigin) => void;
   onSelectArea: (areaId: string) => void;
   onOpenSettings: () => void;
+  onSearchConversations?: () => void;
   onOpenToday: () => void;
   onOpenMemory: () => void;
   accountLabel?: string;
@@ -128,6 +129,12 @@ export function WorkspaceLevelOne({
             <h2 className={styles.sectionTitle}>Library</h2>
           </div>
           <ul className={styles.groupCard}>
+            {onSearchConversations !== undefined && <li className={styles.groupItem}>
+              <button type="button" className={styles.rowButton} onClick={onSearchConversations}>
+                <span className={styles.rowIcon} aria-hidden="true"><Icon name="search" /></span>
+                <span className={styles.rowBody}><span className={styles.rowTitle}>Search conversations</span></span>
+              </button>
+            </li>}
             <li className={styles.groupItem}>
               <button type="button" className={styles.rowButton} onClick={onOpenToday}>
                 <span className={styles.rowIcon} aria-hidden="true">

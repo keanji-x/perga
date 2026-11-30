@@ -9,6 +9,8 @@ namespace Perga.Storage.Sqlite;
 /// <summary>Area queries, upserts and cascading deletion.</summary>
 internal sealed class AreaRepository
 {
+    internal const string VisibleAreaSql = "areas.is_system = 0";
+
     private readonly SqliteStoreContext _context;
 
     internal AreaRepository(SqliteStoreContext context)
@@ -22,7 +24,7 @@ internal sealed class AreaRepository
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
         var rows = await conn.QueryAsync<AreaRow>(
             new CommandDefinition(
-                """
+                $"""
                 SELECT id AS Id,
                        name AS Name,
                        color AS Color,
@@ -33,7 +35,7 @@ internal sealed class AreaRepository
                        updated_at_ms AS UpdatedAtMs,
                        execution_target_id AS ExecutionTargetId
                 FROM areas
-                WHERE @IncludeSystem OR is_system = 0
+                WHERE @IncludeSystem OR {VisibleAreaSql}
                 ORDER BY sort_order ASC, created_at_ms ASC, id ASC;
                 """,
                 new { IncludeSystem = includeSystem },

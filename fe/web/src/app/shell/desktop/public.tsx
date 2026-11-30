@@ -16,6 +16,7 @@ export type DesktopShellChromeProps = Readonly<Pick<
   | 'currentPath'
   | 'renderTrackReportPreview'
   | 'shareScope'
+  | 'onSearchConversations'
   | 'readError'
   | 'readLoading'
   | 'activityError'
