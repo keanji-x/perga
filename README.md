@@ -161,6 +161,8 @@ export PERGA_DATA_DIR="${PERGA_DATA_DIR:-$HOME/.local/share/perga}"
 
 When a **Mac is the SSH target**, its stock `chmod` rejects the argument order used by Perga's remote shell and agent launchers. A job can fail before its command starts. For a statically configured Mac target, set `WorkspacesRoot` to a directory under the remote user's home. Targets added through the API already discover the remote home. If Homebrew's Node is outside the SSH session's `PATH`, set the target's `OarNodeExecutablePath`.
 
+For Agent environment capture, Perga starts Bash on Linux as an interactive non-login shell, including on SSH targets. Bash reads `~/.bashrc` in this mode. If Agent settings live in `~/.bash_profile` or `~/.profile`, make them available from `~/.bashrc` as well. On macOS and with other Linux shells such as zsh or fish, Perga starts an interactive login shell.
+
 On macOS, use the physical path for workspaces under the system temporary directory. File and template lookups can fail when `/var/` and `/private/var/` refer to the same workspace. Run migrations against the same database one at a time to avoid a file-sharing error.
 
 For Linux-specific systemd user-unit deployment and hot upgrades, see [managed installation](docs/design/install-and-upgrade.md) and [OverlayFS prerequisites](docs/track-overlayfs.md).
