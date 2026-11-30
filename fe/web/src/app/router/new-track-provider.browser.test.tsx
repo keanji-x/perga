@@ -17,6 +17,7 @@ import { ThemeProvider } from '../theme/public.tsx';
 afterEach(async () => { cleanup(); await page.viewport(1280, 720); });
 
 const AREA = { id: 'c1', name: 'Work', color: '#5B8DEF', sortOrder: 1, createdAtMs: 1, updatedAtMs: 1 };
+const DSH_MODELS = ['deepseek-official/deepseek-v4-flash', 'custom-gateway/deepseek-v4-flash'];
 
 function mount(providers = ['codex', 'claude', 'opencode']) {
   const creates: ApiRequest[] = [];
@@ -35,7 +36,11 @@ function mount(providers = ['codex', 'claude', 'opencode']) {
         provider: provider === 'opencode' ? 'acp:opencode' : provider,
         available: true,
         version: 'test',
-        models: [provider === 'dsh' ? 'deepseek-official/deepseek-v4-pro' : `${provider}-model`],
+        models: provider === 'dsh' ? DSH_MODELS : [`${provider}-model`],
+        modelCatalog: provider === 'dsh' ? DSH_MODELS.map(model => ({
+          model, displayName: 'DeepSeek V4.1 Flash', description: 'DeepSeek', isDefault: false,
+          defaultReasoningEffort: null, supportedReasoningEfforts: [],
+        })) : undefined,
       })) };
     if (request.path === '/api/settings') body = {};
     return { status: 200, statusText: 'OK', body };
@@ -77,17 +82,22 @@ it('offers only providers declared by bootstrap', async () => {
     .toEqual(['/api/v1/bootstrap?provider=codex']);
 });
 
-it('selects DeepSeek Harness and creates a track with its routed model', async () => {
-  const { creates } = mount(['codex', 'dsh', 'oar:dsh']);
+it('distinguishes identically named DSH models and creates a track with the selected route', async () => {
+  await page.viewport(390, 844);
+  const { creates } = mount(['codex', 'dsh', 'oar:dsh', 'claude', 'opencode', 'grok']);
   await openModelMenu('Model: Codex Default');
   const providers = page.getByRole('group', { name: 'Providers' });
   await expect.element(providers.getByRole('radio', { name: 'oar:dsh', exact: true })).toBeVisible();
   await providers.getByRole('radio', { name: 'DeepSeek Harness (DSH)', exact: true }).click();
-  await page.getByRole('group', { name: 'Models' }).getByRole('radio', { name: 'deepseek-official/deepseek-v4-pro', exact: true }).click();
+  const models = page.getByRole('group', { name: 'Models' });
+  await expect.element(models.getByText(DSH_MODELS[0], { exact: true })).toBeVisible();
+  await expect.element(models.getByText(DSH_MODELS[1], { exact: true })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Filter models' }).fill('custom-gateway');
+  await models.getByRole('radio', { name: /^DeepSeek V4\.1 Flash\s+custom-gateway\/deepseek-v4-flash$/ }).click();
   await page.getByRole('combobox', { name: 'What this track should do' }).fill('Plan the release');
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => creates.length).toBe(1);
-  expect(creates[0].body).toMatchObject({ provider: 'dsh', areaId: 'c1', model: 'deepseek-official/deepseek-v4-pro' });
+  expect(creates[0].body).toMatchObject({ provider: 'dsh', areaId: 'c1', model: 'custom-gateway/deepseek-v4-flash' });
 });
 
 it('loads newly registered providers after the managed list refreshes', async () => {

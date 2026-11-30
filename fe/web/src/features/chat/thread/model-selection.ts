@@ -30,6 +30,13 @@ export function providerLabel<Provider extends string>(_group: ModelGroup<Provid
 
 export type CatalogEntry = ModelCatalog['models'][number];
 
+/** Show the exact runtime ID when a display name alone cannot identify a model. */
+export function modelIdentifierHint(model: CatalogEntry, models: readonly CatalogEntry[]): string | null {
+  return models.some((entry) => entry.model !== model.model && entry.display_name === model.display_name)
+    ? model.model
+    : null;
+}
+
 /**
  * The groups a menu shows. The selection's own group always shows, so a pick never passes for another
  * provider's. Any other group is hidden while its provider is `not_configured` on this server.

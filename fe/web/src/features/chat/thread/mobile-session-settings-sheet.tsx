@@ -12,6 +12,7 @@ import {
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
+  modelIdentifierHint,
   providerLabel,
   visibleModelGroups,
   type ModelGroup,
@@ -139,12 +140,13 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     }
 
     for (const entry of groupModels) {
+      const identifier = modelIdentifierHint(entry, groupModels);
       modelChoices.push({
         key: `${group.provider}:${entry.id}`,
         provider: group.provider,
         model: entry.model,
         label: entry.display_name || entry.model,
-        meta: pName,
+        meta: identifier === null ? pName : `${identifier} · ${pName}`,
         selected: group.provider === provider && selection.model === entry.model,
         disabled: false,
       });

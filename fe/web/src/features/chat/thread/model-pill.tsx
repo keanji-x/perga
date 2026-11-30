@@ -23,6 +23,7 @@ import {
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
+  modelIdentifierHint,
   providerLabel,
   scoreModelSearch,
   shortProviderLabel,
@@ -738,7 +739,7 @@ function SingleGroupPane<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${group.provider}:${model.id}`}
-              label={modelRowLabel(model)}
+              label={modelRowLabel(model, section.models)}
               isSelected={group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(group.provider, model.model, viaKeyboard)}
             />
@@ -799,7 +800,7 @@ function SearchResultsList<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${section.group.provider}:${model.id}`}
-              label={modelRowLabel(model)}
+              label={modelRowLabel(model, section.group.catalog?.models ?? [])}
               isSelected={section.group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(section.group.provider, model.model, viaKeyboard)}
             />
@@ -944,10 +945,12 @@ function defaultRowLabel<Provider extends string>(group: ModelGroup<Provider>): 
     : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={defaultName} />;
 }
 
-function modelRowLabel(model: CatalogEntry): ReactNode {
-  return model.resolved_model === null
+function modelRowLabel(model: CatalogEntry, models: readonly CatalogEntry[]): ReactNode {
+  const identifier = modelIdentifierHint(model, models);
+  const detail = identifier ?? model.resolved_model;
+  return detail === null
     ? model.display_name
-    : <ResolvedLabel name={model.display_name} resolved={model.resolved_model} />;
+    : <ResolvedLabel name={model.display_name} resolved={detail} stacked={identifier !== null} />;
 }
 
 function ModelRow({
@@ -979,12 +982,12 @@ function ModelRow({
 }
 
 /**
- * One line (owner layout, 2026-09-28): the entry's name, and the model it resolves to small and quiet at the
- * right, which gives way with an ellipsis first when the menu runs out of room.
+ * On a single line, the resolved model gives way first when space runs out.
+ * An identifier that distinguishes two matching names gets the full width of a second line.
  */
-function ResolvedLabel({ name, resolved }: Readonly<{ name: string; resolved: string }>) {
+function ResolvedLabel({ name, resolved, stacked = false }: Readonly<{ name: string; resolved: string; stacked?: boolean }>) {
   return (
-    <span className={styles.resolvedRow}>
+    <span className={stacked ? `${styles.resolvedRow} ${styles.stackedResolvedRow}` : styles.resolvedRow}>
       <span className={styles.resolvedName}>{name}</span>
       <span className={styles.resolvedId} title={resolved}>{resolved}</span>
     </span>
