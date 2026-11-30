@@ -158,20 +158,23 @@ public sealed partial class TrackFlowTests
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var trackId = snapshot.Track.Id;
+        var leadId = snapshot.Track.LeadSessionId!;
         var parent = (await ctx.Kernel.CreateSessionAsync(trackId, new(), "parent", Human, default)).Receipt.Session;
         var child = (await ctx.Kernel.CreateSessionAsync(trackId, new(), "child", Human, default)).Receipt.Session;
-        // Seed the stored task-settlement notification policy used by the task repository.
+        // Give the borrowed session a different lineage and policy from a new Flow worker.
         await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+        await ctx.Store.UpsertSessionAsync(parent with { ParentSessionId = leadId, SpawnDepth = 1 }, null, default);
         await ctx.Store.UpsertSessionAsync(child with
         {
-            ParentSessionId = parent.Id, SpawnDepth = 1, NotifyParent = "task_settled"
+            ParentSessionId = parent.Id, SpawnDepth = 2, NotifyParent = "task_settled"
         }, null, default);
 
-        await FlowFixture.AddAsync(ctx.Kernel, trackId,
-            FlowFixture.Worker("review", "Review", session: child.Id),
+        await FlowFixture.AddAsync(ctx.Kernel, trackId, FlowFixture.Worker("review", "Review", session: child.Id),
             new("notify", new("wake", Session: "lead", Prompt: "Review finished"), When: new(After: [new("review", "any")])));
-        await WaitUntilAsync(async () => (await ctx.Kernel.ListTasksAsync(trackId))
-            .Any(task => task.TaskKey == "review" && task.Status == TaskRunStatus.Running));
+        var running = await WaitForWorkerRunningAsync(ctx.Kernel, trackId, "review");
+        Assert.Equal(child.Id, running.SessionId);
+        var borrowed = (await ctx.Kernel.GetSessionItemsAsync(child.Id, new(), Human, default)).Session;
+        Assert.Equal((parent.Id, 2, "task_settled"), (borrowed.ParentSessionId, borrowed.SpawnDepth, borrowed.NotifyParent));
         var settled = await ctx.Kernel.CompleteTaskDoneAsync(trackId, child.Id, outcome: FlowOutcome.Attention);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -179,7 +182,7 @@ public sealed partial class TrackFlowTests
         Assert.Equal(TrackWakeRequests.TaskSettled(settled).CoalesceKey, wake.CoalesceKey);
         Assert.Equal(parent.Id, wake.TargetSessionId);
         Assert.Single(ctx.Store.GetTurnsForSession(parent.Id));
-        Assert.Single(ctx.Store.GetTurnsForSession(snapshot.Track.LeadSessionId!));
+        Assert.Single(ctx.Store.GetTurnsForSession(leadId));
     }
 
     [Theory]
