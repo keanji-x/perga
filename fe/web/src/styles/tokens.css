@@ -1,8 +1,6 @@
 /* Generated from theme.config.json. Run npm run theme:generate; do not edit. */
 @layer tokens {
   :root {
-    --font-display: var(--font-sans);
-    --font-numeric: var(--font-sans);
     --font-code: var(--font-mono);
     --font-wordmark: "Newsreader", "Noto Serif SC", var(--font-serif);
     --workspace-group-gap: 14px;
@@ -23,15 +21,9 @@
     --radius-md: 12px;
     --radius-lg: 16px;
     --radius-pill: 999px;
-    --motion-instant: 0.06s;
     --motion-quick: 0.1s;
     --motion-snappy: 0.15s;
-    --motion-medium: 0.24s;
     --motion-slow: 1s;
-    --motion-pulse: 2.2s;
-    --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
-    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
-    --ease-layout: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-feedback: cubic-bezier(0.2, 0, 0, 1);
     --ease-emphasis: cubic-bezier(0.4, 0, 0.2, 1);
     --row-h-sm: 24px;
@@ -40,10 +32,7 @@
     --control-h-sm: 20px;
     --control-h: 28px;
     --control-h-lg: 32px;
-    --rail-w: 200px;
     --rail-w-collapsed: 44px;
-    --panel-w: 280px;
-    --drawer-w: 396px;
     --measure-reading: 640px;
     --measure-form: 544px;
     --measure-dialog-medium: 832px;
@@ -66,16 +55,12 @@
     --glyph: 16px;
     --menu-w-min: 180px;
     --menu-w-max: 320px;
-    --z-base: 0;
     --z-raised: 2;
     --z-sticky: 4;
     --z-overlay: 10;
     --z-modal: 100;
-    --z-toast: 1000;
-    --leading-none: 1;
     --glyph-lg: 20px;
     --glyph-xl: 24px;
-    --glyph-display: 32px;
     --control-h-touch: 48px;
     --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     --font-serif: "New York", "Iowan Old Style", Charter, Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", SimSun, serif;
@@ -168,18 +153,6 @@
     --type-content-size: 0.875rem;
     --type-content-line: 1.25rem;
     --type-content-leading: 1.4285714285714286;
-    --type-metric: 500 1.25rem/1.75rem var(--font-sans);
-    --type-metric-tracking: -0.005em;
-    --type-metric-family: var(--font-sans);
-    --type-metric-size: 1.25rem;
-    --type-metric-line: 1.75rem;
-    --type-metric-leading: 1.4;
-    --type-metric-primary: 500 2.1875rem/2.5rem var(--font-sans);
-    --type-metric-primary-tracking: -0.01em;
-    --type-metric-primary-family: var(--font-sans);
-    --type-metric-primary-size: 2.1875rem;
-    --type-metric-primary-line: 2.5rem;
-    --type-metric-primary-leading: 1.1428571428571428;
     --type-heading: 600 1.25rem/1.75rem var(--font-serif);
     --type-heading-tracking: -0.005em;
     --type-heading-family: var(--font-serif);
@@ -316,7 +289,6 @@
     --surface-companion: oklch(95.6% 0.005 90);
     --surface-card: oklch(98.4% 0.004 90);
     --surface-chip: oklch(92.5% 0.005 89);
-    --surface-terminal: oklch(98.4% 0.004 90);
     --surface-code: oklch(0% 0 0 / 0.04);
     --overlay-hover-faint: oklch(0% 0 0 / 0.025);
     --overlay-hover: oklch(0% 0 0 / 0.04);
@@ -326,7 +298,6 @@
     --error: oklch(51% 0.14 25);
     --overlay-scrim: rgba(28, 29, 33, 0.32);
     --error-text: oklch(42% 0.17 25);
-    --warn-border: oklch(85% 0.06 80);
     --warn-text: oklch(44% 0.09 80);
     --success-text: oklch(42% 0.132 145);
     --error-soft: oklch(52% 0.15 25 / 0.12);
@@ -364,7 +335,6 @@
     --surface-companion: oklch(21.6% 0.006 85);
     --surface-card: oklch(23.8% 0.006 85);
     --surface-chip: oklch(22% 0.006 85);
-    --surface-terminal: oklch(23.8% 0.006 85);
     --surface-code: oklch(100% 0 0 / 0.06);
     --overlay-hover-faint: oklch(100% 0 0 / 0.035);
     --overlay-hover: oklch(100% 0 0 / 0.05);
@@ -374,7 +344,6 @@
     --error: oklch(74% 0.14 25);
     --overlay-scrim: rgba(0, 0, 0, 0.55);
     --error-text: oklch(85% 0.07 25);
-    --warn-border: oklch(40% 0.05 80);
     --warn-text: oklch(88% 0.11 80);
     --success-text: oklch(82% 0.13 145);
     --error-soft: oklch(76% 0.13 25 / 0.18);

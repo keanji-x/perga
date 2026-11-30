@@ -46,5 +46,4 @@
   .action:focus-visible .icon {
     color: var(--text);
   }
-  .reason { margin-block-start: var(--space-2); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 }

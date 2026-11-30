@@ -141,12 +141,6 @@
     scrollbar-width: thin;
   }
 
-  /* Any number that can change in place must not reflow its neighbours. */
-  .tnum {
-    font-family: var(--font-numeric);
-    font-variant-numeric: tabular-nums;
-  }
-
   /*
    * The four action tiers (§4.1). This is a baseline, not component styling:
    * the tiers are keyed on a global attribute, §4.1 gives them one geometry, and

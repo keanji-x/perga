@@ -4,7 +4,7 @@ import { commands, page, userEvent } from 'vitest/browser';
 import { Button } from '../button/public.tsx';
 import { createPortal } from 'react-dom';
 import { DepthFeedback } from './depth-feedback.tsx';
-import { pressDepthFrame, presenceDepthFrame, TAP_VELOCITY } from './depth.ts';
+import { liftProjection, pressDepthFrame, TAP_VELOCITY } from './depth.ts';
 import { springTrajectory } from './spring.ts';
 import { Drawer, drawerSeamAround } from '../drawer/public.tsx';
 import { ConfirmDialog } from '../dialog/public.tsx';
@@ -139,7 +139,7 @@ it('uses the same restrained depth direction for real confirmation portals with 
   render(<><DepthFeedback /><ConfirmDialog origin={{ kind: 'surface-center' }} open title="Depth confirm" onConfirm={() => {}} onCancel={cancel} /></>);
   const dialog = screen.getByRole('dialog');
   expect(new DOMMatrix(frames(dialog.getAnimations()[0])[0].transform as string).a)
-    .toBeCloseTo(new DOMMatrix(presenceDepthFrame(0).transform as string).a, 5);
+    .toBeCloseTo(liftProjection(0).scale, 5);
   const button = screen.getByRole('button', { name: 'Cancel' });
   down(button); expect(button.getAnimations()).toHaveLength(1);
   await userEvent.click(button); expect(cancel).toHaveBeenCalledOnce();

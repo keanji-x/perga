@@ -47,25 +47,18 @@ const TOKEN_INVENTORY = [
   '--control-h-touch',
   '--dot-md',
   '--dot-sm',
-  '--drawer-w',
   '--ease-emphasis',
-  '--ease-enter',
-  '--ease-exit',
   '--ease-feedback',
-  '--ease-layout',
   '--error',
   '--error-border',
   '--error-soft',
   '--error-text',
   '--font-code',
-  '--font-display',
   '--font-mono',
-  '--font-numeric',
   '--font-sans',
   '--font-serif',
   '--font-wordmark',
   '--glyph',
-  '--glyph-display',
   '--glyph-lg',
   '--glyph-meta',
   '--glyph-sm',
@@ -83,10 +76,7 @@ const TOKEN_INVENTORY = [
   '--menu-w-max',
   '--menu-w-min',
   '--motion-activity-spin',
-  '--motion-instant',
   '--motion-loading-spin',
-  '--motion-medium',
-  '--motion-pulse',
   '--motion-quick',
   '--motion-slow',
   '--motion-snappy',
@@ -95,7 +85,6 @@ const TOKEN_INVENTORY = [
   '--overlay-hover-faint',
   '--overlay-hover-strong',
   '--overlay-scrim',
-  '--panel-w',
   '--paper',
   '--prose-code-padding',
   '--prose-code-size',
@@ -104,7 +93,6 @@ const TOKEN_INVENTORY = [
   '--radius-md',
   '--radius-pill',
   '--radius-sm',
-  '--rail-w',
   '--rail-w-collapsed',
   '--row-h',
   '--row-h-lg',
@@ -127,7 +115,6 @@ const TOKEN_INVENTORY = [
   '--surface-companion',
   '--surface-navigation',
   '--surface-rail',
-  '--surface-terminal',
   '--text',
   '--text-2',
   '--text-3',
@@ -135,7 +122,6 @@ const TOKEN_INVENTORY = [
   '--text-on-accent',
   '--text-prose',
   '--warn',
-  '--warn-border',
   '--warn-soft',
   '--warn-text',
   '--weight-bold',
@@ -143,12 +129,10 @@ const TOKEN_INVENTORY = [
   '--weight-normal',
   '--weight-semibold',
   '--workspace-group-gap',
-  '--z-base',
   '--z-modal',
   '--z-overlay',
   '--z-raised',
   '--z-sticky',
-  '--z-toast',
   ...GENERATED_TOKEN_INVENTORY,
 ] as const;
 
@@ -167,9 +151,9 @@ describe('styles/tokens public type contract', () => {
   it('exposes closed token-name families', () => {
     expectTypeOf<StyleToken>().toEqualTypeOf<(typeof TOKEN_INVENTORY)[number]>();
     expectTypeOf<'--bg'>().toMatchTypeOf<ColorToken>();
-    expectTypeOf<'--motion-pulse'>().toMatchTypeOf<ScalarToken>();
+    expectTypeOf<'--motion-quick'>().toMatchTypeOf<ScalarToken>();
     expectTypeOf<'--radius-pill'>().toMatchTypeOf<RadiusToken>();
-    expectTypeOf<'--z-toast'>().toMatchTypeOf<ZIndexToken>();
+    expectTypeOf<'--z-modal'>().toMatchTypeOf<ZIndexToken>();
     expectTypeOf<ColorToken>().toMatchTypeOf<StyleToken>();
     expectTypeOf<ScalarToken>().toMatchTypeOf<StyleToken>();
     expectTypeOf<ZIndexToken>().toMatchTypeOf<StyleToken>();

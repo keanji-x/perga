@@ -301,20 +301,14 @@
     max-block-size: 100%;
   }
 
-  /* The three one-line states — waiting, empty, failed — share a shape so the
-     pane never changes size as it moves between them. */
+  /* Waiting, empty and banner messages share the same text rhythm. */
   .fv-state,
   .fv-empty,
-  .fv-error,
   .fv-banner {
     font-size: var(--font-step-1-size);
     line-height: var(--font-step-1-line);
     padding: var(--space-2);
     color: var(--text-3);
-  }
-
-  .fv-error {
-    color: var(--error);
   }
 
   .fv-banner {

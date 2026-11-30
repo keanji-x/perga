@@ -1,6 +1,5 @@
 import { describe,expect,it } from 'vitest';
 
-import { backlinkCountsByBlock, groupBacklinks, type TrackBacklink } from './report-backlinks.js';
 import { deriveReportOutline, parseReportLink, readTrackReportPayload, TRACK_REPORT_CARD_KIND } from './report.js';
 import type { PanelItem } from './panel-item.js';
 
@@ -189,31 +188,6 @@ describe('deriveReportOutline', () => {
 
   it('is empty for a v1 report, which has no block ids to anchor to', () => {
     expect(deriveReportOutline(null)).toEqual([]);
-  });
-});
-
-describe('backlinks', () => {
-  const backlink = (overrides: Partial<TrackBacklink> = {}): TrackBacklink => ({
-    src_track_id: 'w-2', src_track_title: 'Cash flow model', src_block_id: 'b-9',
-    dst_block_id: 'b-1', label: 'valuation', quote: null, updated_at: 0, ...overrides,
-  });
-
-  it('groups by source track and names a self-reference as such', () => {
-    const groups = groupBacklinks(
-      [backlink(), backlink({ src_block_id: 'b-10' }), backlink({ src_track_id: 'w-1' })],
-      'w-1',
-    );
-    expect(groups.map((group) => [group.trackId, group.title, group.entries.length])).toEqual([
-      ['w-2', 'Cash flow model', 2],
-      ['w-1', 'This track (self-reference)', 1],
-    ]);
-  });
-
-  it('counts backlinks per target block and ignores whole-track citations', () => {
-    const counts = backlinkCountsByBlock([
-      backlink(), backlink({ src_block_id: 'b-11' }), backlink({ dst_block_id: null }),
-    ]);
-    expect([...counts]).toEqual([['b-1', 2]]);
   });
 });
 

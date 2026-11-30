@@ -20,8 +20,7 @@ position as the features it wraps (see the comment in
 `SidebarTrackGroup` for the same row renderer, active-Track retention and
 `Show N more` control. `AreaGroup` supplies only Area membership and actions. Desktop Area colour arrives as inline `style`
 because it is per-row data. Phone Area rows use a monochrome folder icon;
-Track rows and Track-switcher choices use the matching file icon. The running pulse is a token-timed animation
-(`--motion-pulse`) with a `prefers-reduced-motion` opt-out.
+Track rows and Track-switcher choices use the matching file icon. Running activity uses the shared status arc and respects `prefers-reduced-motion`.
 
 ## Phone layout
 

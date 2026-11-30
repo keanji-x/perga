@@ -26,8 +26,3 @@ export function liftProjection(progress: number) {
 export function pressDepthFrame(progress: number): Keyframe {
   return { ...depthFrame(progress * PRESS_DEPTH), composite: 'add' };
 }
-
-/** Text surfaces travel less than action controls, but share camera and direction. */
-export function presenceDepthFrame(progress: number): Keyframe {
-  return { ...depthFrame((1 - progress) * TEXT_SURFACE_DEPTH), opacity: Math.max(0, Math.min(1, progress)) };
-}

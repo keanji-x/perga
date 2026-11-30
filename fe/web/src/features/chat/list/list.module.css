@@ -34,18 +34,6 @@
   /* One text column. The state dot moved to the trailing edge (see
      `.statusSlot`) and the age is gone with it, so the label is the whole row —
      the same shape a track row takes in a panel. */
-  .archiveNotice {
-    padding: var(--space-3);
-    color: var(--text-2);
-    font-size: var(--type-ui-size);
-  }
-
-  .archiveNotice button {
-    color: var(--text);
-    padding-block: var(--space-2);
-    cursor: pointer;
-  }
-
   .archiveError {
     color: var(--text-2);
     font-size: var(--type-metadata-size);

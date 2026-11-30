@@ -1838,7 +1838,7 @@ describe('the reply’s type, through shared markdown', () => {
 
     expect(heading.fontFamily).toBe(probe({ fontFamily: 'var(--font-serif)' }).fontFamily);
     expect(getComputedStyle(paintedParagraph()).fontFamily).toBe(heading.fontFamily);
-    expect(heading.fontFamily).not.toBe(probe({ fontFamily: 'var(--font-display)' }).fontFamily);
+    expect(heading.fontFamily).not.toBe(probe({ fontFamily: 'var(--font-sans)' }).fontFamily);
   });
 });
 

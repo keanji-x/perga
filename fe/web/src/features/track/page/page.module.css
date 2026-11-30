@@ -363,21 +363,6 @@
     margin-block-end: var(--space-4);
   }
 
-  /* Uppercase plus tracking standing in for a size the panel cannot spend. */
-  .sectionLabel {
-    font-size: var(--font-step-1-size);
-    font-weight: var(--weight-semibold);
-    line-height: 1;
-    letter-spacing: var(--font-step-1-tracking);
-    margin-block-start: var(--space-4);
-    color: var(--text-3);
-    text-transform: uppercase;
-  }
-
-  .sectionLabel:first-child {
-    margin-block-start: var(--space-0);
-  }
-
   /* Compact/mobile is a navigation redesign, not a squeezed desktop grid.
      Report is the root page. The inventory becomes a right-pushed page, and a
      selected card becomes a second list-detail page without loading Grid. */

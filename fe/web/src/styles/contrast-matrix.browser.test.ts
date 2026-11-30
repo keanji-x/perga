@@ -25,7 +25,7 @@ const DERIVED_SURFACES = DECLARED.filter(
 
 /** Surfaces that paint a pixel of their own. Verified against the measurement below. */
 const OPAQUE_CENSUS = [
-  '--bg', '--paper', '--surface-card', '--surface-chip', '--surface-companion', '--surface-rail', '--surface-terminal', '--surface-navigation',
+  '--bg', '--paper', '--surface-card', '--surface-chip', '--surface-companion', '--surface-rail', '--surface-navigation',
 ] as const;
 /** Surfaces that are an alpha tint over whatever they land on: measured for being alpha and excluded from the matrix. */
 const ALPHA_CENSUS = ['--surface-code'] as const;
@@ -34,9 +34,7 @@ const SURFACES: readonly string[] = DERIVED_SURFACES.filter(
   (name) => !(ALPHA_CENSUS as readonly string[]).includes(name),
 );
 
-/** The +2 rank and the terminal, which spend no lightness over `--surface-card`. */
-const PLUS_TWO = ['--paper', '--surface-terminal'] as const;
-const PINNED_TO_CARD: readonly string[] = ['--surface-card', ...PLUS_TWO];
+const SAME_SURFACE: readonly string[] = ['--paper', '--surface-card'];
 
 /** Foregrounds that carry text: WCAG 2.x AA body floor. */
 const TEXT = ['--text', '--text-prose', '--text-2', '--text-3', '--warn-text', '--error-text', '--success-text'] as const;
@@ -165,7 +163,7 @@ describe.each(['light', 'dark'] as const)('%s theme contrast matrix', (theme) =>
     for (const token of SURFACES) {
       const key = resolve(token, theme).join(',');
       const prior = seen.get(key);
-      if (prior && !(PINNED_TO_CARD.includes(prior) && PINNED_TO_CARD.includes(token))) {
+      if (prior && !(SAME_SURFACE.includes(prior) && SAME_SURFACE.includes(token))) {
         collisions.push(`${token} === ${prior}`);
       }
       if (!prior) seen.set(key, token);
@@ -173,9 +171,8 @@ describe.each(['light', 'dark'] as const)('%s theme contrast matrix', (theme) =>
     expect(collisions).toEqual([]);
   });
 
-  /* +2 spends no lightness: equality, not a floor, because the +2 rank is a shadow and a step spent here is taken from the text on the rank below. */
-  it.each(PLUS_TWO)('%s is the same pixel as --surface-card (+2 spends no lightness)', (token) => {
-    expect(resolve(token, theme)).toEqual(resolve('--surface-card', theme));
+  it('--paper is the same pixel as --surface-card', () => {
+    expect(resolve('--paper', theme)).toEqual(resolve('--surface-card', theme));
   });
 
   it('draws the paper at least 3.0 L above the desktop shell', () => {

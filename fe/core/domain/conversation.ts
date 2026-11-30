@@ -85,7 +85,7 @@ export function conversationDisplayTitle(conversation: Conversation, trackTitle 
     : conversationName(conversation);
 }
 
-/** A name taken from the first line said; roughly what `--panel-w` fits at `--text-base`. */
+/** A short name taken from the first line of the message. */
 export const CONVERSATION_NAME_MAX = 48;
 
 export function conversationNameFrom(text: string): string | null {

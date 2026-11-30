@@ -215,21 +215,6 @@ function useArchiveAction(conversation: Conversation, onArchive: ((cardId: strin
   return { pending, error, change };
 }
 
-/** Archived history stays readable; restoring does not create a replacement session. */
-export function ArchivedConversationNotice({ conversation, onArchive }: Readonly<{
-  conversation: Conversation;
-  onArchive?: (cardId: string, archived: boolean) => Promise<void>;
-}>) {
-  const { pending, error, change } = useArchiveAction(conversation, onArchive);
-  return <div className={styles.archiveNotice}>
-    <p>This conversation is archived. Restore it to continue.</p>
-    {onArchive !== undefined && <button type="button" disabled={pending} onClick={() => { void change(); }}>
-      {pending ? 'Restoring…' : 'Restore conversation'}
-    </button>}
-    {error !== null && <p role="alert">{error}</p>}
-  </div>;
-}
-
 /** ContextItem owns the current row/menu/status geometry; this feature owns its action. */
 function ContextConversationItem({ conversation, onArchive, ...props }: React.ComponentProps<typeof ContextItem> & Readonly<{
   conversation: Conversation;

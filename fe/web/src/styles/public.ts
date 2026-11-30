@@ -8,7 +8,7 @@ export type PositionalColorToken =
 
 export type SurfaceToken =
   | '--surface-rail' | '--surface-card' | '--surface-chip' | '--surface-companion'
-  | '--surface-terminal' | '--surface-code' | '--surface-navigation'
+  | '--surface-code' | '--surface-navigation'
   | '--selection-bg' | '--selection-hover-bg';
 
 export type OverlayToken =
@@ -16,8 +16,7 @@ export type OverlayToken =
 
 export type SemanticColorToken =
   | '--success' | '--error' | '--overlay-scrim'
-  | '--error-text' | '--warn-border'
-  | '--warn-text' | '--success-text' | '--error-soft' | '--error-border'
+  | '--error-text' | '--warn-text' | '--success-text' | '--error-soft' | '--error-border'
   | '--text-on-accent';
 
 /** Area identity slots. An area's colour is a slot name, never a free-form hex. */
@@ -36,11 +35,10 @@ export type RadiusToken =
   | '--radius-highlight' | '--radius-sm' | '--radius-md' | '--radius-lg' | '--radius-pill';
 
 export type MotionToken =
-  | '--motion-instant' | '--motion-quick' | '--motion-snappy'
-  | '--motion-medium' | '--motion-slow' | '--motion-pulse'
+  | '--motion-quick' | '--motion-snappy' | '--motion-slow'
   | '--motion-activity-spin' | '--motion-loading-spin';
 
-export type EasingToken = '--ease-enter' | '--ease-exit' | '--ease-layout' | '--ease-feedback' | '--ease-emphasis';
+export type EasingToken = '--ease-feedback' | '--ease-emphasis';
 
 export type WeightToken =
   | '--weight-normal' | '--weight-medium' | '--weight-semibold' | '--weight-bold';
@@ -50,19 +48,19 @@ export type ScalarToken =
   | WeightToken;
 
 /** Box scale is its own top-level family, not part of ScalarToken: the managed-property table takes its allowed
- * values per family, and folding these in would make `font-size: var(--rail-w)` a legal declaration. */
+ * values per family, and folding these in would make `font-size: var(--rail-w-collapsed)` a legal declaration. */
 export type BoxScaleToken =
-  '--row-h-sm' | '--row-h' | '--row-h-lg' | '--control-h-sm' | '--control-h' | '--control-h-lg' | '--rail-w' | '--rail-w-collapsed' | '--panel-w' | '--drawer-w' | '--composer-role-slot-width' | '--header-baseline' | '--header-primary-h' | '--measure-reading' | '--measure-form' | '--measure-dialog-medium' | '--measure-page' | '--measure-board' | '--measure-list' | '--slot-h' | '--rule-h' | '--rule-hairline' | '--rule-marginalia' | '--activity-arc-size' | '--dot-sm' | '--dot-md' | '--glyph-meta' | '--glyph-sm' | '--glyph' | '--glyph-lg' | '--glyph-xl' | '--glyph-display' | '--control-h-touch' | '--menu-w-min' | '--menu-w-max';
+  '--row-h-sm' | '--row-h' | '--row-h-lg' | '--control-h-sm' | '--control-h' | '--control-h-lg' | '--rail-w-collapsed' | '--composer-role-slot-width' | '--header-baseline' | '--header-primary-h' | '--measure-reading' | '--measure-form' | '--measure-dialog-medium' | '--measure-page' | '--measure-board' | '--measure-list' | '--slot-h' | '--rule-h' | '--rule-hairline' | '--rule-marginalia' | '--activity-arc-size' | '--dot-sm' | '--dot-md' | '--glyph-meta' | '--glyph-sm' | '--glyph' | '--glyph-lg' | '--glyph-xl' | '--control-h-touch' | '--menu-w-min' | '--menu-w-max';
 
 /** A composite box-shadow: neither a colour nor a scalar. */
 export type ShadowToken = '--shadow-float' | '--shadow-sheet';
 
 export type FontToken =
   | '--font-sans' | '--font-serif' | '--font-mono'
-  | '--font-display' | '--font-numeric' | '--font-code' | '--font-wordmark' | FontProjectionToken;
+  | '--font-code' | '--font-wordmark' | FontProjectionToken;
 
 export type ZIndexToken =
-  | '--z-base' | '--z-raised' | '--z-sticky' | '--z-overlay' | '--z-modal' | '--z-toast';
+  | '--z-raised' | '--z-sticky' | '--z-overlay' | '--z-modal';
 
 export type WorkspaceLayoutToken =
   | '--workspace-group-gap' | '--sheet-gap' | '--settings-nav-width'

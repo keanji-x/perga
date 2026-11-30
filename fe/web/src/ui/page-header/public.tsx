@@ -1,6 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
 
-import { Icon } from '../icon/public.tsx';
 import styles from './page-header.module.css';
 
 export type PageHeaderProps = Readonly<{
@@ -41,38 +40,5 @@ export function PageTitle({ children, titleRef }: {
     <h1 ref={titleRef} className={styles.title} data-nc-page-title tabIndex={-1}>
       {children}
     </h1>
-  );
-}
-
-export function Breadcrumb({ ancestor, current, onNavigate, onNavigateCurrent, backLabel, onBack }: {
-  ancestor: string;
-  current?: ReactNode;
-  onNavigate: () => void;
-  onNavigateCurrent?: () => void;
-  backLabel?: string;
-  onBack?: () => void;
-}) {
-  return (
-    <nav className={styles.crumbs} aria-label="Breadcrumb">
-      {onBack !== undefined && (
-        <button type="button" data-nc-role="icon" className={styles.back}
-          aria-label={backLabel ?? 'Back'} onClick={onBack}><Icon name="arrow-left" /></button>
-      )}
-      <button type="button" data-nc-role="row" className={styles.crumbLink} onClick={onNavigate}>
-        {ancestor}
-      </button>
-      {current !== undefined && (
-        <>
-          <span className={styles.crumbSep} aria-hidden="true">/</span>
-          {onNavigateCurrent === undefined
-            ? <span className={styles.crumbCurrent}>{current}</span>
-            : (
-              <button type="button" data-nc-role="row" className={`${styles.crumbLink} ${styles.crumbCurrent}`} onClick={onNavigateCurrent}>
-                {current}
-              </button>
-            )}
-        </>
-      )}
-    </nav>
   );
 }

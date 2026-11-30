@@ -520,13 +520,4 @@
 
     .brand { min-block-size: var(--control-h); }
   }
-
-  .sourceButton {
-    display: grid;
-    place-items: center;
-    inline-size: 100%;
-    block-size: 100%;
-    border-radius: inherit;
-    color: inherit;
-  }
 }

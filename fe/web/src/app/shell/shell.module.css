@@ -39,7 +39,6 @@
     overflow: clip;
   }
 
-  .shellTrackOnly { grid-template-columns: minmax(0, 1fr); }
 
   /* The manual collapse: hide the sidebar rail completely and float only the single expand icon. */
   .shellCollapsed {

@@ -180,8 +180,3 @@ export function ContextMoreRow({ label, onClick }: { label: string; onClick: () 
 export function ContextList({ className, ...props }: Readonly<HTMLAttributes<HTMLUListElement>>) {
   return <ul {...props} className={[styles.list, className].filter(Boolean).join(' ')} />;
 }
-
-/** The shared end-slot geometry for a compact status glyph. */
-export function ContextIconSlot({ children }: Readonly<{ children: ReactNode }>) {
-  return <span className={styles.endSlot}>{children}</span>;
-}
