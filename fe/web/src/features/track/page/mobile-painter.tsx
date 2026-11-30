@@ -160,12 +160,11 @@ export function makeMobilePainter(deps: MobilePainterDeps): RowPainter<MobileLea
       'reveal-block': { supported: true },
       'open-card': {
         supported: false,
-        why: 'cards render poorly at this viewport, so opening a card is not offered on mobile (owner, #1234)',
+        why: 'terminal input is desktop-only',
       },
-      'set-workbench': { supported: false, why: 'terminal organization is exposed by the desktop context panel' },
       'delete-card': {
         supported: false,
-        why: 'the same call, kept simple: card operations are not offered on mobile (owner, #1234)',
+        why: 'terminal operations are desktop-only',
       },
     },
 
@@ -177,7 +176,7 @@ export function makeMobilePainter(deps: MobilePainterDeps): RowPainter<MobileLea
       paint: (moduleKey) => {
         if (moduleKey === 'cards') return cardRow(row);
         if (moduleKey === 'tasks') return taskRow(row, deps);
-        if (moduleKey === 'work' || moduleKey === 'temporary') throw new Error('The desktop work list has no mobile inventory page');
+        if (moduleKey === 'work') throw new Error('The desktop work list has no mobile inventory page');
         const unknown: never = moduleKey;
         throw new Error(`the mobile painter has no ${String(unknown)} row`);
       },
@@ -210,7 +209,7 @@ export function makeMobilePainter(deps: MobilePainterDeps): RowPainter<MobileLea
                 if (leaf.slot === 'module') throw new Error('Nested inventory module');
                 return leaf.group(parts.key);
               }, ({ leaf }) => leaf.slot !== 'module' && leaf.needsAttention(parts.key))}
-              noun={parts.key === 'cards' ? 'card' : 'task'}
+              noun={parts.key === 'cards' ? 'terminal' : 'task'}
               renderRows={rows => <MobileList>{rows.map(row => row.node)}</MobileList>}
             />}
 

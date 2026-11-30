@@ -489,14 +489,14 @@ export function deleteTerminalOperation(trackId: string, termId: string): ApiOpe
 }
 
 /**
- * What a failed card create says: 400, 403, 404 and 422 refuse the body, the track or the plugin before anything is
+ * What a failed terminal create says: 400, 403, 404 and 422 refuse the body, or the track before anything is
  * made; a key bound to another body (`idempotency_key_reused`) can never make this one; `conflict` is only a create the
  * kernel refused before its transaction committed (a Pending-phase failure, which a retry under the key replays);
  * `operation_failed` is a create that failed for good, which a retry under the key replays too; and `operation_stuck` is
- * a create that stopped part way, whose card may exist but whose key only replays that. All are final, so the next
- * intent mints a new key. Anything else may have made the card: the key is kept for Try again.
+ * a create that stopped part way, whose terminal may exist but whose key only replays that. All are final, so the next
+ * intent mints a new key. Anything else may have made the terminal: the key is kept for Try again.
  */
-export const CARD_CREATE_FAILURES: FailureTable<KeyedCreateClass> = Object.freeze({
+export const TERMINAL_CREATE_FAILURES: FailureTable<KeyedCreateClass> = Object.freeze({
   rules: Object.freeze([
     Object.freeze({ code: 'idempotency_key_reused', is: 'refused' as const }),
     Object.freeze({ code: 'operation_failed', is: 'refused' as const }),
@@ -508,13 +508,11 @@ export const CARD_CREATE_FAILURES: FailureTable<KeyedCreateClass> = Object.freez
   otherwise: 'unknown',
 });
 
-export function cardCreateText(label: string): KeyedCreateText {
-  return {
-    refused: `The ${label} card was not created.`,
-    unknown: `Creating the ${label} card is unconfirmed.`,
-    stuck: `Creating the ${label} card stopped part way, so the card may exist. Check the track before creating another.`,
-  };
-}
+export const TERMINAL_CREATE_TEXT: KeyedCreateText = Object.freeze({
+  refused: 'The terminal was not created.',
+  unknown: 'Creating the terminal is unconfirmed.',
+  stuck: 'Creating the terminal stopped part way, so the terminal may exist. Check the track before creating another.',
+});
 
 export function trackOverlaysOperation(): ApiOperation<TrackOverlayItemDto[]> {
   return {

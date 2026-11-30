@@ -12,7 +12,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { ThemeProvider } from '../theme/public.tsx';
 import { pathFor,routeParamFromPath,type NavTarget } from './navigation.ts';
 import { createAppRouter,createRouteTree } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 const AREA = { id: 'c1', name: 'Work', color: '#5B8DEF', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 };
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
@@ -45,21 +44,21 @@ function routeByPath(tree: ReturnType<typeof createRouteTree>, path: string) {
 describe('INV-APP-084 the index loader primes areas and nothing else', () => {
   it('issues exactly one request — the areas list — when the loader runs', async () => {
     const { transport, paths } = recordingTransport();
-    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient(), cards: bootTestCardRuntime() });
+    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient() });
     await routeByPath(tree, '/').options.loader?.();
     expect(paths).toEqual(['/api/v1/areas']);
   });
 
   it('leaves the area → tracks fan-out off the loader so one slow area cannot block the commit', async () => {
     const { transport, paths } = recordingTransport();
-    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient(), cards: bootTestCardRuntime() });
+    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient() });
     await routeByPath(tree, '/').options.loader?.();
     expect(paths.filter((path) => path.endsWith('/tracks'))).toEqual([]);
   });
 
   it('gives the other routes no loader at all', () => {
     const { transport } = recordingTransport();
-    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient(), cards: bootTestCardRuntime() });
+    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient() });
     for (const path of ['/area/$areaId/new', '/track/$trackId', '/settings']) {
       expect(routeByPath(tree, path).options.loader).toBeUndefined();
     }
@@ -70,7 +69,7 @@ describe('route registration', () => {
   it('renders the index route at the deployed / basepath', async () => {
     const { transport } = recordingTransport();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+    const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
     router.update({ history: createMemoryHistory({ initialEntries: ['/'] }) });
 
     render(
@@ -87,7 +86,7 @@ describe('route registration', () => {
 
   function registeredPaths(shareScope: unknown = null): (string | undefined)[] {
     const { transport } = recordingTransport();
-    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient(), cards: bootTestCardRuntime(), shareScope });
+    const tree = createRouteTree({ prepareReport: prepareReportDocument, transport, unauthorized, client: new QueryClient(), shareScope });
     return (tree.children as { options: { path?: string } }[]).map((child) => child.options.path);
   }
 

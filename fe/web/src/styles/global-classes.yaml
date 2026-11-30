@@ -4,22 +4,6 @@
 #
 # The dialog classes are owned by styles/dialog.css and used by the dialog
 # primitive. The xterm list includes class names emitted by @xterm/xterm.
-- card-grid-close
-- card-head
-- card-head-icon
-- card-head-icon--c0
-- card-head-icon--c1
-- card-head-icon--c2
-- card-head-icon--c3
-- card-head-icon--c4
-- card-head-icon--c5
-- card-head-icon--c6
-- card-head-icon--c7
-- card-head-icon--claude
-- card-head-icon--codex
-- card-head-icon--letter
-- card-head-status
-- card-head-title
 - confirm-dialog-actions
 - confirm-dialog-label
 - dialog-body
@@ -64,12 +48,6 @@
 - fv-tree-head
 - fv-tree-list
 - fv-up
-- live
-- term
-- term-body
-- term-line
-- track-card
-- track-grid-wrap
 - xterm
 - xterm-container
 - xterm-screen

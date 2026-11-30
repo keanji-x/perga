@@ -16,11 +16,11 @@ describe('inventory status groups', () => {
     ]);
   });
 
-  it('keeps missing and unfamiliar tool states verbatim inside type groups', () => {
+  it('keeps missing and unfamiliar terminal states verbatim', () => {
     const rows = [row('static', null), row('new-state', 'future-state'), row('idle', 'idle'), row('exited', 'exited')];
     const groups = groupPanelRows(rows, 'cards');
     expect(groups.map(group => [group.key, group.rows.map(item => item.id), group.attentionCount]))
-      .toEqual([['other-tools', ['static', 'new-state', 'idle', 'exited'], 0]]);
+      .toEqual([['terminals', ['static', 'new-state', 'idle', 'exited'], 0]]);
     expect(groups[0].rows.map(item => item.status?.token ?? null)).toEqual([null, 'future-state', 'idle', 'exited']);
   });
 
@@ -31,14 +31,6 @@ describe('inventory status groups', () => {
     expect(groups.map(group => [group.key, group.expanded, group.attentionCount, group.rows.map(item => item.id)]))
       .toEqual([['terminals', true, 2, ['running', 'idle', 'failed', 'needs_input', 'future-state']]]);
     expect(groupPanelRows(rows.slice(0, 2), 'cards')[0].expanded).toBe(false);
-  });
-
-  it('groups registered providers as Agents independently of runtime state', () => {
-    const rows = ['codex', 'claude', 'opencode'].map(kind => ({ ...row(kind, kind === 'codex' ? 'done' : 'exited'), kind }));
-    const groups = groupPanelRows(rows, 'cards');
-    expect(groups.map(group => [group.label, group.rows.map(item => item.status?.token)]))
-      .toEqual([['Agents', ['done', 'exited', 'exited']]]);
-    expect(groupPanelRows([rows[0]], 'tasks')[0].label).toBe('Completed');
   });
 
   it('preserves Tasks disclosure defaults when a worker activity needs attention', () => {

@@ -9,12 +9,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { NEUTRAL_ACTIVITY } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import { MARKER } from '../../../../../core/view/panel.ts';
 import type { RowModuleView, RowPainter } from '../../../../../core/view/panel.ts';
 import { deriveTrackPageView } from '../../../../../core/view/track-page.ts';
 import type { MobileLeaf } from './mobile-painter.tsx';
-import { openInventoryDisclosures, manualCard as card, openableCardsOf, renderPage } from './test-fixtures.tsx';
+import { openInventoryDisclosures, terminalFixture, renderPage } from './test-fixtures.tsx';
 
 /** Every call the page made, in order. */
 const calls: { painter: RowPainter<MobileLeaf>; module: RowModuleView }[] = [];
@@ -43,13 +43,13 @@ afterEach(() => {
   mode = 'wrap';
 });
 
-const CARDS: readonly PanelItem[] = [
-  card({ id: 'card-1', kind: 'terminal', title: 'Build log', removable: true }),
-  card({ id: 'card-2', kind: 'harness', title: null, removable: false }),
+const CARDS: readonly TerminalDto[] = [
+  terminalFixture({ id: 'card-1', title: 'Build log' }),
+  terminalFixture({ id: 'card-2', title: 'Terminal' }),
 ];
 
 /** Strings only the painted Cards module can put on this surface; read as substrings of the subtree's `textContent`. */
-const PAINTED_TEXT: readonly string[] = ['Tools', 'Build log', 'harness'];
+const PAINTED_TEXT: readonly string[] = ['Terminals', 'Build log', 'Terminal'];
 
 /** `beta-gate` carries a run, so its row prints a word only the painter can produce here. */
 const TASKS: readonly ReportTaskRow[] = [
@@ -77,10 +77,10 @@ function mobilePanel(container: Element): Element {
 
 describe('the page paints its mobile Cards page through paintMobileModule', () => {
   it('calls it once, with the Cards module of the derived view', () => {
-    renderPage({ cards: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
+    renderPage({ terminals: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
 
     expect(calls.length, 'paintMobileModule calls').toBe(1);
-    const expected = deriveTrackPageView({ existingCardIds: new Set(CARDS.map(card => card.id)), cards: CARDS, tasks: [], activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(CARDS, []) }).rowModules
+    const expected = deriveTrackPageView({ existingSessionIds: new Set(CARDS.map(card => card.id)), terminals: CARDS, tasks: [], activity: NEUTRAL_ACTIVITY }).rowModules
       .find((module) => module.key === 'cards');
     expect(calls[0].module).toEqual(expected);
     expect(calls[0].module.key).toBe('cards');
@@ -88,12 +88,12 @@ describe('the page paints its mobile Cards page through paintMobileModule', () =
   });
 
   it('does not call it while the panel is closed', () => {
-    renderPage({ cards: CARDS });
+    renderPage({ terminals: CARDS });
     expect(calls.length).toBe(0);
   });
 
   it('renders what it handed back, inside the mobile panel', () => {
-    const { container } = renderPage({ cards: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
     const root = mobilePanel(container);
 
     expect(root.querySelectorAll('[data-entry-oracle-tag]').length, 'the painter’s node').toBe(1);
@@ -108,7 +108,7 @@ describe('the page paints its mobile Cards page through paintMobileModule', () =
 
   it('and draws no Cards list of its own beside it, for this fixture', () => {
     mode = 'replace';
-    const { container } = renderPage({ cards: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
     const root = mobilePanel(container);
 
     expect(root.querySelectorAll('[data-entry-oracle-tag]').length).toBe(1);
@@ -122,10 +122,10 @@ describe('the page paints its mobile Cards page through paintMobileModule', () =
 
 describe('the page paints its mobile Tasks page through paintMobileModule', () => {
   it('calls it once, with the Tasks module of the derived view', () => {
-    renderPage({ cards: CARDS, tasks: TASKS, panel: 'tasks', onOpenTask: vi.fn() });
+    renderPage({ terminals: CARDS, tasks: TASKS, panel: 'tasks', onOpenTask: vi.fn() });
 
     expect(calls.length, 'paintMobileModule calls').toBe(1);
-    const expected = deriveTrackPageView({ existingCardIds: new Set(CARDS.map(card => card.id)), cards: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(CARDS, TASKS) }).rowModules
+    const expected = deriveTrackPageView({ existingSessionIds: new Set(CARDS.map(card => card.id)), terminals: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY }).rowModules
       .find((module) => module.key === 'tasks');
     expect(calls[0].module).toEqual(expected);
     expect(calls[0].module.key).toBe('tasks');
@@ -134,7 +134,7 @@ describe('the page paints its mobile Tasks page through paintMobileModule', () =
 
   it('renders what it handed back, inside the mobile panel', () => {
     const { container } = renderPage({
-      cards: CARDS, tasks: TASKS, panel: 'tasks', onOpenTask: vi.fn(),
+      terminals: CARDS, tasks: TASKS, panel: 'tasks', onOpenTask: vi.fn(),
     });
     const root = mobilePanel(container);
 
@@ -151,7 +151,7 @@ describe('the page paints its mobile Tasks page through paintMobileModule', () =
   it('and draws no Tasks list of its own beside it, for this fixture', () => {
     mode = 'replace';
     const { container } = renderPage({
-      cards: CARDS, tasks: TASKS, panel: 'tasks', onOpenTask: vi.fn(),
+      terminals: CARDS, tasks: TASKS, panel: 'tasks', onOpenTask: vi.fn(),
     });
     const root = mobilePanel(container);
 

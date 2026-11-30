@@ -15,7 +15,6 @@ import type { TerminalDto } from '../../../../core/api/perga-v1.ts';
 import { withReadReceipts } from '../providers/read-receipts-fixture.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
 const AREA = { id: 'c1', name: 'Work', color: '#000', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 };
@@ -87,7 +86,7 @@ function setup({ createFails = false, deferCreate = false, answers = [] as reado
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport: withReadReceipts(transport), unauthorized, client, cards: bootTestCardRuntime(),
+    transport: withReadReceipts(transport), unauthorized, client,
   });
   router.update({ history: createMemoryHistory({ initialEntries: ['/track/w1'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
@@ -99,11 +98,8 @@ function setup({ createFails = false, deferCreate = false, answers = [] as reado
   };
 }
 
-async function pickKind(label: string) {
-  const hide = screen.queryByRole('button', { name: 'Hide terminal' });
-  if (hide !== null) await userEvent.click(hide);
-  await userEvent.click(await screen.findByRole('button', { name: 'Tools' }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: label }));
+async function addTerminal() {
+  await userEvent.click(await screen.findByRole('button', { name: 'New terminal' }));
 }
 
 beforeEach(() => {
@@ -116,22 +112,21 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-describe('adding a card from the CARDS module', () => {
+describe('adding a terminal from the inventory', () => {
 
-  it('says so on screen when a fieldless kind fails to create', async () => {
+  it('says so on screen when terminal creation fails', async () => {
     setup({ createFails: true });
-    await pickKind('terminal');
+    await addTerminal();
     const alert = await screen.findByRole('alert');
     /* A 500 may follow a card that was made: the fixed unknown state, not the server's words (#2131). */
-    expect(within(alert).getByText('Creating the terminal card is unconfirmed.')).toBeTruthy();
+    expect(within(alert).getByText('Creating the terminal is unconfirmed.')).toBeTruthy();
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy();
-    // No dialog was opened for this kind, so the message cannot have come from `NewCardForm`.
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('does not navigate when a create lands after the reader left the track', async () => {
     const { router, releases, posts } = setup({ deferCreate: true });
-    await pickKind('terminal');
+    await addTerminal();
     await waitFor(() => { expect(posts()).toHaveLength(1); });
     expect(releases).toHaveLength(1);
 
@@ -150,14 +145,14 @@ describe('adding a card from the CARDS module', () => {
 
 /* #2131 S2: one add-card intent is one `Idempotency-Key`. The fake server joins a retry under a stored key to its card,
  * so "one card" below is the kernel's answer to two attempts under one key, not a count of POSTs. */
-describe('a keyed card create', () => {
+describe('a keyed terminal create', () => {
   const keyOf = (request: ApiRequest | undefined) => request?.headers?.['Idempotency-Key'];
 
   it('resends a terminal create whose answer was lost under the same key and body, and makes one card', async () => {
     const { posts, cards } = setup({ answers: ['lost'] });
-    await pickKind('terminal');
+    await addTerminal();
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Creating the terminal card is unconfirmed.');
+    expect(alert.textContent).toContain('Creating the terminal is unconfirmed.');
     await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull(); });
     const [first, second] = posts();
@@ -169,11 +164,11 @@ describe('a keyed card create', () => {
     expect(cards).toHaveLength(1);
   });
 
-  it('retains the Workbench held key and body when terminal is picked again', async () => {
+  it('retains the Workbench held key and body when New terminal is pressed again', async () => {
     const { posts, cards } = setup({ answers: ['lost'] });
-    await pickKind('terminal');
+    await addTerminal();
     await screen.findByRole('button', { name: 'Try again' });
-    await pickKind('terminal');
+    await addTerminal();
     await waitFor(() => { expect(posts()).toHaveLength(2); });
     expect(keyOf(posts()[1])).toBe(keyOf(posts()[0]));
     expect(posts()[1]?.body).toEqual(posts()[0]?.body);
@@ -183,23 +178,23 @@ describe('a keyed card create', () => {
   /* Offline, a press is refused before anything is sent (`NotSentError`). */
   it('drops a fresh intent that could not be sent: a refusal with no Try again', async () => {
     const { posts } = setup();
-    await screen.findByRole('button', { name: 'Tools' });
+    await screen.findByRole('button', { name: 'New terminal' });
     onlineManager.setOnline(false);
-    await pickKind('terminal');
-    expect(within(await screen.findByRole('alert')).getByText('The terminal card was not created.')).toBeTruthy();
+    await addTerminal();
+    expect(within(await screen.findByRole('alert')).getByText('The terminal was not created.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(posts()).toHaveLength(0);
   });
 
   it('keeps an unknown intent whose Try again could not be sent, and resends its key once back online', async () => {
     const { posts, cards } = setup({ answers: ['lost'] });
-    await pickKind('terminal');
+    await addTerminal();
     await screen.findByRole('button', { name: 'Try again' });
     onlineManager.setOnline(false);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     const alert = await screen.findByRole('alert');
     await waitFor(() => { expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeNull(); });
-    expect(alert.textContent).toContain('Creating the terminal card is unconfirmed.');
+    expect(alert.textContent).toContain('Creating the terminal is unconfirmed.');
     expect(posts()).toHaveLength(1);
     onlineManager.setOnline(true);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));

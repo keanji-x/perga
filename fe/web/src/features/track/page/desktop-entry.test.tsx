@@ -9,12 +9,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { NEUTRAL_ACTIVITY } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import { MARKER } from '../../../../../core/view/panel.ts';
 import type { RowPainter, TrackPageView } from '../../../../../core/view/panel.ts';
 import { deriveTrackPageView } from '../../../../../core/view/track-page.ts';
 import type { DesktopLeaf } from './desktop-painter.tsx';
-import { openInventoryDisclosures, manualCard as card, openableCardsOf, renderPage } from './test-fixtures.tsx';
+import { openInventoryDisclosures, terminalFixture, renderPage } from './test-fixtures.tsx';
 
 /** Every call the page made, in order. */
 const calls: { painter: RowPainter<DesktopLeaf>; view: TrackPageView }[] = [];
@@ -41,15 +41,15 @@ afterEach(() => {
   mode = 'wrap';
 });
 
-const CARDS: readonly PanelItem[] = [
-  card({ id: 'card-1', kind: 'terminal', title: 'Build log', removable: true }),
-  card({ id: 'card-2', kind: 'harness', title: null, removable: false }),
+const CARDS: readonly TerminalDto[] = [
+  terminalFixture({ id: 'card-1', title: 'Build log' }),
+  terminalFixture({ id: 'card-2', title: 'Terminal' }),
 ];
 
 const TASKS: readonly ReportTaskRow[] = [
   {
     blockId: 'block-1', key: 'alpha-gate', state: 'ready', declaration: null,
-    status: 'running', statusDetail: 'step 2 of 3', kind: 'codex', workerCardId: 'card-1', pendingReason: null,
+    status: 'running', statusDetail: 'step 2 of 3', kind: 'codex', workerCardId: 'card-worker', pendingReason: null,
   },
   {
     blockId: 'block-2', key: 'beta-gate', state: 'withdrawn', declaration: 'Withdrawn',
@@ -59,7 +59,7 @@ const TASKS: readonly ReportTaskRow[] = [
 
 /** Strings only the painted row modules can put on screen; read as substrings of the subtree's `textContent`. */
 const PAINTED_TEXT: readonly string[] = [
-  'Progress', 'Workbench', 'harness', 'alpha-gate', 'beta-gate',
+  'Progress', 'Terminals', 'Terminal', 'alpha-gate', 'beta-gate',
 ];
 
 /** The desktop panel subtree: the mobile surface is a sibling that is in the DOM at the same time. */
@@ -72,24 +72,24 @@ function desktopPanel(container: Element): Element {
 
 describe('the page paints its desktop panel through paintDesktopPanel', () => {
   it('calls it once, with the whole derived view and both modules', () => {
-    renderPage({ cards: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
+    renderPage({ terminals: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
 
     expect(calls.length, 'paintDesktopPanel calls').toBe(1);
-    expect(calls[0].view).toEqual(deriveTrackPageView({ existingCardIds: new Set(CARDS.map(card => card.id)), cards: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(CARDS, TASKS) }).desktop);
+    expect(calls[0].view).toEqual(deriveTrackPageView({ existingSessionIds: new Set(['card-worker']), terminals: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY }).desktop);
     expect(calls[0].view.rowModules.map((module) => module.key)).toEqual(['work', 'cards']);
     expect(calls[0].view.rowModules.map((module) => module.rows.length))
-      .toEqual([TASKS.length, CARDS.length - 1]);
+      .toEqual([TASKS.length, CARDS.length]);
   });
 
   it('renders what it handed back, inside the desktop panel', () => {
-    const { container } = renderPage({ cards: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
     const root = desktopPanel(container);
 
     expect(root.querySelectorAll('[data-entry-oracle-tag]').length, 'the painter’s node').toBe(1);
     expect(MARKER.module).toBe('data-nc-module');
     expect(MARKER.row).toBe('data-nc-row');
     expect(root.querySelectorAll('[data-nc-module]').length).toBe(2);
-    expect(root.querySelectorAll('[data-nc-row]').length).toBe(CARDS.length + TASKS.length - 1);
+    expect(root.querySelectorAll('[data-nc-row]').length).toBe(CARDS.length + TASKS.length);
     for (const text of PAINTED_TEXT) {
       expect(root.textContent, `wrap renders ${text}`).toContain(text);
     }
@@ -97,7 +97,7 @@ describe('the page paints its desktop panel through paintDesktopPanel', () => {
 
   it('and draws no Cards/Tasks row-module of its own beside it, for this fixture', () => {
     mode = 'replace';
-    const { container } = renderPage({ cards: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
     const root = desktopPanel(container);
 
     expect(root.querySelectorAll('[data-entry-oracle-tag]').length).toBe(1);

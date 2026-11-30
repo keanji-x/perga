@@ -492,7 +492,7 @@ describe('dragged conversation width', () => {
               </aside>
             </> : <div className={shell.stage}>
               <TrackPage
-                track={track()} cards={[]} tasks={[]} existingCardIds={new Set()} openableCards={new Set()}
+                track={track()} terminals={[]} tasks={[]} existingSessionIds={new Set()}
                 canCloseTrack={false} canReopenTrack={false} onDeleteTrack={() => {}}
                 conversationOpen={open} mobilePanelObscured={open} onStartConversation={openConversation}
                 report={<article style={{ minBlockSize: reportHeight }}>Track report</article>}

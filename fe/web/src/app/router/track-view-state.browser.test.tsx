@@ -12,7 +12,6 @@ import { queryKeys } from '../providers/query-keys.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { RecentFiles } from '../../features/report/recent-files/public.tsx';
 import { renderPage } from '../../features/track/page/test-fixtures.tsx';
@@ -46,9 +45,8 @@ function setup(prepareReport: ReportPreparationPort = prepareReportDocument, ini
     }
     return { status: 200, statusText: 'OK', body };
   } };
-  const runtime = bootTestCardRuntime();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport, transport, client, cards: runtime,
+  const router = createAppRouter({ prepareReport, transport, client,
     unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: [initial] }) });
   const container = document.createElement('div');

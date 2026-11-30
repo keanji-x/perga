@@ -4,7 +4,7 @@
  * `@layer ui` and not `features`: this is a system's component, composed by a
  * card rather than by a route, so it must sort below anything a feature says
  * about the same box. CardFrame owns outer paint and rounded clipping for
- * File and Terminal alike; styles/track-grid.css owns panel/head layout.
+ * File and Terminal alike.
  *
  * CodeMirror paints itself: its `.cm-*` rules are injected at runtime and are
  * not ours to layer. What is here is the frame around it.

@@ -1,12 +1,10 @@
 import { describe,expect,it } from 'vitest';
 
-import { terminalPanelItem } from './panel-item.js';
 
 import { performApiRequest } from '../api/client.js';
 import { trackDtoSchema, trackOverlayItemDtoSchema, type TrackOverlayItemDto } from '../api/perga-v1.js';
 import { decodeWireEvent } from '../api/schemas.js';
 import type { Area } from './area.js';
-import { terminalPresentation } from './terminal-presentation.js';
 import {
 AREA_TRACK_LIMIT,
 NEUTRAL_ACTIVITY,UNTITLED_TRACK_LABEL,
@@ -447,11 +445,6 @@ describe('isBlankForKernel', () => {
     expect(isBlankForKernel('  keep indentation  ')).toBe(false);
     expect(isBlankForKernel('\u0085x\u0085')).toBe(false);
   });
-});
-
-it.each([null, 'session-1'])('makes a v1 terminal consumable by the Track workbench (session=%s)', sessionId => {
-  const card = terminalPanelItem({ id: 'terminal-1', trackId: 'w1', sessionId, title: 'Shell', cwd: '/tmp', status: 'exited', createdAtMs: 1 });
-  expect(terminalPresentation(card)).toEqual({ source: sessionId === null ? 'unrecorded' : 'agent', inWorkbench: true });
 });
 
 describe('template report projection', () => {

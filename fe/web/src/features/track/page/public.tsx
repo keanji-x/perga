@@ -24,7 +24,7 @@ import type { ReportTaskRow } from '../../../../../core/domain/track-task-invent
 import {
   TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT, UNTITLED_TRACK_LABEL, trackActivityState, trackDisplayTitle, type Track,
 } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { DELETE_TRACK_COPY } from '../delete-copy.ts';
 import { EditableTitle, type EditableTitleProps } from '../../../ui/editable-title/public.tsx';
@@ -47,7 +47,7 @@ import { MobileTitleReadView } from './mobile-title-read-view.tsx';
 import styles from './page.module.css';
 
 /** The mobile drill-down pages: two that are not row modules, plus one per row module the view model names. The renderer special-cases exactly those two and sends every other member through `paintMobileModule`. */
-type MobilePanelKind = 'outline' | Exclude<RowModuleView['key'], 'work' | 'temporary'> | 'conversations';
+type MobilePanelKind = 'outline' | Exclude<RowModuleView['key'], 'work'> | 'conversations';
 
 export type TrackPageProps = Readonly<{
   track: Pick<Track, 'id' | 'title' | 'closedAt' | 'working' | 'attention' | 'cards' | 'originTrackId'> & Partial<Pick<Track, 'isolation' | 'updatedAt' | 'cwd'>>;
@@ -67,13 +67,11 @@ export type TrackPageProps = Readonly<{
   panelHeader?: ReactNode;
   /** App-composed panel module: shares the desktop card, precedes the report on compact screens. */
   panelContent?: ReactNode;
-  cards: readonly PanelItem[];
-  /** Full Track resource identities, including agent sessions and independent tools. */
-  existingCardIds: ReadonlySet<string>;
+  terminals: readonly TerminalDto[];
+  /** Track sessions back the Progress entries. */
+  existingSessionIds: ReadonlySet<string>;
   /** The Track snapshot's task rows with a Report anchor. */
   tasks: readonly ReportTaskRow[];
-  /** The cards the board can draw, as `app/router` asks the registry. Required: a default here would be a second, silent verdict. It gates only whether a Task row's kind is an `open-card` control. */
-  openableCards: ReadonlySet<string>;
   /** Report anchors rendered as a separate mobile list instead of a margin rail. */
   outlineItems?: readonly ReportOutlineItem[];
   /** The panel card's second module, composed by `app/router` (features/chat). */
@@ -96,21 +94,16 @@ export type TrackPageProps = Readonly<{
   onMarkAllConversationsRead?: () => void;
   shareLinks?: ReactNode;
   onShareTrack?: (origin: DialogOrigin) => void;
-  /** The Cards module head's `+`, composed by `app/router`. */
+  /** The Terminals module head's `+`, composed by `app/router`. */
   cardsAction?: ReactNode;
   /** Browser-local file history, composed by the report feature through app. */
   recentFiles?: ReactNode;
   onOpenCard?: (cardId: string) => void;
-  /** Supplying this reveals a delete on every row the kernel says is removable. The caller owns the confirm: the board offers the identical gesture on the card's own head. */
   onDeleteCard?: (cardId: string, origin: DialogOrigin) => void;
-  onSetWorkbench?: (cardId: string, inWorkbench: boolean) => void;
   /** Reveal a task's block in the document — the same landing the outline, a
    *  `perga://` link and a backlink all use. */
   onOpenTask?: (blockId: string) => void;
   onOpenOutline?: (blockId: string) => void;
-  /** The card grid covers the workspace. A file covers only the reading column. */
-  board?: ReactNode;
-  onCloseBoard?: () => void;
   fileViewer?: Readonly<{ backLabel?: string; label: string; fullPath: string; title?: ReactNode; render: (hasBackFocus: () => boolean) => ReactNode; onClose: () => void }>;
   /** Which secondary panel the mobile report is showing, or `null`. The panel is a navigation destination, so its identity lives in the URL and `app/router` reads it. */
   panel?: MobilePanelKind | null;
@@ -169,9 +162,9 @@ function rowModule(view: TrackPageView, key: RowModuleView['key']): RowModuleVie
 }
 
 export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
-  panelHeader, panelContent, progressDisclosure, track, cards, existingCardIds, tasks, openableCards, outlineItems = [], report, conversationList, conversationContextList,
+  panelHeader, panelContent, progressDisclosure, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
   shareLinks, onShareTrack, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
-  cardsAction, recentFiles, onOpenCard, onDeleteCard, onSetWorkbench, onOpenTask, onOpenOutline, board, onCloseBoard, fileViewer,
+  cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
   panel = null, onOpenPanel, onClosePanel,
   mobileBackLabel = 'Workspace', mobileSurfaceBackLabel = 'Report', onMobileBack, mobileHeaderActionsHost = null, mobileHeaderTitleHost, areaName, onOpenMobileArea, mobileReportTitleOnScroll = false, mobileTitleReadView,
   canReopenTrack, canCloseTrack, onRenameTrack, onOpenOriginTrack, closedControl, onDeleteTrack, onTrackDeleted,
@@ -189,7 +182,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
     setCanEditMobileTitle(begin !== null);
   }, []);
   const desktopBackLabel = fileViewer?.backLabel !== undefined ? 'Back to ' + fileViewer.backLabel : 'Back to track';
-  const closeSurface = fileViewer?.onClose ?? onCloseBoard;
+  const closeSurface = fileViewer?.onClose;
   const usesShellHeader = compactViewport && mobileHeaderTitleHost !== undefined && closeSurface === undefined;
   const titleInHeader = usesShellHeader && mobileHeaderTitleHost !== null;
   useLayoutEffect(() => {
@@ -240,7 +233,6 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
       || mobileHeaderRef.current?.contains(active) === true
     );
   };
-  const boardOpen = onCloseBoard !== undefined;
   const mobilePanelOpen = panel !== null;
   const mobilePanelKind: MobilePanelKind = panel ?? 'cards';
   const trackWorkActions = [
@@ -262,11 +254,11 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   /* The desktop panel goes through `core/view`: one derivation, one traversal, one painter. This file may not spell a projection marker; `desktop-projection.test.tsx` scans for that. */
   /* `activity` is the track itself: `Track` carries the overlay-derived
      `cards` verdicts, and that field is all the derivation is typed to read. */
-  const panelView = deriveTrackPageView({ cards, existingCardIds, tasks, activity: track, openableCards });
+  const panelView = deriveTrackPageView({ terminals, existingSessionIds, tasks, activity: track });
   const desktopConversations = conversationContextList ?? conversationList;
   const hasDesktopConversations = desktopConversations !== undefined || onStartConversation !== undefined;
   const [workbenchOpen, setWorkbenchOpen] = useState<boolean>();
-  const desktopPainter = makeDesktopPainter({ cardsAction, onOpenCard, onOpenTask, onDeleteCard, onSetWorkbench, progressDisclosure,
+  const desktopPainter = makeDesktopPainter({ cardsAction, onOpenCard, onOpenTask, onDeleteCard, progressDisclosure,
     workbenchDisclosure: { open: workbenchOpen, onOpenChange: setWorkbenchOpen },
     suppressEmpty: hasDesktopConversations || recentFiles !== undefined || panelHeader !== undefined,
   });
@@ -435,11 +427,11 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   return (
     <section
       ref={pageRef}
-      className={`${styles.page} ${fillReading ? styles.fillReading : ''} ${closeSurface !== undefined ? styles.pageBoard : ''} ${fileOpen ? styles.pageFile : ''}`}
+      className={`${styles.page} ${fillReading ? styles.fillReading : ''} ${closeSurface !== undefined ? styles.pageOverlay : ''} ${fileOpen ? styles.pageFile : ''}`}
       data-nc-track-page=""
       data-nc-scrolled={pageScrolled ? '' : undefined}
       onScroll={(event) => {
-        if (!fileOpen && !boardOpen) reportOffset.current = event.currentTarget.scrollTop;
+        if (!fileOpen) reportOffset.current = event.currentTarget.scrollTop;
         const mobileHeading = scrollTitleInHeader ? mobileDocHeaderRef.current : null;
         const next = mobileHeading === null
           ? event.currentTarget.scrollTop > (mastheadRef.current?.offsetHeight || 72)
@@ -485,7 +477,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
             ) : titleBlock}
           </>
         }
-        meta={!compactViewport && !boardOpen && onShareTrack !== undefined && <Button ref={shareTriggerRef}
+        meta={!compactViewport && onShareTrack !== undefined && <Button ref={shareTriggerRef}
           isIconOnly label="Share" tooltip="Share" variant="ghost" size="sm" icon={<Icon name="share" size="sm" />} className={styles.shareTrigger}
           onClick={() => onShareTrack({ kind: 'anchor', anchor: { ref: shareTriggerRef }, unavailable: 'surface-center' })} />}
         actions={(
@@ -554,8 +546,6 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
       <div className={styles.workspace}>
       <div
         className={hideEmptyPanel ? `${styles.content} ${styles.contentWithoutPanel}` : styles.content}
-        aria-hidden={boardOpen ? true : undefined}
-        inert={boardOpen}
       >
         <div className={styles.doc} inert={fileViewer !== undefined} aria-hidden={fileViewer !== undefined ? true : undefined}>
           {usesMastheadHost && (
@@ -696,7 +686,6 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
       {fileViewer !== undefined && <LayerDepthProvider>
         <div className={styles.fileSurface}>{fileViewer.render(hasBackFocus)}</div>
       </LayerDepthProvider>}
-      {board}
       </div>
 
       {compactViewport && !conversationOpen && !mobilePanelObscured

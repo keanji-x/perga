@@ -15,7 +15,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { RECHECK_TEXT,unavailableCreationNote } from '../../../../core/domain/agent-providers.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { createAppRouter } from '../router/public.tsx';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { settingsSectionForPath } from './settings-overlay.tsx';
 
@@ -70,7 +69,7 @@ function renderPlanners(recheck?: () => Promise<ApiTransportResponse>,
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(queryKeys.modelCatalog({ kind: 'provider', provider: 'claude' }), { models: [], modelCatalog: [] });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
   });
   router.update({ history: createMemoryHistory({ initialEntries: ['/settings/planners'] }) });
   render(

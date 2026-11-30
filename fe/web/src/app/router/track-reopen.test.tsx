@@ -13,7 +13,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import type { TrackDto } from '../../../../core/api/perga-v1.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 afterEach(cleanup);
 
@@ -55,7 +54,7 @@ function renderTrack(closedAt: number | null, { failRefetch = false } = {}): Har
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
   });
   router.update({ history: createMemoryHistory({ initialEntries: ['/track/w1'] }) });
 

@@ -11,7 +11,6 @@ import type { ApiRequest, ApiTransportPort, ApiTransportResponse } from '../../.
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { withReadReceipts } from '../providers/read-receipts-fixture.tsx';
 
 afterEach(() => {
@@ -62,7 +61,7 @@ function renderApp(managed = false, createdTitle: string | null = null) {
     },
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: ['/track/w1'] }) });
   render(
     <QueryClientProvider client={client}>

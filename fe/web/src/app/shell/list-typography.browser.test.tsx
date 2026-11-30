@@ -1,4 +1,3 @@
-import { terminalPanelItem } from '../../../../core/domain/panel-item.ts';
 import '../../styles/entry.css';
 import { cleanup, render } from '@testing-library/react';
 import { page } from 'vitest/browser';
@@ -25,16 +24,15 @@ function draw(selected = false) {
     pinnedAt: null, closedAt: null, createdAt: 1, updatedAt: 1, ...NEUTRAL_ACTIVITY,
   }));
   const view = deriveTrackPageView({
-    existingCardIds: new Set(['card-0', 'card-1']),
-    cards: ['Card first', 'Card second'].map((title, i) => terminalPanelItem({
+    existingSessionIds: new Set(['card-0', 'card-1']),
+    terminals: ['Card first', 'Card second'].map((title, i) => ({
       id: `card-${i}`, trackId: 'track-0', title, cwd: '/tmp', status: 'running', createdAtMs: 1,
-    }, i)),
+    })),
     tasks: ['Task first', 'Task second'].map((key, i) => ({
       blockId: `task-${i}`, key, state: 'ready', declaration: null, status: 'running', statusDetail: null,
       kind: 'codex', workerCardId: null, pendingReason: null,
     })),
     activity: NEUTRAL_ACTIVITY,
-    openableCards: new Set(),
   });
   render(receipts.wrap(<div style={{ display: 'flex', gap: 32 }}>
     <div style={{ inlineSize: 240, background: 'var(--surface-navigation)' }}><Sidebar areas={[area]} tracksByArea={new Map([[area.id, tracks]])}
@@ -76,9 +74,9 @@ it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side p
   assertRole(chat, '--type-ui');
   const quietInk = render(<span style={{ color: 'var(--text-3)' }} />).container.firstElementChild!;
   expect(getComputedStyle(chat).color).toBe(getComputedStyle(quietInk).color);
-  const workbenchTitle = element(document.querySelector<HTMLElement>('section[aria-label="Workbench"] h2'));
+  const workbenchTitle = element(document.querySelector<HTMLElement>('section[aria-label="Terminals"] h2'));
   const progressTitle = element(document.querySelector<HTMLElement>('[data-nc-work-inventory] h2'));
-  expect(workbenchTitle.textContent).toBe('Workbench');
+  expect(workbenchTitle.textContent).toBe('Terminals');
   expect(progressTitle.textContent).toBe('Progress');
   assertRole(element(workbenchTitle.querySelector('button')), '--type-companion');
   assertRole(progressTitle, '--type-metadata');
@@ -101,8 +99,8 @@ it('uses configured sidebar density and uses compact single-line contextual tool
   expect(today.getBoundingClientRect().height).toBeCloseTo(30, 0);
   expect(recipes.getBoundingClientRect().height).toBeCloseTo(30, 0);
   expect(area.getBoundingClientRect().height).toBeCloseTo(30, 0);
-  const panelHeader = element(document.querySelector<HTMLElement>('[data-nc-module="cards"] section[aria-label="Workbench"] h2')).parentElement!;
-  expect(element(document.querySelector<HTMLElement>('[data-nc-module="cards"] [data-nc-card-inventory]')).getBoundingClientRect().top
+  const panelHeader = element(document.querySelector<HTMLElement>('[data-nc-module="cards"] section[aria-label="Terminals"] h2')).parentElement!;
+  expect(element(document.querySelector<HTMLElement>('[data-nc-module="cards"] [data-nc-terminal-inventory]')).getBoundingClientRect().top
     - panelHeader.getBoundingClientRect().bottom).toBeCloseTo(0, 0);
 
   expect(element(document.querySelector<HTMLElement>('[title="Work"]')).getBoundingClientRect().left).toBeCloseTo(element(document.querySelector<HTMLElement>('[title="Left first"]')).getBoundingClientRect().left, 1);

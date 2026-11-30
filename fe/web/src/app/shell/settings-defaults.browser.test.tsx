@@ -11,7 +11,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 import { createAppRouter } from '../router/public.tsx';
 import { fixtureBootstrap } from '../router/session-contract-fixture.ts';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { ThemeProvider, type ResolvedTheme } from '../theme/public.tsx';
 
 const PROVIDER = 'planners.default_provider';
@@ -79,7 +78,7 @@ function openPlanners(theme: ResolvedTheme, { rejectTimeout = false, acknowledge
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const unauth = createUnauthorizedChannel({ enqueue: task => task() });
   const router = createAppRouter({ transport, unauthorized: unauth, client,
-    cards: bootTestCardRuntime(), prepareReport: prepareReportDocument });
+    prepareReport: prepareReportDocument });
   router.update({ history: createMemoryHistory({ initialEntries: ['/settings/planners'] }) });
   render(<QueryClientProvider client={client}>
     <ThemeProvider storage={{ getItem: () => theme, setItem: () => undefined }}>

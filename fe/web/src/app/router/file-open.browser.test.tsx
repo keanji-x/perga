@@ -9,7 +9,7 @@ import { decodeEventFrame } from '../../../../core/events/protocol.ts';
 import { EventStream, type EventStreamSink } from '../../systems/events/event-stream.ts';
 import { renderCommandFixture } from './composer-command-fixture.tsx';
 import { fixtureSnapshot, fixtureTrack, fixtureWidgetReport } from './session-contract-fixture.ts';
-import { setupWorkbench, terminalCard } from './terminal-workbench-fixture.tsx';
+import { setupWorkbench, terminal as terminalFixture } from './terminal-workbench-fixture.tsx';
 import { workbenchSockets } from './terminal-workbench-socket-fixture.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); vi.unstubAllGlobals(); });
@@ -736,7 +736,7 @@ it.each([
   await page.viewport(width, 850);
   const { router } = fileFixture({ initial: '/track/daily?' + search, reply(request) {
     if (request.path !== '/api/v1/tracks/daily/terminals') return undefined;
-    const terminal = terminalCard('detail', { source: 'manual', inWorkbench: false }, 'daily').terminal;
+    const terminal = terminalFixture('detail', { trackId: 'daily' });
     return { status: 200, statusText: 'OK', body: [terminal] };
   } });
   await expect.poll(() => router.history.location.search).toBe('?' + search);
@@ -789,7 +789,7 @@ it('opens Quick Open with Ctrl+P on the terminal toolbar and leaves Ctrl+P to xt
   await page.viewport(1512, 950);
   const { sockets, Socket } = workbenchSockets();
   vi.stubGlobal('WebSocket', Socket);
-  setupWorkbench({ cards: [terminalCard('shell', { source: 'manual', inWorkbench: true })] });
+  setupWorkbench({ terminals: [terminalFixture('shell')] });
   await page.getByRole('button', { name: /^shell/ }).click();
   await waitFor(() => expect(sockets).toHaveLength(1));
   act(() => sockets[0].open());

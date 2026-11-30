@@ -15,7 +15,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import type { SystemUpgradeStore } from '../../../../core/domain/system-upgrade.ts';
 import { SystemUpgradeProvider,useSystemUpgradeStore } from '../providers/connection-status.tsx';
 import { createAppRouter } from '../router/public.tsx';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { settingsSectionForPath } from './settings-overlay.tsx';
 
@@ -59,7 +58,7 @@ function ObserveUpgradeStore({ observe }: Readonly<{ observe: (store: SystemUpgr
 function renderApp(initialEntry: string, transport = defaultTransport, observeUpgrade?: (store: SystemUpgradeStore) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
   });
   router.update({ history: createMemoryHistory({ initialEntries: [initialEntry] }) });
   render(

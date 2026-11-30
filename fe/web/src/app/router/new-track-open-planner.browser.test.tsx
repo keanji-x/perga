@@ -15,7 +15,6 @@ import { sessionPage } from './conversation-session-data.ts';
 import { createAppRouter } from './public.tsx';
 import { fixtureBootstrap, fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 import { createMemoryStorage } from './share-reuse-fixture.ts';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 afterEach(cleanup);
 
@@ -50,7 +49,7 @@ it.each(['report', 'workspace-pending'] as const)(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const submittedStorage = createMemoryStorage();
   const router = createAppRouter({
-    client, transport, prepareReport: prepareReportDocument, cards: bootTestCardRuntime(),
+    client, transport, prepareReport: prepareReportDocument,
     unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }),
     submittedStorage: () => submittedStorage,
   });

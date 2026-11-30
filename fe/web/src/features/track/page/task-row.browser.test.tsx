@@ -34,18 +34,17 @@ function renderTasks(
       <TrackPage
         mobilePanelObscured={false}
         track={track}
-        cards={[]}
+        terminals={[]}
         tasks={tasks}
         /* `assigned`'s worker is drawable here; the case with no card sets
            `workerCardId: null` on the task itself. */
-        openableCards={new Set(['c-4'])}
         onOpenCard={onOpenCard}
         onOpenTask={onOpenTask}
         canReopenTrack={false}
         canCloseTrack={false}
         onRenameTrack={vi.fn()}
         closedControl={{ pending: false, setClosed: () => Promise.resolve(true), feedback: { error: null, clear: () => undefined, run: () => Promise.resolve(true) } }}
-        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingCardIds={new Set(['c-4'])}
+        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingSessionIds={new Set(['c-4'])}
       />
     </div>,
   );

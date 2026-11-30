@@ -75,7 +75,7 @@ describe('writes never queue an offline submission', () => {
     ['track pin', ({ track }) => track.setPinned('w1', 'c1', true, 1)],
     ['track close', ({ track }) => track.patch('w1', 'c1', { closed: true })],
     ['track delete', ({ track }) => track.remove('w1', 'c1')],
-    ['card delete', ({ track }) => track.removeCard('w1', 'card-1')],
+    ['terminal delete', ({ track }) => track.removeTerminal('w1', 'card-1')],
     ['area delete', ({ area }) => area.remove('c1')],
     ['ask answer', ({ track }) => track.answerAsk('w1', 1, [{ option: 0 }])],
   ];
@@ -312,7 +312,7 @@ describe('delete mutation wiring', () => {
 
   it.each([
     ['track delete', (mutations: ReturnType<typeof useTrackMutations>) => mutations.remove('w1', 'c1')],
-    ['card delete', (mutations: ReturnType<typeof useTrackMutations>) => mutations.removeCard('w1', 'card-a')],
+    ['terminal delete', (mutations: ReturnType<typeof useTrackMutations>) => mutations.removeTerminal('w1', 'card-a')],
   ] as const)('%s aborts an active track-overlay read before the replacement starts', async (_name, remove) => {
     const signals: AbortSignal[] = [];
     const order: string[] = [];
@@ -539,7 +539,7 @@ describe('tool inventory mutation cache writes', () => {
     const { client, result } = mounted(transport);
     client.setQueryData(queryKeys.trackTools('w1'), tools);
 
-    await act(() => result.current.removeCard('w1', 'card-a'));
+    await act(() => result.current.removeTerminal('w1', 'card-a'));
 
     const after = client.getQueryData<typeof tools>(queryKeys.trackTools('w1'));
     expect(after?.map((card) => card.id)).toEqual(['card-b']);
@@ -559,7 +559,7 @@ describe('tool inventory mutation cache writes', () => {
     const { client, result } = mounted(transport);
     client.setQueryData(queryKeys.trackTools('w1'), tools);
 
-    await act(() => expect(result.current.removeCard('w1', 'card-a')).rejects.toBeInstanceOf(ApiError));
+    await act(() => expect(result.current.removeTerminal('w1', 'card-a')).rejects.toBeInstanceOf(ApiError));
 
     expect(client.getQueryData<typeof tools>(queryKeys.trackTools('w1'))?.map((card) => card.id)).toEqual(['card-b']);
     expect(reads).toBe(0);
@@ -575,7 +575,7 @@ describe('tool inventory mutation cache writes', () => {
       };
       const { client, result } = mounted(transport);
       client.setQueryData(queryKeys.trackTools('w1'), tools);
-      await act(() => expect(result.current.removeCard('w1', 'card-a')).rejects.toBeInstanceOf(ApiError));
+      await act(() => expect(result.current.removeTerminal('w1', 'card-a')).rejects.toBeInstanceOf(ApiError));
       expect(client.getQueryData<typeof tools>(queryKeys.trackTools('w1'))?.map((card) => card.id))
         .toEqual(['card-a', 'card-b']);
     }
@@ -584,7 +584,7 @@ describe('tool inventory mutation cache writes', () => {
   it('leaves an inventory it has no copy of alone rather than inventing one', async () => {
     const transport: ApiTransportPort = { send: () => Promise.resolve(ok(undefined)) };
     const { client, result } = mounted(transport);
-    await act(() => result.current.removeCard('w1', 'card-a'));
+    await act(() => result.current.removeTerminal('w1', 'card-a'));
     expect(client.getQueryData(queryKeys.trackTools('w1'))).toBeUndefined();
   });
 });

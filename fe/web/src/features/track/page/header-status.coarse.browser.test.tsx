@@ -3,7 +3,7 @@ import { page as browserPage, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import '../../../styles/entry.css';
 import { TrackPage } from './public.tsx';
-import { openableCardsOf, renderPage, track } from './test-fixtures.tsx';
+import { renderPage, track } from './test-fixtures.tsx';
 afterEach(() => { cleanup(); document.body.replaceChildren(); });
 it('shows blocked activity at the mobile chat entry without floating notifications', async () => {
   await browserPage.viewport(390, 844);
@@ -27,10 +27,10 @@ it('omits the redundant mobile chat icon button beside the report composer dock 
   );
   const baseProps = {
     mobilePanelObscured: false,
-    cards: [],
-    existingCardIds: new Set<string>(),
+    terminals: [],
+    existingSessionIds: new Set<string>(),
     tasks: [],
-    openableCards: openableCardsOf([], []),
+
     canReopenTrack: false,
     canCloseTrack: false,
     onRenameTrack: vi.fn(),

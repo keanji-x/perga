@@ -73,8 +73,8 @@ describe('the panel card, against a scrolling report', () => {
             <div className={styles.content}>
               <div className={styles.doc} />
               <aside className={styles.panel} data-nc-panel="">
-                <PanelCard>{paintDesktopPanel(makeDesktopPainter({}), deriveTrackPageView({ existingCardIds: new Set<string>(),
-                  cards: [], activity: NEUTRAL_ACTIVITY, openableCards: new Set(),
+                <PanelCard>{paintDesktopPanel(makeDesktopPainter({}), deriveTrackPageView({ existingSessionIds: new Set<string>(),
+                  terminals: [], activity: NEUTRAL_ACTIVITY,
                   tasks: Array.from({ length: 30 }, (_, index) => ({
                     blockId: `task-${index}`, key: `Task ${index}`, state: 'ready',
                     declaration: null, status: 'running', statusDetail: null,

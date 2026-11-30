@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportTaskRow } from '../domain/track-task-inventory.js';
 import { NEUTRAL_ACTIVITY } from '../domain/track.js';
-import type { PanelItem } from '../domain/panel-item.js';
 import { deriveTrackPageView } from './track-page.js';
 
-const worker = (id: string): PanelItem => ({ panelType: 'custom' as const,
-  id, trackId: 'track', kind: 'terminal', title: id, sort: 0,
-  payload: {  }, presentation: { source: 'manual', inWorkbench: false },
-  removable: true, createdAtMs: 0, updatedAtMs: 0,
-});
 const task = (blockId: string, workerCardId: string | null, status = 'done'): ReportTaskRow => ({
   blockId, key: blockId, state: 'ready', declaration: null, status, statusDetail: null,
   kind: 'terminal', workerCardId, pendingReason: null,
@@ -17,24 +11,24 @@ const task = (blockId: string, workerCardId: string | null, status = 'done'): Re
 describe('Progress after worker deletion', () => {
   it.each(['done', 'failed', 'running'])('removes a %s worker entry while retaining its task source', status => {
     const tasks = [task('build', 'worker', status)];
-    const before = deriveTrackPageView({ cards: [worker('worker')], tasks,
-      activity: NEUTRAL_ACTIVITY, openableCards: new Set(['worker']), existingCardIds: new Set(['worker']) });
+    const before = deriveTrackPageView({ terminals: [], tasks,
+      activity: NEUTRAL_ACTIVITY, existingSessionIds: new Set(['worker']) });
     expect(before.desktop.rowModules[0].rows.map(row => row.id)).toEqual(['task:build']);
-    const after = deriveTrackPageView({ cards: [], tasks, activity: NEUTRAL_ACTIVITY,
-      openableCards: new Set<string>(), existingCardIds: new Set<string>() });
+    const after = deriveTrackPageView({ terminals: [], tasks, activity: NEUTRAL_ACTIVITY,
+      existingSessionIds: new Set<string>() });
     expect(after.desktop.rowModules[0].rows).toEqual([]);
     expect(after.rowModules[0].rows.map(row => row.id)).toEqual(['build']);
   });
 
-  it('keeps workers that exist outside the visible or openable card subset', () => {
-    const view = deriveTrackPageView({ cards: [], tasks: [task('headless-task', 'headless')],
-      activity: NEUTRAL_ACTIVITY, openableCards: new Set<string>(), existingCardIds: new Set(['headless']) });
+  it('keeps workers that exist that have a session but no terminal', () => {
+    const view = deriveTrackPageView({ terminals: [], tasks: [task('headless-task', 'headless')],
+      activity: NEUTRAL_ACTIVITY, existingSessionIds: new Set(['headless']) });
     expect(view.desktop.rowModules[0].rows.map(row => row.id)).toEqual(['task:headless-task']);
   });
 
   it('keeps tasks with no assigned worker', () => {
-    const view = deriveTrackPageView({ cards: [], tasks: [task('queued', null, 'pending'), task('spawn-failed', null, 'failed')],
-      activity: NEUTRAL_ACTIVITY, openableCards: new Set<string>(), existingCardIds: new Set<string>() });
+    const view = deriveTrackPageView({ terminals: [], tasks: [task('queued', null, 'pending'), task('spawn-failed', null, 'failed')],
+      activity: NEUTRAL_ACTIVITY, existingSessionIds: new Set<string>() });
     expect(view.desktop.rowModules[0].rows.map(row => row.id)).toEqual(['task:queued', 'task:spawn-failed']);
   });
 
@@ -43,15 +37,15 @@ describe('Progress after worker deletion', () => {
       sessionId: 'attempt-2', runCount: 2, status: 'running', label: 'Running', statusDetail: null,
       workerCardId, blockingReason: null, createdAtMs: 1, finishedAtMs: null,
     } };
-    const view = deriveTrackPageView({ cards: [worker('new-worker')], tasks: [current],
-      activity: NEUTRAL_ACTIVITY, openableCards: new Set(['new-worker']), existingCardIds: new Set(['new-worker']) });
+    const view = deriveTrackPageView({ terminals: [], tasks: [current],
+      activity: NEUTRAL_ACTIVITY, existingSessionIds: new Set(['new-worker']) });
     expect(view.desktop.rowModules[0].rows.map(row => row.id)).toEqual(['task:recovered']);
   });
 
   it('removes shared deleted-worker entries and preserves other workers', () => {
-    const view = deriveTrackPageView({ cards: [worker('retained')],
+    const view = deriveTrackPageView({ terminals: [],
       tasks: [task('older', 'deleted'), task('newer', 'deleted'), task('retained-task', 'retained')],
-      activity: NEUTRAL_ACTIVITY, openableCards: new Set(['retained']), existingCardIds: new Set(['retained']) });
+      activity: NEUTRAL_ACTIVITY, existingSessionIds: new Set(['retained']) });
     expect(view.desktop.rowModules[0].rows.map(row => row.id)).toEqual(['task:retained-task']);
     expect(view.rowModules[0].rows).toHaveLength(3);
   });

@@ -34,7 +34,6 @@ import { createUiPreferences, type UiPreferenceStorage } from '../providers/ui-p
 import { createReadReceiptsKernel, type ReadReceiptsKernel } from '../providers/read-receipts-fixture.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { RAIL_COLLAPSE_QUERY } from '../../styles/breakpoints.ts';
 
 /* A send's automatic retries wait no real time here; how long they back off is not under test. */
@@ -137,7 +136,7 @@ function setup(reply?: Reply, storage?: UiPreferenceStorage, receipts?: ReadRece
     },
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, structuralSharing: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime(), uiPreferences: createUiPreferences(storage) });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, uiPreferences: createUiPreferences(storage) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={themeStorage}>
     <RouterProvider router={router} />
   </ThemeProvider></QueryClientProvider>);

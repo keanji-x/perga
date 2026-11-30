@@ -21,7 +21,6 @@ import { createStorageKey } from '../../../../core/keys/storage.ts';
 import { PLANNER_OPEN_STATE_KEY } from './navigation.ts';
 import { createMemoryStorage } from './share-reuse-fixture.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 const IDENTITY = { userId: 'track-create-owner', displayName: 'Owner', username: 'owner', expiresAtMs: 2000000000000, mode: 'owner', role: 'owner', sessionId: 'one' } as const;
 const DRAFT_KEY = createStorageKey('track-create-v1', IDENTITY.userId, 'c1');
@@ -230,7 +229,7 @@ function harness(options: {
   if (!options.reload) window.history.pushState({}, '', `${options.path ?? '/'}`);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
     submittedStorage: options.submittedStorage === undefined ? undefined : () => options.submittedStorage!,
   });
   options.configureRouter?.(router);

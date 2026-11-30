@@ -40,16 +40,15 @@ describe('a withdrawn declaration on the mobile Tasks page', () => {
       <TrackPage
         mobilePanelObscured={false}
         track={track}
-        cards={[]}
+        terminals={[]}
         tasks={TASKS}
-        openableCards={new Set()}
         panel="tasks"
         onOpenTask={vi.fn()}
         canReopenTrack={false}
         canCloseTrack={false}
         onRenameTrack={vi.fn()}
         closedControl={{ pending: false, setClosed: () => Promise.resolve(true), feedback: { error: null, clear: () => undefined, run: () => Promise.resolve(true) } }}
-        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingCardIds={new Set<string>()}
+        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingSessionIds={new Set<string>()}
       />,
     );
 

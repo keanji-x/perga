@@ -16,7 +16,6 @@ import { createAppRouter } from './public.tsx';
 import { fixtureBootstrap, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 import { sessionPage } from './conversation-session-data.ts';
 import { createMemoryStorage } from './share-reuse-fixture.ts';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 it('opens a confirmed Track after Chromium reloads the draft page', async () => {
   await page.viewport(1280, 800);
@@ -58,7 +57,7 @@ it('opens a confirmed Track after Chromium reloads the draft page', async () => 
     const doc = frame.contentDocument!;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const router = createAppRouter({
-      client, transport, prepareReport: prepareReportDocument, cards: bootTestCardRuntime(),
+      client, transport, prepareReport: prepareReportDocument,
       unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }),
       submittedStorage: frameStorage,
     });

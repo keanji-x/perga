@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { NEUTRAL_ACTIVITY } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import { MARKER } from '../../../../../core/view/panel.ts';
 import type { PanelRow, RowModuleView } from '../../../../../core/view/panel.ts';
 import { deriveTrackPageView } from '../../../../../core/view/track-page.ts';
@@ -15,21 +15,19 @@ import { checkProjectionIn } from '../../../../../tools/projection/public.ts';
 import type { TrackPageProps } from './public.tsx';
 import { makeDesktopPainter } from './desktop-painter.tsx';
 import pageSource from './public.tsx?raw';
-import { openInventoryDisclosures, captureContextProjection, manualCard as card, openableCardsOf, renderPage } from './test-fixtures.tsx';
+import { openInventoryDisclosures, captureContextProjection, terminalFixture, renderPage } from './test-fixtures.tsx';
 
 afterEach(cleanup);
 
-const CARDS: readonly PanelItem[] = [
+const CARDS: readonly TerminalDto[] = [
   /* Titled and removable: `title !== kind`, a `kind` carrier of its own, and
      with `onDeleteCard` passed, both of `delete-card`'s sentences. */
-  card({ id: 'card-1', kind: 'terminal', title: 'Build log', removable: true }),
+  terminalFixture({ id: 'card-1', title: 'Build log' }),
   /* Untitled and kernel-owned: `kind === null`, one badge, no delete. */
-  card({ id: 'card-2', kind: 'harness', title: null, removable: false }),
+  terminalFixture({ id: 'card-2', title: 'Terminal' }),
   /* Kernel-owned with a live session no task names, as the planner card is: both badges, a session status. */
-  card({
-    id: 'card-3', kind: 'claude', title: 'Planner', removable: false,
-    terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' },
-  }),
+  terminalFixture({ id: 'card-3', title: 'Planner',
+    status: 'running' }),
 ];
 
 const TASKS: readonly ReportTaskRow[] = [
@@ -37,7 +35,7 @@ const TASKS: readonly ReportTaskRow[] = [
      card, so the kind is a control and carries `open-card`. */
   {
     blockId: 'block-1', key: 'alpha-gate', state: 'ready', declaration: null,
-    status: 'running', statusDetail: 'step 2 of 3', kind: 'codex', workerCardId: 'card-1', pendingReason: null,
+    status: 'running', statusDetail: 'step 2 of 3', kind: 'codex', workerCardId: 'card-worker', pendingReason: null,
   },
   /* Withdrawn: a struck declaration badge, no kind, no status. */
   {
@@ -65,8 +63,8 @@ function desktopPanel(container: Element): Element {
 }
 
 const ALL_MODULES: readonly RowModuleView[] = [
-  ...deriveTrackPageView({ existingCardIds: new Set(CARDS.map(card => card.id)), cards: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(CARDS, TASKS) }).desktop.rowModules,
-  ...deriveTrackPageView({ existingCardIds: new Set<string>(), cards: [], tasks: [], activity: NEUTRAL_ACTIVITY, openableCards: new Set() }).desktop.rowModules,
+  ...deriveTrackPageView({ existingSessionIds: new Set(['card-worker']), terminals: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY }).desktop.rowModules,
+  ...deriveTrackPageView({ existingSessionIds: new Set<string>(), terminals: [], tasks: [], activity: NEUTRAL_ACTIVITY }).desktop.rowModules,
 ];
 const ALL_ROWS: readonly PanelRow[] = ALL_MODULES.flatMap((module) => [...module.rows]);
 
@@ -123,33 +121,33 @@ beforeAll(() => {
 
 describe('the rendered desktop panel projects its view model faithfully', () => {
   it('with cards and tasks, a delete handler, and every row shape above', async () => {
-    const { container } = renderPage({ cards: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
-    const view = deriveTrackPageView({ existingCardIds: new Set(CARDS.map(card => card.id)), cards: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(CARDS, TASKS) });
+    const { container } = renderPage({ terminals: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
+    const view = deriveTrackPageView({ existingSessionIds: new Set(['card-worker']), terminals: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY });
     expect(checkProjectionIn(painter(), view.desktop.rowModules, await captureContextProjection(desktopPanel(container)))).toEqual([]);
   });
 
   it('with both modules empty', async () => {
-    const { container } = renderPage({ cards: [], tasks: [] });
-    const view = deriveTrackPageView({ existingCardIds: new Set<string>(), cards: [], tasks: [], activity: NEUTRAL_ACTIVITY, openableCards: new Set() });
+    const { container } = renderPage({ terminals: [], tasks: [] });
+    const view = deriveTrackPageView({ existingSessionIds: new Set<string>(), terminals: [], tasks: [], activity: NEUTRAL_ACTIVITY });
     expect(checkProjectionIn(painter(), view.desktop.rowModules, await captureContextProjection(desktopPanel(container)))).toEqual([]);
   });
 
   it('with no delete handler, so no row carries a delete action', async () => {
-    const { container } = renderPage({ cards: CARDS, tasks: TASKS });
-    const view = deriveTrackPageView({ existingCardIds: new Set(CARDS.map(card => card.id)), cards: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(CARDS, TASKS) });
+    const { container } = renderPage({ terminals: CARDS, tasks: TASKS });
+    const view = deriveTrackPageView({ existingSessionIds: new Set(['card-worker']), terminals: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY });
     const noDelete = makeDesktopPainter({ onOpenCard: vi.fn(), onOpenTask: vi.fn() });
     expect(checkProjectionIn(noDelete, view.desktop.rowModules, await captureContextProjection(desktopPanel(container)))).toEqual([]);
-    expect(view.desktop.rowModules.find(module => module.key === 'work')!.rows.some((row) =>
+    expect(view.desktop.rowModules.find(module => module.key === 'cards')!.rows.some((row) =>
       row.actions.some((action) => action.kind === 'delete-card'))).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Delete card Build log' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete terminal Build log' })).toBeNull();
   });
 
   it('is not vacuous: the marked rows are in the desktop subtree', () => {
-    const { container } = renderPage({ cards: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
     const root = desktopPanel(container);
     expect(MARKER.row).toBe('data-nc-row');
     expect(MARKER.module).toBe('data-nc-module');
-    expect(root.querySelectorAll('[data-nc-row]').length).toBe(CARDS.length + TASKS.length - 1);
+    expect(root.querySelectorAll('[data-nc-row]').length).toBe(CARDS.length + TASKS.length);
     expect(root.querySelectorAll('[data-nc-module]').length).toBe(2);
   });
 });

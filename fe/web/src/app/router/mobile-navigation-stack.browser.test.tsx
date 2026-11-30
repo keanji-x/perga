@@ -277,23 +277,6 @@ it('returns directly from password setup to Workspace', async () => {
   } finally { app.close(); }
 });
 
-it('pops a pushed card so the next Back leaves the report', async () => {
-  await page.viewport(390, 844);
-  const app = await nativeFixture('/', { reply: memoryReply });
-  try {
-    await button('All').click();
-    await openProject();
-    await app.at(track);
-    await app.router.navigate({ to: track, search: { card: 'terminal' } });
-    await app.at(`${track}?card=terminal`);
-    await back('Report').click();
-    await app.at(track);
-    expect(app.router.history.location.state.__TSR_index).toBe(2);
-    await back('Focus').click();
-    await app.at('/');
-  } finally { app.close(); }
-});
-
 it('uses native history to exit a desktop Settings visit in one step', async () => {
   await page.viewport(1280, 800);
   const app = await nativeFixture(`${track}?file=README.md`);
