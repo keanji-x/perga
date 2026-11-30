@@ -1,3 +1,4 @@
+import { ActivitySwitcher, type ActivitySwitcherProps } from './activity-switcher.tsx';
 import { Button } from '../../../ui/button/public.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { Divider } from '../../../ui/divider/public.tsx';
@@ -28,7 +29,7 @@ export function MemorySaveButton({ pending = false, disabled = false, tooltip = 
     isDisabled={pending || disabled} onClick={onSave} />;
 }
 
-export function ConversationSessionHeader({ session, state, taskId, readonlyReason, workerPaused, mcpHealth, compactEnabled, resetEnabled, onCompact, onReset, onArchive, childSwitcher }: Readonly<{
+export function ConversationSessionHeader({ session, state, taskId, readonlyReason, workerPaused, mcpHealth, compactEnabled, resetEnabled, onCompact, onReset, onArchive, childSwitcher, activitySwitcher }: Readonly<{
   session: AgentSessionDto | null;
   taskId: string | null;
   state: SessionItemsPageDto['state'] | null;
@@ -40,6 +41,7 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
   onCompact: () => void;
   onReset: () => void;
   onArchive?: () => void;
+  activitySwitcher?: ActivitySwitcherProps;
   childSwitcher?: Readonly<{ conversations: readonly Conversation[]; onSelect: (conversation: Conversation) => void }>;
 }>) {
   const roleLabel = session === null ? null : taskId !== null ? 'Worker' : session.isLead ? 'Primary' : 'Assistant';
@@ -66,6 +68,7 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
       {mcpHealth != null && <SessionNotice label="Tools disconnected" tone="error" />}
       {readonlyLabel !== null && <SessionNotice label={readonlyLabel} tone="muted" />}
     </div>
+    {activitySwitcher !== undefined && <ActivitySwitcher {...activitySwitcher} />}
     <DropdownMenu placement="below" alignment="end" button={{ label: 'Session actions', icon: <Icon name="more" size="sm" />, isIconOnly: true, variant: 'ghost', size: 'sm', className: styles.menuButton }}>
       {roleLabel !== null && <>
         <div className={styles.menuMeta} role="note">

@@ -32,6 +32,10 @@
     cursor: pointer;
   }
 
+  .roleSlot:has([data-nc-activity]) {
+    padding-inline: var(--space-2) var(--space-1);
+  }
+
   .roleSlot:hover,
   .roleSlot:focus-visible {
     background: var(--overlay-hover);

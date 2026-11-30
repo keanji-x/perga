@@ -1,3 +1,5 @@
+import { ActivityLocator } from './activity-locator.tsx';
+import type { TrackActivitySource } from '../../../../../core/domain/activity.ts';
 import { IconButton, Button } from '../../../ui/button/public.tsx';
 import { activityLabelOf } from '../../../../../core/domain/activity.ts';
 import inventoryStyles from './inventory.module.css';
@@ -50,7 +52,7 @@ import styles from './page.module.css';
 type MobilePanelKind = 'outline' | Exclude<RowModuleView['key'], 'work'> | 'conversations';
 
 export type TrackPageProps = Readonly<{
-  track: Pick<Track, 'id' | 'title' | 'closedAt' | 'working' | 'attention' | 'cards' | 'originTrackId'> & Partial<Pick<Track, 'isolation' | 'updatedAt' | 'cwd'>>;
+  track: Pick<Track, 'id' | 'title' | 'closedAt' | 'working' | 'attention' | 'cards' | 'originTrackId' | 'activitySources'> & Partial<Pick<Track, 'isolation' | 'updatedAt' | 'cwd'>>;
   onOpenOriginTrack?: (trackId: string) => void;
   /** Fill the reading column with an app-owned interactive surface. */
   fillReading?: boolean;
@@ -61,6 +63,7 @@ export type TrackPageProps = Readonly<{
   isReportEmpty?: boolean;
   /** Daily planning surfaces have no checkout isolation to explain. */
   showWorkspaceIsolation?: boolean;
+  onRevealActivitySource?: (source: TrackActivitySource) => void;
   /** Visit-scoped choice supplied by the route owner, independently for each Track. */
   progressDisclosure?: DesktopPainterDeps['progressDisclosure'];
   /** App-composed panel header: rendered at the top of the desktop card before Conversations, and before panelContent on compact screens. */
@@ -162,7 +165,7 @@ function rowModule(view: TrackPageView, key: RowModuleView['key']): RowModuleVie
 }
 
 export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
-  panelHeader, panelContent, progressDisclosure, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
+  panelHeader, panelContent, progressDisclosure, onRevealActivitySource, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
   shareLinks, onShareTrack, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
   cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
   panel = null, onOpenPanel, onClosePanel,
@@ -260,6 +263,9 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   const [workbenchOpen, setWorkbenchOpen] = useState<boolean>();
   const desktopPainter = makeDesktopPainter({ cardsAction, onOpenCard, onOpenTask, onDeleteCard, progressDisclosure,
     workbenchDisclosure: { open: workbenchOpen, onOpenChange: setWorkbenchOpen },
+    extraProgressSources: track.activitySources.filter(({ target }) => target.kind === 'task'
+      && !tasks.some(task => task.blockId === target.blockId)),
+    onRevealActivitySource,
     suppressEmpty: hasDesktopConversations || recentFiles !== undefined || panelHeader !== undefined,
   });
   const [desktopActionsOpen, setDesktopActionsOpen] = useState(false);
@@ -665,6 +671,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
           <PanelCard className={inventoryStyles.workCard} companion>
             <ContextFrame companion>
               {!compactViewport && panelHeader !== undefined && <div className={inventoryStyles.panelContext}>{panelHeader}</div>}
+              {onRevealActivitySource !== undefined && <ActivityLocator sources={track.activitySources} onReveal={onRevealActivitySource} />}
               {hasDesktopConversations && <ContextGroup title="Conversations" companion="conversations"
                 secondaryAction={onMarkAllConversationsRead === undefined ? undefined : <ContextAction
                   companion label="Mark all read" tooltip="Mark all read" icon="check-all" onClick={onMarkAllConversationsRead} />}

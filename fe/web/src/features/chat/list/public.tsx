@@ -6,7 +6,7 @@ import { useState } from '../../../ui/state/public.ts';
 import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ConversationGroups } from './groups.tsx';
-import { activityLabelOf, type ActivityState, type CardActivity } from '../../../../../core/domain/activity.ts';
+import { activityLabelOf, activityOrder, type ActivityState, type CardActivity } from '../../../../../core/domain/activity.ts';
 import { conversationName, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { deriveConversationList } from '../../../../../core/view/conversation-list.ts';
 import { ContextBranchToggle, ContextItem, ContextMoreRow } from '../../../ui/panel-card/context.tsx';
@@ -95,7 +95,6 @@ type CompanionActions = Readonly<{
   descriptionPrefix: string;
 }>;
 
-const activityOrder = Object.freeze({ failed: 0, attention: 1, working: 2, unread: 3, quiet: 4 } as const);
 const INITIAL_CHILDREN = 6;
 
 function CompanionList({ rows, ...actions }: CompanionActions & { rows: readonly ConversationRow[] }) {
@@ -112,6 +111,10 @@ function CompanionList({ rows, ...actions }: CompanionActions & { rows: readonly
     childrenByParent.set(parentId, children);
     return false;
   });
+  const branchOrder = (row: ConversationRow) => childrenByParent.get(row.conversation.id)
+    ?.reduce<number>((top, child) => Math.min(top, activityOrder[child.activity]), activityOrder[row.activity]) ?? activityOrder[row.activity];
+  roots.sort((a, b) => Number(b.conversation.isLead === true) - Number(a.conversation.isLead === true)
+    || branchOrder(a) - branchOrder(b));
   return <ul className={styles.companionList}>
     {roots.map(row => {
       const children = childrenByParent.get(row.conversation.id);
@@ -124,24 +127,28 @@ function CompanionList({ rows, ...actions }: CompanionActions & { rows: readonly
 
 function CompanionBranch({ row, children, ...actions }: CompanionActions & { row: ConversationRow; children: readonly ConversationRow[] }) {
   const branchId = useId();
-  const urgentIds = new Set(children.flatMap(({ conversation, activity }) =>
-    activity === 'failed' || activity === 'attention' ? [conversation.id] : []));
-  const [previousUrgentIds, setPreviousUrgentIds] = useState(urgentIds);
-  const [expanded, setExpanded] = useState(urgentIds.size > 0);
+  const activeChildIds = new Set(children.flatMap(({ conversation, activity }) =>
+    activityOrder[activity] <= activityOrder.working ? [conversation.id] : []));
+  const [previousActiveChildIds, setPreviousActiveChildIds] = useState(activeChildIds);
+  const [expanded, setExpanded] = useState(activeChildIds.size > 0);
   const [showAll, setShowAll] = useState(false);
-  const newlyUrgent = [...urgentIds].some(id => !previousUrgentIds.has(id));
-  if (newlyUrgent || urgentIds.size !== previousUrgentIds.size) {
-    setPreviousUrgentIds(urgentIds);
-    if (newlyUrgent) setExpanded(true);
+  const newlyActive = [...activeChildIds].some(id => !previousActiveChildIds.has(id));
+  if (newlyActive || activeChildIds.size !== previousActiveChildIds.size) {
+    setPreviousActiveChildIds(activeChildIds);
+    if (newlyActive) setExpanded(true);
   }
   const ordered = children.toSorted((a, b) => activityOrder[a.activity] - activityOrder[b.activity]);
   const childActivity = ordered[0].activity;
-  const activity = !expanded && activityOrder[childActivity] < activityOrder[row.activity] ? childActivity : row.activity;
-  const visible = showAll ? ordered : ordered.slice(0, INITIAL_CHILDREN);
-  const hiddenCount = ordered.length - INITIAL_CHILDREN;
+  const bubbledFromChild = !expanded && activeChildIds.size > 0
+    && activityOrder[childActivity] < activityOrder[row.activity];
+  const childActivityTitle = bubbledFromChild ? `Active in child: ${ordered[0].name}` : undefined;
+  const activity = bubbledFromChild ? childActivity : row.activity;
+  const visibleLimit = Math.max(INITIAL_CHILDREN, activeChildIds.size);
+  const visible = showAll ? ordered : ordered.slice(0, visibleLimit);
+  const hiddenCount = ordered.length - visibleLimit;
   return <li>
-    <CompanionRow row={row} activity={activity} count={expanded ? undefined : children.length}
-      disclosure={<ContextBranchToggle label={`Child conversations for ${row.name}`} controls={branchId} expanded={expanded}
+    <CompanionRow row={row} activity={activity} childActivityTitle={childActivityTitle} count={expanded ? undefined : children.length}
+      disclosure={<ContextBranchToggle label={`Child conversations for ${row.name}`} title={childActivityTitle} controls={branchId} expanded={expanded}
         onToggle={() => setExpanded(!expanded)} />} {...actions} />
     <ul className={styles.companionList} id={branchId} hidden={!expanded}>
       {expanded && visible.map(child => <li key={child.conversation.id}>
@@ -152,28 +159,29 @@ function CompanionBranch({ row, children, ...actions }: CompanionActions & { row
   </li>;
 }
 
-function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, child, count, disclosure, activity = row.activity }: CompanionActions & {
+function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, child, count, disclosure, childActivityTitle, activity = row.activity }: CompanionActions & {
   row: ConversationRow;
   child?: boolean;
   count?: number;
   disclosure?: ReactNode;
+  childActivityTitle?: string;
   activity?: ActivityState;
 }) {
   const { conversation, name } = row;
   const active = conversation.id === activeId;
   const primary = conversation.isLead === true;
   const role = primary ? 'Primary' : CONVERSATION_KIND_LABEL[conversation.kind];
-  const description = [name === role ? null : role, activity === 'working' ? null : activityLabelOf(activity)].filter(Boolean).join(' · ');
+  const description = [name === role ? null : role, childActivityTitle ?? (activity === 'working' ? null : activityLabelOf(activity))].filter(Boolean).join(' · ');
   const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
-  const suffix = primary ? (count === undefined ? 'Primary' : `Primary · ${count}`) : count;
+  const suffix = childActivityTitle !== undefined ? 'Child active' : primary ? (count === undefined ? 'Primary' : `Primary · ${count}`) : count;
   return <ContextConversationItem conversation={conversation} onArchive={onArchive}
     icon={primary ? 'primary' : 'chat'} label={name} companion={{ child, disclosure, suffix, activity }}
     trailing={activity === 'quiet' ? undefined : <ActivityIndicator state={activity} />}
     selected={active} buttonProps={{
-      'aria-label': `Conversation ${name}${activity === 'working' ? ', working' : ''}`,
+      'aria-label': `Conversation ${name}${row.activity === 'working' ? ', working' : ''}`,
       'aria-current': active ? 'true' : undefined,
       'aria-describedby': description ? descriptionId : undefined,
-      title: `${role}: ${name}`,
+      title: childActivityTitle ?? `${role}: ${name}`,
       onClick: () => onOpen(conversation),
     }} metadata={description ? <span hidden id={descriptionId}>{description}</span> : undefined} />;
 }

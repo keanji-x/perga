@@ -20,13 +20,16 @@ import type {
   ActionSupport, PanelRow, RowAction, RowModuleView, RowPainter, TrackPageView,
 } from '../../../../../core/view/panel.ts';
 import { executionActivityLabelOf, progressStatusLabel } from '../../../../../core/view/track-page.ts';
-import { activityLabelOf } from '../../../../../core/domain/activity.ts';
+import { activityLabelOf, activityOrder, type ActivityState, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { ActivityLocatorRow } from './activity-locator.tsx';
 import { PanelModule } from '../../../ui/panel-card/public.tsx';
 import { InventoryIcon, InventoryKind } from './inventory-kind.tsx';
 
 /** A row or an empty line, painted as far as it can be here; `paint` is called from `module()` and nowhere else. */
 type PendingLeaf = Readonly<{
   slot: 'row' | 'empty';
+  activity: ActivityState;
   needsAttention: (moduleKey: RowModuleView['key']) => boolean;
   group: (moduleKey: RowModuleView['key']) => InventoryGroupKey;
   paint: (moduleKey: RowModuleView['key']) => ReactNode;
@@ -41,6 +44,8 @@ export type DesktopLeaf = PendingLeaf | ModuleLeaf;
 export type DesktopPainterDeps = Readonly<{
   workbenchDisclosure?: Readonly<{ open: boolean | undefined; onOpenChange: (open: boolean) => void }>;
   progressDisclosure?: Readonly<{ open: boolean; onOpenChange: (open: boolean) => void }>;
+  extraProgressSources?: readonly TrackActivitySource[];
+  onRevealActivitySource?: (source: TrackActivitySource) => void;
   /** Other contextual content already gives the card its visible empty state. */
   suppressEmpty?: boolean;
   onOpenCard?: (cardId: string) => void;
@@ -174,6 +179,8 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
 
     row: (row) => ({
       slot: 'row',
+      activity: row.activity === 'failed' || row.activity === 'attention' ? row.activity
+        : row.status?.token === 'running' || row.status?.token === 'verifying' ? 'working' : row.activity ?? 'quiet',
       needsAttention: key => inventoryNeedsAttention(row, key),
       group: (key) => panelRowGroup(row, key),
       paint: (moduleKey) => moduleKey === 'tasks' ? taskRow(row, deps) : <ContextRow key={row.id} row={row} deps={deps} />,
@@ -181,6 +188,7 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
 
     empty: (text) => ({
       slot: 'empty',
+      activity: 'quiet',
       needsAttention: () => false,
       group: () => 'other',
       paint: (key) => <EmptyState key="empty" variant="compact" titleFieldMarker={FIELD.empty} {...inventoryEmptyContent(key, text)} />,
@@ -189,13 +197,27 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
     module: (parts) => {
       const children = () => parts.children.map((leaf) => finish(leaf, parts.key));
       const rows = parts.children.every((leaf) => leaf.slot === 'row');
+      const revealActivity = deps.onRevealActivitySource;
+      const extraProgress = revealActivity === undefined ? [] : deps.extraProgressSources ?? [];
+      const hasProgress = rows || extraProgress.length > 0;
+      const progressState = parts.children.reduce<ActivityState>((top, leaf) =>
+        leaf.slot === 'row' && activityOrder[leaf.activity] < activityOrder[top] ? leaf.activity : top,
+      extraProgress.length > 0 ? 'working' : 'quiet');
       const module = parts.key === 'work' ? <PanelModule key={parts.key} title={parts.title} bare
         moduleMarker={parts.key} titleFieldMarker={FIELD.moduleTitle}>
         <div data-nc-work-inventory="">
-          {!rows
+          {!hasProgress
             ? (deps.suppressEmpty ? <VisuallyHidden>{children()}</VisuallyHidden> : children())
-            : <ContextGroup title={parts.title} collapsible {...deps.progressDisclosure}>
-              {open => open ? <ContextList aria-label="Execution progress">{children()}</ContextList> : null}
+            : <ContextGroup title={parts.title} collapsible
+              collapsedIndicator={activityOrder[progressState] <= activityOrder.working
+                ? <ActivityIndicator state={progressState} spoken={activityLabelOf(progressState)} /> : undefined}
+              {...deps.progressDisclosure}>
+              {open => open ? <ContextList aria-label="Execution progress">
+                {rows && children()}
+                {revealActivity !== undefined && extraProgress.map(source => <li key={source.id}>
+                  <ActivityLocatorRow source={source} onReveal={revealActivity} />
+                </li>)}
+              </ContextList> : null}
             </ContextGroup>}
         </div>
       </PanelModule> : parts.key === 'cards' ? <PanelModule key={parts.key} title={parts.title} bare
@@ -231,7 +253,7 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
       );
       return {
         slot: 'module',
-        node: parts.key === 'work' && !rows && deps.suppressEmpty
+        node: parts.key === 'work' && !hasProgress && deps.suppressEmpty
           ? <VisuallyHidden key={parts.key} as="div" aria-hidden="true">{module}</VisuallyHidden>
           : module,
       };

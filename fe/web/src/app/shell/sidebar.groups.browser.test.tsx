@@ -107,7 +107,9 @@ it('aligns the secondary eyebrows and gives Area rows one leading disclosure che
         const disclosure = page.getByRole('button', { name: `${action} ${title}`, exact: true });
         const caption = disclosure.element().querySelector('[title]')!;
         const captionType = getComputedStyle(caption);
-        const glyphs = disclosure.element().querySelectorAll('svg');
+        const glyphs = disclosure.element().querySelectorAll('svg:not([data-nc-activity])');
+        const activity = disclosure.element().querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity');
+        expect(activity).toBe(action === 'Collapse' ? undefined : title === 'Focus' ? 'attention' : 'working');
         expect(glyphs).toHaveLength(1);
         const [chevron] = glyphs;
         expect(chevron.classList.contains('lucide-chevron-right')).toBe(true);

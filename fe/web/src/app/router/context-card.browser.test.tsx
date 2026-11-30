@@ -533,3 +533,29 @@ it('keeps the first six direct children on the shared grid and reveals the rest 
   await page.getByRole('button', { name: 'Conversation Child 2', exact: true }).click();
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: 'child-2' }));
 });
+
+it('keeps running children reachable and reopens a manually collapsed branch only for new activity', async () => {
+  await page.viewport(1400, 900);
+  const primary = { id: 'primary', provider: 'codex', trackId: 'w1', title: 'Primary', isLead: true,
+    kind: 'agent', state: 'idle', updatedAt: 10 } as const;
+  const conversations = [primary, ...Array.from({ length: 8 }, (_, index) => ({
+    ...primary, id: `child-${index}`, title: `Child ${index}`, isLead: false,
+    parentSessionId: primary.id, updatedAt: index,
+  }))];
+  const initial = Object.fromEntries(conversations.slice(1, -1).map(row => [row.id, 'working' as const]));
+  const draw = (cards: typeof initial) => <ChatList context onOpen={vi.fn()} conversations={conversations} cards={cards} />;
+  const view = render(draw(initial));
+  const toggle = page.getByRole('button', { name: 'Child conversations for Primary', exact: true });
+  await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+  const childRows = () => document.getElementById(toggle.element().getAttribute('aria-controls')!)
+    ?.querySelectorAll('[data-nc-companion-activity="working"]');
+  expect(childRows()).toHaveLength(7);
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute('title', 'Active in child: Child 6');
+  await expect.element(page.getByRole('button', { name: 'Conversation Primary', exact: true })).toHaveTextContent('Child active');
+  view.rerender(draw({ ...initial }));
+  await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+  view.rerender(draw({ ...initial, 'child-7': 'working' }));
+  await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(childRows()).toHaveLength(8);
+});

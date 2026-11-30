@@ -1,13 +1,15 @@
+import { activityLabelOf, activityOrder, type ActivityState } from '../../../../../core/domain/activity.ts';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { EmptyState, type EmptyStateSchema } from '../../../ui/empty-state/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // Shared disclosure and Track list for every desktop sidebar group.
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuDivider } from '../../../ui/menu/public.tsx';
 import type { SidebarMove } from '../../../../../core/view/sidebar-layout.ts';
 import { useCollapsible } from '../../../ui/collapsible/public.tsx';
 
 import { areaOf, type Area } from '../../../../../core/domain/area.ts';
-import { AREA_TRACK_LIMIT, limitAreaTracks, type Track } from '../../../../../core/domain/track.ts';
+import { AREA_TRACK_LIMIT, limitAreaTracks, trackActivityState, type Track } from '../../../../../core/domain/track.ts';
 import { TrackRow } from '../../../features/track/row/public.tsx';
 import { SpringRotation } from '../../../ui/motion/rotation.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
@@ -54,17 +56,20 @@ type GroupProps = Readonly<{
   management: GroupManagement;
   extraMenuItems?: (origin: DialogOrigin) => ReactNode;
   actions?: ReactNode;
+  activity?: ActivityState;
   disclosureRef?: (element: HTMLButtonElement | null) => void;
 }>;
 
 /** Group geometry, disclosure and action slots; hosts supply membership and actions. */
-export function SidebarGroup({ title, label, expanded, onToggle, level, management, extraMenuItems, actions, disclosureRef, children }: GroupProps & {
+export function SidebarGroup({ title, label, expanded, onToggle, level, management, extraMenuItems, actions, disclosureRef, activity, children }: GroupProps & {
   children: ReactNode;
 }) {
+  const activityId = useId();
   const actionRef = useRef<HTMLSpanElement | null>(null);
   const presentation = navigationRowPresentation({ kind: 'entry', depth: 0 });
   const disclosure = useCollapsible({ isCollapsible: { isOpen: expanded, onOpenChange: onToggle } });
   const isSection = level === 'section';
+  const collapsedActivity = !expanded && activity !== undefined && activity !== 'quiet' ? activity : undefined;
   const chevron = <SpringRotation className={styles.disclosureChevron} angle={disclosure.isOpen ? 90 : 0}>
     <Icon name="chevron-right" size="sm" />
   </SpringRotation>;
@@ -75,6 +80,7 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
     className={`${styles.areaRow} ${rowLayout('content')} ${rowLayout('twoActions')} ${isSection ? styles.sectionDisclosure : ''}`}
     aria-expanded={disclosure.isOpen}
     aria-label={`${disclosure.isOpen ? 'Collapse' : 'Expand'} ${label}`}
+    aria-describedby={collapsedActivity === undefined ? undefined : activityId}
     onClick={disclosure.toggle}
   >
     {isSection ? <>
@@ -84,6 +90,9 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
       <span className={rowLayout('leading')}>{chevron}</span>
       <ListText tone={presentation.tone} emphasis="medium" className={styles.areaName} title={title}>{title}</ListText>
     </>}
+    {collapsedActivity !== undefined && <span id={activityId} className={styles.groupActivity}>
+      <ActivityIndicator state={collapsedActivity} spoken={activityLabelOf(collapsedActivity)} />
+    </span>}
   </button>;
   return <div role="group" aria-label={label} className={styles.areaGroup}>
     <div className={`${styles.areaRowWrap} ${presentation.className} ${isSection ? '' : rowLayout('revealActions')}`}>
@@ -132,7 +141,12 @@ export function SidebarTrackGroup({
     revealSidebarRow(toggleRef.current);
   }, [showAll]);
 
-  return <SidebarGroup {...group}>
+  const activity = group.expanded ? undefined : tracks.reduce<ActivityState>((top, track) => {
+    const state = trackActivityState(track, false);
+    return activityOrder[state] < activityOrder[top] ? state : top;
+  }, 'quiet');
+
+  return <SidebarGroup {...group} activity={activity}>
     {navigation}
     {tracks.length === 0 && emptyState !== null && <div className={styles.emptyArea}><EmptyState {...emptyState} variant="compact" /></div>}
     {tracks.length > 0 && <div className={`${styles.trackList} ${rowLayout('guide')}`}>

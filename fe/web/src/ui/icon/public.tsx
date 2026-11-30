@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Archive, Forward, Copy, Check, CheckCheck, CornerDownLeft, ChartColumn, Compass, Search, Square, ArrowLeft, ArrowUp, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Folder, FolderOpen, Info, Link2, ListChecks, Maximize, Menu, MessageSquare, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pencil, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, Undo2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
+import { Archive, Forward, Copy, Check, CheckCheck, CornerDownLeft, ChartColumn, Compass, Search, Square, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Folder, FolderOpen, Info, Link2, ListChecks, Maximize, Menu, MessageSquare, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pencil, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, Undo2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
 import { PROVIDER_GLYPHS, type GlyphNode } from './provider-glyphs.ts';
 import styles from './icon.module.css';
 
@@ -14,6 +14,7 @@ const glyphs = Object.freeze({
   'panel-left': (props: LucideProps) => <PanelLeft {...props} />,
   'panel-right': (props: LucideProps) => <PanelRight {...props} />,
   'arrow-left': (props: LucideProps) => <ArrowLeft {...props} />,
+  'arrow-right': (props: LucideProps) => <ArrowRight {...props} />,
   'arrow-up': (props: LucideProps) => <ArrowUp {...props} />,
   'plus': (props: LucideProps) => <Plus {...props} />,
   'delete': (props: LucideProps) => <Trash2 {...props} />,

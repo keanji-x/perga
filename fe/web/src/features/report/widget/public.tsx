@@ -11,7 +11,7 @@ import {
   parseBuiltinTableView,
 } from '../../../../../core/domain/report-widget-compat.ts';
 import { EditorialChronicle } from '../editorial/chronicle.tsx';
-import { ReportFlowBlock } from '../flow/public.tsx';
+import { ReportFlowBlock, type FlowArrival } from '../flow/public.tsx';
 import { EditorialTable } from '../editorial/table.tsx';
 import { SeamlessHtmlWidget } from './seamless-html.tsx';
 import styles from './widget.module.css';
@@ -41,6 +41,7 @@ function WidgetContractError({
 export function ReportWidgetBlock({
   payload,
   projection: rawProjection,
+  flowArrival,
   taskRows,
   renderText,
   renderMarkdown,
@@ -50,6 +51,7 @@ export function ReportWidgetBlock({
 }: Readonly<{
   payload: WidgetBlockPayload;
   projection?: TemplateViewsProjection | TemplateViewsState;
+  flowArrival?: FlowArrival;
   taskRows?: readonly ReportTaskRow[];
   renderText: (text: string) => ReactNode;
   renderMarkdown?: (markdown: string, key: string) => ReactNode;
@@ -103,6 +105,7 @@ export function ReportWidgetBlock({
     return (
       <ReportFlowBlock
         flow={flow}
+        arrival={flowArrival}
         title={payload.title ?? undefined}
         renderText={renderText}
         renderMarkdown={renderMarkdown}

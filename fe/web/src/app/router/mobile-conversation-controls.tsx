@@ -1,3 +1,4 @@
+import type { ActivityState } from '../../../../core/domain/activity.ts';
 import type { ComponentProps } from 'react';
 import type { PermissionModeOptionDto } from '../../../../core/api/perga-v1.ts';
 import { conversationName, type Conversation, type ModelSelection } from '../../../../core/domain/conversation.ts';
@@ -21,12 +22,14 @@ export function mobileConversationRoleSlot(
   enabled: boolean,
   activeRow: Conversation | null,
   onOpen: () => void,
+  activityState?: ActivityState,
 ): ChatDockRoleSlot | undefined {
   if (!enabled) return undefined;
   const label = activeRow === null || activeRow.isLead === true ? 'Primary' : conversationName(activeRow);
   return {
     label,
     ariaLabel: `Switch conversation, current: ${label}`,
+    activityState: activityState === 'quiet' ? undefined : activityState,
     onOpen,
   };
 }

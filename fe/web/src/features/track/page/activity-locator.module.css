@@ -1,0 +1,48 @@
+@layer features {
+  .locator {
+    display: grid;
+    gap: var(--space-half);
+    border-inline-start: var(--rule-h) solid var(--warn);
+    padding-block: var(--space-half);
+    padding-inline-start: var(--space-2);
+    background: var(--surface-companion);
+  }
+
+  .locator[data-nc-tone='failed'] { border-inline-start-color: var(--error); }
+
+  .eyebrow {
+    margin: 0;
+    padding-inline: var(--space-1);
+    color: var(--text-3);
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
+    text-transform: uppercase;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    inline-size: 100%;
+    min-block-size: var(--control-h-sm);
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-highlight);
+    text-align: start;
+    font: var(--type-metadata);
+    cursor: pointer;
+  }
+
+  .row:hover, .row:focus-visible { background: var(--overlay-hover); }
+  .label { color: var(--text); font-weight: var(--weight-medium); }
+
+  .reason { flex: 1 1 auto; color: var(--text-3); }
+
+  .label, .reason {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .arrow { flex: none; color: var(--text-3); opacity: 0; }
+  .row:hover .arrow, .row:focus-visible .arrow { opacity: 1; }
+}

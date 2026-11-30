@@ -166,10 +166,15 @@ it('rolls up direct child activity and reopens a manually closed branch on new a
   const { rerender } = render(draw({ kid: 'working' }));
   const disclosure = screen.getByRole('button', { name: 'Child conversations for Release planning' });
   const indicator = () => screen.getByRole('button', { name: /^Conversation Release planning/ }).querySelector('[data-nc-activity]');
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+  expect(indicator()).toBeNull();
+  expect(screen.getByRole('button', { name: 'Conversation Review changes, working' })).toBeTruthy();
+  fireEvent.click(disclosure);
   expect(disclosure.getAttribute('aria-expanded')).toBe('false');
-  expect(screen.getByText('Primary · 2')).toBeTruthy();
+  expect(screen.getByText('Child active')).toBeTruthy();
+  expect(disclosure.getAttribute('title')).toBe('Active in child: Review changes');
   expect(indicator()?.getAttribute('data-nc-activity')).toBe('working');
-  expect(screen.queryByRole('button', { name: 'Conversation Review changes' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Conversation Review changes, working' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Conversation Check notes' })).toBeTruthy();
 
   rerender(draw({ kid: 'failed', sibling: 'input', parent: 'input' }));
@@ -187,4 +192,11 @@ it('rolls up direct child activity and reopens a manually closed branch on new a
   expect(disclosure.getAttribute('aria-expanded')).toBe('false');
   rerender(draw({ kid: 'failed', sibling: 'failed' }));
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+
+  rerender(draw({ parent: 'input', kid: 'working' }));
+  fireEvent.click(disclosure);
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Child active')).toBeNull();
+  expect(screen.getByText('Primary · 2')).toBeTruthy();
+  expect(indicator()?.getAttribute('data-nc-activity')).toBe('attention');
 });

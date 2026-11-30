@@ -24,7 +24,7 @@ async function scene(height: number, longShortcuts = false, initiallyCollapsed =
   const tracks: Track[] = Array.from({ length: noShortcuts ? 0 : longShortcuts ? 40 : 2 }, (_, i) => ({
     id: `t${i}`, title: `Task ${i}`, areaId: 'a39', sort: i, cwd: '/tmp', isolation: 'none', agentCwd: '/tmp',
     pinnedAt: i % 2 ? i : null, closedAt: null, createdAt: 1, updatedAt: i + 1,
-    ...NEUTRAL_ACTIVITY, working: true,
+    ...NEUTRAL_ACTIVITY, working: i % 2 === 0,
   }));
   const { wrap } = readReceiptsFixture(createReadReceiptsKernel());
   function Scene() {
@@ -117,16 +117,18 @@ it.each([900, 400])('keeps long shortcuts and folders independently reachable at
   focus.focus();
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}');
   reachable(focus);
-  await page.getByRole('button', { name: /^Show \d+ more in Focus$/ }).click();
+  expect(page.getByRole('button', { name: /^Show \d+ more in Focus$/ }).query()).toBeNull();
   for (const label of ['Pinned', 'Focus']) {
     const group = page.getByRole('group', { name: label, exact: true });
     const rows = group.getByRole('button', { name: /^Track Task/ }).elements();
     expect(rows).toHaveLength(20);
     for (const row of rows) { row.focus(); reachable(row); }
-    const less = group.getByRole('button', { name: `Show less in ${label}` });
-    const revealButton = less.element();
-    await less.click();
-    reachable(revealButton);
+    if (label === 'Pinned') {
+      const less = group.getByRole('button', { name: 'Show less in Pinned' });
+      const revealButton = less.element();
+      await less.click();
+      reachable(revealButton);
+    }
   }
   first.focus();
   reachable(first);
@@ -175,21 +177,27 @@ it.each([200, 250])('reveals complete operation rows through nested scrollports 
   for (const label of ['Pinned', 'Focus']) {
     const group = page.getByRole('group', { name: label, exact: true });
     const more = group.getByRole('button', { name: /^Show \d+ more/ });
-    more.element().focus();
-    reachable(more.element());
-    await more.click();
+    if (label === 'Pinned') {
+      more.element().focus();
+      reachable(more.element());
+      await more.click();
+    } else {
+      expect(more.query()).toBeNull();
+    }
     for (const row of group.getByRole('button', { name: /^Track Task/ }).elements()) {
       row.focus();
       reachable(row);
       expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(button('Today').element().getBoundingClientRect().height);
     }
-    const less = group.getByRole('button', { name: `Show less in ${label}` });
-    less.element().focus();
-    const reveal = less.element();
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}');
-    reachable(reveal);
-    await less.click();
-    reachable(reveal);
+    if (label === 'Pinned') {
+      const less = group.getByRole('button', { name: 'Show less in Pinned' });
+      less.element().focus();
+      const reveal = less.element();
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}');
+      reachable(reveal);
+      await less.click();
+      reachable(reveal);
+    }
     const row = group.getByRole('button', { name: /^Track Task/ }).first();
     row.element().focus();
     reachable(row.element());

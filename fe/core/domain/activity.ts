@@ -1,5 +1,4 @@
-// Activity: the one vocabulary every indicator speaks. The kernel's `kernel/track/activity`
-// overlay is the only source of "in motion / waiting on a person / broken" for a track; nothing else gets folded in.
+// Activity vocabulary shared by the kernel overlay, Track detail projection, and indicators.
 
 import {
   parse, type NormalizedBlock, type NormalizedInline,
@@ -7,6 +6,26 @@ import {
 
 /** What an indicator can show. `quiet` renders nothing. */
 export type ActivityState = 'failed' | 'attention' | 'working' | 'unread' | 'quiet';
+
+export type TrackActivitySourceKind =
+  | 'approval' | 'ask' | 'session_blocked' | 'session_working'
+  | 'task_running' | 'workspace_failed' | 'workspace_pending';
+
+export type TrackActivityTarget =
+  | Readonly<{ kind: 'conversation'; sessionId: string; archived?: boolean }>
+  | Readonly<{ kind: 'task'; taskId: string; blockId?: string; sessionId?: string | null }>
+  | Readonly<{ kind: 'workspace' }>;
+
+export type TrackActivitySource = Readonly<{
+  id: string;
+  state: 'failed' | 'attention' | 'working';
+  kind: TrackActivitySourceKind;
+  label: string;
+  reason: string;
+  target: TrackActivityTarget;
+}>;
+
+export const activityOrder = Object.freeze({ failed: 0, attention: 1, working: 2, unread: 3, quiet: 4 });
 
 /** The kernel's verdict on whether a person has to act: nothing, give input, or repair. */
 export type AttentionKind = 'none' | 'input' | 'failed';
@@ -133,5 +152,5 @@ export function priorityConversation<T extends Readonly<{ id: string; isLead?: b
 ): T | undefined {
   const active = conversations.filter(c => c.archivedAt == null);
   return active.find(c => cards[c.id] === 'failed') ?? active.find(c => cards[c.id] === 'input')
-    ?? active.find(unread) ?? active.find(c => c.isLead);
+    ?? active.find(c => cards[c.id] === 'working') ?? active.find(unread) ?? active.find(c => c.isLead);
 }
