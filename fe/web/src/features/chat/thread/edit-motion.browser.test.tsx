@@ -19,7 +19,7 @@ function Scene({ onUpdate = () => {}, message = TEXT }: { onUpdate?: () => void;
   ];
   return <div data-nc-drawer="" style={{ width: 440 }}>
     <button type="button" onClick={() => { onUpdate(); setEditing(true); setText(message); }}>Edit message</button>
-    <ChatThread hasPendingMessages={false} conversation={conversation} turns={turns} cards={{}} stalled={false} canContinue={false}
+    <ChatThread conversation={conversation} turns={turns} cards={{}} stalled={false} canContinue={false}
       editing={editing ? 'outcome' : null} />
     <ChatComposer onSend={() => {}} draft={{ text, onChange: setText }} focusRequest={editing ? 1 : 0}
       {...(editing ? { editing: { preview: message, onCancel: () => { setEditing(false); setText(''); } } } : {})} />

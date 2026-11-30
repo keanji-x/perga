@@ -67,7 +67,6 @@ import type { ModelGroup } from '../../features/chat/thread/model-selection.ts';
 import { MessageImages } from '../../features/chat/thread/message-images.tsx';
 import { OutgoingMessage, type MemoryMentionRenderer } from '../../features/chat/thread/outgoing-message.tsx';
 import {
-ChatEmpty,
 ChatFooterError,ChatFooterNotice,ChatFooterRemedy,ChatThread,
 type ComposerFocusHandle,
 } from '../../features/chat/thread/public.tsx';
@@ -261,8 +260,9 @@ export function useConversationPane(
     openTarget?.kind === 'draft' || canSwitchProvider,
     source.executionTargetId,
   );
+  const waitingForInitialRun = hasPendingInitialSend && !store.runReady && store.runError === null && store.historyError === null;
   const threadAvailable = open !== null
-    && (store.historyReady || openTurns.length > 0 || hasPendingMessages || store.stopFeedback !== null);
+    && (openTurns.length > 0 || hasPendingMessages || (!waitingForInitialRun && (store.historyReady || store.stopFeedback !== null)));
   const threadPresented = useContentAdmission(open?.id ?? null, threadAvailable);
   const outgoingPreview = open === null || threadPresented ? undefined : openTurns.findLast((entry): entry is ConversationTurn & { author: 'you' | 'human' | 'unknown' } =>
     isUserConversationTurn(entry) && (entry.text !== '' || (entry.attachments?.length ?? 0) > 0));
@@ -749,11 +749,8 @@ export function useConversationPane(
           <p>From {contextSource === undefined ? 'an earlier conversation' : conversationName(contextSource)}.
             {' '}Uses a snapshot of loaded text, not complete history. Choose the backend before sending.</p>
         )}
-        {/* Shown back because the composer clears its field on send; nothing here
-                    claims they arrived. */}
-        {draftOpen && (draft?.text == null
-          ? <ChatEmpty />
-          : (draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} />))}
+        {/* Keep the submitted draft visible after the composer clears its field. */}
+        {draftOpen && draft?.text != null && draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} />}
         {open !== null && (
           <>
             {!conversationBodyVisible && (!threadPresented || !store.historyReady) && store.historyError === null && (
@@ -762,10 +759,7 @@ export function useConversationPane(
             {/* Keyed on the conversation: the drawer stays mounted across a switch, and
                           without the key `ChatThread`'s follow-the-newest refs and rail state
                           would be A's applied to B. */}
-            {/* Not while the first page is unknown and there is nothing to show:
-                          `ChatThread` draws its empty state (with the live dot) for an empty list.
-                          `turnsOf` is the second arm so a reopen whose query was collected still
-                          shows the remembered transcript. */}
+            {/* The shell can show the outgoing preview before the thread is admitted. */}
             {!threadPresented && outgoingPreview !== undefined && <>
               {outgoingPreview.text !== '' && <OutgoingMessage speaker={outgoingPreview.author} text={outgoingPreview.text} mobile={compactViewport} renderMemoryMention={renderMemoryMention} />}
               {outgoingPreview.attachments?.length ? <MessageImages attachments={outgoingPreview.attachments} /> : null}
@@ -774,7 +768,6 @@ export function useConversationPane(
             {threadPresented && !centeredEmpty && (
               <ChatThread historyPrefetch={historyPrefetch} readingView={threadReadingView} key={open.id} pendingMessages={pendingMessages}
                 density={options?.embedded?.active ? 'document' : 'compact'}
-                hasPendingMessages={hasPendingMessages || (pendingPresentation?.conversationId === existingId && pendingPresentation.visible)}
                 conversation={open}
                 imageFiles={imageFiles}
                 renderLink={chatLinks.renderLink}

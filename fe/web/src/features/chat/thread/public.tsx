@@ -4,7 +4,7 @@ import { useHistoryPrefetch, type HistoryPrefetch } from './history-prefetch.ts'
 import { PrependReading } from './prepend-reading.tsx';
 import { dispatchComposerCommand, executeComposerCommand, matchesCommandName } from './composer-command.ts';
 import type { ComposerCommand } from './composer-command.ts';
-import { EmptyState, type EmptyStateSchema } from '../../../ui/empty-state/public.tsx';
+import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import { useThreadReadingView, type ThreadReadingView } from './reading-view.tsx';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
 import { floatingControlClassName } from '../../../ui/floating-control/public.ts';
@@ -52,15 +52,6 @@ import {
 import { ActivityRun } from './activity-run.tsx';
 import { SystemDisclosure } from './system-disclosure.tsx';
 
-/** Shared by an unsent draft and a persisted conversation with no transcript. */
-export function ChatEmpty({ working = false, children }: Readonly<{ working?: boolean; children?: ReactNode }>) {
-  return <div className={styles.empty} data-nc-thread-empty=""><EmptyState variant="panel" align="center" {...emptyConversationContent(working)} />{children}</div>;
-}
-
-function emptyConversationContent(working: boolean): EmptyStateSchema {
-  return { icon: working ? <ActivityIndicator state="working" /> : <Icon name="chat" />, title: working ? 'Organizing your thoughts' : 'Start a conversation', description: working ? 'Replies will appear here.' : 'Describe a goal, type @ for templates or tracks, or / for commands.' };
-}
-
 export type ChatThreadProps = Readonly<{
   lastSessionTurn?: SessionTurnDto | null;
   sessionTurns?: readonly SessionTurnDto[];
@@ -73,8 +64,6 @@ export type ChatThreadProps = Readonly<{
   turns: readonly TranscriptEntry[];
   /** Waiting inputs follow the current status without interleaving with its reply. */
   pendingMessages?: ReactNode;
-  /** Current pending inputs or their retained exit content; the mounted node alone does not declare presence. */
-  hasPendingMessages: boolean;
   /** Current work confirmed by the run query while the activity overlay catches up. */
   pending?: boolean;
   /** Local dispatch is pending, independently of model execution and the displayed message. */
@@ -119,7 +108,7 @@ export type ChatThreadProps = Readonly<{
   renderMemoryMention?: import('./outgoing-message.tsx').MemoryMentionRenderer;
 }>;
 
-export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, hasPendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
+export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
   const compactViewport = useCompactViewport();
   // Observe the browser timezone on render; keep formatters stable for memoized rows.
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -316,8 +305,6 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
     );
   };
 
-  const empty = turns.length === 0 && noticeKind === null && !hasPendingMessages;
-
   const hasLiveRuntime = runtimeStatus?.kind === 'running' || activeBackgroundTaskCount(runtimeTasks) > 0;
   const currentMeta = <CurrentStatusNotice lastTurn={lastSessionTurn} runtimeStatus={runtimeStatus} runtimeTasks={runtimeTasks}
     leading={(live || hasLiveRuntime) && !tailCarriesLiveMark ? <ActivityIndicator state="working" /> : undefined}
@@ -331,10 +318,9 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
   </div>;
 
   return (
-    <PrependReading frame={frameRef} turns={turns}><div className={`${styles.threadFrame} ${empty ? styles.emptyFrame : ''}`} ref={frameRef}>
+    <PrependReading frame={frameRef} turns={turns}><div className={styles.threadFrame} ref={frameRef}>
       <ExchangeNavigation turns={turns} frameRef={frameRef} seam={railSeam} navigate={scrollFollower.navigate} />
-      <div className={`${styles.thread} ${empty ? styles.empty : ''} ${compactViewport ? mobileStyles.transcript : ''}`} data-nc-thread="" data-nc-link-reading="" data-nc-thread-empty={empty ? '' : undefined} ref={focus.ref} onFocus={focus.onFocus} onBlur={focus.onBlur}>
-        {empty && <EmptyState variant="panel" align="center" {...emptyConversationContent(live)} />}
+      <div className={`${styles.thread} ${compactViewport ? mobileStyles.transcript : ''}`} data-nc-thread="" data-nc-link-reading="" ref={focus.ref} onFocus={focus.onFocus} onBlur={focus.onBlur}>
         {transcriptGroups.map(({ entry: turn, activities, key, body, startsResponse }, groupIndex) => {
           const block = body.quiet;
           const historicalTurns = historicalTurnsByGroup.get(groupIndex);

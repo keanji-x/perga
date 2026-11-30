@@ -22,8 +22,8 @@ import { useConversationCommands, useConversationSendOps } from './public.tsx';
 /**
  * The open conversation's keyed sends (#2043): the press, the retries under one key, Try again, Edit
  * and Dismiss of a failed one, and its view of the thread. The ops live in the registry's outbox for
- * that conversation, so a send settles there whichever conversation is shown, and leaves it only when
- * a matching history or queue item takes over its preview, or the reader drops a failure.
+ * that conversation, so a send settles there whichever conversation is shown. Accepted previews yield
+ * to matching history or queue items, and queued text is handed straight to the server queue on receipt.
  */
 export function useConversationOutbox({
   cardId, send, serverEntries, liveReplies, stalled,
@@ -100,7 +100,7 @@ export function useConversationOutbox({
     return delivery.then(answer => {
       if (!current()) return;
       if (answer.sent.turnId !== undefined) registry.rememberAcceptedTurn(sentTo, answer.sent.turnId);
-      settle(attachments.length === 0 || answer.sent.entry_id === null ? null
+      settle(answer.sent.entry_id === null || (answer.sent.queued === true && attachments.length === 0) ? null
         : { ...op, phase: 'accepted', messageId: answer.sent.entry_id, queued: answer.sent.queued === true });
     }, (error: unknown) => {
       if (!current()) return;

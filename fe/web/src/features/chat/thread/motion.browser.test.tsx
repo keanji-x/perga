@@ -16,18 +16,18 @@ function action(id: string, state: 'running' | 'done'): ConversationActivity {
 }
 
 it('shows the status arc in a collapsed and expanded tool group and hides it when the turn ends', () => {
-  const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} conversation={conversation} turns={[action('first', 'done'), action('second', 'running')]} lastSessionTurn={RUNNING_TURN} cards={{}} stalled={false} />);
+  const { container, rerender } = render(<ChatThread canContinue={false} conversation={conversation} turns={[action('first', 'done'), action('second', 'running')]} lastSessionTurn={RUNNING_TURN} cards={{}} stalled={false} />);
   const status = container.querySelector<HTMLElement>('[data-nc-live] [data-nc-activity="working"]')!;
   expect(status.checkVisibility()).toBe(true);
   fireEvent.click(container.querySelector('[aria-expanded]')!);
   expect(container.querySelector<HTMLElement>('[data-nc-live] [data-nc-activity="working"]')!.checkVisibility()).toBe(true);
-  rerender(<ChatThread hasPendingMessages={false} canContinue={false} conversation={conversation} turns={[action('first', 'done'), action('second', 'running')]} cards={{}} stalled={false} />);
+  rerender(<ChatThread canContinue={false} conversation={conversation} turns={[action('first', 'done'), action('second', 'running')]} cards={{}} stalled={false} />);
   expect(container.querySelector('[data-nc-live]')).toBeNull();
   expect(container.querySelector('[data-nc-activity="working"]')).toBeNull();
 });
 
 it('replaces the running spinner with a visible completion icon', () => {
-  const props = { hasPendingMessages: false, canContinue: false, conversation, cards: {}, stalled: false };
+  const props = { canContinue: false, conversation, cards: {}, stalled: false };
   const { container, rerender } = render(<ChatThread {...props} turns={[action('first', 'done'), action('second', 'running')]} lastSessionTurn={RUNNING_TURN} />);
   expect(container.querySelector('[data-nc-live] [data-nc-activity="working"]')!.checkVisibility()).toBe(true);
   rerender(<ChatThread {...props} turns={[action('first', 'done'), action('second', 'done')]} />);
@@ -38,13 +38,13 @@ it('replaces the running spinner with a visible completion icon', () => {
 });
 
 it('keeps the tool group toggle clickable through the running spinner', async () => {
-  const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} conversation={conversation} turns={[action('first', 'done'), action('second', 'running')]} lastSessionTurn={RUNNING_TURN} cards={{}} stalled={false} />);
+  const { container } = render(<ChatThread canContinue={false} conversation={conversation} turns={[action('first', 'done'), action('second', 'running')]} lastSessionTurn={RUNNING_TURN} cards={{}} stalled={false} />);
   await userEvent.click(container.querySelector<HTMLElement>('[data-nc-activity="working"]')!);
   expect(container.querySelector('[aria-expanded="true"]')).not.toBeNull();
 });
 
 it('places the lone running spinner before the verb and centers it within the row', () => {
-  const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} conversation={conversation} turns={[action('single', 'running')]} lastSessionTurn={RUNNING_TURN} cards={{}} stalled={false} />);
+  const { container } = render(<ChatThread canContinue={false} conversation={conversation} turns={[action('single', 'running')]} lastSessionTurn={RUNNING_TURN} cards={{}} stalled={false} />);
   const marker = container.querySelector<HTMLElement>('[data-nc-live] [data-nc-activity="working"]')!;
   const row = container.querySelector<HTMLElement>('[data-nc-entry] > div')!;
   expect(marker.checkVisibility()).toBe(true);

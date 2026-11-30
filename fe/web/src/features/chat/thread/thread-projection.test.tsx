@@ -27,7 +27,7 @@ it('does not convert unchanged historical tool bodies when the tail reply grows'
     Object.defineProperty(tool, 'target', { enumerable: true, get: () => { conversions++; return target; } });
   }
   const content = (last: ConversationTurn) => <ChatThread conversation={conversation} turns={[...tools, last]}
-    hasPendingMessages={false} cards={{}} stalled={false} canContinue={false} />;
+    cards={{}} stalled={false} canContinue={false} />;
   const view = render(content(reply));
   const group = screen.getByRole('group', { name: '24 tool calls' });
   const queries = vi.spyOn(group, 'querySelector');
@@ -46,7 +46,7 @@ it('updates changed activity data without replacing the carried group host', () 
   const a = activity('a');
   const b = activity('b');
   const content = (calls: readonly ConversationActivity[]) => <ChatThread conversation={conversation} turns={[...calls, reply]}
-    hasPendingMessages={false} cards={{}} stalled={false} canContinue={false} />;
+    cards={{}} stalled={false} canContinue={false} />;
   const view = render(content([a, b]));
   const group = screen.getByRole('group', { name: '2 tool calls' });
   act(() => { fireEvent.click(group.querySelector<HTMLElement>('[aria-expanded]')!); });
@@ -68,7 +68,7 @@ it('keeps quiet activities inline and mounted while reusing their unchanged inpu
   }
   const boundary: ConversationTurn = { id: 'boundary', author: 'you', text: 'Next question', atMs: 3 };
   const content = (tail: ConversationTurn, lifted: readonly TranscriptEntry[] = []) => <ChatThread conversation={conversation}
-    turns={[opening, ...calls, complete, ...lifted, boundary, tail]} hasPendingMessages={false} cards={{}} stalled={false} canContinue={false} />;
+    turns={[opening, ...calls, complete, ...lifted, boundary, tail]} cards={{}} stalled={false} canContinue={false} />;
   const view = render(content(reply));
   const fold = document.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
   const children = [...fold.querySelectorAll('[data-nc-entry]')];
@@ -90,7 +90,7 @@ it('keeps quiet activities inline and mounted while reusing their unchanged inpu
 it('recomputes exchange positions for retained message bodies after a prepend', () => {
   const question: ConversationTurn = { id: 'question', author: 'you', text: 'Question', atMs: 1 };
   const content = (entries: readonly TranscriptEntry[]) => <ChatThread conversation={conversation} turns={entries}
-    hasPendingMessages={false} cards={{}} stalled={false} canContinue={false} />;
+    cards={{}} stalled={false} canContinue={false} />;
   const view = render(content([question, reply]));
   const host = document.querySelector('[data-nc-entry="question"]')!;
   expect(host.getAttribute('data-nc-exchange')).toBe('question');
@@ -116,7 +116,7 @@ it('keeps the committed body cache when another transcript render is abandoned',
     changeMode = setMode;
     return <Suspense fallback={<p>Waiting</p>}>
       <ChatThread conversation={conversation} turns={mode === 'speculative' ? [activity('stranger'), reply] : [...calls, reply]}
-        hasPendingMessages={false} cards={{}} stalled={false} canContinue={false} />
+        cards={{}} stalled={false} canContinue={false} />
       {mode === 'speculative' && <Suspend />}
     </Suspense>;
   }

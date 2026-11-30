@@ -127,7 +127,7 @@ it('keeps a heading-only daily report empty beside the calendar', async () => {
   renderDailyFixture({ initial: '/?day=2026-10-04', reportBody: '# 概要\n\n# 今日计划' });
   await expect.element(page.getByRole('region', { name: 'Calendar', exact: true })).toBeVisible();
   expect(document.querySelector('[data-nc-report-empty]')).toBeNull();
-  expect(page.getByRole('button', { name: 'Start a conversation', exact: true }).elements()).toHaveLength(0);
+  expect(document.querySelector('[data-nc-drawer]')).toBeNull();
 });
 
 
@@ -214,13 +214,11 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   const field = assistant.getByRole('combobox', { name: 'Message', exact: true });
   await expect.element(field).toBeVisible();
   await expect.poll(() => assistant.element().hasAttribute('data-nc-centered-footer')).toBe(true);
-  expect(assistant.getByText('Start a conversation', { exact: true }).query()).toBeNull();
-  expect(assistant.getByText('Describe a goal, type @ for templates or tracks, or / for commands.', { exact: true }).query()).toBeNull();
   const host = assistant.element();
   const footer = host.children[2]; // EmbeddedReadingHost's masthead and composer.
   const box = host.getBoundingClientRect();
   const footerBox = footer.getBoundingClientRect();
-  expect(host.querySelector('[data-nc-thread-empty]')).toBeNull();
+  expect(host.querySelector('[data-nc-thread]')).toBeNull();
   const hostStyle = getComputedStyle(host);
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const space6 = parseFloat(hostStyle.getPropertyValue('--space-6'));
@@ -274,13 +272,13 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   const noteStyle = getComputedStyle(note);
   expect(noteStyle.maxInlineSize).toBe('78%');
   expect(noteStyle.borderBlockStartWidth).toBe('0px');
-  const paper = document.createElement('span');
-  paper.style.backgroundColor = 'var(--paper)';
-  paper.hidden = true;
-  note.append(paper);
-  expect(noteStyle.backgroundColor).toBe(getComputedStyle(paper).backgroundColor);
-  expect(noteStyle.backgroundColor).not.toBe(getComputedStyle(body).backgroundColor);
-  paper.remove();
+  const surface = document.createElement('span');
+  surface.style.backgroundColor = 'var(--surface-rail)';
+  surface.hidden = true;
+  note.append(surface);
+  expect(noteStyle.backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
+  expect(noteStyle.backgroundColor).toBe(getComputedStyle(body).backgroundColor);
+  surface.remove();
   expect(noteStyle.boxShadow).toBe('none');
   expect(assistant.getByText('Report changes').query()).toBeNull();
   expect(assistant.getByRole('heading', { name: 'What would you like to move forward today?' }).query()).toBeNull();
@@ -289,7 +287,7 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   expect(send.top).toBeGreaterThan(box.top + box.height / 2);
 });
 
-it('keeps embedded session warnings at full opacity and uses paper for dark message bubbles', async () => {
+it('keeps embedded session warnings at full opacity and uses the rail surface for dark message bubbles', async () => {
   await page.viewport(1440, 900);
   const session = fixtureSession('daily-planner', 'daily', { isLead: true });
   renderDailyFixture({
@@ -321,14 +319,14 @@ it('keeps embedded session warnings at full opacity and uses paper for dark mess
 
   expect(document.documentElement.dataset.theme).toBe('dark');
   const bubble = note.element();
-  const paper = document.createElement('span');
-  paper.style.backgroundColor = 'var(--paper)';
-  paper.hidden = true;
-  bubble.append(paper);
+  const surface = document.createElement('span');
+  surface.style.backgroundColor = 'var(--surface-rail)';
+  surface.hidden = true;
+  bubble.append(surface);
   try {
-    expect(getComputedStyle(bubble).backgroundColor).toBe(getComputedStyle(paper).backgroundColor);
+    expect(getComputedStyle(bubble).backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
   } finally {
-    paper.remove();
+    surface.remove();
   }
 });
 
@@ -349,7 +347,7 @@ it.each([900, 600])('shows the shared masthead above a clean perga composer and 
   expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
   expect(parseFloat(getComputedStyle(field.element()).minBlockSize)).toBeCloseTo(4 * parseFloat(getComputedStyle(field.element()).lineHeight));
   expect(assistant.getByText('Report changes').query()).toBeNull();
-  expect(assistant.getByText('Start a conversation').query()).toBeNull();
+  expect(assistant.element().querySelector('[data-nc-thread]')).toBeNull();
   const calendar = page.getByRole('region', { name: 'Calendar', exact: true });
   await expect.element(calendar).toBeVisible();
   const card = calendar.element().closest('[data-nc-desktop-panel]')!;

@@ -24,7 +24,7 @@ function native(id: string, turn: string | null, position: number, thread = 'thr
 
 }
 function thread(entries: readonly TranscriptEntry[]) {
-  return <ChatThread conversation={conversation} turns={entries} hasPendingMessages={false}
+  return <ChatThread conversation={conversation} turns={entries}
     stalled={false} canContinue={false} cards={{}} />;
 }
 
