@@ -281,12 +281,12 @@
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--space-1);
     border: 0;
-    background: var(--surface-companion);
+    background-color: var(--surface-companion);
     color: var(--text-3);
   }
 
   .searchTrigger:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--text) 3.5%, var(--surface-companion));
+    background-image: linear-gradient(var(--overlay-hover), var(--overlay-hover));
     color: var(--text);
   }
 
