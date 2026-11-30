@@ -6,7 +6,7 @@ import { parseMemoryMentionAddress, type MemoryMention } from './memory.js';
 
 import type { ApiAbortSignal } from '../api/types.js';
 
-export type MentionKind = 'tag' | 'track' | 'block' | 'plugin' | 'template' | 'memory';
+export type MentionKind = 'tag' | 'track' | 'block' | 'plugin' | 'template' | 'memory' | 'file';
 
 /** One row of the `@` menu and the chip it becomes. */
 export type MentionSuggestion = Readonly<{
@@ -29,7 +29,8 @@ export type MentionSearch = (query: string, signal: ApiAbortSignal) => Promise<r
 /**
  * What the text typed after `@` asks for. A leading `:`, `+`, `#`, `/` or `>` narrows the menu to templates, plugins,
  * tags, tracks or blocks (`kind`) and is not part of the search: `text` is the rest, the server's `q`.
- * Without one of them `kind` is `null` and `text` is everything typed, so a name that starts
+ * The `file:` and `memory:` prefixes also narrow the menu to their matching category.
+ * Without a prefix `kind` is `null` and `text` is everything typed, so a name that starts
  * with one of these characters is still found by typing it without that character.
  */
 export type MentionQuery = Readonly<{ kind: MentionKind | null; text: string }>;
@@ -47,6 +48,8 @@ function prefixKind(char: string): MentionKind | null {
 }
 
 export function mentionQueryOf(typed: string): MentionQuery {
+  const file = /^file[:：]/i.exec(typed);
+  if (file !== null) return { kind: 'file', text: typed.slice(file[0].length) };
   const memory = /^(?:memory|mem)(?:[:：](.*)|$)/i.exec(typed);
   if (memory !== null) return { kind: 'memory', text: memory[1] ?? '' };
   const kind = prefixKind(typed.charAt(0));

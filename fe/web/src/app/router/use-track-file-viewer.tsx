@@ -5,7 +5,7 @@ import { useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffe
 import type { WorkspaceFileOpenRequested } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { listTrackWorkspaceDirectoryOperation, searchTrackWorkspaceFilesOperation } from '../../../../core/domain/fs.ts';
+import { listTrackWorkspaceDirectoryOperation } from '../../../../core/domain/fs.ts';
 import { createQuickOpenFileIndex, quickOpenDirectoryEntries, quickOpenFileEntries, quickOpenQuery } from '../../../../core/domain/quick-open.ts';
 import { isAbsoluteFilePath, joinFilePath, parseFileLine, parseFileOpenInput, type ReportFileLinkTarget } from '../../../../core/domain/report-file.ts';
 import { normalizeWorkspaceDisplayPath } from '../../../../core/domain/report-file-layout.ts';
@@ -21,11 +21,10 @@ import { useFileOpenRequests } from '../providers/connection-status.tsx';
 import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
 import { runOperation } from '../providers/query-operation.ts';
 import type { RecentFileHistory } from '../providers/recent-files.ts';
+import { trackFileIndexQueryOptions, trackFileLookupStaleTime, trackFileSupplementQueryOptions } from '../providers/track-file-search.ts';
 import { useRouteFileBackPath, useRouteFileLine, useRouteFilePath, useTrackFileNavigation, type TrackRouteAlias } from './navigation.ts';
-import { modalIsOpen, useCommandShortcut, waitForSearchPause } from './search-interaction.ts';
+import { modalIsOpen, useCommandShortcut } from './search-interaction.ts';
 import { useTrackFileView } from './track-view-state.tsx';
-
-const lookupStaleTime = 15_000;
 
 function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery, onOpen, onClose }: Readonly<{
   trackId: string;
@@ -41,29 +40,12 @@ function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery
   const directory = mode.kind === 'directory' ? mode.directory : null;
   const term = mode.kind === 'search' ? mode.query : '';
   const deferredTerm = useDeferredValue(term);
-  const index = useQuery({
-    queryKey: ['track-file-index', trackId],
-    queryFn: async ({ signal }) => {
-      const { paths, truncated } = await runOperation(transport,
-        searchTrackWorkspaceFilesOperation(trackId, '', signal, 20_000), unauthorized);
-      return { files: createQuickOpenFileIndex(paths), truncated };
-    },
-    staleTime: lookupStaleTime,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  const index = useQuery(trackFileIndexQueryOptions(transport, unauthorized, trackId));
   const needsSupplement = index.data?.truncated === true && deferredTerm !== '';
   const supplement = useQuery({
-    queryKey: ['track-file-search', trackId, needsSupplement ? deferredTerm : ''],
-    queryFn: async ({ signal }) => {
-      await waitForSearchPause(signal);
-      return runOperation(transport, searchTrackWorkspaceFilesOperation(trackId, deferredTerm, signal, 200), unauthorized);
-    },
+    ...trackFileSupplementQueryOptions(transport, unauthorized, trackId, needsSupplement ? deferredTerm : ''),
     enabled: needsSupplement,
     placeholderData: keepPreviousData,
-    staleTime: lookupStaleTime,
-    refetchOnWindowFocus: false,
-    retry: false,
   });
   const listing = useQuery({
     queryKey: ['track-file-directory', trackId, directory],
@@ -74,15 +56,14 @@ function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery
     }),
     enabled: directory !== null,
     placeholderData: keepPreviousData,
-    staleTime: lookupStaleTime,
+    staleTime: trackFileLookupStaleTime,
     refetchOnWindowFocus: false,
     retry: false,
   });
   const emptyIndex = useMemo(() => createQuickOpenFileIndex([]), []);
   const workspaceIndex = index.data?.files ?? emptyIndex;
   const recentIndex = useMemo(() => createQuickOpenFileIndex(recent), [recent]);
-  const supplementIndex = useMemo(() => supplement.data === undefined ? undefined
-    : createQuickOpenFileIndex(supplement.data.paths), [supplement.data]);
+  const supplementIndex = supplement.data;
   const listingDirectory = listing.data?.directory;
   const directoryEntries = listing.data?.entries;
   const staleDirectory = directory !== null && listingDirectory !== undefined && listingDirectory !== directory;

@@ -188,8 +188,9 @@ export function useConversationPane(
   const plannerRow = source.planner !== null && openRowId === source.planner.cardId ? source.planner : null;
   const memoryAreaId = source.planner?.memoryAreaId === undefined
     ? source.planner?.areaId ?? null : source.planner.memoryAreaId;
+  const fileTrackId = scope?.id ?? source.scopeId;
   const mentionTrigger = useMentionTrigger(useMentionSearch(transport, unauthorized,
-    plannerRow?.areaId ?? null, source.scopeId, undefined, memoryAreaId), memoryAreaId !== false);
+    plannerRow?.areaId ?? null, source.scopeId, undefined, memoryAreaId, fileTrackId), memoryAreaId !== false, fileTrackId);
   const renderMemoryMention = useCallback<MemoryMentionRenderer>((scope, pill) => {
     if (memoryAreaId === false) return pill;
     if (scope === 'global') return <Link to={pathFor({ name: 'memory' })}>{pill}</Link>;

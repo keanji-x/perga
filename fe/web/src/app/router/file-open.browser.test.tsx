@@ -1,5 +1,6 @@
 import type { TrackSearch } from './track-search.ts';
 import '../../styles/entry.css';
+import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
@@ -217,6 +218,75 @@ it('anchors the input and filters a warm index locally across opens', async () =
   await query().fill('code');
   await expect.poll(activePath).toBe('src/code.ts');
   expect(requests.filter(request => request.path.includes('/files/search')).map(request => request.path)).toEqual([indexPath]);
+});
+
+it('suggests workspace paths in chat from the warm Ctrl+P index and sends the relative path', async () => {
+  await page.viewport(1280, 800);
+  const indexPath = '/api/v1/tracks/daily/files/search?q=&limit=20000';
+  const { requests } = fileFixture({ reply(request) {
+    if (request.path === indexPath) return searchReply(['README', 'docs/Release Notes.md']);
+    return undefined;
+  } });
+  await expect.element(page.getByRole('button', { name: 'Read report file' })).toBeVisible();
+  await userEvent.keyboard('{Control>}p{/Control}');
+  await expect.element(dialog().getByRole('option', { name: 'docs/Release Notes.md' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await openComposer();
+
+  await userEvent.type(composer(), 'Review @');
+  const menu = page.getByRole('listbox', { name: 'Mention' });
+  await expect.element(menu.getByRole('option', { name: /Release Notes\.md/ })).toBeVisible();
+  await userEvent.keyboard('relnot');
+  const match = menu.getByRole('option', { name: /Release Notes\.md/ });
+  await expect.element(match).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(composer().getByText('Release Notes.md', { exact: true })).toBeVisible();
+  expect(requests.some(request => request.path.endsWith('/messages'))).toBe(false);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => requests.find(request => request.path.endsWith('/messages'))?.body)
+    .toMatchObject({ content: 'Review `docs/Release Notes.md`' });
+  expect(requests.filter(request => request.path.includes('/files/search')).map(request => request.path)).toEqual([indexPath]);
+});
+
+it('finds paths beyond a truncated workspace index when filtering mentions to files', async () => {
+  await page.viewport(1280, 800);
+  const { requests } = fileFixture({ reply(request) {
+    if (request.path.endsWith('/files/search?q=&limit=20000')) return searchReply(['README'], true);
+    if (request.path.endsWith('/files/search?q=notes&limit=200')) return searchReply(['docs/notes.md']);
+    return undefined;
+  } });
+  await openComposer();
+  await userEvent.type(composer(), '@file:notes');
+  const menu = page.getByRole('listbox', { name: 'Mention' });
+  await expect.element(menu.getByRole('option', { name: /notes\.md/ })).toBeVisible();
+  expect(menu.getByRole('option').elements()).toHaveLength(1);
+  expect(requests.filter(request => request.path.includes('/files/search')).map(request => request.path)).toEqual([
+    '/api/v1/tracks/daily/files/search?q=&limit=20000',
+    '/api/v1/tracks/daily/files/search?q=notes&limit=200',
+  ]);
+});
+
+it('settles mentions offline and lets Quick Open recover on reconnect', async () => {
+  await page.viewport(1280, 800);
+  fileFixture({ reply(request) {
+    if (request.path.endsWith('/files/search?q=&limit=20000')) {
+      return onlineManager.isOnline() ? searchReply(['docs/notes.md']) : { status: 503, statusText: 'Unavailable', body: null };
+    }
+    return undefined;
+  } });
+  await openComposer();
+  const online = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+  try {
+    await userEvent.type(composer(), '@notes');
+    await expect.element(page.getByRole('listbox', { name: 'Mention' }).getByText('No matches'), { timeout: 2500 }).toBeVisible();
+    await userEvent.keyboard('{Escape}{Control>}p{/Control}');
+    await expect.element(dialog().getByText('Could not search files.')).toBeVisible();
+    onlineManager.setOnline(true);
+    await expect.element(dialog().getByRole('option', { name: 'docs/notes.md' }), { timeout: 2500 }).toBeVisible();
+  } finally {
+    onlineManager.setOnline(online);
+  }
 });
 
 it('wraps arrow and Ctrl navigation and syncs a single highlight only on pointer movement', async () => {
