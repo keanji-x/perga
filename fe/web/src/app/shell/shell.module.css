@@ -58,6 +58,7 @@
      */
     position: relative;
     container-type: inline-size;
+    --report-surface: var(--bg);
     --nc-panel-open: 0;
     --panel-rest-span: max(15rem, 25cqi);
     --panel-span: calc(var(--panel-rest-span) + (var(--conversation-span) - var(--panel-rest-span)) * var(--nc-panel-open));
@@ -165,6 +166,7 @@
     }
 
     .main {
+      --report-surface: var(--paper);
       --workspace-header-inset: 0px;
       --workspace-drawer-inset: 0px;
       --workspace-sheet-start: var(--sheet-gap);
@@ -177,7 +179,7 @@
       inset: 0;
       inset-inline: var(--workspace-sheet-start) var(--workspace-sheet-end);
       border-radius: var(--radius-lg);
-      background: var(--paper);
+      background: var(--report-surface);
       box-shadow: var(--shadow-sheet);
       pointer-events: none;
       content: '';

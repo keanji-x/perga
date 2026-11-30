@@ -16,24 +16,26 @@ type PergaThemePayload = Readonly<{
   tokens: Readonly<Record<string, string>>;
 }>;
 
-function readHostTheme(): PergaThemePayload {
+function readHostTheme(host?: Element | null): PergaThemePayload {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return { scheme: 'light', tokens: {} };
   }
   const root = document.documentElement;
-  const computed = window.getComputedStyle(root);
+  const computed = window.getComputedStyle(host ?? root);
   const readVar = (name: string): string => computed.getPropertyValue(name).trim();
   const dataTheme = root.getAttribute('data-theme') ?? '';
   const isDark = dataTheme === 'dark'
     || root.classList.contains('dark')
     || (dataTheme === '' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  const surfaceBg = readVar('--report-surface') || readVar('--paper') || readVar('--bg') || (isDark ? '#24272e' : '#f4f2ec');
+  const paper = readVar('--paper') || surfaceBg;
 
   return {
     scheme: isDark ? 'dark' : 'light',
     tokens: {
-      bg: readVar('--bg') || (isDark ? '#24272e' : '#f4f2ec'),
-      paper: readVar('--paper') || readVar('--bg') || (isDark ? '#2c3039' : '#fdfcfa'),
-      surface: readVar('--paper') || (isDark ? '#2c3039' : '#ffffff'),
+      bg: surfaceBg,
+      paper,
+      surface: paper,
       text: readVar('--text') || (isDark ? '#eef0f4' : '#1e2026'),
       text2: readVar('--text-2') || (isDark ? '#b5bac7' : '#525763'),
       text3: readVar('--text-3') || (isDark ? '#828898' : '#868b98'),
@@ -66,19 +68,28 @@ export function SeamlessHtmlWidget({
   onOpenTrack?: (trackId: string) => void;
 }>) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const lastTheme = useRef<string | null>(null);
   const [height, setHeight] = useState<number>(initialHeight);
   const [scheme, setScheme] = useState<'light' | 'dark'>(() => readHostTheme().scheme);
 
-  const pushState = useCallback((targetWindow: Window | null | undefined) => {
-    const theme = readHostTheme();
+  const pushTheme = useCallback((targetWindow: Window, force = false) => {
+    const theme = readHostTheme(frameRef.current?.parentElement);
+    const serialized = JSON.stringify(theme);
+    if (!force && serialized === lastTheme.current) return;
+    lastTheme.current = serialized;
     setScheme(theme.scheme);
-    if (targetWindow == null) return;
     targetWindow.postMessage({ type: 'perga:theme', ...theme }, '*');
+  }, []);
+
+  const pushState = useCallback(() => {
+    const targetWindow = frameRef.current?.contentWindow;
+    if (targetWindow == null) return;
+    pushTheme(targetWindow, true);
     targetWindow.postMessage({ type: 'perga:data', data }, '*');
-  }, [data]);
+  }, [data, pushTheme]);
 
   useEffect(() => {
-    pushState(frameRef.current?.contentWindow);
+    pushState();
   }, [pushState, html]);
 
   useEffect(() => {
@@ -93,7 +104,7 @@ export function SeamlessHtmlWidget({
       const type = record.type;
 
       if (type === 'perga:ready') {
-        pushState(frameWindow);
+        pushState();
         return;
       }
 
@@ -127,21 +138,25 @@ export function SeamlessHtmlWidget({
 
     window.addEventListener('message', handleMessage);
 
-    const observer = new MutationObserver(() => {
-      pushState(frameRef.current?.contentWindow);
-    });
+    const onThemeChange = () => {
+      const targetWindow = frameRef.current?.contentWindow;
+      if (targetWindow != null) pushTheme(targetWindow);
+    };
+
+    const observer = new MutationObserver(onThemeChange);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
 
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
-    const onSchemeChange = () => { pushState(frameRef.current?.contentWindow); };
-    media?.addEventListener?.('change', onSchemeChange);
+    media?.addEventListener?.('change', onThemeChange);
+    window.addEventListener('resize', onThemeChange);
 
     return () => {
       window.removeEventListener('message', handleMessage);
       observer.disconnect();
-      media?.removeEventListener?.('change', onSchemeChange);
+      media?.removeEventListener?.('change', onThemeChange);
+      window.removeEventListener('resize', onThemeChange);
     };
-  }, [pushState, onOpenFile, onOpenWorker, onOpenTrack]);
+  }, [pushState, pushTheme, onOpenFile, onOpenWorker, onOpenTrack]);
 
   return (
     <figure className={styles.host}>
@@ -153,7 +168,7 @@ export function SeamlessHtmlWidget({
         style={{ blockSize: `${height}px`, colorScheme: scheme }}
         sandbox={HTML_WIDGET_SANDBOX}
         referrerPolicy="no-referrer"
-        onLoad={() => { pushState(frameRef.current?.contentWindow); }}
+        onLoad={pushState}
       />
     </figure>
   );

@@ -272,6 +272,57 @@ describe('ReportWidgetBlock', () => {
     }
   });
 
+  it('sends the widget host surface and refreshes only changed themes on resize', () => {
+    render(
+      <ReportWidgetBlock
+        payload={{ use: './widget.html', view: 'test' }}
+        projection={{ templateId: 'demo', views: { test: {} }, widgets: { './widget.html': '<p>Widget</p>' },
+          dataRev: 0, flowRev: 0, diagnostics: [] }}
+        renderText={(text) => text}
+      />,
+    );
+    const frame = screen.getByTitle<HTMLIFrameElement>('test');
+    const host = frame.parentElement!;
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage');
+    const expectTheme = (bg: string, paper: string) => {
+      expect(messages.mock.calls[0]).toMatchObject([{
+        type: 'perga:theme',
+        tokens: { bg, paper, surface: paper },
+      }, '*']);
+    };
+
+    // Set computed tokens directly on the widget host because jsdom does not inherit custom properties.
+    host.style.setProperty('--report-surface', '#eee');
+    host.style.setProperty('--paper', '#fff');
+    host.style.setProperty('--bg', '#ddd');
+    fireEvent.load(frame);
+    expectTheme('#eee', '#fff');
+    messages.mockClear();
+
+    fireEvent(window, new Event('resize'));
+    expect(messages).not.toHaveBeenCalled();
+
+    host.style.removeProperty('--report-surface');
+    fireEvent(window, new Event('resize'));
+    expectTheme('#fff', '#fff');
+    expect(messages).toHaveBeenCalledTimes(1);
+    messages.mockClear();
+
+    host.style.removeProperty('--paper');
+    fireEvent(window, new Event('resize'));
+    expectTheme('#ddd', '#ddd');
+    expect(messages).toHaveBeenCalledTimes(1);
+    messages.mockClear();
+
+    // The loaded document can request the current theme again even when it has not changed.
+    fireEvent(window, new MessageEvent('message', {
+      source: frame.contentWindow,
+      data: { type: 'perga:ready' },
+    }));
+    expectTheme('#ddd', '#ddd');
+    expect(messages).toHaveBeenCalledWith({ type: 'perga:data', data: {} }, '*');
+  });
+
   it('renders empty builtin:list gracefully and surfaces schema/loading/error states', () => {
     const emptyProjection: TemplateViewsProjection = {
       templateId: 'equity-research',
