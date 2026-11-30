@@ -49,6 +49,15 @@
       margin-inline: var(--workspace-sheet-start, 0px) var(--workspace-sheet-end, 0px);
       border-radius: var(--radius-lg);
     }
+
+    [data-nc-new-track-message] [data-nc-composer-footer] { align-items: center; }
+
+    [data-nc-new-track-message] [data-nc-composer-tools] {
+      /* Reserve space for Attach and Repo when packing a row, then give Repo
+         the remaining width. The send slot can still wrap when it cannot fit. */
+      flex-basis: calc(2 * var(--control-h-touch) + var(--space-4));
+      flex-wrap: nowrap;
+    }
   }
 
   @media (width < 60rem) {

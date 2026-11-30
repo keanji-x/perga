@@ -39,6 +39,13 @@
     max-inline-size: 100%;
   }
 
+  @media (width >= 60rem) {
+    .items,
+    .folder {
+      min-inline-size: 0;
+    }
+  }
+
   @media (width < 60rem) {
     .host,
     .items,
