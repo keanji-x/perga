@@ -20,6 +20,7 @@ import { settingsSectionForPath } from './settings-overlay.tsx';
 
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
 const LOGGED_OUT = 'not logged in — run `claude /login` with CLAUDE_CONFIG_DIR=/srv/claude';
+const CLAUDE_OUTAGE = `${LOGGED_OUT} — ${unavailableCreationNote('Claude')}`;
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({
@@ -37,7 +38,7 @@ afterEach(() => {
 function answer(claude: Readonly<{ status: string; reason: string | null }>): BootstrapDto {
   return { version: 'test', providers: [
     { provider: 'codex', available: true, reason: null, version: 'test', models: [], modelCatalog: [], permissionModes: [] },
-    { provider: 'claude', available: claude.status === 'ready', reason: claude.reason, version: 'test', models: [], modelCatalog: [], permissionModes: [] },
+    { provider: 'claude', available: claude.status === 'ready', reason: claude.reason, version: null, models: [], modelCatalog: [], permissionModes: [] },
   ], templates: [], areas: [] };
 }
 
@@ -150,7 +151,7 @@ it('shows a retryable Defaults read error alongside the provider checks', async 
 it('lists each provider with its status and reason, and Recheck replaces the answer and refreshes the catalogs', async () => {
   const { sent, client } = renderPlanners();
   const claudeCatalog = queryKeys.modelCatalog({ kind: 'provider', provider: 'claude' });
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(within(row('Claude')).getByText('Unavailable')).toBeTruthy();
   expect(within(row('Codex')).getByText('Ready')).toBeTruthy();
   expect(sent.filter((request) => request.path === '/api/v1/bootstrap?scope=providers&refresh=true')).toHaveLength(0);
@@ -158,7 +159,7 @@ it('lists each provider with its status and reason, and Recheck replaces the ans
   const readsBeforeRecheck = sent.filter((request) => request.path === '/api/v1/bootstrap?scope=managed').length;
 
   await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
-  await waitFor(() => expect(screen.queryByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(CLAUDE_OUTAGE)).toBeNull());
   expect(within(row('Claude')).getByText('Ready')).toBeTruthy();
   expect(sent.filter((request) => request.path === '/api/v1/bootstrap?scope=providers&refresh=true')).toHaveLength(1);
   /* The recheck re-fetched the Claude CLI's model list on the server (#1822). */
@@ -180,11 +181,11 @@ describe('a failed Recheck', () => {
       body: { error: 'must be true or false', code: 'bad_request', field: 'refresh' } }), 'refresh: must be true or false'],
   ] as const)('shows %s as its sentence and keeps the previous answer', async (_name, reply, text) => {
     renderPlanners(reply);
-    await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+    await screen.findByText(CLAUDE_OUTAGE);
     await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
     expect((await screen.findByRole('alert')).textContent).toBe(text);
     expect(screen.getByRole('alert').textContent).not.toMatch(RAW_OR_CONNECTIVITY);
-    expect(screen.getByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeTruthy();
+    expect(screen.getByText(CLAUDE_OUTAGE)).toBeTruthy();
   });
 });
 
@@ -192,7 +193,7 @@ describe('a failed Recheck', () => {
 it('injects blank-creation facts through the route without consulting managed-conversation readiness', async () => {
   const entries = answer({ status: 'unavailable', reason: LOGGED_OUT });
   renderPlanners(undefined, undefined, (request) => Promise.resolve(providerResponse(request, entries)));
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(within(row('Claude')).getByText('Unavailable')).toBeTruthy();
 });
 
@@ -208,12 +209,12 @@ it('retains Checking, first-read retry and pending Recheck states through the ro
   expect(screen.queryByText('Checking providers…')).toBeNull();
   fail = false;
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
   expect(screen.getByRole('button', { name: 'Recheck planners' }).getAttribute('aria-disabled')).toBe('true');
-  expect(screen.getByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeTruthy();
+  expect(screen.getByText(CLAUDE_OUTAGE)).toBeTruthy();
   release({ status: 200, statusText: 'OK', body: answer({ status: 'ready', reason: null }) });
-  await waitFor(() => expect(screen.queryByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(CLAUDE_OUTAGE)).toBeNull());
   expect(sent.filter((request) => request.path.endsWith('refresh=true'))).toHaveLength(1);
 });
 
@@ -227,7 +228,7 @@ it.each(['/api/v1/bootstrap?scope=providers', '/api/v1/bootstrap?scope=managed']
   await screen.findByText('Checking providers…');
   await waitFor(() => expect(release).toBeTypeOf('function'));
   act(() => { release(providerResponse({ path: delayedPath } as ApiRequest, delayedPath === '/api/v1/bootstrap?scope=providers' ? live : managed)); });
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(within(row('Claude')).getByText('Unavailable')).toBeTruthy();
   expect(screen.getAllByRole('listitem').indexOf(row('Codex'))).toBeLessThan(screen.getAllByRole('listitem').indexOf(row('Claude')));
 });
@@ -239,10 +240,10 @@ it('reports missing managed capabilities explicitly and retries both reads', asy
     return Promise.resolve(providerResponse(request, missing && request.path === '/api/v1/bootstrap?scope=managed' ? { ...entries, providers: entries.providers.slice(0, 1) } : entries));
   });
   await screen.findByText('Planner capabilities are unavailable for claude.');
-  expect(screen.queryByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeNull();
+  expect(screen.queryByText(CLAUDE_OUTAGE)).toBeNull();
   missing = false;
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(sent.filter(({ path }) => path === '/api/v1/bootstrap?scope=providers').length).toBeGreaterThan(1);
   expect(sent.filter(({ path }) => path === '/api/v1/bootstrap?scope=managed').length).toBeGreaterThan(1);
 });

@@ -68,7 +68,7 @@ it('explains alternate providers before selection and preserves their model admi
     { provider: 'claude', catalog: null, availability: null, selectionProblem: 'Sign in before sending.' },
     { provider: 'codex', catalog: null, selectionProblem: null, availability: {
       provider: 'codex', status: 'unavailable', reason: 'Account read failed.',
-      authentication_method: null, authentication_notice: null, checked_at_ms: 1,
+      version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1,
     } },
   ];
   const onChangeModel = vi.fn();

@@ -67,15 +67,15 @@ function claudeCatalog(overrides: Partial<ModelCatalog> = {}): ModelCatalog {
 const CLAUDE_UNAVAILABLE = 'Claude cannot run on this server right now';
 
 function ready(provider: AgentProvider): ProviderAvailability {
-  return { provider, status: 'ready', reason: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
+  return { provider, status: 'ready', reason: null, version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
 }
 
 function unavailable(provider: AgentProvider, reason: string): ProviderAvailability {
-  return { provider, status: 'unavailable', reason, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
+  return { provider, status: 'unavailable', reason, version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
 }
 
 function notConfigured(provider: AgentProvider): ProviderAvailability {
-  return { provider, status: 'not_configured', reason: 'Planner authentication is not configured', authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
+  return { provider, status: 'not_configured', reason: 'Planner authentication is not configured', version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
 }
 
 function both(

@@ -11,7 +11,7 @@
   .sectionNav {
     inline-size: var(--settings-nav-width);
     padding: var(--space-5) var(--space-2);
-    background: var(--paper);
+    background: var(--surface-rail);
   }
 
   .sectionList {
@@ -39,9 +39,11 @@
   .sectionLink:hover { background: var(--overlay-hover); }
 
   .sectionLink[aria-current='page'] {
-    background: var(--selection-bg);
+    background: var(--surface-card);
     color: var(--text);
     font-weight: var(--weight-medium);
+    box-shadow: 0 1px 2px oklch(0% 0 0 / 0.045),
+      inset 0 0 0 1px color-mix(in srgb, var(--hairline) 75%, transparent);
   }
 
   .pane {
@@ -65,34 +67,30 @@
   }
 
   .group {
-    gap: var(--space-4);
+    gap: var(--space-5);
   }
 
   .paneHeader {
     gap: var(--space-1);
     padding-inline-end: var(--space-5);
-    padding-block-end: var(--space-4);
-    border-block-end: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
+    padding-block-end: var(--space-1);
   }
 
   .lede { color: var(--text-2); font: var(--type-ui); }
 
-  .categoryHeading,
-  .brandName {
-    font: var(--type-chapter);
-    letter-spacing: var(--type-chapter-tracking);
+  .categoryHeading {
+    font: var(--type-interface-heading);
+    letter-spacing: var(--type-interface-heading-tracking);
     color: var(--text);
-  }
-
-  .list {
-    inline-size: 100%;
-    max-inline-size: none;
   }
 
   .row {
     gap: var(--space-3);
     padding-inline: 0;
+    padding-block: var(--space-3);
   }
+
+  .rowTitle { font-weight: var(--weight-medium); }
 
   .selectorSlot {
     inline-size: 10.5rem;
@@ -117,7 +115,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding-block-end: var(--space-2);
-    border-block-end: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
+    border-block-end: var(--rule-hairline) solid color-mix(in srgb, var(--hairline) 65%, transparent);
   }
 
   .sectionHeading {
@@ -130,13 +128,9 @@
     color: var(--text-3);
   }
 
-  .providerList .row {
-    padding-block: var(--space-3);
-    align-items: center;
-  }
-
   .checkTime {
-    font: var(--type-metadata);
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
     color: var(--text-3);
   }
 
@@ -162,41 +156,26 @@
   .providerIcon {
     display: inline-flex;
     align-items: center;
+    block-size: var(--type-ui-line);
     color: var(--text-3);
   }
 
+  .row:has(.providerIcon) { align-items: start; }
+
   .providerHeadline {
-    display: grid;
-    grid-template-columns: 5.5rem 7.25rem minmax(0, 1fr);
+    display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-3);
-    min-inline-size: 0;
   }
 
   .providerName {
-    white-space: nowrap;
+    flex: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
-  .plannerInlineMeta {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
-
-  .plannerNote {
-    min-inline-size: 0;
-    font: var(--type-metadata);
-    color: var(--text-3);
-  }
-
-  .authenticationMethod {
-    min-inline-size: 0;
-    color: var(--text-3);
-    font: var(--type-code);
-    letter-spacing: var(--type-code-tracking);
-  }
+  .providerHeadline > .statusIndicator { flex: none; }
 
   .error {
     font: var(--type-metadata);
@@ -230,28 +209,35 @@
     flex: 1 1 auto;
   }
 
+  .brandName {
+    font: var(--type-wordmark);
+    letter-spacing: var(--type-wordmark-tracking);
+    color: var(--text);
+  }
+
+  .machineValue,
   .brandVersion,
-  .metadata dd {
+  .codeChip {
     font: var(--type-code);
     letter-spacing: var(--type-code-tracking);
     font-variant-numeric: tabular-nums;
+  }
+
+  .brandVersion {
     color: var(--text-2);
-    overflow-wrap: anywhere;
   }
 
   .copyDiagnostics {
     margin-inline-start: auto;
   }
 
-  .metadata dl {
-    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  .codeChip {
+    padding: var(--space-half) var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-code);
   }
 
-  .metadata dd {
-    text-align: end;
-  }
-
-  .updateRow,
+  .command,
   .updateControls {
     display: flex;
     flex-wrap: wrap;
@@ -259,12 +245,7 @@
     gap: var(--space-2);
   }
 
-  .updateDescription {
-    flex: 1 1 12rem;
-    color: var(--text-2);
-    font: var(--type-content);
-    overflow-wrap: anywhere;
-  }
+  .releaseStatus { overflow-wrap: anywhere; }
 
   .releaseNotes {
     padding-block: var(--space-2);
@@ -314,16 +295,10 @@
       inline-size: 100%;
     }
 
-    .providerHeadline {
-      grid-template-columns: 4.75rem 6.75rem minmax(0, 1fr);
-      gap: var(--space-2);
-    }
-
     .controlRow {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-2);
-      padding-block: var(--space-3);
     }
 
     .controlRow > span:last-child {
@@ -337,6 +312,7 @@
 
     .controlRow:has(.providerIcon) > span:last-child {
       grid-column: 2;
+      justify-content: flex-end;
     }
   }
 }

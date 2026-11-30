@@ -1,7 +1,6 @@
 import { VisuallyHidden } from '../../ui/visually-hidden/public.tsx';
 import { MetadataList, MetadataListItem } from '../../ui/list/public.tsx';
 import { Button, ButtonLink, IconButton } from '../../ui/button/public.tsx';
-import { Divider } from '../../ui/divider/public.tsx';
 import { useEffect, type ReactNode } from 'react';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
@@ -11,16 +10,16 @@ import { writeClipboardText as copyText } from '../../ui/operation-feedback/clip
 import { useState } from '../../ui/state/public.ts';
 import { bindSettingField, SettingFieldsList, type SegmentedSettingField } from './fields.tsx';
 import {
-  SETTINGS_SECTIONS, SettingsIndex, type SettingsPresentation, type SettingsSection, type SettingsSectionEntry,
+  SETTINGS_SECTIONS, SettingsIndex, type SettingsPresentation, type SettingsSection as SectionId, type SettingsSectionEntry,
 } from './navigation.tsx';
-import { SettingsPane, SettingStatus } from './pane.tsx';
+import { SettingRow, SettingsList, SettingsPane, SettingsSection, SettingStatus } from './pane.tsx';
 import styles from './settings.module.css';
 
 export type SettingsSurfaceProps = Readonly<{
   presentation: SettingsPresentation;
-  section: SettingsSection;
+  section: SectionId;
   sections?: readonly SettingsSectionEntry[];
-  onSelectSection: (section: SettingsSection) => void;
+  onSelectSection: (section: SectionId) => void;
   onClose?: () => void;
   children: ReactNode;
 }>;
@@ -72,7 +71,9 @@ export function AppearancePane({ themeMode, onThemeModeChange }: Readonly<{
 }>) {
   return (
     <SettingsPane category="appearance">
-      <SettingFieldsList fields={[bindSettingField(THEME_FIELD, { value: themeMode, onChange: onThemeModeChange })]} />
+      <SettingsSection title="Display">
+        <SettingFieldsList fields={[bindSettingField(THEME_FIELD, { value: themeMode, onChange: onThemeModeChange })]} />
+      </SettingsSection>
     </SettingsPane>
   );
 }
@@ -113,37 +114,38 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
     ? updateImpact(available) : available.cannotApplyReason ?? 'In-app updates are unavailable for this release.'}`;
   else if (result !== null) status = `Up to date (${result.latestTag}).`;
 
+  const controls = queued === null ? <span className={styles.updateControls}>
+    {confirming ? <>
+      <Button label="Confirm update" variant="primary" size="sm" isDisabled={blocked}
+        onClick={() => {
+          setConfirmTag(null);
+          onApply(applicable.latestTag, true);
+        }} />
+      <Button label="Cancel" variant="secondary" size="sm" onClick={() => setConfirmTag(null)} />
+    </> : <>
+      <Button label={checkLabel} variant="secondary" size="sm" busy={checking} isDisabled={blocked} onClick={onCheck} />
+      {applicable !== null && <Button label="Pull & update" variant="primary" size="sm"
+        isDisabled={blocked || checking} busy={applying} onClick={() => {
+          if (applicable.restartTermBridge === false) onApply(applicable.latestTag, false);
+          else setConfirmTag(applicable.latestTag);
+        }} />}
+      {result !== null && !result.canApply && result.htmlUrl.startsWith('https://') &&
+        <ButtonLink variant="ghost" size="sm" href={result.htmlUrl} target="_blank" rel="noopener noreferrer">View on GitHub</ButtonLink>}
+    </>}
+  </span> : null;
+
   return (
-    <section className={styles.settingsSection} aria-labelledby="nc-settings-updates">
-      <h4 className={styles.eyebrow} id="nc-settings-updates">Updates</h4>
-      <div className={styles.updateRow}>
-        <span className={styles.updateDescription} role="status">{status}</span>
-        {queued === null && <div className={styles.updateControls}>
-          {confirming ? <>
-            <Button label="Confirm update" variant="primary" size="sm" isDisabled={blocked}
-              onClick={() => {
-                setConfirmTag(null);
-                onApply(applicable.latestTag, true);
-              }} />
-            <Button label="Cancel" variant="secondary" size="sm" onClick={() => setConfirmTag(null)} />
-          </> : <>
-            <Button label={checkLabel} variant="secondary" size="sm" busy={checking} isDisabled={blocked} onClick={onCheck} />
-            {applicable !== null && <Button label="Pull & update" variant="primary" size="sm"
-              isDisabled={blocked || checking} busy={applying} onClick={() => {
-                if (applicable.restartTermBridge === false) onApply(applicable.latestTag, false);
-                else setConfirmTag(applicable.latestTag);
-              }} />}
-            {result !== null && !result.canApply && result.htmlUrl.startsWith('https://') &&
-              <ButtonLink variant="ghost" size="sm" href={result.htmlUrl} target="_blank" rel="noopener noreferrer">View on GitHub</ButtonLink>}
-          </>}
-        </div>}
-      </div>
+    <SettingsSection title="Updates">
+      <SettingsList>
+        <SettingRow title="Release updates" description={<span className={styles.releaseStatus} role="status">{status}</span>}
+          control={controls} />
+      </SettingsList>
       {error !== null && <p className={styles.error} role="alert">{error}</p>}
       {notes && <details key={result?.latestTag} className={styles.releaseNotes}>
         <summary>Release notes</summary>
         <div>{notes}</div>
       </details>}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -202,21 +204,25 @@ export function AboutPane({ system, updates }: Readonly<{
         <VisuallyHidden role="status">{copyStatus === 'copied' ? 'Diagnostics copied.' : ''}</VisuallyHidden>
       </div>
       {copyStatus === 'failed' && <p className={styles.error} role="alert">Could not copy diagnostics.</p>}
-      <Divider />
       {updates && <ReleaseUpdatesSection updates={updates} draining={system?.draining ?? false} />}
-      <MetadataList className={styles.metadata}
-        title={<h4 className={styles.eyebrow}>Build</h4>}>
-        {build.map(([label, value]) => <MetadataListItem key={label} label={label}>{value}</MetadataListItem>)}
-      </MetadataList>
-      {system && (
-        <MetadataList className={styles.metadata}
-          title={<h4 className={styles.eyebrow}>Runtime</h4>}>
-          {runtime.map(([label, value, variant]) => (
-            <MetadataListItem key={label} label={label}>
-              {variant !== undefined ? <SettingStatus label={value} variant={variant} /> : value}
-            </MetadataListItem>
+      <SettingsSection title="Build">
+        <MetadataList>
+          {build.map(([label, value]) => (
+            <MetadataListItem key={label} label={label}><span className={styles.machineValue}>{value}</span></MetadataListItem>
           ))}
         </MetadataList>
+      </SettingsSection>
+      {system && (
+        <SettingsSection title="Runtime">
+          <MetadataList>
+            {runtime.map(([label, value, variant]) => (
+              <MetadataListItem key={label} label={label}>
+                {variant !== undefined ? <SettingStatus label={value} variant={variant} />
+                  : <span className={styles.machineValue}>{value}</span>}
+              </MetadataListItem>
+            ))}
+          </MetadataList>
+        </SettingsSection>
       )}
     </SettingsPane>
   );
