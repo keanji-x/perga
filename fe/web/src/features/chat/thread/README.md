@@ -93,6 +93,10 @@ updates therefore leave an unchanged thread alone. An empty/nonempty draft may
 still change whether Edit is available, and real history/live/status changes
 still update the thread immediately.
 
+An idle conversation leaves the transcript blank above the drawer or sheet
+composer. The full-page Today and New Track introductions are owned by their
+entry surfaces.
+
 Outgoing messages are readable immediately, including the first draft and its
 handoff to canonical history. Their opacity and position do not depend on the
 network answer or physical DOM identity. Sending feedback uses the existing

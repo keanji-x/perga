@@ -348,7 +348,7 @@ it('keeps history failures out of the send channel and offers a retry', async ()
     expect((await screen.findByRole('alert')).textContent).toContain('Unable to load conversation history.');
     /* A 503's text is the server's: only the fixed sentence shows. */
     expect(screen.getByRole('alert').textContent).not.toContain('history unavailable');
-    expect(screen.queryByText(/Start a conversation/)).toBeNull();
+    expect(screen.getByRole('complementary', { name: 'Assistant' }).querySelector('[data-nc-thread]')).toBeNull();
     expect(messageField().getAttribute('contenteditable')).toBe('false');
     expect(requests.some((request) => request.path.endsWith('/messages'))).toBe(false);
 
@@ -994,14 +994,14 @@ it('[G5] lets no stale request re-open a composer whose own message is still in 
     expect(screen.queryByText(/busy|Could not send/)).toBeNull();
   });
 
-it('does not paint the empty state while the first page is still loading', async () => {
+it('keeps the thread unmounted while the first page is still loading', async () => {
     setup((request) => isHistoryPath(request.path)
       ? new Promise(() => undefined)
       : undefined);
     fireEvent.click(await screen.findByRole('button', { name: 'Conversation Assistant' }));
     const drawer = await screen.findByRole('complementary', { name: 'Assistant' });
     expect(within(drawer).getByText('Loading conversation…', TRANSCRIPT_TEXT)).toBeTruthy();
-    expect(drawer.querySelector('[data-nc-thread-empty]')).toBeNull();
+    expect(drawer.querySelector('[data-nc-thread]')).toBeNull();
   });
 
 it('keeps the draft and reports the reason when the create is refused', async () => {

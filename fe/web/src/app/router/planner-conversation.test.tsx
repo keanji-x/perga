@@ -490,7 +490,7 @@ it('surfaces send failures and prevents a second send while the first is pending
 it('does not mark a message sent from an idle conversation as queued', async () => {
     let stored = false;
     setup(request => {
-      if (request.path.endsWith('/messages')) { stored = true; return ok(sessionInput(CARD.id)); }
+      if (request.path.endsWith('/messages')) { stored = true; return ok(sessionInput(CARD.id, 'input-1')); }
       if (request.path.includes('/items?') && !request.path.includes('limit=1')) return ok(historyPage(conversationCardId(request.path),
         stored ? [sessionItem(CARD.id, 1, 'idle words', 'user')] : []));
       return undefined;

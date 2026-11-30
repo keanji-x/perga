@@ -119,15 +119,18 @@ History derivation and accepted-history effects depend on the registry's stable
 history/remember operations and relevant rows, rather than its whole context
 value. Typing still updates the one retained composer; it does not invalidate
 unchanged history. Outbox operations remain authoritative for dispatch, keyed
-retry, queue visibility, refusal/unknown restoration and attachments. The app
+retry, local queue previews, refusal/unknown restoration and attachments. The app
 keeps local Sending feedback separate from run/activity evidence of execution.
 
-Local sends have three states: idle (no operation), sending and failed. The exact
-body, task target and idempotency key survive retries, including uncertain delivery.
-A successful receipt removes the operation immediately; refetch errors cannot turn
-an acknowledged write into a failed send. The session run response owns accepted
-queue entries, and history owns delivered messages. No replay fences, spent-row
-claims, placement memory or queue tombstones are retained in the outbox.
+An outbox operation is sending, accepted or failed. The exact body, task target
+and idempotency key survive retries, including uncertain delivery. A receipt
+with a message ID retains an accepted preview for non-queued sends and image
+sends until history matches the message ID or request key, or the pending queue
+matches the message ID. Queued text receipts clear the outbox operation on
+acknowledgement and defer to the queue from the session run response. Receipts
+without a message ID also clear the operation immediately. Refetch errors leave
+retained previews accepted. History owns delivered messages. No replay fences,
+spent-row claims, placement memory or queue tombstones are retained in the outbox.
 
 Recovery methods return whether the local owner took the recovery intent, never
 whether the server accepted it. Only a taken action requests composer focus.

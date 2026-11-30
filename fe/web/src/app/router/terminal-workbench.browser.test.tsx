@@ -8,6 +8,14 @@ import { workbenchSockets } from './terminal-workbench-socket-fixture.ts';
 beforeAll(async () => { await import('../../systems/terminal/xterm-view.tsx'); });
 afterEach(async () => { cleanup(); document.getElementById('root')?.remove(); vi.unstubAllGlobals(); delete document.documentElement.dataset.theme; await commands.emulateReducedMotion(false); });
 
+async function runTerminalCommand(field: ReturnType<typeof page.getByRole>) {
+  await field.fill('/terminal');
+  await expect.element(page.getByRole('option', { name: /^terminal\b/ })).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(field).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.keyboard('{Enter}');
+}
+
 it('opens below the conversation, retains real xterm through hide and reopen, and preserves shell keys', async () => {
   await page.viewport(1512, 950);
   const { sockets, Socket } = workbenchSockets(); vi.stubGlobal('WebSocket', Socket);
@@ -16,8 +24,7 @@ it('opens below the conversation, retains real xterm through hide and reopen, an
   await page.getByRole('button', { name: 'Conversation Main discussion' }).click();
   const main = page.getByRole('complementary', { name: 'Main discussion' });
   const field = main.getByRole('combobox', { name: 'Message' });
-  await main.getByRole('combobox', { name: 'Message' }).fill('/terminal');
-  await field.click(); await userEvent.keyboard('{Enter}');
+  await runTerminalCommand(field);
   await waitFor(() => expect(sockets).toHaveLength(1));
   act(() => sockets[0].open());
   const textarea = document.querySelector<HTMLTextAreaElement>('[data-nc-terminal-input]')!;
@@ -42,7 +49,7 @@ it('opens below the conversation, retains real xterm through hide and reopen, an
   await page.getByRole('button', { name: 'Hide terminal' }).click();
   expect(document.querySelector('[data-nc-terminal-input]')).toBe(textarea);
   expect(sockets[0].readyState).toBe(1);
-  await field.fill('/terminal'); await field.click(); await userEvent.keyboard('{Enter}');
+  await runTerminalCommand(field);
   expect(document.querySelector('[data-nc-terminal-input]')).toBe(textarea);
   expect(sockets).toHaveLength(1);
   expect(fixture.posts()).toHaveLength(0);
@@ -71,7 +78,7 @@ it('retains an unvisited survivor and its socket after Hide terminal', async () 
   const fixture = setupWorkbench({ cards: ['first', 'second'].map(id => ({ ...terminalCard(id, { source: 'manual', inWorkbench: true }), presentation: { source: 'manual' as const, inWorkbench: true } })) });
   await page.getByRole('button', { name: 'Conversation Main discussion' }).click();
   const field = page.getByRole('complementary', { name: 'Main discussion' }).getByRole('combobox', { name: 'Message' });
-  await field.fill('/terminal'); await field.click(); await userEvent.keyboard('{Enter}');
+  await runTerminalCommand(field);
   await waitFor(() => expect(sockets).toHaveLength(1));
   act(() => sockets[0].open());
   await page.getByRole('button', { name: 'Delete card first', exact: true }).click();
@@ -85,7 +92,7 @@ it('retains an unvisited survivor and its socket after Hide terminal', async () 
   expect(document.querySelector('[data-nc-card-dock][data-nc-card-id="second"]')).toBe(dock);
   expect(dock?.querySelector('[data-nc-terminal-input]')).toBe(input);
   expect(sockets[1].readyState).toBe(1);
-  await field.fill('/terminal'); await field.click(); await userEvent.keyboard('{Enter}');
+  await runTerminalCommand(field);
   expect(sockets).toHaveLength(2);
   expect(fixture.posts()).toHaveLength(0);
 });
@@ -97,9 +104,12 @@ it('keeps the final conversation frame through exit, removes its DOM, and transf
   await page.getByRole('button', { name: /^New conversation$/u }).click();
   const drawer = screen.getByRole('complementary', { name: 'Untitled' });
   await waitFor(() => expect(drawer.getAnimations()).toHaveLength(0));
+  const body = drawer.querySelector('[data-nc-drawer-scroll]');
+  expect(body?.textContent).toBe('');
   fireEvent.click(screen.getByRole('button', { name: /^Close conversation$/u }));
   expect(drawer.hasAttribute('data-nc-drawer')).toBe(true);
-  expect(drawer.textContent).toContain('Start a conversation');
+  expect(drawer.querySelector('[data-nc-drawer-scroll]')).toBe(body);
+  expect(body?.textContent).toBe('');
   expect(drawer.querySelector('h2')?.textContent).toBe('Untitled');
   await waitFor(() => expect(drawer.isConnected).toBe(false));
   expect(document.querySelector('[data-nc-drawer]')).toBeNull();
@@ -124,6 +134,10 @@ it.each([['light', false], ['dark', true]] as const)('keeps the empty Workbench 
   const fixture = setupWorkbench();
   const region = page.getByRole('region', { name: 'Workbench', exact: true });
   await expect.element(region).toBeVisible();
+  const disclosure = region.getByRole('button', { name: 'Workbench', exact: true });
+  await expect.element(disclosure).toHaveAttribute('aria-expanded', 'false');
+  act(() => (disclosure.element() as HTMLButtonElement).focus());
+  await userEvent.keyboard('{Enter}');
   await expect.element(region.getByText('No tools yet')).toBeVisible();
   const entry = region.getByRole('button', { name: 'Tools' });
   expect(page.getByRole('region', { name: 'Conversations', exact: true }).element().contains(entry.element())).toBe(false);
@@ -187,7 +201,7 @@ it.each([false, true])('resizes the independent terminal entry and preserves Cha
   await expect.poll(() => chat.element().getAnimations().length).toBe(0);
   (edge.element() as HTMLElement).focus();
   const field = chat.getByRole('combobox', { name: 'Message' });
-  await field.fill('/terminal'); await field.click(); await userEvent.keyboard('{Enter}');
+  await runTerminalCommand(field);
   (edge.element() as HTMLElement).focus();
   const shared = width();
   await userEvent.keyboard('{ArrowLeft}');
@@ -212,7 +226,7 @@ it.each(['light', 'dark'] as const)('shares the Chat header geometry and exposes
   const fixture = setupWorkbench({ cards: [terminalCard('shell', { source: 'manual', inWorkbench: true })] });
   await page.getByRole('button', { name: 'Conversation Main discussion' }).click();
   const field = page.getByRole('complementary', { name: 'Main discussion' }).getByRole('combobox', { name: 'Message' });
-  await field.fill('/terminal'); await field.click(); await userEvent.keyboard('{Enter}');
+  await runTerminalCommand(field);
   const chat = screen.getByRole('complementary', { name: 'Main discussion' });
   const dock = document.querySelector('[data-nc-card-dock]')!;
   const header = dock.querySelector('header')!;
@@ -368,7 +382,7 @@ for (const theme of ['light', 'dark'] as const) {
     document.documentElement.dataset.theme = theme;
     const main = page.getByRole('complementary', { name: 'Main discussion' });
     const field = main.getByRole('combobox', { name: 'Message' });
-    await field.fill('/terminal'); await field.click(); await userEvent.keyboard('{Enter}');
+    await runTerminalCommand(field);
     const outer = screen.getByRole('region', { name: 'Track workbench' });
     await waitFor(() => expect(outer.querySelector('[data-nc-terminal-card]')).not.toBeNull());
     const terminal = outer.querySelector('[data-nc-terminal-card]')!;
@@ -382,7 +396,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
     await expect.poll(() => outer.checkVisibility()).toBe(false);
-    await field.fill('/terminal'); await field.click(); await userEvent.keyboard('{Enter}');
+    await runTerminalCommand(field);
     expect(outer.querySelector('[data-nc-terminal-card]')).toBe(terminal);
     expect(getComputedStyle(outer).boxShadow).toBe(expected.boxShadow);
     expect(getComputedStyle(outer).overflow).toBe('hidden');

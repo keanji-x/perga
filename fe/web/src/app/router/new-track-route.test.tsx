@@ -1259,7 +1259,6 @@ describe('the sentence is delivered by the create, and the track opens on it', (
     await waitFor(() => expect(
       [...stage.querySelectorAll('[data-nc-entry="human:input-1"] [data-nc-turn="you"]')].map((turn) => turn.textContent),
     ).toEqual(['Read it']));
-    expect(stage.querySelector('[data-nc-thread-empty]')).toBeNull();
     const items = sent.filter((request) => request.path.includes('/items') && !request.path.includes('limit=1'));
     expect(items.length).toBeGreaterThan(0);
     expect(plannerInputTexts(sent)).toEqual(['Read it']);
@@ -1276,8 +1275,7 @@ describe('the sentence is delivered by the create, and the track opens on it', (
     await waitFor(() => expect(window.location.pathname).toBe(`/track/w-new`));
     const stage = await screen.findByRole('region', { name: 'Lead' });
     await waitFor(() => expect(plannerInputTexts(sent)).toEqual(['Read it']));
-    await waitFor(() => expect(stage.querySelector('[data-nc-thread-empty]')).toBeNull());
-    expect(stage.querySelectorAll('[data-nc-turn="you"]')).toHaveLength(1);
+    await waitFor(() => expect(stage.querySelectorAll('[data-nc-turn="you"]')).toHaveLength(1));
   });
 
   it('navigates before the track detail lands, and shows the Lead stage when it does', async () => {

@@ -28,7 +28,7 @@ function inspectWorkingStatus(container: HTMLElement) {
 }
 
 it('keeps the unnamed tool announcement out of the visible running row', () => {
-  const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={conversation} turns={[]} runtimeStatus={{ kind: 'running', phase: 'tool' }} />);
   const meta = screen.getByRole('status', { name: 'Current response status' });
   expect(container.querySelector('svg[data-nc-activity="working"]')?.closest('[data-nc-current-meta]')).toBe(meta);
@@ -38,7 +38,7 @@ it('keeps the unnamed tool announcement out of the visible running row', () => {
 
 it.each([[192, 16, false], [192, 16, true], [320, 16, false], [320, 16, true], [232, 32, false], [232, 32, true]] as const)('keeps completed Thought separate from one inline Running indicator (%ipx, %ipx text, grouped: %s)', (width, font, grouped) => {
   document.documentElement.style.fontSize = `${font}px`;
-  const { container } = render(<div style={{ width }}><ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  const { container } = render(<div style={{ width }}><ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={conversation} turns={grouped ? [thought('one'), thought('two')] : [thought('one')]} lastSessionTurn={RUNNING_TURN} /></div>);
   const entry = container.querySelector<HTMLElement>('[data-nc-entry]')!;
   const header = within(entry).getByRole('button', { name: /Thought/ });
@@ -52,7 +52,7 @@ it.each([[192, 16, false], [192, 16, true], [320, 16, false], [320, 16, true], [
 
 it('hands the live mark between the status row and an executing tool without duplication', () => {
   const done = [thought('one'), thought('two')];
-  const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false, conversation };
+  const props = { canContinue: false, cards: {}, stalled: false, conversation };
   const { container, rerender } = render(<ChatThread {...props} turns={done} lastSessionTurn={RUNNING_TURN} />);
   inspectWorkingStatus(container);
   const meta = within(screen.getByRole('status', { name: 'Current response status' }));
@@ -74,7 +74,7 @@ it('hands the live mark between the status row and an executing tool without dup
 
 it.each([[192, 16], [320, 16], [232, 32]] as const)('keeps a single streaming arc for paragraphs, code and tables (%ipx, %ipx text)', (width, font) => {
   document.documentElement.style.fontSize = `${font}px`;
-  const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false, conversation };
+  const props = { canContinue: false, cards: {}, stalled: false, conversation };
   const reply: ConversationTurn = { id: 'reply', author: 'agent', text: 'First words', atMs: 2 };
   const { container, rerender } = render(<div style={{ width }}><ChatThread {...props} turns={[reply]} lastSessionTurn={RUNNING_TURN} /></div>);
   for (const text of ['First words', 'Explanation.\n\n```ts\nconst answer = 42;\n```', '| A | B |\n|---|---|\n| one | two |']) {
@@ -90,7 +90,7 @@ it.each([[192, 16], [320, 16], [232, 32]] as const)('keeps a single streaming ar
 it.each([false, true])('shows a static, truthful status for unfinished calls after interruption (grouped: %s)', (grouped) => {
   const running: ConversationActivity = { ...thought('tool'), verb: 'Calling tool', state: 'running', target: 'Read file' };
   const interrupted: ConversationTurnOutcome = { id: 'end', author: 'turn', status: 'interrupted', turnId: 't1', elapsedMs: null, atMs: 3 };
-  const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false, conversation };
+  const props = { canContinue: false, cards: {}, stalled: false, conversation };
   const calls = grouped ? [thought('done'), running] : [running];
   const { container, rerender } = render(<ChatThread {...props} turns={calls} lastSessionTurn={RUNNING_TURN} />);
   rerender(<ChatThread {...props} lastSessionTurn={{ ...RUNNING_TURN, status: 'interrupted' }} turns={[...calls, interrupted]} />);

@@ -8,7 +8,7 @@ const send = (key = 'key'): SendOp => ({ key, phase: 'sending', unknown: false, 
 const failed = (delivery: 'refused' | 'unknown'): SendOp => ({ ...send(), phase: 'failed', delivery, message: 'Failed' });
 const view = (ops: readonly SendOp[], entries: readonly TranscriptEntry[] = []) => outboxView({ serverEntries: entries, stalled: false, ops, liveReplies: [] });
 
-it('has only idle, sending and failed local state; a receipt removes the operation', () => {
+it('returns to idle when a send settles without an accepted message identity', () => {
   expect(view([])).toMatchObject({ sending: false, blocked: false, failed: null });
   const op = send();
   const sending = beginSendOp([], op)!;

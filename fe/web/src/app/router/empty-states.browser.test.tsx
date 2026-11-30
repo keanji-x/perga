@@ -14,6 +14,18 @@ async function settle() {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 }
 
+async function expectBlankConversationSheet() {
+  const dialog = page.getByRole('dialog');
+  const composer = dialog.getByRole('group', { name: 'Message composer', exact: true });
+  await expect.element(composer.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
+  await expect.poll(() => dialog.element().querySelector('[data-nc-thread]')?.textContent).toBe('');
+  await settle();
+  const frame = dialog.element().querySelector('[data-nc-sheet-frame]')!;
+  const gap = frame.getBoundingClientRect().bottom - composer.element().getBoundingClientRect().bottom;
+  expect(gap).toBeGreaterThanOrEqual(-1);
+  expect(gap).toBeLessThan(48);
+}
+
 it.each([1440, 390, 320])('keeps the empty daily report and conversation reachable at %i', async (width) => {
   await page.viewport(width, 900);
   renderDailyFixture({ initial: width >= 960 ? '/' : '/?day=2026-10-04', reportBody: '' });
@@ -24,32 +36,11 @@ it.each([1440, 390, 320])('keeps the empty daily report and conversation reachab
     const assistant = page.getByRole('region', { name: 'Today Assistant', exact: true });
     await expect.element(assistant.getByRole('heading', { name: 'What would you like to move forward today?' })).toBeVisible();
     await expect.element(assistant.getByRole('combobox', { name: 'Message' })).toBeVisible();
-    expect(assistant.element().querySelector('[data-nc-thread-empty]')).toBeNull();
+    expect(assistant.element().hasAttribute('data-nc-centered-footer')).toBe(true);
     return;
   }
-  else {
-    await page.getByRole('textbox', { name: 'Chat message', exact: true }).click();
-  }
-  await expect.poll(() => document.querySelector('[data-nc-thread-empty]') !== null).toBe(true);
-  await expect.element(page.getByText('Start a conversation', { exact: true })).toBeVisible();
-  const title = page.getByRole('heading', { name: 'Start a conversation', exact: true }).element();
-  await settle();
-  const transcript = document.querySelector('[data-nc-thread-empty]')!;
-  const scroll = transcript.closest('[data-nc-drawer-scroll]')!;
-  const scrollStyle = getComputedStyle(scroll);
-  const host = transcript.parentElement!.parentElement!;
-  const bottomInset = host === scroll ? 0 : parseFloat(getComputedStyle(host).paddingBottom);
-  // The role control precedes the transcript inside this scroll host.
-  const available = scroll.getBoundingClientRect().bottom - transcript.getBoundingClientRect().top
-    - parseFloat(scrollStyle.paddingBottom) - bottomInset;
-  expect(transcript.getBoundingClientRect().height).toBeGreaterThanOrEqual(available - 1);
-  expect(getComputedStyle(title).fontSize).toBe('16px');
-  const visual = title.previousElementSibling!;
-  expect(visual.getBoundingClientRect().width).toBeCloseTo(16, 2);
-  expect(visual.getBoundingClientRect().right).toBeLessThan(title.getBoundingClientRect().left);
-  expect(Math.abs((visual.getBoundingClientRect().top + visual.getBoundingClientRect().bottom) / 2 - (title.getBoundingClientRect().top + title.getBoundingClientRect().bottom) / 2)).toBeLessThan(1);
-  expect(visual.getAttribute('aria-hidden')).toBe('true');
-  await settle();
+  await page.getByRole('textbox', { name: 'Chat message', exact: true }).click();
+  await expectBlankConversationSheet();
   await page.screenshot({ path: `./__screenshots__/empty-audit/chat-${width}.png` });
 });
 
@@ -240,7 +231,7 @@ it('keeps the blank report and the existing Lead dock usable at 390px', async ()
   await settle();
   await page.screenshot({ path: './__screenshots__/empty-audit/track-390.png' });
   await page.getByRole('textbox', { name: 'Chat message', exact: true }).click();
-  await expect.element(page.getByRole('heading', { name: 'Start a conversation' })).toBeVisible();
+  await expectBlankConversationSheet();
   await expect.element(page.getByText('Write a message…', { exact: true })).toBeVisible();
   await expect.poll(() => requests.some(request => request.path.startsWith('/api/v1/sessions/project-lead/items?'))).toBe(true);
   expect(requests.every(request => request.method === 'GET')).toBe(true);

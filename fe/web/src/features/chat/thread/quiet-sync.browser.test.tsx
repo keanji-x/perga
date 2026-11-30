@@ -50,7 +50,7 @@ describe('the quiet-sync fold in a real engine', () => {
     const usage: ConversationSystemEntry = { id: 'usage', author: 'system', atMs: NOW, quiet: true,
       label: SYSTEM_PRESENTATION_LABELS.system_planner_context_usage,
       text: '[Trusted Planner context usage]\nContext usage is unknown (no reading yet).' };
-    render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[budget, usage, wake, read, reply, notify]} />);
+    render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[budget, usage, wake, read, reply, notify]} />);
     await frame();
 
     const fold = document.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
@@ -81,7 +81,7 @@ describe('the quiet-sync fold in a real engine', () => {
 
 
 it('names syncing as ongoing until a confirmed completion, and keeps the fold as indicator owner', () => {
-  const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false, conversation };
+  const props = { canContinue: false, cards: {}, stalled: false, conversation };
   const { container, rerender } = render(<ChatThread {...props} turns={[wake, { ...read, state: 'running' }]} lastSessionTurn={RUNNING_TURN} />);
   const summary = container.querySelector('button')!;
   expect(summary.textContent).toMatch(/Syncing ·/);

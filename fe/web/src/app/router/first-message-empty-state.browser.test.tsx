@@ -1,0 +1,196 @@
+import '../../styles/entry.css';
+import { act, cleanup } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import type { ApiRequest } from '../../../../core/api/types.ts';
+import type { AgentSessionDto } from '../../../../core/api/perga-v1.ts';
+import emptyStyles from '../../ui/empty-state/empty-state.module.css';
+import { queryKeys } from '../providers/query-keys.ts';
+import { sessionInput, sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
+import { renderDailyFixture } from './daily-planner-fixture.tsx';
+import { fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
+import { FIRST_MESSAGE, renderFirstMessageFixture } from './tests/first-message-continuity-fixture.tsx';
+
+const message = 'Keep this first message visible.';
+const centeredFooter = '[data-nc-centered-footer]';
+const composer = () => page.getByRole('combobox', { name: 'Message', exact: true });
+const sentText = (text: string) => page.getByRole('paragraph').filter({ hasText: text });
+const messageCopies = (text: string) => [...document.querySelectorAll('[data-nc-turn]')].filter(node => node.textContent === text);
+
+afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
+
+function watchConversation(text: string) {
+  let started = false;
+  let sawCard = false;
+  let recentered = false;
+  const counts = new Set<number>();
+  const sample = () => {
+    sawCard ||= Array.from(document.querySelectorAll('[data-nc-drawer-scroll] h3')).some(
+      heading => heading.parentElement?.parentElement?.classList.contains(emptyStyles.center),
+    );
+    const count = messageCopies(text).filter(node => node.checkVisibility({ visibilityProperty: true })).length;
+    started ||= count > 0;
+    if (started) {
+      recentered ||= document.querySelector(centeredFooter) !== null;
+      counts.add(count);
+    }
+  };
+  const observer = new MutationObserver(sample);
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'data-nc-centered-footer'] });
+  sample();
+  return { counts, sawCard: () => sawCard, recentered: () => recentered, stop: () => observer.disconnect() };
+}
+
+async function expectBottomComposer() {
+  const field = composer();
+  await expect.element(field).toBeVisible();
+  await expect.poll(() => {
+    const group = field.element().closest('[aria-label="Message composer"]')!;
+    const frame = group.closest('[data-nc-drawer], [data-nc-embedded-reading]')!;
+    const gap = frame.getBoundingClientRect().bottom - group.getBoundingClientRect().bottom;
+    return gap >= -1 && gap < 48;
+  }).toBe(true);
+}
+
+async function frames() {
+  // Thread admission takes two animation frames, then commits in a transition.
+  for (let index = 0; index < 4; index++) await act(async () => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+}
+
+function hold() {
+  let release = () => {};
+  const promise = new Promise<void>(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+function holdSend(session: AgentSessionDto, { withTurn = true, delayFirstRun = false } = {}) {
+  const ack = hold();
+  const refetch = hold();
+  const firstRun = hold();
+  const receipt = sessionInput(session.id, 'input-1');
+  const item = sessionItem(session.id, 1, message, 'user');
+  let accepted = false;
+  let historyRefetches = 0;
+  const reply = async ({ method, path }: ApiRequest) => {
+    const url = new URL(path, 'http://fixture');
+    if (method === 'POST' && url.pathname === `/api/v1/sessions/${session.id}/messages`) {
+      await ack.promise;
+      accepted = true;
+      return sessionReply({ ...receipt, turnId: withTurn ? receipt.turnId : undefined });
+    }
+    const limit = url.searchParams.get('limit');
+    if (url.pathname !== `/api/v1/sessions/${session.id}/items` || (limit !== '1' && limit !== '60')) return undefined;
+    if (accepted) {
+      if (limit === '60') historyRefetches++;
+      await refetch.promise;
+      const reply = sessionItem(session.id, 2, 'History has caught up.');
+      return sessionReply(sessionPage(session, limit === '60' ? [item, reply] : [reply]));
+    }
+    if (delayFirstRun && limit === '1') await firstRun.promise;
+    return sessionReply(sessionPage(session));
+  };
+  return { reply, ack, refetch, firstRun, historyRefetches: () => historyRefetches };
+}
+
+async function expectAcceptedMessage(send: ReturnType<typeof holdSend>, docked: boolean) {
+  await expect.element(sentText(message)).toBeVisible();
+  send.ack.release();
+  await expect.poll(send.historyRefetches).toBeGreaterThan(0);
+  await frames();
+  await expect.element(sentText(message)).toBeVisible();
+  expect(messageCopies(message)).toHaveLength(1);
+  if (docked) await expectBottomComposer();
+  send.refetch.release();
+  await expect.element(sentText('History has caught up.')).toBeVisible();
+  expect(messageCopies(message)).toHaveLength(1);
+  if (docked) await expectBottomComposer();
+}
+
+function expectContinuousMessage(observed: ReturnType<typeof watchConversation>) {
+  expect(observed.sawCard(), 'centered conversation card appeared').toBe(false);
+  expect(observed.recentered(), 'composer recentered after send').toBe(false);
+  expect([...observed.counts], 'visible message count through handoff').toEqual([1]);
+}
+
+it.each([
+  { initial: '/', withTurn: true }, { initial: '/', withTurn: false }, { initial: '/track/daily', withTurn: true },
+])('keeps the first text visible on $initial while history is delayed (turn ID: $withTurn)', async ({ initial, withTurn }) => {
+  await page.viewport(1400, 900);
+  const send = holdSend(fixtureSession('daily-planner', 'daily', { title: 'Daily Planner conversation', isLead: true }), { withTurn });
+  const { client } = renderDailyFixture({ initial, reportBody: '', reply: send.reply });
+  const observed = watchConversation(message);
+  try {
+    if (initial === '/') {
+      await expect.element(page.getByRole('heading', { name: 'What would you like to move forward today?', exact: true })).toBeVisible();
+      expect(document.querySelector(centeredFooter)).not.toBeNull();
+    } else {
+      const stage = page.getByRole('region', { name: 'Lead', exact: true });
+      await expect.element(stage).toHaveAttribute('data-nc-centered-footer');
+    }
+    await expect.element(composer()).toHaveAttribute('contenteditable', 'true');
+    await composer().fill(message);
+    await userEvent.keyboard('{Enter}');
+    await expectAcceptedMessage(send, initial !== '/');
+    expectContinuousMessage(observed);
+  } finally { observed.stop(); send.ack.release(); send.refetch.release(); cleanup(); client.clear(); }
+});
+
+it('keeps the New Track first message free of empty states while run and history arrive separately', async () => {
+  await page.viewport(1400, 900);
+  const track = fixtureTrack('created-track', { areaId: 'project-area', leadSessionId: 'created-lead' });
+  const lead = fixtureSession('created-lead', track.id, { title: 'Lead planner', isLead: true });
+  const snapshot = fixtureSnapshot(track, [lead]);
+  const send = holdSend(lead, { delayFirstRun: true });
+  const { router, client, requests } = renderDailyFixture({ initial: '/area/project-area/new', reply: request => {
+    if (request.path === '/api/v1/tracks' && request.method === 'POST') return sessionReply(snapshot);
+    if (request.path === `/api/v1/tracks/${track.id}`) return sessionReply(snapshot);
+    if (request.path === `/api/v1/tracks/${track.id}/sessions`) return sessionReply([lead]);
+    return send.reply(request);
+  } });
+  const observed = watchConversation(message);
+  try {
+    await expect.element(page.getByRole('heading', { name: 'What would you like to work on?', exact: true })).toBeVisible();
+    await page.getByRole('combobox', { name: 'What this track should do' }).fill(message);
+    await page.getByRole('button', { name: 'Create track' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe(`/track/${track.id}`);
+    const stage = page.getByRole('region', { name: 'Lead', exact: true });
+    await expect.element(stage.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
+    await expect.poll(() => client.getQueryState(queryKeys.conversationHistory(lead.id))?.status).toBe('success');
+    await frames();
+    expect(requests.filter(({ method, path }) => method === 'POST' && path.endsWith('/messages'))).toHaveLength(0);
+    expect(document.querySelector('[data-nc-thread]')).toBeNull();
+    await expectBottomComposer();
+    send.firstRun.release();
+    await expectAcceptedMessage(send, true);
+    expectContinuousMessage(observed);
+  } finally {
+    observed.stop(); send.firstRun.release(); send.ack.release(); send.refetch.release(); cleanup(); client.clear();
+  }
+});
+
+it('keeps the first message through draft adoption without showing an empty state', async () => {
+  await page.viewport(1400, 900);
+  const fixture = renderFirstMessageFixture();
+  const observed = watchConversation(FIRST_MESSAGE);
+  try {
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await expectBottomComposer();
+    await composer().fill(FIRST_MESSAGE);
+    await userEvent.keyboard('{Enter}');
+    await expect.element(sentText(FIRST_MESSAGE)).toBeVisible();
+    fixture.answerCreate();
+    await expect.poll(fixture.historyCount).toBeGreaterThan(0);
+    await frames();
+    await expect.element(sentText(FIRST_MESSAGE)).toBeVisible();
+    expect(messageCopies(FIRST_MESSAGE)).toHaveLength(1);
+    await expectBottomComposer();
+    fixture.releaseHistory();
+    await expect.poll(() => document.querySelector('[data-nc-thread]')).not.toBeNull();
+    await expect.element(composer()).toHaveAttribute('contenteditable', 'true');
+    await expectBottomComposer();
+    expectContinuousMessage(observed);
+  } finally { observed.stop(); fixture.answerCreate(); fixture.releaseHistory(); cleanup(); fixture.client.clear(); }
+});

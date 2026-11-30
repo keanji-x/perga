@@ -8,7 +8,7 @@ afterEach(cleanup);
 it('copies the visible response Markdown only after a deliberate click', async () => {
   const copyText = vi.fn().mockResolvedValue(undefined);
   const text = 'Reply\n\n```ts\nx()\n```';
-  render(<ChatThread lastSessionTurn={{ id: 'turn', sessionId: 'c', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} hasPendingMessages={false} conversation={{ provider: 'codex' as const, id: 'c', trackId: 't', title: null, kind: 'codex', state: 'idle', updatedAt: 0 }} cards={{}}
+  render(<ChatThread lastSessionTurn={{ id: 'turn', sessionId: 'c', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} conversation={{ provider: 'codex' as const, id: 'c', trackId: 't', title: null, kind: 'codex', state: 'idle', updatedAt: 0 }} cards={{}}
     stalled={false} canContinue={false} copyText={copyText} turns={[
       { id: 'u', author: 'you', text: 'Prompt', atMs: 1 }, { id: 'a', author: 'agent', text, atMs: 2 },
       { id: 'end', author: 'turn', elapsedMs: null, turnId: 'turn', status: 'completed', atMs: 3 },
@@ -59,7 +59,7 @@ it('regenerates only the delivered prompt after an explicit click, including its
   const user = { id: 'u', author: 'you' as const, text: 'Prompt', atMs: 1, attachments: [
     { id: 'image', contentType: 'image/png', size: 4, url: '/image' },
   ] };
-  render(<ChatThread lastSessionTurn={{ id: 'turn', sessionId: 'c', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} hasPendingMessages={false} conversation={{ provider: 'codex' as const, id: 'c', trackId: 't', title: null, kind: 'codex', state: 'idle', updatedAt: 0 }} cards={{}}
+  render(<ChatThread lastSessionTurn={{ id: 'turn', sessionId: 'c', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} conversation={{ provider: 'codex' as const, id: 'c', trackId: 't', title: null, kind: 'codex', state: 'idle', updatedAt: 0 }} cards={{}}
     stalled={false} canContinue={false} regenerateMessage={regenerate} turns={[
       user, { id: 'a', author: 'agent', text: 'Answer', atMs: 2 },
       { id: 'end', author: 'turn', elapsedMs: null, turnId: 'turn', status: 'completed', atMs: 3 },
@@ -79,7 +79,7 @@ const editTurns = (first: 'you' | 'system' = 'you') => [
 ];
 
 it('marks the messages of the turn being edited and leaves the rest alone', () => {
-  render(<ChatThread lastSessionTurn={{ id: 'turn', sessionId: 'c', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} hasPendingMessages={false} conversation={EDIT_CONVERSATION} cards={{}} stalled={false} canContinue={false}
+  render(<ChatThread lastSessionTurn={{ id: 'turn', sessionId: 'c', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} conversation={EDIT_CONVERSATION} cards={{}} stalled={false} canContinue={false}
     editing="end" turns={[{ id: 'u0', author: 'you', text: 'Earlier', atMs: 0 }, { id: 'o0', author: 'turn', turnId: 'turn-6', status: 'completed', elapsedMs: null, atMs: 0 },
       ...editTurns()]} />);
   expect(Array.from(document.querySelectorAll('[data-nc-editing]')).map((said) => said.textContent)).toEqual(['Prompt']);
@@ -87,7 +87,7 @@ it('marks the messages of the turn being edited and leaves the rest alone', () =
 });
 
 it('omits editing controls for a settled response', () => {
-  render(<ChatThread hasPendingMessages={false} conversation={EDIT_CONVERSATION} cards={{}} stalled={false} canContinue={false}
+  render(<ChatThread conversation={EDIT_CONVERSATION} cards={{}} stalled={false} canContinue={false}
     lastSessionTurn={{ id: 'turn', sessionId: 'c', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} turns={editTurns()} />);
   expect(screen.queryByRole('button', { name: /Edit/ })).toBeNull();
 });

@@ -327,11 +327,13 @@ it('keeps the Track conversation final frame during desktop close', async () => 
   fireEvent.click(await screen.findByRole('button', { name: /^New conversation$/u }));
   const drawer = await screen.findByRole('complementary', { name: 'Untitled' });
   const heading = within(drawer).getByRole('heading', { name: 'Untitled' });
-  expect(drawer.textContent).toContain('Start a conversation');
+  const body = drawer.querySelector('[data-nc-drawer-scroll]');
+  expect(body?.textContent).toBe('');
   fireEvent.click(screen.getByRole('button', { name: /^Close conversation$/u }));
   expect(drawer.hasAttribute('data-nc-drawer')).toBe(true);
   expect(drawer.hidden).toBe(false);
-  expect(drawer.textContent).toContain('Start a conversation');
+  expect(drawer.querySelector('[data-nc-drawer-scroll]')).toBe(body);
+  expect(body?.textContent).toBe('');
   expect(drawer.contains(heading)).toBe(true);
   expect(heading.textContent).toBe('Untitled');
   expect(drawer.hasAttribute('inert')).toBe(true);

@@ -38,13 +38,13 @@ describe('tool groups alongside quiet syncs and turn outcomes', () => {
   it('renders historical task lists as Read plan', () => {
     const tool = 'perga_task_ls';
     const shape = conversationToolShape(tool, {});
-    render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation}
+    render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation}
       turns={[{ ...activity('plan'), tool, verb: shape.done, target: shape.target }]} />);
     expect(screen.getByText('Read plan').checkVisibility()).toBe(true);
   });
 
   it('keeps quiet tools inside their own disclosure without joining ordinary groups across it', () => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
       activity('before-1'), activity('before-2'), wake,
       activity('quiet-1'), activity('quiet-2'), outcome('completed'),
       { id: 'you', author: 'you', text: 'Continue', atMs: 4 },
@@ -67,7 +67,7 @@ describe('tool groups alongside quiet syncs and turn outcomes', () => {
   });
 
   it('keeps one live mark on the quiet summary even when its running tools are revealed', () => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} lastSessionTurn={RUNNING_TURN} turns={[
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} lastSessionTurn={RUNNING_TURN} turns={[
       wake, activity('quiet-done'), activity('quiet-running', 'running'),
     ]} />);
     const fold = container.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
@@ -79,7 +79,7 @@ describe('tool groups alongside quiet syncs and turn outcomes', () => {
   });
 
   it.each(['completed', 'failed', 'interrupted'] as const)('treats a %s outcome as a tool-run boundary', (status) => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
       activity('before-1'), activity('before-2'), outcome(status), activity('after-1'), activity('after-2'),
     ]} />);
     const toolGroups = screen.getAllByRole('group', { name: '2 tool calls' });

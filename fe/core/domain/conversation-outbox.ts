@@ -6,7 +6,7 @@ import type { HarnessQueueEntryRef } from './presentation-types.js';
 /** A message submission keeps its session epoch and delivery choice across retries. */
 export type ConversationSendTarget = Readonly<{ epoch: number; queue: boolean }>;
 
-/** An accepted image send retains its preview until a session read supplies its message. */
+/** An accepted send retains its preview until history or the queue supplies its message. */
 export type SendOp = Readonly<{
   key: string;
   target?: ConversationSendTarget;

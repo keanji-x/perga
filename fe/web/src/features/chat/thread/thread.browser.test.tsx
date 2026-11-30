@@ -543,7 +543,7 @@ function RailPane({ turns, lastSessionTurn = null, paneHeight = 400, conversatio
             style={{ blockSize: paneHeight, flex: 'none' }}
           >
             <div className={drawerStyles.bodyInner} data-nc-rail-pane-inner="">
-              <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={turns} lastSessionTurn={lastSessionTurn} />
+              <ChatThread canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={turns} lastSessionTurn={lastSessionTurn} />
             </div>
           </div>
         </CardFrame>
@@ -1672,7 +1672,7 @@ describe('the exchange rail, as the engine lays it out', () => {
     const onClose = vi.fn();
     render(<div style={{ position: 'relative', blockSize: 600, inlineSize: 900 }}>
       <Drawer open title="Ship the rewrite" onClose={onClose}>
-        <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
+        <ChatThread canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
         <textarea aria-label="Preview test composer" />
       </Drawer>
     </div>);
@@ -1714,7 +1714,7 @@ describe('the exchange rail, as the engine lays it out', () => {
     function Harness({ open }: { open: boolean }) {
       return (
         <Drawer open={open} title="Ship the rewrite" onClose={() => {}}>
-          <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
+          <ChatThread canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
         </Drawer>
       );
     }
@@ -2000,7 +2000,7 @@ it('paints persisted mention pills in a narrow transcript', async () => {
   await page.viewport(414, 896);
   const text = 'see @`tag:部署` @`/研发/Deploy notes/report.md` '
     + '@`/研发/Deploy notes/report.md#b_1a2b`';
-  render(<div style={{ width: 320 }}><ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  render(<div style={{ width: 320 }}><ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={railConversation()}
     turns={[{ id: 'mention-turn', author: 'you', text, atMs: 1 }]} /></div>);
   await expect.element(page.getByText('#部署', { exact: true })).toBeVisible();
@@ -2018,7 +2018,7 @@ it('keeps long mention pills inside a narrow transcript', async () => {
   await page.viewport(414, 896);
   const name = 'Very long report name '.repeat(12);
   const tag = '部署'.repeat(32);
-  render(<div style={{ width: 320 }}><ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  render(<div style={{ width: 320 }}><ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={railConversation()}
     turns={[{ id: 'long-mention', author: 'you',
       text: '@`/研发/' + name + '/report.md` @`tag:' + tag + '`', atMs: 1 }]} /></div>);
@@ -2035,7 +2035,7 @@ it('keeps long mention pills inside a narrow transcript', async () => {
 
 it.each(['drawer', 'embedded'] as const)('matches the sent message and composer surfaces in %s chat', async (host) => {
   await page.viewport(1280, 800);
-  const thread = <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  const thread = <ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={railConversation()} turns={railTurns(1, 0)} />;
   const footer = <ChatComposer onSend={vi.fn()} />;
   render(host === 'drawer'

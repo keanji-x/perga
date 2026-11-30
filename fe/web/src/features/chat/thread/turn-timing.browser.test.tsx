@@ -75,7 +75,6 @@ it.each([390, 1280])('shows persisted duration and completion timestamp for ever
         turns={entries}
         sessionTurns={parsedPage.turns}
         lastSessionTurn={turn2}
-        hasPendingMessages={false}
         canContinue
         cards={{}}
         stalled={false}
@@ -107,7 +106,6 @@ it.each([390, 1280])('shows persisted duration and completion timestamp for ever
         turns={[...entries, { id: 'human:3', author: 'you', text: 'Third prompt', atMs: dayTwoEnd + 10_000, sessionTurnId: 'trn_4' }]}
         sessionTurns={[turn1, turn2, unloadedTurn, turn4Running]}
         lastSessionTurn={turn4Running}
-        hasPendingMessages={false}
         canContinue
         cards={{}}
         stalled={false}
