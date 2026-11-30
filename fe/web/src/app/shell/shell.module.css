@@ -168,7 +168,7 @@
       --workspace-header-inset: 0px;
       --workspace-drawer-inset: 0px;
       --workspace-sheet-start: var(--sheet-gap);
-      --workspace-sheet-end: calc(var(--sheet-gap) + (var(--conversation-span) + var(--space-5)) * var(--nc-panel-open));
+      --workspace-sheet-end: calc(var(--sheet-gap) + (var(--conversation-span) + var(--space-5)) * clamp(0, var(--nc-panel-open), 1));
       margin-block: var(--space-3);
     }
 
@@ -185,8 +185,18 @@
 
     .stage { position: relative; }
 
-    .shellCollapsed .main :is([data-nc-header-rows], [data-nc-headerless-route]) {
-      padding-inline-start: max(calc(var(--space-5) + var(--document-start, 0px)), calc(var(--space-3) + var(--control-h) + var(--space-3)));
+    .main:has([data-nc-drawer-open]) [data-nc-panel] {
+      block-size: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .shellCollapsed .main [data-nc-header-rows] {
+      padding-inline-start: max(calc(var(--space-5) + var(--document-start, 0px)), calc(var(--space-3) * 2 + var(--control-h) - var(--workspace-sheet-start)));
+    }
+
+    .shellCollapsed .main [data-nc-headerless-route] {
+      padding-inline-start: calc(var(--space-3) * 2 + var(--control-h));
     }
   }
 }

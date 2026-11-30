@@ -13,6 +13,12 @@
   }
   .missingDayMain { min-inline-size: 0; }
   .missingDayAside { min-inline-size: 0; }
+  @media (width >= 60rem) {
+    .missingDayLayout {
+      margin-inline: var(--workspace-sheet-start, 0px) var(--workspace-sheet-end, 0px);
+      border-radius: var(--radius-lg);
+    }
+  }
   @media (width < 60rem) {
     .missingDayLayout {
       grid-template-columns: minmax(0, 1fr);

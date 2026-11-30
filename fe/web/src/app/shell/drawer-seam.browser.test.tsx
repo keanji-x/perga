@@ -19,6 +19,8 @@ import reportDocument from '../../features/report/document/document.module.css';
 import { PageHeader, PageTitle } from '../../ui/page-header/public.tsx';
 import { ReportOutline } from '../../features/report/outline/public.tsx';
 import trackPage from '../../features/track/page/page.module.css';
+import { TrackPage } from '../../features/track/page/public.tsx';
+import { track } from '../../features/track/page/test-fixtures.tsx';
 import { Drawer } from '../../ui/drawer/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { createUiPreferences, UiPreferencesProvider, useUiPreferences, type UiPreferences } from '../providers/ui-preferences.tsx';
@@ -471,21 +473,31 @@ describe('dragged conversation width', () => {
   }
 
   /** `AppShell`'s `.main`, wired to the width host as the shell wires it, with a conversation and an optional source card. */
-  function WidthPage({ onClose, initiallyOpen = false, title = 'Chat', source = false, stacked = false }: {
-    onClose?: () => void; initiallyOpen?: boolean; title?: string; source?: boolean; stacked?: boolean;
+  function WidthPage({ onClose, initiallyOpen = false, title = 'Chat', source = false, stacked = false, reportHeight }: {
+    onClose?: () => void; initiallyOpen?: boolean; title?: string; source?: boolean; stacked?: boolean; reportHeight?: number;
   }) {
     const host = useDrawerWidthHost(useUiPreferences());
     const [open, setOpen] = useState(initiallyOpen);
+    const openConversation = () => { setOpen(true); };
     return (
-      <div className={shell.shell}>
+      <div className={shell.shell} style={{ blockSize: '100dvh' }}>
         <div aria-hidden="true" />
         <main ref={host.mainRef} className={shell.main} style={host.style}>
           <DrawerResizeProvider value={host.resize}>
             <span data-testid="panel-span-probe" style={{ position: 'absolute', inlineSize: 'var(--panel-span)' }} />
-            <h1 data-nc-page-title="" tabIndex={-1}>Today</h1>
-            <aside data-nc-panel="">
-              <button type="button" data-testid="opener" onClick={() => { setOpen(true); }}>Conversation Chat</button>
-            </aside>
+            {reportHeight === undefined ? <>
+              <h1 data-nc-page-title="" tabIndex={-1}>Today</h1>
+              <aside data-nc-panel="">
+                <button type="button" data-testid="opener" onClick={openConversation}>Conversation Chat</button>
+              </aside>
+            </> : <div className={shell.stage}>
+              <TrackPage
+                track={track()} cards={[]} tasks={[]} existingCardIds={new Set()} openableCards={new Set()}
+                canCloseTrack={false} canReopenTrack={false} onDeleteTrack={() => {}}
+                conversationOpen={open} mobilePanelObscured={open} onStartConversation={openConversation}
+                report={<article style={{ minBlockSize: reportHeight }}>Track report</article>}
+              />
+            </div>}
             {/* Exercise width sharing for two drawers in the same shell. */}
             <div inert={source}>
               <ConversationDrawer open={open} title={title} stacked={stacked} onClose={() => { setOpen(false); onClose?.(); }} />
@@ -558,6 +570,70 @@ describe('dragged conversation width', () => {
     });
     await frame();
   }
+
+  it('keeps a scrollable track and its header actions inside the sheet as the drawer opens, widens and closes', async () => {
+    await page.viewport(1440, 900);
+    mount({ reportHeight: 1800 });
+    const scrollport = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
+    const report = scrollport.querySelector('article')!;
+    const action = page.getByRole('button', { name: 'Track actions for Alpha' }).element();
+
+    function expectSheetGeometry(state: string) {
+      const box = scrollport.getBoundingClientRect();
+      const mainBox = main().getBoundingClientRect();
+      const sheet = getComputedStyle(main(), '::before');
+      const sheetLeft = mainBox.left + parseFloat(sheet.left);
+      const sheetRight = mainBox.right - parseFloat(sheet.right);
+      const actionBox = action.getBoundingClientRect();
+      const pageStyle = getComputedStyle(scrollport);
+      const trailingPad = parseFloat(pageStyle.paddingInlineEnd) + scrollport.offsetWidth - scrollport.clientWidth;
+
+      expect.soft(Math.abs(box.left - sheetLeft), `${state}: sheet left`).toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(box.right - sheetRight), `${state}: sheet right`).toBeLessThanOrEqual(1);
+      expect.soft(pageStyle.borderRadius, `${state}: scrollport corners`).toBe(sheet.borderRadius);
+      expect.soft(scrollport.scrollHeight, `${state}: vertical scroll range`).toBeGreaterThan(scrollport.clientHeight);
+      expect.soft(scrollport.scrollWidth, `${state}: horizontal overflow`).toBeLessThanOrEqual(scrollport.clientWidth);
+      expect.soft(Math.abs(sheetRight - actionBox.right - trailingPad), `${state}: header action inset`).toBeLessThanOrEqual(1);
+      expect.soft(action.contains(document.elementFromPoint(actionBox.x + actionBox.width / 2, actionBox.y + actionBox.height / 2)), `${state}: header action reachable`).toBe(true);
+      const card = drawer();
+      if (card !== null) {
+        const gap = parseFloat(pageStyle.getPropertyValue('--sheet-gap'));
+        expect.soft(Math.abs(card.getBoundingClientRect().left - box.right - gap), `${state}: gap to drawer`).toBeLessThanOrEqual(1);
+        expect.soft(Math.abs(report.getBoundingClientRect().right - actionBox.right), `${state}: report fills the sheet's content width`).toBeLessThanOrEqual(1);
+      }
+    }
+
+    function expectClampedProgress(progress: number) {
+      const host = main();
+      const sheetInset = getComputedStyle(host, '::before').right;
+      const reportRight = report.getBoundingClientRect().right;
+      // Force the overshot spring value so the check does not depend on frame timing.
+      host.style.setProperty('--nc-panel-open', String(progress));
+      expect.soft(getComputedStyle(host, '::before').right, `progress ${progress}: sheet inset`).toBe(sheetInset);
+      expect.soft(Math.abs(report.getBoundingClientRect().right - reportRight), `progress ${progress}: report right`).toBeLessThanOrEqual(1);
+      expectSheetGeometry(`progress ${progress}`);
+      host.style.removeProperty('--nc-panel-open');
+    }
+
+    expectSheetGeometry('closed');
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await settled();
+    await Promise.all(main().getAnimations().map(animation => animation.finished));
+    expectSheetGeometry('open');
+
+    const defaultWidth = widthOf(drawer());
+    await dragEdge(-160);
+    expect(widthOf(drawer())).toBeGreaterThan(defaultWidth + 100);
+    expectSheetGeometry('resized');
+    expectClampedProgress(1.05);
+
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await untilGone();
+    await expect.poll(() => main().getAnimations().length).toBe(0);
+    expectSheetGeometry('reclosed');
+    expectClampedProgress(-0.05);
+  });
+
   /** Neither the page nor the drawer's pane scrolls sideways; the code block and the table each scroll in their own box. */
   async function expectNoSidewaysPage() {
     await waitFor(() => {

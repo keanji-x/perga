@@ -43,6 +43,14 @@
     display: contents;
   }
 
+  @media (width >= 60rem) {
+    .page {
+      inline-size: auto;
+      margin-inline: var(--workspace-sheet-start, 0px) var(--workspace-sheet-end, 0px);
+      border-radius: var(--radius-lg);
+    }
+  }
+
   @media (width < 60rem) {
     .header { display: none; }
     .page { padding-inline: var(--space-3); }
