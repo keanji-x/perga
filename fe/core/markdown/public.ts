@@ -3,6 +3,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import { mathFromMarkdown } from 'mdast-util-math';
 import { math } from 'micromark-extension-math';
+import { parseGitHubReferenceUrl } from '../domain/issue-url.js';
 
 export type MarkdownDepth = 1 | 2 | 3 | 4 | 5 | 6;
 export type MarkdownPosition = Readonly<{
@@ -266,9 +267,19 @@ function referenceLiteral(node: MdNode): string {
 }
 
 function normalizeInlines(nodes: readonly MdNode[] | undefined, definitions: ReadonlyMap<string, Definition>): readonly NormalizedInline[] {
-  return (nodes ?? []).flatMap((node) => {
+  return (nodes ?? []).flatMap((node): readonly NormalizedInline[] => {
     const normalized = normalizeInline(node, definitions);
-    return normalized === null ? [] : [normalized];
+    if (normalized === null) return [];
+    // The GFM text transform can generate bare links after tokenization, without positions.
+    if (node.type === 'link' && node.position === undefined && normalized.type === 'link') {
+      const { destination, position } = normalized;
+      const url = githubAutolinkPrefix(destination);
+      if (url !== null) return [
+        { ...normalized, destination: url, children: [{ type: 'text', value: url, position }] },
+        { type: 'text', value: destination.slice(url.length), position },
+      ];
+    }
+    return [normalized];
   });
 }
 
@@ -443,6 +454,62 @@ function isInvalidInlineMath(source: string, start: number, end: number, boundar
   );
 }
 
+function githubAutolinkPrefix(source: string, offset = 0): string | null {
+  const candidate = /https:\/\/github\.com\/[\w./-]*\d(?=[（），。])/iy;
+  candidate.lastIndex = offset;
+  const url = candidate.exec(source)?.[0];
+  return url !== undefined && parseGitHubReferenceUrl(url) !== null ? url : null;
+}
+
+function gfmExtensions(source: string): ReturnType<typeof gfm>[] {
+  const base = gfm();
+  const lowercaseH = 'h'.charCodeAt(0);
+  const constructs = base.text?.[lowercaseH];
+  const protocol = (Array.isArray(constructs) ? constructs : [constructs])
+    .find(construct => construct?.name === 'protocolAutolink');
+  if (protocol === undefined) return [base];
+  // Micromark omits a leading BOM from its source offsets.
+  const bomLength = source.startsWith('\uFEFF') ? 1 : 0;
+
+  // GFM checks the preceding character and open labels before consuming the first character.
+  // Stop the lookahead there to avoid rescanning the rest of a line for each link.
+  const startsProtocol: typeof protocol = {
+    partial: true,
+    tokenize(effects, ok, nok) {
+      const offset = this.now().offset;
+      const start = protocol.tokenize.call(this, effects, ok, nok);
+      return code => {
+        const next = start(code);
+        return this.now().offset > offset ? ok : next;
+      };
+    },
+  };
+  const githubLink: typeof protocol = {
+    tokenize(effects, ok, nok) {
+      const start = this.now().offset;
+      const url = githubAutolinkPrefix(source, start + bomLength);
+      if (url === null) return nok;
+      const end = start + url.length;
+      const consume: typeof ok = code => {
+        if (this.now().offset === end) {
+          effects.exit('autolinkProtocol');
+          effects.exit('autolink');
+          return ok(code);
+        }
+        effects.consume(code);
+        return consume;
+      };
+      const begin: typeof ok = code => {
+        effects.enter('autolink');
+        effects.enter('autolinkProtocol');
+        return consume(code);
+      };
+      return effects.check(startsProtocol, begin, nok);
+    },
+  };
+  return [base, { text: { [lowercaseH]: githubLink, ['H'.charCodeAt(0)]: githubLink } }];
+}
+
 function mathExtension(source: string, boundaries: readonly (readonly [number, number])[]) {
   const extension = math();
   const base = extension.text?.[36];
@@ -462,19 +529,19 @@ function mathExtension(source: string, boundaries: readonly (readonly [number, n
 
 function disambiguateSegment(source: string, boundaries: readonly (readonly [number, number])[]): MdNode {
   return fromMarkdown(source, {
-    extensions: [gfm(), mathExtension(source, boundaries)],
+    extensions: [...gfmExtensions(source), mathExtension(source, boundaries)],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   }) as MdNode;
 }
 
 /** Reject currency-like dollar pairs without changing source offsets used by report anchors. */
 function mathRoot(source: string): MdNode {
-  const options = { extensions: [gfm(), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] };
+  const options = { extensions: [...gfmExtensions(source), math()], mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()] };
   if (!source.includes('$')) return fromMarkdown(source, options) as MdNode;
   const boundaries: [number, number][] = [];
   if (source.includes('[')) {
     // Resolve GFM boundaries on the original source so math cannot consume across them.
-    const gfmRoot = fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as MdNode;
+    const gfmRoot = fromMarkdown(source, { extensions: gfmExtensions(source), mdastExtensions: [gfmFromMarkdown()] }) as MdNode;
     const visit = (node: MdNode): void => {
       for (const child of node.children ?? []) visit(child);
       const start = node.position?.start.offset;
