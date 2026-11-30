@@ -4,11 +4,12 @@ import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
+import { platformShortcutLabel } from './search-interaction.ts';
 import { fixtureReport, fixtureSession, fixtureSessionSearchItem, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
-it('opens same- and cross-Track transcripts by keyboard from the file reader', async () => {
+it('opens same- and cross-Track transcripts from the file reader via the sidebar trigger and shortcut', async () => {
   await page.viewport(1440, 900);
   const other = fixtureSession('project-conversation', 'project', { title: 'Cross Track conversation' });
   const project = fixtureTrack('project', { areaId: 'project-area', title: 'Target project' });
@@ -37,18 +38,37 @@ it('opens same- and cross-Track transcripts by keyboard from the file reader', a
   const highlighted = () => file.element().querySelector('[data-nc-code-highlight-line]')?.textContent;
   await expect.element(file).toBeVisible();
   await expect.poll(highlighted).toBe('Note 76');
-  const searchRow = page.getByRole('button', { name: 'Search conversations', exact: true }).element() as HTMLElement;
+  const trigger = page.getByRole('button', { name: 'Search conversations', exact: true });
+  const searchRow = trigger.element();
   const todayRow = page.getByRole('button', { name: 'Today', exact: true }).element() as HTMLElement;
-  expect(searchRow.getBoundingClientRect().height).toBeCloseTo(todayRow.getBoundingClientRect().height, 0);
+  const primaryNav = todayRow.closest('[data-nc-primary-nav]');
+  expect(primaryNav?.firstElementChild).toBe(searchRow.parentElement);
+  const searchBounds = searchRow.getBoundingClientRect();
+  const todayBounds = todayRow.getBoundingClientRect();
+  expect(searchBounds.height).toBeCloseTo(todayBounds.height, 0);
+  expect(todayBounds.top - searchBounds.bottom).toBeCloseTo(8, 0);
+  const iconCenter = (row: Element) => {
+    const icon = row.querySelector('svg')!.getBoundingClientRect();
+    return icon.left + icon.width / 2;
+  };
+  expect(iconCenter(searchRow)).toBeCloseTo(iconCenter(todayRow), 0);
+  await expect.element(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K');
+  const label = trigger.getByText('Search', { exact: true });
+  const shortcut = trigger.getByText(platformShortcutLabel('K'), { exact: true });
+  await expect.element(shortcut).toHaveAttribute('aria-hidden', 'true');
+  for (const part of [label, shortcut]) {
+    await expect.element(part).toBeVisible();
+    expect(part.element().scrollWidth).toBeLessThanOrEqual(part.element().clientWidth);
+  }
   const start = view.router.history.location;
   const length = view.router.history.length;
-  const launch = async () => {
-    await userEvent.keyboard('{Control>}k{/Control}');
+  const expectPalette = async () => {
     await expect.element(page.getByRole('combobox', { name: 'Search conversations' })).toHaveFocus();
     await expect.element(page.getByRole('option', { name: /Other conversation/ })).toBeVisible();
   };
 
-  await launch();
+  await trigger.click();
+  await expectPalette();
   await userEvent.keyboard('{ArrowDown}{Enter}');
   const same = page.getByRole('complementary', { name: 'Other conversation', exact: true });
   await expect.element(same.getByText('Same Track transcript.')).toBeVisible();
@@ -58,7 +78,8 @@ it('opens same- and cross-Track transcripts by keyboard from the file reader', a
   await same.getByRole('button', { name: 'Close conversation', exact: true }).click();
   await expect.poll(highlighted).toBe('Note 76');
 
-  await launch();
+  await userEvent.keyboard('{Control>}k{/Control}');
+  await expectPalette();
   await userEvent.keyboard('{Enter}');
   const cross = page.getByRole('complementary', { name: 'Cross Track conversation', exact: true });
   await expect.element(cross.getByText('Cross Track transcript.')).toBeVisible();
