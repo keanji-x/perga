@@ -1,9 +1,10 @@
+import { Kbd } from '../../../ui/kbd/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import type { SidebarTrackGroups } from '../sidebar-track-groups.ts';
 // The workspace rail: shared groups with owner-defined membership and actions.
 import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
-import { useEffect,useRef } from 'react';
+import { useEffect,useRef,type ReactNode } from 'react';
 
 import { visibleAreas,type Area,type ExecutionTargetDto } from '../../../../../core/domain/area.ts';
 import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../../core/domain/failure-class.ts';
@@ -29,6 +30,7 @@ import { useReadReceipts } from '../../providers/read-receipts.tsx';
 import { useUiPreferences } from '../../providers/ui-preferences.tsx';
 import type { NavTarget } from '../../router/navigation.ts';
 import { pathFor, routeParamFromPath } from '../../router/navigation.ts';
+import { platformShortcutLabel } from '../../router/search-interaction.ts';
 import { AreaGroup } from './area-group.tsx';
 import { ConnectionIndicator } from './connection-indicator.tsx';
 import styles from './sidebar.module.css';
@@ -45,6 +47,7 @@ export type SidebarProps = Readonly<{
   currentPath: string;
   renderTrackReportPreview?: RowProps['renderTrackReportPreview'];
   shareScope?: unknown;
+  onSearchConversations?: () => void;
   onGo: (target: NavTarget) => void;
   onShareTrack?: (track: Track, origin: DialogOrigin) => void;
   onShareArea?: (area: Area, origin: DialogOrigin) => void;
@@ -86,7 +89,7 @@ export function initialsOf(label: string): string {
  * as well as in the query layer.
  */
 export function Sidebar({
-  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, renderTrackReportPreview, shareScope = null, onGo,
+  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, renderTrackReportPreview, shareScope = null, onSearchConversations, onGo,
   onShareTrack, onShareArea, onRequestCreateArea, onRequestEditArea, onDeleteArea, onNewTrack, onSetPinned, onDeleteTrack,
   onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, collapsed, onToggleCollapsed,
   userLabel = 'You', nowMs, readError = null, activityError = null,
@@ -271,6 +274,10 @@ export function Sidebar({
             <Icon name="panel-left" />
           </button>
         )}
+        {collapsed && shareScope === null && onSearchConversations !== undefined &&
+          <button type="button" data-nc-role="icon" className={styles.iconButton}
+            aria-label="Search conversations" title="Search conversations" aria-keyshortcuts="Control+K Meta+K"
+            onClick={onSearchConversations}><Icon name="search" /></button>}
         {collapsed && <>
           <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
           <SystemUpgradeBannerHost variant="collapsed" />
@@ -305,6 +312,9 @@ export function Sidebar({
           <div className={styles.primaryNav} data-nc-primary-nav="">
             <PrimaryNavRow title="Today" icon="calendar" active={todayActive} onSelect={() => onGo({ name: 'today' })} />
             {shareScope === null && <PrimaryNavRow title="Memory" icon="book-open" active={memoryActive} onSelect={() => onGo({ name: 'memory' })} />}
+            {shareScope === null && onSearchConversations !== undefined &&
+              <PrimaryNavRow title="Search conversations" icon="search" active={false} onSelect={onSearchConversations}
+                shortcut={<Kbd>{platformShortcutLabel('K')}</Kbd>} />}
           </div>
           <div className={styles.sidebarSections}>
           {shownShortcuts.length > 0 && <div className={styles.shortcuts} data-nc-sidebar-scrollport="">
@@ -427,13 +437,17 @@ export function Sidebar({
   );
 }
 
-function PrimaryNavRow({ title, icon, active, onSelect }: Readonly<{ title: string; icon: IconName; active: boolean; onSelect: () => void }>) {
+function PrimaryNavRow({ title, icon, active, onSelect, shortcut }: Readonly<{
+  title: string; icon: IconName; active: boolean; onSelect: () => void; shortcut?: ReactNode;
+}>) {
   const row = navigationRowPresentation({ kind: 'entry', depth: 0 });
   return <div className={`${styles.areaRowWrap} ${row.className}`}>
-    <button type="button" data-nc-role="row" className={`${styles.areaRow} ${styles.primaryNavRow} ${active ? styles.primaryNavActive : ''} ${rowLayout('content')}`}
-      aria-current={active ? 'page' : undefined} onClick={onSelect}>
+    <button type="button" data-nc-role="row" className={`${styles.areaRow} ${styles.primaryNavRow} ${active ? styles.primaryNavActive : ''} ${shortcut === undefined ? '' : styles.primaryNavWithShortcut} ${rowLayout('content')}`}
+      aria-current={active ? 'page' : undefined} aria-label={shortcut === undefined ? undefined : title}
+      aria-keyshortcuts={shortcut === undefined ? undefined : 'Control+K Meta+K'} onClick={onSelect}>
       <span className={`${styles.primaryNavIcon} ${rowLayout('leading')}`} aria-hidden="true"><Icon name={icon} /></span>
       <ListText tone={row.tone} emphasis={active ? 'selected' : 'medium'} className={styles.areaName} title={title}>{title}</ListText>
+      {shortcut}
     </button>
   </div>;
 }

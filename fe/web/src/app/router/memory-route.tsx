@@ -15,7 +15,7 @@ export function MemoryRoute({ transport, unauthorized, areaId, renderTrack }: Re
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   areaId: string | null;
-  renderTrack: (snapshot: TrackAggregateSnapshotDto, areaId: string | null) => ReactNode;
+  renderTrack: (snapshot: TrackAggregateSnapshotDto, areaId: string | null, snapshotReady: boolean) => ReactNode;
 }>) {
   const binding = useQuery({
     queryKey: ['memory-planner-track', areaId],
@@ -39,5 +39,5 @@ export function MemoryRoute({ transport, unauthorized, areaId, renderTrack }: Re
         });
       }} />;
   }
-  return detail.data === undefined ? <TrackPending /> : renderTrack(detail.data, areaId);
+  return detail.data === undefined ? <TrackPending /> : renderTrack(detail.data, areaId, binding.fetchStatus === 'idle' && detail.isSuccess && detail.fetchStatus === 'idle');
 }

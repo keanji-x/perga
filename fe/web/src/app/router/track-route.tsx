@@ -82,6 +82,7 @@ export function TrackRoute({ transport, unauthorized, recentFiles, prepareReport
       transport={transport}
       unauthorized={unauthorized}
       snapshot={detail.data}
+      snapshotReady={detail.isSuccess && detail.fetchStatus === 'idle'}
       memoryAreaId={memoryEnabled ? memoryAreaId : false}
       showWorkspaceIsolation={!isMemoryTrack}
       mobileReportTitleOnScroll={!isMemoryTrack}

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { formatFileLine, isFilePath } from '../domain/report-file.js';
 import { flowOutcomeSchema } from '../domain/report-flow.js';
 import { memoryUpdatedPayloadSchema } from '../domain/memory.js';
-import type { TrackOverlayDto } from './generated/wire.js';
+import type { SessionSearchItemDto, SessionSearchPageDto, TrackOverlayDto } from './generated/wire.js';
 import type { ApiDecodeFailure } from './types.js';
 
 export const systemInfoDtoSchema = z.object({
@@ -540,6 +540,29 @@ export const pendingInteractionSchema = z.object({
 });
 export type PendingInteraction = z.infer<typeof pendingInteractionSchema>;
 const sessionMcpHealthSchema = z.object({ status: z.enum(['failed', 'unconnected']), error: z.string().nullable() });
+
+const sessionSearchItemDtoSchema = z.object({
+  sessionId: z.string(),
+  trackId: z.string(),
+  areaId: z.string(),
+  title: z.string().nullable(),
+  trackTitle: z.string(),
+  areaName: z.string(),
+  isLead: z.boolean(),
+  provider: z.string(),
+  status: z.string(),
+  archivedAtMs: z.number().int().nullable(),
+  trackClosedAtMs: z.number().int().nullable(),
+  updatedAtMs: z.number().int(),
+  trackKind: z.enum(['track', 'daily', 'memory']),
+  dailyDate: z.string().nullable(),
+  memoryAreaId: z.string().nullable(),
+} satisfies Record<keyof SessionSearchItemDto, z.ZodType>) satisfies z.ZodType<SessionSearchItemDto>;
+
+export const sessionSearchPageDtoSchema = z.object({
+  items: z.array(sessionSearchItemDtoSchema),
+  nextCursor: z.string().nullable(),
+} satisfies Record<keyof SessionSearchPageDto, z.ZodType>) satisfies z.ZodType<SessionSearchPageDto>;
 
 export const sessionItemsPageDtoSchema = z.object({
   items: z.array(sessionItemDtoSchema).nullish().transform((v) => v ?? []),

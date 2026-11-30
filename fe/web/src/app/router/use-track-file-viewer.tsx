@@ -1,4 +1,3 @@
-import { isImeKeyEvent } from '../../ui/utils/public.ts';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import { useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react';
@@ -23,24 +22,10 @@ import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
 import { runOperation } from '../providers/query-operation.ts';
 import type { RecentFileHistory } from '../providers/recent-files.ts';
 import { useRouteFileBackPath, useRouteFileLine, useRouteFilePath, useTrackFileNavigation, type TrackRouteAlias } from './navigation.ts';
+import { modalIsOpen, useCommandShortcut, waitForSearchPause } from './search-interaction.ts';
 import { useTrackFileView } from './track-view-state.tsx';
 
 const lookupStaleTime = 15_000;
-
-function waitForSearchPause(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('File search was aborted.', 'AbortError'));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort);
-      resolve();
-    }, 140);
-    signal.addEventListener('abort', abort, { once: true });
-  });
-}
 
 function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery, onOpen, onClose }: Readonly<{
   trackId: string;
@@ -119,11 +104,6 @@ function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery
     emptyMessage={emptyMessage} onOpen={onOpen} onClose={onClose} />;
 }
 
-function modalIsOpen() {
-  return Array.from(document.querySelectorAll<HTMLElement>(':is([role="dialog"][aria-modal="true"], dialog:modal)'))
-    .some(dialog => dialog.getClientRects().length > 0 && dialog.closest('[hidden], [inert], [aria-hidden="true"]') === null);
-}
-
 type MarkdownOptions = Pick<ReportDocumentProps, 'linkPreview' | 'onOpenSourceLink' | 'sourceInsertion'>;
 type MarkdownContent = Parameters<NonNullable<WorkspaceFileViewProps['renderMarkdown']>>[0];
 
@@ -187,17 +167,8 @@ export function useTrackFileViewer({ trackId, fileRoot, alias, transport, unauth
   const showQuickOpen = useCallback((query: string) => {
     setDialog({ query, opener: document.activeElement });
   }, [setDialog]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'p'
-        || isImeKeyEvent(event)) return;
-      if (event.ctrlKey && !event.metaKey && document.activeElement?.closest('[data-nc-xterm]')) return;
-      event.preventDefault();
-      if (!modalIsOpen()) showQuickOpen('');
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [showQuickOpen]);
+  const openEmpty = useCallback(() => showQuickOpen(''), [showQuickOpen]);
+  useCommandShortcut('p', openEmpty);
   const requests = useFileOpenRequests();
   const receiveFileOpen = useEffectEvent((request: WorkspaceFileOpenRequested) => {
     if (modalIsOpen()) return;

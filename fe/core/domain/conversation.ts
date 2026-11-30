@@ -74,12 +74,15 @@ export const CONVERSATION_KIND_LABEL: Readonly<Record<ConversationKind, string>>
 });
 
 /** The one name a conversation shows, wherever it is shown. */
-export function conversationName(conversation: Conversation): string {
+export function conversationName(conversation: Pick<Conversation, 'title' | 'kind'>): string {
   return conversation.title ?? CONVERSATION_KIND_LABEL[conversation.kind];
 }
 
 /** Prefer the Track’s title when the kernel only supplies the default primary role name. */
-export function conversationDisplayTitle(conversation: Conversation, trackTitle = conversation.trackTitle): string {
+export function conversationDisplayTitle(
+  conversation: Pick<Conversation, 'title' | 'kind' | 'isLead' | 'trackTitle'>,
+  trackTitle = conversation.trackTitle,
+): string {
   return conversation.isLead === true && (conversation.title === null || conversation.title === 'Lead')
     ? trackTitle ?? conversationName(conversation)
     : conversationName(conversation);

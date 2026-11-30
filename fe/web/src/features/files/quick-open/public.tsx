@@ -1,11 +1,11 @@
-import { isImeKeyEvent } from '../../../ui/utils/public.ts';
+import { useCommandPaletteSelection } from '../../../ui/command-palette/selection.ts';
 import { IconButton } from '../../../ui/button/public.tsx';
 import {
-  CommandPaletteEmpty, CommandPaletteFooter, CommandPaletteGroup, CommandPaletteInput, CommandPaletteItem, CommandPaletteList,
+  CommandPaletteEmpty, CommandPaletteFooter, CommandPaletteGroup, CommandPaletteInput, CommandPaletteItem, CommandPaletteList, MatchedText,
 } from '../../../ui/command-palette/public.tsx';
 import { Kbd } from '../../../ui/kbd/public.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
-import { useId, useRef, type KeyboardEvent } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 
 import type { QuickOpenEntry, QuickOpenQuery } from '../../../../../core/domain/quick-open.ts';
 import { parseFileOpenInput, isFilePath, type ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
@@ -13,22 +13,6 @@ import { Dialog } from '../../../ui/dialog/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import styles from './quick-open.module.css';
-
-function MatchedText({ text, positions, offset = 0 }: Readonly<{
-  text: string; positions: ReadonlySet<number>; offset?: number;
-}>) {
-  if (positions.size === 0) return text;
-  const runs: { start: number; text: string; matched: boolean }[] = [];
-  let start = offset;
-  for (const character of text) {
-    const matched = positions.has(start) || (character.length === 2 && positions.has(start + 1));
-    const last = runs.at(-1);
-    if (last?.matched === matched) last.text += character;
-    else runs.push({ start, text: character, matched });
-    start += character.length;
-  }
-  return runs.map(run => run.matched ? <mark key={run.start}>{run.text}</mark> : run.text);
-}
 
 /** Each mount is one Dialog lifetime, including Escape handling and focus restoration. */
 export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDirectory, searchPending,
@@ -46,9 +30,6 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
 }>) {
   const [activePath, setActivePath] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const pointer = useRef<Readonly<{ x: number; y: number }> | null>(null);
-  const listId = useId();
   const explicitIndex = entries.findIndex(entry => entry.path === activePath);
   const directPath = mode.kind === 'directory' && !['', '.', '..'].includes(mode.prefix);
   const defaultIndex = directPath && entries[0]?.path !== mode.target.path ? -1 : 0;
@@ -56,7 +37,10 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
   const current = entries[selected];
   const completion = current ?? entries[0];
   const canChoose = !searchPending && (!staleDirectory || explicitIndex >= 0);
-  const optionId = (index: number) => `${listId}-${index}`;
+  const { listId, listRef, optionId, moveSelection, pointAt } = useCommandPaletteSelection({
+    count: entries.length, selected, enabled: !searchPending,
+    select: index => setActivePath(entries[index].path),
+  });
   const change = (value: string) => { setActivePath(null); onInputChange(value); };
   const complete = (entry: { path: string; isDirectory: boolean }) => {
     const suffix = input.trimStart().slice(mode.target.path.length);
@@ -72,25 +56,9 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (isImeKeyEvent(event.nativeEvent)) return;
+    if (moveSelection(event)) return;
     const key = event.key.toLowerCase();
-    const ctrl = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-    const step = key === 'arrowdown' || (ctrl && key === 'n') ? 1 : key === 'arrowup' || (ctrl && key === 'p') ? -1 : 0;
-    if (step !== 0) {
-      event.preventDefault();
-      if (entries.length > 0 && !searchPending) {
-        const index = selected < 0 ? (step > 0 ? 0 : entries.length - 1)
-          : (selected + step + entries.length) % entries.length;
-        setActivePath(entries[index].path);
-      }
-    } else if (key === 'pageup' || key === 'pagedown') {
-      event.preventDefault();
-      if (current === undefined) return;
-      const rowHeight = document.getElementById(optionId(selected))?.offsetHeight || 1;
-      const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 0) / rowHeight));
-      const index = selected + (key === 'pageup' ? -page : page);
-      setActivePath(entries[Math.max(0, Math.min(entries.length - 1, index))].path);
-    } else if (key === 'tab' && !event.shiftKey && completion !== undefined && canChoose) {
+    if (key === 'tab' && !event.shiftKey && completion !== undefined && canChoose) {
       event.preventDefault();
       complete(completion);
     } else if (key === 'enter') {
@@ -106,12 +74,7 @@ export function QuickOpen({ input, onInputChange, mode, entries, busy, staleDire
     const isActive = index === selected;
     return <CommandPaletteItem key={entry.path} id={optionId(index)}
       aria-label={entry.path} className={styles.option} active={isActive} onClick={() => choose(entry)}
-      onMouseMove={event => {
-        const { clientX: x, clientY: y, movementX, movementY } = event;
-        if ((movementX === 0 && movementY === 0) || (pointer.current?.x === x && pointer.current.y === y)) return;
-        pointer.current = { x, y };
-        setActivePath(entry.path);
-      }}>
+      onMouseMove={event => pointAt(event, index)}>
       <span className={styles.rowContent} title={entry.path}>
         <span className={styles.entryIcon}><Icon name={entry.isDirectory ? 'folder' : 'file'} size="sm" /></span>
         <span className={styles.filename}>

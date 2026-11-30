@@ -8,7 +8,9 @@
 
 ## Accessibility contract
 
-The panel alone owns `role="dialog"`, `aria-modal` and an accessible name from its title so assistive technology sees one modal surface. Initial focus resolves explicit ref → first visible focusable → panel; Tab is trapped, background siblings are inert, and close restores the latest override or prior focus. Child views form a LIFO stack; `pushView` returns an idempotent ownership disposer so one field cannot pop another field's view. Escape pops the top child before closing. The primitive avoids native `<dialog>` because browser top-layer/backdrop behavior would bypass the app-owned portal and inert policy; it avoids cached focusables because controls can appear after async rendering, and disables overlay dismissal for a child view because a nested workflow must cancel explicitly.
+The panel owns `role="dialog"`, `aria-modal` and an accessible name from its title. Initial focus resolves explicit ref → first visible focusable → panel, and Tab is trapped. Each document keeps a stack of open dialogs. Only the top dialog is interactive and exposed to assistive technology. Closing it reactivates the underlying dialog before restoring focus. Closing a lower dialog leaves the top dialog and scroll lock active. The last close restores the original background attributes and body overflow.
+
+Child views form a LIFO stack. `pushView` returns an idempotent ownership disposer so one field cannot pop another field's view. Escape pops the top child before closing its dialog. The portal keeps modal stacking under the app's control. Focusable controls are queried when needed, and a child view requires explicit dismissal.
 
 ## Test contract
 

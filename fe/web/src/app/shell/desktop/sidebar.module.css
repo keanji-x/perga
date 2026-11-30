@@ -273,6 +273,10 @@
 
   .groupActivity { display: grid; place-items: center; }
 
+  .primaryNavWithShortcut {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-1);
+  }
   .groupHeading,
   .newAreaAnchor { display: grid; min-inline-size: 0; margin: 0; }
 
