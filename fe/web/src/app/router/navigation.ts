@@ -59,7 +59,7 @@ export type NavTarget =
 
 export type GoOptions = Readonly<{ replace?: boolean }>;
 
-type TrackRouteAlias = Readonly<{ trackId: string; path: string }>;
+export type TrackRouteAlias = Readonly<{ trackId: string; path: string }>;
 
 function trackPath(trackId: string, alias?: TrackRouteAlias): string {
   return alias?.trackId === trackId ? alias.path : pathFor({ name: 'track', trackId });

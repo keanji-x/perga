@@ -72,10 +72,14 @@ export function auditDataAttributes(code, file) {
   return violations;
 }
 
+// The workspace file system renders its own content in both the Track overlay and hover previews.
+// Keep that one shared module with its component and in the UI cascade layer.
+const WORKSPACE_FILE_VIEW = 'web/src/systems/fs-viewers/workspace-file-view';
+
 // A `@layer` name is a cascade position, not a directory name: `app` composes features, so its
 // shell styles declare `@layer features`.
 export function auditModuleLayer(css, file) {
-  const expected = file.startsWith('web/src/ui/') ? 'ui'
+  const expected = file.startsWith('web/src/ui/') || file === `${WORKSPACE_FILE_VIEW}.module.css` ? 'ui'
     : file.startsWith('web/src/features/') || file.startsWith('web/src/app/') ? 'features' : undefined;
   if (!expected) return [`${file}: CSS Module must live below ui/, features/, or app/`];
   const violations = auditLayeredCss(css, [expected]);
@@ -89,7 +93,8 @@ const COLOCATED_CSS_MODULE = /^\.\/[^/?#]+\.module\.css$/;
 
 export function isColocatedCssModuleImport(specifier, file) {
   return COLOCATED_CSS_MODULE.test(specifier)
-    && CSS_MODULE_IMPORTER_ROOTS.some((root) => file.startsWith(root));
+    && (CSS_MODULE_IMPORTER_ROOTS.some((root) => file.startsWith(root))
+      || (file === `${WORKSPACE_FILE_VIEW}.tsx` && specifier === './workspace-file-view.module.css'));
 }
 
 export function auditCssImports(code, file) {

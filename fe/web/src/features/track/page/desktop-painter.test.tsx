@@ -28,8 +28,8 @@ const titled: PanelRow = {
   actions: [
     { kind: 'open-card', cardId: 'card-1', label: null, hint: null, description: null },
     {
-      kind: 'delete-card', cardId: 'card-1', label: 'Delete card Build log',
-      hint: 'Delete card', description: null,
+      kind: 'delete-card', cardId: 'card-1', label: 'Delete terminal Build log',
+      hint: 'Delete terminal', description: null,
     },
   ],
 };
@@ -46,7 +46,7 @@ const untitled: PanelRow = {
 };
 
 const cardsModule: RowModuleView = {
-  key: 'cards', title: 'Tools', empty: '还没有工具', rows: [titled, untitled],
+  key: 'cards', title: 'Terminals', empty: '还没有工具', rows: [titled, untitled],
 };
 const emptyCards: RowModuleView = { ...cardsModule, rows: [] };
 

@@ -14,8 +14,8 @@ function readDocumentTheme(): 'light' | 'dark' {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
-export function TerminalSurface({ card, visible = true, focused = false, onStatusChange }: {
-  card: { readonly id: string; readonly terminalId: string | null };
+export function TerminalSurface({ terminalId, visible = true, focused = false, onStatusChange }: {
+  terminalId: string;
   visible?: boolean;
   focused?: boolean;
   onStatusChange?: (status: TerminalConnectionStatus) => void;
@@ -28,6 +28,5 @@ export function TerminalSurface({ card, visible = true, focused = false, onStatu
     observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     return () => observer.disconnect();
   }, []);
-  if (card.terminalId === null) return null;
-  return <XtermView terminalId={card.terminalId} theme={resolved} visible={visible} focused={focused} onStatusChange={onStatusChange} />;
+  return <XtermView terminalId={terminalId} theme={resolved} visible={visible} focused={focused} onStatusChange={onStatusChange} />;
 }

@@ -8,7 +8,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from '../router/public.tsx';
 import type { ReadReceiptsKernel } from '../providers/read-receipts-fixture.tsx';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { DepthFeedback } from '../../ui/motion/depth-feedback.tsx';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 
@@ -58,7 +57,6 @@ export function setup(path: string, areaName: string = AREA.name, onRequest: (re
     transport,
     unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }),
     client,
-    cards: bootTestCardRuntime(),
   });
   router.update({ history: history ?? createMemoryHistory({ initialEntries: [path] }) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>

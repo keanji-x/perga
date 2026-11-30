@@ -2,12 +2,13 @@ import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { commands, page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import '../../styles/entry.css';
+import { IconButton } from '../../ui/button/public.tsx';
+import { Icon } from '../../ui/icon/public.tsx';
 import { DepthFeedback } from '../../ui/motion/depth-feedback.tsx';
 import type { ReportTaskRow } from '../../../../core/domain/track-task-inventory.ts';
 import { ChatList } from '../../features/chat/list/public.tsx';
-import { RecentFiles } from '../../features/report/recent-files/public.tsx';
-import { AddCardMenu } from '../../features/track/new-card/public.tsx';
-import { manualCard as card, renderPage, track } from '../../features/track/page/test-fixtures.tsx';
+import { RecentFiles } from '../../features/files/recent-files/public.tsx';
+import { terminalFixture, renderPage, track } from '../../features/track/page/test-fixtures.tsx';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); });
 const task = (blockId: string, status: string, workerCardId: string | null): ReportTaskRow => ({
@@ -21,8 +22,7 @@ it('keeps execution details and related entries in one card with single-line row
   const openFile = vi.fn(); const openChat = vi.fn();
   renderPage({
     track: track({ cards: { worker: 'input' } }),
-    cards: [card({ id: 'worker', kind: 'codex', title: 'Worker session' }),
-      card({ id: 'server', title: 'Development server' })],
+    terminals: [terminalFixture({ id: 'server', title: 'Development server' })],
     tasks: [task('Review layout', 'running', 'worker'), task('Finished review', 'done', null)],
     onOpenTask: openTask, onOpenCard: openCard, onDeleteCard: deleteCard,
     conversationList: <ChatList context cards={{}} showTrack={false} onOpen={openChat} conversations={[
@@ -46,7 +46,7 @@ it('keeps execution details and related entries in one card with single-line row
   });
   expect(conversationHeading.parentElement!.getBoundingClientRect().height).toBe(24);
   expect([...root.querySelectorAll('section[aria-label]')].map(section => section.getAttribute('aria-label')))
-    .toEqual(['Conversations', 'Progress', 'Workbench', 'Related']);
+    .toEqual(['Conversations', 'Progress', 'Terminals', 'Related']);
   expect(root.querySelector('[data-nc-row="tool:worker"]')).toBeNull();
   const work = root.querySelector<HTMLElement>('[data-nc-row="task:Review layout"]')!;
   expect(work.getBoundingClientRect().height).toBe(28);
@@ -54,16 +54,14 @@ it('keeps execution details and related entries in one card with single-line row
   expect(work.querySelector<HTMLElement>('[data-nc-status]')!.closest<HTMLElement>('[data-nc-inventory-metadata]')!.getBoundingClientRect().width).toBeLessThanOrEqual(1);
   await userEvent.click(work.querySelector<HTMLButtonElement>('[data-nc-row-action="reveal-block"]')!);
   expect(openTask).toHaveBeenCalledWith('Review layout');
-  const menu = work.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
-  menu.focus();
-  expect(getComputedStyle(menu.parentElement!).opacity).toBe('1');
-  await userEvent.keyboard('{Enter}');
-  await page.getByRole('menuitem', { name: 'View execution', exact: true }).click();
-  expect(openCard).toHaveBeenCalledWith('worker');
-  await userEvent.click(menu);
-  await page.getByRole('menuitem', { name: 'Delete card Worker session', exact: true }).click();
-  expect(deleteCard).toHaveBeenCalledWith('worker', {
-    kind: 'anchor', anchor: { ref: { current: work } }, unavailable: 'surface-center',
+  const terminal = root.querySelector<HTMLElement>('[data-nc-row="tool:server"]')!;
+  await userEvent.click(terminal.querySelector<HTMLButtonElement>('[data-nc-row-action="open-card"]')!);
+  expect(openCard).toHaveBeenCalledWith('server');
+  const menu = page.getByRole('button', { name: 'Actions for Development server' });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Delete terminal Development server', exact: true }).click();
+  expect(deleteCard).toHaveBeenCalledWith('server', {
+    kind: 'anchor', anchor: { ref: { current: terminal } }, unavailable: 'surface-center',
   });
   await page.getByRole('button', { name: 'Conversation Planner', exact: true }).click();
   expect(openChat).toHaveBeenCalledOnce();
@@ -80,8 +78,7 @@ it('keeps execution details and related entries in one card with single-line row
 it('retains finished-worker activity and standalone failure inside folded progress', async () => {
   await page.viewport(1400, 900);
   renderPage({ track: track({ cards: { worker: 'input' } }),
-    cards: [card({ id: 'worker', title: 'Worker' }), card({ id: 'failed', title: 'Build log',
-      terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'failed' } })],
+    terminals: [terminalFixture({ id: 'failed', title: 'Build log', status: 'failed' })],
     tasks: [task('Confirm result', 'done', 'worker')],
   });
   const attention = document.querySelector<HTMLElement>('section[aria-label="Progress"]')!;
@@ -89,7 +86,7 @@ it('retains finished-worker activity and standalone failure inside folded progre
   await userEvent.click(attention.querySelector('button[aria-expanded]')!);
   expect([...attention.querySelectorAll('[data-nc-row]')].map(row => row.getAttribute('data-nc-row')))
     .toEqual(['task:Confirm result']);
-  expect([...document.querySelectorAll('[data-nc-card-inventory] [data-nc-row]')].map(row => row.getAttribute('data-nc-row'))).toEqual(['tool:failed']);
+  expect([...document.querySelectorAll('[data-nc-terminal-inventory] [data-nc-row]')].map(row => row.getAttribute('data-nc-row'))).toEqual(['tool:failed']);
   expect(attention.querySelectorAll('details')).toHaveLength(0);
   expect(page.getByRole('button', { name: 'Build log', exact: true }).element().getAttribute('aria-description')).toBe('session failed');
 });
@@ -127,14 +124,12 @@ it('keeps empty groups hidden while retaining the single card-level creation act
   expect(root.querySelectorAll('button[aria-expanded="false"]')).toHaveLength(3);
 });
 
-it('uses the existing unknown-kind fallback and preserves selection while focusing a conversation', async () => {
+it('preserves selection while focusing a conversation', async () => {
   await page.viewport(1400, 900);
-  renderPage({ cards: [card({ id: 'plugin', kind: 'future-tool', title: 'Custom tool' })],
-    conversationContextList: <ChatList context cards={{}} showTrack={false} activeId="planner" onOpen={vi.fn()} conversations={[
+  renderPage({ conversationContextList: <ChatList context cards={{}} showTrack={false} activeId="planner" onOpen={vi.fn()} conversations={[
       { id: 'planner', provider: 'codex', trackId: 'w1', title: 'Planner', isLead: false, kind: 'agent', state: 'idle', updatedAt: 1 },
     ]} />,
   });
-  expect(document.querySelector('[data-nc-row="tool:plugin"] svg')!.classList.contains('lucide-file')).toBe(true);
   const conversation = page.getByRole('button', { name: 'Conversation Planner', exact: true }).element() as HTMLButtonElement;
   conversation.focus();
   await userEvent.keyboard('{Tab}');
@@ -158,7 +153,7 @@ it('pins conversations first with a persistent creation action and does not repe
   });
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
   const groups = [...root.querySelectorAll('section[aria-label]')];
-  expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Conversations', 'Progress', 'Workbench']);
+  expect(groups.map(group => group.getAttribute('aria-label'))).toEqual(['Conversations', 'Progress', 'Terminals']);
   const button = page.getByRole('button', { name: 'New conversation', exact: true }).element() as HTMLButtonElement;
   await userEvent.hover(document.body);
   expect(button.checkVisibility({ checkOpacity: true })).toBe(true);
@@ -173,9 +168,9 @@ it('pins conversations first with a persistent creation action and does not repe
 it('aligns the conversation and Workbench actions and keeps progress menus on their own axis', async () => {
   await page.viewport(1400, 900);
   renderPage({ onStartConversation: vi.fn(), onMarkAllConversationsRead: vi.fn(), onDeleteCard: vi.fn(),
-    cardsAction: <AddCardMenu label="Tools" icon="more" entries={[]} onSelect={vi.fn()} />,
+    cardsAction: <IconButton label="New terminal" variant="ghost" size="sm" icon={<Icon name="plus" size="sm" />} />,
     tasks: [task('Active', 'needs_input', null), task('Old', 'done', null)],
-    cards: [card({ id: 'server', title: 'Server' })],
+    terminals: [terminalFixture({ id: 'server', title: 'Server' })],
     recentFiles: <RecentFiles inline paths={['notes.md']} onOpen={vi.fn()} /> });
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
   const center = (element: Element) => { const box = element.getBoundingClientRect(); return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }; };
@@ -185,10 +180,10 @@ it('aligns the conversation and Workbench actions and keeps progress menus on th
   expect(getComputedStyle(plus).borderRadius).toBe('8px');
   expect(center(plus).y).toBeCloseTo(center(plus.closest('section')!.querySelector('h2')!.parentElement!).y, 2);
   const axis = center(plus.querySelector('svg')!).x;
-  const tools = page.getByRole('button', { name: 'Tools', exact: true }).element();
+  const tools = page.getByRole('button', { name: 'New terminal', exact: true }).element();
   expect(tools.querySelector('svg')!.getBoundingClientRect().width).toBe(14);
-  expect(center(tools.querySelector('svg')!).y).toBeCloseTo(center(tools.closest('section[aria-label="Workbench"]')!.querySelector('h2')!.parentElement!).y, 2);
-  const workbenchToggle = page.getByRole('button', { name: 'Workbench', exact: true }).element();
+  expect(center(tools.querySelector('svg')!).y).toBeCloseTo(center(tools.closest('section[aria-label="Terminals"]')!.querySelector('h2')!.parentElement!).y, 2);
+  const workbenchToggle = page.getByRole('button', { name: 'Terminals', exact: true }).element();
   expect(center(workbenchToggle.querySelector('[data-nc-spring-rotation] svg')!).x).toBeCloseTo(axis, 2);
   const markRead = page.getByRole('button', { name: 'Mark all read', exact: true }).element();
   expect(center(tools.querySelector('svg')!).x).toBeCloseTo(center(markRead.querySelector('svg')!).x, 2);
@@ -201,9 +196,9 @@ it('aligns the conversation and Workbench actions and keeps progress menus on th
   expect(progress.getBoundingClientRect().top - conversation.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
   const work = root.querySelector<HTMLElement>('[data-nc-module="work"]')!;
   const related = root.querySelector<HTMLElement>('section[aria-label="Related"]')!;
-  const workbench = root.querySelector<HTMLElement>('section[aria-label="Workbench"]')!;
+  const workbench = root.querySelector<HTMLElement>('section[aria-label="Terminals"]')!;
   expect(workbench.getBoundingClientRect().top - work.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
-  expect(related.getBoundingClientRect().top - workbench.querySelector('[data-nc-card-inventory]')!.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
+  expect(related.getBoundingClientRect().top - workbench.querySelector('[data-nc-terminal-inventory]')!.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
 });
 
 it('does not leave an empty work spacer between conversations and related content', async () => {
@@ -212,7 +207,7 @@ it('does not leave an empty work spacer between conversations and related conten
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
   const conversation = root.querySelector<HTMLElement>('section[aria-label="Conversations"]')!;
   const related = root.querySelector<HTMLElement>('section[aria-label="Related"]')!;
-  const workbench = root.querySelector<HTMLElement>('section[aria-label="Workbench"]')!;
+  const workbench = root.querySelector<HTMLElement>('section[aria-label="Terminals"]')!;
   expect(workbench.getBoundingClientRect().top - conversation.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
   expect(workbench.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
   expect(related.getBoundingClientRect().top - workbench.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
@@ -248,7 +243,6 @@ it('keeps Planner-managed execution folded without presenting worker failure as 
   const openTask = vi.fn();
   renderPage({ onStartConversation: vi.fn(), onOpenTask: openTask,
     tasks: [task('Check layout', 'failed', 'worker'), task('Update tokens', 'running', null)],
-    cards: [card({ id: 'worker', title: 'Layout worker', terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'failed' } })],
     track: track({ cards: { worker: 'failed' } }),
     conversationContextList: <ChatList context cards={{}} showTrack={false} onOpen={vi.fn()} conversations={[
       { id: 'planner', provider: 'codex', trackId: 'w1', title: 'Planner', isLead: false, kind: 'agent', state: 'idle', updatedAt: 1 },
@@ -277,7 +271,7 @@ it.each([
 ] as const)('describes background %s without turning it into a user request', async (activity, description) => {
   await page.viewport(1400, 900);
   renderPage({ track: track({ cards: { worker: activity } }),
-    tasks: [task('Inspect layout', 'done', 'worker')], cards: [card({ id: 'worker', title: 'Layout worker' })],
+    tasks: [task('Inspect layout', 'done', 'worker')],
   });
   await userEvent.click(document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!);
   const row = document.querySelector('[data-nc-row="task:Inspect layout"]')!;
@@ -291,9 +285,8 @@ it.each([
 
 it('bounds long conversation and progress lists independently while retaining headers and last-row actions', async () => {
   await page.viewport(1400, 1000);
-  const openChat = vi.fn(); const openTask = vi.fn(); const openWorker = vi.fn();
-  renderPage({ onStartConversation: vi.fn(), onOpenTask: openTask, onOpenCard: openWorker,
-    cards: Array.from({ length: 30 }, (_, index) => card({ id: `worker-${index}`, updatedAtMs: 30 - index })),
+  const openChat = vi.fn(); const openTask = vi.fn();
+  renderPage({ onStartConversation: vi.fn(), onOpenTask: openTask,
     tasks: Array.from({ length: 30 }, (_, index) => task(`Work ${index}`, 'running', `worker-${index}`)),
     conversationContextList: <ChatList context cards={{}} showTrack={false} onOpen={openChat} conversations={
       Array.from({ length: 30 }, (_, index) => ({ id: `chat-${index}`, provider: 'codex' as const, trackId: 'w1',
@@ -303,7 +296,7 @@ it('bounds long conversation and progress lists independently while retaining he
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
   const chats = root.querySelector<HTMLElement>('section[aria-label="Conversations"] ul')!.parentElement!;
   expect(chats.clientHeight).toBe(320);
-  const workbench = page.getByRole('button', { name: 'Workbench', exact: true }).element();
+  const workbench = page.getByRole('button', { name: 'Terminals', exact: true }).element();
   const workspaceTop = workbench.getBoundingClientRect().top;
   expect(chats.scrollHeight).toBeGreaterThan(chats.clientHeight);
   const header = page.getByRole('button', { name: 'New conversation', exact: true }).element();
@@ -331,16 +324,19 @@ it('bounds long conversation and progress lists independently while retaining he
   expect(last.getBoundingClientRect().bottom + ringExtent).toBeLessThanOrEqual(progress.getBoundingClientRect().bottom);
   await userEvent.keyboard('{Enter}');
   expect(openTask).toHaveBeenCalledWith('Work 29');
-  await page.getByRole('button', { name: 'Actions for Work 29', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'View execution', exact: true }).click();
-  expect(openWorker).toHaveBeenCalledWith('worker-29');
 });
 
 it('shows a compact real status and keeps finished work after newer running work', async () => {
   await page.viewport(1400, 900);
-  renderPage({ cards: [card({ id: 'old', updatedAtMs: 100 }), card({ id: 'new', updatedAtMs: 200 }), card({ id: 'done', updatedAtMs: 999 })],
-    tasks: [task('Earlier work', 'running', 'old'), task('Latest work', 'running', 'new'), task('Finished work', 'done', 'done')],
+  const execution = (id: string, status: string, createdAtMs: number) => ({
+    sessionId: id, workerCardId: id, status, label: status, statusDetail: null, blockingReason: null,
+    runCount: 1, createdAtMs, finishedAtMs: null,
   });
+  renderPage({ tasks: [
+    { ...task('Earlier work', 'running', 'old'), execution: execution('old', 'running', 100) },
+    { ...task('Latest work', 'running', 'new'), execution: execution('new', 'running', 200) },
+    { ...task('Finished work', 'done', 'done'), execution: execution('done', 'done', 999) },
+  ] });
   await userEvent.click(document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!);
   const rows = [...document.querySelectorAll('[data-nc-work-inventory] [data-nc-row]')];
   expect(rows.map(row => row.getAttribute('data-nc-row'))).toEqual(['task:Latest work', 'task:Earlier work', 'task:Finished work']);
@@ -367,7 +363,7 @@ it('preserves a long unknown phase without overflowing the name or hiding its ex
 it('right-aligns task states and centers conversation indicators on the Mark all read axis', async () => {
   await page.viewport(1400, 900);
   renderPage({ onStartConversation: vi.fn(), onMarkAllConversationsRead: vi.fn(), onDeleteCard: vi.fn(),
-    cards: [card({ id: 'worker', title: 'Runtime' })],
+    terminals: [terminalFixture({ id: 'worker', title: 'Runtime' })],
     tasks: [task('Has menu', 'running', 'worker'), task('No menu', 'done', null)],
     conversationContextList: <ChatList context showTrack={false} onOpen={vi.fn()}
       cards={{ running: 'working' }} unreadIds={new Set(['unread'])} awaitingInputIds={new Set(['question'])}
@@ -394,11 +390,6 @@ it('right-aligns task states and centers conversation indicators on the Mark all
     return row.querySelector('button')!.lastElementChild!.getBoundingClientRect().right;
   });
   expect(statuses[0]).toBeCloseTo(statuses[1], 2);
-  const menu = page.getByRole('button', { name: 'Actions for Has menu', exact: true }).element();
-  const row = menu.closest('li')!;
-  await userEvent.hover(row);
-  expect(menu.checkVisibility({ checkOpacity: true })).toBe(true);
-  expect(menu.getBoundingClientRect().right).toBeCloseTo(statuses[0], 2);
 });
 
 
@@ -408,7 +399,7 @@ it.each([false, true])('shares Progress and Workbench press and disclosure motio
   try {
     render(<DepthFeedback />);
     renderPage({ tasks: [task('Check unified motion', 'running', null)] });
-    for (const title of ['Progress', 'Workbench']) {
+    for (const title of ['Progress', 'Terminals']) {
       const toggle = page.getByRole('button', { name: title, exact: true }).element() as HTMLButtonElement;
       const body = document.getElementById(toggle.getAttribute('aria-controls')!)!;
       const wasOpen = toggle.getAttribute('aria-expanded') === 'true';

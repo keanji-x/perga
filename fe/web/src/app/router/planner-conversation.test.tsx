@@ -18,7 +18,6 @@ import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 /* A send's automatic retries wait no real time here; how long they back off is not under test. */
 vi.mock('../../../../core/domain/conversation-delivery.ts', async (importOriginal) => ({
@@ -87,7 +86,7 @@ function setup(reply?: Reply) {
     },
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, structuralSharing: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   render(<QueryClientProvider client={client}><ThemeProvider storage={themeStorage}>
     <RouterProvider router={router} />
   </ThemeProvider></QueryClientProvider>);

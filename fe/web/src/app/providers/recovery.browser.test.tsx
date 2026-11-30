@@ -10,7 +10,6 @@ import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { DB_INSTANCE_ID_KEY } from '../../../../core/keys/storage.ts';
 import { createAppRouter } from '../router/public.tsx';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { AppProviders, WEB_COMPAT_VERSION, type ProviderRuntime } from './public.tsx';
 
 afterEach(cleanup);
@@ -25,7 +24,7 @@ it.each([390, 1280])('keeps preflight recovery compact and navigation usable at 
   }) };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
   const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: ['/'] }) });
   const runtime: ProviderRuntime = {
     fetchVersion: vi.fn().mockRejectedValueOnce(new Error('Version service unavailable'))

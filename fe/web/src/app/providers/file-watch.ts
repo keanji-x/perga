@@ -7,7 +7,7 @@ export function watchTrackFiles(
   client: QueryClient,
   trackId: string,
   onChange: () => void,
-  watchUrl?: string,
+  watchUrl: string,
 ): () => void {
   let source: EventSource | undefined;
   let hasOpened = false;
@@ -17,7 +17,7 @@ export function watchTrackFiles(
   }
 
   function connect() {
-    if (watchUrl === undefined || typeof EventSource === 'undefined') return;
+    if (typeof EventSource === 'undefined') return;
     hasOpened = false;
     source = new EventSource(watchUrl);
     source.addEventListener('open', onOpen);
@@ -39,15 +39,23 @@ export function watchTrackFiles(
     }
   }
 
+  // On a cold mount, the overlay can synchronously focus the window after its
+  // child starts watching. Real refocus can arrive without an observed blur.
+  let mounting = true;
+  queueMicrotask(() => { mounting = false; });
+  function onFocus() {
+    if (!mounting) onChange();
+  }
+
   if (!document.hidden) connect();
   document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('focus', onChange);
+  window.addEventListener('focus', onFocus);
   const unsubscribe = watchCompletedTurns(client, trackId, onChange);
 
   return () => {
     disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener('focus', onChange);
+    window.removeEventListener('focus', onFocus);
     unsubscribe();
   };
 }

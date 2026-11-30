@@ -17,7 +17,6 @@ import type { ApiRequest,ApiTransportPort,ApiTransportResponse } from '../../../
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
 
@@ -95,7 +94,7 @@ function setup(options: Options = {}) {
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
   });
   render(
     <QueryClientProvider client={client}>

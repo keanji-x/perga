@@ -46,13 +46,10 @@ export type DesktopPainterDeps = Readonly<{
   onOpenCard?: (cardId: string) => void;
   onOpenTask?: (blockId: string) => void;
   onDeleteCard?: (cardId: string, origin: DialogOrigin) => void;
-  onSetWorkbench?: (cardId: string, inWorkbench: boolean) => void;
-  /** The Cards module head's `+`, composed by `app/router`; travels as an opaque node. */
+  /** The Terminals module head's `+`, composed by `app/router`; travels as an opaque node. */
   cardsAction?: ReactNode;
   /** Compact, already-derived progress for the Tasks module head. */
   taskSummary?: string | null;
-  /** Related entry content composed by the host; belongs inside the tools section. */
-  cardEntries?: ReactNode;
 }>;
 
 /** One marker attribute, spelled from `MARKER` / `FIELD` so no name is retyped here. */
@@ -105,10 +102,9 @@ function rowMetadata(row: PanelRow, moduleKey: RowModuleView['key'], activityTex
   </VisuallyHidden>;
 }
 
-/** A Task row: the reveal button always reveals the block; the kind is the worker-card affordance. A `<button>` may not nest inside a `<button>`, so the row is a plain `<li>`; "the row reveals the block" is a CSS sheet (`.taskReveal::before`), not DOM containment. */
+/** The reveal button covers the task row, including its provider label. */
 function taskRow(row: PanelRow, deps: DesktopPainterDeps): ReactNode {
   const reveal = control(row, 'reveal-block');
-  const open = control(row, 'open-card');
   const revealControl = (
     <button
       type="button"
@@ -123,32 +119,20 @@ function taskRow(row: PanelRow, deps: DesktopPainterDeps): ReactNode {
   return (
     <li key={row.id} className={inventoryStyles.taskRow} {...mark(MARKER.row, row.id)}>
       {revealControl}
-      {/* `title` describes the destination without touching the accessible name, which stays the visible word (WCAG 2.5.3). */}
-      {row.kind !== null && (open === null
-        ? <ListText tone="secondary" className={inventoryStyles.taskKind} title={providerPresentation(row.kind).label} {...mark(MARKER.field, FIELD.kind)}><InventoryKind kind={row.kind} /></ListText>
-        : (
-          <ListText as="button" tone="secondary"
-            className={inventoryStyles.taskKindButton}
-            {...mark(MARKER.field, FIELD.kind)}
-            {...mark(MARKER.action, 'open-card')}
-            {...wording(open)}
-            onClick={() => deps.onOpenCard?.(open.id)}
-          >
-            <InventoryKind kind={row.kind} />
-          </ListText>
-        ))}
+      {row.kind !== null && <ListText tone="secondary" className={inventoryStyles.taskKind}
+        title={providerPresentation(row.kind).label} {...mark(MARKER.field, FIELD.kind)}><InventoryKind kind={row.kind} /></ListText>}
     </li>
   );
 }
 
-/** Shared contextual task/tool row; source and execution destinations stay distinct. */
+/** A Progress or Terminals row. */
 function ContextRow({ row, deps }: { row: PanelRow; deps: DesktopPainterDeps }) {
   const sourceRef = useRef<HTMLLIElement | null>(null);
   const reveal = control(row, 'reveal-block');
   const open = control(row, 'open-card');
   const primary = reveal ?? open;
   const isTask = reveal !== null;
-  const secondary = row.actions.filter(action => action.kind !== (isTask ? 'reveal-block' : 'open-card'));
+  const remove = control(row, 'delete-card');
   const icon = row.kind === null ? (isTask ? 'tasks' : 'file') : <InventoryIcon kind={row.kind} />;
   const statusLabel = progressStatusLabel(row);
   const attention = !isTask && (row.activity === 'attention' || row.activity === 'failed') ? activityLabelOf(row.activity) : null;
@@ -168,15 +152,10 @@ function ContextRow({ row, deps }: { row: PanelRow; deps: DesktopPainterDeps }) 
       buttonProps={{ ...(primary === null ? {} : { ...mark(MARKER.action, isTask ? 'reveal-block' : 'open-card'), ...wording(primary) }),
         onClick: primary === null ? undefined : () => isTask ? deps.onOpenTask?.(primary.id) : deps.onOpenCard?.(primary.id) }}
       menuLabel={`Actions for ${row.title}`}
-      menu={secondary.length === 0 ? undefined : secondary.map(action => {
-        const target = control(row, action.kind)!;
-        const text = action.label ?? (action.kind === 'open-card' ? 'View execution' : 'Remove tool');
-        return <DropdownMenuItem key={action.kind} label={<span {...mark(MARKER.action, action.kind)} {...wording(target)}>{text}</span>}
-          variant={action.kind === 'delete-card' ? 'destructive' : 'default'}
-          onClick={() => action.kind === 'delete-card' ? deps.onDeleteCard?.(target.id, { kind: 'anchor', anchor: { ref: sourceRef }, unavailable: 'surface-center' })
-            : action.kind === 'set-workbench' ? deps.onSetWorkbench?.(target.id, action.inWorkbench)
-            : deps.onOpenCard?.(target.id)} />;
-      })} />
+      menu={remove === null ? undefined : <DropdownMenuItem
+        label={<span {...mark(MARKER.action, 'delete-card')} {...wording(remove)}>{remove.label ?? 'Delete terminal'}</span>}
+        variant="destructive"
+        onClick={() => deps.onDeleteCard?.(remove.id, { kind: 'anchor', anchor: { ref: sourceRef }, unavailable: 'surface-center' })} />} />
   </li>;
 }
 
@@ -191,8 +170,6 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
       'reveal-block': { supported: true },
       'open-card': { supported: true },
       'delete-card': deleteSupport,
-      'set-workbench': deps.onSetWorkbench === undefined
-        ? { supported: false, why: 'the host did not provide terminal placement mutation' } : { supported: true },
     },
 
     row: (row) => ({
@@ -221,14 +198,13 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
               {open => open ? <ContextList aria-label="Execution progress">{children()}</ContextList> : null}
             </ContextGroup>}
         </div>
-      </PanelModule> : (parts.key === 'cards' || parts.key === 'temporary') ? <PanelModule key={parts.key} title={parts.title} bare
+      </PanelModule> : parts.key === 'cards' ? <PanelModule key={parts.key} title={parts.title} bare
         moduleMarker={parts.key} titleFieldMarker={FIELD.moduleTitle}>
-        <ContextGroup title={parts.title} collapsible="controls" companion={parts.key === 'cards' ? 'workbench' : undefined} open={parts.key === 'cards' && (deps.workbenchDisclosure?.open ?? rows)}
-          onOpenChange={parts.key === 'cards' ? deps.workbenchDisclosure?.onOpenChange : undefined} secondaryAction={parts.key === 'cards' ? deps.cardsAction : undefined} actionVisibility="always">
-          {open => open ? <>
-            <div {...(parts.key === 'cards' ? { 'data-nc-card-inventory': '' } : {})}>{rows ? <ContextList aria-label={parts.key === 'cards' ? 'Workbench tools' : 'Temporary terminals'}>{children()}</ContextList> : children()}</div>
-            {parts.key === 'cards' ? deps.cardEntries : undefined}
-          </> : null}
+        <ContextGroup title={parts.title} collapsible="controls" companion="workbench" open={deps.workbenchDisclosure?.open ?? rows}
+          onOpenChange={deps.workbenchDisclosure?.onOpenChange} secondaryAction={deps.cardsAction} actionVisibility="always">
+          {open => open ?
+            <div data-nc-terminal-inventory="">{rows ? <ContextList aria-label="Terminals">{children()}</ContextList> : children()}</div>
+            : null}
         </ContextGroup>
       </PanelModule> : (
         <PanelModule

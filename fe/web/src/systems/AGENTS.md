@@ -2,7 +2,7 @@
 
 ## 放什么
 
-具备独立资源生命周期、协议或宿主能力的 cards、terminal、wheel、fs-viewers、editor、events 平台实现。
+具备独立资源生命周期、协议或宿主能力的 terminal、wheel、fs-viewers、editor、events 平台实现。
 
 ## 不放什么
 
@@ -10,7 +10,7 @@
 
 ## 依赖方向
 
-只可依赖 `core` 与 `ui`，不得依赖 `features` 或 `app`。Cards 只能通过 `systems/cards/public.ts` 被消费。
+只可依赖 `core` 与 `ui`，不得依赖 `features` 或 `app`。
 
 ## 契约模板
 

@@ -8,27 +8,25 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { activityLabelOf, type ActivityState } from '../../../../../core/domain/activity.ts';
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { NEUTRAL_ACTIVITY } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import { MARKER } from '../../../../../core/view/panel.ts';
 import type { PanelRow, RowModuleView } from '../../../../../core/view/panel.ts';
 import { deriveTrackPageView, executionActivityLabelOf } from '../../../../../core/view/track-page.ts';
 import { checkProjectionIn } from '../../../../../tools/projection/public.ts';
 import { makeMobilePainter } from './mobile-painter.tsx';
 import pageSource from './public.tsx?raw';
-import { openInventoryDisclosures, manualCard as card, openableCardsOf, renderPage, track } from './test-fixtures.tsx';
+import { openInventoryDisclosures, terminalFixture, renderPage, track } from './test-fixtures.tsx';
 
 afterEach(cleanup);
 
-const CARDS: readonly PanelItem[] = [
+const CARDS: readonly TerminalDto[] = [
   /* Titled: `title !== kind`, so both fields have a carrier of their own, and the derivation offers a `delete-card` for the capability table to filter away. */
-  card({ id: 'card-1', kind: 'terminal', title: 'Build log', removable: true }),
+  terminalFixture({ id: 'card-1', title: 'Build log' }),
   /* Untitled and kernel-owned: `kind === null`, one badge. */
-  card({ id: 'card-2', kind: 'harness', title: null, removable: false }),
+  terminalFixture({ id: 'card-2', title: 'Terminal' }),
   /* Kernel-owned with a live session no task names, as the planner card is: both badges, a session status. */
-  card({
-    id: 'card-3', kind: 'claude', title: 'Planner', removable: false,
-    terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' },
-  }),
+  terminalFixture({ id: 'card-3', title: 'Planner',
+    status: 'running' }),
 ];
 
 /** The painter the page builds for this render, rebuilt here; `mobile-entry.test.tsx` holds the call. */
@@ -42,10 +40,8 @@ function mobilePanel(container: Element): Element {
   return root!;
 }
 
-/* `openableCards` mirrors `renderPage`'s default so the two sides of each
-   comparison below derive from one and the same input. */
-const cardsModule = (cards: readonly PanelItem[]) =>
-  deriveTrackPageView({ existingCardIds: new Set(cards.map(card => card.id)), cards, tasks: [], activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(cards, []) }).rowModules.filter((module) => module.key === 'cards');
+const cardsModule = (terminals: readonly TerminalDto[]) =>
+  deriveTrackPageView({ existingSessionIds: new Set(), terminals, tasks: [], activity: NEUTRAL_ACTIVITY }).rowModules.filter((module) => module.key === 'cards');
 
 /* The Tasks fixture, written as `deriveReportTasks` produces its rows; the shape guard re-reads the clauses off the derived rows. */
 const TASKS: readonly ReportTaskRow[] = [
@@ -78,7 +74,7 @@ const TASKS: readonly ReportTaskRow[] = [
 ];
 
 const tasksModule = (tasks: readonly ReportTaskRow[]): readonly RowModuleView[] =>
-  deriveTrackPageView({ existingCardIds: new Set<string>(), cards: [], tasks, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf([], tasks) }).rowModules.filter((module) => module.key === 'tasks');
+  deriveTrackPageView({ existingSessionIds: new Set<string>(), terminals: [], tasks, activity: NEUTRAL_ACTIVITY }).rowModules.filter((module) => module.key === 'tasks');
 
 const ROWS: readonly PanelRow[] = cardsModule(CARDS).flatMap((module) => [...module.rows]);
 
@@ -95,18 +91,9 @@ beforeAll(() => {
     }
   }
 
-  // kind is exercised both null and non-null
+  // Every terminal carries its kind and session badge.
   {
-    expect(ROWS.some((row) => row.kind === null)).toBe(true);
-    expect(ROWS.some((row) => row.kind !== null)).toBe(true);
-  }
-
-  // badge counts cover zero and one, which is the whole reachable range
-  {
-    const counts = ROWS.map((row) => row.badges.length);
-    expect(counts).toContain(0);
-    expect(counts).toContain(1);
-    expect(Math.max(...counts)).toBe(1);
+    expect(ROWS.every(row => row.kind === 'terminal' && row.badges.some(badge => badge.id === 'session'))).toBe(true);
   }
 
   // the derivation offers both unsupported actions, so filtering them is not vacuous
@@ -117,12 +104,9 @@ beforeAll(() => {
     for (const kind of offered) expect(painter().action[kind].supported).toBe(false);
   }
 
-  // exercises status both null and non-null, the session status phrased wider than its token
+  // The session status has a separate token and phrase.
   {
-    expect(ROWS.some((row) => row.status === null)).toBe(true);
-    const withStatus = ROWS.filter((row) => row.status !== null);
-    expect(withStatus.length).toBeGreaterThan(0);
-    for (const row of withStatus) expect(row.status!.phrase).not.toEqual(row.status!.token);
+    for (const row of ROWS) expect(row.status?.phrase).toBe(`session ${row.status?.token}`);
   }
 });
 
@@ -155,15 +139,9 @@ beforeAll(() => {
     expect(TASK_ROWS.some((row) => row.badges.length === 0)).toBe(true);
   }
 
-  // offers a supported action on every row and an unsupported one on some
-  {
-    for (const row of TASK_ROWS) {
-      expect(row.actions.map((action) => action.kind)).toContain('reveal-block');
-    }
-    const offered = TASK_ROWS.flatMap((row) => row.actions.map((action) => action.kind));
-    expect(offered).toContain('open-card');
-    expect(painter().action['reveal-block'].supported).toBe(true);
-    expect(painter().action['open-card'].supported).toBe(false);
+  // Report tasks reveal their source blocks.
+  for (const row of TASK_ROWS) {
+    expect(row.actions.map(action => action.kind)).toEqual(['reveal-block']);
   }
 
   // exercises a row carrying a declaration and a kind at once
@@ -176,22 +154,22 @@ beforeAll(() => {
 
 describe('the rendered mobile Cards page projects its view model faithfully', () => {
   it('with a titled row and an untitled kernel-owned one', () => {
-    const { container } = renderPage({ cards: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
     expect(checkProjectionIn(painter(), cardsModule(CARDS), mobilePanel(container))).toEqual([]);
   });
 
   it('with no delete handler either', () => {
-    const { container } = renderPage({ cards: CARDS, panel: 'cards' });
+    const { container } = renderPage({ terminals: CARDS, panel: 'cards' });
     expect(checkProjectionIn(painter(), cardsModule(CARDS), mobilePanel(container))).toEqual([]);
   });
 
   it('with zero cards', () => {
-    const { container } = renderPage({ cards: [], panel: 'cards' });
+    const { container } = renderPage({ terminals: [], panel: 'cards' });
     expect(checkProjectionIn(painter(), cardsModule([]), mobilePanel(container))).toEqual([]);
   });
 
   it('is not vacuous: the marked rows are in the mobile subtree', () => {
-    const { container } = renderPage({ cards: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
     const root = mobilePanel(container);
     expect(MARKER.row).toBe('data-nc-row');
     expect(MARKER.module).toBe('data-nc-module');
@@ -200,10 +178,10 @@ describe('the rendered mobile Cards page projects its view model faithfully', ()
   });
 
   it('offers no card affordance: no delete, and the row is not a control', () => {
-    const { container } = renderPage({ cards: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
+    const { container } = renderPage({ terminals: CARDS, panel: 'cards', onDeleteCard: vi.fn() });
     const root = mobilePanel(container);
     expect(root.querySelectorAll('[data-nc-row] button').length).toBe(0);
-    expect(screen.queryByRole('button', { name: 'Delete card Build log' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete terminal Build log' })).toBeNull();
     /* The desktop's delete does exist on the same render, so the absence above is this surface's decision. */
     expect(container.querySelectorAll('[data-nc-desktop-panel] [data-nc-row-action]').length)
       .toBeGreaterThan(0);
@@ -291,8 +269,8 @@ describe('mobile and desktop paint the same data-nc-activity set', () => {
   const verdicts = track({ cards: { 'card-1': 'working', 'card-9': 'failed' } });
 
   it.each(['tasks', 'cards'] as const)('on the %s module', (panel) => {
-    const { container } = renderPage({ cards: CARDS, tasks: TASKS, track: verdicts, panel,
-      existingCardIds: new Set(['card-1', 'card-2', 'card-3', 'card-9']) });
+    const { container } = renderPage({ terminals: CARDS, tasks: TASKS, track: verdicts, panel,
+      existingSessionIds: new Set(['card-1', 'card-2', 'card-3', 'card-9']) });
     const mobile = activityByRow(mobilePanel(container));
     openInventoryDisclosures(container);
     const desktop = activityByRow(container.querySelector('[data-nc-desktop-panel]')!);

@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { NEUTRAL_ACTIVITY, type Track } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import { useState } from '../../../ui/state/public.ts';
 import { TrackPage, type TrackPageProps } from './public.tsx';
 
@@ -22,23 +22,15 @@ export function track(overrides: Partial<Track> = {}): Track {
   };
 }
 
-export function manualCard(overrides: Partial<PanelItem> = {}): PanelItem {
-  return {
-    id: 'card-1', trackId: 'w1', kind: 'terminal', title: 'Main terminal', sort: 1,
-    payload: null, presentation: { source: 'manual', inWorkbench: true }, removable: true, createdAtMs: 0, updatedAtMs: 0,
-    ...overrides, panelType: 'custom',
-  };
+export function terminalFixture(overrides: Partial<TerminalDto> = {}): TerminalDto {
+  return { id: 'trm_shell', trackId: 'w1', title: 'Main terminal', cwd: '/tmp', status: 'running', createdAtMs: 0, ...overrides };
 }
 
-/** Every card the case names — the listed cards and every task's worker card. A case about an unopenable worker passes its own `openableCards`. */
-export function openableCardsOf(cards: readonly PanelItem[], tasks: readonly ReportTaskRow[]): ReadonlySet<string> {
-  return new Set([
-    ...cards.map((entry) => entry.id),
-    ...tasks.flatMap((task) => {
-      const workerCardId = task.execution === undefined ? task.workerCardId : task.execution.workerCardId;
-      return workerCardId === null ? [] : [workerCardId];
-    }),
-  ]);
+export function sessionIdsOf(tasks: readonly ReportTaskRow[]): ReadonlySet<string> {
+  return new Set(tasks.flatMap(task => {
+    const id = task.execution === undefined ? task.workerCardId : task.execution.workerCardId;
+    return id === null ? [] : [id];
+  }));
 }
 
 /* Only a holder for the `panel` prop; a test that passes `panel` explicitly opts out and gets the fixed value it asked for. */
@@ -59,15 +51,13 @@ function PanelHost({ props }: { props: TrackPageProps & LegacyActions }) {
 }
 
 export function renderPage(overrides: Partial<TrackPageProps> & LegacyActions = {}): RenderResult {
-  const cards = overrides.cards ?? [];
   const tasks = overrides.tasks ?? [];
   const props: TrackPageProps & LegacyActions = {
     mobilePanelObscured: false,
     track: track(),
-    cards,
-    existingCardIds: new Set(cards.map(card => card.id)),
+    terminals: [],
+    existingSessionIds: sessionIdsOf(tasks),
     tasks,
-    openableCards: openableCardsOf(cards, tasks),
     canReopenTrack: false,
     canCloseTrack: false,
     onRenameTrack: vi.fn(),

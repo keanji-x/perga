@@ -28,13 +28,11 @@ useRouteParam
 } from './navigation.ts';
 import { PendingRoute } from './pending-route.tsx';
 
-import type { CardRuntime } from './card-runtime.ts';
 import { TrackRouteBody } from './track-route-body.tsx';
-export function TrackRoute({ transport, unauthorized, cardRuntime, recentFiles, prepareReport, memoryEnabled = true }: {
+export function TrackRoute({ transport, unauthorized, recentFiles, prepareReport, memoryEnabled = true }: {
   prepareReport: ReportPreparationPort;
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
-  cardRuntime: CardRuntime;
   recentFiles: RecentFileHistory;
   memoryEnabled?: boolean;
 
@@ -101,7 +99,6 @@ export function TrackRoute({ transport, unauthorized, cardRuntime, recentFiles, 
         : detail.data.workspacePreparation === 'pending'
         ? <LoadingStatus>Preparing the workspace.</LoadingStatus>
         : undefined}
-      cardRuntime={cardRuntime}
       recentFiles={recentFiles}
     />
   );

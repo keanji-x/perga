@@ -32,7 +32,6 @@ export type RowAction = Readonly<{
   | Readonly<{ kind: 'reveal-block'; blockId: string }>
   | Readonly<{ kind: 'open-card'; cardId: string }>
   | Readonly<{ kind: 'delete-card'; cardId: string }>
-  | Readonly<{ kind: 'set-workbench'; cardId: string; inWorkbench: boolean }>
 );
 
 export type PanelRow = Readonly<{
@@ -48,7 +47,7 @@ export type PanelRow = Readonly<{
 }>;
 
 export type RowModuleView = Readonly<{
-  key: 'cards' | 'tasks' | 'work' | 'temporary';
+  key: 'cards' | 'tasks' | 'work';
   title: string;
   rows: readonly PanelRow[];
   /** What the module says when it has no rows. */

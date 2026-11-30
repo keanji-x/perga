@@ -61,13 +61,6 @@ export function createUiPreferences(storage?: UiPreferenceStorage) {
     setAreaTrackPinned(areaId: string, trackId: string, pinned: boolean): void {
       if (database !== null) write(`browser:area-pin:${database}:${areaId}:${trackId}`, pinned, true);
     },
-    terminalWorkbench(trackId: string, terminalId: string): boolean | null {
-      const value = read(`browser:terminal-workbench:${database ?? ''}:${trackId}:${terminalId}`);
-      return typeof value === 'boolean' ? value : null;
-    },
-    setTerminalWorkbench(trackId: string, terminalId: string, visible: boolean): void {
-      write(`browser:terminal-workbench:${database ?? ''}:${trackId}:${terminalId}`, visible, true);
-    },
     // Mounted views subscribe to live preferences. Conversation selection is restored on route entry
     // and owned by React while open, so saving it does not publish a change.
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },

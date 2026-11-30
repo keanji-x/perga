@@ -114,10 +114,9 @@ async function cruise(caseName: string, kind: 'positive' | 'negative') {
     const error = checkTopLevel(cwd);
     return { status: error ? 1 : 0, stdout: error, stderr: '' };
   }
-  if (caseName === 'core-no-jsx' || caseName === 'cards-registry-no-jsx') {
+  if (caseName === 'core-no-jsx') {
     const error = checkCoreNoJsx(
       resolve(fixtures, caseName, kind, 'core'),
-      resolve(fixtures, caseName, kind, 'web/src/systems/cards'),
     );
     return { status: error ? 1 : 0, stdout: error, stderr: '' };
   }
@@ -231,7 +230,6 @@ describe('architecture fixtures', () => {
     ['markdown-micromark-import', 'no-restricted-syntax'],
     ['markdown-micromark-template-import', 'no-restricted-syntax'],
     ['markdown-micromark-attributes-import', 'no-restricted-syntax'],
-    ['cards-public-entry-dynamic', 'cards-public-entry-only'],
     ['markdown-public-entry-dynamic', 'markdown-public-entry-only'],
     ['markdown-public-entry-core', 'markdown-public-entry-only'],
     ['ui-markdown-web-whitelist', 'ui-markdown-core-whitelist'],
@@ -247,7 +245,6 @@ describe('architecture fixtures', () => {
     ['core-platform-node-types', '2591'],
     ['core-platform-types', '2584'],
     ['core-no-jsx', 'bad.tsx'],
-    ['cards-registry-no-jsx', 'registry.tsx'],
     ['react-state-hook-import', 'web/src/ui/state/public.ts'],
     ['eslint-config-root-only', 'nested/eslint.config.js'],
     ['eslint-architecture-production-scope', 'missing production error rule architecture/no-class-dom-query'],

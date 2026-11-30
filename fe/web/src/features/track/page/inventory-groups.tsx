@@ -9,7 +9,7 @@ import styles from './inventory-groups.module.css';
 /** Projection summaries stay live; folded rows acquire their controls only when opened. */
 export function InventoryGroups<T>({ groups, noun, renderRows }: Readonly<{
   groups: readonly InventoryGroup<T>[];
-  noun: 'task' | 'card';
+  noun: 'task' | 'terminal';
   renderRows: (rows: readonly T[]) => ReactNode;
 }>) {
   const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({});

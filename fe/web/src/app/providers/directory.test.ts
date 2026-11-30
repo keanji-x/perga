@@ -9,7 +9,7 @@ import { describe,expect,it } from 'vitest';
 
 import type { ApiRequest,ApiTransportPort } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { createDirectoryLister,createTrackCardFilesPort,createTrackWorkspaceFilesPort } from './directory.ts';
+import { createDirectoryLister, createTrackWorkspaceFilesPort } from './directory.ts';
 
 const unauthorized = createUnauthorizedChannel({ enqueue: (task: () => void) => task() });
 
@@ -110,35 +110,6 @@ describe('createTrackWorkspaceFilesPort', () => {
   });
 });
 
-describe('createTrackCardFilesPort', () => {
-  it('uses relative paths for workspace directory, text and raw reads', async () => {
-    const listing = harness({ relativePath: 'docs', isDirectory: true, entries: [] });
-    const file = harness({ relativePath: 'docs/a.txt', isDirectory: false, content: 'a' });
-    const folders = createTrackCardFilesPort(listing.transport, unauthorized, 'track/1', '/repo', new QueryClient());
-    const files = createTrackCardFilesPort(file.transport, unauthorized, 'track/1', '/repo', new QueryClient());
-
-    await expect(folders.listDirectory('/repo/docs')).resolves.toEqual({ path: '/repo/docs', parent: '/repo', entries: [] });
-    await expect(files.readFile('/repo/docs/a.txt')).resolves.toMatchObject({ text: 'a' });
-    expect(listing.sent[0]?.path).toBe('/api/v1/tracks/track%2F1/files?path=docs');
-    expect(file.sent[0]?.path).toBe('/api/v1/tracks/track%2F1/files?path=docs%2Fa.txt');
-    expect(files.rawUrl('/repo/docs/a.png')).toBe('/api/v1/tracks/track%2F1/files/raw?path=docs%2Fa.png');
-  });
-
-  it.each([
-    ['/outside/logs', '/outside'],
-    ['/outside', '/'],
-    ['/', null],
-  ])('keeps the canonical external directory %s and its parent', async (canonical, parent) => {
-    const { sent, transport } = harness({ relativePath: canonical, isDirectory: true, entries: [] });
-    const files = createTrackCardFilesPort(transport, unauthorized, 'track/1', '/repo', new QueryClient());
-
-    await expect(files.listDirectory('/repo/alias')).resolves.toEqual({ path: canonical, parent, entries: [] });
-    expect(sent[0]?.path).toBe('/api/v1/tracks/track%2F1/files?path=alias');
-    expect(files.rawUrl('/outside/a.png')).toBe('/api/v1/tracks/track%2F1/files/raw?path=%2Foutside%2Fa.png');
-  });
-
-});
-
 it('keeps remote directory reads on their selected target including the initial home read', async () => {
   const paths: string[] = [];
   const transport: ApiTransportPort = { send: (request) => {
@@ -152,17 +123,4 @@ it('keeps remote directory reads on their selected target including the initial 
     '/api/v1/fs/listdir?targetId=ssh%2Fuser%20%26host',
     '/api/v1/fs/listdir?path=%2Fsrv%2Fa%20%26b&targetId=ssh%2Fuser%20%26host',
   ]);
-});
-
-
-it('rejects a file result when the card is probing for the containing folder', async () => {
-  const transport: ApiTransportPort = {
-    send: () => Promise.resolve({
-      status: 200, statusText: 'OK',
-      body: { relativePath: 'a.txt', content: 'hi', entries: null, isDirectory: false, isBinary: false, truncated: false },
-    }),
-  };
-  const files = createTrackCardFilesPort(transport, unauthorized, 'track-1', '/repo', new QueryClient());
-  await expect(files.listDirectory('/repo/a.txt')).rejects.toThrow();
-  await expect(files.readFile('/repo/a.txt')).resolves.toMatchObject({ text: 'hi' });
 });

@@ -20,8 +20,9 @@ not a separate page. `useGo` owns application navigation and root-path links.
 
 `track-route.tsx` and `track-route-body.tsx` compose the Track feature and
 conversation panel. Conversation pane/action/initial-send modules carry their
-specific assembly responsibilities. Card creation belongs to the Track feature's
-new-card controller. Business rules and generic UI primitives stay below app.
+specific assembly responsibilities. The route wires terminal creation to the
+Track terminal workbench and composes file navigation through `useTrackFileViewer`.
+Business rules and generic UI primitives stay below app.
 
 Router tests inject controlled transports and exercise real route trees,
 including confirmed Track identity across reload, execution-target isolation,

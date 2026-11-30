@@ -1,11 +1,10 @@
 import '../../styles/entry.css';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 
 import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
 import { ReportDocument } from '../../features/report/document/public.tsx';
-import { createCardHost, createCardRegistry, registerAvailableBuiltinCards, ActivePanelHost } from '../../systems/cards/public.ts';
 import { Dialog } from '../../ui/dialog/public.tsx';
 import { Drawer } from '../../ui/drawer/public.tsx';
 import { PanelCard } from '../../ui/panel-card/public.tsx';
@@ -39,29 +38,6 @@ function expectFrame(element: Element, expected: CSSStyleDeclaration, shadow = e
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  it(`shares the conversation frame with registered Terminal and File cards (${theme})`, async () => {
-    const expected = reference(theme);
-    const registry = createCardRegistry();
-    registerAvailableBuiltinCards(registry);
-    const cards = [
-      registry.resolve({ id: 'terminal-frame', kind: 'terminal', payload: {} }),
-      registry.resolve({ id: 'file-frame', kind: 'file-viewer', payload: { path: '/repo' } }),
-    ];
-    if (cards.some(card => card === null)) throw new Error('Missing builtin card');
-    const items = cards.map((card, originalIndex) => {
-      if (card === null) throw new Error('Missing builtin card');
-      return { card, title: card.id, originalIndex, activity: null, notice: null };
-    });
-    const host = createCardHost(registry);
-    const scene = (id: string) => <div style={{ display: 'flex', width: 1200, height: 700 }}><ActivePanelHost host={host} items={items} activeCardId={id} visible /></div>;
-    const view = render(scene('terminal-frame'));
-    await waitFor(() => expect(document.querySelector('[data-nc-terminal-card]')).not.toBeNull());
-    expectFrame(document.querySelector('[data-nc-terminal-card]')!, expected);
-    view.rerender(scene('file-frame'));
-    await waitFor(() => expect(document.querySelector('[data-nc-file-card]')).not.toBeNull());
-    expectFrame(document.querySelector('[data-nc-file-card]')!, expected);
-  });
-
   it(`uses the shared card frame with preview elevation for real file links (${theme})`, async () => {
     const expected = reference(theme);
     const { container } = render(<>

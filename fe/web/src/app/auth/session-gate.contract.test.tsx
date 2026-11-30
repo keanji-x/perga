@@ -13,7 +13,6 @@ import { SessionGate } from './session-gate.tsx';
 import type { ProviderRuntime } from '../providers/public.tsx';
 import { ProductionApp } from './production-app.tsx';
 import { createAppRouter } from '../router/public.tsx';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState({}, '', '/'); });
 const identity = { userId: 'u', displayName: 'Owner', username: 'owner', expiresAtMs: 2000000000000, mode: 'owner' as const, role: 'admin', sessionId: 's' };
@@ -50,7 +49,7 @@ describe('session gate contracts', () => {
     const fetchVersion = vi.fn();
     const runtime: ProviderRuntime = { fetchVersion, reload: vi.fn(), deleteDatabase: vi.fn(), idbDatabaseName: IDB_DB_NAME, storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } };
     const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
-    const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+    const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
     render(<ProductionApp transport={transport} client={client} unauthorized={unauthorized} runtime={runtime}
       cursorStore={{ clear: vi.fn() }} router={router} renderLogin={() => <b>login</b>} renderError={() => <b>retry</b>} />);
     expect(paths).toEqual(['/api/v1/auth/session']);

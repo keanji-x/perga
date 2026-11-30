@@ -7,15 +7,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { NEUTRAL_ACTIVITY } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import type { PanelRow, RowModuleView } from '../../../../../core/view/panel.ts';
 import { deriveTrackPageView } from '../../../../../core/view/track-page.ts';
-import { captureContextProjection, manualCard as card, openableCardsOf, renderPage } from './test-fixtures.tsx';
+import { captureContextProjection, terminalFixture, renderPage } from './test-fixtures.tsx';
 
 /* The fixture has to give the assertion teeth: a titled and an untitled card, a removable card with `onDeleteCard` passed, a kernel-owned untitled card, a task with a `statusDetail`, a withdrawn task, a task with a kind and a worker card. Titles, kinds and badge texts are not substrings of one another. */
-const CARDS: readonly PanelItem[] = [
-  card({ id: 'card-1', kind: 'shell', title: 'Main pane', removable: true }),
-  card({ id: 'card-2', kind: 'harness', title: null, removable: false }),
+const CARDS: readonly TerminalDto[] = [
+  terminalFixture({ id: 'card-1', title: 'Main pane' }),
+  terminalFixture({ id: 'card-2', title: 'Terminal' }),
 ];
 
 const TASKS: readonly ReportTaskRow[] = [
@@ -27,7 +27,7 @@ const TASKS: readonly ReportTaskRow[] = [
     status: 'running',
     statusDetail: 'step 2 of 3',
     kind: 'codex',
-    workerCardId: 'card-1',
+    workerCardId: 'card-worker',
     pendingReason: null,
   },
   {
@@ -46,7 +46,7 @@ const TASKS: readonly ReportTaskRow[] = [
 /** Where each module's rows live in the desktop panel today; literal selectors because `no-class-dom-query` requires a static one. */
 function renderedRows(container: Element, key: RowModuleView['key']): readonly Element[] {
   return key === 'work' ? [...container.querySelectorAll('[data-nc-work-inventory] [data-nc-row]')] : key === 'cards'
-    ? [...container.querySelectorAll('[data-nc-card-inventory] li')]
+    ? [...container.querySelectorAll('[data-nc-terminal-inventory] li')]
     : [...container.querySelectorAll('[data-nc-task-inventory] li')];
 }
 
@@ -125,13 +125,10 @@ function expectFieldsPresent(text: string, fields: readonly string[], where: str
 
 describe('deriveTrackPageView against the rendered desktop panel', () => {
   it('renders every derived module title, and every row field inside its own row', async () => {
-    const { container } = renderPage({ cards: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
-    const view = deriveTrackPageView({ existingCardIds: new Set(CARDS.map(card => card.id)), cards: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(CARDS, TASKS) });
+    const { container } = renderPage({ terminals: CARDS, tasks: TASKS, onDeleteCard: vi.fn() });
+    const view = deriveTrackPageView({ existingSessionIds: new Set(['card-worker']), terminals: CARDS, tasks: TASKS, activity: NEUTRAL_ACTIVITY });
     const snapshot = await captureContextProjection(container);
     const whole = visibleText(snapshot);
-
-    /* The fixture invariant the untitled-card arm rests on: `card-2` has no title, so its row prints its kind exactly once, and it is not removable, so no × carries `Delete card harness`. */
-    expect(CARDS[1]).toMatchObject({ title: null, removable: false });
 
     for (const module of view.desktop.rowModules) {
       expect(whole).toContain(module.title);
@@ -152,9 +149,9 @@ describe('deriveTrackPageView against the rendered desktop panel', () => {
   });
 
   it('renders each expanded module’s empty text when, and only when, the module has no rows', async () => {
-    const { container } = renderPage({ cards: [], tasks: [] });
-    await userEvent.click(within(container).getByRole('button', { name: 'Workbench' }));
-    const view = deriveTrackPageView({ existingCardIds: new Set<string>(), cards: [], tasks: [], activity: NEUTRAL_ACTIVITY, openableCards: new Set() });
+    const { container } = renderPage({ terminals: [], tasks: [] });
+    await userEvent.click(within(container).getByRole('button', { name: 'Terminals' }));
+    const view = deriveTrackPageView({ existingSessionIds: new Set<string>(), terminals: [], tasks: [], activity: NEUTRAL_ACTIVITY });
     const whole = visibleText(container);
 
     for (const module of view.desktop.rowModules) {

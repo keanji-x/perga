@@ -198,14 +198,13 @@ describe('the track closed status in the page header', () => {
       <TrackPage
         mobilePanelObscured={false}
         track={track({ closedAt: closed ? 5 : null })}
-        cards={[]}
+        terminals={[]}
         tasks={[]}
-        openableCards={new Set()}
         canReopenTrack={closed}
         canCloseTrack={!closed}
         onRenameTrack={vi.fn()}
         closedControl={closedControl}
-        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingCardIds={new Set<string>()}
+        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingSessionIds={new Set<string>()}
       />
     );
   }

@@ -1,5 +1,3 @@
-import { fileParentDirectory } from '../../../../../core/domain/report-file.ts';
-import { ReadOnlyCode } from '../../../ui/code/public.tsx';
 import type { ReactNode } from 'react';
 import { GitHubPreviewContent } from '../../../systems/github-links/public.tsx';
 
@@ -7,7 +5,7 @@ import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
 import type { ReportLinkTarget, TrackReport } from '../../../../../core/domain/report.ts';
 import type { ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { ReportSourceCitation } from '../source/citation.tsx';
-import { FileReadError, useReportFileResource } from '../../../systems/fs-viewers/public.tsx';
+import { WorkspaceFileView } from '../../../systems/fs-viewers/public.tsx';
 import { HoverPreview } from '../../../ui/hover-preview/public.tsx';
 import { LoadingStatus } from '../../../ui/loading-status/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
@@ -95,20 +93,10 @@ function FileContent({ path, files, renderMarkdown }: Readonly<{
   files: WorkspaceFilePort;
   renderMarkdown: (text: string, basePath?: string) => ReactNode;
 }>) {
-  const resource = useReportFileResource(path, files);
   return <div className={styles.content}>
     <p className={styles.destination}>{path}</p>
-    {resource.kind === 'loading' && <LoadingStatus>Loading file…</LoadingStatus>}
-    {resource.kind === 'error' && <FileReadError failure={resource.failure} onRetry={resource.retry} />}
-    {resource.kind === 'image' && <img className={styles.image} src={resource.url} alt={path} onLoad={resource.onLoad} onError={resource.onError} />}
-    {/* A hover card shows a page's source; the page itself opens in the file viewer. */}
-    {resource.kind === 'html' && <ReadOnlyCode text={resource.text} source={{ kind: 'filename', value: path }} />}
-    {resource.kind === 'loaded' && <>
-      {resource.truncated && <p>Showing the first 2 MiB of this file.</p>}
-      {resource.format === 'markdown'
-        ? renderMarkdown(resource.text, fileParentDirectory(resource.path) ?? '')
-        : <ReadOnlyCode text={resource.text} source={{ kind: 'filename', value: path }} />}
-    </>}
+    <WorkspaceFileView mode="preview" path={path} files={files}
+      renderMarkdown={({ text, basePath }) => renderMarkdown(text, basePath)} />
   </div>;
 }
 

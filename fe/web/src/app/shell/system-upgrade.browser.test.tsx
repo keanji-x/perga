@@ -18,7 +18,6 @@ import { SystemUpgradeBannerHost } from './system-upgrade-banner.tsx';
 import { AboutPane } from '../../features/settings/public.tsx';
 import { createAppRouter } from '../router/public.tsx';
 import { fixtureBootstrap } from '../router/session-contract-fixture.ts';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 
 afterEach(cleanup);
@@ -95,7 +94,7 @@ it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconcile
   const stream = EventStream.create('ws://test.invalid/api/v1/events', new WebSocketDriver({
     cursor, socketFactory: factory, probeUnauthorized: () => Promise.resolve(), onUnauthorized: vi.fn(),
   }));
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: ['/settings/about'] }) });
   render(<QueryClientProvider client={client}>
     <SystemUpgradeProvider><LiveConnectionProvider>

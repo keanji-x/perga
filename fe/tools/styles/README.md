@@ -8,6 +8,10 @@ Path ownership must always use anchored prefixes, never substring matching such 
 unlayered rules; the retired empty exception list and its no-op plugin are removed.
 The two local aggregate imports in entry.css are inspected at their top-level
 layer positions. All other imports still require an explicit layer.
+The sole systems CSS Module, `workspace-file-view.module.css`, belongs to the
+shared file content renderer in `systems/fs-viewers` and must declare `@layer ui`.
+Only `workspace-file-view.tsx` may import it from the systems layer. Allowing its
+whole directory would silently admit unrelated systems modules and imports.
 
 The runtime page is a harness, not a full-site scan. It deliberately injects one unlayered `<style>` rule so the test proves the audit fails when runtime CSS escapes the layer system. The audit function also checks readable `document.styleSheets` and `[style]` elements.
 

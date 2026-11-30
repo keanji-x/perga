@@ -7,10 +7,8 @@ import { createUnauthorizedChannel,type UnauthorizedChannel } from '../../../../
 import type { TrackReport } from '../../../../core/domain/report.ts';
 import { IDB_DB_NAME } from '../../../../core/keys/storage.ts';
 import type { PreparedReport } from '../../features/report/document/preparation.ts';
-import { createCardHost,createCardRegistry } from '../../systems/cards/public.js';
 import { runWorkerTask } from '../../systems/worker-task/public.ts';
 import { DepthFeedback } from '../../ui/motion/depth-feedback.tsx';
-import { bootCards } from '../cards.ts';
 import { createBrowserEventComposition } from '../composition.ts';
 import { createBrowserCursorStore } from '../events/browser-cursor-store.ts';
 import { EventBridge } from '../events/event-bridge.tsx';
@@ -90,10 +88,6 @@ export function mountProductionApp(root: HTMLElement, browserInput: Readonly<{
   const createSessionStream = () => createBrowserEventComposition({
     storage, transport, cursorStore, unauthorizedChannel: unauthorized,
   }).stream;
-  // The one place the card runtime is assembled: no module-level registry, so a second boot would be a second registry.
-  const registry = createCardRegistry();
-  bootCards(registry);
-  const host = createCardHost(registry);
   const runtime: ProviderRuntime & SessionCleanupRuntime = {
     fetchVersion: () => runOperation(transport, serverVersionOperation(), unauthorized),
     reload: browser.reload, deleteDatabase: browser.deleteDatabase,
@@ -107,7 +101,6 @@ export function mountProductionApp(root: HTMLElement, browserInput: Readonly<{
     transport,
     unauthorized,
     client,
-    cards: { registry, host },
     recentFiles: createRecentFileHistory(storage),
     uiPreferences,
     onOwnerSetupComplete: completeAuth,

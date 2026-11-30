@@ -19,11 +19,11 @@ it.each([['/tmp/', '/tmp'], ['~/', '~'], ['./', '.'], ['../../', '../..'], ['/',
 });
 
 it('matches terms in the directory and filename and returns exact highlights', () => {
-  const path = 'fe/web/src/features/report/quick-open/public.tsx';
+  const path = 'fe/web/src/features/files/quick-open/public.tsx';
   const entries = rank('quick pub', ['quick-open/README.md', 'report/public.tsx', path], [], [path]);
   expect(entries).toEqual([{
-    path, name: 'public.tsx', directory: 'fe/web/src/features/report/quick-open', group: null, isDirectory: false,
-    positions: new Set([27, 28, 29, 30, 31, 38, 39, 40]),
+    path, name: 'public.tsx', directory: 'fe/web/src/features/files/quick-open', group: null, isDirectory: false,
+    positions: new Set([26, 27, 28, 29, 30, 37, 38, 39]),
   }]);
 });
 

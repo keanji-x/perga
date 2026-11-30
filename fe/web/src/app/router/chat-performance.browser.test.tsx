@@ -17,7 +17,6 @@ import { HARNESS_ITEMS_PAGE_LIMIT as PAGE_LIMIT } from '../../../../core/domain/
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 
 // Vitest 4.1 defines BrowserCommands in this origin module and re-exports it publicly.
@@ -91,7 +90,7 @@ function mount(count: number) {
     return { status: 200, statusText: 'OK', body };
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(),
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client,
     unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: [`/track/${track.id}?panel=conversations`] }) });
   const root = document.createElement('div'); root.id = 'root'; document.body.append(root);

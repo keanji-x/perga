@@ -4,14 +4,11 @@ import { FILE_READ_FAILURES, type FileReadClass } from '../../../../core/domain/
 import { readFailureText } from '../../../../core/domain/read-failure.ts';
 import { ErrorBox } from '../../ui/error-box/public.tsx';
 
-/** What the read was of: a text file, an image the browser loaded itself, a folder listing, or a file's changes. */
-export type FileReadResource = 'file' | 'image' | 'folder' | 'changes';
+type FileReadResource = 'file' | 'image';
 
 const UNREADABLE: Readonly<Record<FileReadResource, string>> = Object.freeze({
   file: 'Could not load this file.',
   image: 'Could not read this image.',
-  folder: 'Could not load this folder.',
-  changes: 'Could not load these changes.',
 });
 
 /** Each class's sentence and what the reader can do about it; `other` says what could not be read. */
@@ -25,10 +22,10 @@ const BY_CLASS: Readonly<Record<Exclude<FileReadClass, 'other'>, Readonly<{ sent
  * Read recovery only: Retry repeats the selected resource read, never a write. Which sentence shows is the failure's
  * class on the fs routes (`FILE_READ_FAILURES`), never its wording; the read rule adds the server's reason to it.
  */
-export function FileReadError({ failure, onRetry, resource = 'file' }: Readonly<{
+export function FileReadError({ failure, onRetry, resource }: Readonly<{
   failure: ApiFailure | null;
   onRetry: () => void;
-  resource?: FileReadResource;
+  resource: FileReadResource;
 }>) {
   const is = classifyFailure(failure, FILE_READ_FAILURES);
   const known = is === 'other' ? null : BY_CLASS[is];

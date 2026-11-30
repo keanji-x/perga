@@ -24,7 +24,6 @@ const allSupported: RowPainter<ReactNode>['action'] = Object.freeze({
   'reveal-block': Object.freeze<ActionSupport>({ supported: true }),
   'open-card': Object.freeze<ActionSupport>({ supported: true }),
   'delete-card': Object.freeze<ActionSupport>({ supported: true }),
-  'set-workbench': Object.freeze<ActionSupport>({ supported: true }),
 });
 
 const deleteUnsupported: RowPainter<ReactNode>['action'] = Object.freeze({
@@ -33,7 +32,7 @@ const deleteUnsupported: RowPainter<ReactNode>['action'] = Object.freeze({
 });
 
 const deleteAction: RowAction = Object.freeze({
-  kind: 'delete-card', cardId: 'c1', label: 'Delete card Ingest', hint: 'Delete card',
+  kind: 'delete-card', cardId: 'c1', label: 'Delete terminal Ingest', hint: 'Delete terminal',
   description: null,
 });
 
@@ -47,7 +46,6 @@ const cardRow: PanelRow = Object.freeze({
   actions: Object.freeze<readonly RowAction[]>([
     Object.freeze({ kind: 'open-card', cardId: 'c1', label: null, hint: null, description: null }),
     deleteAction,
-    Object.freeze({ kind: 'set-workbench', cardId: 'c1', inWorkbench: false, label: 'Remove from Workbench', hint: null, description: null }),
   ]),
 });
 
@@ -65,7 +63,7 @@ const deleteOnlyRow: PanelRow = Object.freeze({
   activity: null,
   actions: Object.freeze<readonly RowAction[]>([
     Object.freeze({
-      kind: 'delete-card', cardId: 'c3', label: 'Delete card Purge', hint: 'Delete card',
+      kind: 'delete-card', cardId: 'c3', label: 'Delete terminal Purge', hint: 'Delete terminal',
       description: null,
     }),
   ]),
@@ -101,7 +99,7 @@ const blankStatusRow: PanelRow = Object.freeze({
 });
 
 const cards: RowModuleView = Object.freeze({
-  key: 'cards', title: 'Tools', empty: 'No cards yet', rows: Object.freeze([cardRow, plainRow, deleteOnlyRow]),
+  key: 'cards', title: 'Terminals', empty: 'No cards yet', rows: Object.freeze([cardRow, plainRow, deleteOnlyRow]),
 });
 const tasks: RowModuleView = Object.freeze({
   key: 'tasks', title: 'Tasks', empty: 'No tasks yet', rows: Object.freeze([taskRow, blankStatusRow]),
@@ -116,8 +114,6 @@ const withEmptyCards: readonly RowModuleView[] = Object.freeze([emptyCards, task
 /** The canonical fixture lists whose aggregate shape is guarded; `cohostView` and `tapView` are deliberately not registered here. */
 const work: RowModuleView = Object.freeze({ key: 'work', title: 'Workspace', empty: 'Nothing to show yet.', rows: Object.freeze([...cards.rows, ...tasks.rows]) });
 const FIXTURES: readonly (readonly RowModuleView[])[] = Object.freeze([view, withEmpty, withEmptyCards,
-  Object.freeze([{ ...cards, key: 'temporary' as const, title: 'Temporary terminals' }]),
-  Object.freeze([{ ...emptyCards, key: 'temporary' as const, title: 'Temporary terminals' }]),
   Object.freeze([work]), Object.freeze([{ ...work, rows: Object.freeze([]) }]),
 ]);
 
@@ -125,11 +121,11 @@ const ALL_MODULES: readonly RowModuleView[] = FIXTURES.flatMap((fixture) => [...
 const ALL_ROWS: readonly PanelRow[] = ALL_MODULES.flatMap((module) => [...module.rows]);
 
 const ACTION_KINDS: readonly RowAction['kind'][] =
-  Object.freeze<readonly RowAction['kind'][]>(['reveal-block', 'open-card', 'delete-card', 'set-workbench']);
+  Object.freeze<readonly RowAction['kind'][]>(['reveal-block', 'open-card', 'delete-card']);
 
 /** The module-key domain in full, typed as an exhaustive `Record`: deriving it from the fixtures would only ever check the keys that already appear. */
 const MODULE_KEY_TABLE: Readonly<Record<RowModuleView['key'], true>> =
-  Object.freeze({ cards: true, tasks: true, work: true, temporary: true });
+  Object.freeze({ cards: true, tasks: true, work: true });
 const MODULE_KEYS = Object.keys(MODULE_KEY_TABLE) as readonly RowModuleView['key'][];
 
 /** The capability table the action-shape clauses are stated against. Support is
@@ -705,7 +701,7 @@ describe('E / co-hosting', () => {
     actions: Object.freeze([]),
   });
   const cohostView: readonly RowModuleView[] = Object.freeze([Object.freeze({
-    key: 'cards', title: 'Tools', empty: 'No cards yet', rows: Object.freeze([cohostRow]),
+    key: 'cards', title: 'Terminals', empty: 'No cards yet', rows: Object.freeze([cohostRow]),
   })]);
 
   it('marker-co-host: one element serves as both the badge and the kind carrier', () => {
@@ -753,7 +749,7 @@ describe('a faithful painter is green', () => {
       ]),
     });
     const tapView: readonly RowModuleView[] = Object.freeze([Object.freeze({
-      key: 'cards', title: 'Tools', empty: 'No cards yet', rows: Object.freeze([tapRow]),
+      key: 'cards', title: 'Terminals', empty: 'No cards yet', rows: Object.freeze([tapRow]),
     })]);
     const painter = variant({
       row: (row) => (

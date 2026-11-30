@@ -18,7 +18,6 @@ module.exports = {
     // Prevent the retired vendor scope from returning through a package root or subpath.
     { name: 'no-astryx', severity: 'error', from: { path: '^(core/|web/src/)' }, to: { path: '(^|/)@astryxdesign/' } },
     { name: 'no-barrel-index', severity: 'error', from: { path: '(^|/)index\\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$' }, to: { dependencyTypes: ['export', 'import'] } },
-    { name: 'cards-public-entry-only', severity: 'error', from: { path: '^(core/|web/src/)', pathNot: '^web/src/systems/cards/' }, to: { path: '^web/src/systems/cards/(?!public\\.ts$)' } },
     { name: 'markdown-public-entry-only', severity: 'error', from: { path: '^(core/|web/src/)' }, to: { path: '^core/markdown/(?!public\\.ts$)' } },
     { name: 'no-shared-directory', severity: 'error', from: {}, to: { path: '(^|/)shared(/|$)' } },
     { name: 'styles-no-runtime-layers', severity: 'error', from: { path: '^web/src/styles/', pathNot: '\\.(?:test|spec)\\.[cm]?[jt]sx?$' }, to: { path: '^(core/|web/src/(app|features|systems|ui)/|web/src/main\\.tsx$)' } },

@@ -9,7 +9,6 @@ import { withReadReceipts } from '../providers/read-receipts-fixture.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
 import { fixtureReport,fixtureSnapshot,fixtureTrack } from './session-contract-fixture.ts';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
@@ -29,7 +28,7 @@ it('renders the quiet template protocol identity without fetching or showing an 
     return Promise.resolve(ok([]));
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), client, cards: bootTestCardRuntime(),
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), client,
     unauthorized: createUnauthorizedChannel({ enqueue: task => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: ['/track/protocol'] }) });
   const container = document.createElement('div'); container.id = 'root'; document.body.append(container);

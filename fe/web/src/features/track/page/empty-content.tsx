@@ -8,9 +8,7 @@ export function inventoryEmptyContent(key: RowModuleView['key'], title: string):
     case 'work':
     case 'tasks':
       return { icon: <Icon name="tasks" />, title, description: 'Tasks scheduled in Flow appear here.' };
-    case 'temporary':
-      return { icon: <Icon name="terminal" />, title, description: 'Temporary terminals appear here.' };
     case 'cards':
-      return { icon: <Icon name="tools" />, title, description: 'Opened workspace tools appear here.' };
+      return { icon: <Icon name="terminal" />, title, description: 'Opened workspace terminals appear here.' };
   }
 }
