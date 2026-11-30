@@ -23,7 +23,7 @@ it.each(['light', 'dark'] as const)('uses a neutral selection and accent match t
   const match = option.querySelector('mark');
   expect(match?.textContent).toBe('Other');
 
-  const { container } = render(<div hidden style={{ backgroundColor: 'var(--overlay-hover-strong)', color: 'var(--accent)' }} />);
+  const { container } = render(<div hidden style={{ backgroundColor: 'var(--selection-bg)', color: 'var(--accent)' }} />);
   const reference = getComputedStyle(container.firstElementChild!);
   expect(getComputedStyle(option).backgroundColor).toBe(reference.backgroundColor);
   expect(getComputedStyle(match!).color).toBe(reference.color);

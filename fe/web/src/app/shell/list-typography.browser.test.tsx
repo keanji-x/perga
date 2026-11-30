@@ -116,8 +116,7 @@ it('uses configured sidebar density and uses compact single-line contextual tool
 
 });
 
-// Rail selection lifts onto the card material while in-card lists use selection tokens; both stay opaque.
-it.each(['light', 'dark'])('uses opaque elevated selection on the rail and opaque selection tokens on lists (%s)', async theme => {
+it.each(['light', 'dark'])('uses opaque elevated selection on the rail and alpha overlays on lists (%s)', async theme => {
   document.documentElement.dataset.theme = theme;
   await page.viewport(1280, 900);
   draw(true);
@@ -131,12 +130,11 @@ it.each(['light', 'dark'])('uses opaque elevated selection on the rail and opaqu
   const selected = expected('var(--selection-bg)');
   await expect.poll(() => paint(rail, '::before')).toBe(railSelected);
   await expect.poll(() => paint(chat)).toBe(selected);
-  for (const color of [railSelected, selected]) {
-    expect(color).not.toBe('rgba(0, 0, 0, 0)');
-    expect(color).not.toMatch(/rgba\(|\//);
-  }
+  expect(railSelected).not.toBe('rgba(0, 0, 0, 0)');
+  expect(railSelected).not.toMatch(/rgba\(|\//);
   const railSelectedHover = expected('color-mix(in srgb, var(--text) 2.5%, var(--surface-card))');
   const selectedHover = expected('var(--selection-hover-bg)');
+  for (const color of [selected, selectedHover]) expect(color).toMatch(/ \/ 0\.\d+\)$/);
   await page.elementLocator(rail).hover();
   await expect.poll(() => paint(rail, '::before')).toBe(railSelectedHover);
   await page.elementLocator(chat).hover();

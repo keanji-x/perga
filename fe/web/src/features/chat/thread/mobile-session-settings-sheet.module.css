@@ -143,6 +143,10 @@
     background: var(--selection-bg);
   }
 
+  .groupItemSelected:has(> :is(.modelRow, .permissionRow):is(:hover, :focus-visible)) {
+    background: var(--selection-hover-bg);
+  }
+
   .modelRow {
     display: flex;
     align-items: center;
@@ -155,11 +159,6 @@
     color: var(--text);
     text-align: start;
     cursor: pointer;
-  }
-
-  .modelRow:hover,
-  .modelRow:focus-visible {
-    background: var(--overlay-hover);
   }
 
   .modelIcon {
@@ -227,8 +226,7 @@
     cursor: pointer;
   }
 
-  .permissionRow:hover,
-  .permissionRow:focus-visible {
+  .groupItem:not(.groupItemSelected) > :is(.modelRow, .permissionRow):is(:hover, :focus-visible) {
     background: var(--overlay-hover);
   }
 

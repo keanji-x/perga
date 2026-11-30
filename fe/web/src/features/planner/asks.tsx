@@ -107,7 +107,7 @@ function AskForm({ ask, state, onChange, onAnswer, onBusy, onSettled }: {
           <span className={styles.optionContent}>
             <span className={styles.optionLabel}>{option}</span>
             {draft.choice === index && draft.own.trim() === ''
-              ? <Icon name="check" size="sm" tone="secondary" />
+              ? <Icon name="check" size="sm" tone="accent" />
               : <span className={styles.optionHint} aria-hidden="true">↵</span>}
           </span>
         </Button>)}
