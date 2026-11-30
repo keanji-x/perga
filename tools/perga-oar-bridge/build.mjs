@@ -23,6 +23,9 @@ await build({
       build.onResolve({ filter: /^jsonc-parser$/ }, ({ resolveDir }) => {
         const manifest = require.resolve("jsonc-parser/package.json", { paths: [resolveDir] });
         const { module: entry } = JSON.parse(readFileSync(manifest, "utf8"));
+        if (typeof entry !== "string" || !entry.trim()) {
+          throw new Error('jsonc-parser/package.json must declare a non-empty "module" entry for the OAR bridge bundle');
+        }
         return { path: resolve(dirname(manifest), entry) };
       });
     },
