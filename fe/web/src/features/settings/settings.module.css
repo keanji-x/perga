@@ -200,10 +200,10 @@
 
   .error {
     font: var(--type-metadata);
-    padding: var(--space-2);
-    border: 1px solid var(--error-border);
-    border-radius: var(--radius-md);
-    background: var(--error-soft);
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: var(--rule-h) solid var(--error);
+    border-radius: var(--radius-sm);
+    background: var(--surface-companion);
     color: var(--error-text);
   }
 

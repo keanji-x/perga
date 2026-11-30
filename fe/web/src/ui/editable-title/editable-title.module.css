@@ -21,6 +21,10 @@
     display: contents;
   }
 
+  .editing > [data-nc-operation-feedback] {
+    margin-block-start: var(--space-2);
+  }
+
   .title:hover {
     border-color: var(--hairline);
     background: var(--overlay-hover-faint);

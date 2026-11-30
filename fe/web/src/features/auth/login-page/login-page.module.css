@@ -103,8 +103,9 @@
   .error {
     margin: 0;
     padding: var(--space-2) var(--space-3);
-    border-inline-start: 2px solid var(--error);
-    background: var(--error-soft);
+    border-inline-start: var(--rule-h) solid var(--error);
+    border-radius: var(--radius-sm);
+    background: var(--surface-companion);
     color: var(--error-text);
     font: var(--type-ui);
   }

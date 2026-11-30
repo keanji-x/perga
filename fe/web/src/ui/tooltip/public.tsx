@@ -31,7 +31,10 @@ export function Tooltip({ content, children, placement = 'above', alignment = 'c
       details.cancel();
       return;
     }
-    if (surface.canDismiss(details)) setMode(next ? 'transient' : 'closed');
+    if (!surface.canDismiss(details)) return;
+    // Let the trigger's owner handle Escape while the tooltip dismisses.
+    if (details.reason === 'escape-key') details.allowPropagation();
+    setMode(next ? 'transient' : 'closed');
   }}>
     <BaseTooltip.Trigger ref={surface.setTrigger} delay={delay} disabled={disabled} closeOnClick={!explainOnTap}
       onClickCapture={event => {

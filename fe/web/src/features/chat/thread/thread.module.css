@@ -454,19 +454,13 @@
    * the field it sits on. Nothing else in the drawer is shaped this way, so the
    * shape means exactly one thing.
    *
-   * The fill is `--error-soft` and the ink `--error-text`, the pair
-   * `tools/styles/check-contrast.mjs` already measures; no new colour was
-   * minted for this. It is a soft fill and not the solid `--error`, because a
-   * message that did not send is a condition to fix, not an alarm — the
-   * activity lines established the same register for a failed shell run.
-   *
    * The remedy sits **in the strip, on the same row** rather than on a line of
    * its own: the error and its way out are one statement, and at
    * `--text-xs` the sentence rarely fills the 312px column anyway. `wrap` is
    * there for the long one ("Send as a new conversation") and lets it drop to a
    * second row without leaving the strip. It stays a §4.1 `tertiary` — Send is
    * the control anyone looking here is aiming at, and a second filled button
-   * inside a red strip would be two answers to one question.
+   * inside the strip would compete with Send.
    */
   .footerNotice {
     display: flex;
@@ -486,13 +480,17 @@
      * The bottom overlaps the well by exactly that radius and the well, later
      * in the DOM, paints over it. Butted flush instead, the well's own rounded
      * top corners cut two white notches of card out of the strip's flat bottom
-     * edge — small, and enough to read as a red box resting *near* a rounded
+     * edge — small, and enough to read as a box resting *near* a rounded
      * one. Running the fill behind those corners closes them.
      */
     padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--nc-card-radius, var(--radius-lg)));
     margin-block-end: calc(var(--nc-card-radius, var(--radius-lg)) * -1);
     border-radius: var(--nc-card-radius, var(--radius-lg)) var(--nc-card-radius, var(--radius-lg)) 0 0;
-    background: var(--error-soft);
+    background: var(--surface-companion);
+  }
+
+  .footerNotice:not(.footerNoticeNeutral) {
+    border-inline-start: var(--rule-h) solid var(--error);
   }
 
   /* When floating attachments or command errors occupy the transparent drawer above the well,
