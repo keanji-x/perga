@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { parse, type NormalizedInline } from './public.js';
+import { parse } from './public.js';
 
-const docs = 'https://docs.example.com/_documentation_';
+const docs = 'https://docs.example.com/documentation';
 const gitlab = 'https://gitlab.com/group/project/-/merge_requests/42';
 const pull = 'https://github.com/keanji-x/perga/pull/301';
 const www = 'www.example.test/install';
@@ -19,11 +19,6 @@ function inlines(source: string) {
   return paragraph.children;
 }
 
-function allLinks(nodes: readonly NormalizedInline[]): string[] {
-  return nodes.flatMap(node => node.type === 'link' ? [node.destination]
-    : 'children' in node ? allLinks(node.children) : []);
-}
-
 it('ends a bare documentation link before Chinese punctuation', () => {
   const url = 'https://docs.example.com/install';
   expect(inlines(`${url}（安装说明）`)).toMatchObject([
@@ -36,6 +31,7 @@ it.each([
   [gitlab, '，详情', gitlab],
   ['http://localhost:5173/health', '。状态', 'http://localhost:5173/health'],
   [www, '：步骤', `http://${www}`],
+  ['www.例子.测试/安装', '：步骤', 'http://www.例子.测试/安装'],
   ['WWW.example.org/path', '；说明', 'http://WWW.example.org/path'],
   ['https://例子.测试/安装指南?版本=中文#步骤', '、参考', 'https://例子.测试/安装指南?版本=中文#步骤'],
   ['https://example.org/wiki/term_(x)?a=1,b=2#part', '！详情', 'https://example.org/wiki/term_(x)?a=1,b=2#part'],
@@ -79,24 +75,62 @@ it('preserves markup immediately around a bare link', () => {
   ]);
 });
 
-it.each(['', '[see '])('preserves a literal URL wildcard (prefix %j)', prefix => {
-  const url = 'https://docs.example.org/search?q=release*';
-  expect(inlines(prefix + url + '（按前缀过滤）')).toMatchObject([
-    ...(prefix ? [{ type: 'text', value: prefix }] : []),
+it.each(['*', '_', '~', '.*!?:;,'])('leaves the trailing %s outside a bare link before prose', marker => {
+  const url = 'https://docs.example.org/search?q=release';
+  const link = { type: 'link', destination: url, children: [{ type: 'text', value: url }] };
+  expect(inlines(url + marker + ' next')).toMatchObject([
+    link, { type: 'text', value: marker + ' next' },
+  ]);
+  expect(inlines(url + marker + '（说明）')).toMatchObject([
+    link, { type: 'text', value: marker + '（说明）' },
+  ]);
+});
+
+it('keeps trailing markers outside a bare link produced by the GFM fallback', () => {
+  const url = 'https://docs.example.org/search?q=release';
+  expect(inlines('[see ' + url + '*_~（说明）')).toMatchObject([
+    { type: 'text', value: '[see ' },
     { type: 'link', destination: url, children: [{ type: 'text', value: url }] },
-    { type: 'text', value: '（按前缀过滤）' },
+    { type: 'text', value: '*_~（说明）' },
   ]);
 });
 
-it('leaves the matching strong delimiters outside a URL ending in a wildcard', () => {
-  const url = 'https://docs.example.org/search?q=release*';
-  expect(inlines(`**${url}**（按前缀过滤）`)).toMatchObject([
+it('leaves a Markdown closer and a sentence period outside the URL', () => {
+  const url = 'https://docs.example.org/install';
+  expect(inlines(`**See ${url}**.（说明）`)).toMatchObject([
+    { type: 'strong', children: [
+      { type: 'text', value: 'See ' },
+      { type: 'link', destination: url },
+    ] },
+    { type: 'text', value: '.（说明）' },
+  ]);
+});
+
+it('keeps unmatched ASCII closing punctuation outside the link', () => {
+  const url = 'https://docs.example.org/install';
+  expect(inlines(url + ')*（说明）')).toMatchObject([
+    { type: 'link', destination: url },
+    { type: 'text', value: ')*（说明）' },
+  ]);
+});
+
+it('treats a trailing named character reference as GFM link punctuation', () => {
+  const url = 'https://docs.example.org/install';
+  expect(inlines(url + '&amp;（说明）')).toMatchObject([
+    { type: 'link', destination: url },
+    { type: 'text', value: '&（说明）' },
+  ]);
+});
+
+it('lets native Markdown close strong text with a leftover star outside the link', () => {
+  const url = 'https://docs.example.org/search?q=release';
+  expect(inlines(`**${url}***（说明）`)).toMatchObject([
     { type: 'strong', children: [{ type: 'link', destination: url, children: [{ type: 'text', value: url }] }] },
-    { type: 'text', value: '（按前缀过滤）' },
+    { type: 'text', value: '*（说明）' },
   ]);
 });
 
-it.each(['**topic**', '`topic`', '\\`topic\\`'])('preserves %s in the matched bare URL', suffix => {
+it.each(['`topic`', '\\`topic\\`'])('preserves %s inside the URL before Unicode punctuation', suffix => {
   const url = 'https://docs.example.org/install' + suffix;
   expect(inlines(url + '（说明）')).toMatchObject([
     { type: 'link', destination: url, children: [{ type: 'text', value: url }] },
@@ -183,6 +217,15 @@ it.each([
   expect(inlines(source)).toMatchObject([{ type: 'link', destination: deliberate }]);
 });
 
+it('preserves literal trailing markers in explicit destinations', () => {
+  const url = 'https://docs.example.org/search?q=release*_~';
+  for (const source of [`<${url}>`, `[说明](${url})`]) {
+    expect(inlines(source + '（说明）')).toMatchObject([
+      { type: 'link', destination: url }, { type: 'text', value: '（说明）' },
+    ]);
+  }
+});
+
 it('keeps labels, image alt text and code in their Markdown contexts', () => {
   expect(inlines(`[https://docs.example.com/*install*（说明）](/guide) ${docs}，继续`)).toMatchObject([
     { type: 'link', destination: '/guide', children: [
@@ -245,91 +288,19 @@ it.each([
   expect(inlines(source + '（说明）')).toMatchObject([formatted, { type: 'text', value: '（说明）' }]);
 });
 
-it.each(['*', '**'])('keeps a literal %s after a completed strong node', suffix => {
-  const url = 'https://docs.example.org/search?q=release' + suffix;
-  expect(inlines('**Bold** ' + url + '（说明）')).toMatchObject([
-    { type: 'strong', children: [{ type: 'text', value: 'Bold' }] },
-    { type: 'text', value: ' ' },
-    { type: 'link', destination: url, children: [{ type: 'text', value: url }] },
-    { type: 'text', value: '（说明）' },
-  ]);
-});
-
-it('keeps a wildcard after native resolution of mixed preceding delimiters', () => {
-  const url = 'https://docs.example.org/search?q=release**';
-  expect(inlines('**Bold ~~crossed** marker~~ ' + url + '（说明）')).toMatchObject([
-    { type: 'strong', children: [{ type: 'text', value: 'Bold ~~crossed' }] },
-    { type: 'text', value: ' marker~~ ' },
-    { type: 'link', destination: url },
-    { type: 'text', value: '（说明）' },
-  ]);
-});
-
-it('keeps long runs of literal wildcards after closed formatting', () => {
-  const url = 'https://docs.example.org/search?q=release**';
+it('keeps bare links separate on a line with repeated formatting and trailing delimiters', () => {
+  const url = 'https://docs.example.org/search?q=release';
   const count = 256;
-  const children = inlines('**Bold** ' + (url + '，').repeat(count));
-  expect(children.slice(0, 2)).toMatchObject([
-    { type: 'strong', children: [{ type: 'text', value: 'Bold' }] },
-    { type: 'text', value: ' ' },
-  ]);
-  const pair = [{ type: 'link', destination: url }, { type: 'text', value: '，' }];
-  expect(children.slice(2)).toMatchObject(Array.from({ length: count }, () => pair).flat());
-});
-
-it.each([
-  ['_tag', '**', 'strong'],
-  ['**tag', '*', 'emphasis'],
-])('keeps completed formatting and wildcard URLs after repeated %s', (tag, marker, type) => {
-  const url = 'https://docs.example.org/search?q=release*';
-  const count = 256;
-  const unit = `${tag} ${marker}bold${marker} ${url}，`;
-  const children = inlines(unit.repeat(count));
-  expect(children.filter(node => node.type === type)).toMatchObject(
-    Array.from({ length: count }, () => ({ children: [{ type: 'text', value: 'bold' }] })),
-  );
+  const children = inlines('__Title__ ' + `**bold** ${url}_，`.repeat(count));
+  expect(children[0]).toMatchObject({ type: 'strong', children: [{ type: 'text', value: 'Title' }] });
+  expect(children.filter(node => node.type === 'strong')).toHaveLength(count + 1);
   expect(children.filter(node => node.type === 'link')).toMatchObject(
     Array.from({ length: count }, () => ({ destination: url })),
   );
 });
 
-it.each(['', '__Title__ '])('keeps literal underscore URLs among repeated star delimiters (%j prefix)', prefix => {
-  const url = 'https://docs.example.org/search?q=release_';
-  const count = 256;
-  const children = inlines(prefix + `*tag a**b ${url}，`.repeat(count));
-  if (prefix) expect(children[0]).toMatchObject({ type: 'strong', children: [{ type: 'text', value: 'Title' }] });
-  expect(allLinks(children)).toEqual(Array<string>(count).fill(url));
-});
-
-it.each([
-  ['*', 'emphasis'],
-  ['__', 'strong'],
-])('retains %s openers across URLs until one can close them', (marker, type) => {
-  const url = 'https://docs.example.org/path';
-  expect(inlines(`${marker}See ${url}_，${url}${marker}（说明）`)).toMatchObject([
-    { type, children: [
-      { type: 'text', value: 'See ' },
-      { type: 'link', destination: url + '_' },
-      { type: 'text', value: '，' },
-      { type: 'link', destination: url },
-    ] },
-    { type: 'text', value: '（说明）' },
-  ]);
-});
-
-it('discards an unmatched delimiter inside a completed wrapper', () => {
-  const url = 'https://docs.example.org/install';
-  const literal = 'https://docs.example.org/path_';
-  expect(inlines(`*See _tag ${url}*，${literal}。说明`)).toMatchObject([
-    { type: 'emphasis', children: [{ type: 'text', value: 'See _tag ' }, { type: 'link', destination: url }] },
-    { type: 'text', value: '，' },
-    { type: 'link', destination: literal },
-    { type: 'text', value: '。说明' },
-  ]);
-});
-
-it('closes an outer wrapper after completed inline nodes while preserving the URL wildcard and offsets', () => {
-  const url = 'https://docs.example.org/search?q=release*';
+it('closes an outer wrapper after completed inline nodes and preserves URL offsets', () => {
+  const url = 'https://docs.example.org/search?q=release';
   const prefix = '📎\r\n**See *example* and [*guide*](/guide) or ';
   expect(inlines('\uFEFF' + prefix + url + '**（说明）')).toMatchObject([
     { type: 'text', value: '📎\r\n' },
