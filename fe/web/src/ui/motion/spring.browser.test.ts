@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { playPointSpring, playSpring, springTrajectory } from './spring.ts';
+import { playSpring, springTrajectory } from './spring.ts';
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
@@ -28,26 +28,6 @@ it('starts paired surfaces on the same browser rendering frame', async () => {
   expect(playback.animations[0].startTime).toBe(playback.animations[1].startTime);
   playback.cancel();
   await expect(playback.finished).rejects.toBeDefined();
-});
-
-it('samples both point axes on one native clock and preserves their reversal velocity', async () => {
-  const element = document.body.appendChild(document.createElement('div'));
-  const paint = (value: { x: number; y: number }) => ({ transform: `translate(${value.x}px, ${value.y}px)` });
-  const outward = playPointSpring([element], { x: 0, y: 0 }, { x: 600, y: 30 }, { x: 0, y: 0 }, paint);
-  outward.animations[0].startTime = document.timeline.currentTime; outward.animations[0].currentTime = 80;
-  const state = outward.sample();
-  expect(state.value.x / 600).toBeCloseTo(state.value.y / 30, 6);
-  expect(state.velocity.x / 600).toBeCloseTo(state.velocity.y / 30, 6);
-  outward.cancel(); await expect(outward.finished).rejects.toBeDefined();
-  const reverse = playPointSpring([element], state.value, { x: 0, y: 0 }, state.velocity, paint);
-  expect(reverse.sample().value.x).toBeCloseTo(state.value.x, 6);
-  expect(reverse.sample().velocity.y).toBeCloseTo(state.velocity.y, 6);
-  reverse.animations[0].currentTime = 10;
-  expect(reverse.sample().value.x).toBeGreaterThan(state.value.x);
-  expect(reverse.sample().value.y).toBeGreaterThan(state.value.y);
-  await reverse.finished;
-  expect(reverse.sample()).toEqual({ value: { x: 0, y: 0 }, velocity: { x: 0, y: 0 } });
-  reverse.cancel();
 });
 
 const frames = async (count: number) => { for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame); };
@@ -115,20 +95,6 @@ it.each([-1, 0.5, 0])('reports scalar wall-clock velocity at native rate %s', as
   expect(playback.sample().value).toBeCloseTo(raw.value, 8);
   expect(playback.sample().velocity).toBeCloseTo(raw.velocity * rate, 8);
   expect(parseFloat(getComputedStyle(element).translate)).toBeCloseTo(raw.value, 0);
-  playback.cancel();
-});
-
-it.each([-1, 0.5, 0])('reports point wall-clock velocity at native rate %s', async rate => {
-  const element = document.body.appendChild(document.createElement('div'));
-  const playback = playPointSpring([element], { x: 0, y: 0 }, { x: 100, y: 30 }, { x: 0, y: 0 },
-    value => ({ translate: `${value.x}px ${value.y}px` }));
-  void playback.finished.catch(() => {});
-  const animation = playback.animations[0]; await animation.ready;
-  animation.playbackRate = rate; animation.currentTime = 80;
-  const x = springTrajectory(0, 100, 0).sample(80); const y = springTrajectory(0, 30, 0).sample(80);
-  const state = playback.sample();
-  expect(state.value.x).toBeCloseTo(x.value, 8); expect(state.value.y).toBeCloseTo(y.value, 8);
-  expect(state.velocity.x).toBeCloseTo(x.velocity * rate, 8); expect(state.velocity.y).toBeCloseTo(y.velocity * rate, 8);
   playback.cancel();
 });
 

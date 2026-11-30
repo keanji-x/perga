@@ -310,7 +310,7 @@ it('folds the current Track Workbench without losing its terminal entry or comma
   await expect.element(page.getByRole('region', { name: 'Workbench', exact: true })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Terminal workbench' })).toBeNull();
   const group = document.querySelector<HTMLElement>('[data-nc-desktop-panel] [data-nc-module="cards"]')!;
-  const disclosure = group.querySelector<HTMLButtonElement>('button[aria-labelledby]')!;
+  const disclosure = group.querySelector<HTMLButtonElement>('button[aria-expanded][aria-controls]')!;
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
   const entry = group.querySelector('[data-nc-row="tool:shell"]')!;
   await page.elementLocator(disclosure).click();

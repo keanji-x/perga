@@ -2,15 +2,15 @@ import { EmptyState, type EmptyStateSchema } from '../../../ui/empty-state/publi
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // Shared disclosure and Track list for every desktop sidebar group.
 import { useEffect, useRef, type ReactNode } from 'react';
-import { DropdownMenu, DropdownMenuItem, DropdownMenuDivider } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem, DropdownMenuDivider } from '../../../ui/menu/public.tsx';
 import type { SidebarMove } from '../../../../../core/view/sidebar-layout.ts';
-import { useCollapsible } from '@astryxdesign/core/Collapsible';
+import { useCollapsible } from '../../../ui/collapsible/public.tsx';
 
 import { areaOf, type Area } from '../../../../../core/domain/area.ts';
 import { AREA_TRACK_LIMIT, limitAreaTracks, type Track } from '../../../../../core/domain/track.ts';
 import { TrackRow } from '../../../features/track/row/public.tsx';
 import { SpringRotation } from '../../../ui/motion/rotation.tsx';
-import { Icon, type IconName } from '../../../ui/icon/public.tsx';
+import { Icon } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import type { NavTarget } from '../../router/navigation.ts';
@@ -48,7 +48,6 @@ type GroupProps = Readonly<{
   title: string;
   /** Distinguishes an Area disclosure from a workspace-wide group. */
   label: string;
-  icon: IconName;
   expanded: boolean;
   onToggle: (expanded: boolean) => void;
   level: 'section' | 'area';
@@ -59,46 +58,45 @@ type GroupProps = Readonly<{
 }>;
 
 /** Group geometry, disclosure and action slots; hosts supply membership and actions. */
-export function SidebarGroup({ title, label, icon, expanded, onToggle, level, management, extraMenuItems, actions, disclosureRef, children }: GroupProps & {
+export function SidebarGroup({ title, label, expanded, onToggle, level, management, extraMenuItems, actions, disclosureRef, children }: GroupProps & {
   children: ReactNode;
 }) {
   const actionRef = useRef<HTMLSpanElement | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const presentation = navigationRowPresentation({ kind: 'entry', depth: 0 });
   const disclosure = useCollapsible({ isCollapsible: { isOpen: expanded, onOpenChange: onToggle } });
+  const isSection = level === 'section';
+  const chevron = <SpringRotation className={styles.disclosureChevron} angle={disclosure.isOpen ? 90 : 0}>
+    <Icon name="chevron-right" size="sm" />
+  </SpringRotation>;
   const button = <button
     ref={disclosureRef}
     type="button"
     data-nc-role="row"
-    className={`${styles.areaRow} ${styles.folderRow} ${rowLayout('content')} ${rowLayout('twoActions')}`}
+    className={`${styles.areaRow} ${rowLayout('content')} ${rowLayout('twoActions')} ${isSection ? styles.sectionDisclosure : ''}`}
     aria-expanded={disclosure.isOpen}
     aria-label={`${disclosure.isOpen ? 'Collapse' : 'Expand'} ${label}`}
     onClick={disclosure.toggle}
   >
-    <span className={`${styles.folderIcon} ${rowLayout('leading')}`} aria-hidden="true">
-      <Icon name={icon} size="md" />
-    </span>
-    <span className={styles.folderTitleWrap}>
-      <ListText tone={presentation.tone} emphasis="medium" className={styles.areaName} title={title} fadeOverflow>{title}</ListText>
-      <SpringRotation className={styles.inlineChevron} angle={disclosure.isOpen ? 90 : 0}>
-        <Icon name="chevron-right" size="sm" />
-      </SpringRotation>
-    </span>
+    {isSection ? <>
+      <span className={styles.eyebrow} title={title}>{title}</span>
+      {chevron}
+    </> : <>
+      <span className={rowLayout('leading')}>{chevron}</span>
+      <ListText tone={presentation.tone} emphasis="medium" className={styles.areaName} title={title}>{title}</ListText>
+    </>}
   </button>;
-  return <div role="group" aria-label={label} className={level === 'section' ? styles.section : styles.areaGroup}>
-    <div className={`${styles.areaRowWrap} ${presentation.className} ${level === 'area' ? rowLayout('revealActions') : ''}`}>
-      {level === 'section' ? <h2 className={styles.groupHeading}>{button}</h2> : button}
+  return <div role="group" aria-label={label} className={styles.areaGroup}>
+    <div className={`${styles.areaRowWrap} ${presentation.className} ${isSection ? '' : rowLayout('revealActions')}`}>
+      {isSection ? <h2 className={styles.groupHeading}>{button}</h2> : button}
       <span ref={actionRef} className={`${styles.areaActions} ${rowLayout('inner')}`}>
-        <DropdownMenu isMenuOpen={menuOpen} onOpenChange={setMenuOpen} placement="below" button={{
+        <DropdownMenu placement="below" button={{
           label: management.menuLabel, icon: <Icon name="more" size="sm" />,
           isIconOnly: true, variant: 'ghost', size: 'sm', className: styles.areaActionsButton,
         }}>
-          {menuOpen && <>
-            <DropdownMenuItem label="Move up" isDisabled={!management.canMoveUp} onClick={() => management.onMove('up')} />
+          <DropdownMenuItem label="Move up" isDisabled={!management.canMoveUp} onClick={() => management.onMove('up')} />
           <DropdownMenuItem label="Move down" isDisabled={!management.canMoveDown} onClick={() => management.onMove('down')} />
           <DropdownMenuItem label="Hide group" onClick={management.onHide} />
           {extraMenuItems !== undefined && <><DropdownMenuDivider />{extraMenuItems({ kind: 'anchor', anchor: { ref: actionRef }, unavailable: 'surface-center' })}</>}
-          </>}
         </DropdownMenu>
       </span>
       {actions}

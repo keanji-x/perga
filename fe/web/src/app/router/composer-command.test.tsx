@@ -66,7 +66,7 @@ it('menu and typed close share the same execution and the page menu refetch fenc
   expect(fixture.requests.filter(request => request.method === 'PATCH')).toHaveLength(1);
   await userEvent.click(screen.getByRole('button', { name: 'Close conversation' }));
   await userEvent.click(screen.getByRole('button', { name: /^Track actions for/ }));
-  expect(screen.getByRole('menuitem', { name: 'Close' }).getAttribute('aria-disabled')).toBe('true');
+  expect((await screen.findByRole('menuitem', { name: 'Close' })).getAttribute('aria-disabled')).toBe('true');
 });
 
 it('shows registry order and filters by command-name prefix', async () => {

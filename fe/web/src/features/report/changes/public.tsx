@@ -1,9 +1,9 @@
+import { Button } from '../../../ui/button/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 // Report change evidence uses the same disclosure and document renderer as Reference.
 import type { ReactNode } from 'react';
 import type { ReportChange, ReportEditEntry } from '../../../../../core/domain/daily-planner.ts';
-import { Button } from '@astryxdesign/core/Button';
 import { ReportDetails } from '../document/details.tsx';
 import { ReportDocument } from '../document/public.tsx';
 import styles from './changes.module.css';

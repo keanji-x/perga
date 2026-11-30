@@ -8,7 +8,7 @@ type PointerPress = { id: number; x: number; y: number; press: Press };
 /** One app-installed semantic adapter. Delegated events include newly mounted portals.
  * Owns effects only: never wraps content, changes layout styles, captures pointers or delays actions.
  */
-export function installDepthFeedback(document: Document): () => void {
+function installDepthFeedback(document: Document): () => void {
   const window = document.defaultView!;
   const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
   const presses = new Map<HTMLElement, Press>();

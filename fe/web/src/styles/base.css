@@ -141,55 +141,6 @@
     scrollbar-width: thin;
   }
 
-  /* Any number that can change in place must not reflow its neighbours. */
-  .tnum {
-    font-family: var(--font-numeric);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /*
-   * The one document flow. Vertical margin is forbidden everywhere else
-   * (§2.3); prose is the stated exception, because its rhythm is the
-   * document's, not a container's `gap`.
-   *
-   * The report and AI replies share the reading role; their owners retain
-   * their respective measure and responsive font-family adaptation.
-   */
-  .calm-prose {
-    max-inline-size: var(--measure-prose);
-    color: var(--text-2);
-    font: var(--type-reading);
-    letter-spacing: var(--type-reading-tracking);
-  }
-
-  .calm-prose > * + * {
-    margin-block-start: var(--space-4);
-  }
-
-  .calm-prose h1 {
-    letter-spacing: var(--type-chapter-tracking);
-    color: var(--text);
-    font: var(--type-chapter);
-  }
-
-  .calm-prose h2 {
-    color: var(--text);
-    font: var(--type-subheading);
-    letter-spacing: var(--type-subheading-tracking);
-  }
-
-  .calm-prose h3 {
-    color: var(--text-2);
-    font: var(--type-subheading-small);
-    letter-spacing: var(--type-subheading-small-tracking);
-  }
-
-  .calm-prose code {
-    color: var(--text-2);
-    font: var(--type-code);
-    letter-spacing: var(--type-code-tracking);
-  }
-
   /*
    * The four action tiers (§4.1). This is a baseline, not component styling:
    * the tiers are keyed on a global attribute, §4.1 gives them one geometry, and
@@ -300,9 +251,7 @@
     *,
     *::before,
     *::after {
-      /* 1ms completes nearly instantaneously while keeping CSS animation/transition
-         promises observable for Astryx's useLayer/BottomSheetPanel (0.01ms serializes
-         to 1e-05s and breaks simple decimal duration parsers). */
+      /* Complete CSS animations quickly while preserving completion events. */
       animation-duration: 1ms !important;
       animation-iteration-count: 1 !important;
       /* Static elements stay static; component declarations still own their transitions. */

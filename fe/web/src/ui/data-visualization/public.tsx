@@ -3,12 +3,6 @@ import { useId } from 'react';
 import { Icon } from '../icon/public.tsx';
 import styles from './visualization.module.css';
 
-export type ValueDisplay =
-  | { state: 'known'; amount: number; unit: string; placement: 'prefix' | 'suffix'; decimals: number; signed: boolean }
-  | { state: 'unknown'; reason: string }
-  | { state: 'text'; text: string };
-export type MetricDatum = { id: string; label: string; value: ValueDisplay; detail: string;
-  tone: 'neutral' | 'positive' | 'negative' | 'warning'; emphasis: 'primary' | 'normal' };
 export type PlotDataset = { id: string; label: string; unit: string; style: 'line' | 'stacked';
   series: readonly { id: string; label: string; palette: number }[];
   points: readonly { date: string; timestampMs?: number; values: readonly (number | null)[] }[] };
@@ -25,13 +19,6 @@ function observationNumber(value: number) {
   if (value !== 0 && Math.abs(value) < 1e-6) return String(value);
   return new Intl.NumberFormat('zh-CN', { maximumSignificantDigits: 17 }).format(value);
 }
-function scalar(value: ValueDisplay) {
-  if (value.state === 'unknown') return '—';
-  if (value.state === 'text') return value.text;
-  const sign = value.amount < 0 ? '-' : value.signed && value.amount > 0 ? '+' : '';
-  const amount = number(Math.abs(value.amount), value.decimals);
-  return sign + (value.placement === 'prefix' ? value.unit + amount : amount + value.unit);
-}
 function palette(value: number) { return styles[`series${value}`] ?? ''; }
 
 /** Bound the center readout; the detail below retains the exact observation. */
@@ -40,14 +27,6 @@ function donutNumber(value: number) {
   if (exact.length <= 8) return exact;
   const compact = axisNumber(value);
   return value >= 1000 && compact.length <= 8 ? compact : value.toExponential(1);
-}
-
-export function MetricGroup({ items }: { items: readonly MetricDatum[] }) {
-  return <dl className={styles.metrics}>{items.map(item => <div key={item.id}
-    className={item.emphasis === 'primary' ? styles.primaryMetric : styles.metric}>
-    <dt>{item.label}</dt><dd className={styles[item.tone]}>{scalar(item.value)}</dd>
-    <dd className={styles.detail}>{item.value.state === 'unknown' ? item.value.reason : item.detail}</dd>
-  </div>)}</dl>;
 }
 
 export function DistributionChart({ label, unit, slices, emptyText, selected, onSelect }: {

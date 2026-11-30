@@ -1,10 +1,8 @@
-// The Planner's questions use Astryx’s drawer above the message field.
+import { TextInput } from '../../ui/field/public.tsx';
+import { HStack } from '../../ui/layout/public.tsx';
+import { Button } from '../../ui/button/public.tsx';
 import { useLayoutEffect, useRef } from 'react';
-import { Button } from '@astryxdesign/core/Button';
 import { PendingInputDrawer } from './pending-input-drawer.tsx';
-import { HStack } from '@astryxdesign/core/HStack';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { TextInput } from '@astryxdesign/core/TextInput';
 
 import type { AskId } from '../../../../core/domain/activity.ts';
 import {
@@ -67,7 +65,6 @@ function AskForm({ ask, state, onChange, onAnswer, onBusy, onSettled }: {
   const send = async (next: readonly AskDraft[]) => {
     const answers = askAnswers(ask.questions, next);
     if (answers === null || lock.current) return;
-    // This form owns the write lifecycle; option onClick keeps its shared lock outside Astryx’s async transition.
     lock.current = true;
     setBusy(true);
     onBusy(true);
@@ -110,7 +107,7 @@ function AskForm({ ask, state, onChange, onAnswer, onBusy, onSettled }: {
           <span className={styles.optionContent}>
             <span className={styles.optionLabel}>{option}</span>
             {draft.choice === index && draft.own.trim() === ''
-              ? <AstryxIcon icon="check" size="sm" color="secondary" />
+              ? <Icon name="check" size="sm" tone="secondary" />
               : <span className={styles.optionHint} aria-hidden="true">↵</span>}
           </span>
         </Button>)}
@@ -121,7 +118,7 @@ function AskForm({ ask, state, onChange, onAnswer, onBusy, onSettled }: {
       </button>}
       {showOwnInput && <div className={styles.own} role="group" aria-label="Your answer">
         <TextInput ref={ownInput} label={question.title} isLabelHidden
-          controlClassName={styles.answerInput} placeholder={question.options.length > 0 ? 'Or your own answer…' : 'Your answer…'} size="sm"
+          variant="inline" placeholder={question.options.length > 0 ? 'Or your own answer…' : 'Your answer…'} size="sm"
           value={draft.own} isDisabled={busy}
           onEnter={() => { void ownAnswer(); }}
           onChange={own => onChange({ drafts: drafts.map((item, index) => index === page

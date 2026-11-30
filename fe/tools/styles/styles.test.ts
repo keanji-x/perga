@@ -394,9 +394,9 @@ describe('P8b2 forward style gates', () => {
   it('enforces the single CSS entry and vendor import boundary', () => {
     expect(auditCssImports('@import "./loose.css" layer(ui);', 'web/src/ui/loose.css')).toHaveLength(1);
     expect(auditCssImports(read('css-imports/ts-direct.txt'), 'web/src/main.tsx')).toHaveLength(1);
-    expect(auditCssImports("@import '@astryxdesign/core/astryx.css' layer(astryx);", 'web/src/styles/entry.css'))
+    expect(auditCssImports("@import '@xterm/xterm/css/xterm.css' layer(vendor);", 'web/src/styles/entry.css'))
       .toContain('web/src/styles/entry.css: third-party CSS must be imported from styles/vendor.css');
-    expect(auditCssImports("@import '@astryxdesign/core/astryx.css' layer(astryx);", 'web/src/styles/vendor.css'))
+    expect(auditCssImports("@import '@xterm/xterm/css/xterm.css' layer(vendor);", 'web/src/styles/vendor.css'))
       .toEqual([]);
   });
 
@@ -441,8 +441,8 @@ describe('P8b2 forward style gates', () => {
   });
 });
 
-it.each(['vendor', 'astryx-theme'])('inspects %s aggregate rules without adding an outer layer', name => {
-  expect(auditStyleRepository(resolve(fixtures, `repository/${name}-aggregate-positive`))).toEqual([]);
-  expect(auditStyleRepository(resolve(fixtures, `repository/${name}-aggregate-negative`)))
+it('inspects vendor aggregate rules without adding an outer layer', () => {
+  expect(auditStyleRepository(resolve(fixtures, 'repository/vendor-aggregate-positive'))).toEqual([]);
+  expect(auditStyleRepository(resolve(fixtures, 'repository/vendor-aggregate-negative')))
     .toContain('web/src/styles/entry.css: unlayered selector: button');
 });

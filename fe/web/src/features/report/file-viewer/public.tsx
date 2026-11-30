@@ -1,4 +1,4 @@
-import { LayerDepthProvider, useLayerDismissal } from '@astryxdesign/core/Layer';
+import { LayerDepthProvider, useLayerDismissal } from '../../../ui/layer/public.tsx';
 import { ReadOnlyCode } from '../../../ui/code/public.tsx';
 import { usePortalLightbox } from '../../../ui/lightbox/public.tsx';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -147,7 +147,7 @@ export function ReportFileViewer({
               className={styles.imageButton}
               aria-haspopup="dialog"
               aria-label={`Inspect ${basename(resource.path)}`}
-              onClick={() => imageLightbox.open()}
+              onClick={event => imageLightbox.open(0, event.currentTarget)}
             >
               <img
                 className={styles.image}

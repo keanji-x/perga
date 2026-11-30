@@ -1,6 +1,7 @@
 @layer ui {
   .rail {
     --nc-rail-pitch: 20px;
+    --nc-rail-preview-width: 17rem;
     --nc-rail-max: 320px;
     --nc-rail-dot: 4px;
     --nc-rail-dot-current: var(--dot-sm);
@@ -80,8 +81,19 @@
       block-size: var(--dot-md);
     }
   }
+  .previewPositioner {
+    inset: auto;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    overflow: visible;
+    background: transparent;
+  }
+
   .railPreview {
-    max-inline-size: min(17rem, var(--nc-rail-preview-max-inline-size, 17rem));
+    inline-size: min(var(--nc-rail-preview-width), var(--nc-rail-preview-max-inline-size, var(--nc-rail-preview-width)));
+    max-inline-size: var(--available-width, 100vi);
+    padding: var(--space-1);
     overflow-wrap: anywhere;
     color: var(--text);
   }

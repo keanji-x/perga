@@ -28,8 +28,8 @@ describe('AddCardMenu', () => {
     const onSelect = vi.fn<AddCardMenuProps['onSelect']>();
     render(<AddCardMenu entries={[TERMINAL, CODEX]} onSelect={onSelect} />);
     await userEvent.click(screen.getByRole('button', { name: 'Add card' }));
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['terminal', 'codex']);
-    await userEvent.click(screen.getByRole('menuitem', { name: 'codex' }));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['terminal', 'codex']);
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'codex' }));
     expect(onSelect).toHaveBeenCalledOnce();
     const [entry, trigger, origin] = onSelect.mock.calls[0];
     expect(entry).toBe(CODEX);
@@ -44,10 +44,10 @@ describe('AddCardMenu', () => {
     const onSelect = vi.fn<AddCardMenuProps['onSelect']>();
     render(<AddCardMenu entries={[]} onSelect={onSelect} />);
     await userEvent.click(screen.getByRole('button', { name: 'Add card' }));
-    const rows = screen.getAllByRole('menuitem');
+    const rows = await screen.findAllByRole('menuitem');
     expect(rows.map((row) => row.textContent)).toEqual(['No card kinds available']);
     expect(rows[0]?.getAttribute('aria-disabled')).toBe('true');
-    await userEvent.click(screen.getByRole('menuitem', { name: 'No card kinds available' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'No card kinds available' }));
     expect(onSelect).not.toHaveBeenCalled();
   });
 });

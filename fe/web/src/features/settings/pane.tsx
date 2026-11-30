@@ -1,7 +1,5 @@
-import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
-import { List as AstryxList, ListItem as AstryxListItem } from '@astryxdesign/core/List';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text as AstryxText } from '@astryxdesign/core/Text';
+import { List, ListItem } from '../../ui/list/public.tsx';
+import { StatusDot } from '../../ui/activity-indicator/public.tsx';
 import type { ReactNode } from 'react';
 
 import { settingsSection, type SettingsSection } from './navigation.tsx';
@@ -19,8 +17,8 @@ export function SettingsPane({ category, lede: ledeOverride, children }: Readonl
   return (
     <section className={styles.group} aria-labelledby={headingId}>
       <header className={styles.paneHeader}>
-        <AstryxHeading level={3} id={headingId} className={styles.categoryHeading}>{label}</AstryxHeading>
-        {lede !== undefined && <AstryxText as="p" color="secondary">{lede}</AstryxText>}
+        <h3 id={headingId} className={styles.categoryHeading}>{label}</h3>
+        {lede !== undefined && <p className={styles.lede}>{lede}</p>}
       </header>
       {children}
     </section>
@@ -33,17 +31,17 @@ export function SettingsList({ children, density = 'balanced', className }: Read
   density?: 'compact' | 'balanced';
   className?: string;
 }>) {
-  return <AstryxList hasDividers density={density} className={className === undefined ? styles.list : `${styles.list} ${className}`}>{children}</AstryxList>;
+  return <List hasDividers density={density} className={className === undefined ? styles.list : `${styles.list} ${className}`}>{children}</List>;
 }
 
-/** Inline status mark with an official StatusDot shared across Planners and About. */
+/** Inline status mark with a dot shared across Planners and About. */
 export function SettingStatus({ label, variant }: Readonly<{
   label: string;
   variant: 'success' | 'warning' | 'neutral';
 }>) {
   return (
     <span className={styles.statusIndicator} data-nc-status-tone={variant}>
-      <StatusDot className={styles.statusDot} variant={variant} label={label} aria-hidden="true" />
+      <StatusDot tone={variant === 'warning' ? 'attention' : variant} />
       <span>{label}</span>
     </span>
   );
@@ -61,7 +59,7 @@ export function SettingRow({
   stackControlOnMobile?: boolean;
 }>) {
   return (
-    <AstryxListItem
+    <ListItem
       className={`${styles.row} ${stackControlOnMobile ? styles.controlRow : ''}`}
       label={title}
       description={description}

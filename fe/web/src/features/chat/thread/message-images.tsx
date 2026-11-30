@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { useTranslator } from '@astryxdesign/core/i18n';
 import type { PlannerAttachment } from '../../../../../core/domain/presentation-types.ts';
 import { usePortalLightbox } from '../../../ui/lightbox/public.tsx';
 import styles from './thread.module.css';
@@ -8,7 +7,6 @@ export function MessageImages({ attachments, edited = false }: {
   attachments: readonly PlannerAttachment[];
   edited?: boolean;
 }) {
-  const t = useTranslator();
   const media = useMemo(() => attachments.map(image => ({ src: image.url, alt: '' })), [attachments]);
   const lightbox = usePortalLightbox(media);
 
@@ -20,8 +18,8 @@ export function MessageImages({ attachments, edited = false }: {
             type="button"
             className={styles.attachmentButton}
             aria-haspopup="dialog"
-            aria-label={t('@astryx.lightbox.imagePosition', { index: index + 1, total: media.length })}
-            onClick={() => lightbox.open(index)}
+            aria-label={`Image ${index + 1} of ${media.length}`}
+            onClick={event => lightbox.open(index, event.currentTarget)}
           >
             <img src={image.url} alt="" />
           </button>

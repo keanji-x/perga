@@ -1,6 +1,6 @@
+import { Button } from '../../ui/button/public.tsx';
 import type { ReactNode } from 'react';
-import { Button } from '@astryxdesign/core/Button';
-import { ChatComposerDrawer } from '@astryxdesign/core/Chat';
+import { ComposerDrawer } from '../../ui/composer/drawer.tsx';
 import { useState } from '../../ui/state/public.ts';
 import styles from './asks.module.css';
 
@@ -23,7 +23,7 @@ export function PendingInputDrawer<T>({ items, idOf, titleOf, label, noun, queue
   const current = open.find(item => idOf(item) === selected) ?? open[0];
   if (current === undefined) return null;
   const currentId = idOf(current);
-  return <ChatComposerDrawer count={countOf?.(current) ?? open.length} label={label} className={styles.drawer}>
+  return <ComposerDrawer count={countOf?.(current) ?? open.length} label={label}>
     <div className={styles.asks} data-nc-asks="">
       {children(current, setBusy, () => {
         setSettled(previous => new Set(previous).add(currentId));
@@ -41,5 +41,5 @@ export function PendingInputDrawer<T>({ items, idOf, titleOf, label, noun, queue
         </div>}
       </div>}
     </div>
-  </ChatComposerDrawer>;
+  </ComposerDrawer>;
 }

@@ -1,6 +1,7 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Divider } from '@astryxdesign/core/Divider';
-import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { Tooltip } from '../../../ui/tooltip/public.tsx';
+import { Collapsible } from '../../../ui/collapsible/public.tsx';
 import { MessageActions } from './message-actions.tsx';
 import { formatTurnTimestamp, type ConversationMetaClock } from '../../../../../core/domain/conversation-meta.ts';
 import { useState } from '../../../ui/state/public.ts';
@@ -47,13 +48,14 @@ function elapsedText(ms: number): string {
 }
 
 /** One native metadata row; clocks are evidence, never inferred from transcript gaps. */
-export function ThreadStatusNotice({ historical = false, ariaLabel, messageActions = 'all', heading, details, leading, children, clock, sending = false, tone = 'neutral', outcome, copyAction = null, regenerateAction = null, detailsExpanded, onDetailsExpandedChange }: {
+export function ThreadStatusNotice({ historical = false, ariaLabel, messageActions = 'all', heading, spoken, details, leading, children, clock, sending = false, tone = 'neutral', outcome, copyAction = null, regenerateAction = null, detailsExpanded, onDetailsExpandedChange }: {
   detailsExpanded?: boolean;
   onDetailsExpandedChange?: (expanded: boolean) => void;
   historical?: boolean;
   ariaLabel?: string;
   messageActions?: 'all' | 'copy-only';
   heading: ReactNode;
+  spoken?: string;
   details?: readonly string[];
   leading?: ReactNode;
   children?: ReactNode;
@@ -80,23 +82,37 @@ export function ThreadStatusNotice({ historical = false, ariaLabel, messageActio
   const timestamp = clock.timestamp;
   const formattedTime = timestamp === null ? null : formatTurnTimestamp(timestamp.atMs);
   const timePrefix = timestamp?.kind === 'paused' ? 'Paused' : 'Ended';
-  const title = <span className={styles.summary}><span className={styles.heading}>{leading ? <span className={styles.leading}>{leading}</span> : null}<span className={styles.label}>{heading}</span></span>
-    {clock.elapsedMs !== null && <span className={styles.clock} data-nc-meta-duration="">· {elapsedText(clock.elapsedMs)}</span>}
-    {formattedTime !== null && timestamp !== null && <span className={styles.timestamp} data-nc-meta-timestamp="">
-      <span className={styles.detailSep} aria-hidden="true">·</span>{' '}
-      <time dateTime={new Date(timestamp.atMs).toISOString()} aria-label={`${timePrefix} at ${formattedTime}`}>{timePrefix} {formattedTime}</time>
+  const colophon = outcome === 'completed' && heading == null;
+  const inlineReason = outcome === 'failed' || outcome === 'interrupted';
+  const hasHeading = leading != null || heading != null;
+  const resolvedTime = formattedTime !== null && timestamp !== null
+    ? <time dateTime={new Date(timestamp.atMs).toISOString()}
+        aria-label={`${timePrefix} at ${formattedTime}`}>{colophon ? formattedTime.slice(11, 16) : `${timePrefix} ${formattedTime}`}</time>
+    : null;
+  const title = <span className={styles.summary}>
+    {spoken !== undefined && <VisuallyHidden>{spoken}</VisuallyHidden>}
+    {hasHeading && <span className={styles.heading}>
+      {leading != null && <span className={styles.leading}>{leading}</span>}
+      {heading != null && <span className={styles.label}>{heading}</span>}
     </span>}
-    {details?.map((detail) => (
+    {clock.elapsedMs !== null && <span className={styles.clock} data-nc-meta-duration="">{hasHeading && '· '}{elapsedText(clock.elapsedMs)}</span>}
+    {resolvedTime !== null && <span className={styles.timestamp} data-nc-meta-timestamp="">
+      {(hasHeading || clock.elapsedMs !== null) && <><span className={styles.detailSep} aria-hidden="true">·</span>{' '}</>}
+      {colophon ? <Tooltip content={`${timePrefix} ${formattedTime}`} describe={false}>
+        <button type="button" className={styles.clockDetail} aria-label={`${timePrefix} at ${formattedTime}`}>{resolvedTime}</button>
+      </Tooltip> : resolvedTime}
+    </span>}
+    {details?.map((detail, index) => (
       <Fragment key={detail}>
-        <span className={styles.detailSep} aria-hidden="true">·</span>
+        {(hasHeading || clock.elapsedMs !== null || formattedTime !== null || index > 0)
+          && <span className={styles.detailSep} aria-hidden="true">·</span>}
         <span className={styles.detailItem}>{detail}</span>
       </Fragment>
     ))}
   </span>;
   return <div className={`${styles.notice} ${tone === 'warning' ? styles.warning : tone === 'error' ? styles.error : ''}`}
     role="status" aria-label={ariaLabel ?? (historical ? 'Historical response status' : 'Current response status')} data-nc-current-meta={historical ? undefined : ""} data-nc-turn={outcome === undefined ? undefined : 'outcome'}
-    data-nc-turn-outcome={outcome}>
-    {(historical || outcome !== undefined) && <Divider />}
+    data-nc-turn-outcome={outcome} data-nc-colophon={colophon ? '' : undefined}>
     <div className={styles.row}>
       <div ref={stateRef} className={styles.state} data-nc-meta-state="" tabIndex={-1}
         onFocus={(event) => { lastFocused.current = event.target; }} onBlur={(event) => {
@@ -104,8 +120,9 @@ export function ThreadStatusNotice({ historical = false, ariaLabel, messageActio
             if (event.relatedTarget !== null || event.target.isConnected) lastFocused.current = null;
           }
         }}>
-        {children === undefined ? <div className={styles.normal}>{title}</div>
+        {children === undefined || inlineReason ? <div className={styles.normal}>{title}</div>
           : <Collapsible defaultIsOpen={false} isOpen={detailsExpanded} onOpenChange={onDetailsExpandedChange} chevronPosition="start" trigger={title}>{children}</Collapsible>}
+        {inlineReason && children}
         {sending && <div className={styles.label}>Sending…</div>}
       </div>
       {!historical && <MessageActions actions={[

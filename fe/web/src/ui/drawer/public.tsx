@@ -4,7 +4,7 @@ import { CardFrame } from '../card-frame/public.tsx';
 // The conversation drawer. It overlays the panel column rather than squeezing the main column, and is deliberately not modal: no focus trap, no inert background. Escape closes it.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { LayerDepthProvider } from '@astryxdesign/core/Layer';
+import { LayerDepthProvider } from '../layer/public.tsx';
 
 import { DrawerHeader } from './header.tsx';
 import { MobileHeader } from '../mobile-header/public.tsx';
@@ -149,8 +149,6 @@ export function Drawer({ open, title, titleActions, headerActions, mobileBackLab
     open, present: !compact && (open || closing), enabled: !compact, onExited: () => { setClosing(false); },
   });
 
-  // Keep the local escape-layer contract for unmigrated Dialog/file-viewer hosts;
-  // native Astryx children still dismiss first through the shared layer stack.
   const dismissalLayer = <LayerDismissal {...{
     isActive: open,
     onDismiss: onClose,

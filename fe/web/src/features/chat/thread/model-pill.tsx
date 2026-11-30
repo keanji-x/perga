@@ -1,15 +1,14 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { HStack } from '../../../ui/layout/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
 // Codex-style drill-down model & reasoning-effort picker for the composer footer and new-track page.
 // Presentational: every value is a prop; queries and writes live in `app/router`.
 // Level 1 shows the active model entry (`>`) above an instant-apply reasoning-effort slider.
 // Level 2 drills into a compact master-detail provider rail + model list with global cross-provider search.
 // Every selection applies immediately on click/slide — zero Save/Cancel form chrome.
 
-import { Button } from '@astryxdesign/core/Button';
-import { HStack } from '@astryxdesign/core/HStack';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Popover } from '@astryxdesign/core/Popover';
-import { Text } from '@astryxdesign/core/Text';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { Popover } from '../../../ui/popover/public.tsx';
+import { EllipsizedText, SupportingText } from '../../../ui/typography/public.tsx';
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
@@ -399,7 +398,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
       {appliesNextTurn && (
         <div className={styles.pickerNoteFooter}>
           <div className={styles.settingNote} role="note">
-            <Text type="supporting">{PERMISSION_NOTE}</Text>
+            <SupportingText>{PERMISSION_NOTE}</SupportingText>
           </div>
         </div>
       )}
@@ -415,7 +414,6 @@ export function ModelPill<Provider extends string = AgentProvider>({
           width={popoverWidth}
           label="Select model and reasoning effort"
           hasCloseButton={false}
-          className={styles.compactPopover}
           isOpen={open && !triggerDisabled}
           onOpenChange={(next) => { handleOpenChange(next && !triggerDisabled); }}
           isEnabled={!triggerDisabled}
@@ -431,14 +429,13 @@ export function ModelPill<Provider extends string = AgentProvider>({
             className={styles.trigger}
           >
             <span className={styles.triggerInner}>
-              <Text key={label} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!open}>
+              <EllipsizedText key={label} tooltip={!open}>
                 {label}
-              </Text>
+              </EllipsizedText>
               {!isCompactTrigger && !triggerDisabled && (
-                <AstryxIcon
-                  icon="chevronDown"
-                  size="xsm"
-                  color="inherit"
+                <Icon
+                  name="chevron-down"
+                  size="xs"
                   className={styles.triggerChevron}
                 />
               )}
@@ -707,12 +704,12 @@ function SingleGroupPane<Provider extends string>({
     <>
       {section.authNotice !== null && (
         <div className={styles.reason} role="note">
-          <Text type="supporting">{section.authNotice}</Text>
+          <SupportingText>{section.authNotice}</SupportingText>
         </div>
       )}
       {section.warningNotice !== null && (
         <div className={`${styles.reason} ${styles.warning}`} role="note">
-          <Text type="supporting" color="inherit">{section.warningNotice}</Text>
+          <SupportingText inheritColor>{section.warningNotice}</SupportingText>
         </div>
       )}
       {unavailableEmpty ? (
@@ -905,7 +902,7 @@ function UnavailableNoticeList<Provider extends string>({
   return <>
     {authNotices.map((notice) => (
       <div key={notice.key} className={styles.reason} role="note">
-        <Text type="supporting">{notice.text}</Text>
+        <SupportingText>{notice.text}</SupportingText>
       </div>
     ))}
     {groupedReasons.map(({ key, labels, reason, refused }) => {
@@ -915,9 +912,9 @@ function UnavailableNoticeList<Provider extends string>({
       const suffix = refused ? '' : ` ${unavailableCreationNote(labels.length === 1 ? labels[0] : 'the provider')}`;
       return (
         <div key={key} className={refused ? styles.reason : `${styles.reason} ${styles.warning}`} role="note">
-          <Text type="supporting" color={refused ? undefined : 'inherit'}>
+          <SupportingText inheritColor={!refused}>
             {`${subject}: ${reason}${suffix}`}
-          </Text>
+          </SupportingText>
         </div>
       );
     })}
@@ -973,7 +970,7 @@ function ModelRow({
       <span className={styles.pickerRowLabel}>{label}</span>
       {isSelected && (
         <>
-          <AstryxIcon icon="check" size="sm" color="accent" className={styles.pickerCheck} />
+          <Icon name="check" size="sm" tone="accent" className={styles.pickerCheck} />
           <VisuallyHidden>Selected</VisuallyHidden>
         </>
       )}

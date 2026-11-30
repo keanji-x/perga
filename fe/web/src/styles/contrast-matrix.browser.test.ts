@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import './entry.css';
 import { createElement } from 'react';
 import { render, cleanup } from '@testing-library/react';
-import { Button } from '@astryxdesign/core';
+import { Button } from '../ui/button/public.tsx';
 import tokensSource from './tokens.css?raw';
 
 type Rgb = [number, number, number];
@@ -25,7 +25,7 @@ const DERIVED_SURFACES = DECLARED.filter(
 
 /** Surfaces that paint a pixel of their own. Verified against the measurement below. */
 const OPAQUE_CENSUS = [
-  '--bg', '--paper', '--surface-card', '--surface-chip', '--surface-rail', '--surface-terminal', '--surface-navigation',
+  '--bg', '--paper', '--surface-card', '--surface-chip', '--surface-companion', '--surface-rail', '--surface-navigation',
 ] as const;
 /** Surfaces that are an alpha tint over whatever they land on: measured for being alpha and excluded from the matrix. */
 const ALPHA_CENSUS = ['--surface-code'] as const;
@@ -34,12 +34,10 @@ const SURFACES: readonly string[] = DERIVED_SURFACES.filter(
   (name) => !(ALPHA_CENSUS as readonly string[]).includes(name),
 );
 
-/** The +2 rank and the terminal, which spend no lightness over `--surface-card`. */
-const PLUS_TWO = ['--paper', '--surface-terminal'] as const;
-const PINNED_TO_CARD: readonly string[] = ['--surface-card', ...PLUS_TWO];
+const SAME_SURFACE: readonly string[] = ['--paper', '--surface-card'];
 
 /** Foregrounds that carry text: WCAG 2.x AA body floor. */
-const TEXT = ['--text', '--text-2', '--text-3', '--warn-text', '--error-text', '--success-text'] as const;
+const TEXT = ['--text', '--text-prose', '--text-2', '--text-3', '--warn-text', '--error-text', '--success-text'] as const;
 /** Foregrounds that frame a control or carry state: non-text floor. */
 const NON_TEXT = ['--accent', '--warn', '--error', '--success'] as const;
 /** Purely decorative; exempt, but must not silently collapse onto its surface. */
@@ -165,7 +163,7 @@ describe.each(['light', 'dark'] as const)('%s theme contrast matrix', (theme) =>
     for (const token of SURFACES) {
       const key = resolve(token, theme).join(',');
       const prior = seen.get(key);
-      if (prior && !(PINNED_TO_CARD.includes(prior) && PINNED_TO_CARD.includes(token))) {
+      if (prior && !(SAME_SURFACE.includes(prior) && SAME_SURFACE.includes(token))) {
         collisions.push(`${token} === ${prior}`);
       }
       if (!prior) seen.set(key, token);
@@ -173,27 +171,23 @@ describe.each(['light', 'dark'] as const)('%s theme contrast matrix', (theme) =>
     expect(collisions).toEqual([]);
   });
 
-  /* +2 spends no lightness: equality, not a floor, because the +2 rank is a shadow and a step spent here is taken from the text on the rank below. */
-  it.each(PLUS_TWO)('%s is the same pixel as --surface-card (+2 spends no lightness)', (token) => {
-    expect(resolve(token, theme)).toEqual(resolve('--surface-card', theme));
+  it('--paper is the same pixel as --surface-card', () => {
+    expect(resolve('--paper', theme)).toEqual(resolve('--surface-card', theme));
   });
 
-  const LADDER = ['--surface-rail', '--surface-chip', '--bg', '--surface-card'] as const;
-
-  it('the ladder runs the same direction in both themes', () => {
-    const ls = LADDER.map((t) => luminance(resolve(t, theme)));
-    expect(ls.every((v, i) => i === 0 || v > ls[i - 1])).toBe(true);
+  it('draws the paper at least 3.0 L above the desktop shell', () => {
+    const [shell] = srgbToOklch(...resolve('--surface-rail', theme));
+    const [paper] = srgbToOklch(...resolve('--paper', theme));
+    expect((paper - shell) * 100).toBeGreaterThanOrEqual(3);
   });
 
-  /* A surface step may stand as a boundary on its own only above 3.0 L; this decides whether `panel-card`'s "no outline" is still legal. */
-  it.each(LADDER.slice(1).map((t, i) => [LADDER[i], t] as const))(
-    '%s → %s is at least 3.0 L apart',
-    (lower, upper) => {
-      const [a] = srgbToOklch(...resolve(lower, theme));
-      const [b] = srgbToOklch(...resolve(upper, theme));
-      expect((b - a) * 100).toBeGreaterThanOrEqual(3.0);
-    },
-  );
+  it('keeps the companion between the shell and paper', () => {
+    const [shell] = srgbToOklch(...resolve('--surface-rail', theme));
+    const [paper] = srgbToOklch(...resolve('--paper', theme));
+    const [companion] = srgbToOklch(...resolve('--surface-companion', theme));
+    expect(companion).toBeGreaterThan(shell);
+    expect((paper - companion) * 100).toBeGreaterThanOrEqual(2);
+  });
 
   /* The chroma gap between the ground and the card: across established light palettes it is never above 0.005, and 0.022 reads as a jarring white card. */
   it('ground and card stay in one hue family (|ΔC| ≤ 0.005)', () => {
@@ -204,16 +198,17 @@ describe.each(['light', 'dark'] as const)('%s theme contrast matrix', (theme) =>
 });
 
 
-describe.each(['light', 'dark'] as const)('%s Astryx filled actions', (theme) => {
-  it.each(['primary', 'destructive'] as const)('%s text clears 4.5:1 on its actual fill', (variant) => {
+describe.each(['light', 'dark'] as const)('%s Perga actions', (theme) => {
+  it.each(['primary', 'destructive'] as const)('%s text clears 4.5:1 on its resting surface', (variant) => {
     document.documentElement.dataset.theme = theme;
     const { getByRole } = render(createElement(Button, { variant, label: 'Action' }));
     try {
       const style = getComputedStyle(getByRole('button', { name: 'Action' }));
-      expect(paint(style.backgroundColor)[3]).toBe(255);
+      const background = paint(style.backgroundColor);
+      expect(background[3]).toBe(variant === 'primary' ? 255 : 0);
       const fg = paint(style.color).slice(0, 3) as Rgb;
-      const bg = paint(style.backgroundColor).slice(0, 3) as Rgb;
-      expect(contrast(fg, bg)).toBeGreaterThanOrEqual(AA_TEXT);
+      const backgrounds = variant === 'primary' ? [background.slice(0, 3) as Rgb] : SURFACES.map(surface => resolve(surface, theme));
+      for (const bg of backgrounds) expect(contrast(fg, bg)).toBeGreaterThanOrEqual(AA_TEXT);
     } finally { cleanup(); }
   });
 });

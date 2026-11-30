@@ -101,6 +101,8 @@ describe('track conversations', () => {
     });
     expect(agentSessionDtoToConversation({ ...row, isLead: true, provider: 'acp:opencode', status: 'queued' }))
       .toMatchObject({ kind: 'agent', isLead: true, provider: 'acp:opencode', state: 'turn_pending' });
+    expect(agentSessionDtoToConversation({ ...row, parentSessionId: 'parent', spawnDepth: 1 }))
+      .toMatchObject({ parentSessionId: 'parent' });
   });
 
   it('requires the declared provider on the session DTO', () => {

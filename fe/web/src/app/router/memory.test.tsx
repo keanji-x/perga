@@ -113,12 +113,12 @@ it.each([
   expect(screen.queryByRole('button', { name: 'Save to memory' })).toBeNull();
   expect(requests.filter(request => request.path.startsWith('/api/v1/memory/')).map(request => [request.method, request.path]))
     .toEqual([['POST', ensurePath]]);
-  expect(screen.getByRole('button', { name: /Conversation Lead/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: `Conversation ${title}` })).toBeTruthy();
 });
 
 it('sends the open Track conversation header button to the Lead without wiping a draft', async () => {
   const { requests } = renderMemoryShortcutFixture();
-  await userEvent.click(await screen.findByRole('button', { name: /Conversation Lead/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Conversation Review Track' }));
   const input = await screen.findByRole('combobox', { name: 'Message' });
   await userEvent.type(input, 'Draft note');
   await userEvent.click(screen.getByRole('button', { name: 'Save to memory' }));
@@ -142,14 +142,14 @@ it('asks the Today Lead to propose only to Global memory', async () => {
 
 it('hides Save to memory in a shared Track conversation', async () => {
   renderMemoryShortcutFixture({ shared: true });
-  await userEvent.click(await screen.findByRole('button', { name: /Conversation Lead/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Conversation Review Track' }));
   await screen.findByRole('button', { name: 'Session actions' });
   expect(screen.queryByRole('button', { name: 'Save to memory' })).toBeNull();
 });
 
 it('retries a rejected closed-Track request with the same Idempotency-Key and links to Area Memory', async () => {
   const { requests, router } = renderMemoryShortcutFixture({ closed: true, failFirstDistill: true });
-  await userEvent.click(await screen.findByRole('button', { name: /Conversation Lead/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Conversation Review Track' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Save to memory' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Sent to Area Memory Planner')).toBeTruthy();
@@ -166,7 +166,7 @@ it('retries a rejected closed-Track request with the same Idempotency-Key and li
 
 it('opens the native Planner and retains scoped mention pills', async () => {
   const { router } = renderMemory();
-  await userEvent.click(await screen.findByRole('button', { name: /Conversation Lead/ }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Conversation Project Memory' }));
   await screen.findByRole('combobox', { name: 'Message' });
   expect((await screen.findByRole('link', { name: 'Area · releases' })).getAttribute('href')).toBe('/area/project-area/memory');
   expect(screen.getByRole('link', { name: 'Global Memory' }).getAttribute('href')).toBe('/memory');

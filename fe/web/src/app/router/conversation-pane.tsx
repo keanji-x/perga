@@ -1,3 +1,4 @@
+import { HStack } from '../../ui/layout/public.tsx';
 import { permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
 import { providerPresentation } from '../../../../core/domain/provider-presentation.ts';
 import { conversationCommandEnabled } from '../../../../core/domain/conversation-action.ts';
@@ -22,7 +23,6 @@ import { useConversationLinks } from './conversation-links.tsx';
 import { useMemorySaveControl } from './memory-save-control.tsx';
 import { usePlannerSwitchControl } from './planner-switch-control.ts';
 
-import { HStack } from '@astryxdesign/core/HStack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { createRef,useCallback,useEffect,useLayoutEffect,useMemo,useRef,type Dispatch,type SetStateAction } from 'react';
@@ -237,6 +237,8 @@ export function useConversationPane(
   const chatLinks = useConversationLinks({ transport, unauthorized, conversationId: openRowId, trackId: imageTrackId,
     root: imageRoot, files: conversationFiles, onOpenLink: openChatLink, onOpenFile: openChatFile });
   const open = store.conversations.find((conversation) => conversation.id === openRowId) ?? null;
+  const directChildren = compactViewport || open === null ? []
+    : store.conversations.filter(conversation => conversation.parentSessionId === open.id);
   const openTurns = open === null ? [] : store.turns;
   const hasPendingMessages = store.pendingQueue.length > 0 || store.pendingSends.length > 0;
   const hasPendingInitialSend = useConversationInitialSend({
@@ -587,7 +589,6 @@ export function useConversationPane(
               /* The kernel reads the selection when it hands a batch to codex, so a change
                                lands on the next turn not yet issued; a REFUSED turn is re-issued and
                                reads it again. */
-              /* With `headerActions` unset Astryx does not render that row at all. */
               footerActions={(
                 /* The same controls can live in a desktop sidebar or the phone's options panel. */
                 <HStack gap={1} align="center" wrap="wrap" className={footerStyles.group}>
@@ -623,6 +624,7 @@ export function useConversationPane(
         titleActions={memorySave.headerButton}
         sessionHeader={open === null ? undefined : <ConversationSessionHeader session={store.session} state={store.sessionState}
           taskId={store.taskId} readonlyReason={store.readonlyReason} workerPaused={store.workerPaused} mcpHealth={store.mcpHealth}
+          childSwitcher={directChildren.length === 0 ? undefined : { conversations: directChildren, onSelect: openConversation }}
           compactEnabled={commandEnabled('compact') && store.manualCompactSupported}
           resetEnabled={commandEnabled('reset')}
           onCompact={compact} onReset={() => store.recover('reset_context')}
@@ -770,6 +772,7 @@ export function useConversationPane(
             {!threadPresented && hasPendingMessages && pendingMessages}
             {threadPresented && !centeredEmpty && (
               <ChatThread historyPrefetch={historyPrefetch} readingView={threadReadingView} key={open.id} pendingMessages={pendingMessages}
+                density={options?.embedded?.active ? 'document' : 'compact'}
                 hasPendingMessages={hasPendingMessages || (pendingPresentation?.conversationId === existingId && pendingPresentation.visible)}
                 conversation={open}
                 imageFiles={imageFiles}

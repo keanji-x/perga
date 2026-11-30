@@ -2,7 +2,7 @@ import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import type { SidebarTrackGroups } from '../sidebar-track-groups.ts';
 // The workspace rail: shared groups with owner-defined membership and actions.
-import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
 import { useEffect,useRef } from 'react';
 
 import { visibleAreas,type Area,type ExecutionTargetDto } from '../../../../../core/domain/area.ts';
@@ -14,6 +14,7 @@ TRACK_PATCH_FAILURES,TRACK_PATCH_TEXT,userVisibleTracks,type Track,
 import { SIDEBAR_SECTION_IDS,moveSidebarGroup,type SidebarGroupId,type SidebarMove,type SidebarSectionId } from '../../../../../core/view/sidebar-layout.ts';
 import { DELETE_TRACK_COPY } from '../../../features/track/delete-copy.ts';
 import { deleteAreaCopy } from '../../../features/area/delete-copy.ts';
+import { BrandMark } from '../../../ui/brand/mark.tsx';
 import { Icon, type IconName } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { Menu } from '../../../ui/menu/public.tsx';
@@ -111,9 +112,9 @@ export function Sidebar({
   const userTracks = userVisibleTracks(tracks, areas);
   const receipts = useReadReceipts();
   const isUnread = (track: Track) => receipts.isTrackUnread(track.id, track.notifiableSessions);
-  const groups: ReadonlyArray<{ id: Exclude<SidebarSectionId, 'areas'>; title: string; icon: 'star' | 'pin'; tracks: readonly Track[] }> = [
-    { id: 'focus', title: 'Focus', icon: 'star', tracks: memberships.focus },
-    { id: 'pinned', title: 'Pinned', icon: 'pin', tracks: memberships.pinned },
+  const groups: ReadonlyArray<{ id: Exclude<SidebarSectionId, 'areas'>; title: string; tracks: readonly Track[] }> = [
+    { id: 'focus', title: 'Focus', tracks: memberships.focus },
+    { id: 'pinned', title: 'Pinned', tracks: memberships.pinned },
   ];
 
   // Saved section slots remain intact; only shortcut siblings may swap within the top region.
@@ -253,7 +254,7 @@ export function Sidebar({
             aria-label="Go to Today"
             onClick={() => onGo({ name: 'today' })}
           >
-            <span className={rowLayout('leading')}><span className={styles.brandMark} aria-hidden="true" /></span>
+            <span className={rowLayout('leading')}><BrandMark variant="inline" className={styles.brandMark} /></span>
             <span className={styles.brandText}>Perga</span>
           </button>
         )}
@@ -270,8 +271,10 @@ export function Sidebar({
             <Icon name="panel-left" />
           </button>
         )}
-        <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
-        {collapsed && <SystemUpgradeBannerHost variant="collapsed" />}
+        {collapsed && <>
+          <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
+          <SystemUpgradeBannerHost variant="collapsed" />
+        </>}
         {!collapsed && (
           <div className={`${styles.brandActions} ${rowLayout('inlineActions')}`}>
             <DropdownMenu placement="below" button={{
@@ -307,7 +310,7 @@ export function Sidebar({
           {shownShortcuts.length > 0 && <div className={styles.shortcuts} data-nc-sidebar-scrollport="">
             {shownShortcuts.map((id) => {
               const group = groups.find((group) => group.id === id)!;
-              return <SidebarTrackGroup key={id} title={group.title} label={group.title} icon={group.icon} level="section"
+              return <SidebarTrackGroup key={id} title={group.title} label={group.title} level="section"
                 management={management(id, `Group actions for ${group.title}`)}
                 emptyState={null} tracks={group.tracks} areas={userAreas} activeTrackId={activeTrackId} markCurrent={false}
                 expanded={preferences.sidebarGroupExpanded(id)}
@@ -321,7 +324,7 @@ export function Sidebar({
           </div>}
           {sectionVisible('areas') && <div className={styles.areaGroups} data-nc-sidebar-scrollport="">
               <div className={styles.areasHeader}>
-                <ListText tone="section" className={styles.areasHeading}>Areas</ListText>
+                <span className={styles.eyebrow}>Areas</span>
                 <span ref={createRef} className={styles.newAreaAnchor}>
                   <button
                     type="button"
@@ -400,6 +403,7 @@ export function Sidebar({
               )}
             />
             <span className={styles.userName} aria-hidden="true">{userLabel}</span>
+            <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
             <button
               type="button"
               data-nc-role="icon"

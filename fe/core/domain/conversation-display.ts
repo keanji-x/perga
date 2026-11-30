@@ -56,11 +56,16 @@ export function sessionItemsPageDtoToConversationPage(
     const itemCursor: ConversationCursor = { contract: 'conversation_v1', card_id: card, source: 'presentation', position: item.id };
     const payloadObj = item.payload;
 
-    if (item.kind === 'epoch_boundary') return [{ cursor: itemCursor, source: {
-      kind: 'system', observation_id: `epoch-${item.id}`, presentation: 'system',
-      text: `${payloadObj.reason === 'compacted' || payloadObj.reason === 'compact' ? 'Context compacted' : 'Context reset'} · Epoch ${String(payloadObj.epoch)}`,
-      created_at_ms: item.createdAtMs,
-    } }];
+    if (item.kind === 'epoch_boundary') {
+      const compacted = payloadObj.reason === 'compacted' || payloadObj.reason === 'compact';
+      const label = compacted ? 'Context compacted' : 'Context reset';
+      return [{ cursor: itemCursor, source: {
+        kind: 'system', observation_id: `epoch-${item.id}`, presentation: 'system',
+        text: `${label} · Epoch ${String(payloadObj.epoch)}`,
+        ...(compacted ? { quiet: true, statusLabel: label } : {}),
+        created_at_ms: item.createdAtMs,
+      } }];
+    }
 
     const interrupted = item.turnId === null && payloadObj.archived === true
       && payloadObj.status === 'interrupted' && payloadObj.reason === 'session_reset';

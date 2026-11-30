@@ -34,16 +34,17 @@ it('keeps execution details and related entries in one card with single-line row
   expect(root.children).toHaveLength(1);
   const module = root.querySelector<HTMLElement>('[data-nc-module="work"]')!;
   const frame = module.parentElement!;
-  expect(getComputedStyle(frame).paddingTop).toBe('12px');
-  expect(getComputedStyle(frame).paddingInlineStart).toBe('12px');
+  expect(getComputedStyle(frame).paddingTop).toBe('8px');
+  expect(getComputedStyle(frame).paddingInlineStart).toBe('8px');
   const progress = root.querySelector<HTMLElement>('section[aria-label="Progress"]')!;
   expect(progress.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
-  expect(progress.getBoundingClientRect().top - root.querySelector('section[aria-label="Conversations"]')!.getBoundingClientRect().bottom).toBeCloseTo(12, 2);
+  expect(progress.getBoundingClientRect().top - root.querySelector('section[aria-label="Conversations"]')!.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
   await userEvent.click(progress.querySelector('button[aria-expanded]')!);
-  for (const heading of root.querySelectorAll<HTMLElement>('section[aria-label] h2')) {
-    expect(getComputedStyle(heading)).toMatchObject({ fontSize: '12px', lineHeight: '16px', fontWeight: '500' });
-    expect(heading.parentElement!.getBoundingClientRect().height).toBe(28);
-  }
+  const conversationHeading = root.querySelector('section[aria-label="Conversations"] h2')!;
+  expect(getComputedStyle(conversationHeading)).toMatchObject({
+    fontSize: '10.5px', lineHeight: '16px', fontWeight: '500', textTransform: 'uppercase',
+  });
+  expect(conversationHeading.parentElement!.getBoundingClientRect().height).toBe(24);
   expect([...root.querySelectorAll('section[aria-label]')].map(section => section.getAttribute('aria-label')))
     .toEqual(['Conversations', 'Progress', 'Workbench', 'Related']);
   expect(root.querySelector('[data-nc-row="tool:worker"]')).toBeNull();
@@ -169,9 +170,9 @@ it('pins conversations first with a persistent creation action and does not repe
   expect(root.querySelector('[data-nc-work-inventory] button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('aligns header controls, disclosure arrows and row menus on one system action axis', async () => {
+it('aligns the conversation and Workbench actions and keeps progress menus on their own axis', async () => {
   await page.viewport(1400, 900);
-  renderPage({ onStartConversation: vi.fn(), onDeleteCard: vi.fn(),
+  renderPage({ onStartConversation: vi.fn(), onMarkAllConversationsRead: vi.fn(), onDeleteCard: vi.fn(),
     cardsAction: <AddCardMenu label="Tools" icon="more" entries={[]} onSelect={vi.fn()} />,
     tasks: [task('Active', 'needs_input', null), task('Old', 'done', null)],
     cards: [card({ id: 'server', title: 'Server' })],
@@ -179,26 +180,30 @@ it('aligns header controls, disclosure arrows and row menus on one system action
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
   const center = (element: Element) => { const box = element.getBoundingClientRect(); return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }; };
   const plus = page.getByRole('button', { name: 'New conversation', exact: true }).element();
-  expect(plus.getBoundingClientRect().width).toBe(20);
-  expect(plus.getBoundingClientRect().height).toBe(20);
+  expect(plus.getBoundingClientRect().width).toBe(18);
+  expect(plus.getBoundingClientRect().height).toBe(18);
   expect(getComputedStyle(plus).borderRadius).toBe('8px');
   expect(center(plus).y).toBeCloseTo(center(plus.closest('section')!.querySelector('h2')!.parentElement!).y, 2);
   const axis = center(plus.querySelector('svg')!).x;
   const tools = page.getByRole('button', { name: 'Tools', exact: true }).element();
   expect(tools.querySelector('svg')!.getBoundingClientRect().width).toBe(14);
   expect(center(tools.querySelector('svg')!).y).toBeCloseTo(center(tools.closest('section[aria-label="Workbench"]')!.querySelector('h2')!.parentElement!).y, 2);
-  for (const summary of root.querySelectorAll('button[aria-expanded][aria-controls]:not([aria-haspopup])')) expect(center([...summary.querySelectorAll('svg')].at(-1)!).x).toBeCloseTo(axis, 2);
-  await userEvent.click(document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!);
+  const workbenchToggle = page.getByRole('button', { name: 'Workbench', exact: true }).element();
+  expect(center(workbenchToggle.querySelector('[data-nc-spring-rotation] svg')!).x).toBeCloseTo(axis, 2);
+  const markRead = page.getByRole('button', { name: 'Mark all read', exact: true }).element();
+  expect(center(tools.querySelector('svg')!).x).toBeCloseTo(center(markRead.querySelector('svg')!).x, 2);
+  const progressToggle = document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!;
+  await userEvent.click(progressToggle);
   const menu = page.getByRole('button', { name: 'Actions for Server', exact: true }).element();
-  expect(center(menu.querySelector('svg')!).x).toBeCloseTo(axis, 2);
+  expect(center(menu.querySelector('svg')!).x).toBeCloseTo(center(progressToggle.querySelector('svg')!).x, 2);
   const conversation = root.querySelector<HTMLElement>('section[aria-label="Conversations"]')!;
   const progress = root.querySelector<HTMLElement>('[data-nc-work-inventory] section[aria-label="Progress"]')!;
-  expect(progress.getBoundingClientRect().top - conversation.getBoundingClientRect().bottom).toBeCloseTo(12, 2);
+  expect(progress.getBoundingClientRect().top - conversation.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
   const work = root.querySelector<HTMLElement>('[data-nc-module="work"]')!;
   const related = root.querySelector<HTMLElement>('section[aria-label="Related"]')!;
   const workbench = root.querySelector<HTMLElement>('section[aria-label="Workbench"]')!;
-  expect(workbench.getBoundingClientRect().top - work.getBoundingClientRect().bottom).toBeCloseTo(12, 2);
-  expect(related.getBoundingClientRect().top - workbench.querySelector('[data-nc-card-inventory]')!.getBoundingClientRect().bottom).toBeCloseTo(12, 2);
+  expect(workbench.getBoundingClientRect().top - work.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
+  expect(related.getBoundingClientRect().top - workbench.querySelector('[data-nc-card-inventory]')!.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
 });
 
 it('does not leave an empty work spacer between conversations and related content', async () => {
@@ -208,9 +213,9 @@ it('does not leave an empty work spacer between conversations and related conten
   const conversation = root.querySelector<HTMLElement>('section[aria-label="Conversations"]')!;
   const related = root.querySelector<HTMLElement>('section[aria-label="Related"]')!;
   const workbench = root.querySelector<HTMLElement>('section[aria-label="Workbench"]')!;
-  expect(workbench.getBoundingClientRect().top - conversation.getBoundingClientRect().bottom).toBeCloseTo(12, 2);
+  expect(workbench.getBoundingClientRect().top - conversation.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
   expect(workbench.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
-  expect(related.getBoundingClientRect().top - workbench.getBoundingClientRect().bottom).toBeCloseTo(12, 2);
+  expect(related.getBoundingClientRect().top - workbench.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
 });
 
 
@@ -296,14 +301,17 @@ it('bounds long conversation and progress lists independently while retaining he
     } />,
   });
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
-  const chats = root.querySelector<HTMLElement>('section[aria-label="Conversations"] ul')!;
-  expect(chats.clientHeight).toBeLessThanOrEqual(224);
+  const chats = root.querySelector<HTMLElement>('section[aria-label="Conversations"] ul')!.parentElement!;
+  expect(chats.clientHeight).toBe(320);
+  const workbench = page.getByRole('button', { name: 'Workbench', exact: true }).element();
+  const workspaceTop = workbench.getBoundingClientRect().top;
   expect(chats.scrollHeight).toBeGreaterThan(chats.clientHeight);
   const header = page.getByRole('button', { name: 'New conversation', exact: true }).element();
   const top = header.getBoundingClientRect().top;
   await page.getByRole('button', { name: 'Conversation Discussion 0', exact: true }).click();
   expect(openChat).toHaveBeenCalledOnce();
   expect(header.getBoundingClientRect().top).toBeCloseTo(top, 2);
+  expect(workbench.getBoundingClientRect().top).toBeCloseTo(workspaceTop, 2);
   await userEvent.click(document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!);
   const progress = root.querySelector<HTMLElement>('[data-nc-work-inventory] ul')!;
   expect(progress.clientHeight).toBeLessThanOrEqual(224);
@@ -356,9 +364,9 @@ it('preserves a long unknown phase without overflowing the name or hiding its ex
 });
 
 
-it('right-aligns text states and centers conversation indicators on the same system end slot', async () => {
+it('right-aligns task states and centers conversation indicators on the Mark all read axis', async () => {
   await page.viewport(1400, 900);
-  renderPage({ onStartConversation: vi.fn(), onDeleteCard: vi.fn(),
+  renderPage({ onStartConversation: vi.fn(), onMarkAllConversationsRead: vi.fn(), onDeleteCard: vi.fn(),
     cards: [card({ id: 'worker', title: 'Runtime' })],
     tasks: [task('Has menu', 'running', 'worker'), task('No menu', 'done', null)],
     conversationContextList: <ChatList context showTrack={false} onOpen={vi.fn()}
@@ -367,8 +375,8 @@ it('right-aligns text states and centers conversation indicators on the same sys
         isLead: false, kind: 'agent', state: 'running', updatedAt: 1 }))} />,
   });
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
-  const plus = page.getByRole('button', { name: 'New conversation', exact: true }).element();
-  const axis = (plus.getBoundingClientRect().left + plus.getBoundingClientRect().right) / 2;
+  const mark = page.getByRole('button', { name: 'Mark all read', exact: true }).element().getBoundingClientRect();
+  const axis = (mark.left + mark.right) / 2;
   for (const [name, state] of [['running', 'working'], ['unread', 'unread'], ['question', 'attention']] as const) {
     const row = page.getByRole('button', { name: `Conversation ${name}${state === 'working' ? ', working' : ''}`, exact: true }).element();
     const marker = [...row.querySelectorAll<HTMLElement>('[data-nc-activity]')].find(node => node.getAttribute('data-nc-activity') === state)!;
@@ -381,16 +389,16 @@ it('right-aligns text states and centers conversation indicators on the same sys
   expect(quiet.querySelector('[data-nc-activity]')).toBeNull();
   await userEvent.click(document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!);
   await userEvent.hover(document.body);
-  for (const id of ['Has menu', 'No menu']) {
-    const row = [...root.querySelectorAll<HTMLElement>('[data-nc-row]')].find(node => node.getAttribute('data-nc-row') === `task:${id}`)!;
-    const status = row.querySelector('button')!.lastElementChild!;
-    expect(status.getBoundingClientRect().right).toBeCloseTo(plus.getBoundingClientRect().right, 2);
-  }
+  const statuses = ['Has menu', 'No menu'].map(id => {
+    const row = [...root.querySelectorAll('[data-nc-row]')].find(node => node.getAttribute('data-nc-row') === `task:${id}`)!;
+    return row.querySelector('button')!.lastElementChild!.getBoundingClientRect().right;
+  });
+  expect(statuses[0]).toBeCloseTo(statuses[1], 2);
   const menu = page.getByRole('button', { name: 'Actions for Has menu', exact: true }).element();
   const row = menu.closest('li')!;
   await userEvent.hover(row);
   expect(menu.checkVisibility({ checkOpacity: true })).toBe(true);
-  expect((menu.getBoundingClientRect().left + menu.getBoundingClientRect().right) / 2).toBeCloseTo(axis, 2);
+  expect(menu.getBoundingClientRect().right).toBeCloseTo(statuses[0], 2);
 });
 
 
@@ -449,23 +457,23 @@ it('shows Mark all read without hover, muted and aligned beside New conversation
   const svg = control.querySelector('svg')!;
   const probe = document.createElement('span');
   probe.style.color = 'var(--text-3)'; control.append(probe);
-  expect(getComputedStyle(svg).color).toBe(getComputedStyle(probe).color);
+  await expect.poll(() => getComputedStyle(svg).color).toBe(getComputedStyle(probe).color);
   const plus = page.getByRole('button', { name: 'New conversation', exact: true }).element();
   const rect = control.getBoundingClientRect(); const plusRect = plus.getBoundingClientRect();
-  expect(rect.width).toBe(20); expect(rect.height).toBe(20);
+  expect(rect.width).toBe(18); expect(rect.height).toBe(18);
   expect(rect.top).toBeCloseTo(plusRect.top, 2);
   expect(rect.right).toBeLessThan(plusRect.left);
   expect(control.parentElement!.parentElement).toBe(plus.parentElement!.parentElement);
   await userEvent.hover(control);
   probe.style.color = 'var(--text)';
-  expect(getComputedStyle(svg).color).toBe(getComputedStyle(probe).color);
+  await expect.poll(() => getComputedStyle(svg).color).toBe(getComputedStyle(probe).color);
   await expect.element(page.getByRole('tooltip', { name: 'Mark all read', exact: true })).toBeVisible();
   await userEvent.hover(document.body);
   plus.focus();
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
   expect(document.activeElement).toBe(control);
   expect(control.matches(':focus-visible')).toBe(true);
-  expect(getComputedStyle(svg).color).toBe(getComputedStyle(probe).color);
+  await expect.poll(() => getComputedStyle(svg).color).toBe(getComputedStyle(probe).color);
   await button.click(); expect(markRead).toHaveBeenCalledOnce();
   probe.remove();
 });
@@ -485,4 +493,50 @@ it.each([false, true])('shows the mobile Conversations read action only with a c
     await userEvent.click(button!);
     expect(markRead).toHaveBeenCalledOnce();
   } else expect(button).toBeNull();
+});
+
+it('keeps the first six direct children on the shared grid and reveals the rest on demand', async () => {
+  await page.viewport(1400, 900);
+  const title = 'A long release planning title '.repeat(7).trim();
+  const open = vi.fn();
+  renderPage({
+    onStartConversation: vi.fn(),
+    onMarkAllConversationsRead: vi.fn(),
+    conversationContextList: <ChatList context onOpen={open} cards={{ 'child-0': 'failed', 'child-1': 'input' }}
+      conversations={[
+        { id: 'primary', provider: 'codex', trackId: 'w1', title: 'Lead', trackTitle: title, isLead: true, kind: 'agent', state: 'idle', updatedAt: 10 },
+        ...Array.from({ length: 8 }, (_, i) => ({
+          id: `child-${i}`, provider: 'codex' as const, trackId: 'w1', parentSessionId: 'primary',
+          title: `Child ${i}`, kind: 'agent' as const, state: 'idle' as const, updatedAt: i,
+        })),
+      ]} />,
+  });
+
+  const primary = page.getByRole('button', { name: `Conversation ${title}`, exact: true }).element();
+  const name = page.getByText(title, { exact: true }).element();
+  expect(getComputedStyle(name).textOverflow).toBe('ellipsis');
+  expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+  const parentBadge = page.getByText('Primary', { exact: true }).element();
+  expect(parentBadge.getBoundingClientRect().width).toBeGreaterThan(0);
+  expect(primary.getBoundingClientRect().height).toBe(27);
+
+  const toggle = page.getByRole('button', { name: `Child conversations for ${title}`, exact: true });
+  await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+  const branch = document.getElementById(toggle.element().getAttribute('aria-controls')!)!;
+  const children = () => [...branch.querySelectorAll('button[aria-label^="Conversation Child"]')];
+  expect(children().map(row => row.getAttribute('aria-label'))).toEqual(
+    [0, 1, 7, 6, 5, 4].map(i => `Conversation Child ${i}`),
+  );
+  expect(children().every(row => row.getBoundingClientRect().height === 24)).toBe(true);
+  expect([...children()[0].querySelectorAll('svg')].some(svg => svg.classList.contains('lucide-message-square'))).toBe(false);
+  const rail = children()[0].firstElementChild!.getBoundingClientRect();
+  const center = (box: DOMRect) => (box.left + box.right) / 2;
+  expect(center(rail)).toBeCloseTo(center(primary.querySelector('svg')!.getBoundingClientRect()), 2);
+  const create = page.getByRole('button', { name: 'New conversation', exact: true }).element();
+  expect(center(toggle.element().getBoundingClientRect())).toBeCloseTo(center(create.getBoundingClientRect()), 2);
+
+  await page.getByRole('button', { name: 'Show 2 more', exact: true }).click();
+  expect(children()).toHaveLength(8);
+  await page.getByRole('button', { name: 'Conversation Child 2', exact: true }).click();
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: 'child-2' }));
 });

@@ -142,9 +142,18 @@ describe('Area track limit', () => {
   it('keeps Show all across collapsing and re-expanding the Area', async () => {
     renderRail({ byArea: work(7) });
     await userEvent.click(screen.getByRole('button', { name: 'Show 2 more in Work' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Collapse area Work' }));
+    const disclosure = screen.getByRole('button', { name: 'Collapse area Work' });
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    disclosure.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Expand area Work' })).toBe(disclosure);
+    expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(disclosure);
     expect(shownTitles()).toEqual([]);
-    await userEvent.click(screen.getByRole('button', { name: 'Expand area Work' }));
+    await userEvent.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Collapse area Work' })).toBe(disclosure);
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(disclosure);
     expect(shownTitles()).toHaveLength(7);
     expect(toggle()?.textContent).toBe('Show less');
   });
@@ -222,7 +231,6 @@ function closedAt(count: number, closed: readonly number[], unread: readonly num
   }))]]);
 }
 
-/* Opened from the keyboard: astryx swallows a trigger click that lands right after its menu hid. */
 async function chooseAreaAction(name: string) {
   screen.getByRole('button', { name: 'Area actions for Work' }).focus();
   await userEvent.keyboard('{Enter}');

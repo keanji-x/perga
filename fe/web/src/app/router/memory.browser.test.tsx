@@ -19,7 +19,7 @@ it.each([
   const { requests } = renderMemoryShortcutFixture();
   expect(page.getByRole('button', { name: 'Save to memory' }).query()).toBeNull();
   if (width < 900) await page.getByRole('textbox', { name: 'Chat message' }).click();
-  else await page.getByRole('button', { name: /Conversation Lead/ }).click();
+  else await page.getByRole('button', { name: 'Conversation Review Track' }).click();
   await expect.element(page.getByRole('button', { name: 'Close conversation' })).toBeVisible();
   const saveButton = page.getByRole('button', { name: 'Save to memory' });
   const heading = page.getByRole('heading', { name: 'Lead', level: 2 });
@@ -40,7 +40,7 @@ it.each([
 ] as const)('saves a closed Track from the conversation header (Today: %s)', async (today, trackId, scope, destination) => {
   await page.viewport(1440, 900);
   const { requests, router } = renderMemoryShortcutFixture({ closed: true, today, hasTurns: today });
-  if (!today) await page.getByRole('button', { name: /Conversation Lead/ }).click();
+  if (!today) await page.getByRole('button', { name: 'Conversation Review Track' }).click();
   await page.getByRole('button', { name: 'Save to memory' }).click();
   await expect.element(page.getByText(`Sent to ${scope} Memory Planner`)).toBeVisible();
   expect(requests.find(request => request.path === '/api/v1/memory/distill')).toMatchObject({
@@ -180,7 +180,7 @@ it('opens an external handbook and navigates to the original Track from a topic'
 it('uses the right-side Planner panel with Area and Global Memory mentions', async () => {
   await page.viewport(1440, 900);
   const { requests } = renderMemory();
-  const planner = page.getByRole('complementary').getByRole('button', { name: /Conversation Lead/ });
+  const planner = page.getByRole('complementary').getByRole('button', { name: 'Conversation Project Memory' });
   await expect.element(planner).toBeVisible();
   expect(requests.filter(request => request.path === '/api/v1/memory/areas/project-area/track').map(request => request.method)).toEqual(['POST']);
   await planner.click();
@@ -246,7 +246,7 @@ it('switches provider on an empty Memory session before the first input', async 
     },
   });
 
-  await page.getByRole('complementary').getByRole('button', { name: /Conversation Lead/ }).click();
+  await page.getByRole('complementary').getByRole('button', { name: 'Conversation Global Memory' }).click();
   const trigger = page.getByRole('button', { name: /^Model: Codex/ });
   await expect.element(trigger).toBeVisible();
   await trigger.click();

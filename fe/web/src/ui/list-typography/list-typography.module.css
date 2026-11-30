@@ -7,7 +7,7 @@
   }
   .compact {
     font: var(--type-content);
-    font-size: 0.8125rem;
+    font-size: var(--type-companion-size);
     letter-spacing: var(--type-content-tracking);
     color: var(--text);
   }
@@ -40,6 +40,10 @@
   .medium {
     font-weight: var(--weight-medium);
   }
+  :is(.primary, .compact, .group)[data-nc-title-activity='quiet'] { color: var(--text-3); }
+  :is(.primary, .compact, .group)[data-nc-title-activity='working'] { color: var(--text-2); }
+  [data-nc-title-activity]:not([data-nc-title-activity='quiet'], [data-nc-title-activity='working']),
+  .selected[data-nc-title-activity],
   .selected {
     font-weight: var(--weight-medium);
     color: var(--text);

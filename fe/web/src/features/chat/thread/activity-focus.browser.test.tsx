@@ -20,7 +20,7 @@ function activity(id: string, overrides: Partial<ConversationActivity> = {}): Co
   return { id, author: 'activity', tool: null, verb: 'Called', target: `tool-${id}`, state: 'done', durationMs: 1_200, detail: null, atMs: 1, ...overrides };
 }
 
-/** The group's disclosure header — Astryx's `role="button"` with `aria-expanded`. */
+/** The group's disclosure header. */
 function groupButton(container: HTMLElement): HTMLElement {
   const button = container.querySelector<HTMLElement>('[data-nc-thread] [aria-expanded]');
   expect(button).not.toBeNull();
@@ -224,7 +224,7 @@ describe('a run whose own element goes', () => {
     rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed, boundary, ...later]} />);
     expect(screen.queryByRole('group', { name: '2 tool calls' })).not.toBeNull();
     const row = failedRow();
-    expect(row.textContent).toContain('failure evidence');
+    expect(row.getAttribute('aria-label')).toContain('failure evidence');
     expect(document.activeElement).toBe(row);
     expect(document.querySelector('[data-nc-landing]')).toBeNull();
     await userEvent.keyboard('{Tab}');

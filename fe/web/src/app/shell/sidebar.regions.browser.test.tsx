@@ -274,18 +274,20 @@ it.each([200, 250])('keeps long shortcuts actionable with Areas hidden at height
 });
 
 
-it('uses the Today cadence and label column for adjacent collapsed folder headings', async () => {
+it('aligns collapsed shortcuts with Areas and folder labels with Today', async () => {
   const { preferences } = await scene(900);
   for (const label of ['Pinned', 'Focus', 'area Folder 0', 'area Folder 1']) {
     await button(`Collapse ${label}`).click();
   }
   const today = button('Today').element();
+  const areas = page.getByText('Areas', { exact: true }).element();
   const stride = today.getBoundingClientRect().height + 2;
-  const textLeft = (row: Element) => {
+  const textLeft = (label: Element) => {
     const range = document.createRange();
-    range.selectNodeContents(row.querySelector('[title]')!);
+    range.selectNodeContents(label);
     return range.getBoundingClientRect().left;
   };
+  const titleLeft = (row: Element) => textLeft(row.querySelector('[title]')!);
   const checkRows = () => {
     const pinned = button('Expand Pinned').element();
     const focus = button('Expand Focus').element();
@@ -294,13 +296,14 @@ it('uses the Today cadence and label column for adjacent collapsed folder headin
     for (const row of [pinned, focus, first, second]) {
       reachable(row);
       expect(row.getBoundingClientRect().height).toBe(today.getBoundingClientRect().height);
-      expect(textLeft(row)).toBeCloseTo(textLeft(today), 1);
     }
+    for (const row of [pinned, focus]) expect(titleLeft(row)).toBeCloseTo(textLeft(areas), 1);
+    for (const row of [first, second]) expect(titleLeft(row)).toBeCloseTo(titleLeft(today), 1);
     const memory = button('Memory').element();
     expect(top(memory) - top(today)).toBeCloseTo(today.getBoundingClientRect().height + 4, 1);
     expect(Math.min(top(pinned), top(focus)) - top(memory)).toBeGreaterThan(stride);
-    expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(stride, 1);
-    expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 8, 1);
+    expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
+    expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
     const folders = first.closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
     const lastShortcut = top(focus) > top(pinned) ? focus : pinned;
     const above = top(folders) - lastShortcut.getBoundingClientRect().bottom;

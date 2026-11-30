@@ -30,7 +30,7 @@ it('lets real workspace, drafting, and conversation states determine the guidanc
 
   rerender(<ReportEmpty state="working" compactViewport={false} />);
   expect(screen.getByRole('heading', { name: 'Drafting the initial report…' })).toBeTruthy();
-  expect(container.querySelector('[data-nc-activity="working"]')).toBeTruthy();
+  expect(container.querySelector('[data-nc-activity="working"]')).toBeNull();
 
   rerender(<ReportEmpty state="conversing" compactViewport={false} />);
   expect(screen.getByRole('heading', { name: 'Nothing published to the report yet' })).toBeTruthy();

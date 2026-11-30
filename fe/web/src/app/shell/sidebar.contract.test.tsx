@@ -98,10 +98,10 @@ describe('INV-SIDEBAR-012 pinning remains accessible for every track', () => {
     renderSidebar({ tracks: [track({ id: 'u', title: 'Loose' }), track({ id: 'p', title: 'Stuck', pinnedAt: 10 })] });
     expect(screen.queryByRole('button', { name: 'Pin Loose' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Actions for track Loose' }));
-    expect(screen.getByRole('menuitem', { name: 'Pin globally' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Pin globally' })).toBeTruthy();
     await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getAllByRole('button', { name: 'Actions for track Stuck' })[0]);
-    expect(screen.getByRole('menuitem', { name: 'Unpin globally' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Unpin globally' })).toBeTruthy();
   });
 });
 
@@ -207,9 +207,9 @@ it('shares user-area Tracks and Areas through their desktop menus', async () => 
   const onShareTrack = vi.fn(); const onShareArea = vi.fn();
   renderSidebar({ tracks: [track()], onShareTrack, onShareArea });
   await userEvent.click(screen.getByRole('button', { name: 'Actions for track Task' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Share track' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Share track' }));
   expect(onShareTrack).toHaveBeenCalledWith(track(), expect.objectContaining({ kind: 'anchor' }));
   await userEvent.click(screen.getByRole('button', { name: 'Area actions for Work' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Share area' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Share area' }));
   expect(onShareArea).toHaveBeenCalledWith(area(), expect.objectContaining({ kind: 'anchor' }));
 });

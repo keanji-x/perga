@@ -699,7 +699,7 @@ it('keeps a v1 tool group expanded when a result arrives for its running call', 
     ? ok(historyPage(CARD.id, rows)) : undefined);
   await openConversation();
   const group = await screen.findByRole('group', { name: '2 tool calls' });
-  const header = group.querySelector<HTMLElement>(':scope > [role="button"]')!;
+  const header = group.querySelector<HTMLElement>(':scope > button')!;
   fireEvent.click(header);
   expect(header.getAttribute('aria-expanded')).toBe('true');
   rows = [...rows, toolResult(3, 'call-1', 'passed'), toolResult(4, 'call-2', 'done')];
@@ -719,7 +719,7 @@ it('extends a tool group across the v1 history window when earlier reading is re
   });
   await openConversation();
   const group = await screen.findByRole('group', { name: '60 tool calls' });
-  fireEvent.click(group.querySelector<HTMLElement>(':scope > [role="button"]')!);
+  fireEvent.click(group.querySelector<HTMLElement>(':scope > button')!);
   await readEarlierWithInput();
   const expanded = await screen.findByRole('group', { name: '61 tool calls' });
   expect(expanded.querySelector(':scope > [aria-expanded="true"]')).not.toBeNull();
@@ -733,7 +733,7 @@ it('retains an opened tool failure as the latest v1 window rolls forward', async
     ? ok(historyPage(CARD.id, rows)) : undefined);
   await openConversation();
   const group = await screen.findByRole('group', { name: '2 tool calls' });
-  fireEvent.click(group.querySelector<HTMLElement>(':scope > [role="button"]')!);
+  fireEvent.click(group.querySelector<HTMLElement>(':scope > button')!);
   fireEvent.click(within(group).getByRole('button', { name: /verify/ }));
   expect((await within(group).findAllByText(/failure detail/)).length).toBeGreaterThan(0);
   rows = [...initial, sessionItem(CARD.id, TRANSCRIPT_PAGE_LIMIT + 1, 'new reply')];

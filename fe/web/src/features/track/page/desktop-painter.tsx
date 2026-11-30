@@ -1,3 +1,4 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
 import inventoryStyles from './inventory.module.css';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
@@ -7,11 +8,10 @@ import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // The desktop track panel, painted from `core/view`'s panel view model.
 // A row or empty leaf is pending until its module says which module it lands in; a module leaf is finished.
 
-import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { ContextGroup, ContextItem, ContextList } from '../../../ui/panel-card/context.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { type ReactNode } from 'react';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 import { inventorySections, inventoryNeedsAttention, panelRowGroup, type InventoryGroupKey } from '../../../../../core/view/panel-groups.ts';
 import { InventoryGroups } from './inventory-groups.tsx';
@@ -223,7 +223,7 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
         </div>
       </PanelModule> : (parts.key === 'cards' || parts.key === 'temporary') ? <PanelModule key={parts.key} title={parts.title} bare
         moduleMarker={parts.key} titleFieldMarker={FIELD.moduleTitle}>
-        <ContextGroup title={parts.title} collapsible="controls" open={parts.key === 'cards' && (deps.workbenchDisclosure?.open ?? rows)}
+        <ContextGroup title={parts.title} collapsible="controls" companion={parts.key === 'cards' ? 'workbench' : undefined} open={parts.key === 'cards' && (deps.workbenchDisclosure?.open ?? rows)}
           onOpenChange={parts.key === 'cards' ? deps.workbenchDisclosure?.onOpenChange : undefined} secondaryAction={parts.key === 'cards' ? deps.cardsAction : undefined} actionVisibility="always">
           {open => open ? <>
             <div {...(parts.key === 'cards' ? { 'data-nc-card-inventory': '' } : {})}>{rows ? <ContextList aria-label={parts.key === 'cards' ? 'Workbench tools' : 'Temporary terminals'}>{children()}</ContextList> : children()}</div>

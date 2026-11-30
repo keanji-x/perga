@@ -1,10 +1,9 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { useRef, type Ref } from 'react';
 import { flushSync } from 'react-dom';
-import { Divider } from '@astryxdesign/core/Divider';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { Divider } from '../../../ui/divider/public.tsx';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
+import { EllipsizedText } from '../../../ui/typography/public.tsx';
 
 import type { TrackWorkspaceOptions } from '../../../../../core/domain/track.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
@@ -84,7 +83,7 @@ export function RepoPill({
 
   const selectedMark = (
     <>
-      <AstryxIcon icon="check" size="sm" color="accent" />
+      <Icon name="check" size="sm" tone="accent" />
       <VisuallyHidden>Selected</VisuallyHidden>
     </>
   );
@@ -97,9 +96,9 @@ export function RepoPill({
         ...triggerProps,
         label: accessibleName,
         children: (
-          <Text key={visibleLabel} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!open}>
+          <EllipsizedText key={visibleLabel} tooltip={!open}>
             {visibleLabel}
-          </Text>
+          </EllipsizedText>
         ),
       }}
     >

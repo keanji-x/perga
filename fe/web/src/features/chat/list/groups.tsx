@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { useCollapsible } from '@astryxdesign/core/Collapsible';
+import { useCollapsible } from '../../../ui/collapsible/public.tsx';
 import type { Conversation } from '../../../../../core/domain/conversation.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';

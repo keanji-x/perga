@@ -1,31 +1,8 @@
 @layer features {
-  @keyframes dotBounce {
-    0%, 100% { transform: translateY(0); opacity: 0.95; }
-    50% { transform: translateY(-2.5px); opacity: 0.45; }
-  }
-
   .root {
     container-type: inline-size;
     color: var(--text);
     min-inline-size: 0;
-  }
-
-  .markerDone {
-    background: var(--text);
-  }
-
-  .markerRunning {
-    background: transparent;
-    border: 1.5px solid var(--accent);
-  }
-
-  .markerPending {
-    background: transparent;
-    border: 1.5px solid var(--hairline-strong);
-  }
-
-  .markerBlocked {
-    background: var(--error);
   }
 
   .chronicleGroup + .chronicleGroup {
@@ -34,10 +11,8 @@
 
   .chronicleGroupTitle {
     margin: var(--space-3) 0 var(--space-1);
-    font-family: var(--font-sans);
-    font-size: 0.6875rem;
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0.08em;
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
     color: var(--text-3);
   }
@@ -93,26 +68,17 @@
     min-inline-size: 0;
   }
 
-  .chronicleDot {
+  .chronicleMarker {
     flex: none;
-    inline-size: 0.5rem;
-    block-size: 0.5rem;
-    border-radius: var(--radius-pill);
-    display: grid;
+    display: inline-grid;
     place-items: center;
-  }
-
-  .chronicleDotCore {
-    inline-size: 0.25rem;
-    block-size: 0.25rem;
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    animation: dotBounce 1.2s ease-in-out infinite;
+    inline-size: var(--glyph-sm);
+    color: var(--text-3);
   }
 
   .chronicleDate {
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: var(--type-mono-meta-size);
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -150,7 +116,7 @@
     background: transparent;
     padding: 0;
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: var(--type-mono-meta-size);
     color: var(--text-3);
     cursor: pointer;
   }
@@ -166,13 +132,13 @@
 
   .chronicleMetaLabel {
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: var(--type-mono-meta-size);
     color: var(--text-3);
   }
 
   .chronicleBadge {
     font-family: var(--font-sans);
-    font-size: 0.75rem;
+    font-size: var(--type-metadata-size);
     color: var(--text-3);
     min-inline-size: 3rem;
     text-align: end;
@@ -211,13 +177,6 @@
   .chronicleMore:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-
-    .chronicleDotCore {
-      animation: none;
-    }
   }
 
   @container (inline-size < 40rem) {

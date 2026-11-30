@@ -30,32 +30,4 @@
     text-transform: lowercase;
     pointer-events: none;
   }
-  .xterm-status-closed {
-    font-size: var(--font-step-2-size);
-    letter-spacing: var(--font-step-2-tracking);
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    pointer-events: auto;
-    /* stylelint-disable-next-line declaration-property-value-disallowed-list */
-    background: oklch(99% 0 0 / 0.6);
-    backdrop-filter: blur(2px);
-    text-transform: none;
-  }
-  /* stylelint-disable-next-line declaration-property-value-disallowed-list */
-  :root[data-theme="dark"] .xterm-status-closed { background: oklch(15% 0 0 / 0.55); }
-  .xterm-restart {
-    font: inherit;
-    font-size: var(--font-step-2-size);
-    height: 28px;
-    padding: var(--space-0) var(--space-3);
-    border: 1px solid var(--hairline-strong);
-    border-radius: var(--radius-sm);
-    background: var(--paper);
-    color: var(--text);
-    cursor: pointer;
-  }
 }

@@ -356,11 +356,15 @@ it('shows inline composer previews without an external drawer and zooms any clic
   expect(group?.contains(previews()[0])).toBe(true);
   expect(field.parentElement?.contains(previews()[0])).toBe(false);
 
-  await page.getByRole('button', { name: 'Open Image 1' }).click();
+  const drawer = page.getByRole('complementary', { name: 'Daily Planner conversation', exact: true });
+  const imageTrigger = drawer.getByRole('button', { name: 'Open Image 1' });
+  await imageTrigger.click();
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).toBeVisible();
   await expect.element(page.getByRole('button', { name: 'Zoom', exact: true })).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).not.toBeInTheDocument();
+  await expect.element(drawer).toBeVisible();
+  await expect.element(imageTrigger).toHaveFocus();
   expect(previews()).toHaveLength(1);
 });
 
@@ -415,8 +419,10 @@ it('pastes, previews, zooms, and sends an initial image from the New Track compo
 
 it('renders inline composer attachments inside mobile sheet composer and opens portal lightbox', async () => {
   await page.viewport(390, 844);
-  renderSessionFixture({ initial: '/track/daily?panel=conversations', attachmentsSupported: true });
-  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  renderSessionFixture({ initial: '/track/daily', attachmentsSupported: true });
+  await page.getByRole('textbox', { name: 'Chat message', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true });
+  await expect.element(sheet).toBeVisible();
   await expect.element(composer()).toBeVisible();
   const attach = page.getByRole('button', { name: 'Attach an image' });
   await expect.element(attach).toBeEnabled();
@@ -428,10 +434,15 @@ it('renders inline composer attachments inside mobile sheet composer and opens p
   expect(document.querySelector('[data-nc-attachment-strip]')).not.toBeNull();
   expect(document.documentElement.scrollWidth).toBe(390);
 
-  await page.getByRole('button', { name: 'Open Image 1' }).click();
+  const imageTrigger = sheet.getByRole('button', { name: 'Open Image 1' });
+  await imageTrigger.click();
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).not.toBeInTheDocument();
+  await expect.element(sheet).toBeVisible();
+  await expect.element(imageTrigger).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(sheet).not.toBeInTheDocument();
 });
 
 it('sends an image-only message from the mobile Chat Sheet using its native Send button', async () => {
@@ -491,7 +502,7 @@ it.each(['Queue message', 'Send image'] as const)('queues from the icon-only %s 
   const composerBounds = composerGroup.element().getBoundingClientRect();
   expect(queueBounds.width).toBeCloseTo(queueBounds.height, 0);
   expect(queueBounds.width).toBeCloseTo(stopBounds.width, 0);
-  expect(Number.parseFloat(getComputedStyle(button).borderTopLeftRadius)).toBeGreaterThanOrEqual(queueBounds.width / 2);
+  expect(getComputedStyle(button).borderTopLeftRadius).toBe('8px');
   expect(queueBounds.left).toBeGreaterThanOrEqual(composer().element().getBoundingClientRect().right);
   expect(queueBounds.right).toBeLessThanOrEqual(stopBounds.left);
   for (const bounds of [queueBounds, stopBounds]) {

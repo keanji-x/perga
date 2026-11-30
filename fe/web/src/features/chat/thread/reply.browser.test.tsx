@@ -59,17 +59,16 @@ it('preserves readable heading typography and block spacing at every reply level
   const headings = [...container.querySelectorAll<HTMLElement>('h3, h4, h5, h6')];
   for (const [index, heading] of headings.entries()) {
     const painted = getComputedStyle(heading);
-    expect(painted.fontWeight).toBe('600');
     const probe = document.createElement('span');
-    probe.style.fontSize = `var(--text-heading-${index + 3}-size)`;
-    probe.style.lineHeight = `var(--text-heading-${index + 3}-leading)`;
+    const role = ['chapter', 'subheading', 'prose-compact', 'prose-compact'][index];
+    probe.style.font = `var(--type-${role})`;
     document.body.append(probe);
     expect(painted.fontSize).toBe(getComputedStyle(probe).fontSize);
     expect(painted.lineHeight).toBe(getComputedStyle(probe).lineHeight);
     probe.remove();
     expect(Number.parseFloat(painted.lineHeight)).toBeGreaterThan(Number.parseFloat(painted.fontSize));
-    expect(Number.parseFloat(painted.marginBlockStart)).toBe(index === 0 ? 0 : index < 3 ? 24 : 16);
-    expect(Number.parseFloat(painted.marginBlockEnd)).toBe(index < 3 ? 12 : 8);
+    expect(Number.parseFloat(painted.marginBlockStart)).toBe(index === 0 ? 0 : 16);
+    expect(Number.parseFloat(painted.marginBlockEnd)).toBe(index === headings.length - 1 ? 0 : 8);
   }
 });
 
@@ -124,11 +123,14 @@ it('aligns Markdown tables with surrounding reply prose on both inline edges whi
   const lastHeaderBox = lastHeader.getBoundingClientRect();
   const lastCellBox = lastCell.getBoundingClientRect();
 
-  // Prose is not capped at Astryx's 680px default inside the 740px reply column.
-  expect(paragraphBox.width).toBeGreaterThan(700);
+  expect(paragraphBox.width).toBe(Number.parseFloat(getComputedStyle(paragraph).getPropertyValue('--measure-reading')));
   expect(Math.abs(paragraphBox.left - headingBox.left)).toBeLessThanOrEqual(1);
   expect(Math.abs(tableBox.left - paragraphBox.left)).toBeLessThanOrEqual(1);
   expect(Math.abs(tableBox.right - paragraphBox.right)).toBeLessThanOrEqual(1);
+  expect(getComputedStyle(table).borderBlockStartWidth).toBe('1px');
+  expect(getComputedStyle(table).borderBlockEndWidth).toBe('1px');
+  expect(getComputedStyle(firstHeader).borderBlockEndWidth).toBe('1px');
+  expect(getComputedStyle(firstCell).borderBlockEndWidth).toBe('0px');
 
   // Outer column edges sit flush with the prose and row rules; inner column edges keep their spacing.
   expect(getComputedStyle(firstHeader).paddingInlineStart).toBe('0px');

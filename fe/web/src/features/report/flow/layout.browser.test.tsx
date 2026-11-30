@@ -1,0 +1,73 @@
+import { cleanup, render, within } from '@testing-library/react';
+import type { CDPSession } from '@vitest/browser-playwright';
+import { afterEach, expect, it } from 'vitest';
+import { cdp, page } from 'vitest/browser';
+import { flowProjectionSchema } from '../../../../../core/domain/report-flow.ts';
+import type { TrackReport } from '../../../../../core/domain/report.ts';
+import { templateViewsProjectionSchema } from '../../../../../core/domain/report-widget.ts';
+import '../../../styles/entry.css';
+import { ReportDocument } from '../document/public.tsx';
+
+afterEach(cleanup);
+
+it('folds four Flow layers at the report stage width left by a drawer at 1440px', async () => {
+  await page.viewport(1440, 900);
+  const flow = flowProjectionSchema.parse({ nodes: [
+    { id: 'plan', title: 'Plan', status: 'done', outcome: 'ok' },
+    { id: 'build', title: 'Build', status: 'done', outcome: 'ok', whenKind: 'after', after: [{ node: 'plan' }] },
+    { id: 'verify', title: 'Verify', status: 'running', model: 'GPT', whenKind: 'after', after: [{ node: 'build' }],
+      outcomeSummary: 'Checking the theme and geometry.',
+      gates: [{ label: 'theme:check', status: 'pass', detail: '412ms' },
+        { label: 'lint:css', status: 'pass', detail: '690ms' }] },
+    { id: 'review', title: 'Review', whenKind: 'after', after: [{ node: 'verify' }] },
+  ] });
+
+  const templateViews = templateViewsProjectionSchema.parse({ flow });
+  const report: TrackReport = { summary: '', body: '', blocks: [
+    { id: 'target', kind: 'prose', payload: { markdown: '# Target\n\nReview the Flow below.' } },
+    { id: 'findings', kind: 'prose', payload: { markdown: '# Findings\n\nReview the output.' } },
+  ] };
+  const stage = (inlineSize: number) => <div style={{ inlineSize }}>
+    <ReportDocument report={report} templateViews={templateViews} empty={null} />
+  </div>;
+  const view = render(stage(800));
+  const flowRegion = page.getByRole('region', { name: 'Flow', exact: true });
+  const region = await flowRegion.findElement() as HTMLElement;
+  const readLayers = () => [...region.querySelectorAll('[data-nc-flow-layer]')].map(layer => layer.getBoundingClientRect());
+  const rowCount = () => new Set(readLayers().map(layer => layer.top)).size;
+  expect(readLayers()).toHaveLength(4);
+  expect(rowCount()).toBe(1);
+  await expect.element(flowRegion.getByRole('button', { name: 'Plan', exact: true, pressed: false })).toHaveAccessibleDescription('Completed');
+
+  // The DOM snapshot includes generated counter text as painted by Chromium.
+  const session: CDPSession = cdp();
+  const { documents, strings } = await session.send('DOMSnapshot.captureSnapshot', { computedStyles: [] });
+  const painted = documents.flatMap(({ layout }) => layout.text.map(index => strings[index]).filter(Boolean));
+  expect(['Target', 'Findings'].map(heading => painted[painted.indexOf(heading) - 1])).toEqual(['01', '02']);
+
+  view.rerender(stage(640));
+  expect(rowCount()).toBe(2);
+  const [first, second, third, fourth] = readLayers();
+  expect(first.top).toBe(second.top);
+  expect(third.top).toBe(fourth.top);
+  expect(third.top).toBeGreaterThan(first.top);
+  expect(first.left).toBe(third.left);
+  expect(second.left).toBe(fourth.left);
+
+  const detail = within(region).getByRole('article', { name: 'Verify' });
+  const heading = within(detail).getByRole('heading', { name: 'Verify' });
+  expect(getComputedStyle(heading).fontSize).toBe('14px');
+  expect(getComputedStyle(detail).borderInlineStartStyle).toBe('solid');
+  expect(getComputedStyle(region).borderBlockStartWidth).toBe('1px');
+  expect(getComputedStyle(region).borderBlockEndWidth).toBe('1px');
+  expect(detail.getBoundingClientRect().bottom).toBeLessThan(region.getBoundingClientRect().bottom);
+  const gates = detail.querySelector<HTMLElement>('footer[aria-label="Gate verification citations"]')!;
+  expect(within(gates).getByText('Gates')).toBeTruthy();
+  expect(within(gates).getByText('theme:check').getBoundingClientRect().top)
+    .toBe(within(gates).getByText('lint:css').getBoundingClientRect().top);
+  expect(region.querySelectorAll('svg[data-nc-activity="working"]')).toHaveLength(1);
+  expect(region.textContent).not.toContain('Running');
+
+  view.rerender(stage(800));
+  expect(rowCount()).toBe(1);
+});

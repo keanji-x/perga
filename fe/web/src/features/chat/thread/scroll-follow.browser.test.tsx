@@ -278,7 +278,7 @@ it('retains expanded cross-page tool groups and an opened detail in the real bro
   await commands.wheelScroll('[data-nc-drawer-scroll]', -100000);
   await expect.poll(() => pane().scrollTop).toBe(0);
   const group = page.getByRole('group', { name: '2 tool calls' }).element();
-  await userEvent.click(group.querySelector<HTMLElement>(':scope > [role="button"]')!);
+  await userEvent.click(group.querySelector<HTMLElement>(':scope > button')!);
   await page.getByRole('button', { name: /retained-a/ }).click();
   await expect.element(page.getByText('Detail retained-a', { exact: true })).toBeVisible();
   const detail = document.querySelector('[data-nc-detail="retained-a"]');

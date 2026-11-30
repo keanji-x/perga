@@ -25,7 +25,7 @@ describe('PermissionModePill', () => {
       render(<PermissionModePill mode={mode} options={CODEX_OPTIONS} onChange={vi.fn()} />);
       const button = screen.getByRole('button', { name });
       expect(button.textContent).toBe(name);
-      expect(button.getAttribute('data-variant')).toBe('ghost');
+      expect(button.getAttribute('data-nc-variant')).toBe('ghost');
       expect(button.querySelectorAll('svg')).toHaveLength(0);
       const value = button.querySelector('span[data-nc-tone]');
       expect(value?.textContent).toBe(name.split(': ')[1]);
@@ -45,7 +45,7 @@ describe('PermissionModePill', () => {
       'Ask mePauses the turn to ask you.',
       'Full accessNo sandbox; never asks. Runs with your account\'s access.',
     ]);
-    expect(within(menu).getByRole('menuitem', { name: /^Full access/ }).getAttribute('data-variant')).toBe('destructive');
+    expect(within(menu).getByRole('menuitem', { name: /^Full access/ }).getAttribute('data-nc-variant')).toBe('destructive');
     expect(within(menu).getByRole('note').textContent).toBe('Applies from the next turn.');
   });
 

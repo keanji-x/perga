@@ -45,7 +45,9 @@ it('paints live connection changes without restarting the stream and reveals det
   const connected = screen.getByRole('button', { name: 'Connection status: Connected' });
   expect(getComputedStyle(connected.firstElementChild!).backgroundColor).not.toBe(red);
   const today = screen.getByRole('button', { name: 'Go to Today' }).getBoundingClientRect();
-  expect(connected.getBoundingClientRect().left).toBeGreaterThanOrEqual(today.right);
+  const account = screen.getByRole('button', { name: 'Account menu for You' }).getBoundingClientRect();
+  expect(connected.getBoundingClientRect().top).toBeGreaterThan(today.bottom);
+  expect(connected.getBoundingClientRect().left).toBeGreaterThan(account.right);
   await userEvent.hover(connected);
   await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('Connected'));
   await page.screenshot({ path: '../../../../test-results/perga-connection-connected.png' });

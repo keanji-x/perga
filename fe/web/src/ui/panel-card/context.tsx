@@ -1,16 +1,18 @@
+import { Button } from '../button/public.tsx';
+import type { ActivityState } from '../activity-indicator/public.tsx';
 import { useId, type ButtonHTMLAttributes, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
-import { useCollapsible } from '@astryxdesign/core/Collapsible';
-import { Button } from '@astryxdesign/core/Button';
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { useCollapsible } from '../collapsible/public.tsx';
+import { DropdownMenu } from '../menu/public.tsx';
 import { Icon, type IconName } from '../icon/public.tsx';
 import { ListText } from '../list-typography/public.tsx';
 import { SpringRotation } from '../motion/rotation.tsx';
+import grid from './companion.module.css';
 import styles from './context.module.css';
 
 type GroupContent = ReactNode | ((open: boolean) => ReactNode);
 
 /** One line and one optional overflow menu. Callers own content, actions and metadata. */
-export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu, menuLabel, selected = false, unread = false }: Readonly<{
+export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu, menuLabel, selected = false, unread = false, companion }: Readonly<{
   icon: IconName | ReactElement;
   label: ReactNode;
   metadata?: ReactNode;
@@ -20,24 +22,42 @@ export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu
   menuLabel?: string;
   selected?: boolean;
   unread?: boolean;
+  companion?: Readonly<{ child?: boolean; suffix?: ReactNode; disclosure?: ReactNode; activity?: ActivityState }>;
 }>) {
+  const menuButton = menu === undefined ? null : <DropdownMenu button={{
+    label: menuLabel ?? 'More options', icon: <Icon name="more" size="sm" />, isIconOnly: true,
+    variant: 'ghost', size: 'sm', className: companion === undefined ? styles.trigger : grid.trigger,
+  }} alignment="end" menuWidth="max-content">{menu}</DropdownMenu>;
+  const glyph = typeof icon === 'string' ? <Icon name={icon} size="sm" /> : icon;
+  if (companion !== undefined) return <div className={`${grid.row} ${companion.child ? grid.child : ''} ${selected ? styles.selected : ''}`}>
+    <button {...buttonProps} type="button" className={grid.open} data-nc-companion-activity={companion.activity}>
+      <span className={companion.child ? grid.rail : grid.icon} aria-hidden="true">{companion.child ? null : glyph}</span>
+      <span className={grid.label}>
+        <span className={grid.name}>{label}</span>
+        {companion.suffix === undefined ? null : <span className={grid.suffix}>{companion.suffix}</span>}
+      </span>
+      {metadata}
+      <span className={grid.status} aria-hidden="true">{trailing}</span>
+    </button>
+    {menuButton !== null && <span className={`${grid.menu} ${companion.disclosure === undefined ? grid.action : grid.branchMenu}`}>{menuButton}</span>}
+    {companion.disclosure}
+  </div>;
   return <div className={`${styles.item} ${selected ? styles.selected : ''}`}>
     <button {...buttonProps} type="button" className={`${styles.open} ${menu === undefined ? '' : styles.withMenu} ${trailing === undefined ? '' : styles.withTrailing}`}>
-      {typeof icon === 'string' ? <Icon name={icon} size="sm" /> : icon}
+      {glyph}
       <ListText tone="primary" emphasis={unread ? 'medium' : undefined} className={styles.name}>{label}</ListText>
       {metadata}
       {trailing === undefined ? null : <span className={styles.trailing} aria-hidden="true">{trailing}</span>}
     </button>
     {menu !== undefined && <span className={styles.menu}>
-      <DropdownMenu button={{ label: menuLabel ?? 'More options', icon: <Icon name="more" size="sm" />, isIconOnly: true,
-        variant: 'ghost', size: 'sm', className: styles.trigger }} alignment="end" menuWidth="max-content">{menu}</DropdownMenu>
+      {menuButton}
     </span>}
   </div>;
 }
 
 /** Shared group title, disclosure, spacing and optional host action.
  * A content callback lets the owner admit or retain content from the current open state. */
-export function ContextGroup({ title, children, collapsible = false, open, onOpenChange, count, action, secondaryAction, secondaryActionVisibility = 'intent', actionVisibility = 'intent' }: Readonly<{
+export function ContextGroup({ title, children, collapsible = false, open, onOpenChange, count, action, secondaryAction, secondaryActionVisibility = 'intent', actionVisibility = 'intent', companion }: Readonly<{
   title: string;
   children: GroupContent;
   /** Controls mode preserves a region heading, including when header actions are absent. */
@@ -49,7 +69,16 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
   secondaryAction?: ReactNode;
   secondaryActionVisibility?: 'intent' | 'always';
   actionVisibility?: 'intent' | 'always';
+  companion?: 'conversations' | 'workbench';
 }>) {
+  if (companion === 'conversations') return <section aria-label={title}>
+    <div className={`${grid.row} ${grid.heading}`}>
+      <h2 className={grid.eyebrow}>{title}</h2>
+      <span className={grid.status}>{secondaryAction}</span>
+      <span className={grid.action}>{action}</span>
+    </div>
+    <div className={grid.scroll}>{typeof children === 'function' ? children(true) : children}</div>
+  </section>;
   const heading = <ListText as="h2" tone="secondary" emphasis="medium" className={styles.title}>
     {title}{count === undefined ? null : ` · ${count}`}
   </ListText>;
@@ -57,7 +86,8 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
     {secondaryAction === undefined ? null : <span className={`${styles.action} ${secondaryActionVisibility === 'always' ? styles.alwaysAction : ''}`}>{secondaryAction}</span>}
     {action === undefined ? null : <span className={`${styles.action} ${actionVisibility === 'always' ? styles.alwaysAction : ''}`}>{action}</span>}
   </span>;
-  if (collapsible) return <GroupDisclosure title={title} heading={heading} actions={actions} open={open} onOpenChange={onOpenChange}>{children}</GroupDisclosure>;
+  if (collapsible) return <GroupDisclosure title={title} heading={heading} actions={actions} open={open} onOpenChange={onOpenChange}
+    workspace={companion === 'workbench'}>{children}</GroupDisclosure>;
   return <section className={styles.group} aria-label={title}>
     <div className={styles.head}>{heading}{actions}</div>
     {typeof children === 'function' ? children(true) : children}
@@ -65,13 +95,14 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
 }
 
 /** Collapsible groups retain ordinary children; callback children own their mounting policy. */
-function GroupDisclosure({ title, heading, actions, children, open, onOpenChange }: Readonly<{
+function GroupDisclosure({ title, heading, actions, children, open, onOpenChange, workspace }: Readonly<{
   title: string;
   heading: ReactNode;
   actions: ReactNode;
   children: GroupContent;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  workspace: boolean;
 }>) {
   const headingId = useId();
   const contentId = useId();
@@ -80,6 +111,26 @@ function GroupDisclosure({ title, heading, actions, children, open, onOpenChange
     isOpen: onOpenChange === undefined ? undefined : open,
     onOpenChange,
   } });
+  const content = <div id={contentId} hidden={!disclosure.isOpen}>
+    {typeof children === 'function' ? children(disclosure.isOpen) : children}
+  </div>;
+  if (workspace) return <section className={`${styles.group} ${grid.workspace}`} aria-label={title}>
+    <div className={`${grid.row} ${grid.heading}`}><p className={grid.eyebrow}>Workspace</p></div>
+    <div className={grid.row}>
+      <h2 className={grid.workbenchHeading}>
+        <button type="button" className={`${grid.open} ${grid.workbenchToggle}`} aria-expanded={disclosure.isOpen}
+          aria-controls={contentId} onClick={disclosure.toggle}>
+          <span className={grid.icon}><Icon name="terminal" size="sm" /></span>
+          <span className={grid.name}>{title}</span>
+          <SpringRotation className={grid.action} angle={disclosure.isOpen ? 90 : 0}>
+            <Icon name="chevron-right" size="sm" />
+          </SpringRotation>
+        </button>
+      </h2>
+      <span className={grid.workbenchActions}>{actions}</span>
+    </div>
+    {content}
+  </section>;
   return <section className={styles.group} aria-label={title}>
     <div className={`${styles.head} ${styles.disclosureHead}`}>
       <div id={headingId} className={styles.disclosureHeading}>{heading}</div>
@@ -89,31 +140,43 @@ function GroupDisclosure({ title, heading, actions, children, open, onOpenChange
       </button>
       <span className={styles.disclosureActions}>{actions}</span>
     </div>
-    <div id={contentId} hidden={!disclosure.isOpen}>
-      {typeof children === 'function' ? children(disclosure.isOpen) : children}
-    </div>
+    {content}
   </section>;
 }
 
 /** Shared card inset and an optional fallback toolbar when the host has no action header. */
-export function ContextFrame({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return <div className={styles.frame}>
+export function ContextFrame({ children, action, companion = false }: { children: ReactNode; action?: ReactNode; companion?: boolean }) {
+  return <div className={`${styles.frame} ${companion ? grid.frame : ''}`}>
     {action === undefined ? null : <div className={styles.frameHead}><span className={styles.frameAction}>{action}</span></div>}{children}
   </div>;
 }
 
 /** Same system action box as row menus and disclosure slots. */
-export function ContextAction({ label, tooltip, icon, onClick }: { label: string; tooltip?: string; icon: IconName; onClick: () => void }) {
+export function ContextAction({ label, tooltip, icon, onClick, companion = false }: {
+  label: string; tooltip?: string; icon: IconName; onClick: () => void; companion?: boolean;
+}) {
   return <Button label={label} tooltip={tooltip} icon={<Icon name={icon} size="sm" />} isIconOnly variant="ghost" size="sm"
-    className={styles.trigger} onClick={onClick} />;
+    className={companion ? grid.trigger : styles.trigger} onClick={onClick} />;
+}
+
+export function ContextBranchToggle({ label, controls, expanded, onToggle }: {
+  label: string; controls: string; expanded: boolean; onToggle: () => void;
+}) {
+  return <button type="button" className={grid.action} aria-label={label} aria-controls={controls} aria-expanded={expanded} onClick={onToggle}>
+    <SpringRotation className={grid.icon} angle={expanded ? 90 : 0}><Icon name="chevron-right" size="sm" /></SpringRotation>
+  </button>;
+}
+
+export function ContextMoreRow({ label, onClick }: { label: string; onClick: () => void }) {
+  return <li className={`${grid.row} ${grid.child} ${grid.more}`}>
+    <button type="button" className={grid.open} onClick={onClick}>
+      <span className={grid.rail} aria-hidden="true" />
+      <span className={grid.name}>{label}</span>
+    </button>
+  </li>;
 }
 
 /** Shared eight-row scroll bound. Headers and their actions stay outside the list. */
 export function ContextList({ className, ...props }: Readonly<HTMLAttributes<HTMLUListElement>>) {
   return <ul {...props} className={[styles.list, className].filter(Boolean).join(' ')} />;
-}
-
-/** The shared end-slot geometry for a compact status glyph. */
-export function ContextIconSlot({ children }: Readonly<{ children: ReactNode }>) {
-  return <span className={styles.endSlot}>{children}</span>;
 }

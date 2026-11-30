@@ -1,8 +1,6 @@
 // Anchored floating card for mobile session model, reasoning effort, and permission mode.
-// Built on Astryx Popover (presentation="popover", placement="above") so layer stacking,
-// Escape dismissal, outside light-dismiss, and focus restoration share one runtime contract.
 
-import { Popover } from '@astryxdesign/core/Popover';
+import { Popover } from '../../../ui/popover/public.tsx';
 import type { KeyboardEvent } from 'react';
 import type { PermissionModeOptionDto } from '../../../../../core/api/perga-v1.ts';
 import type { ModelSelection } from '../../../../../core/domain/conversation.ts';
@@ -366,35 +364,27 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
 
   return (
     <Popover
-      presentation="popover"
       placement="above"
       alignment="start"
       width="min(calc(100vw - var(--space-6)), 23rem)"
-      padding={0}
       label="Session model and mode"
       hasCloseButton={false}
-      className={styles.popoverSurface}
       isOpen={open && !triggerDisabled}
       onOpenChange={(next) => setOpen(next && !triggerDisabled)}
       isEnabled={!triggerDisabled}
       content={cardContent}
     >
-      {({ ref, onClick, ...ariaProps }) => (
-        <button
-          ref={ref}
-          type="button"
-          className={`${styles.trigger} ${open ? styles.triggerOpen : ''}`}
-          aria-label={`Session model and mode: ${triggerLabel}`}
-          disabled={triggerDisabled}
-          {...ariaProps}
-          onClick={(event) => onClick(event)}
-        >
-          <span className={styles.triggerText}>{triggerLabel}</span>
-          <span className={styles.triggerChevron} aria-hidden="true">
-            <Icon name="chevron-down" size="sm" />
-          </span>
-        </button>
-      )}
+      <button
+        type="button"
+        className={`${styles.trigger} ${open ? styles.triggerOpen : ''}`}
+        aria-label={`Session model and mode: ${triggerLabel}`}
+        disabled={triggerDisabled}
+      >
+        <span className={styles.triggerText}>{triggerLabel}</span>
+        <span className={styles.triggerChevron} aria-hidden="true">
+          <Icon name="chevron-down" size="sm" />
+        </span>
+      </button>
     </Popover>
   );
 }

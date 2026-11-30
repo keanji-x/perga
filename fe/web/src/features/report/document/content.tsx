@@ -7,6 +7,7 @@ import { parseReportSourceLink, type ReportSourceLinkTarget } from '../../../../
 import { reportTextReferences, qualifiedReportFileReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import { isImagePath, useReportFileResource } from '../../../systems/fs-viewers/public.tsx';
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
+import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public.tsx';
 import { MarkdownBlocks } from '../../../ui/markdown/public.tsx';
 import { ReportLinkPreview, ReportSourceLinkPreview, externalPreviewUrl, type ReportLinkPreviewResources, type PreviewDestination } from '../link-preview/public.tsx';
 import type { ReportSourceInsertion } from '../source/placement.ts';
@@ -14,7 +15,7 @@ import styles from './document.module.css';
 
 type ProseOptions = Omit<ReportTextContext, 'referenceRepository'> & Readonly<{
   referenceRepository?: ReferenceRepository | null;
-  compact?: boolean;
+  density?: ProseDensity;
 }>;
 
 /** Standalone reports/previews use the same preparation without retaining navigation capabilities. */
@@ -22,20 +23,20 @@ export function ProseBlock({ markdown, blockId, ...options }: ProseOptions & Rea
   markdown: string; blockId: string | null;
 }>) {
   const prepared = useMemo(() => prepareProse(markdown, blockId), [markdown, blockId]);
-  return <PreparedProseBlock prepared={prepared} {...options} />;
+  return <PreparedProseBlock prepared={prepared} density="document" {...options} />;
 }
 
 function PreviewProse({ markdown, referenceContext, ...options }: ProseOptions & Readonly<{
   markdown: string; referenceContext: PreviewReferenceContext;
 }>) {
   const prepared = useMemo(() => preparePreviewProse(markdown, referenceContext), [markdown, referenceContext]);
-  return <PreparedProseBlock {...options} prepared={prepared.prose} referenceRepository={prepared.referenceRepository} />;
+  return <PreparedProseBlock density="compact" {...options} prepared={prepared.prose} referenceRepository={prepared.referenceRepository} />;
 }
 
 /** The rendered half consumes prepared syntax; admission and live callbacks remain current. */
 export function PreparedProseBlock({
   prepared, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
-  referenceRepository = null, compact = false, destinationMode = 'interactive', sourceInsertion, highlightLines,
+  referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines,
 }: ProseOptions & Readonly<{ prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange }>) {
   const { result } = prepared;
   const highlightStart = highlightLines?.start;
@@ -51,7 +52,8 @@ export function PreparedProseBlock({
     return selection.blocks.size > 0 || selection.listItems.size > 0 ? selection : null;
   }, [prepared.source, result, highlightStart, highlightEnd]);
 
-  if (result.status === 'failed') return <><pre className={styles.raw}>{prepared.source}</pre>{sourceInsertion?.content}</>;
+  const prose = (content: ReactNode) => density === undefined ? content : <Prose density={density}>{content}</Prose>;
+  if (result.status === 'failed') return prose(<><pre className={proseClasses.raw}>{prepared.source}</pre>{sourceInsertion?.content}</>);
   const { ast, headingIds } = result;
   if (ast.children.length === 0) return sourceInsertion?.content ?? null;
   const context: ReportTextContext = { onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
@@ -89,12 +91,12 @@ export function PreparedProseBlock({
       return content;
     }}
     presentation={{
-      classes: { paragraph: styles.p, list: styles.list, item: styles.item, check: styles.check,
-        quote: styles.quote, inlineCode: styles.inlineCode, strong: styles.strong,
-        tableWrap: styles.tableWrap, table: styles.table, cell: styles.cell, rule: styles.rule },
+      classes: proseClasses,
       heading: (depth, offset, children) => depth === 1
-        ? <h2 className={styles.h1} id={headingIds.get(offset)}><span className={styles.headingText}>{children}</span></h2>
-        : <h3 className={styles.h2} id={headingIds.get(offset)}>{children}</h3>,
+        ? <h2 className={density === 'compact' ? proseClasses.section : `${proseClasses.chapter} ${styles.h1}`} id={headingIds.get(offset)}>
+            <span className={styles.headingText}>{children}</span>
+          </h2>
+        : <h3 className={density === 'compact' ? proseClasses.minor : proseClasses.section} id={headingIds.get(offset)}>{children}</h3>,
       text: (value, inLink) => inLink ? value : <PlainReportText text={value} context={context} />,
       inlineCode: (value, inLink, body) => inLink || !qualifiedReportFileReference(value) ? body
         : <Destination destination={value} label={value} body={body} context={context} />,
@@ -102,7 +104,7 @@ export function PreparedProseBlock({
       image: (destination, alt, inLink) => <ReportImage destination={destination} alt={alt} context={{ ...context, inLink }} />,
     }}
   />;
-  return compact ? <div className={styles.field}>{rendered}</div> : rendered;
+  return prose(rendered);
 }
 
 export type ReportTextContext = Readonly<{

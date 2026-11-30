@@ -72,6 +72,11 @@ The public-symbol syntax table is exhaustive over the enumerated statement forms
 | nested `export namespace NS { export const X }` | registered escape: `X` is nested under `NS`, not a top-level named export |
 | ambient `declare module` / `declare global` exports | registered escape: declarations augment external/global types rather than publish a runtime module export |
 
+The `no-astryx` fixture supplies an importable replacement package so the
+retired scope is rejected even if a dependency install would resolve it.
+The Core case covers a package root and the UI case covers a dynamic subpath.
+A computed package specifier has the same static-analysis limit described below.
+
 The package-import syntax table is also exhaustive for literal package sources:
 
 | Package shape | Decision |

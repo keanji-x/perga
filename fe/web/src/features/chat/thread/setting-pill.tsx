@@ -1,8 +1,8 @@
-import { Divider } from '@astryxdesign/core/Divider';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { Icon } from '../../../ui/icon/public.tsx';
+import { Divider } from '../../../ui/divider/public.tsx';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
+import { SupportingText } from '../../../ui/typography/public.tsx';
 
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
@@ -25,8 +25,6 @@ export function useEscapeFocus(open: boolean, setOpen: (open: boolean) => void, 
   }, [open, cancelRestore]);
 
   const onOpenChange = (next: boolean) => {
-    // Controlled Astryx layers acknowledge a close again from onHide. Keep that
-    // acknowledgement from cancelling the restore for the same Escape.
     if (next !== open) cancelRestore();
     setOpen(next);
   };
@@ -97,7 +95,7 @@ function SettingPill<Value extends string>({
   note?: string;
   isDisabled: boolean;
   unavailableOption?: Value;
-  /** Optional explanation shown on hover/focus; Astryx 0.7 keeps disabled buttons focusable via `aria-disabled`. */
+  /** Explanation shown on hover or focus of the disabled button. */
   tooltip?: string;
   placement: 'above' | 'below';
   alignment?: 'start' | 'end';
@@ -119,10 +117,10 @@ function SettingPill<Value extends string>({
         hasChevron={false}
         button={{
           label,
-          children: <Text type="inherit" color="inherit" maxLines={1}>
+          children: <span>
             {`${name}: `}
             <span className={styles.settingValue} data-nc-tone={tone}>{current.label}</span>
-          </Text>,
+          </span>,
           'data-nc-tone': tone,
           variant: 'ghost',
           size: 'sm',
@@ -132,17 +130,16 @@ function SettingPill<Value extends string>({
         }}
       >
         {(Object.keys(options) as Value[]).map((option) => (
-          /* A node, not a string: Astryx cuts a string description to one line, and Full access's says what it risks. */
           <Choice key={option} label={options[option].label}
             variant={options[option].tone === 'danger' ? 'destructive' : 'default'}
-            description={<Text type="inherit" color="inherit">{options[option].description}</Text>}
+            description={options[option].description}
             isSelected={value === option} isDisabled={option === unavailableOption} onSelect={() => { if (option !== value) onChange(option); }} />
         ))}
         {note !== undefined && (
           <>
             <Divider />
             <div className={styles.settingNote} role="note">
-              <Text type="supporting">{note}</Text>
+              <SupportingText>{note}</SupportingText>
             </div>
           </>
         )}
@@ -165,13 +162,12 @@ function Choice({
     <DropdownMenuItem
       label={label}
       variant={variant}
-      className={variant === 'destructive' ? styles.destructiveChoice : undefined}
       description={description}
       onClick={onSelect}
       isDisabled={isDisabled}
       endContent={isSelected ? (
         <>
-          <AstryxIcon icon="check" size="sm" color={variant === 'destructive' ? 'error' : 'accent'} />
+          <Icon name="check" size="sm" tone={variant === 'destructive' ? 'error' : 'accent'} />
           <VisuallyHidden>Selected</VisuallyHidden>
         </>
       ) : undefined}

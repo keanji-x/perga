@@ -122,9 +122,8 @@ export function TrackRow(props: TrackRowProps) {
       )}
       <span className={styles.titleRow}>
         {hourLabel !== undefined && <span className={styles.hour}>{hourLabel}</span>}
-        <ListText tone={presentation?.tone ?? "primary"} emphasis={active ? 'selected' : variant === 'default' ? 'medium' : undefined}
-          className={styles.title} title={renderReportPreview === undefined ? title : undefined}
-          fadeOverflow={variant === 'rail' && (actions !== undefined || activity !== 'quiet')}><TrackTitle track={track} /></ListText>
+        <ListText tone={presentation?.tone ?? "primary"} activity={activity} emphasis={active ? 'selected' : undefined}
+          className={styles.title} title={renderReportPreview === undefined ? title : undefined}><TrackTitle track={track} /></ListText>
       </span>
       {!detachedStatus && (
         <span className={styles.age}>{relativeTime(track.updatedAt, now)}</span>
@@ -155,7 +154,7 @@ export function TrackRow(props: TrackRowProps) {
           aria-pressed={pinned}
           onClick={() => onSetPinned(track.id, !pinned)}
         >
-          <Icon name="arrow-up" size="sm" />
+          <Icon name="pin" size="sm" />
         </button>
       )}
       {actions !== undefined && <span className={`${styles.menuSlot} ${variant === 'rail' ? rowLayout('inner') : ''}`}>

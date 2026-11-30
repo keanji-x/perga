@@ -1,5 +1,5 @@
+import { Banner } from '../../ui/banner/public.tsx';
 import { queryKeys } from '../providers/query-keys.ts';
-import { Banner } from '@astryxdesign/core/Banner';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback,useEffect,useRef } from 'react';

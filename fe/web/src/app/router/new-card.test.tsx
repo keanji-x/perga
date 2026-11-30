@@ -102,20 +102,11 @@ function setup({ createFails = false, deferCreate = false, answers = [] as reado
 async function pickKind(label: string) {
   const hide = screen.queryByRole('button', { name: 'Hide terminal' });
   if (hide !== null) await userEvent.click(hide);
-  const trigger = await screen.findByRole('button', { name: 'Tools' });
-  /* The popover's close from the previous cycle can land after the next click and
-       read as a close, so the click is retried until the menu is actually showing. */
-  await waitFor(async () => {
-    if (screen.queryByRole('menuitem', { name: label }) !== null) return;
-    await userEvent.click(trigger);
-    expect(screen.queryByRole('menuitem', { name: label })).not.toBeNull();
-  });
-  await userEvent.click(screen.getByRole('menuitem', { name: label }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Tools' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: label }));
 }
 
 beforeEach(() => {
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
   Element.prototype.scrollIntoView = vi.fn();
 });
 

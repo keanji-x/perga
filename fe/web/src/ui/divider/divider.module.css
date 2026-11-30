@@ -1,0 +1,23 @@
+@layer ui {
+  .rule {
+    inline-size: 100%;
+    margin: 0;
+    border: 0;
+    border-block-start: var(--rule-hairline) solid var(--hairline);
+  }
+
+  .labeled {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-3);
+    font: var(--type-metadata);
+  }
+
+  .labeled::before,
+  .labeled::after {
+    content: '';
+    flex: 1;
+    border-block-start: var(--rule-hairline) solid var(--hairline);
+  }
+}

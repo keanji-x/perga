@@ -26,11 +26,12 @@ it('ticks only a running lastTurn and shows duration alongside completion timest
   const completedAtMs = Date.UTC(2026, 10, 24, 6, 32, 8);
   view.rerender(<CurrentStatusNotice lastTurn={{ ...turn, status: 'completed', startedAtMs: completedAtMs - 83_000, completedAtMs }} copyAction={null} regenerateAction={null} />);
   const doneStatus = screen.getByRole('status', { name: 'Current response status' });
-  expect(doneStatus.textContent).toContain('Done');
+  expect(doneStatus.hasAttribute('data-nc-colophon')).toBe(true);
   expect(doneStatus.textContent).toContain('1m 23s');
   const time = doneStatus.querySelector('time')!;
   expect(time.checkVisibility()).toBe(true);
-  expect(time.textContent).toBe(`Ended ${formatTurnTimestamp(completedAtMs)}`);
+  expect(time.textContent).toMatch(/^\d{2}:\d{2}$/);
+  expect(time.getAttribute('aria-label')).toBe(`Ended at ${formatTurnTimestamp(completedAtMs)}`);
   expect(time.getAttribute('datetime')).toBe(new Date(completedAtMs).toISOString());
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -83,9 +84,9 @@ it.each([390, 1280])('shows persisted duration and completion timestamp for ever
   );
 
   const historical = screen.getByRole('status', { name: 'Historical response status' });
-  expect(historical.textContent).toContain('Done');
+  expect(historical.hasAttribute('data-nc-colophon')).toBe(true);
   expect(historical.textContent).toContain('45s');
-  expect(historical.querySelector('time')?.textContent).toBe(`Ended ${formatTurnTimestamp(dayOneEnd)}`);
+  expect(historical.querySelector('time')?.getAttribute('aria-label')).toBe(`Ended at ${formatTurnTimestamp(dayOneEnd)}`);
   expect(historical.querySelector('time')?.checkVisibility()).toBe(true);
 
   const current = screen.getByRole('status', { name: 'Current response status' });
@@ -116,7 +117,7 @@ it.each([390, 1280])('shows persisted duration and completion timestamp for ever
 
   const historicalBars = screen.getAllByRole('status', { name: 'Historical response status' });
   expect(historicalBars).toHaveLength(2);
-  expect(historicalBars[0]?.querySelector('time')?.textContent).toBe(`Ended ${formatTurnTimestamp(dayOneEnd)}`);
+  expect(historicalBars[0]?.querySelector('time')?.getAttribute('aria-label')).toBe(`Ended at ${formatTurnTimestamp(dayOneEnd)}`);
   expect(historicalBars[1]?.querySelector('time')?.textContent).toBe(`Ended ${formatTurnTimestamp(dayTwoEnd)}`);
   expect(screen.getByRole('status', { name: 'Current response status' }).querySelector('time')).toBeNull();
   expect(document.documentElement.scrollWidth).toBe(width);

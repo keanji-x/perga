@@ -1,0 +1,14 @@
+@layer ui {
+  .key {
+    display: inline-grid;
+    min-inline-size: var(--control-h-sm);
+    min-block-size: var(--control-h-sm);
+    place-items: center;
+    padding-inline: var(--space-1);
+    border: var(--rule-hairline) solid var(--hairline);
+    border-radius: var(--radius-sm);
+    background: var(--surface-code);
+    color: var(--text-2);
+    font: var(--type-mono-meta);
+  }
+}

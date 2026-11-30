@@ -29,8 +29,8 @@ export function SidebarTrackReportPreview({ trackId, transport, unauthorized, on
 function ReportText({ document }: Readonly<{ document: ReportDocumentDto }>) {
   const report = readReportDocument(document);
   const prose = report?.blocks?.flatMap(block => block.kind === 'prose' && block.payload.markdown.trim() !== ''
-    ? <ProseBlock key={block.id} markdown={block.payload.markdown} blockId={null} compact destinationMode="inert" /> : []) ?? [];
+    ? <ProseBlock key={block.id} markdown={block.payload.markdown} blockId={null} density="compact" destinationMode="inert" /> : []) ?? [];
   if (prose.length > 0) return prose;
   const text = report?.body || report?.summary;
-  return text ? <ProseBlock markdown={text} blockId={null} compact destinationMode="inert" /> : <p>No report text yet.</p>;
+  return text ? <ProseBlock markdown={text} blockId={null} density="compact" destinationMode="inert" /> : <p>No report text yet.</p>;
 }

@@ -1,7 +1,7 @@
+import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public.tsx';
 import { MarkdownBlocks, markdownInlineText } from '../../../ui/markdown/public.tsx';
 import { parse, sanitizeAstPolicy } from '../../../../../core/markdown/public.ts';
 import { createElement, memo, useMemo, type ReactNode } from 'react';
-import { useTranslator } from '@astryxdesign/core/i18n';
 import { usePortalLightbox } from '../../../ui/lightbox/public.tsx';
 import { GitHubPreviewLink, useGitHubPreviewsEnabled } from '../../../systems/github-links/public.tsx';
 
@@ -21,7 +21,6 @@ export type ReplyImageFiles = Readonly<{
 function ReplyImage({ src, alt, inLink, imageFiles }: {
   src: string; alt: string; inLink: boolean; imageFiles: ReplyImageFiles | null;
 }) {
-  const t = useTranslator();
   const [failed, setFailed] = useState(false);
   // Preserve network images; local destinations must go through the Track-scoped port.
   const remote = /^(https?:\/\/|\/\/)/i.test(src);
@@ -43,8 +42,8 @@ function ReplyImage({ src, alt, inLink, imageFiles }: {
         type="button"
         className={styles.imageButton}
         aria-haspopup="dialog"
-        aria-label={alt === '' ? t('@astryx.thumbnail.open', { accessibleName: t('@astryx.thumbnail.fallbackName') }) : undefined}
-        onClick={() => lightbox.open()}
+        aria-label={alt === '' ? 'Open Thumbnail' : undefined}
+        onClick={event => lightbox.open(0, event.currentTarget)}
       >
         {image}
       </button>
@@ -54,10 +53,10 @@ function ReplyImage({ src, alt, inLink, imageFiles }: {
 }
 
 /** Stored and streamed replies share one renderer and Track-scoped capabilities. */
-export const Reply = memo(function Reply({ text, imageFiles, renderLink }: { text: string; imageFiles: ReplyImageFiles | null; renderLink?: ReplyLinkRenderer }) {
+export const Reply = memo(function Reply({ text, density = 'compact', imageFiles, renderLink }: { text: string; density?: ProseDensity; imageFiles: ReplyImageFiles | null; renderLink?: ReplyLinkRenderer }) {
   const previewsEnabled = useGitHubPreviewsEnabled();
   const result = useMemo(() => parse(text), [text]);
-  if (result.status === 'failed') return <pre className={styles.raw}>{text}</pre>;
+  if (result.status === 'failed') return <Prose density={density}><pre className={proseClasses.raw}>{text}</pre></Prose>;
   const ast = sanitizeAstPolicy(result.value, { rawHtml: 'literal' });
   const headingIds = new Map<number, string>();
   const counts = new Map<string, number>();
@@ -69,11 +68,12 @@ export const Reply = memo(function Reply({ text, imageFiles, renderLink }: { tex
     counts.set(slug, count + 1);
     headingIds.set(block.position.start.offset, count === 0 ? slug : `${slug}-${count}`);
   }
-  return <MarkdownBlocks blocks={ast.children} presentation={{
-    classes: { paragraph: styles.paragraph, list: styles.list, item: styles.item, check: styles.check,
-      quote: styles.quote, inlineCode: styles.inlineCode, tableWrap: styles.tableWrap, table: styles.table,
-      cell: styles.cell, rule: styles.rule },
-    heading: (depth, offset, children) => createElement(`h${Math.min(depth + 2, 6)}`, { id: headingIds.get(offset), className: `${styles.heading} ${depth <= 3 ? styles.majorHeading : styles.minorHeading}` }, children),
+  return <Prose density={density}><MarkdownBlocks blocks={ast.children} presentation={{
+    classes: proseClasses,
+    heading: (depth, offset, children) => createElement(`h${Math.min(depth + 2, 6)}`, {
+      id: headingIds.get(offset),
+      className: depth === 1 ? proseClasses.chapter : depth === 2 ? proseClasses.section : proseClasses.minor,
+    }, children),
     link: (href, _label, children) => {
       // Browsers ignore control characters within a scheme. Never turn unsafe destinations into links.
       const normalized = Array.from(href).filter(char => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127).join('').trim();
@@ -84,5 +84,5 @@ export const Reply = memo(function Reply({ text, imageFiles, renderLink }: { tex
       return <a className={styles.link} href={normalized} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>;
     },
     image: (src, alt, inLink) => <ReplyImage key={src} src={src} alt={alt} inLink={inLink} imageFiles={imageFiles} />,
-  }} />;
+  }} /></Prose>;
 });

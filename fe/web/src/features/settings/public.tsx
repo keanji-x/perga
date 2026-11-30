@@ -1,10 +1,7 @@
-import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { Divider as AstryxDivider } from '@astryxdesign/core/Divider';
-import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
-import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { SideNav as AstryxSideNav, SideNavItem as AstryxSideNavItem } from '@astryxdesign/core/SideNav';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { VisuallyHidden } from '../../ui/visually-hidden/public.tsx';
+import { MetadataList, MetadataListItem } from '../../ui/list/public.tsx';
+import { Button, ButtonLink, IconButton } from '../../ui/button/public.tsx';
+import { Divider } from '../../ui/divider/public.tsx';
 import { useEffect, type ReactNode } from 'react';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
@@ -33,15 +30,19 @@ export function SettingsSurface({ presentation, section, sections = SETTINGS_SEC
   return (
     <div className={`${styles.surface} ${presentation === 'desktop' ? '' : styles.mobileSurface} ${presentation === 'mobile-detail' ? styles.mobileDetail : ''}`}>
       {presentation === 'mobile-index' && <SettingsIndex sections={sections} onSelectSection={onSelectSection} />}
-      {presentation === 'desktop' && <AstryxSideNav aria-label="Settings sections" className={styles.sectionNav}>
-        {sections.map((entry) => (
-          <AstryxSideNavItem key={entry.id} label={entry.label} icon={<Icon name={entry.icon} size="sm" />}
-            isSelected={entry.id === section} aria-current={entry.id === section ? 'page' : undefined}
-            onClick={() => onSelectSection(entry.id)} />
-        ))}
-      </AstryxSideNav>}
+      {presentation === 'desktop' && <nav aria-label="Settings sections" className={styles.sectionNav}>
+        <ul className={styles.sectionList}>
+          {sections.map((entry) => <li key={entry.id}>
+            <button type="button" className={styles.sectionLink} data-nc-role="row"
+              aria-current={entry.id === section ? 'page' : undefined} onClick={() => onSelectSection(entry.id)}>
+              <Icon name={entry.icon} size="sm" />
+              {entry.label}
+            </button>
+          </li>)}
+        </ul>
+      </nav>}
       {presentation === 'desktop' && onClose !== undefined && (
-        <AstryxIconButton className={styles.close} icon={<Icon name="close" size="sm" />}
+        <IconButton className={styles.close} icon={<Icon name="close" size="sm" />}
           label="Close" variant="ghost" size="sm" onClick={onClose} />
       )}
       <div className={styles.pane} hidden={presentation === 'mobile-index'}>
@@ -114,27 +115,26 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
 
   return (
     <section className={styles.settingsSection} aria-labelledby="nc-settings-updates">
-      <AstryxHeading level={4} className={styles.eyebrow} id="nc-settings-updates">Updates</AstryxHeading>
+      <h4 className={styles.eyebrow} id="nc-settings-updates">Updates</h4>
       <div className={styles.updateRow}>
         <span className={styles.updateDescription} role="status">{status}</span>
         {queued === null && <div className={styles.updateControls}>
           {confirming ? <>
-            <AstryxButton label="Confirm update" variant="primary" size="sm" isDisabled={blocked}
+            <Button label="Confirm update" variant="primary" size="sm" isDisabled={blocked}
               onClick={() => {
                 setConfirmTag(null);
                 onApply(applicable.latestTag, true);
               }} />
-            <AstryxButton label="Cancel" variant="secondary" size="sm" onClick={() => setConfirmTag(null)} />
+            <Button label="Cancel" variant="secondary" size="sm" onClick={() => setConfirmTag(null)} />
           </> : <>
-            <AstryxButton label={checkLabel} variant="secondary" size="sm" isLoading={checking} isDisabled={blocked} onClick={onCheck} />
-            {applicable !== null && <AstryxButton label="Pull & update" variant="primary" size="sm"
-              isDisabled={blocked || checking} isLoading={applying} onClick={() => {
+            <Button label={checkLabel} variant="secondary" size="sm" busy={checking} isDisabled={blocked} onClick={onCheck} />
+            {applicable !== null && <Button label="Pull & update" variant="primary" size="sm"
+              isDisabled={blocked || checking} busy={applying} onClick={() => {
                 if (applicable.restartTermBridge === false) onApply(applicable.latestTag, false);
                 else setConfirmTag(applicable.latestTag);
               }} />}
             {result !== null && !result.canApply && result.htmlUrl.startsWith('https://') &&
-              <AstryxButton label="View on GitHub" variant="ghost" size="sm"
-                href={result.htmlUrl} target="_blank" rel="noopener noreferrer" />}
+              <ButtonLink variant="ghost" size="sm" href={result.htmlUrl} target="_blank" rel="noopener noreferrer">View on GitHub</ButtonLink>}
           </>}
         </div>}
       </div>
@@ -194,23 +194,23 @@ export function AboutPane({ system, updates }: Readonly<{
           <span className={styles.brandName}>Perga</span>
           <span className={styles.brandVersion}>{__NC_VERSION__}</span>
         </div>
-        <AstryxButton className={styles.copyDiagnostics} label={copyLabel} variant="secondary" size="sm"
+        <Button className={styles.copyDiagnostics} label={copyLabel} variant="secondary" size="sm"
           icon={<Icon name={copyStatus === 'copied' ? 'check' : 'copy'} size="sm" />}
-          isLoading={copyStatus === 'copying'} onClick={() => { void copyDiagnostics(); }}>
+          busy={copyStatus === 'copying'} onClick={() => { void copyDiagnostics(); }}>
           {copyLabel}
-        </AstryxButton>
+        </Button>
         <VisuallyHidden role="status">{copyStatus === 'copied' ? 'Diagnostics copied.' : ''}</VisuallyHidden>
       </div>
       {copyStatus === 'failed' && <p className={styles.error} role="alert">Could not copy diagnostics.</p>}
-      <AstryxDivider />
+      <Divider />
       {updates && <ReleaseUpdatesSection updates={updates} draining={system?.draining ?? false} />}
-      <MetadataList columns="single" className={styles.metadata}
-        title={<AstryxHeading level={4} className={styles.eyebrow}>Build</AstryxHeading>}>
+      <MetadataList className={styles.metadata}
+        title={<h4 className={styles.eyebrow}>Build</h4>}>
         {build.map(([label, value]) => <MetadataListItem key={label} label={label}>{value}</MetadataListItem>)}
       </MetadataList>
       {system && (
-        <MetadataList columns="single" className={styles.metadata}
-          title={<AstryxHeading level={4} className={styles.eyebrow}>Runtime</AstryxHeading>}>
+        <MetadataList className={styles.metadata}
+          title={<h4 className={styles.eyebrow}>Runtime</h4>}>
           {runtime.map(([label, value, variant]) => (
             <MetadataListItem key={label} label={label}>
               {variant !== undefined ? <SettingStatus label={value} variant={variant} /> : value}

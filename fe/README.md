@@ -48,8 +48,10 @@ The PWA test builds and serves shipped assets with a closed-port API proxy and
 an isolated Chrome profile. It verifies the manifest, root deep links,
 installation and standalone launch without reaching a backend.
 
-`@astryxdesign/core` is pinned exactly; review upgrades separately. Module-level
-static arrays must be frozen at runtime. Add pure-factory lint exceptions only
+Perga's UI primitives live in `web/src/ui/`. Headless interactions use
+`@base-ui/react` behind that boundary. The `no-astryx` dependency rule keeps
+the retired component library out of Core and Web. Module-level static arrays
+must be frozen at runtime. Add pure-factory lint exceptions only
 with focused positive and negative fixtures; keep architecture gates intact.
 
 ## Tooling scope

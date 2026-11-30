@@ -46,7 +46,7 @@ function registeredLayerOrder(): readonly string[] {
 }
 
 const PRODUCTION_LAYER_ORDER = [
-  'reset', 'vendor', 'tokens', 'base', 'astryx', 'ui', 'features', 'overrides',
+  'reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'overrides',
 ];
 
 /** Wait until the drawer has finished leaving and unmounted; the DOM is what the component keys its own unmount on. */
@@ -219,7 +219,7 @@ describe('the drawer against a real rendering engine', () => {
     expect(getComputedStyle(heading, '::before').opacity).toBe('1');
 
     await page.viewport(1600, 900);
-    expect(report.getBoundingClientRect().width).toBeCloseTo(720, 0);
+    expect(report.getBoundingClientRect().width).toBeCloseTo(640, 0);
     expect(getComputedStyle(outline).display).toBe('none');
     expect(getComputedStyle(heading, '::before').opacity).toBe('1');
 
@@ -396,18 +396,23 @@ describe('the drawer against a real rendering engine', () => {
     render(<Page />);
     await click(opener());
     const card = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
+    await expect.poll(() => card.getAnimations().length).toBe(0);
     const box = card.getBoundingClientRect();
     const mainBox = card.closest('main')!.getBoundingClientRect();
     /* 40% of the main region at this viewport; the trailing panel stays on its 25% track underneath. */
     expect(box.width / mainBox.width).toBeCloseTo(0.4, 2);
     expect(box.height).toBeGreaterThan(0);
-    /* The card aligns its vertical insets to the workspace header datum while preserving the 24px trailing seam. */
+    /* Both sheets share the workspace's block edges and the drawer retains its trailing seam. */
     const laid = getComputedStyle(card.closest('[data-nc-drawer-frame]')!);
     expect(laid.position).toBe('absolute');
-    expect(Number.parseFloat(laid.insetBlockStart)).toBeGreaterThan(0);
-    expect(laid.insetBlockEnd).toBe(laid.insetBlockStart);
-    expect(Number.parseFloat(laid.insetInlineEnd)).toBeGreaterThanOrEqual(Number.parseFloat(laid.insetBlockStart));
-    await untilGone.call(null).catch(() => undefined);
+    expect(box.top).toBeCloseTo(mainBox.top, 1);
+    expect(box.bottom).toBeCloseTo(mainBox.bottom, 1);
+    expect(laid.insetInlineEnd).toBe('24px');
+    const sheet = getComputedStyle(card.closest('main')!, '::before');
+    expect(sheet.backgroundColor).toBe(getComputedStyle(card).backgroundColor);
+    expect(sheet.boxShadow).toBe(getComputedStyle(card).boxShadow);
+    expect(sheet.borderRadius).toBe('16px');
+    expect(box.left - (mainBox.right - parseFloat(sheet.insetInlineEnd))).toBeCloseTo(8, 2);
   });
 
   /* Escape during IME composition belongs to the IME, not to the drawer. */
@@ -830,7 +835,7 @@ describe('dragged conversation width', () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
   });
 
-  it('sets the header off with a hairline and keeps the close clear of the first transcript line, at any width', async () => {
+  it('keeps the header borderless and the close clear of the first transcript line at every width', async () => {
     await page.viewport(1400, 900);
     mount({ initiallyOpen: true });
     await settled();
@@ -841,12 +846,8 @@ describe('dragged conversation width', () => {
       scroller().scrollTop = 0;
       const close = closeButton().getBoundingClientRect();
       const firstLine = paragraphStarting('Show me the plan.').getBoundingClientRect();
-      /* One full-width hairline sets the header off; the transcript starts below it. */
       const header = drawer().querySelector<HTMLElement>(':scope > header')!;
-      const rule = getComputedStyle(header);
-      expect(rule.borderBlockEndStyle, step).toBe('solid');
-      expect(rule.borderBlockEndWidth, step).toBe('1px');
-      expect(rule.borderBlockEndColor, step).not.toBe('rgba(0, 0, 0, 0)');
+      expect(getComputedStyle(header).borderBlockEndWidth, step).toBe('0px');
       expect(header.getBoundingClientRect().width, step).toBeCloseTo(widthOf(drawer()), 0);
       expect(firstLine.top, step).toBeGreaterThan(header.getBoundingClientRect().bottom);
       expect(close.bottom, step).toBeLessThanOrEqual(scroller().getBoundingClientRect().top);

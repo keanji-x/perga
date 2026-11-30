@@ -77,7 +77,7 @@ function renderSidebar(props: Partial<Props> = {}, preferences = createUiPrefere
 
 async function requestAreaDelete(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: 'Area actions for Work' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Delete area' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete area' }));
 }
 
 it('shows Global Memory next to Today and toggles the Area row from its menu', async () => {
@@ -258,7 +258,7 @@ describe('edit area', () => {
     const onRequestEditArea = vi.fn();
     renderSidebar({ onRequestEditArea });
     await userEvent.click(screen.getByRole('button', { name: 'Area actions for Work' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit area' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit area' }));
     expect(onRequestEditArea).toHaveBeenCalledWith(area(), expect.objectContaining({ kind: 'anchor' }));
   });
 });
@@ -371,7 +371,7 @@ describe('pin', () => {
     const onSetPinned = vi.fn();
     renderSidebar({ tracks: [track({ id: 'w1', title: 'Task' })], onSetPinned });
     await userEvent.click(screen.getByRole('button', { name: 'Actions for track Task' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Pin globally' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Pin globally' }));
     expect(onSetPinned.mock.calls).toEqual([['w1', true]]);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -390,15 +390,15 @@ describe('user menu', () => {
     expect(screen.getAllByRole('menuitem').map((node) => node.textContent))
       .toEqual(['Settings', 'Plugins', 'Sign out']);
 
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Account menu for Kenji Xie' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Plugins' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Plugins' }));
     expect(onOpenPlugins).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Account menu for Kenji Xie' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 });
@@ -456,7 +456,7 @@ describe('collapse toggle', () => {
     const props = { tracks: [track({ title: 'Current', working: true })], currentPath: '/track/w1', onGo };
     const { update } = renderSidebar(props, preferences);
     await userEvent.click(screen.getByRole('button', { name: 'Area actions for Work' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide group' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
     expect(onGo).not.toHaveBeenCalled();
     update({ ...props, collapsed: true });
     expect(screen.queryByRole('button', { name: 'Collapse area Work' })).toBeNull();
@@ -513,7 +513,7 @@ describe('shared sidebar groups', () => {
     renderSidebar(props, preferences);
     expect(headings()).toEqual(['Focus', 'Pinned']);
     await userEvent.click(screen.getByRole('button', { name: 'Group actions for Focus' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide group' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
     expect(headings()).toEqual(['Pinned']);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sidebar view options' }));
     cleanup();
@@ -522,8 +522,8 @@ describe('shared sidebar groups', () => {
     expect(headings()).toEqual(['Pinned']);
     await openOptions();
     expect(screen.queryByRole('menuitemcheckbox')).toBeNull();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Hidden groups' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Show Focus' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hidden groups' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Show Focus' }));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(headings()).toEqual(['Focus', 'Pinned']);
   });
@@ -589,12 +589,12 @@ describe('sidebar group management', () => {
   const headings = () => screen.queryAllByRole('heading', { level: 2 }).map((node) => node.textContent);
   async function action(menu: string, item: string) {
     await userEvent.click(screen.getByRole('button', { name: menu }));
-    await userEvent.click(screen.getByRole('menuitem', { name: item }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: item }));
   }
   async function restore(title: string, isArea = false) {
     await userEvent.click(screen.getByRole('button', { name: 'Sidebar view options' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Hidden groups' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: `Show ${isArea ? 'area ' : ''}${title}` }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hidden groups' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: `Show ${isArea ? 'area ' : ''}${title}` }));
   }
 
   it('moves visible top-level siblings, disables boundaries and restores hidden groups in their saved slots', async () => {
@@ -606,8 +606,8 @@ describe('sidebar group management', () => {
       ],
     }, preferences);
     await userEvent.click(screen.getByRole('button', { name: 'Group actions for Focus' }));
-    expect(screen.getByRole('menuitem', { name: 'Move up' }).getAttribute('aria-disabled')).toBe('true');
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    expect((await screen.findByRole('menuitem', { name: 'Move up' })).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Move down' }));
     expect(headings()).toEqual(['Pinned', 'Focus']);
     await action('Group actions for Focus', 'Hide group');
     expect(headings()).toEqual(['Pinned']);
@@ -618,7 +618,7 @@ describe('sidebar group management', () => {
     const focusGroup = screen.getByRole('group', { name: 'Focus' });
     expect(Boolean(focusGroup.compareDocumentPosition(areaGroup) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Group actions for Focus' }));
-    expect(screen.getByRole('menuitem', { name: 'Move down' }).getAttribute('aria-disabled')).toBe('true');
+    expect((await screen.findByRole('menuitem', { name: 'Move down' })).getAttribute('aria-disabled')).toBe('true');
     await userEvent.keyboard('{Escape}');
   });
 
@@ -634,14 +634,14 @@ describe('sidebar group management', () => {
     expect(Boolean(screen.getByRole('group', { name: 'Focus' }).compareDocumentPosition(folders) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(preferences.sidebarOrder('sections', ['focus', 'pinned', 'areas'])).toEqual(['pinned', 'areas', 'focus']);
     await userEvent.click(screen.getByRole('button', { name: 'Group actions for Focus' }));
-    expect(screen.getByRole('menuitem', { name: 'Move down' }).getAttribute('aria-disabled')).toBe('true');
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    expect((await screen.findByRole('menuitem', { name: 'Move down' })).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Move up' }));
     expect(headings()).toEqual(['Focus', 'Pinned']);
     expect(preferences.sidebarOrder('sections', ['focus', 'pinned', 'areas'])).toEqual(['focus', 'areas', 'pinned']);
     await action('Group actions for Pinned', 'Hide group');
     await userEvent.click(screen.getByRole('button', { name: 'Group actions for Focus' }));
     for (const name of ['Move up', 'Move down']) {
-      expect(screen.getByRole('menuitem', { name }).getAttribute('aria-disabled')).toBe('true');
+      expect((await screen.findByRole('menuitem', { name })).getAttribute('aria-disabled')).toBe('true');
     }
     await userEvent.keyboard('{Escape}');
   });
@@ -656,7 +656,7 @@ describe('sidebar group management', () => {
     expect(screen.getAllByRole('button', { name: /^Collapse area / }).map((node) => node.textContent)).toEqual(['Reading', 'Work']);
     expect(areas.map((row) => [row.id, row.sort])).toEqual([['c1', 1], ['c2', 2]]);
     await userEvent.click(screen.getByRole('button', { name: 'Area actions for Work' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide group' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
     expect(screen.queryByRole('button', { name: 'Collapse area Work' })).toBeNull();
     preferences.setSidebarGroupVisible('areas', false);
     await restore('Work', true);
@@ -685,7 +685,7 @@ describe('sidebar group management', () => {
     const props = { tracks: [track({ title: 'Current', working: true })], currentPath: '/track/w1', onGo };
     const { update } = renderSidebar(props, preferences);
     await userEvent.click(screen.getByRole('button', { name: 'Area actions for Work' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide group' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
     expect(onGo).not.toHaveBeenCalled();
     update({ ...props, collapsed: true });
     expect(screen.queryByRole('button', { name: 'Show area Work' })).toBeNull();
@@ -700,13 +700,13 @@ it('distinguishes hidden Areas from workspace groups with the same title', async
   renderSidebar({ areas: [area({ name: 'Pinned' })], tracks: [track({ pinnedAt: 5 })] }, undefined, kernel);
   await waitFor(() => expect(kernel.requests).toHaveLength(1));
   await userEvent.click(screen.getByRole('button', { name: 'Group actions for Pinned' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Hide group' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
   await userEvent.click(screen.getByRole('button', { name: 'Area actions for Pinned' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Hide group' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
   await userEvent.click(screen.getByRole('button', { name: 'Sidebar view options' }));
   await userEvent.keyboard('{ArrowDown}{ArrowRight}');
   expect(await screen.findByRole('menuitem', { name: 'Show Pinned' })).toBeTruthy();
-  expect(screen.getByRole('menuitem', { name: 'Show area Pinned' })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: 'Show area Pinned' })).toBeTruthy();
 });
 
 
@@ -724,7 +724,7 @@ it('keeps Show recovery for every built-in group after all groups are hidden', a
   expect(screen.getAllByRole('button', { name: /^Track Recoverable/ })).toHaveLength(4);
   for (const menu of ['Group actions for Focus', 'Group actions for Pinned', 'Area actions for Work']) {
     await userEvent.click(screen.getByRole('button', { name: menu }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Hide group' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide group' }));
   }
   expect(screen.queryAllByRole('heading')).toHaveLength(0);
   expect(screen.queryByRole('group', { name: 'area Work' })).toBeNull();
@@ -732,7 +732,7 @@ it('keeps Show recovery for every built-in group after all groups are hidden', a
   await userEvent.click(screen.getByRole('button', { name: 'Sidebar view options' }));
   await userEvent.keyboard('{ArrowDown}{ArrowRight}');
   await screen.findByRole('menuitem', { name: 'Show Focus' });
-  for (const label of labels) expect(screen.getByRole('menuitem', { name: `Show ${label}` })).toBeTruthy();
+  for (const label of labels) expect(await screen.findByRole('menuitem', { name: `Show ${label}` })).toBeTruthy();
   await userEvent.keyboard('{Escape}{Escape}');
   for (const label of labels) {
     await userEvent.click(screen.getByRole('button', { name: 'Sidebar view options' }));
@@ -758,15 +758,15 @@ it('offers personal Track actions without navigation and pins before the Area li
   const group = within(screen.getByRole('group', { name: 'area Work' }));
   expect(group.getAllByRole('button', { name: /^Track / })[0]?.getAttribute('aria-label')).toBe('Track Old');
   await userEvent.click(group.getByRole('button', { name: 'Actions for track Old' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Pin globally' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Pin globally' }));
   expect(onSetPinned).toHaveBeenCalledWith('old', true);
   await userEvent.click(group.getByRole('button', { name: 'Actions for track Old' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as unread' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }));
   await waitFor(() => expect(kernel.stored('track', 'old')?.manualUnread).toBe(true));
   expect(onGo).not.toHaveBeenCalled();
   expect(screen.queryByRole('group', { name: 'Pinned' })).toBeNull();
   await userEvent.click(group.getByRole('button', { name: 'Actions for track Old' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Unpin within area' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpin within area' }));
   expect(preferences.areaTrackPinned('c1', 'old')).toBe(false);
   expect(group.queryByRole('button', { name: 'Track Old' })).toBeNull();
 });
@@ -777,7 +777,7 @@ it('keeps manually unread until the selected Track view acknowledges it', async 
   renderSidebar({ tracks: [track()], currentPath: '/track/w1' }, createUiPreferences(), kernel);
   await waitFor(() => expect(kernel.requests).toHaveLength(1));
   await userEvent.click(screen.getByRole('button', { name: 'Actions for track Task' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Mark as unread' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Track Task' }).getAttribute('aria-describedby')).toBeTruthy());
   await userEvent.click(screen.getByRole('button', { name: 'Track Task' }));
   expect(kernel.stored('track', 'w1')?.manualUnread).toBe(true);

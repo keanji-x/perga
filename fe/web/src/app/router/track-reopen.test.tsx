@@ -79,7 +79,7 @@ it('PATCHes closed: false and drops the Closed badge after Reopen', async () => 
   expect(await screen.findAllByRole('status', { name: 'Track closed' })).toHaveLength(2);
   await userEvent.click(await screen.findByRole('button', { name: 'Track actions for Recover me' }));
   expect(screen.queryByRole('menuitem', { name: 'Close' })).toBeNull();
-  await userEvent.click(screen.getByRole('menuitem', { name: /Reopen/ }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: /Reopen/ }));
 
   await waitFor(() => {
     expect(patches(requests)).toEqual([expect.objectContaining({ body: { closed: false } })]);
@@ -87,7 +87,7 @@ it('PATCHes closed: false and drops the Closed badge after Reopen', async () => 
   await waitFor(() => expect(screen.queryAllByRole('status', { name: 'Track closed' })).toHaveLength(0));
   await userEvent.click(screen.getByRole('button', { name: 'Track actions for Recover me' }));
   expect(screen.queryByRole('menuitem', { name: 'Reopen' })).toBeNull();
-  expect(screen.getByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
 });
 
 it('PATCHes closed: true and shows the Closed badge after Close', async () => {
@@ -96,7 +96,7 @@ it('PATCHes closed: true and shows the Closed badge after Close', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Track actions for Recover me' }));
   expect(screen.queryAllByRole('status', { name: 'Track closed' })).toHaveLength(0);
   expect(screen.queryByRole('menuitem', { name: /Reopen/ })).toBeNull();
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
 
   await waitFor(() => {
     expect(patches(requests)).toEqual([expect.objectContaining({ body: { closed: true } })]);
@@ -104,14 +104,14 @@ it('PATCHes closed: true and shows the Closed badge after Close', async () => {
   expect(await screen.findAllByRole('status', { name: 'Track closed' })).toHaveLength(2);
   await userEvent.click(screen.getByRole('button', { name: 'Track actions for Recover me' }));
   expect(screen.queryByRole('menuitem', { name: 'Close' })).toBeNull();
-  expect(screen.getByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
 });
 
 it('after Close, a failed detail refetch leaves the last detail and its action, and the next read shows Reopen', async () => {
   const { requests, client, healRefetch } = renderTrack(null, { failRefetch: true });
 
   await userEvent.click(await screen.findByRole('button', { name: 'Track actions for Recover me' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
   await waitFor(() => {
     expect(patches(requests)).toEqual([expect.objectContaining({ body: { closed: true } })]);
   });
@@ -121,7 +121,7 @@ it('after Close, a failed detail refetch leaves the last detail and its action, 
   });
   /* No half-written detail: the page keeps the server's last one, where Close waits for the answer. */
   await userEvent.click(screen.getByRole('button', { name: 'Track actions for Recover me' }));
-  expect(screen.getByRole('menuitem', { name: 'Close' }).getAttribute('aria-disabled')).toBe('true');
+  expect((await screen.findByRole('menuitem', { name: 'Close' })).getAttribute('aria-disabled')).toBe('true');
   await userEvent.keyboard('{Escape}');
 
   /* The next read of the detail, as the `track.updated` event triggers it, brings the closed state. */
@@ -129,5 +129,5 @@ it('after Close, a failed detail refetch leaves the last detail and its action, 
   await act(() => client.invalidateQueries({ queryKey: ['track', 'w1'] }));
   expect(await screen.findAllByRole('status', { name: 'Track closed' })).toHaveLength(2);
   await userEvent.click(screen.getByRole('button', { name: 'Track actions for Recover me' }));
-  expect(screen.getByRole('menuitem', { name: /Reopen/ })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: /Reopen/ })).toBeTruthy();
 });

@@ -1,5 +1,5 @@
 import { page, userEvent } from 'vitest/browser';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../menu/public.tsx';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import '../../styles/entry.css';
@@ -37,6 +37,22 @@ it('dismisses a real nested native menu before its Dialog', async () => {
   expect(close).not.toHaveBeenCalled();
   await expect.element(page.getByRole('menuitem', { name: 'Native item' })).not.toBeInTheDocument();
   await userEvent.keyboard('{Escape}');
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('dismisses the nested menu on a backdrop press before dismissing its information dialog', async () => {
+  const close = vi.fn();
+  render(<Dialog purpose="info" origin={{ kind: 'surface-center' }} open title="Pointer layers" onClose={close}>
+    <DropdownMenu button={{ label: 'Nested actions' }}><DropdownMenuItem label="Nested item" /></DropdownMenu>
+  </Dialog>);
+  await page.getByRole('button', { name: 'Nested actions' }).click();
+  const item = page.getByRole('menuitem', { name: 'Nested item' });
+  await expect.element(item).toBeVisible();
+  const backdrop = document.querySelector<HTMLElement>('[data-nc-dialog-portal]')!;
+  await userEvent.click(backdrop, { position: { x: 10, y: 10 } });
+  await expect.element(item).not.toBeInTheDocument();
+  expect(close).not.toHaveBeenCalled();
+  await userEvent.click(backdrop, { position: { x: 10, y: 10 } });
   expect(close).toHaveBeenCalledOnce();
 });
 

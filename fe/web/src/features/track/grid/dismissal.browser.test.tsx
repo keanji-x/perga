@@ -1,4 +1,4 @@
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { TerminalSurface } from '../../../systems/terminal/surface.tsx';

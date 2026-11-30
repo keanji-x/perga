@@ -32,13 +32,11 @@ const dark = declarations(darkSource);
 
 const POSITIONAL = [
   '--bg', '--paper', '--hairline', '--hairline-strong', '--text', '--text-2', '--text-3',
-  '--text-4', '--accent', '--accent-soft', '--warn', '--warn-soft',
+  '--text-4', '--text-prose', '--accent', '--accent-soft', '--warn', '--warn-soft',
 ] as const;
 const CONCRETE_SURFACES = [
-  '--surface-rail', '--surface-card', '--surface-chip',
+  '--surface-rail', '--surface-card', '--surface-chip', '--surface-companion',
 ] as const;
-/* `--surface-code` is an alpha tint over whatever it lands on, not a rank on the elevation ladder. */
-const PROSE_SURFACES = ['--surface-terminal', '--surface-code'] as const;
 const OVERLAYS = [
   '--overlay-hover-faint', '--overlay-hover', '--overlay-hover-strong', '--overlay-active',
 ] as const;
@@ -51,28 +49,28 @@ const RADIUS = [
 ] as const;
 const SPACING = GENERATED_TOKEN_CATEGORIES.SpacingToken;
 const MOTION = [
-  '--motion-instant', '--motion-quick', '--motion-snappy', '--motion-medium', '--motion-slow',
-  '--motion-pulse',
+  '--motion-quick', '--motion-snappy', '--motion-slow',
+  '--motion-activity-spin', '--motion-loading-spin',
 ] as const;
-const EASING = ['--ease-enter', '--ease-exit', '--ease-layout', '--ease-feedback', '--ease-emphasis'] as const;
+const EASING = ['--ease-feedback', '--ease-emphasis'] as const;
 const STATUS = ['--success', '--error'] as const;
-const FONT_ALIASES = ['--font-display', '--font-numeric', '--font-code'] as const;
+const FONT_ALIASES = ['--font-code'] as const;
 const MISC = [
-  '--overlay-scrim', '--error-text', '--warn-border',
+  '--overlay-scrim', '--error-text',
   '--warn-text', '--success-text', '--error-soft', '--error-border',
 ] as const;
 // Every MISC member except the scrim, which is the deliberate rgba exception.
 const MISC_OKLCH = MISC.filter((name) => name !== '--overlay-scrim');
 const Z_INDEX = [
-  '--z-base', '--z-raised', '--z-sticky', '--z-overlay', '--z-modal', '--z-toast',
+  '--z-raised', '--z-sticky', '--z-overlay', '--z-modal',
 ] as const;
 const BOX_SCALE = [
   '--row-h-sm', '--row-h', '--row-h-lg',
   '--control-h-sm', '--control-h', '--control-h-lg',
-  '--rail-w', '--rail-w-collapsed', '--panel-w', '--drawer-w', '--header-baseline', '--header-primary-h',
-  '--measure-prose', '--measure-form', '--measure-dialog-medium', '--measure-page', '--measure-board',
-  '--measure-list', '--measure-doc',
-  '--slot-h', '--rule-h', '--dot-sm', '--dot-md',
+  '--rail-w-collapsed', '--header-baseline', '--header-primary-h',
+  '--measure-reading', '--measure-form', '--measure-dialog-medium', '--measure-page', '--measure-board',
+  '--measure-list',
+  '--slot-h', '--rule-h', '--rule-hairline', '--rule-marginalia', '--dot-sm', '--dot-md', '--activity-arc-size',
   '--glyph-meta', '--glyph-sm', '--glyph', '--menu-w-min', '--menu-w-max',
 ] as const;
 const WEIGHTS = ['--weight-normal', '--weight-medium', '--weight-semibold', '--weight-bold'] as const;
@@ -80,12 +78,13 @@ const AREA_IDENTITY = [
   '--area-1', '--area-2', '--area-3', '--area-4',
   '--area-5', '--area-6', '--area-7', '--area-8',
 ] as const;
-const SHADOW = ['--shadow-float'] as const;
+const SHADOW = ['--shadow-float', '--shadow-sheet'] as const;
 // This alias must resolve in both themes.
 const THEMED_ALIASES = ['--text-on-accent'] as const;
 const INVENTORY = [
   '--accent',
   '--accent-soft',
+  '--activity-arc-size',
   '--area-1',
   '--area-2',
   '--area-3',
@@ -95,40 +94,32 @@ const INVENTORY = [
   '--area-7',
   '--area-8',
   '--bg',
-  '--chip-accent',
   '--chip-error',
-  '--chip-neutral',
-  '--chip-on-accent',
   '--chip-on-error',
-  '--chip-on-success',
-  '--chip-on-warning',
-  '--chip-success',
-  '--chip-text-primary',
-  '--chip-warning',
+  '--companion-column-gap',
+  '--companion-label-gap',
+  '--companion-list-max',
+  '--companion-row',
+  '--companion-slot',
+  '--composer-role-slot-width',
   '--control-h',
   '--control-h-lg',
   '--control-h-sm',
   '--control-h-touch',
   '--dot-md',
   '--dot-sm',
-  '--drawer-w',
   '--ease-emphasis',
-  '--ease-enter',
-  '--ease-exit',
   '--ease-feedback',
-  '--ease-layout',
   '--error',
   '--error-border',
   '--error-soft',
   '--error-text',
   '--font-code',
-  '--font-display',
   '--font-mono',
-  '--font-numeric',
   '--font-sans',
   '--font-serif',
+  '--font-wordmark',
   '--glyph',
-  '--glyph-display',
   '--glyph-lg',
   '--glyph-meta',
   '--glyph-sm',
@@ -139,16 +130,14 @@ const INVENTORY = [
   '--header-primary-h',
   '--measure-board',
   '--measure-dialog-medium',
-  '--measure-doc',
   '--measure-form',
   '--measure-list',
   '--measure-page',
-  '--measure-prose',
+  '--measure-reading',
   '--menu-w-max',
   '--menu-w-min',
-  '--motion-instant',
-  '--motion-medium',
-  '--motion-pulse',
+  '--motion-activity-spin',
+  '--motion-loading-spin',
   '--motion-quick',
   '--motion-slow',
   '--motion-snappy',
@@ -157,50 +146,54 @@ const INVENTORY = [
   '--overlay-hover-faint',
   '--overlay-hover-strong',
   '--overlay-scrim',
-  '--panel-w',
   '--paper',
+  '--prose-code-padding',
+  '--prose-code-size',
   '--radius-highlight',
   '--radius-lg',
   '--radius-md',
   '--radius-pill',
   '--radius-sm',
-  '--rail-w',
   '--rail-w-collapsed',
   '--row-h',
   '--row-h-lg',
   '--row-h-sm',
   '--rule-h',
+  '--rule-hairline',
+  '--rule-marginalia',
   '--selection-bg',
   '--selection-hover-bg',
+  '--settings-nav-width',
   '--shadow-float',
+  '--shadow-sheet',
+  '--sheet-gap',
   '--slot-h',
   '--success',
   '--success-text',
   '--surface-card',
   '--surface-chip',
   '--surface-code',
+  '--surface-companion',
   '--surface-navigation',
   '--surface-rail',
-  '--surface-terminal',
   '--text',
   '--text-2',
   '--text-3',
   '--text-4',
   '--text-on-accent',
+  '--text-prose',
   '--warn',
-  '--warn-border',
   '--warn-soft',
   '--warn-text',
   '--weight-bold',
   '--weight-medium',
   '--weight-normal',
   '--weight-semibold',
-  '--z-base',
+  '--workspace-group-gap',
   '--z-modal',
   '--z-overlay',
   '--z-raised',
   '--z-sticky',
-  '--z-toast',
   ...GENERATED_TOKEN_INVENTORY,
 ] as const;
 
@@ -224,11 +217,9 @@ describe('styles/tokens themed color contracts', () => {
     });
   });
 
-  describe('prose surfaces', () => {
-    it.each(PROSE_SURFACES)('%s is a concrete oklch literal in both themes', (name) => {
-      expect(root.get(name)).toMatch(/^oklch\([^)]*\)$/);
-      expect(dark.get(name)).toMatch(/^oklch\([^)]*\)$/);
-    });
+  it('--surface-code is an oklch tint in both themes', () => {
+    expect(root.get('--surface-code')).toMatch(/^oklch\([^)]*\)$/);
+    expect(dark.get('--surface-code')).toMatch(/^oklch\([^)]*\)$/);
   });
 
   describe('overlays', () => {
@@ -238,18 +229,11 @@ describe('styles/tokens themed color contracts', () => {
     });
   });
 
-  /* "+2 spends no lightness" as a claim about source text: the same declared value (whitespace-normalized), so the three cannot drift into separately rounded literals. */
-  it.each(['--paper', '--surface-terminal'] as const)(
-    '%s declares the same value as --surface-card in both themes (whitespace-normalized)',
-    (name) => {
-      const card = [root.get('--surface-card'), dark.get('--surface-card')];
-      expect(card).toEqual([
-        expect.stringMatching(/^oklch\(/),
-        expect.stringMatching(/^oklch\(/),
-      ]);
-      expect([root.get(name), dark.get(name)]).toEqual(card);
-    },
-  );
+  it('--paper declares the same oklch value as --surface-card in both themes', () => {
+    const card = [root.get('--surface-card'), dark.get('--surface-card')];
+    expect(card).toEqual([expect.stringMatching(/^oklch\(/), expect.stringMatching(/^oklch\(/)]);
+    expect([root.get('--paper'), dark.get('--paper')]).toEqual(card);
+  });
 
   it('keeps the scrim as the intentional rgba exception in both themes', () => {
     expect(root.get('--overlay-scrim')).toMatch(/^rgba\(.+\)$/);

@@ -189,7 +189,7 @@ it('creates an extra terminal only on explicit New, and never overrides a newer 
   const fixture = setupWorkbench({ cards: [terminalCard('first', { source: 'manual', inWorkbench: true })], defer: true });
   await openTerminalCommand();
   await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'terminal' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'terminal' }));
   await waitFor(() => expect(fixture.posts()).toHaveLength(1));
   await userEvent.click(within(screen.getByRole('region', { name: 'Workbench' })).getByRole('button', { name: /^first/ }));
   await act(async () => { fixture.releases[0]?.(); await Promise.resolve(); });
@@ -397,13 +397,13 @@ it('keeps terminal membership in local preferences without changing immutable cr
   const temporary = await screen.findByRole('region', { name: 'Temporary terminals' });
   await userEvent.click(within(temporary).getByRole('button', { name: 'Temporary terminals' }));
   await userEvent.click(within(temporary).getByRole('button', { name: 'Actions for agent-shell' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Add to Workbench' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Add to Workbench' }));
   await waitFor(() => expect(within(screen.getByRole('region', { name: 'Workbench' })).getByRole('button', { name: /^agent-shell/ })).toBeTruthy());
   expect(fixture.cards[0].presentation).toEqual({ source: 'agent', inWorkbench: false });
   expect(fixture.requests.filter(request => request.method === 'PATCH')).toEqual([]);
   const workbench = screen.getByRole('region', { name: 'Workbench' });
   await userEvent.click(within(workbench).getByRole('button', { name: 'Actions for agent-shell' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from Workbench' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from Workbench' }));
   await waitFor(() => expect(screen.getByRole('region', { name: 'Temporary terminals' })).toBeTruthy());
   expect(fixture.cards[0].presentation).toEqual({ source: 'agent', inWorkbench: false });
   expect(fixture.posts()).toHaveLength(0);

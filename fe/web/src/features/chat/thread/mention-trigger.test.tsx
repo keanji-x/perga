@@ -107,7 +107,7 @@ describe('createMentionSource', () => {
       ['Templates', 'Plugins', 'Tags', TAG.label, '#two', 'More Tags', 'Tracks', TRACK.label, 'More Tracks', 'Blocks', BLOCK.label, 'More Blocks', 'Memory'].toSorted(),
     );
     const tagExamples = items.filter((item) => {
-      const data = item.auxiliaryData!;
+      const data = item.auxiliaryData;
       return 'suggestion' in data && data.suggestion.kind === 'tag';
     });
     expect(tagExamples.map((item) => item.label)).toEqual([TAG.label, '#two']);
@@ -168,7 +168,7 @@ describe('the @ menu in the real composer', () => {
     expect(field().textContent).toBe('use @:');
     expect(search).toHaveBeenLastCalledWith(':', expect.anything());
     await userEvent.keyboard('{Enter}');
-    expect(field().querySelector('[data-astryx-token]')?.textContent).toBe('Deploy');
+    expect(field().querySelector('[data-nc-composer-token]')?.textContent).toBe('Deploy');
     await userEvent.keyboard('{Enter}');
     expect(onSend).toHaveBeenLastCalledWith('use @`template:deploy`');
   });
@@ -184,7 +184,7 @@ describe('the @ menu in the real composer', () => {
     await userEvent.keyboard('{ArrowDown}'.repeat(tagIndex) + '{Enter}');
     await screen.findByRole('option', { name: /部署/ });
     expect(field().textContent).toBe('see @#');
-    expect(field().querySelector('[data-astryx-token]')).toBeNull();
+    expect(field().querySelector('[data-nc-composer-token]')).toBeNull();
     expect(search).toHaveBeenLastCalledWith('#', expect.anything());
     expect(onSend).not.toHaveBeenCalled();
     await userEvent.keyboard('{Enter}{Enter}');
@@ -197,7 +197,7 @@ describe('the @ menu in the real composer', () => {
     await userEvent.type(field(), 'see @');
     const example = await screen.findByRole('option', { name: /部署/ });
     await userEvent.click(example);
-    expect(field().querySelector('[data-astryx-token]')?.textContent).toBe(TAG.chip);
+    expect(field().querySelector('[data-nc-composer-token]')?.textContent).toBe(TAG.chip);
     expect(onSend).not.toHaveBeenCalled();
     await userEvent.keyboard('{Enter}');
     expect(onSend).toHaveBeenLastCalledWith(`see ${TAG.insert}`);
@@ -211,7 +211,7 @@ describe('the @ menu in the real composer', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'More Tags' }));
     await screen.findByRole('option', { name: /部署/ });
     expect(field().textContent).toBe('see @#');
-    expect(field().querySelector('[data-astryx-token]')).toBeNull();
+    expect(field().querySelector('[data-nc-composer-token]')).toBeNull();
     expect(search).toHaveBeenLastCalledWith('#', expect.anything());
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -264,7 +264,7 @@ describe('the @ menu in the real composer', () => {
 
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     await waitFor(() => { expect(screen.queryByRole('listbox')).toBeNull(); });
-    const chip = field().querySelector('[data-astryx-token]');
+    const chip = field().querySelector('[data-nc-composer-token]');
     expect(chip?.textContent).toBe('Deploy notes › Rollback');
     expect(onSend).not.toHaveBeenCalled();
 
@@ -304,9 +304,28 @@ describe('the @ menu in the real composer', () => {
     await screen.findByText('Searching…');
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard('{Tab}');
-    expect(field().querySelector('[data-astryx-token]')).toBeNull();
+    expect(field().querySelector('[data-nc-composer-token]')).toBeNull();
     expect(field().textContent).toBe('@azzz');
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('closes the menu when editing is disabled until the reader starts a fresh query', async () => {
+    const { calls, search } = controlledSearch();
+    const onSend = vi.fn();
+    function Composer({ disabled = false }: { disabled?: boolean }) {
+      const trigger = useMentionTrigger(search);
+      return <ChatComposer onSend={onSend} mentionTrigger={trigger} disabled={disabled} />;
+    }
+    const view = render(<Composer />);
+    await userEvent.type(field(), '@tag');
+    await waitFor(() => expect(calls.some(call => call.query === 'tag')).toBe(true));
+    const pending = calls.find(call => call.query === 'tag')!;
+    view.rerender(<Composer disabled />);
+    expect(pending.signal.aborted).toBe(true);
+    view.rerender(<Composer />);
+    act(() => { pending.resolve([TAG]); });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(field().textContent).toBe('@tag');
   });
 
   it('sends on Enter, and lets Tab go, while an open menu has nothing to pick', async () => {
@@ -338,7 +357,7 @@ describe('the @ menu in the real composer', () => {
     await userEvent.type(field(), '@zz');
     await screen.findByRole('option', { name: /部署/ });
     await userEvent.keyboard('{Enter}');
-    expect(field().querySelector('[data-astryx-token]')?.textContent).toBe('#部署');
+    expect(field().querySelector('[data-nc-composer-token]')?.textContent).toBe('#部署');
     await userEvent.keyboard('{Enter}');
     expect(onSend).toHaveBeenLastCalledWith(TAG.insert);
   });
@@ -385,7 +404,7 @@ describe('the @ menu in the real composer', () => {
     await within(screen.getByRole('listbox', { name: 'Mention' })).findByRole('option', { name: /Deploy notes/ });
     commandsClosed();
     await userEvent.keyboard('{Enter}');
-    expect(field().querySelector('[data-astryx-token]')?.textContent).toBe('Deploy notes');
+    expect(field().querySelector('[data-nc-composer-token]')?.textContent).toBe('Deploy notes');
     await userEvent.keyboard('{Enter}');
     expect(onSend).toHaveBeenLastCalledWith(`see ${TRACK.insert}`);
     expect(onNewConversation).not.toHaveBeenCalled();

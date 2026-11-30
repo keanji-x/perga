@@ -200,8 +200,8 @@ export default defineConfig({
                   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
                 } finally { await session.detach(); }
               },
-              tap: async ({ iframe }, selector: string) => {
-                await iframe.locator(selector).tap();
+              tap: async ({ iframe }, selector: string, force: boolean = false) => {
+                await iframe.locator(selector).tap({ force });
               },
             },
           },

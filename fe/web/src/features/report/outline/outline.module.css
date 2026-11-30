@@ -1,6 +1,6 @@
 @layer features {
   .rail {
-    --nc-rail-preview-max-inline-size: min(22rem, var(--document-measure, var(--measure-prose)));
+    --nc-rail-preview-max-inline-size: min(22rem, var(--document-measure, var(--measure-reading)));
 
     position: absolute;
     inset-block: 0;
@@ -27,7 +27,7 @@
   @media (width < 60rem) {
     .rail { display: none; }
   }
-  /* 45rem reading ceiling + 2 × (28px control + 16px gap) = 45rem + 88px: hide
+  /* 45rem reserved reading area + 2 × (28px control + 16px gap) = 45rem + 88px: hide
      before `--document-start` drops below the rail's 44px footprint and clamps
      the dots onto the report prose. */
   @container (inline-size < calc(45rem + 88px)) {

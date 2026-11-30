@@ -1,4 +1,14 @@
 @layer ui {
+  .inline {
+    padding: var(--prose-code-padding);
+    border-radius: var(--radius-sm);
+    background: var(--surface-code);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--prose-code-size);
+  }
+
+
   .code {
     min-width: 0;
     max-width: 100%;

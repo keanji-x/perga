@@ -1,11 +1,11 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import { TextInput } from '../field/public.tsx';
+import { Button } from '../button/public.tsx';
+import { Banner } from '../banner/public.tsx';
+import { isImeKeyEvent } from '../utils/public.ts';
 import { EmptyState } from '../empty-state/public.tsx';
-// The directory browser: an editable absolute path that is also a combobox over the listing it names. The listbox stays local markup: astryx's `List`/`Item` hard-code roles and cannot host an `aria-activedescendant` list driven from a focused input.
+// The path input keeps focus and points aria-activedescendant at options in its directory listing.
 
 import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
 
 import { Icon } from '../icon/public.tsx';
 import { useState } from '../state/public.ts';
@@ -112,7 +112,6 @@ export function DirectoryBrowser({ listDirectory, initialPath, onCancel, onSelec
   const empty = listing !== null && listing.entries.length === 0;
   return (
     <section className={styles.browser}>
-      {/* A grid and not `HStack`: `TextInput` sizes through its own `Field` wrapper, so `1fr` is the only place its width can come from. */}
       <div className={styles.head}>
         <Button
           type="button"
@@ -127,8 +126,7 @@ export function DirectoryBrowser({ listDirectory, initialPath, onCancel, onSelec
           ref={inputRef}
           label="Directory path"
           isLabelHidden
-          controlClassName={styles.path}
-          width="100%"
+          className={styles.path}
           role="combobox"
           aria-controls={optionsId}
           aria-expanded

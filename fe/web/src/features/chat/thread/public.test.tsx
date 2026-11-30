@@ -1,7 +1,7 @@
 import { registerReadingHost } from '../../../ui/drawer/reading-host.tsx';
 import { conversationCommands } from './composer-command.ts';
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -136,13 +136,27 @@ describe('ChatThread', () => {
     expect(screen.queryByText('Start a conversation')).toBeNull();
   });
 
+  it('announces an unnamed tool and uses the concrete phase label when named', () => {
+    const props = { conversation: conversation(), turns: [turn()], hasPendingMessages: false, canContinue: false, cards: {}, stalled: false };
+    const view = render(<ChatThread {...props} runtimeStatus={{ kind: 'running', phase: 'tool' }} />);
+    const meta = within(screen.getByRole('status', { name: 'Current response status' }));
+    expect(workingMarks()).toHaveLength(1);
+    expect(meta.getByText('Tool running')).toBeTruthy();
+    expect(meta.queryByText('Tool: running')).toBeNull();
+
+    view.rerender(<ChatThread {...props} runtimeStatus={{ kind: 'running', phase: 'tool', toolName: 'Read file' }} />);
+    expect(workingMarks()).toHaveLength(1);
+    expect(meta.getByText('Tool: Read file')).toBeTruthy();
+    expect(meta.queryByText('Tool running')).toBeNull();
+  });
+
   it('renders an operable system disclosure, not either speaker', async () => {
     const user = userEvent.setup();
     const { container } = render(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[systemEntry()]} />,
     );
     const system = container.querySelector('[data-nc-turn="system"]');
-    const summary = system?.querySelector('[role="button"]') as HTMLElement;
+    const summary = system?.querySelector('button') as HTMLElement;
     expect(summary.closest('[title]')?.getAttribute('title'))
       .toBe('The report changed in the kernel.');
     expect(summary.textContent).toContain('Report edited');
@@ -459,9 +473,9 @@ describe('ChatThread', () => {
     const { container } = render(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ state: 'failed' })]} />,
     );
-    expect(screen.getByText('Failed')).toBeTruthy();
-    expect(container.querySelector('[data-nc-entry]')?.textContent).toBe('FailedRannpm test');
-    expect(container.querySelector('[data-nc-activity]')).toBeNull();
+    expect(screen.getByText('Failed.')).toBeTruthy();
+    expect(container.querySelector('[data-nc-activity="failed"]')).not.toBeNull();
+    expect(workingMarks()).toHaveLength(0);
   });
 
   it('opens a lone failure’s whole reason from its own row', () => {
@@ -473,18 +487,18 @@ describe('ChatThread', () => {
       />,
     );
     const row = screen.getByRole('button', { name: /Ran\s*npm test/, expanded: false });
-    expect(row.textContent).toContain(`Error: ${reason}`);
+    expect(row.getAttribute('aria-label')).toContain(`Error: ${reason}`);
     expect(screen.queryByText(reason)).toBeNull();
     fireEvent.click(row);
     expect(row.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText(reason).closest('[data-nc-detail]')).not.toBeNull();
   });
 
-  it('prints nothing but the line itself when the action succeeded', () => {
+  it('announces success for a completed inline action', () => {
     const { container } = render(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity()]} />,
     );
-    expect(container.textContent).toBe('CompleteRannpm test');
+    expect(container.textContent).toBe('Completed. Rannpm test');
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -503,14 +517,14 @@ describe('ChatThread', () => {
     rerender(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ durationMs: 120 })]} />,
     );
-    expect(container.textContent).toBe('CompleteRannpm test');
+    expect(container.textContent).toBe('Completed. Rannpm test');
   });
 
   it('draws the line at one second, to the millisecond', () => {
     const { container, rerender } = render(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ durationMs: 999 })]} />,
     );
-    expect(container.textContent).toBe('CompleteRannpm test');
+    expect(container.textContent).toBe('Completed. Rannpm test');
 
     rerender(
       <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity({ durationMs: 1_000 })]} />,
@@ -928,7 +942,7 @@ function fieldText(field: HTMLElement): string {
 describe('ChatComposer', () => {
   it('uses a placeholder for the available desktop hints and keeps the short mobile prompt', () => {
     const onSend = vi.fn();
-    const mentionTrigger = { character: '@', searchSource: { search: () => [], bootstrap: () => [] }, onSelect: () => '' };
+    const mentionTrigger = { character: '@', menuLabel: 'Mention', search: () => [] };
     const { rerender } = render(<ChatComposer onSend={onSend} />);
     expect(screen.getByText('Write a message, or type / for commands…')).toBeTruthy();
     rerender(<ChatComposer onSend={onSend} mentionTrigger={mentionTrigger} />);
@@ -1283,8 +1297,7 @@ it('closes an open empty trigger menu on image-only Enter submission', async () 
   const onSend = vi.fn();
   const emptyTrigger = {
     character: '@',
-    searchSource: { search: () => [], bootstrap: () => [] },
-    onSelect: () => '',
+    menuLabel: 'Mention', search: () => [],
   };
   let draftText = '';
   const onChange: import('react').Dispatch<import('react').SetStateAction<string>> = (next) => {

@@ -5,13 +5,14 @@ import type {
   EditorialListStatus,
 } from '../../../../../core/domain/report-editorial.ts';
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { Prose, proseClasses } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import styles from './editorial.module.css';
 
-export function defaultStatusLabel(status: EditorialListStatus): string {
+export function defaultStatusLabel(status: Exclude<EditorialListStatus, 'running'>): string {
   switch (status) {
     case 'done': return 'Done';
-    case 'running': return 'Running';
     case 'blocked': return 'Blocked';
     case 'pending': return 'Pending';
   }
@@ -43,13 +44,7 @@ function GateMarker({ status }: Readonly<{ status: EditorialCheck['status'] }>) 
     case 'pass':
       return <span className={styles.gateCheckIcon} aria-hidden="true"><Icon name="check" size="sm" /></span>;
     case 'running':
-      return (
-        <span className={styles.bouncingDots} aria-hidden="true">
-          <span className={styles.bouncingDot} />
-          <span className={styles.bouncingDot} />
-          <span className={styles.bouncingDot} />
-        </span>
-      );
+      return <ActivityIndicator state="working" spoken="Running" />;
     case 'fail':
       return <span className={styles.gateFailIcon} aria-hidden="true">×</span>;
     case 'pending':
@@ -69,26 +64,17 @@ export function EditorialItemBody({
   const text = (value: string) => (renderText !== undefined ? renderText(value) : value);
   const bodyMarkdown = composeItemMarkdown(item);
   if (bodyMarkdown === '') return null;
+  if (renderMarkdown !== undefined) return renderMarkdown(bodyMarkdown, `editorial-${item.id}`);
   return (
-    <div className={styles.proseBody}>
-      {renderMarkdown !== undefined ? (
-        renderMarkdown(bodyMarkdown, `editorial-${item.id}`)
-      ) : (
-        <>
-          {item.summary != null && item.summary.trim() !== '' && (
-            <p>{text(item.summary)}</p>
-          )}
-          {item.bullets != null && item.bullets.length > 0 && (
-            <ul className={styles.proseList}>
-              {item.bullets.map((bullet, idx) => (
-                <li key={`${item.id}-b-${idx}`}>{text(bullet)}</li>
-              ))}
-            </ul>
-          )}
-          {item.note != null && item.note.trim() !== '' && <p>{text(item.note)}</p>}
-        </>
+    <Prose density="compact">
+      {item.summary != null && item.summary.trim() !== '' && <p>{text(item.summary)}</p>}
+      {item.bullets != null && item.bullets.length > 0 && (
+        <ul className={proseClasses.list}>
+          {item.bullets.map((bullet, idx) => <li key={idx}>{text(bullet)}</li>)}
+        </ul>
       )}
-    </div>
+      {item.note != null && item.note.trim() !== '' && <p>{text(item.note)}</p>}
+    </Prose>
   );
 }
 
@@ -112,7 +98,7 @@ export function EditorialGateStrip({
   return (
     <footer className={styles.gateStrip} aria-label="Gate verification citations">
       <div className={styles.gateCitationList}>
-        <span className={styles.gatePrefix}>Gate</span>
+        <span className={styles.gatePrefix}>Gates</span>
         {checks.map((check, idx) => {
           const key = `${itemId}-${idx}`;
           const hasEvidence = (check.command != null && check.command.trim() !== '')

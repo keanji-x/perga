@@ -1,4 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
+import { Button } from '../../../ui/button/public.tsx';
 import { useEffect, useMemo, useRef } from 'react';
 import { cardAddMenuEntries, type CardRegistry, type CardAddMenuEntry } from '../../../systems/cards/public.ts';
 import { Dialog, type DialogOrigin } from '../../../ui/dialog/public.tsx';

@@ -1,5 +1,6 @@
 /** Architecture-rule exceptions. Entries must be repository-relative files, never globs; keep each reason beside its path. */
 export const moduleRuntimeStateExceptions = Object.freeze([
+  Object.freeze({ path: 'web/src/ui/layer/stack.ts', reason: 'One document-owned Escape and pointer dispatcher must order layers across independent React roots.' }),
   Object.freeze({ path: 'web/src/main.tsx', reason: 'App bootstrap must retain the browser mount node while composing React.' }),
   Object.freeze({ path: 'web/src/app/providers/idempotency-key.ts', reason: 'The fallback mint counter must outlive every panel mount: the conversation panel is a per-page hook, so a remount-scoped counter could reuse a Track conversation key.' }),
   Object.freeze({ path: 'web/src/systems/terminal/osc52.ts', reason: 'Port of web/src/input/osc52.ts; encoded-length constant is derived at module scope in the original file.' }),
@@ -7,6 +8,7 @@ export const moduleRuntimeStateExceptions = Object.freeze([
 export const moduleRuntimeStateAllowlist = Object.freeze(moduleRuntimeStateExceptions.map(({ path }) => path));
 
 export const createContextExceptions = Object.freeze([
+  Object.freeze({ path: 'web/src/ui/layer/public.tsx', reason: 'Dismissal order must follow logical layer nesting across React portals.' }),
   Object.freeze({ path: 'web/src/app/auth/current-user.tsx', reason: 'The auth composition projects the verified SessionGate identity and LogoutGate sign-out callback; it neither probes nor grants authority.' }),
   Object.freeze({ path: 'web/src/systems/github-links/public.tsx', reason: 'The GitHub citation system receives the app-owned authenticated read port without coupling chat and report feature domains.' }),
   Object.freeze({ path: 'web/src/app/providers/connection-status.tsx', reason: 'The app-scoped provider exposes live event-stream observations to the shell without owning socket lifecycle or authorization.' }),

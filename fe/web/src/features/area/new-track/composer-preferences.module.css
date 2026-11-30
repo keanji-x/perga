@@ -1,6 +1,6 @@
 @layer features {
   .trigger {
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-highlight);
   }
 
   .host,

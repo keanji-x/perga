@@ -130,7 +130,7 @@ function renderShell(compact = false, transport: ApiTransportPort = { send: vi.f
 
 async function openDesktopEditor(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: 'Area actions for Work' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Edit area' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit area' }));
 }
 
 afterEach(() => {
@@ -453,7 +453,7 @@ describe('AppShell Area editor flow', () => {
     harness.create.mockResolvedValueOnce({ ...harness.area, id: 'c-created', name: 'Launch' });
     renderShell(true);
     await userEvent.click(screen.getByRole('button', { name: 'Switch area, Work' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'New area' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'New area' }));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     await userEvent.type(screen.getByRole('textbox', { name: /^Name/ }), 'Launch');
     await userEvent.click(screen.getByRole('button', { name: 'Create' }));

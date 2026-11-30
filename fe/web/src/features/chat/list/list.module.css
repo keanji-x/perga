@@ -1,4 +1,12 @@
 @layer features {
+  .companionList {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .companionList > li + li { margin-block-start: var(--space-px); }
+
   /* Bleed: the list pulls back by the row's own fill padding so the text lands
      on the card's inset with the module's head label, while the fill keeps 4px
      of air from the card edge. See the scale note in ui/panel-card. */
@@ -26,18 +34,6 @@
   /* One text column. The state dot moved to the trailing edge (see
      `.statusSlot`) and the age is gone with it, so the label is the whole row —
      the same shape a track row takes in a panel. */
-  .archiveNotice {
-    padding: var(--space-3);
-    color: var(--text-2);
-    font-size: var(--type-ui-size);
-  }
-
-  .archiveNotice button {
-    color: var(--text);
-    padding-block: var(--space-2);
-    cursor: pointer;
-  }
-
   .archiveError {
     color: var(--text-2);
     font-size: var(--type-metadata-size);

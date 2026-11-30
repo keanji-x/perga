@@ -9,6 +9,8 @@ import type {
   FlowNodeProjection,
   FlowProjection,
 } from '../../../../../core/domain/report-flow.ts';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { Prose } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { EditorialGateStrip } from '../editorial/primitives.tsx';
@@ -43,70 +45,15 @@ function formatLayerNumber(index: number): string {
 }
 
 function NodeStateMarker({ state }: Readonly<{ state: FlowVisualState }>) {
-  switch (state) {
-    case 'ok':
-      return (
-        <span className={`${styles.stateMarker} ${styles.markerOk}`} aria-hidden="true">
-          <Icon name="check" size="sm" />
-        </span>
-      );
-    case 'running':
-      return (
-        <span className={styles.stateMarker} aria-hidden="true">
-          <span className={styles.pulseDots}>
-            <span className={styles.pulseDot} />
-            <span className={styles.pulseDot} />
-            <span className={styles.pulseDot} />
-          </span>
-        </span>
-      );
-    case 'waiting':
-      return (
-        <span className={styles.stateMarker} aria-hidden="true">
-          <span className={styles.markerWaiting} />
-        </span>
-      );
-    case 'attention':
-      return (
-        <span className={`${styles.stateMarker} ${styles.markerAttention}`} aria-hidden="true">
-          !
-        </span>
-      );
-    case 'blocked':
-    case 'failed':
-      return (
-        <span className={`${styles.stateMarker} ${styles.markerBlocked}`} aria-hidden="true">
-          ×
-        </span>
-      );
-    case 'canceled':
-      return (
-        <span className={`${styles.stateMarker} ${styles.markerCanceled}`} aria-hidden="true">
-          —
-        </span>
-      );
-    case 'pending':
-      return (
-        <span className={styles.stateMarker} aria-hidden="true">
-          <span className={styles.markerPending} />
-        </span>
-      );
-  }
-}
-
-function nodeAccentClass(state: FlowVisualState): string {
-  switch (state) {
-    case 'attention': return styles.nodeAttention;
-    case 'blocked':
-    case 'failed': return styles.nodeBlocked;
-    case 'canceled': return styles.nodeCanceled;
-    default: return '';
-  }
+  if (state === 'running') return <ActivityIndicator state="working" spoken="Working" />;
+  if (state === 'attention') return <ActivityIndicator state="attention" />;
+  if (state === 'failed' || state === 'blocked') return <ActivityIndicator state="failed" />;
+  if (state === 'ok') return <Icon name="check" size="sm" />;
+  return null;
 }
 
 function captionToneClass(state: FlowVisualState): string {
   switch (state) {
-    case 'running': return styles.captionRunning;
     case 'waiting': return styles.captionWaiting;
     case 'attention': return styles.captionAttention;
     case 'blocked':
@@ -156,11 +103,13 @@ function FlowDagNodeCard({
     <button
       type="button"
       aria-pressed={isSelected}
-      className={`${styles.nodeButton} ${isSelected ? styles.nodeSelected : ''} ${nodeAccentClass(visual)}`}
+      aria-description={visual === 'ok' ? 'Completed' : undefined}
+      data-nc-flow-state={visual}
+      className={`${styles.nodeButton} ${isSelected ? styles.nodeSelected : ''}`}
       onClick={() => { onSelect(node.id); }}
     >
       <span className={styles.nodeTopLine}>
-        <NodeStateMarker state={visual} />
+        <span className={styles.stateMarker}><NodeStateMarker state={visual} /></span>
         <span className={styles.nodeTitle}>{node.title}</span>
       </span>
 
@@ -191,7 +140,7 @@ function FlowDagNodeCard({
         </span>
       )}
 
-      <span className={`${styles.nodeCaption} ${captionToneClass(visual)}`}>{caption}</span>
+      {caption !== null && <span className={`${styles.nodeCaption} ${captionToneClass(visual)}`}>{caption}</span>}
 
       {showSummaryPreview && (
         <span className={styles.nodeSummaryPreview}>{node.outcomeSummary}</span>
@@ -222,11 +171,13 @@ function FlowPeriodicNodeCard({
     <button
       type="button"
       aria-pressed={isSelected}
-      className={`${styles.nodeButton} ${styles.periodicCard} ${isSelected ? styles.nodeSelected : ''} ${nodeAccentClass(visual)}`}
+      aria-description={visual === 'ok' ? 'Completed' : undefined}
+      data-nc-flow-state={visual}
+      className={`${styles.nodeButton} ${styles.periodicCard} ${isSelected ? styles.nodeSelected : ''}`}
       onClick={() => { onSelect(node.id); }}
     >
       <span className={styles.nodeTopLine}>
-        <NodeStateMarker state={visual} />
+        <span className={styles.stateMarker}><NodeStateMarker state={visual} /></span>
         <span className={styles.nodeTitle}>{node.title}</span>
       </span>
 
@@ -246,7 +197,7 @@ function FlowPeriodicNodeCard({
         )}
       </span>
 
-      <span className={`${styles.nodeCaption} ${captionToneClass(visual)}`}>{caption}</span>
+      {caption !== null && <span className={`${styles.nodeCaption} ${captionToneClass(visual)}`}>{caption}</span>}
 
       {showSummaryPreview && (
         <span className={styles.nodeSummaryPreview}>{node.outcomeSummary}</span>
@@ -415,14 +366,13 @@ export function ReportFlowBlock({
         const timestamp = formatFlowTimestamp(activeNode.finishedAtMs ?? activeNode.startedAtMs ?? activeNode.nextFireAtMs);
         const hasOutcomeSummary = activeNode.outcomeSummary != null && activeNode.outcomeSummary.trim() !== '';
         const whenRule = formatWhenRule(activeNode, titleById);
+        const status = activeNode.status === 'running' && visual === 'running' ? null : flowStateLabel(activeNode);
         const childTrackId = activeNode.childTrackId;
 
         return (
           <article className={styles.detailArticle} aria-label={activeNode.title}>
             <header className={styles.detailHeader}>
-              <div className={styles.detailTitleRow}>
-                <h3 className={styles.detailTitle}>{activeNode.title}</h3>
-              </div>
+              <h3 className={styles.detailTitle}>{activeNode.title}</h3>
 
               <div className={styles.metaLine}>
                 {worker !== null && (
@@ -442,12 +392,12 @@ export function ReportFlowBlock({
                     <span className={styles.metaSep} aria-hidden="true">·</span>
                   </>
                 )}
-                <span className={visual === 'ok' ? styles.archiveToneOk : captionToneClass(visual)}>
-                  {flowStateLabel(activeNode)}
-                </span>
-              </div>
-
-              <div className={styles.metaLine}>
+                {status !== null && (
+                  <>
+                    <span className={captionToneClass(visual)}>{status}</span>
+                    <span className={styles.metaSep} aria-hidden="true">·</span>
+                  </>
+                )}
                 <span>{whenRule}</span>
                 <span className={styles.metaSep} aria-hidden="true">·</span>
                 <span>{formatDoKindLabel(activeNode.doKind)}</span>
@@ -482,18 +432,11 @@ export function ReportFlowBlock({
 
             {hasOutcomeSummary && (
               <div
-                className={
-                  visual === 'attention'
-                    ? styles.attentionBanner
-                    : visual === 'blocked' || visual === 'failed'
-                      ? styles.blockedBanner
-                      : styles.detailProse
-                }
                 role={visual === 'attention' || visual === 'blocked' || visual === 'failed' ? 'alert' : undefined}
               >
                 {renderMarkdown !== undefined
                   ? renderMarkdown(activeNode.outcomeSummary!, `flow-outcome-${activeNode.id}`)
-                  : <p>{text(activeNode.outcomeSummary!)}</p>}
+                  : <Prose density="compact"><p>{text(activeNode.outcomeSummary!)}</p></Prose>}
               </div>
             )}
 
@@ -502,7 +445,7 @@ export function ReportFlowBlock({
             )}
 
             {!hasOutcomeSummary && activeNode.prompt != null && activeNode.prompt.trim() !== '' && (
-              <p className={styles.promptPreview}>{text(activeNode.prompt)}</p>
+              <Prose density="compact"><p>{text(activeNode.prompt)}</p></Prose>
             )}
 
             {activeNode.watchProgress != null && (
@@ -526,15 +469,13 @@ export function ReportFlowBlock({
               </div>
             )}
 
-            {checks.length > 0 && (
-              <EditorialGateStrip
-                itemId={`flow-${activeNode.id}`}
-                checks={checks}
-                activeGateKey={activeGateKey}
-                onSelectGateKey={setActiveGateKey}
-                renderText={renderText}
-              />
-            )}
+            <EditorialGateStrip
+              itemId={`flow-${activeNode.id}`}
+              checks={checks}
+              activeGateKey={activeGateKey}
+              onSelectGateKey={setActiveGateKey}
+              renderText={renderText}
+            />
           </article>
         );
       })()}

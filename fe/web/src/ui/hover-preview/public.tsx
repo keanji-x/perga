@@ -1,9 +1,9 @@
+import { isImeKeyEvent } from '../utils/public.ts';
 import { LayerDismissal } from '../dialog/public.tsx';
 export { PreviewSummary, PreviewTextLink } from './summary.tsx';
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
-import { LayerDepthProvider, useLayer } from '@astryxdesign/core/Layer';
+import { containsLayerTarget, LayerDepthProvider, useLayer } from '../layer/public.tsx';
 
 import { useSurfacePresence } from '../motion/surface-presence.ts';
 import { readSurfaceFrame, type BindingView } from '../motion/geometry.ts';
@@ -86,18 +86,14 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
   const [placement, setPlacement] = useState<Placement>({ x: PREVIEW_GAP, y: PREVIEW_GAP, width: PREVIEW_WIDTH, maxHeight: PREVIEW_MAX_HEIGHT, side: 'right' });
   const requested = phase === 'open';
   const present = requested || paint.current.kind !== 'empty';
-  const layer = useLayer({ mode: 'context', lazyMount: true });
-  const { show, hide, ref: layerRef } = layer;
+  const layerRef = useLayer(present);
   const [layerHost, setLayerHost] = useState<HTMLElement | null>(null);
   const captureAnchor = useCallback((element: HTMLSpanElement | null) => {
     anchor.current = element;
-    layerRef(element);
     // Viewport slots must sit outside ancestor paint/zoom. Keep them in the
     // nearest native dialog's top-layer scope, or the document's viewport root.
     setLayerHost(element === null ? null : element.closest('dialog') ?? element.ownerDocument.body);
-  }, [layerRef, setLayerHost]);
-  // Native hosting follows paint retention; interaction follows post-bind admission.
-  useLayoutEffect(() => { if (present) show(); else hide(); }, [present, show, hide]);
+  }, [setLayerHost]);
   const admitted = () => {
     // Host reads may revoke synchronously. Inspect the publication afterwards.
     const ancestor = readParent(); const current = paint.current;
@@ -238,7 +234,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
     if (!requested || element === null) return;
     element.addEventListener(NAVIGATION_DISMISS, dismissForNavigation);
     return () => { element.removeEventListener(NAVIGATION_DISMISS, dismissForNavigation); };
-  }, [requested, layer.isOpen, dismissForNavigation]);
+  }, [requested, present, layerHost, dismissForNavigation]);
   const activate = useCallback(() => {
     if (!readHost() || parent.current.kind === 'revoked') return;
     focusNeedsInput.current = false;
@@ -390,7 +386,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
       const target = event.target;
       if (!(target instanceof Node) || anchor.current?.contains(target)) return;
       // Descendant previews are portals; pressing within any preview remains interaction.
-      if (target instanceof Element && target.closest('[data-nc-link-preview]') !== null) return;
+      if ((target instanceof Element && target.closest('[data-nc-link-preview]') !== null) || containsLayerTarget(card.current, target)) return;
       close();
     };
     const scroll = (event: Event) => {
@@ -470,7 +466,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
       if (intent.current === 'closed') return;
       if (readParent() === null || !admitted() && event.target instanceof Node && card.current?.contains(event.target)) return;
       if (event.relatedTarget instanceof Node && (anchor.current?.contains(event.relatedTarget)
-        || card.current?.contains(event.relatedTarget))) return;
+        || containsLayerTarget(card.current, event.relatedTarget))) return;
       leave();
     }}
     onKeyDown={(event) => {
@@ -487,7 +483,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
     }}>
     {dismissalLayer}
     {trigger(activate, dismissForNavigation)}
-    {layerHost !== null && createPortal(layer.render(<LayerDepthProvider>{present && <div ref={attachSlot} className={styles.positioner} data-nc-preview-slot="" inert aria-hidden="true"
+    {layerHost !== null && present && createPortal(<div ref={layerRef} popover="manual" className={styles.nativeHost}><LayerDepthProvider><div ref={attachSlot} className={styles.positioner} data-nc-preview-slot="" inert aria-hidden="true"
       onClickCapture={event => { if (!admitted()) { event.preventDefault(); event.stopPropagation(); } }}
       onPointerDownCapture={event => { if (!admitted()) { event.preventDefault(); event.stopPropagation(); } }}
       onFocusCapture={event => { if (!admitted()) { event.stopPropagation(); (event.target as HTMLElement).blur(); } }}
@@ -502,7 +498,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
       aria-label={`Preview: ${title}`} id={id} inert aria-hidden="true"
       onFocus={() => { if (intent.current === 'open') enter(); }} onBlur={(event) => {
         if (!admitted()) return;
-        if (event.relatedTarget instanceof Node && card.current?.contains(event.relatedTarget)) return;
+        if (containsLayerTarget(card.current, event.relatedTarget)) return;
         leave();
       }}>
       <div ref={header} className={styles.header}>
@@ -511,11 +507,6 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
       <div ref={body} className={styles.body} tabIndex={-1} role="region" aria-label={`Preview content: ${title}`}>
         <div ref={intrinsic} className={styles.intrinsic}>{typeof children === 'function' ? children(dismissForNavigation) : children}</div>
       </div>
-    </CardFrame></div></div>}</LayerDepthProvider>, { positioning: 'custom',
-      // Layer owns native presentation and safe hosting; the slot/actual/card
-      // retain viewport placement, measurement and physical paint ownership.
-      style: { position: 'fixed', inset: 0, width: 0, height: 0, margin: 0, padding: 0,
-        border: 0, overflow: 'visible', background: 'transparent' },
-    }), layerHost)}
+    </CardFrame></div></div></LayerDepthProvider></div>, layerHost)}
   </span>;
 }

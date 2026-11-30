@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Button } from '@astryxdesign/core';
+import { Button } from '../../ui/button/public.tsx';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory,createRootRoute,createRouter } from '@tanstack/react-router';
 import { cleanup,fireEvent,render,screen } from '@testing-library/react';
@@ -93,17 +93,17 @@ it('locks the workspace and retries logout with the original session ID', async 
   }
 });
 
-it('installs one depth adapter through ProductionApp for native, Astryx and portal login actions', async () => {
+it('installs one depth adapter through ProductionApp for native, Perga and portal login actions', async () => {
   const client = new QueryClient();
   const unauthorized = createUnauthorizedChannel({ enqueue: task => task() });
   const transport = { send: () => Promise.resolve({ status: 401, statusText: 'Unauthorized', body: {} }) };
   const view = render(<ProductionApp transport={transport} unauthorized={unauthorized} client={client}
     runtime={{ fetchVersion: vi.fn(), reload: vi.fn(), deleteDatabase: vi.fn(), idbDatabaseName: 'test', storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }}
     cursorStore={{ clear: vi.fn() }} router={createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() })}
-    renderLogin={() => <><button>Native login</button><Button label="Astryx login">Astryx login</Button>{createPortal(<button>Portal login</button>, document.body)}</>}
+    renderLogin={() => <><button>Native login</button><Button label="Perga login" />{createPortal(<button>Portal login</button>, document.body)}</>}
     renderError={() => <p>Error</p>} />);
   await screen.findByRole('button', { name: 'Native login' });
-  for (const name of ['Native login', 'Astryx login', 'Portal login']) {
+  for (const name of ['Native login', 'Perga login', 'Portal login']) {
     const button = screen.getByRole('button', { name });
     const animate = vi.spyOn(button, 'animate');
     fireEvent.keyDown(button, { key: ' ' });

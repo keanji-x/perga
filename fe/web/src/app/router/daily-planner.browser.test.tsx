@@ -65,7 +65,8 @@ it.each([1000, 768, 600])('keeps the composer inside its conversation card with 
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
   const drawer = page.getByRole('complementary', { name: 'Daily Planner conversation' });
   await expect.element(drawer).toBeVisible();
-  await drawer.getByText('Reply 30.', { exact: false }).findElement();
+  const reply = await drawer.getByText('Reply 30.', { exact: true }).findElement();
+  expect(getComputedStyle(reply).fontSize).toBe('14.2px');
   const field = page.getByRole('combobox', { name: 'Message', exact: true });
   const send = page.getByRole('button', { name: 'Send', exact: true });
   await expect.element(field).toBeVisible();
@@ -111,7 +112,7 @@ it.each([1024, 1440])('aligns reading and chat headers independently of sidebar 
   };
   await expect.poll(() => Math.abs(center(chatTitle) - center(chatHeader))).toBeLessThanOrEqual(1);
   expect(Math.abs(center(today) - center(chatHeader))).toBeLessThanOrEqual(1);
-  withFontRoleProbe('--type-ui', chatHeader as HTMLElement, expected => {
+  withFontRoleProbe('--type-companion', chatHeader as HTMLElement, expected => {
     expect(getComputedStyle(chatTitle)).toMatchObject({ fontFamily: expected.fontFamily, fontSize: expected.fontSize });
   });
   await expect.poll(() => {
@@ -140,6 +141,9 @@ it('interrupts the working Today conversation from the transcript with Escape', 
   await expect.element(assistant.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
   // The transcript, rather than its portalled footer, must own interruption too.
   const evidence = await assistant.getByRole('link', { name: 'Release evidence', exact: true }).findElement();
+  const reply = evidence.closest('p')!;
+  expect(getComputedStyle(reply).fontSize).toBe('15.5px');
+  expect(getComputedStyle(reply).lineHeight).toBe('28.52px');
   evidence.focus();
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => requests.filter(request => request.path.endsWith('/control')).length).toBe(1);
@@ -181,7 +185,7 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
     listDirectory: vi.fn(() => Promise.resolve({ path: '/', parent: null, entries: [] })), onSubmit: vi.fn() };
   const reference = render(<NewTrackForm area={{ id: 'work', name: 'Work' }} {...referenceProps} />);
   const referenceField = page.getByRole('textbox', { name: 'What this track should do', exact: true }).element() as HTMLElement;
-  const referenceBody = referenceField.closest('[data-density] > *')!;
+  const referenceBody = referenceField.closest('[data-nc-composer-surface]')!;
   referenceField.blur();
   const referenceStyle = getComputedStyle(referenceField);
   const referenceMin = referenceStyle.minBlockSize;
@@ -194,7 +198,7 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   const referenceWidth = reference.container.querySelector('[data-nc-new-track-message]')!.getBoundingClientRect().width;
   const referenceSendRadius = getComputedStyle(page.getByRole('button', { name: 'Create track', exact: true }).element()).borderRadius;
   referenceField.focus();
-  await expect.poll(() => getComputedStyle(referenceBody).boxShadow).toBe(referenceShadow);
+  const focusedShadow = getComputedStyle(referenceBody).boxShadow;
   expect(getComputedStyle(referenceBody).borderWidth).toBe('0px');
   expect(getComputedStyle(referenceBody).outlineStyle).toBe('none');
   reference.rerender(<NewTrackForm area={{ id: 'work', name: 'Work' }} {...referenceProps} submitting />);
@@ -224,21 +228,20 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   expect(opticalOffset).toBeGreaterThan(20);
   expect(Math.abs((footerBox.top + footerBox.bottom) / 2 - ((box.top + box.bottom) / 2 - opticalOffset))).toBeLessThan(2);
   const editable = field.element() as HTMLElement;
-  const body = editable.closest('[data-density] > *')!;
+  const body = editable.closest('[data-nc-composer-surface]')!;
   editable.blur();
   expect(getComputedStyle(body).borderWidth).toBe(referenceBorder);
   expect(getComputedStyle(body).padding).toBe(referencePadding);
   await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceShadow);
   expect(getComputedStyle(editable).minBlockSize).toBe(referenceMin);
-  expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeGreaterThanOrEqual(88);
   expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeCloseTo(4 * parseFloat(getComputedStyle(editable).lineHeight));
   expect(footerBox.width).toBeCloseTo(referenceWidth);
-  expect(footerBox.width).toBeCloseTo(parseFloat(getComputedStyle(host).getPropertyValue('--measure-doc')));
+  expect(footerBox.width).toBeCloseTo(parseFloat(getComputedStyle(host).getPropertyValue('--measure-reading')));
   expect(getComputedStyle(host).alignItems).toBe('safe center');
   expect(getComputedStyle(host).justifyContent).toBe('safe center');
   expect(getComputedStyle(assistant.getByRole('button', { name: 'Send', exact: true }).element()).borderRadius).toBe(referenceSendRadius);
   editable.focus();
-  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceShadow);
+  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(focusedShadow);
   expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
   expect(getComputedStyle(body).borderWidth).toBe('0px');
   expect(getComputedStyle(body).outlineStyle).toBe('none');
@@ -260,16 +263,23 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceShadow);
   expect(getComputedStyle(body).borderWidth).toBe('0px');
   expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeCloseTo(2 * parseFloat(getComputedStyle(editable).lineHeight));
-  expect(getComputedStyle(footer).paddingBlockEnd).toBe(getComputedStyle(body).paddingInlineEnd);
+  expect(getComputedStyle(footer).paddingBlockEnd).toBe(hostStyle.getPropertyValue('--space-4').trim());
   editable.focus();
-  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceShadow);
+  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(focusedShadow);
   expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
   expect(getComputedStyle(body).borderWidth).toBe('0px');
   expect(getComputedStyle(body).outlineStyle).toBe('none');
-  const noteStyle = getComputedStyle(assistant.getByText('Plan the release', { exact: true }).element());
+  const note = assistant.getByText('Plan the release', { exact: true }).element();
+  const noteStyle = getComputedStyle(note);
   expect(noteStyle.maxInlineSize).toBe('78%');
   expect(noteStyle.borderBlockStartWidth).toBe('0px');
-  expect(noteStyle.backgroundColor).toBe(getComputedStyle(body).backgroundColor);
+  const paper = document.createElement('span');
+  paper.style.backgroundColor = 'var(--paper)';
+  paper.hidden = true;
+  note.append(paper);
+  expect(noteStyle.backgroundColor).toBe(getComputedStyle(paper).backgroundColor);
+  expect(noteStyle.backgroundColor).not.toBe(getComputedStyle(body).backgroundColor);
+  paper.remove();
   expect(noteStyle.boxShadow).toBe('none');
   expect(assistant.getByText('Report changes').query()).toBeNull();
   expect(assistant.getByRole('heading', { name: 'What would you like to move forward today?' }).query()).toBeNull();
@@ -332,7 +342,7 @@ it.each([900, 600])('shows the shared masthead above a clean perga composer and 
   expect(assistant.getByText('说说今天的重点，计划与进展会整理在右侧日报里。').query()).toBeNull();
   const field = assistant.getByRole('combobox', { name: 'Message', exact: true });
   await expect.element(field).toBeVisible();
-  const body = field.element().closest('[data-density] > *')!;
+  const body = field.element().closest('[data-nc-composer-surface]')!;
   expect(heading.element().getBoundingClientRect().bottom).toBeLessThan(body.getBoundingClientRect().top);
   expect(heading.element().getBoundingClientRect().left).toBeCloseTo(body.getBoundingClientRect().left);
   expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');

@@ -6,9 +6,8 @@
     /* One relative reading ceiling shared with the document and file overlay.
        The remaining space becomes equal margins inside the document track;
        opening a wider conversation spends those margins before shrinking text.
-       At the default root size, 40rem is 640px (about 35 CJK glyphs at 18px).
-       Keep this local: the global prose token also sizes unrelated UI surfaces. */
-    --document-measure-max: 45rem;
+       The ceiling matches the conversation-centered stage. */
+    --document-measure-max: var(--measure-reading);
     /* Preserve the reading measure whenever it fits. A wide
        conversation may consume the margin before the shell reaches compact
        mode; then the measure shrinks to the real first grid track instead of
@@ -249,18 +248,18 @@
   }
 
   .trackActions button {
-    inline-size: var(--control-h) !important;
-    min-inline-size: var(--control-h) !important;
-    block-size: var(--control-h) !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    color: inherit !important;
+    inline-size: var(--control-h);
+    min-inline-size: var(--control-h);
+    block-size: var(--control-h);
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
   }
 
   .trackActions button:hover,
   .trackActions button:focus-visible,
   .trackActions button[aria-expanded='true'] {
-    color: var(--text) !important;
+    color: var(--text);
   }
 
   .mobilePanelButton,
@@ -362,21 +361,6 @@
     max-inline-size: var(--document-measure);
     margin-inline-start: var(--document-start);
     margin-block-end: var(--space-4);
-  }
-
-  /* Uppercase plus tracking standing in for a size the panel cannot spend. */
-  .sectionLabel {
-    font-size: var(--font-step-1-size);
-    font-weight: var(--weight-semibold);
-    line-height: 1;
-    letter-spacing: var(--font-step-1-tracking);
-    margin-block-start: var(--space-4);
-    color: var(--text-3);
-    text-transform: uppercase;
-  }
-
-  .sectionLabel:first-child {
-    margin-block-start: var(--space-0);
   }
 
   /* Compact/mobile is a navigation redesign, not a squeezed desktop grid.
@@ -546,14 +530,12 @@
     }
 
     .mobilePanelButton button {
-      /* Astryx's `lg` icon button is 36px. Mobile keeps its ghost appearance
-         but expands the actual button—not a fake wrapper—to the 44px target. */
-      inline-size: var(--rail-w-collapsed) !important;
-      min-inline-size: var(--rail-w-collapsed) !important;
-      block-size: var(--rail-w-collapsed) !important;
-      min-block-size: var(--rail-w-collapsed) !important;
-      background: transparent !important;
-      box-shadow: none !important;
+      inline-size: var(--rail-w-collapsed);
+      min-inline-size: var(--rail-w-collapsed);
+      block-size: var(--rail-w-collapsed);
+      min-block-size: var(--rail-w-collapsed);
+      background: transparent;
+      box-shadow: none;
     }
 
     /* Timeout is independent of attention; old ask/down mobile presentation stays unchanged. */
@@ -767,17 +749,18 @@
     .runningHeadFolio {
       display: inline-flex;
       align-items: center;
-      font: var(--type-metadata);
-      letter-spacing: 0.01em;
+      font: var(--type-mono-meta);
       font-variant-numeric: tabular-nums;
       color: var(--text-3);
       opacity: 1;
     }
 
-    .folioPart {
-      display: inline-flex;
-      align-items: center;
+    .folioScope {
       min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-transform: uppercase;
+      letter-spacing: var(--type-eyebrow-tracking);
     }
 
     .folioDot {
@@ -814,7 +797,7 @@
        above subordinate numbered chapters. */
     .articleMasthead {
       margin-inline-start: var(--document-start, 0px);
-      inline-size: min(100%, var(--document-measure, 45rem));
+      inline-size: min(100%, var(--document-measure, var(--measure-reading)));
       padding-block-end: var(--space-5);
       margin-block-end: var(--space-6);
       border-block-end: 1px solid color-mix(in srgb, var(--hairline) 80%, transparent);

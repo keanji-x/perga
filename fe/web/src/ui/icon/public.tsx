@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Archive, Forward, Copy, Check, CheckCheck, ChartColumn, Search, Star, ArrowLeft, ArrowUp, Bell, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, CircleStop, CircleX, Clock3, Ellipsis, File, Folder, FolderOpen, Info, Link2, ListChecks, Maximize, Menu, MessageSquare, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
+import { Archive, Forward, Copy, Check, CheckCheck, CornerDownLeft, ChartColumn, Search, Square, ArrowLeft, ArrowUp, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Folder, FolderOpen, Info, Link2, ListChecks, Maximize, Menu, MessageSquare, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pencil, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, Undo2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
 import { PROVIDER_GLYPHS, type GlyphNode } from './provider-glyphs.ts';
 import styles from './icon.module.css';
 
@@ -17,13 +17,12 @@ const glyphs = Object.freeze({
   'arrow-up': (props: LucideProps) => <ArrowUp {...props} />,
   'plus': (props: LucideProps) => <Plus {...props} />,
   'delete': (props: LucideProps) => <Trash2 {...props} />,
+  'stop': (props: LucideProps) => <Square {...props} />,
   'close': (props: LucideProps) => <X {...props} />,
   'more': (props: LucideProps) => <Ellipsis {...props} />,
   'chat': (props: LucideProps) => <MessageSquare {...props} />,
-  'notification': (props: LucideProps) => <Bell {...props} />,
   'folder': (props: LucideProps) => <Folder {...props} />,
   'folder-open': (props: LucideProps) => <FolderOpen {...props} />,
-  'star': (props: LucideProps) => <Star {...props} />,
   'search': (props: LucideProps) => <Search {...props} />,
   'chart': (props: LucideProps) => <ChartColumn {...props} />,
   'book-open': (props: LucideProps) => <BookOpen {...props} />,
@@ -34,6 +33,9 @@ const glyphs = Object.freeze({
   'copy': (props: LucideProps) => <Copy {...props} />,
   'check-all': (props: LucideProps) => <CheckCheck {...props} />,
   'check': (props: LucideProps) => <Check {...props} />,
+  'edit': (props: LucideProps) => <Pencil {...props} />,
+  'undo': (props: LucideProps) => <Undo2 {...props} />,
+  'return': (props: LucideProps) => <CornerDownLeft {...props} />,
   'link': (props: LucideProps) => <Link2 {...props} />,
   'agent': (props: LucideProps) => <Bot {...props} />,
   'terminal': (props: LucideProps) => <SquareTerminal {...props} />,
@@ -47,11 +49,6 @@ const glyphs = Object.freeze({
   'tools': (props: LucideProps) => <Wrench {...props} />,
   'tasks': (props: LucideProps) => <ListChecks {...props} />,
   'pin': (props: LucideProps) => <Pin {...props} />,
-  'status-running': (props: LucideProps) => <Circle {...props} />,
-  'status-waiting': (props: LucideProps) => <Clock3 {...props} />,
-  'status-failed': (props: LucideProps) => <CircleX {...props} />,
-  'status-done': (props: LucideProps) => <CircleCheck {...props} />,
-  'status-exited': (props: LucideProps) => <CircleStop {...props} />,
   'paperclip': (props: LucideProps) => <Paperclip {...props} />,
   'fullscreen': (props: LucideProps) => <Maximize {...props} />,
   'compact': (props: LucideProps) => <Minimize {...props} />,
@@ -67,7 +64,13 @@ const glyphs = Object.freeze({
 export type IconName = keyof typeof glyphs;
 
 /** Every icon uses the same Lucide SVG renderer, theme size and stroke contract. */
-export function Icon({ name, size = 'md' }: { name: IconName; size?: 'sm' | 'md' }) {
+export function Icon({ name, size = 'md', tone, className }: {
+  name: IconName;
+  size?: 'xs' | 'sm' | 'md';
+  tone?: 'accent' | 'error' | 'secondary';
+  className?: string;
+}) {
   const Glyph = glyphs[name];
-  return <Glyph className={styles[size]} aria-hidden="true" focusable="false" />;
+  return <Glyph strokeWidth={1.5} className={[styles[size], tone && styles[tone], className].filter(Boolean).join(' ')}
+    aria-hidden="true" focusable="false" />;
 }

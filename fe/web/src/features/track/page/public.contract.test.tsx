@@ -28,7 +28,7 @@ describe('TrackPage delete confirm contract', () => {
     renderPage({ onDeleteTrack });
 
     await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete track' }));
 
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -53,7 +53,7 @@ describe('TrackPage delete confirm contract', () => {
     renderPage({ onDeleteTrack });
 
     await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete track' }));
 
     gate.reject();
@@ -148,7 +148,7 @@ it('offers compact title sharing and desktop menu sharing, and places owner link
   await userEvent.click(trigger);
   expect(onShareTrack).toHaveBeenCalledWith(expect.objectContaining({ kind: 'anchor' }));
   await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Share track' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Share track' }));
   expect(onShareTrack).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('region', { name: '分享链接' }).compareDocumentPosition(screen.getByRole('region', { name: 'Related' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(container.querySelector('a')).toBeNull();

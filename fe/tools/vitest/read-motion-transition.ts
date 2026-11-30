@@ -1,9 +1,5 @@
 /** Test-only reader for the styles-owned CSS motion recipes. */
 const RECIPES = Object.freeze({
-  enter: Object.freeze({ duration: '--motion-medium', ease: '--ease-enter' }),
-  exit: Object.freeze({ duration: '--motion-snappy', ease: '--ease-exit' }),
-  layout: Object.freeze({ duration: '--motion-medium', ease: '--ease-layout' }),
-  disclosure: Object.freeze({ duration: '--motion-snappy', ease: '--ease-layout' }),
   feedback: Object.freeze({ duration: '--motion-quick', ease: '--ease-feedback' }),
   emphasis: Object.freeze({ duration: '--motion-slow', ease: '--ease-emphasis' }),
 });

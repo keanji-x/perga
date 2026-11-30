@@ -1,11 +1,12 @@
 import { createElement, Fragment, type ReactNode } from 'react';
 import katex from 'katex';
 import type { MarkdownDepth, SafeBlock, SafeInline } from '../../../../core/markdown/public.ts';
+import { InlineCode } from '../code/inline.tsx';
 import { ReadOnlyCode } from '../code/public.tsx';
 import styles from './markdown.module.css';
 import { flushTableEdgesClassName } from './table-edges.ts';
 
-type Classes = Readonly<Partial<Record<'paragraph' | 'list' | 'item' | 'check' | 'quote' | 'inlineCode' | 'strong' | 'tableWrap' | 'table' | 'cell' | 'rule', string>>>;
+type Classes = Readonly<Partial<Record<'paragraph' | 'list' | 'item' | 'check' | 'quote' | 'strong' | 'tableWrap' | 'table' | 'cell' | 'rule', string>>>;
 export type MarkdownPresentation = Readonly<{
   classes?: Classes;
   heading?: (depth: MarkdownDepth, offset: number, children: ReactNode) => ReactNode;
@@ -20,7 +21,7 @@ function Formula({ value, display }: Readonly<{ value: string; display: boolean;
   try {
     html = katex.renderToString(value, { displayMode: display, throwOnError: true, trust: false, maxExpand: 1000, maxSize: 50 });
   } catch {
-    return display ? <pre className={styles.invalid}>{value}</pre> : <code>{value}</code>;
+    return display ? <pre className={styles.invalid}>{value}</pre> : <InlineCode>{value}</InlineCode>;
   }
   const content = <span dangerouslySetInnerHTML={{ __html: html }} />;
   return display ? <div className={styles.display} data-nc-math-display="">{content}</div> : content;
@@ -43,7 +44,7 @@ function Inlines({ nodes, presentation, inLink = false }: { nodes: readonly Safe
     switch (node.type) {
       case 'text': child = presentation.text?.(node.value, inLink) ?? node.value; break;
       case 'inlineCode': {
-        const code = <code className={presentation.classes?.inlineCode}>{node.value}</code>;
+        const code = <InlineCode>{node.value}</InlineCode>;
         child = presentation.inlineCode?.(node.value, inLink, code) ?? code;
         break;
       }

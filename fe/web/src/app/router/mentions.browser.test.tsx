@@ -107,8 +107,7 @@ it.each([
   await expect.poll(sends).toEqual([text]);
   /* A frame for a close the send might have set off. */
   await new Promise((resolve) => { requestAnimationFrame(resolve); });
-  expect(document.querySelector('[data-nc-escape-layer]')).not.toBeNull();
-  await expect.element(page.getByRole('combobox', { name: 'Message' })).toBeInTheDocument();
+  await expect.element(page.getByRole('combobox', { name: 'Message' })).toBeVisible();
   expect(sends()).toEqual([text]);
 });
 
@@ -173,7 +172,7 @@ it('loads v1 template documentation after @ and preserves its chip in the first 
   await expect.element(field).toHaveTextContent('Use @:');
   await expect.element(menu().getByRole('option', { name: /Small change/ })).toBeVisible();
   await menu().getByRole('option', { name: /Small change/ }).click();
-  expect(field.element().querySelector('[data-astryx-token]')?.textContent).toBe('Small change');
+  expect(field.element().querySelector('[data-nc-composer-token]')?.textContent).toBe('Small change');
   await page.screenshot({ path: './__screenshots__/new-track-template-mention.png' });
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => requests.filter(request => request.method === 'POST' && request.path === '/api/v1/tracks').length).toBe(1);

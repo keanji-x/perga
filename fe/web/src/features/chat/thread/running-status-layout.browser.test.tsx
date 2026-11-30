@@ -17,16 +17,24 @@ function thought(id: string): ConversationActivity {
 }
 const conversation = Object.freeze({ id: 'chat', trackId: 'track', provider: 'codex' as const, kind: 'codex' as const, title: null, state: 'running' as const, updatedAt: 1 });
 
-function indicatorBesideStatus(container: HTMLElement) {
+function inspectWorkingStatus(container: HTMLElement) {
   const meta = screen.getByRole('status', { name: 'Current response status' });
-  const marker = container.querySelector<HTMLElement>('[data-nc-activity="working"]')!;
+  const marker = container.querySelector<SVGSVGElement>('svg[data-nc-activity="working"]')!;
   expect(marker).not.toBeNull();
   expect(marker.closest('[data-nc-current-meta]')).toBe(meta);
   const label = within(meta).getByText('Working…', { exact: true });
-  const iconBox = marker.getBoundingClientRect(), labelBox = label.getBoundingClientRect();
-  expect(Math.abs(iconBox.top + iconBox.height / 2 - labelBox.top - labelBox.height / 2)).toBeLessThanOrEqual(1);
-  expect(iconBox.right).toBeLessThanOrEqual(labelBox.left);
+  expect(getComputedStyle(label).clipPath).toBe('inset(50%)');
+  return marker;
 }
+
+it('keeps the unnamed tool announcement out of the visible running row', () => {
+  const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+    conversation={conversation} turns={[]} runtimeStatus={{ kind: 'running', phase: 'tool' }} />);
+  const meta = screen.getByRole('status', { name: 'Current response status' });
+  expect(container.querySelector('svg[data-nc-activity="working"]')?.closest('[data-nc-current-meta]')).toBe(meta);
+  expect(getComputedStyle(within(meta).getByText('Tool running')).clipPath).toBe('inset(50%)');
+  expect(within(meta).queryByText('Tool: running')).toBeNull();
+});
 
 it.each([[192, 16, false], [192, 16, true], [320, 16, false], [320, 16, true], [232, 32, false], [232, 32, true]] as const)('keeps completed Thought separate from one inline Running indicator (%ipx, %ipx text, grouped: %s)', (width, font, grouped) => {
   document.documentElement.style.fontSize = `${font}px`;
@@ -35,14 +43,10 @@ it.each([[192, 16, false], [192, 16, true], [320, 16, false], [320, 16, true], [
   const entry = container.querySelector<HTMLElement>('[data-nc-entry]')!;
   const header = within(entry).getByRole('button', { name: /Thought/ });
   expect(header.querySelector('svg')!.checkVisibility()).toBe(true);
-  indicatorBesideStatus(container);
-  const marker = container.querySelector<HTMLElement>('[data-nc-activity="working"]')!;
+  const marker = inspectWorkingStatus(container);
   const complete = header.querySelector('svg')!.getBoundingClientRect();
   const active = marker.getBoundingClientRect();
   expect(Math.abs(complete.left + complete.width / 2 - active.left - active.width / 2)).toBeLessThanOrEqual(1);
-  const thoughtLabel = within(header).getByText('Thought', { exact: true }).getBoundingClientRect();
-  const runningLabel = within(screen.getByRole('status', { name: 'Current response status' })).getByText('Working…', { exact: true }).getBoundingClientRect();
-  expect(Math.abs(thoughtLabel.left - runningLabel.left)).toBeLessThanOrEqual(1);
   expect(container.querySelectorAll('[data-nc-activity="working"]')).toHaveLength(1);
 });
 
@@ -50,7 +54,7 @@ it('hands the live mark between the status row and an executing tool without dup
   const done = [thought('one'), thought('two')];
   const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false, conversation };
   const { container, rerender } = render(<ChatThread {...props} turns={done} lastSessionTurn={RUNNING_TURN} />);
-  indicatorBesideStatus(container);
+  inspectWorkingStatus(container);
   const meta = within(screen.getByRole('status', { name: 'Current response status' }));
   expect(meta.queryByRole('separator')).toBeNull();
   const actions = meta.getByRole('group', { name: 'Response actions' });
@@ -60,22 +64,22 @@ it('hands the live mark between the status row and an executing tool without dup
   const running: ConversationActivity = { ...thought('tool'), verb: 'Calling tool', state: 'running' };
   rerender(<ChatThread {...props} turns={[...done, running]} lastSessionTurn={RUNNING_TURN} />);
   expect(container.querySelector('[data-nc-current-meta] [data-nc-activity="working"]')).toBeNull();
-  expect([...container.querySelectorAll('[data-nc-live] [role="progressbar"]')].filter(node => node.checkVisibility({ visibilityProperty: true }))).toHaveLength(1);
+  expect([...container.querySelectorAll('[data-nc-live] [data-nc-activity="working"]')].filter(node => node.checkVisibility({ visibilityProperty: true }))).toHaveLength(1);
   rerender(<ChatThread {...props} turns={[...done, { ...running, state: 'done' }]} lastSessionTurn={RUNNING_TURN} />);
-  indicatorBesideStatus(container);
+  inspectWorkingStatus(container);
   rerender(<ChatThread {...props} turns={[...done, { ...running, state: 'done' }]} />);
   expect(container.querySelector('[data-nc-activity="working"]')).toBeNull();
 });
 
 
-it.each([[192, 16], [320, 16], [232, 32]] as const)('keeps the streaming indicator beside Running for paragraphs, code and tables (%ipx, %ipx text)', (width, font) => {
+it.each([[192, 16], [320, 16], [232, 32]] as const)('keeps a single streaming arc for paragraphs, code and tables (%ipx, %ipx text)', (width, font) => {
   document.documentElement.style.fontSize = `${font}px`;
   const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false, conversation };
   const reply: ConversationTurn = { id: 'reply', author: 'agent', text: 'First words', atMs: 2 };
   const { container, rerender } = render(<div style={{ width }}><ChatThread {...props} turns={[reply]} lastSessionTurn={RUNNING_TURN} /></div>);
   for (const text of ['First words', 'Explanation.\n\n```ts\nconst answer = 42;\n```', '| A | B |\n|---|---|\n| one | two |']) {
     rerender(<div style={{ width }}><ChatThread {...props} turns={[{ ...reply, text }]} lastSessionTurn={RUNNING_TURN} /></div>);
-    indicatorBesideStatus(container);
+    inspectWorkingStatus(container);
     expect(container.querySelector('[data-nc-turn="agent"] [data-nc-activity]')).toBeNull();
     expect(container.querySelectorAll('[data-nc-activity="working"]')).toHaveLength(1);
   }
@@ -95,8 +99,8 @@ it.each([false, true])('shows a static, truthful status for unfinished calls aft
   const icon = [...entry.querySelectorAll('svg')].find(node => node.checkVisibility() && node.closest('[data-nc-unconfirmed]'));
   expect(icon).toBeDefined();
   for (const label of within(entry).queryAllByText('Running', { exact: true })) expect(label.checkVisibility()).toBe(false);
-  expect(container.querySelector('[data-nc-live] [role="progressbar"]')).toBeNull();
+  expect(container.querySelector('[data-nc-live] [data-nc-activity="working"]')).toBeNull();
   const meta = within(screen.getByRole('status', { name: 'Current response status' }));
   expect(meta.getByText('Stopped')).toBeTruthy();
-  expect(meta.getByRole('separator')).toBeTruthy();
+  expect(meta.queryByRole('separator')).toBeNull();
 });

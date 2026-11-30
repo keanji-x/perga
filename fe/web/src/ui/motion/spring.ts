@@ -8,7 +8,6 @@ const DAMPING_RATIO = 0.72;
 const SAMPLE_MS = 10;
 
 export type SpringSample = Readonly<{ value: number; velocity: number }>;
-export type SpringPoint = Readonly<{ x: number; y: number }>;
 export type Playback<Value> = Readonly<{
   animations: readonly Animation[];
   finished: Promise<void>;
@@ -19,7 +18,6 @@ export type Playback<Value> = Readonly<{
 }>;
 
 export type SpringPlayback = Playback<number>;
-export type PointPlayback = Playback<SpringPoint>;
 type SpringOptions = Readonly<{ stopAtTarget?: boolean }>;
 
 function firstCrossing(crossed: (time: number) => boolean, duration: number) {
@@ -122,22 +120,5 @@ export function playSpring(
     duration: Math.max(trajectory.duration, options?.minimumDuration ?? 0),
     sample: time => trajectory.sample(Math.min(time, trajectory.duration)),
     scaleVelocity: (value, rate) => value * rate,
-  }, paint);
-}
-
-export function playPointSpring(
-  elements: readonly (HTMLElement | SVGElement)[], from: SpringPoint, to: SpringPoint, velocity: SpringPoint,
-  paint: (value: SpringPoint) => Keyframe,
-): PointPlayback {
-  const x = springTrajectory(from.x, to.x, velocity.x);
-  const y = springTrajectory(from.y, to.y, velocity.y);
-  return playTrajectory(elements, {
-    duration: Math.max(x.duration, y.duration),
-    scaleVelocity: (value, rate) => ({ x: value.x * rate, y: value.y * rate }),
-    sample: time => {
-      const a = x.sample(Math.min(time, x.duration));
-      const b = y.sample(Math.min(time, y.duration));
-      return { value: { x: a.value, y: b.value }, velocity: { x: a.velocity, y: b.velocity } };
-    },
   }, paint);
 }

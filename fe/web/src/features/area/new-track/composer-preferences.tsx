@@ -1,8 +1,8 @@
+import { Button } from '../../../ui/button/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { useEffect, useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
-import { Button } from '@astryxdesign/core/Button';
-import { Popover } from '@astryxdesign/core/Popover';
+import { Popover } from '../../../ui/popover/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
@@ -71,8 +71,7 @@ export function ComposerPreferences({ folder, browsing }: Props) {
 
   useLayoutEffect(() => {
     const host = hostRef.current;
-    // Closed popovers hide their content (zero measurable width even though Astryx 0.7
-    // retains closed DOM). Keep observing the footer and reuse its last measured control width.
+    // While the popover is hidden, use the last measured control width.
     const items = itemsRef.current;
     // ChatComposer exposes footer slots, but not a ref for their shared row.
     const row = host?.parentElement?.parentElement;
@@ -141,9 +140,9 @@ export function ComposerPreferences({ folder, browsing }: Props) {
   return <div ref={hostRef} className={styles.host} data-nc-composer-preferences>
     {collapsed ? <Popover label="Track options" placement="above" isOpen={open} onOpenChange={setOpen}
       content={<div className={styles.panel}>{preferences}</div>}>
-      {(trigger) => <Button {...trigger} ref={(node) => { moreRef.current = node; trigger.ref(node); }}
+      <Button ref={moreRef}
         label="Track options" variant="secondary" className={styles.trigger} isIconOnly
-        icon={<Icon name="more" />} isDisabled={folder.isDisabled} />}
+        icon={<Icon name="more" />} isDisabled={folder.isDisabled} />
     </Popover> : preferences}
   </div>;
 }

@@ -1,5 +1,5 @@
-import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { Popover } from '@astryxdesign/core/Popover';
+import { Tooltip } from '../../../ui/tooltip/public.tsx';
+import { Popover } from '../../../ui/popover/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { useConnectionStatus } from '../../providers/connection-status.tsx';
 import styles from './connection-indicator.module.css';

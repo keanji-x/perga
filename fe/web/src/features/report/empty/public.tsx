@@ -1,6 +1,5 @@
-import { Button } from '@astryxdesign/core/Button';
+import { Button } from '../../../ui/button/public.tsx';
 
-import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import styles from './empty.module.css';
 
 type ReportEmptyProps = Readonly<{
@@ -20,10 +19,7 @@ export function ReportEmpty({ state, compactViewport, onStartConversation }: Rep
 
   return (
     <div className={styles.sheet} data-nc-report-empty="">
-      <h2 className={styles.title}>
-        {state === 'working' && <ActivityIndicator state="working" />}
-        <span>{title}</span>
-      </h2>
+      <h2 className={styles.title}>{title}</h2>
       <p className={styles.description}>{description}</p>
       {state === 'blank' && !compactViewport && onStartConversation !== undefined && (
         <Button className={styles.start} variant="secondary" size="sm" label="Start with Lead" onClick={onStartConversation} />

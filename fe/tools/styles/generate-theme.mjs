@@ -67,8 +67,7 @@ function themeRecords(input) {
   const type = typographySchema.parse(config.typography);
   const registry = tokenRegistry();
   for (const [name, value] of Object.entries(object(config.shared, 'shared'))) {
-    registry.add(name, value, name === '--leading-none' ? 'LeadingToken' : null,
-      ['--font-display', '--font-numeric', '--font-code'].includes(name));
+    registry.add(name, value, null, ['--font-code', '--font-wordmark'].includes(name));
   }
   for (const record of typographyRecords(type)) registry.add(record.name, record.value, record.category, record.fontDependency);
   keys(config.spacing, ['0', 'px', 'half', '1', '2', '3', '4', '5', '6', '7', '8', '9'], 'spacing');

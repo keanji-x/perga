@@ -139,59 +139,6 @@
     }
   }
 
-  .crumbs {
-    font-size: var(--font-step-1-size);
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .back {
-    display: grid;
-    place-items: center;
-    inline-size: var(--control-h);
-    block-size: var(--control-h);
-    border-radius: var(--radius-sm);
-    color: var(--text-3);
-    cursor: pointer;
-  }
-
-  .back:hover,
-  .back:focus-visible {
-    background: var(--overlay-hover-strong);
-    color: var(--text);
-  }
-
-  /* "You are here" costs exactly one weight step over the ancestor. */
-  .crumbLink {
-    font-size: var(--font-step-1-size);
-    font-weight: var(--weight-normal);
-    line-height: 1;
-    color: var(--text-3);
-    cursor: pointer;
-  }
-
-  .crumbLink:hover,
-  .crumbLink:focus-visible {
-    color: var(--text-2);
-  }
-
-  .crumbCurrent {
-    font-size: var(--font-step-1-size);
-    font-weight: var(--weight-medium);
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--text-2);
-  }
-
-  /* A glyph that renders no meaning: the one legitimate use of --text-4 outside
-     a real `:disabled`. */
-  .crumbSep {
-    color: var(--text-4);
-  }
   /* Desktop page chrome, navigation rail, and drawers share one header datum:
      12px top inset + 44px row height = 34px exact vertical centerline.
      Secondary rows extend below this primary band; mobile keeps its touch-sized header. */
@@ -212,10 +159,20 @@
       margin-inline: calc(var(--space-5) * -1);
       padding-inline: var(--space-5);
       border-block-end-color: transparent;
+      background: transparent;
+      isolation: isolate;
     }
-    [data-nc-scrolled] .header {
-      border-block-end-color: color-mix(in srgb, var(--hairline) 60%, transparent);
+    .header::before {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      inset-inline: var(--workspace-sheet-start, 0px) var(--workspace-sheet-end, 0px);
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      background: var(--paper);
+      pointer-events: none;
+      content: '';
     }
+    [data-nc-scrolled] .header { border-block-end-color: transparent; }
     .header[data-nc-align='document'] {
       padding-inline-start: calc(var(--space-5) + var(--document-start, 0px));
     }

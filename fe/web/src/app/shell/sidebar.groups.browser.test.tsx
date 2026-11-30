@@ -57,8 +57,6 @@ it('keeps Hidden groups keyboard navigation when pointer-open focus is delayed t
   const { options } = await scene();
   await page.getByRole('button', { name: 'Group actions for Focus' }).click();
   await page.getByRole('menuitem', { name: 'Hide group' }).click();
-  // Hiding Focus unmounts its menu during pointerup, leaving Astryx's clickGuard armed until the next pointerdown.
-  fireEvent.pointerDown(document.body);
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
   const trigger = options.element() as HTMLButtonElement;
   trigger.focus();
@@ -70,28 +68,55 @@ it('keeps Hidden groups keyboard navigation when pointer-open focus is delayed t
   act(() => { vi.advanceTimersToNextFrame(); });
 
   expect(document.activeElement).toBe(hidden);
-  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-  const focus = screen.getByRole('menuitem', { name: 'Show Focus' });
-  expect(document.activeElement).toBe(focus);
-  fireEvent.keyDown(focus, { key: 'Enter' });
-  expect(screen.getByRole('button', { name: 'Collapse Focus' })).toBeTruthy();
-  expect(document.activeElement).toBe(trigger);
+  vi.useRealTimers();
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(page.getByRole('menuitem', { name: 'Show Focus' })).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('button', { name: 'Collapse Focus' })).toBeVisible();
+  await expect.element(options).toHaveFocus();
 });
 
-it('renders fixed folder icons and inline chevrons across Focus, Pinned and Area disclosures', async () => {
+it('aligns the secondary eyebrows and gives Area rows one leading disclosure chevron', async () => {
   await scene();
   const rail = page.getByRole('navigation', { name: 'Workspace' }).element();
+  const areas = page.getByText('Areas', { exact: true }).element();
+  const areasType = getComputedStyle(areas);
+  expect(areasType.fontSize).toBe('10.5px');
+  expect(areasType.textTransform).toBe('uppercase');
   for (const width of ['15rem', '11rem']) {
     rail.style.inlineSize = width;
     const todayLabel = page.getByRole('button', { name: 'Today', exact: true }).element().querySelector('[title="Today"]')!;
-    const area = page.getByRole('button', { name: 'Collapse area Work', exact: true }).element();
-    expect(area.querySelectorAll('svg').length).toBe(2);
-    expect(textBounds(area.querySelector('[title]')!).left).toBeCloseTo(textBounds(todayLabel).left, 1);
+    const area = page.getByRole('button', { name: 'Collapse area Work', exact: true });
+    const areaLabel = area.element().querySelector('[title]')!;
+    const areaGlyphs = area.element().querySelectorAll('svg');
+    expect(areaGlyphs).toHaveLength(1);
+    const [areaChevron] = areaGlyphs;
+    expect(areaChevron.classList.contains('lucide-chevron-right')).toBe(true);
+    expect(areaChevron.getBoundingClientRect().width).toBe(14);
+    expect(areaChevron.getBoundingClientRect().right).toBeLessThan(textBounds(areaLabel).left);
+    expect(getComputedStyle(areaChevron).color).toBe(areasType.color);
+    expect(textBounds(areaLabel).left).toBeCloseTo(textBounds(todayLabel).left, 1);
+    const rotation = () => getComputedStyle(areaChevron.parentElement!).rotate;
+    expect(rotation()).toBe('90deg');
+    await area.click();
+    await expect.poll(rotation).toBe('0deg');
+    await page.getByRole('button', { name: 'Expand area Work', exact: true }).click();
+    await expect.poll(rotation).toBe('90deg');
     for (const title of ['Focus', 'Pinned']) {
       for (const action of ['Collapse', 'Expand']) {
         const disclosure = page.getByRole('button', { name: `${action} ${title}`, exact: true });
-        expect(textBounds(disclosure.element().querySelector('[title]')!).left).toBeCloseTo(textBounds(todayLabel).left, 1);
-        expect(disclosure.element().querySelectorAll('svg').length).toBe(2);
+        const caption = disclosure.element().querySelector('[title]')!;
+        const captionType = getComputedStyle(caption);
+        const glyphs = disclosure.element().querySelectorAll('svg');
+        expect(glyphs).toHaveLength(1);
+        const [chevron] = glyphs;
+        expect(chevron.classList.contains('lucide-chevron-right')).toBe(true);
+        await expect.poll(() => getComputedStyle(chevron.parentElement!).rotate).toBe(action === 'Collapse' ? '90deg' : '0deg');
+        expect(chevron.getBoundingClientRect().left).toBeGreaterThan(textBounds(caption).right);
+        expect(textBounds(caption).left).toBeCloseTo(textBounds(areas).left, 1);
+        expect(captionType.font).toBe(areasType.font);
+        expect(captionType.letterSpacing).toBe(areasType.letterSpacing);
+        expect(captionType.textTransform).toBe(areasType.textTransform);
         await disclosure.click();
       }
     }
@@ -103,8 +128,8 @@ it('indents child tracks clear of the left tree guide while aligning labels on t
   const group = page.getByRole('group', { name: 'area Work', exact: true });
   const areaButton = group.getByRole('button', { name: 'Collapse area Work', exact: true }).element();
   const areaTitle = areaButton.querySelector('[title]')!;
-  const folderBox = areaButton.querySelector('svg')!.parentElement!.getBoundingClientRect();
-  const guideX = folderBox.left + folderBox.width / 2;
+  const chevronBox = areaButton.querySelector('svg')!.getBoundingClientRect();
+  const guideX = chevronBox.left + chevronBox.width / 2;
   const selected = group.getByRole('button', { name: /^Track Build frontend/ }).element();
   const trackList = selected.parentElement!.parentElement!;
   const guidePaint = getComputedStyle(trackList, '::before');
@@ -248,13 +273,7 @@ it('lets clicks in a decorative status slot reach Track navigation', async () =>
 
 it('places view options and preserves disclosure and keyboard navigation', async () => {
   const { onGo, options, collapse, today, focusDisclosure } = await scene();
-  const focusTitle = focusDisclosure.element().querySelector<HTMLElement>('[title="Focus"]')!;
-  const areaTitle = page.getByRole('button', { name: 'Collapse area Work', exact: true }).element()
-    .querySelector<HTMLElement>('[title="Work"]')!;
-  expect(textBounds(areaTitle).left).toBeCloseTo(textBounds(focusTitle).left, 1);
-
   const focusButton = focusDisclosure.element();
-  expect(focusButton.querySelectorAll('svg')).toHaveLength(2);
   expect(focusButton.getAttribute('aria-expanded')).toBe('true');
   await focusDisclosure.click();
   expect(focusButton.getAttribute('aria-expanded')).toBe('false');
@@ -502,7 +521,7 @@ it('reserves room for menu actions and metadata in Today compact rows', async ()
 });
 
 
-it('fades only overflowing rail titles and keeps the action menu distinct', async () => {
+it('ellipsizes overflowing rail titles and keeps the action menu distinct', async () => {
   await page.viewport(1400, 900);
   const base: Track = { id: 'long', title: '', areaId: 'a', sort: 0, cwd: '/tmp', isolation: 'none', agentCwd: '/tmp',
     pinnedAt: null, closedAt: null, createdAt: 1, updatedAt: 1, ...NEUTRAL_ACTIVITY };
@@ -519,8 +538,8 @@ it('fades only overflowing rail titles and keeps the action menu distinct', asyn
     view.rerender(tree(title, '14rem'));
     await page.getByRole('button', { name: `Track ${title}`, exact: true }).hover();
     expect(titleNode().scrollWidth).toBeGreaterThan(titleNode().clientWidth);
-    await expect.poll(() => getComputedStyle(titleNode()).maskImage).toContain('linear-gradient');
-    expect(getComputedStyle(titleNode()).textOverflow).toBe('clip');
+    expect(getComputedStyle(titleNode()).maskImage).toBe('none');
+    expect(getComputedStyle(titleNode()).textOverflow).toBe('ellipsis');
     expect(page.getByRole('button', { name: `Track ${title}`, exact: true }).element().getAttribute('aria-label')).toBe(`Track ${title}`);
     const menu = page.getByRole('button', { name: `Actions for track ${title}`, exact: true }).element();
     expect(titleNode().getBoundingClientRect().right).toBeLessThanOrEqual(menu.getBoundingClientRect().left);
@@ -529,10 +548,9 @@ it('fades only overflowing rail titles and keeps the action menu distinct', asyn
   await expect.poll(() => getComputedStyle(titleNode()).maskImage).toBe('none');
   expect(titleNode().scrollWidth).toBeLessThanOrEqual(titleNode().clientWidth);
   view.rerender(tree(english, '14rem'));
-  await expect.poll(() => getComputedStyle(titleNode()).maskImage).toContain('linear-gradient');
-  // A layout resize without changing React props must also remove the fade.
+  expect(titleNode().scrollWidth).toBeGreaterThan(titleNode().clientWidth);
   titleNode().closest('button')!.parentElement!.parentElement!.style.inlineSize = '40rem';
-  await expect.poll(() => getComputedStyle(titleNode()).maskImage).toBe('none');
+  await expect.poll(() => titleNode().scrollWidth - titleNode().clientWidth).toBeLessThanOrEqual(0);
 });
 
 
@@ -587,12 +605,12 @@ function textBounds(node: Element) {
   return range.getBoundingClientRect();
 }
 
-it('aligns Level 1 and Level 2 labels on one spine while differentiating folder and child Track typography', async () => {
+it('aligns Area and quiet Track labels on the primary navigation spine', async () => {
   await scene();
   const primaryToday = page.getByRole('button', { name: 'Today', exact: true }).element().querySelector('[title="Today"]')!;
   const area = page.getByRole('button', { name: 'Collapse area Work', exact: true }).element().querySelector('[title]')!;
-  const childRow = page.getByRole('group', { name: 'Focus', exact: true }).getByRole('button', { name: /^Track Review result/ }).element();
-  const child = childRow.querySelector('[title="Review result"]')!;
+  const childRow = page.getByRole('group', { name: 'area Work', exact: true }).getByRole('button', { name: /^Track Next task/ }).element();
+  const child = childRow.querySelector('[title="Next task"]')!;
   const rail = page.getByRole('navigation', { name: 'Workspace' }).element();
   for (const width of ['15rem', '11rem']) {
     rail.style.inlineSize = width;

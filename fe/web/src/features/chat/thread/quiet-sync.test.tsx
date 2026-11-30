@@ -63,7 +63,7 @@ function activity(id: string, overrides: Partial<ConversationActivity> = {}): Co
   };
 }
 
-const fold = (container: HTMLElement) => container.querySelector<HTMLDetailsElement>('[data-nc-turn="quiet-sync"]');
+const fold = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]');
 
 describe('QuietSyncFold in the thread', () => {
   it('folds a report-edit turn into one closed line and keeps the turn under it', async () => {
@@ -78,11 +78,10 @@ describe('QuietSyncFold in the thread', () => {
       />,
     );
     const details = fold(container);
-    expect(details?.tagName).toBe('DETAILS');
-    expect(details?.open).toBe(false);
+    expect(details?.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     expect(details?.getAttribute('data-nc-quiet-sync-author')).toBe('user');
     const label = details?.querySelector('[data-nc-quiet-sync-label]')?.textContent ?? '';
-    expect(label).toMatch(/^Sync · You edited the report · \d{1,2}:\d{2}(?: [AP]M)?$/);
+    expect(label).toBe('Sync · You edited the report');
 
     const body = details?.querySelector('[data-nc-quiet-sync-body]');
     expect(body?.querySelector('[data-nc-turn="system"]')).not.toBeNull();
@@ -91,8 +90,8 @@ describe('QuietSyncFold in the thread', () => {
     expect(container.querySelectorAll('[data-nc-turn="agent"]')).toHaveLength(2);
     expect(container.querySelector('[data-nc-turn="agent"]')?.closest('[data-nc-turn="quiet-sync"]')).toBeNull();
 
-    await user.click(details?.querySelector('summary') as HTMLElement);
-    expect(details?.open).toBe(true);
+    await user.click(details?.querySelector('button') as HTMLElement);
+    expect(details?.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('draws a notify as an agent bubble outside the fold', () => {
@@ -196,7 +195,7 @@ describe('QuietSyncFold in the thread', () => {
       />,
     );
     const details = fold(container);
-    expect(details?.querySelector('summary [data-nc-activity="working"]')).not.toBeNull();
+    expect(details?.querySelector('button [data-nc-activity="working"]')).not.toBeNull();
     expect(workingMarks()).toHaveLength(1);
     expect(screen.getAllByText('Working')).toHaveLength(1);
     expect(details?.querySelector('[data-nc-quiet-sync-label]')?.textContent).toContain('The assistant edited the report');
@@ -219,13 +218,13 @@ describe('QuietSyncFold in the thread', () => {
         text: details?.querySelector('[data-nc-quiet-sync-label]')?.textContent ?? '',
         outcome: details?.getAttribute('data-nc-quiet-sync-outcome'),
         hasOutcome: details?.hasAttribute('data-nc-quiet-sync-outcome') ?? false,
-        title: details?.querySelector('summary')?.getAttribute('title'),
+        title: details?.getAttribute('title'),
       };
       cleanup();
       return result;
     };
     const accepted = label([reportEdited('user'), activity('act1'), outcome('o1', 'completed')]);
-    expect(accepted.text).toMatch(/^Synced · You edited the report · \d{1,2}:\d{2}(?: [AP]M)? · accepted, no action$/);
+    expect(accepted.text).toBe('Synced · You edited the report · accepted, no action');
     expect(accepted.outcome).toBe('accepted');
     expect(accepted.title).toMatch(/ · accepted, no action$/);
     const updated = label([
@@ -235,7 +234,7 @@ describe('QuietSyncFold in the thread', () => {
     expect(updated.text).toMatch(/ · updated the report$/);
     expect(updated.outcome).toBe('updated');
     const running = label([reportEdited('user'), activity('act1', { verb: 'Reading report', state: 'running' })]);
-    expect(running.text).toMatch(/^Sync · You edited the report · \d{1,2}:\d{2}(?: [AP]M)?$/);
+    expect(running.text).toBe('Sync · You edited the report');
     expect(running.hasOutcome).toBe(false);
     expect(running.outcome).toBeNull();
   });

@@ -1,0 +1,102 @@
+@layer ui {
+  .button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    padding: var(--space-0) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-highlight);
+    background: transparent;
+    color: var(--text);
+    font: var(--type-ui);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--type-ui-tracking);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .sm { block-size: max(var(--control-h-sm), 1lh); }
+  .md { block-size: max(var(--control-h), 1lh); }
+  .lg { block-size: max(var(--control-h-lg), 1lh); }
+
+  @media (pointer: coarse) {
+    .button {
+      min-inline-size: var(--control-h-touch);
+      min-block-size: var(--control-h-touch);
+    }
+  }
+
+  .iconOnly {
+    aspect-ratio: 1;
+    flex: none;
+    padding-inline: var(--space-0);
+  }
+
+  .link { text-decoration: none; }
+
+  .primary {
+    background-color: var(--accent);
+    color: var(--text-on-accent);
+  }
+
+  .secondary { background-color: var(--surface-companion); }
+  .tertiary { color: var(--text-2); }
+  .destructive { color: var(--error-text); }
+
+  .button:where(:hover, :focus-visible):not([aria-disabled='true']) {
+    background-image: linear-gradient(var(--overlay-hover), var(--overlay-hover));
+  }
+
+  .button:where(:active):not([aria-disabled='true']) {
+    background-image: linear-gradient(var(--overlay-active), var(--overlay-active));
+  }
+
+  .destructive:where(:hover, :focus-visible):not([aria-disabled='true']) {
+    background-color: var(--error-soft);
+  }
+
+  .button[aria-disabled='true'] { cursor: default; }
+
+  .button[aria-disabled='true']:not([aria-busy='true']) { color: var(--text-3); }
+  .primary[aria-disabled='true']:not([aria-busy='true']) { background-color: var(--surface-companion); }
+
+  .button:focus-visible {
+    outline: var(--rule-h) solid var(--accent);
+    outline-offset: var(--space-half);
+  }
+
+  .content {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: inherit;
+    justify-content: inherit;
+    gap: inherit;
+    min-inline-size: 0;
+  }
+
+  .contentHidden { visibility: hidden; }
+
+  .icon {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+  }
+
+  .label {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+}
