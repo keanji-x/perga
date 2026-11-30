@@ -115,17 +115,16 @@ it('uses a borderless Drawer composer with a subtle keyboard focus highlight', a
   render(<Card />);
   const body = field().closest('[data-nc-composer-surface]')!;
   const style = getComputedStyle(body);
-  const shadow = style.boxShadow;
   expect(style.borderTopWidth).toBe('0px');
   expect(style.outlineStyle).toBe('none');
-  expect(shadow).not.toBe('none');
+  expect(style.boxShadow).toBe('none');
   await page.elementLocator(body).hover();
-  expect(style.boxShadow).toBe(shadow);
+  expect(style.boxShadow).toBe('none');
   await userEvent.keyboard('{Tab}');
   await expect.element(page.getByRole('combobox', { name: 'Message' })).toHaveFocus();
   expect(style.borderTopWidth).toBe('0px');
   expect(style.outlineStyle).toBe('none');
-  expect(style.boxShadow).not.toBe(shadow);
+  expect(style.boxShadow).not.toBe('none');
 });
 
 describe('the / command menu, as the engine lays it out', () => {
@@ -1986,7 +1985,7 @@ describe('Mobile conversation contours', () => {
     const input = await page.getByRole('textbox', { name: 'Message' }).findElement();
     const composer = input.closest('[data-nc-composer-surface]')!;
     expect(getComputedStyle(composer).borderRadius).toBe('12px');
-    expect(getComputedStyle(composer).boxShadow).not.toBe('none');
+    expect(getComputedStyle(composer).boxShadow).toBe('none');
     expect(getComputedStyle(drawer).getPropertyValue('--radius-chat').trim()).toBe('16px');
     const heading = await page.getByRole('heading', { name: /^A very long conversation/ }).findElement();
     withFontRoleProbe('--type-page-title', heading.closest('header')!, expected => {

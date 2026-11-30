@@ -7,8 +7,7 @@
     position: relative;
     padding: var(--space-3);
     border-radius: var(--radius-md);
-    background: var(--surface-card);
-    box-shadow: var(--shadow-sheet);
+    background: var(--surface-rail);
   }
 
   @media (width >= 60rem) {
@@ -20,7 +19,7 @@
   }
 
   .surface:has(.editor[contenteditable="true"]:focus-visible) {
-    box-shadow: 0 0 0 var(--rule-hairline) var(--accent-soft), var(--shadow-sheet);
+    box-shadow: 0 0 0 var(--rule-hairline) var(--accent-soft);
   }
 
   .header, .footer, .footerActions, .sendActions {

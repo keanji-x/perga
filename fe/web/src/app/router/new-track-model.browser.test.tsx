@@ -311,12 +311,11 @@ it('uses concentric composer contours and the shared preference trigger radius',
     const body = input.closest('[data-nc-composer-surface]')!;
     expect(getComputedStyle(body).borderRadius).toBe('12px');
     input.blur();
-    const restingShadow = getComputedStyle(body).boxShadow;
-    expect(restingShadow).not.toBe('none');
+    expect(getComputedStyle(body).boxShadow).toBe('none');
     await page.elementLocator(body).hover();
-    expect(getComputedStyle(body).boxShadow).toBe(restingShadow);
+    expect(getComputedStyle(body).boxShadow).toBe('none');
     await page.getByRole('textbox', { name: 'What this track should do' }).click();
-    await expect.poll(() => getComputedStyle(body).boxShadow).not.toBe(restingShadow);
+    await expect.poll(() => getComputedStyle(body).boxShadow).not.toBe('none');
     expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
     expect(getComputedStyle(body).borderRadius).toBe('12px');
 
