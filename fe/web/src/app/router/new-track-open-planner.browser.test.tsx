@@ -11,7 +11,7 @@ import { trackDetail } from '../../../../core/events/query-keys.ts';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 import { CurrentUserScope } from '../auth/current-user.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
-import { sessionPage } from './conversation-session-data.ts';
+import { sessionItem, sessionPage } from './conversation-session-data.ts';
 import { createAppRouter } from './public.tsx';
 import { fixtureBootstrap, fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 import { createMemoryStorage } from './share-reuse-fixture.ts';
@@ -25,25 +25,25 @@ it.each(['report', 'workspace-pending'] as const)(
   const identity = { userId: 'new-track-open-planner', displayName: 'Owner', username: 'owner', expiresAtMs: 2000000000000, mode: 'owner', role: 'owner', sessionId: 'one' } as const;
   const area = { id: 'work', name: 'Work', color: '#5B8DEF', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 };
   const track = fixtureTrack('created', { areaId: area.id, title: 'Created track' });
-  const planner = fixtureSession('planner', track.id, { title: 'Planner', isLead: true });
+  const planner = fixtureSession('planner', track.id, { title: 'Planner', isLead: true, status: 'queued' });
   let snapshot = mode === 'workspace-pending'
     ? { ...fixtureSnapshot(track, [planner]), workspacePreparation: 'pending' as const }
     : fixtureSnapshot(track, [planner], fixtureReport('# Initial report\n\nReady.'));
   const messages: ApiRequest[] = [];
+  const creates: ApiRequest[] = [];
+  const message = 'Start the track';
   const ok = (body: unknown): Promise<ApiTransportResponse> => Promise.resolve({ status: 200, statusText: 'OK', body });
   const transport: ApiTransportPort = { send(request) {
     if (request.method === 'POST' && request.path === '/api/v1/tracks') {
+      creates.push(request);
       return Promise.resolve({ status: 201, statusText: 'Created', body: snapshot });
     }
     if (request.path.includes('/workspace-options')) return ok({ defaultId: 'direct', options: [{ id: 'direct', label: 'Direct folder', description: 'Use this folder' }] });
     if (request.path === '/api/v1/areas') return ok([area]);
     if (request.path.startsWith('/api/v1/bootstrap')) return ok(fixtureBootstrap(['codex']));
     if (request.path === '/api/v1/tracks/created') return ok(snapshot);
-    if (request.path.includes('/sessions/planner/items?')) return ok(sessionPage(planner));
-    if (request.method === 'POST' && request.path === '/api/v1/sessions/planner/messages') {
-      messages.push(request);
-      return Promise.resolve({ status: 202, statusText: 'Accepted', body: { sessionId: planner.id, messageId: 'initial-message', turnId: 'turn-initial', delivery: 'accepted', replay: false } });
-    }
+    if (request.path.includes('/sessions/planner/items?')) return ok(sessionPage(planner, [sessionItem(planner.id, 1, message, 'user')]));
+    if (request.method === 'POST' && request.path === '/api/v1/sessions/planner/messages') messages.push(request);
     return ok([]);
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -54,7 +54,7 @@ it.each(['report', 'workspace-pending'] as const)(
     submittedStorage: () => submittedStorage,
   });
   router.update({ history: createMemoryHistory({ initialEntries: ['/area/work/new'] }) });
-  const commits: { lead: boolean; report: boolean; drawerOpen: boolean; panelVisible: boolean; greetingBeforeSend: boolean }[] = [];
+  const commits: { lead: boolean; report: boolean; drawerOpen: boolean; panelVisible: boolean; greeting: boolean }[] = [];
   const panelVisibility: boolean[] = [];
   const recordPanel = () => {
     const panel = document.querySelector('[data-nc-track-page] [data-nc-panel]');
@@ -69,7 +69,7 @@ it.each(['report', 'workspace-pending'] as const)(
       report: document.querySelector('section[aria-label="Track report"]') !== null,
       drawerOpen: document.querySelector('[data-nc-drawer-open]') !== null,
       panelVisible,
-      greetingBeforeSend: messages.length === 0 && document.querySelector('section[aria-label="Lead"] h1') !== null,
+      greeting: document.querySelector('section[aria-label="Lead"] h1') !== null,
     });
   };
   const observer = new MutationObserver(recordPanel);
@@ -89,7 +89,6 @@ it.each(['report', 'workspace-pending'] as const)(
     </StrictMode>,
   );
 
-  const message = 'Start the track';
   await page.getByLabelText('What this track should do').fill(message);
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-nc-drawer-open'] });
   try {
@@ -98,24 +97,26 @@ it.each(['report', 'workspace-pending'] as const)(
       const drawer = page.getByRole('complementary', { name: 'Planner' });
       await expect.element(drawer.getByRole('combobox', { name: 'Message' })).toHaveFocus();
       expect(commits[0]).toMatchObject({ lead: false, report: true, drawerOpen: true, panelVisible: false });
-      await expect.poll(() => messages.map(({ body }) => body)).toEqual([expect.objectContaining({ content: message })]);
+      await expect.element(page.getByRole('paragraph').filter({ hasText: message })).toBeVisible();
     } else {
       const lead = page.getByRole('region', { name: 'Lead', exact: true });
       await expect.element(lead).toBeVisible();
       await expect.element(lead.getByText('Preparing the workspace.')).toBeVisible();
-      expect(commits[0]).toEqual({ lead: true, report: false, drawerOpen: false, panelVisible: false, greetingBeforeSend: false });
+      expect(commits[0]).toEqual({ lead: true, report: false, drawerOpen: false, panelVisible: false, greeting: false });
       expect(document.querySelector('section[aria-label="Track report"]')).toBeNull();
       expect(document.querySelector('[data-nc-drawer-open]')).toBeNull();
       snapshot = { ...snapshot, workspacePreparation: null };
       await act(async () => { await client.invalidateQueries({ queryKey: trackDetail(track.id) }); });
-      await expect.poll(() => messages.map(({ body }) => body)).toEqual([expect.objectContaining({ content: message })]);
+      await expect.element(page.getByRole('paragraph').filter({ hasText: message })).toBeVisible();
       await expect.element(lead.getByRole('combobox', { name: 'Message' })).toHaveFocus();
       await expect.element(lead).toBeVisible();
       await expect.element(page.getByText('Preparing the workspace.')).not.toBeInTheDocument();
-      expect(commits.filter(commit => !commit.lead || commit.report || commit.drawerOpen || commit.greetingBeforeSend)).toEqual([]);
+      expect(commits.filter(commit => !commit.lead || commit.report || commit.drawerOpen || commit.greeting)).toEqual([]);
     }
     expect(router.state.location.pathname).toBe('/track/created');
     expect(panelVisibility).not.toContain(true);
+    expect(creates.map(({ body }) => body)).toEqual([expect.objectContaining({ prompt: message })]);
+    expect(messages).toEqual([]);
   } finally {
     observer.disconnect();
   }

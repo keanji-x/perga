@@ -210,7 +210,7 @@ function ShellRoute({ transport, unauthorized, submittedStorage, shareScope, onO
   const signOut = useSignOut();
   const local = currentUser?.mode === 'local';
   return (
-    <ConversationProvider submittedStorage={submittedStorage}><NewTrackDraftProvider submittedStorage={submittedStorage}>
+    <ConversationProvider><NewTrackDraftProvider submittedStorage={submittedStorage}>
       <AppShell
         shareScope={shareScope}
         transport={transport}

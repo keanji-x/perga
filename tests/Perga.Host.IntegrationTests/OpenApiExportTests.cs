@@ -72,6 +72,18 @@ public sealed class OpenApiExportTests
         var key = Assert.Single(send.GetProperty("parameters").EnumerateArray(),
             parameter => parameter.GetProperty("name").GetString() == "Idempotency-Key");
         Assert.False(key.GetProperty("required").GetBoolean());
+
+        var create = paths.GetProperty("/api/v1/tracks").GetProperty("post");
+        var createContent = create.GetProperty("requestBody").GetProperty("content");
+        var createMultipart = createContent.GetProperty("multipart/form-data");
+        var createPayload = createMultipart.GetProperty("schema").GetProperty("properties").GetProperty("payload");
+        Assert.Equal("#/components/schemas/CreateTrackRequest", createPayload.GetProperty("contentSchema").GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/CreateTrackRequest",
+            createContent.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.Equal("Idempotency-Key", Assert.Single(createMultipart.GetProperty("x-required-headers").EnumerateArray()).GetString());
+        var trackFields = schemas.GetProperty("CreateTrackRequest").GetProperty("properties");
+        Assert.True(trackFields.TryGetProperty("prompt", out _));
+        Assert.False(trackFields.TryGetProperty("images", out _));
     }
 
     [Fact]

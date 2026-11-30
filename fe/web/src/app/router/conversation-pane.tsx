@@ -18,7 +18,6 @@ import { useConversationDraftAutoSend,useConversationDraftRetention,useConversat
 import { useConversationStore } from '../conversations/store.ts';
 import { managedProvidersQueryOptions,useManagedProviders } from '../providers/managed-providers.ts';
 import { useConversationActionArea } from './conversation-action-area.tsx';
-import { useConversationInitialSend } from './conversation-initial-send.ts';
 import { useConversationLinks } from './conversation-links.tsx';
 import { useMemorySaveControl } from './memory-save-control.tsx';
 import { usePlannerSwitchControl } from './planner-switch-control.ts';
@@ -37,12 +36,10 @@ import { type OpenAsk } from '../../../../core/domain/ask.ts';
 import {
 conversationDisplayTitle,
 conversationName,
-isOptimisticConversationTurn,
 isUserConversationTurn,
 type Conversation,
 type ConversationTurn,
 type ModelSelection,
-type OptimisticConversationTurn,
 type PendingQueueEntry,
 type TranscriptEntry
 } from '../../../../core/domain/conversation.ts';
@@ -242,37 +239,14 @@ export function useConversationPane(
   const directChildren = compactViewport || open === null ? []
     : store.conversations.filter(conversation => conversation.parentSessionId === open.id);
   const hasPendingMessages = store.pendingQueue.length > 0 || store.pendingSends.length > 0;
-  const pendingInitialSend = useConversationInitialSend({
-    primaryPlanner: options?.slotId === undefined && source.planner != null && open?.id === source.planner.cardId,
-    scopeId: source.scopeId, plannerCardId: source.planner?.cardId, open, store, registry, focusComposer,
-  });
-  const hasPendingInitialSend = pendingInitialSend !== undefined;
-  const initialPreview = useMemo<OptimisticConversationTurn | undefined>(() => {
-    if (pendingInitialSend === undefined || (pendingInitialSend.text === '' && !pendingInitialSend.attachments?.length)) return undefined;
-    return {
-      id: `initial-${pendingInitialSend.key}`,
-      author: 'you',
-      text: pendingInitialSend.text,
-      atMs: 0,
-      localSend: true,
-      queued: false,
-      attachments: pendingInitialSend.attachments,
-    };
-  }, [pendingInitialSend]);
-  const openTurns = useMemo<readonly TranscriptEntry[]>(() => {
-    if (open === null) return [];
-    if (initialPreview === undefined) return store.turns;
-    const storeOwnsInitialSend = store.pendingSends.length > 0 || store.turns.some(entry =>
-      isOptimisticConversationTurn(entry) || (isUserConversationTurn(entry) && entry.requestKey === pendingInitialSend?.key));
-    return storeOwnsInitialSend ? store.turns : [...store.turns, initialPreview];
-  }, [open, initialPreview, pendingInitialSend?.key, store.pendingSends.length, store.turns]);
+  const openTurns = open === null ? [] : store.turns;
   const canSwitchProvider = open !== null && canSwitchSessionProvider({
     ready: store.historyReady && store.runReady,
     sessionState: store.sessionState,
     readonlyReason: store.readonlyReason,
     taskId: store.taskId,
     hasHistory: store.turns.length > 0 || store.hasEarlier || store.lastTurn !== null,
-    hasPendingInput: hasPendingMessages || hasPendingInitialSend || store.failedSend !== null,
+    hasPendingInput: hasPendingMessages || store.failedSend !== null,
     busy: store.working || store.sending || store.recovering,
   });
   const managed = useManagedProviders(
@@ -628,7 +602,7 @@ export function useConversationPane(
   const { actionArea, mcpNotice, changeArchive } = useConversationActionArea({ open, options, store, shownComposer, existingId,
     conversationAsks, conversationApprovals, decideApproval, answerAsk, retrySend, focusComposer });
 
-  const centeredEmpty = options?.embedded?.active === true && open !== null && store.historyReady && openTurns.length === 0 && !hasPendingMessages && !hasPendingInitialSend && !(pendingPresentation?.conversationId === existingId && pendingPresentation.visible) && !store.sending && !store.working && store.failedSend === null;
+  const centeredEmpty = options?.embedded?.active === true && open !== null && store.historyReady && openTurns.length === 0 && !hasPendingMessages && !(pendingPresentation?.conversationId === existingId && pendingPresentation.visible) && !store.sending && !store.working && store.failedSend === null;
 
   const mobileSubtitle = mobileConversationSubtitle(open, draftOpen, scope?.title);
 

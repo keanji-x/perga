@@ -1,7 +1,7 @@
 import { expect, test as base, type Locator, type Page, type Response } from '@playwright/test';
 import { sessionIdentitySchema } from '../core/api/auth.ts';
 import { areaDtoSchema } from '../core/api/perga-v1.ts';
-import { IDB_DB_NAME, PENDING_TRACK_INITIAL_SENDS_KEY, SYNC_CURSOR_KEY } from '../core/keys/storage.ts';
+import { IDB_DB_NAME, TRACK_CREATE_DRAFTS_KEY, SYNC_CURSOR_KEY } from '../core/keys/storage.ts';
 import { authOwner, nonLoopbackWithoutAuthExit, withAuthBuild, withAuthHost, type AuthBuild, type AuthHost } from './helpers/auth-host.ts';
 
 const test = base.extend<{ authHost: AuthHost; proxied: boolean }, { authBuild: AuthBuild }>({
@@ -117,7 +117,7 @@ test('gates a deep link and synchronizes login and retried logout across tabs', 
   expect(sessionIdentitySchema.parse(await (await page.request.get(new URL(sessionPath, authHost.origin).href)).json()))
     .toEqual(identity);
 
-  const keys = { idbName: IDB_DB_NAME, draftKey: PENDING_TRACK_INITIAL_SENDS_KEY, cursorKey: SYNC_CURSOR_KEY };
+  const keys = { idbName: IDB_DB_NAME, draftKey: `${TRACK_CREATE_DRAFTS_KEY}:fixture-owner:fixture-area`, cursorKey: SYNC_CURSOR_KEY };
   await page.evaluate(({ idbName, draftKey, cursorKey }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open(idbName, 1);
     request.onerror = () => reject(request.error ?? new Error('Could not open fixture database.'));

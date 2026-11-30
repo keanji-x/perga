@@ -3,7 +3,7 @@ import { act, cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ApiRequest } from '../../../../core/api/types.ts';
-import type { AgentSessionDto, SessionItemDto } from '../../../../core/api/perga-v1.ts';
+import type { AgentSessionDto } from '../../../../core/api/perga-v1.ts';
 import emptyStyles from '../../ui/empty-state/empty-state.module.css';
 import { queryKeys } from '../providers/query-keys.ts';
 import { sessionInput, sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
@@ -26,9 +26,6 @@ function watchConversation(text: string, startWhen?: () => boolean) {
   let recentered = false;
   const counts = new Set<number>();
   const sample = () => {
-    sawLoading ||= Array.from(document.querySelectorAll('[role="status"]')).some(
-      status => status.textContent === 'Loading conversation…',
-    );
     sawCard ||= Array.from(document.querySelectorAll('[data-nc-drawer-scroll] h3')).some(
       heading => heading.parentElement?.parentElement?.classList.contains(emptyStyles.center),
     );
@@ -42,8 +39,16 @@ function watchConversation(text: string, startWhen?: () => boolean) {
   const observer = new MutationObserver(sample);
   observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['class', 'style', 'hidden', 'data-nc-centered-footer'] });
+  const startAnimation = (event: AnimationEvent) => {
+    if (event.target instanceof Element && event.target.matches('[role="status"]')
+      && event.target.textContent === 'Loading conversation…') sawLoading = true;
+  };
+  document.addEventListener('animationstart', startAnimation);
   sample();
-  return { counts, sawCard: () => sawCard, sawLoading: () => sawLoading, recentered: () => recentered, stop: () => observer.disconnect() };
+  return { counts, sawCard: () => sawCard, sawLoading: () => sawLoading, recentered: () => recentered, stop: () => {
+    observer.disconnect();
+    document.removeEventListener('animationstart', startAnimation);
+  } };
 }
 
 async function expectBottomComposer() {
@@ -70,13 +75,10 @@ function hold() {
   return { promise, release };
 }
 
-function holdSend(session: AgentSessionDto, { withTurn = true, delayFirstRun = false, initialItems = [] }: {
-  withTurn?: boolean; delayFirstRun?: boolean; initialItems?: SessionItemDto[];
-} = {}) {
+function holdSend(session: AgentSessionDto, { withTurn = true } = {}) {
   const ack = hold();
   const refetch = hold();
-  const firstRun = hold();
-  const item = sessionItem(session.id, initialItems.length + 1, message, 'user');
+  const item = sessionItem(session.id, 1, message, 'user');
   const receipt = sessionInput(session.id, `input-${item.id}`);
   let accepted = false;
   let historyRefetches = 0;
@@ -93,12 +95,11 @@ function holdSend(session: AgentSessionDto, { withTurn = true, delayFirstRun = f
       if (limit === '60') historyRefetches++;
       await refetch.promise;
       const reply = sessionItem(session.id, item.id + 1, 'History has caught up.');
-      return sessionReply(sessionPage(session, limit === '60' ? [...initialItems, item, reply] : [reply]));
+      return sessionReply(sessionPage(session, limit === '60' ? [item, reply] : [reply]));
     }
-    if (delayFirstRun && limit === '1') await firstRun.promise;
-    return sessionReply(sessionPage(session, initialItems));
+    return sessionReply(sessionPage(session));
   };
-  return { reply, ack, refetch, firstRun, historyRefetches: () => historyRefetches };
+  return { reply, ack, refetch, historyRefetches: () => historyRefetches };
 }
 
 async function expectAcceptedMessage(send: ReturnType<typeof holdSend>, docked: boolean) {
@@ -144,53 +145,71 @@ it.each([
   } finally { observed.stop(); send.ack.release(); send.refetch.release(); cleanup(); client.clear(); }
 });
 
-it.each([false, true])('keeps the New Track first message visible while run and history arrive separately (system history: %s)', async withSystemHistory => {
+it.each([false, true])('shows the persisted Track prompt before either read completes (system history: %s)', async withSystemHistory => {
   await page.viewport(1400, 900);
   const track = fixtureTrack('created-track', { areaId: 'project-area', leadSessionId: 'created-lead' });
-  const lead = fixtureSession('created-lead', track.id, { title: 'Lead planner', isLead: true });
+  const lead = fixtureSession('created-lead', track.id, { title: 'Lead planner', isLead: true, status: 'queued' });
   const snapshot = fixtureSnapshot(track, [lead]);
-  const send = holdSend(lead, {
-    delayFirstRun: true,
-    initialItems: withSystemHistory ? [sessionItem(lead.id, 1, 'Workspace is ready.', 'system')] : [],
-  });
+  const initial = sessionItem(lead.id, 1, message, 'user');
+  const items = withSystemHistory ? [initial, sessionItem(lead.id, 2, 'Workspace is ready.', 'system')] : [initial];
+  const run = hold();
   const history = hold();
   const { router, client, requests } = renderDailyFixture({ initial: '/area/project-area/new', reply: async request => {
-    if (request.path === '/api/v1/tracks' && request.method === 'POST') return sessionReply(snapshot);
+    if (request.path === '/api/v1/tracks' && request.method === 'POST') {
+      return { status: 201, statusText: 'Created', body: snapshot };
+    }
     if (request.path === `/api/v1/tracks/${track.id}`) return sessionReply(snapshot);
     if (request.path === `/api/v1/tracks/${track.id}/sessions`) return sessionReply([lead]);
     const url = new URL(request.path, 'http://fixture');
-    if (url.pathname === `/api/v1/sessions/${lead.id}/items` && url.searchParams.get('limit') === '60') await history.promise;
-    return send.reply(request);
+    if (url.pathname === `/api/v1/sessions/${lead.id}/items`) {
+      const isRun = url.searchParams.get('limit') === '1';
+      await (isRun ? run.promise : history.promise);
+      return sessionReply({ ...sessionPage(lead, isRun ? [initial] : items), hasMoreBefore: false });
+    }
+    return undefined;
   } });
-  const sends = () => requests.filter(({ method, path }) => method === 'POST' && path === `/api/v1/sessions/${lead.id}/messages`);
-  const observed = watchConversation(message, () => document.querySelector('[data-nc-embedded-reading][aria-label="Lead"]:not([hidden])') !== null);
+  const observed = watchConversation(message, () => document
+    .querySelector('[data-nc-embedded-reading][aria-label="Lead"]')
+    ?.checkVisibility({ visibilityProperty: true }) === true);
   try {
     await expect.element(page.getByRole('heading', { name: 'What would you like to work on?', exact: true })).toBeVisible();
     await page.getByRole('combobox', { name: 'What this track should do' }).fill(message);
     await page.getByRole('button', { name: 'Create track' }).click();
     await expect.poll(() => router.state.location.pathname).toBe(`/track/${track.id}`);
     const stage = page.getByRole('region', { name: 'Lead', exact: true });
-    await expect.element(stage.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
     await expect.element(sentText(message)).toBeVisible();
-    expect(messageCopies(message)).toHaveLength(1);
-    expect(sends()).toHaveLength(0);
+    const historyStatus = () => client.getQueryState(queryKeys.conversationHistory(lead.id))?.status;
+    const runStatus = () => client.getQueryState(queryKeys.conversationRun(lead.id))?.status;
+    await expect.poll(historyStatus).toBe('pending');
+    await expect.poll(runStatus).toBe('pending');
     await expectBottomComposer();
-    history.release();
-    await expect.poll(() => client.getQueryState(queryKeys.conversationHistory(lead.id))?.status).toBe('success');
+    await expect.element(stage.getByText('Loading conversation…')).not.toBeInTheDocument();
+
+    if (withSystemHistory) {
+      history.release();
+      await expect.element(stage.getByText('System update', { exact: true })).toBeVisible();
+      expect(runStatus()).toBe('pending');
+      await expect.element(sentText(message)).toBeVisible();
+      run.release();
+    } else {
+      run.release();
+      await expect.poll(runStatus).toBe('success');
+      expect(historyStatus()).toBe('pending');
+      await expect.element(sentText(message)).toBeVisible();
+      history.release();
+    }
+    await expect.poll(historyStatus).toBe('success');
+    await expect.poll(runStatus).toBe('success');
+    await expect.element(stage.getByRole('combobox', { name: 'Message', exact: true })).toHaveFocus();
     await frames();
-    expect(sends()).toHaveLength(0);
-    const systemUpdate = stage.getByText('System update', { exact: true });
-    if (withSystemHistory) await expect.element(systemUpdate).toBeVisible();
-    expect(messageCopies(message)).toHaveLength(1);
     await expect.element(sentText(message)).toBeVisible();
-    send.firstRun.release();
-    await expect.poll(() => sends().length).toBe(1);
-    await expectAcceptedMessage(send, true);
-    if (withSystemHistory) await expect.element(systemUpdate).toBeVisible();
+    const writes = requests.filter(({ method }) => method === 'POST');
+    expect(writes.map(({ path }) => path)).toEqual(['/api/v1/tracks']);
+    expect(writes[0].body).toMatchObject({ prompt: message });
     expect(observed.sawLoading(), 'conversation loading status appeared').toBe(false);
     expectContinuousMessage(observed);
   } finally {
-    observed.stop(); history.release(); send.firstRun.release(); send.ack.release(); send.refetch.release(); cleanup(); client.clear();
+    observed.stop(); run.release(); history.release(); cleanup(); client.clear();
   }
 });
 

@@ -9,16 +9,22 @@ namespace Perga.Kernel.Actors;
 
 public sealed partial class TrackActor
 {
+    internal static string? NormalizeFirstPrompt(string? prompt, bool hasImages)
+    {
+        if (hasImages) return prompt ?? "";
+        if (prompt is not null && string.IsNullOrWhiteSpace(prompt))
+            throw KernelException.InvalidArgument("First message cannot be empty.");
+        return prompt;
+    }
+
     internal async Task<(SessionCreationReceipt Receipt, bool Replay)> CreateConversationAsync(
         CreateSessionRequest request, string key, CancellationToken ct, InteropPrincipal? principal = null)
     {
         ValidateRequestKey(key);
         var images = ImageAttachmentPolicy.Validate(request.Images);
-        if (images.Count > 0) request = request with { Prompt = request.Prompt ?? "" };
         if (request.NotifyParent is not (null or "none" or "turn_end"))
             throw KernelException.InvalidArgument("notifyParent must be 'none' or 'turn_end'.");
-        if (images.Count == 0 && request.Prompt is { } prompt && string.IsNullOrWhiteSpace(prompt))
-            throw KernelException.InvalidArgument("First message cannot be empty.");
+        request = request with { Prompt = NormalizeFirstPrompt(request.Prompt, images.Count > 0) };
         if (request.SourceExcerpt is not null && (request.SourceSessionId is null || request.Prompt is null))
             throw KernelException.InvalidArgument("sourceExcerpt requires sourceSessionId and a first message.");
         request = request with { ReasoningEffort = string.IsNullOrWhiteSpace(request.ReasoningEffort) ? null : request.ReasoningEffort.Trim() };
@@ -69,9 +75,7 @@ public sealed partial class TrackActor
                     if (images.Count > 0)
                     {
                         RequireSessionWritableCore(session);
-                        var providerImages = providers.FirstOrDefault(status =>
-                            SessionLaunchValidator.NormalizeProvider(status.Provider) == session.Provider)?.SupportsImages;
-                        RequireImagesSupported(providerImages ?? ReadAttachmentSupportCore(session));
+                        RequireNewSessionImagesSupported(EffectiveAgentRuntime, session.Provider, providers);
                     }
                     first = new(key, firstHash, content, intent.AuthorId, request.SourceExcerpt) { MediaWrites = images };
                     session = session with { Status = "queued" };

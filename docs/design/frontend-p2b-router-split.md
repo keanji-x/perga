@@ -8,8 +8,7 @@ mounts, conversation restoration, focus ownership and card creation delivery sem
 - `track-route-body.tsx` connects Track surfaces, report navigation and conversation ports.
 - `conversation-panel.tsx` connects main, side and terminal surfaces;
   `conversation-pane.tsx` owns one conversation pane's existing lifecycle.
-  Initial message redemption and archive/recovery notices have focused hooks in
-  `conversation-initial-send.ts` and `conversation-action-area.tsx`. Their shared
+  `conversation-action-area.tsx` owns archive and recovery notices. The pane
   input contract is explicit in `conversation-panel-contract.ts`.
 - `features/track/new-card/controller.tsx` owns menu policy, form, busy/error state,
   retries and suppression of stale attempt effects. App injects the shared keyed

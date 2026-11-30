@@ -7,6 +7,7 @@ import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { visibleAreas, type Area } from '../../../../core/domain/area.ts';
 import { availabilityOf,permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
+import { agentSessionDtoToConversation } from '../../../../core/domain/conversation.ts';
 import { ApiError,classifyFailure,NotSentError,refusedText,writeFailureOf } from '../../../../core/domain/failure-class.ts';
 import { resolvePermissionControl } from '../../../../core/domain/planner-permission-mode.ts';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
@@ -86,7 +87,7 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     retry: false,
   });
   const trackMutations = useTrackLifecycleMutations(transport, unauthorized);
-  const conversationRegistry = useConversationCommands();
+  const { remember } = useConversationCommands();
   const go = useGo();
   const router = useRouter();
   const draftBack = useDraftBackOwner();
@@ -121,17 +122,7 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
   const openCreated = (trackId: string) => {
     const { pathname } = router.parseLocation((router.history as RouterHistory).location);
     if (draftBack?.isPending() || !isNewTrackPath(pathname) || routeParamFromPath(pathname, '/area/') !== areaId) return;
-    const synced = conversationRegistry.hydratePendingTrackInitialSends();
-    const request = store.get(areaId)?.request;
-    const hasAttachments = (request?.attachments?.length ?? 0) > 0;
-    const hasMessage = (request?.message !== undefined && !isBlankForKernel(request.message)) || hasAttachments;
-    const canForget = !hasMessage || synced;
-    if (!canForget && !conversationRegistry.hasPendingTrackInitialSend(trackId)) {
-      store.update(areaId, { error: 'Your track was created, but its saved first message is unavailable. Try opening the track again.' });
-      return;
-    }
-    // Keep the saved request as a recovery copy while the first message is only in memory.
-    if (canForget) store.forget(areaId, { revokeAttachments: false });
+    store.forget(areaId);
     go({ name: 'track', trackId, openPlanner: true }, { replace: compactViewport });
   };
 
@@ -139,7 +130,7 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     // The provider owns the lease too: leaving and returning during a POST
     // must not enable a second request before the first settles.
     const current = store.get(areaId);
-    // After `key-reused` only an explicit new track goes anywhere: a retry under the key cannot.
+    // A conflicting key or a reloaded image draft requires an explicit new Track.
     if (current === null || current.creating || !available || current.createdTrackId !== null
       || current.canRetryAsNewTrack) return;
     const hadUnconfirmedRequest = current.request !== null;
@@ -153,8 +144,9 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
       ...(draft.cwd === undefined ? {} : { cwd: draft.cwd }),
       ...(draft.workspaceOptionId === undefined ? {} : { cwd: draft.cwd ?? '', workspaceOptionId: draft.workspaceOptionId }),
       ...(draft.executionTargetId === undefined ? {} : { executionTargetId: draft.executionTargetId }),
+      ...(isBlankForKernel(draft.message) ? {} : { prompt: draft.message }),
     } satisfies NewTrackBody;
-    const draftAttachments = current.attachments ?? [];
+    const files = (current.attachments ?? []).flatMap(({ file }) => file === undefined ? [] : [file]);
     // The original wire body travels with the key. A retry after navigation,
     // theme changes or template refresh must not silently change its payload.
     const request: TrackCreationRequest = current.request !== null
@@ -162,26 +154,21 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
       : {
           body,
           key: attemptKey,
-          ...(isBlankForKernel(draft.message) ? {} : { message: draft.message }),
-          ...(draftAttachments.length > 0 ? { attachments: draftAttachments } : {}),
+          attachmentCount: files.length,
+          attachments: files,
         };
     store.update(areaId, { creating: true, request, error: null, canRetryAsNewTrack: false });
-    const creation = trackMutations.create(request.body, request.key);
-    void creation.then((track) => {
-      const requestAttachments = request.attachments ?? [];
-      const hasInitialMessage = (request.message !== undefined && !isBlankForKernel(request.message))
-        || requestAttachments.length > 0;
-      const persistConfirmation = !hasInitialMessage
-        || conversationRegistry.queueTrackInitialSend(
-          track.id,
-          request.message ?? '',
-          `${request.key}:init`,
-          requestAttachments,
-        );
+    void trackMutations.create(request.body, request.key, request.attachments).then(({ track, sessions }) => {
+      const lead = sessions.find(session => session.id === track.leadSessionId);
+      const prompt = request.body.prompt;
+      if (lead !== undefined && prompt != null && !isBlankForKernel(prompt)) {
+        remember(agentSessionDtoToConversation(lead), [
+          { id: `initial-${request.key}`, author: 'you', text: prompt, atMs: lead.createdAtMs },
+        ]);
+      }
       // A late acknowledgement belongs to its draft; it never steals the
       // navigation the reader made while waiting. Returning offers Open track.
-      // If saving the first send failed, the saved request can still replay both keys after reload.
-      store.update(areaId, { createdTrackId: track.id }, { persistConfirmation });
+      store.update(areaId, { createdTrackId: track.id });
       if (liveRef.current) openCreated(track.id);
     }).catch((failure: unknown) => {
       const apiFailure = failure instanceof ApiError ? failure.failure : null;

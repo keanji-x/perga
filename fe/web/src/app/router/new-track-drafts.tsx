@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { FOLLOW_INSTALLATION_DEFAULT, type ConversationAttachment, type ModelSelection } from '../../../../core/domain/conversation.ts';
+import type { MultipartFile } from '../../../../core/api/multipart.ts';
 import { permissionModeAfterProviderChange } from '../../../../core/domain/planner-permission-mode.ts';
 import type { AgentProvider } from '../../../../core/domain/presentation-types.ts';
 import type { Area } from '../../../../core/domain/area.ts';
@@ -10,12 +11,14 @@ import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 import { TRACK_CREATE_DRAFTS_KEY } from '../../../../core/keys/storage.ts';
 import { useCurrentUser } from '../auth/current-user.tsx';
 
-/** One create's wire body, its key, and any initial message held for post-create send. */
+/** The original JSON payload and files are bound to one Idempotency-Key. */
 export type TrackCreationRequest = Readonly<{
   body: NewTrackBody;
   key: string;
-  message?: string;
-  attachments?: readonly ConversationAttachment[];
+  attachmentCount: number;
+  attachments?: readonly MultipartFile[];
+  /** Display text saved by the previous two-step flow, outside its submitted body. */
+  legacyMessage?: string;
 }>;
 
 type SubmittedTrackDraft = Readonly<{ request: TrackCreationRequest; createdTrackId: string | null }>;
@@ -49,14 +52,15 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
     try {
       const value: unknown = JSON.parse(submittedStorage().getItem(keyOf(areaId)) ?? 'null');
       if (typeof value !== 'object' || value === null) return null;
-      const { key, body, message, createdTrackId } = value as Partial<TrackCreationRequest> & { createdTrackId?: unknown };
+      const { key, body, attachmentCount = 0, createdTrackId, message } = value as Partial<TrackCreationRequest> & {
+        createdTrackId?: unknown; message?: unknown;
+      };
       if (typeof key !== 'string' || body?.areaId !== areaId
-        || (message !== undefined && typeof message !== 'string')) return null;
+        || typeof attachmentCount !== 'number' || !Number.isSafeInteger(attachmentCount) || attachmentCount < 0) return null;
       return {
         request: {
-          key,
-          body,
-          ...(message === undefined ? {} : { message }),
+          key, body, attachmentCount,
+          ...(typeof message === 'string' ? { legacyMessage: message } : {}),
         },
         createdTrackId: typeof createdTrackId === 'string' && createdTrackId.trim() !== '' ? createdTrackId : null,
       };
@@ -73,24 +77,20 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
         const serializable = {
           body: request.body,
           key: request.key,
-          ...(request.message === undefined ? {} : { message: request.message }),
+          attachmentCount: request.attachmentCount,
+          ...(request.legacyMessage === undefined ? {} : { message: request.legacyMessage }),
           ...(createdTrackId === null ? {} : { createdTrackId }),
         };
         storage.setItem(keyOf(areaId), JSON.stringify(serializable));
       }
-    } catch { /* Keep the in-memory draft when browser storage is unavailable. */ }
-  };
-  const draftPreviewUrls = (session: NewTrackSession) => {
-    const urls = new Set<string>();
-    for (const item of session.attachments ?? []) if (item.file !== undefined) urls.add(item.url);
-    for (const item of session.request?.attachments ?? []) if (item.file !== undefined) urls.add(item.url);
-    return urls;
+    } catch { /* The in-memory draft still owns this attempt. */ }
   };
   const revokeUnused = (previous: NewTrackSession, next: NewTrackSession | null) => {
-    const gone = draftPreviewUrls(previous);
-    if (gone.size === 0) return;
-    if (next !== null) for (const url of draftPreviewUrls(next)) gone.delete(url);
-    for (const url of gone) URL.revokeObjectURL(url);
+    if (previous.attachments === next?.attachments) return;
+    const retained = new Set(next?.attachments?.map(item => item.url));
+    for (const item of previous.attachments ?? []) {
+      if (item.file !== undefined && !retained.has(item.url)) URL.revokeObjectURL(item.url);
+    }
   };
   const drafts = new Map<string, NewTrackSession>();
   const listeners = new Set<() => void>();
@@ -101,6 +101,8 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
     ensure: (area: Area) => {
       if (drafts.has(area.id)) return;
       const { request, createdTrackId } = readSubmittedDraft(area.id) ?? { request: null, createdTrackId: null };
+      const missingImages = createdTrackId === null && request !== null
+        && request.attachmentCount > 0 && request.attachments === undefined;
       drafts.set(area.id, {
         area: {
           id: area.id,
@@ -110,7 +112,8 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
           defaultTemplateId: area.defaultTemplateId,
         },
         form: request === null ? null : {
-          message: request.message ?? '', cwd: request.body.cwd ?? '', isolation: (request.body.workspaceDriver === 'direct' ? 'none' : 'worktree'),
+          message: request.body.prompt ?? request.legacyMessage ?? '',
+          cwd: request.body.cwd ?? '', isolation: (request.body.workspaceDriver === 'direct' ? 'none' : 'worktree'),
           workspaceOptionId: request.body.workspaceOptionId ?? undefined,
           executionTargetId: request.body.executionTargetId ?? undefined,
         },
@@ -120,11 +123,13 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
           model: request.body.model ?? null, reasoning_effort: request.body.reasoningEffort ?? null,
         },
         key: request?.key ?? mintIdempotencyKey(), creating: false, request, createdTrackId,
-        error: request === null || createdTrackId !== null ? null : TRACK_CREATE_TEXT.unknown, canRetryAsNewTrack: false,
+        error: missingImages ? 'The track creation is unconfirmed. Reattach the images to start a new track.'
+          : request === null || createdTrackId !== null ? null : TRACK_CREATE_TEXT.unknown,
+        canRetryAsNewTrack: missingImages,
       });
       notify();
     },
-    update: (areaId: string, patch: Partial<NewTrackSession>, { persistConfirmation = true } = {}) => {
+    update: (areaId: string, patch: Partial<NewTrackSession>) => {
       const current = drafts.get(areaId);
       if (current === undefined) return;
       const nextPermissionMode = patch.permissionMode !== undefined ? patch.permissionMode
@@ -137,15 +142,13 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
       const nextSession = { ...current, ...patch, permissionMode: nextPermissionMode, request, createdTrackId };
       drafts.set(areaId, nextSession);
       revokeUnused(current, nextSession);
-      if (patch.request !== undefined || (patch.createdTrackId !== undefined && persistConfirmation)) {
-        remember(areaId, request, persistConfirmation ? createdTrackId : null);
-      }
+      if (patch.createdTrackId !== undefined || patch.request !== undefined) remember(areaId, request, createdTrackId);
       notify();
     },
-    forget: (areaId: string, { revokeAttachments = true } = {}) => {
+    forget: (areaId: string) => {
       const current = drafts.get(areaId);
       drafts.delete(areaId);
-      if (current !== undefined && revokeAttachments) revokeUnused(current, null);
+      if (current !== undefined) revokeUnused(current, null);
       remember(areaId, null, null);
       notify();
     },
@@ -159,7 +162,9 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
 const DraftContext = createContext<ReturnType<typeof createDraftStore> | null>(null);
 
 /** One tab's unfinished intentions; route navigation never clears them. */
-export function NewTrackDraftProvider({ children, submittedStorage }: { children: ReactNode; submittedStorage?: () => Storage }) {
+export function NewTrackDraftProvider({ children, submittedStorage }: {
+  children: ReactNode; submittedStorage?: () => Storage;
+}) {
   const userId = useCurrentUser()?.userId;
   const [store] = useState(() => createDraftStore(submittedStorage, userId));
   useEffect(() => () => store.dispose(), [store]);

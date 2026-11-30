@@ -4,7 +4,7 @@ import { Banner } from '../../../ui/banner/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // The new-track page: one thing to say, with compact preferences in its footer. Presentational
 // plus local form state; the caller owns `POST /api/tracks`, `submitting`, `error` and
-// puts the sentence on the create as `first_message`, verbatim.
+// puts the sentence on the create as `prompt`, verbatim.
 
 import { useEffect, useMemo, useRef, useId, type ReactNode } from 'react';
 import { Composer } from '../../../ui/composer/public.tsx';

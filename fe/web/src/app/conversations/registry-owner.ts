@@ -1,10 +1,8 @@
-import { PENDING_TRACK_INITIAL_SENDS_KEY } from '../../../../core/keys/storage.ts';
 import type { TranscriptEntry, Conversation, ConversationAttachment } from '../../../../core/domain/conversation.ts';
 import { DEPLOYMENT_OWNER_USER_ID } from '../../../../core/api/auth.ts';
 import { isOptimisticConversationTurn } from '../../../../core/domain/conversation.ts';
 import { beginSendOp, type ConversationOutboxOp } from '../../../../core/domain/conversation-outbox.ts';
 import { EMPTY_COMPOSER, withRefill, type ComposerContent } from '../../../../core/domain/conversation-composer.ts';
-import { isBlankForKernel } from '../../../../core/domain/track.ts';
 import {
   moveDraft, slotHolds,
   type ConversationOpenRequest,
@@ -17,18 +15,11 @@ export const NO_TURNS: readonly TranscriptEntry[] = Object.freeze([]);
 const NO_CONVERSATIONS: readonly Conversation[] = Object.freeze([]);
 
 type ById<T> = Readonly<Record<string, T>>;
-type PendingTrackInitialSend = Readonly<{
-  text: string;
-  key: string;
-  attachments?: readonly ConversationAttachment[];
-}>;
-
 export type ConversationSnapshot = Readonly<{
   entries: ById<RememberedConversation>;
   conversations: readonly Conversation[];
   drafts: DraftSlots;
   openRequest: ConversationOpenRequest | null;
-  pendingTrackInitialSends: ById<PendingTrackInitialSend>;
   outboxes: ById<readonly ConversationOutboxOp[]>;
   acceptedTurns: ById<string>;
   composers: ById<ComposerContent>;
@@ -75,7 +66,6 @@ function previewUrls(state: ConversationSnapshot) {
   };
   for (const composer of Object.values(state.composers)) add(composer.attachments);
   for (const ops of Object.values(state.outboxes)) for (const op of ops) add(op.echo.attachments);
-  for (const pending of Object.values(state.pendingTrackInitialSends)) add(pending.attachments);
   for (const slot of Object.values(state.drafts)) {
     if (slot.kind !== 'held') continue;
     add(slot.draft.attachments);
@@ -88,61 +78,11 @@ function withoutIds<T>(items: ById<T>, ids: ReadonlySet<string>): ById<T> {
   return Object.fromEntries(Object.entries(items).filter(([id]) => !ids.has(id)));
 }
 
-function isPendingTrackInitialSend(value: unknown): value is PendingTrackInitialSend {
-  return typeof value === 'object' && value !== null
-    && typeof (value as { text?: unknown }).text === 'string'
-    && typeof (value as { key?: unknown }).key === 'string';
-}
-
-function readPendingTrackInitialSends(key: string, submittedStorage?: () => Storage):
-  { ok: true; map: ById<PendingTrackInitialSend> } | { ok: false } {
-  if (submittedStorage === undefined) return { ok: true, map: {} };
-  let raw: string | null;
-  try {
-    raw = submittedStorage().getItem(key);
-  } catch {
-    return { ok: false };
-  }
-  if (raw === null) return { ok: true, map: {} };
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return { ok: true, map: {} };
-    const map = Object.fromEntries(Object.entries(parsed)
-      .filter((entry): entry is [string, PendingTrackInitialSend] => isPendingTrackInitialSend(entry[1])));
-    return { ok: true, map };
-  } catch {
-    return { ok: true, map: {} };
-  }
-}
-
-function writePendingTrackInitialSends(key: string, map: ById<PendingTrackInitialSend>, submittedStorage?: () => Storage): boolean {
-  if (submittedStorage === undefined) return true;
-  try {
-    const storage = submittedStorage();
-    const serializable = Object.fromEntries(
-      Object.entries(map)
-        // Image-only initial sends hold non-serializable attachments; never persist a bare empty text replay.
-        .filter(([, entry]) => !isBlankForKernel(entry.text))
-        .map(([id, entry]) => [id, { text: entry.text, key: entry.key }]),
-    );
-    if (Object.keys(serializable).length === 0) storage.removeItem(key);
-    else storage.setItem(key, JSON.stringify(serializable));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The only local conversation authority. Commands finish before any observer is notified. */
-export function createConversationOwner(submittedStorage?: () => Storage) {
-  const pendingInitialSendsKey = PENDING_TRACK_INITIAL_SENDS_KEY;
-  const initialRead = readPendingTrackInitialSends(pendingInitialSendsKey, submittedStorage);
-  let pendingInitialSendsHydrated = initialRead.ok;
-  let pendingInitialSendsDirty = false;
-  const consumedBeforeHydration = new Map<string, string>();
+export function createConversationOwner() {
   let state: ConversationSnapshot = {
     entries: {}, conversations: NO_CONVERSATIONS, drafts: {}, openRequest: null,
-    pendingTrackInitialSends: initialRead.ok ? initialRead.map : {}, outboxes: {}, acceptedTurns: {},
+    outboxes: {}, acceptedTurns: {},
     composers: {}, newComposers: {}, queueWrites: {}, restarts: {}, resolutions: {},
   };
   const sendGenerations = new Map<string, number>();
@@ -171,7 +111,6 @@ export function createConversationOwner(submittedStorage?: () => Storage) {
     const previews = next.composers !== state.composers
       || next.outboxes !== state.outboxes
       || next.drafts !== state.drafts
-      || next.pendingTrackInitialSends !== state.pendingTrackInitialSends
       ? previewUrls(state) : undefined;
     state = next;
     if (previews && previews.size !== 0) {
@@ -179,31 +118,6 @@ export function createConversationOwner(submittedStorage?: () => Storage) {
       for (const url of previews) URL.revokeObjectURL(url);
     }
     for (const listener of listeners) listener();
-  };
-  const savePendingTrackInitialSends = (pendingTrackInitialSends: ById<PendingTrackInitialSend>) => {
-    pendingInitialSendsDirty = !writePendingTrackInitialSends(pendingInitialSendsKey, pendingTrackInitialSends, submittedStorage);
-    return !pendingInitialSendsDirty;
-  };
-  const hydratePendingTrackInitialSends = () => {
-    if (pendingInitialSendsHydrated) {
-      return !pendingInitialSendsDirty || savePendingTrackInitialSends(state.pendingTrackInitialSends);
-    }
-    const loaded = readPendingTrackInitialSends(pendingInitialSendsKey, submittedStorage);
-    if (!loaded.ok) return false;
-    pendingInitialSendsHydrated = true;
-    const current = state.pendingTrackInitialSends;
-    const recovered = { ...loaded.map };
-    // A replay can finish in this tab while its original queue entry is still unreadable.
-    for (const [trackId, key] of consumedBeforeHydration) {
-      if (recovered[trackId]?.key === key) delete recovered[trackId];
-    }
-    const pendingTrackInitialSends = { ...recovered, ...current };
-    if (!equalRecord(loaded.map, pendingTrackInitialSends)) {
-      savePendingTrackInitialSends(pendingTrackInitialSends);
-    }
-    consumedBeforeHydration.clear();
-    if (!equalRecord(current, pendingTrackInitialSends)) commit({ ...state, pendingTrackInitialSends });
-    return !pendingInitialSendsDirty;
   };
   const rememberEntry = (id: string, conversation: Conversation, given: readonly TranscriptEntry[]) => {
     if (retiredTracks.has(conversation.trackId)) return;
@@ -264,35 +178,11 @@ export function createConversationOwner(submittedStorage?: () => Storage) {
         providerWrites.delete(id);
       }
       const entries = withoutIds(state.entries, ids);
-      const pendingTrackInitialSends = put(state.pendingTrackInitialSends, trackId, undefined);
-      if (pendingTrackInitialSends !== state.pendingTrackInitialSends && pendingInitialSendsHydrated)
-        savePendingTrackInitialSends(pendingTrackInitialSends);
       commit({ ...state, entries, conversations: state.conversations.filter(row => !ids.has(row.id)),
         drafts: withoutIds(state.drafts, scopes), newComposers: withoutIds(state.newComposers, scopes),
         composers: withoutIds(state.composers, ids), outboxes: withoutIds(state.outboxes, ids),
-        acceptedTurns: withoutIds(state.acceptedTurns, ids), pendingTrackInitialSends,
+        acceptedTurns: withoutIds(state.acceptedTurns, ids),
         openRequest: state.openRequest !== null && ids.has(state.openRequest.id) ? null : state.openRequest });
-    },
-    hydratePendingTrackInitialSends,
-    hasPendingTrackInitialSend: (trackId) => Object.hasOwn(state.pendingTrackInitialSends, trackId),
-    queueTrackInitialSend: (trackId, text, key, attachments) => {
-      if (!pendingInitialSendsHydrated) hydratePendingTrackInitialSends();
-      const pending: PendingTrackInitialSend = attachments !== undefined && attachments.length > 0
-        ? { text, key, attachments }
-        : { text, key };
-      const pendingTrackInitialSends = put(state.pendingTrackInitialSends, trackId, pending);
-      const saved = pendingInitialSendsHydrated && savePendingTrackInitialSends(pendingTrackInitialSends);
-      commit({ ...state, pendingTrackInitialSends });
-      return saved;
-    },
-    consumeTrackInitialSend: (trackId) => {
-      if (!pendingInitialSendsHydrated) hydratePendingTrackInitialSends();
-      const pending = state.pendingTrackInitialSends[trackId];
-      if (pending === undefined) return;
-      const pendingTrackInitialSends = put(state.pendingTrackInitialSends, trackId, undefined);
-      if (pendingInitialSendsHydrated) savePendingTrackInitialSends(pendingTrackInitialSends);
-      else consumedBeforeHydration.set(trackId, pending.key);
-      commit({ ...state, pendingTrackInitialSends });
     },
     draftOf: scope => { const slot = state.drafts[scope]; return slot?.kind === 'held' ? slot.draft : null; },
     startDraft: draft => {

@@ -1566,6 +1566,16 @@
               }
             ]
           },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "provider": {
             "anyOf": [
               {
@@ -9016,6 +9026,7 @@
       "post": {
         "parameters": [
           {
+            "description": "Required for multipart requests.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -9030,6 +9041,39 @@
               "schema": {
                 "$ref": "#/components/schemas/CreateTrackRequest"
               }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "attachments": {
+                    "description": "PNG, JPEG, GIF or WebP. Up to 10485760 bytes per image and 26214400 bytes in total.",
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "payload": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/CreateTrackRequest"
+                    },
+                    "description": "JSON-encoded request. prompt may be omitted or empty for image-only input.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "payload",
+                  "attachments"
+                ],
+                "type": "object"
+              },
+              "x-required-headers": [
+                "Idempotency-Key"
+              ]
             }
           },
           "required": true

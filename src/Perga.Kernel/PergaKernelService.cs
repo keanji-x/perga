@@ -618,8 +618,25 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     public Task<IReadOnlyList<TrackDto>> ListTracksAsync(string? areaId = null, bool includeClosed = false, CancellationToken ct = default) =>
         _store.ListTracksAsync(areaId, includeClosed, ct);
 
-    public Task<TrackAggregateSnapshot> CreateTrackAsync(CreateTrackRequest req, CancellationToken ct = default, string? requestKey = null) =>
-        CreateTrackCoreAsync(req, ct, requestKey);
+    public async Task<TrackAggregateSnapshot> CreateTrackAsync(CreateTrackRequest req, CancellationToken ct = default, string? requestKey = null)
+    {
+        var created = await CreateTrackCoreAsync(req, ct, requestKey).ConfigureAwait(false);
+        if (req.Prompt is not null || req.Images is { Count: > 0 })
+            await WarmCreatedTrackAsync(created.Track.Id).ConfigureAwait(false);
+        return created;
+    }
+
+    private async Task WarmCreatedTrackAsync(string trackId)
+    {
+        try
+        {
+            await Actors.GetOrActivate(trackId).WarmWorkspaceAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not warm created Track {0}: {1}", trackId, ex.Message);
+        }
+    }
 
     private async Task<TrackAggregateSnapshot> CreateTrackCoreAsync(CreateTrackRequest req, CancellationToken ct, string? requestKey,
         string? dailyDate = null, AreaDto? systemArea = null, string? memoryScopeKey = null, string? memoryAreaId = null,
@@ -629,7 +646,12 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
             throw KernelException.NotFound($"Area '{req.AreaId}' not found.");
         if (memoryScopeKey is null && req.TemplateId == MemoryTemplate.Id)
             throw KernelException.Forbidden(MemoryTemplate.ReservedMessage);
-        var key = flowKey ?? CreateKey("track", req.AreaId, requestKey, req);
+        var images = ImageAttachmentPolicy.Validate(req.Images);
+        var prompt = TrackActor.NormalizeFirstPrompt(req.Prompt, images.Count > 0);
+        req = req with { Prompt = prompt };
+        var key = flowKey ?? (images.Count == 0
+            ? CreateKey("track", req.AreaId, requestKey, req)
+            : CreateKey("track", req.AreaId, requestKey, new { Request = req, Attachments = images.Select(image => image.Attachment.Id) }));
         if (key is not null && await _store.FindCreationAsync(key, ct).ConfigureAwait(false) is { } replay)
             return await ReadCreatedTrackAsync(replay, ct).ConfigureAwait(false);
 
@@ -751,6 +773,22 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
 
         var configuredDefaultProvider = SessionLaunchValidator.NormalizeProvider(_options.DefaultProvider);
         var leadProvider = SessionLaunchValidator.NormalizeTaskProviderId(req.Provider) ?? DefaultProvider;
+        if (images.Count > 0)
+        {
+            var canonicalLeadProvider = SessionLaunchValidator.NormalizeProvider(leadProvider);
+            var observation = await GetCachedOrProbeProvidersAsync(trackTargetId, forceRefresh: false, ct).ConfigureAwait(false);
+            SessionLaunchValidator.ValidateProvider(observation.Providers, canonicalLeadProvider,
+                explicitlySelected: !string.IsNullOrWhiteSpace(req.Provider), requireAvailable: false);
+            TrackActor.RequireNewSessionImagesSupported(env.AgentRuntime, canonicalLeadProvider, observation.Providers);
+        }
+        if (prompt is not null)
+        {
+            var inputKey = requestKey is null ? $"track-init:{trackId}" : $"{requestKey}:init";
+            firstInput = new(inputKey, TrackActor.HashMessage(prompt, "default", null, null, images), prompt)
+            {
+                MediaWrites = images
+            };
+        }
         var leadPermissionMode = RuntimePermissionModes.Resolve(leadProvider, req.PermissionMode);
         var leadModel = req.Model ?? (flowKey is null &&
             SessionLaunchValidator.NormalizeProvider(leadProvider) == configuredDefaultProvider

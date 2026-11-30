@@ -20,8 +20,17 @@ public sealed partial class TrackActor
         if (_runtimes.TryGetOpen(session.Id, out var handle) &&
             SessionLaunchValidator.NormalizeProvider(handle.LaunchSpec.Provider) == session.Provider)
             return handle.Agent.SupportsImages;
-        return EffectiveAgentRuntime.GetImageSupport(session.Provider)
-            ?? session.Provider.StartsWith("acp:", StringComparison.OrdinalIgnoreCase);
+        return ReadColdAttachmentSupport(EffectiveAgentRuntime, session.Provider);
+    }
+
+    private static bool ReadColdAttachmentSupport(IAgentRuntime runtime, string provider) =>
+        runtime.GetImageSupport(provider) ?? provider.StartsWith("acp:", StringComparison.OrdinalIgnoreCase);
+
+    internal static void RequireNewSessionImagesSupported(IAgentRuntime runtime, string provider, IReadOnlyList<ProviderStatus> providers)
+    {
+        var advertised = providers.FirstOrDefault(status =>
+            SessionLaunchValidator.NormalizeProvider(status.Provider) == provider)?.SupportsImages;
+        RequireImagesSupported(advertised ?? ReadColdAttachmentSupport(runtime, provider));
     }
 
     private static void RequireImagesSupported(bool supported)

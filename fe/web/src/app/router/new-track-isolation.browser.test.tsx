@@ -59,7 +59,7 @@ it.each([1280, 390])('composer uses the backend workspace option for attached fo
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0]?.body).toMatchObject({ cwd: '/repo', workspaceOptionId: 'vcs-workspace' });
-  expect(creates[0]?.body).not.toHaveProperty('first_message');
+  expect(creates[0]?.body).toHaveProperty('prompt', 'Plan');
   await expect.element(page.getByText('Folder overlaps Perga-owned location /repo/.claude/worktrees/track-other')).toBeVisible();
   expect(document.documentElement.scrollWidth).toBe(width);
 });
