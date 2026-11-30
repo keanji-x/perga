@@ -552,8 +552,9 @@ describe('Track mobile presentation', () => {
     await page.getByRole('heading', { name: 'Conversations', exact: true }).findElement();
     const panel = document.querySelector<HTMLElement>('[data-nc-mobile-page="open"]')!;
     await Promise.all(panel.getAnimations().map((animation) => animation.finished));
-    const planner = await page.getByRole('button', { name: /Design review/ }).findElement();
-    await page.getByRole('button', { name: /Design review/ }).click();
+    const plannerRow = page.elementLocator(panel).getByRole('button', { name: /^Conversation Design review(?:,|$)/ });
+    const planner = await plannerRow.findElement();
+    await plannerRow.click();
     const drawer = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
     const sheetPanel = document.querySelector<HTMLElement>('[data-nc-mobile-chat-panel]')!;
     expect(getComputedStyle(panel).visibility).toBe('visible');

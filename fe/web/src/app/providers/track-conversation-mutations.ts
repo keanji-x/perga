@@ -7,12 +7,13 @@ import { useOnlineMutation } from './online-mutation.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { CreatedConversation,SideConversation } from '../../../../core/domain/conversation.ts';
-import { createTrackConversationOperation,setConversationArchiveOperation,type ModelSelection } from '../../../../core/domain/conversation.ts';
+import { createTrackConversationOperation,renameConversationOperation,setConversationArchiveOperation,type ModelSelection } from '../../../../core/domain/conversation.ts';
 import { useCommittedCallback } from '../../ui/state/committed-callback.ts';
 import { runOperation } from './query-operation.ts';
 
 export type ConversationMutations = Readonly<{
   archive: (cardId: string, archived: boolean) => Promise<void>;
+  rename: (sessionId: string, title: string) => Promise<void>;
   /** The key identifies the DRAFT, not the attempt: a retry after a timeout must reuse it, or it mints a second conversation. */
   create: (text: string, idempotencyKey: string, provider: AgentProvider, selection: ModelSelection, side: SideConversation | undefined,
     answered: (result: CreatedConversation) => void, permissionMode?: string | null, attachments?: readonly MultipartFile[]) => Promise<CreatedConversation>;
@@ -45,18 +46,28 @@ export function useTrackConversationMutations(
       void client.invalidateQueries({ queryKey: queryKeys.trackDetail(trackId), exact: true });
     },
   });
+  const refreshTrack = async () => {
+    await client.cancelQueries({ queryKey: queryKeys.trackDetail(trackId), exact: true });
+    await client.invalidateQueries({ queryKey: queryKeys.trackDetail(trackId), exact: true });
+  };
   const archive = useOnlineMutation({
     mutationFn: ({ cardId, archived }: { cardId: string; archived: boolean }) =>
       runOperation(transport, setConversationArchiveOperation(trackId, cardId, archived), unauthorized),
-    onSettled: async () => {
-      await client.cancelQueries({ queryKey: queryKeys.trackDetail(trackId), exact: true });
-      await client.invalidateQueries({ queryKey: queryKeys.trackDetail(trackId), exact: true });
+    onSettled: refreshTrack,
+  });
+  const rename = useOnlineMutation({
+    mutationFn: async ({ sessionId, title }: { sessionId: string; title: string }) => {
+      await runOperation(transport, renameConversationOperation(sessionId, title), unauthorized);
     },
+    onSettled: refreshTrack,
   });
   const changeArchive = useCommittedCallback(trackId,
     (cardId: string, archived: boolean) => archive.mutateAsync({ cardId, archived }));
+  const changeTitle = useCommittedCallback(trackId,
+    (sessionId: string, title: string) => rename.mutateAsync({ sessionId, title }));
   return {
     archive: changeArchive,
+    rename: changeTitle,
     create: (text, idempotencyKey, provider, selection, side, answered, permissionMode, attachments) =>
       create.mutateAsync({ text, idempotencyKey, provider, selection, side, answered, permissionMode, attachments }),
   };

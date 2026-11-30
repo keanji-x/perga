@@ -25,6 +25,18 @@
     white-space: nowrap;
   }
 
+  .titleDialogAction {
+    display: block;
+    inline-size: max-content;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: inherit;
+    cursor: text;
+  }
+
+  .titleDialogAction:focus-visible { outline-offset: -2px; }
+
   .titleActions {
     flex: none;
     display: inline-flex;

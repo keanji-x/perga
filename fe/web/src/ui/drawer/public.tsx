@@ -6,7 +6,7 @@ import { CardFrame } from '../card-frame/public.tsx';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { LayerDepthProvider } from '../layer/public.tsx';
 
-import { DrawerHeader } from './header.tsx';
+import { DrawerHeader, type DrawerTitleDialogAction } from './header.tsx';
 import { MobileHeader } from '../mobile-header/public.tsx';
 import { useState } from '../state/public.ts';
 import { useCompactViewport } from '../viewport/public.ts';
@@ -31,7 +31,7 @@ function focusTook(element: HTMLElement): boolean {
   return document.activeElement === element;
 }
 
-export function Drawer({ open, title, titleActions, headerActions, mobileBackLabel, mobileHeader, closeLabel = 'Close conversation', onClose, children, footer, resize, companion, inline = false, id, stacked = false, resizeGroup: suppliedResizeGroup = null, retainCompanion = false, companionVisible: suppliedCompanionVisible }: {
+export function Drawer({ open, title, titleDialogAction, titleActions, headerActions, mobileBackLabel, mobileHeader, closeLabel = 'Close conversation', onClose, children, footer, resize, companion, inline = false, id, stacked = false, resizeGroup: suppliedResizeGroup = null, retainCompanion = false, companionVisible: suppliedCompanionVisible }: {
   open: boolean;
   /** Keep only the independent companion slot mounted when both panes are closed. */
   retainCompanion?: boolean;
@@ -47,6 +47,8 @@ export function Drawer({ open, title, titleActions, headerActions, mobileBackLab
   inline?: boolean;
   /** The drawer's accessible name, painted once: in the desktop header row, or in the shared compact Header. */
   title: string;
+  /** The desktop heading opens a dialog on double-click or keyboard activation. */
+  titleDialogAction?: DrawerTitleDialogAction;
   /** Optional control placed immediately beside the title. */
   titleActions?: ReactNode;
   /** Optional controls on the trailing side beside the close control. */
@@ -222,7 +224,8 @@ export function Drawer({ open, title, titleActions, headerActions, mobileBackLab
           />}
         </div>
       ) : (
-        <DrawerHeader title={frame.title} titleId={titleId} titleActions={titleActions} closeLabel={closeLabel} closeTitle="Close" onClose={onClose}>{headerActions}</DrawerHeader>
+        <DrawerHeader title={frame.title} titleId={titleId} titleDialogAction={open ? titleDialogAction : undefined}
+          titleActions={titleActions} closeLabel={closeLabel} closeTitle="Close" onClose={onClose}>{headerActions}</DrawerHeader>
       )}
       <div ref={scrollRef} className={styles.scroll} data-nc-drawer-scroll="">
         <div className={styles.bodyInner}>

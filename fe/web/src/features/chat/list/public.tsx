@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ConversationGroups } from './groups.tsx';
 import { activityLabelOf, activityOrder, type ActivityState, type CardActivity } from '../../../../../core/domain/activity.ts';
-import { conversationName, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
+import { conversationDisplayTitle, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { deriveConversationList } from '../../../../../core/view/conversation-list.ts';
 import { ContextBranchToggle, ContextItem, ContextMoreRow } from '../../../ui/panel-card/context.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
@@ -30,10 +30,11 @@ export type ChatListProps = Readonly<{
   awaitingInputIds?: ReadonlySet<string>;
   onOpen: (conversation: Conversation) => void;
   onArchive?: (cardId: string, archived: boolean) => Promise<void>;
+  onRequestRename?: (conversation: Conversation) => void;
 }>;
 
 export function ChatList({
-  conversations, cards, activeId = null, showTrack = true, onOpen, onArchive, unreadIds, awaitingInputIds, context = false, variant = 'panel',
+  conversations, cards, activeId = null, showTrack = true, onOpen, onArchive, onRequestRename, unreadIds, awaitingInputIds, context = false, variant = 'panel',
 }: ChatListProps) {
   const descriptionPrefix = useId();
   if (conversations.length === 0) return context ? null : <EmptyState variant="compact" icon={<Icon name="chat" />} title="No conversations yet" description="Conversations started here appear in this list." />;
@@ -43,7 +44,7 @@ export function ChatList({
     <ConversationGroups variant={variant} enabled={onArchive !== undefined || conversations.some(row => row.archivedAt != null)} conversations={conversations} emptyActive={context ? null : <EmptyState variant="compact" icon={<Icon name="chat" />} title="No active conversations" description="Active conversations appear here." />}>
       {shown => {
         const rows = deriveConversationList({ conversations: shown, cards, unreadIds, awaitingInputIds });
-        if (context) return <CompanionList rows={rows} activeId={activeId} onOpen={onOpen} onArchive={onArchive} descriptionPrefix={descriptionPrefix} />;
+        if (context) return <CompanionList rows={rows} activeId={activeId} onOpen={onOpen} onArchive={onArchive} onRequestRename={onRequestRename} descriptionPrefix={descriptionPrefix} />;
         return <ul className={listClassName}>
           {rows.map(({ conversation, activity, name }) => {
             const description = activity === 'working' ? null : activityLabelOf(activity);
@@ -51,8 +52,10 @@ export function ChatList({
             const active = conversation.id === activeId;
             const trackTitle = conversation.trackTitle;
             const turns = conversation.turns;
+            const actions = rowActions(conversation, { onArchive, onRequestRename });
+            const hasActions = actions.onArchive !== undefined || actions.onRequestRename !== undefined;
             return (
-              <li key={conversation.id} className={`${styles.item} ${onArchive !== undefined && conversation.kind === 'agent' && conversation.isLead !== true ? styles.withActions : ''}`}>
+              <li key={conversation.id} className={`${styles.item} ${hasActions ? styles.withActions : ''}`}>
                 <button
                   type="button"
                   data-nc-role="row"
@@ -73,7 +76,7 @@ export function ChatList({
                   </span>
                 </button>
                 {description !== null && <span hidden id={descriptionId}>{description}</span>}
-                {onArchive !== undefined && conversation.kind === 'agent' && conversation.isLead !== true && <ConversationArchiveAction conversation={conversation} onArchive={onArchive} className={styles.actions} triggerClassName={variant === 'mobile-page' ? styles.mobileActionButton : undefined} />}
+                {hasActions && <ConversationActions conversation={conversation} {...actions} className={styles.actions} triggerClassName={variant === 'mobile-page' ? styles.mobileActionButton : undefined} />}
                 {activity !== 'quiet' && <span className={styles.statusSlot} aria-hidden="true">
                   <ActivityIndicator state={activity} />
                 </span>}
@@ -88,12 +91,24 @@ export function ChatList({
 
 type ConversationRow = ReturnType<typeof deriveConversationList>[number];
 
-type CompanionActions = Readonly<{
+type RowActions = Readonly<{
+  onArchive: ChatListProps['onArchive'];
+  onRequestRename: ChatListProps['onRequestRename'];
+}>;
+
+type CompanionActions = RowActions & Readonly<{
   activeId: string | null;
   onOpen: ChatListProps['onOpen'];
-  onArchive: ChatListProps['onArchive'];
   descriptionPrefix: string;
 }>;
+
+function rowActions(conversation: Conversation, { onArchive, onRequestRename }: RowActions): RowActions {
+  const isSession = conversation.kind === 'agent';
+  return {
+    onArchive: isSession && conversation.isLead !== true ? onArchive : undefined,
+    onRequestRename: isSession ? onRequestRename : undefined,
+  };
+}
 
 const INITIAL_CHILDREN = 6;
 
@@ -159,7 +174,7 @@ function CompanionBranch({ row, children, ...actions }: CompanionActions & { row
   </li>;
 }
 
-function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, child, count, disclosure, childActivityTitle, activity = row.activity }: CompanionActions & {
+function CompanionRow({ row, activeId, onOpen, onArchive, onRequestRename, descriptionPrefix, child, count, disclosure, childActivityTitle, activity = row.activity }: CompanionActions & {
   row: ConversationRow;
   child?: boolean;
   count?: number;
@@ -174,7 +189,7 @@ function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, chi
   const description = [name === role ? null : role, childActivityTitle ?? (activity === 'working' ? null : activityLabelOf(activity))].filter(Boolean).join(' · ');
   const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
   const suffix = childActivityTitle !== undefined ? 'Child active' : primary ? (count === undefined ? 'Primary' : `Primary · ${count}`) : count;
-  return <ContextConversationItem conversation={conversation} onArchive={onArchive}
+  return <ContextConversationItem conversation={conversation} {...rowActions(conversation, { onArchive, onRequestRename })}
     icon={primary ? 'primary' : 'chat'} label={name} companion={{ child, disclosure, suffix, activity }}
     trailing={activity === 'quiet' ? undefined : <ActivityIndicator state={activity} />}
     selected={active} buttonProps={{
@@ -186,22 +201,19 @@ function CompanionRow({ row, activeId, onOpen, onArchive, descriptionPrefix, chi
     }} metadata={description ? <span hidden id={descriptionId}>{description}</span> : undefined} />;
 }
 
-/** Failed writes leave the row visible. */
-function ConversationArchiveAction({ conversation, onArchive, className, triggerClassName }: Readonly<{
+function ConversationActions({ conversation, className, triggerClassName, ...actions }: RowActions & Readonly<{
   conversation: Conversation;
-  onArchive: (cardId: string, archived: boolean) => Promise<void>;
   className?: string;
   triggerClassName?: string;
 }>) {
-  const { pending, error, change } = useArchiveAction(conversation, onArchive);
-  const archived = conversation.archivedAt != null;
+  const { pending, error, menu } = useConversationMenu(conversation, actions);
   return <>
     <div className={className}>
       <DropdownMenu placement="below" alignment="end" button={{
-        label: `Actions for conversation: ${conversationName(conversation)}`, icon: <Icon name="more" size="sm" />,
+        label: `Actions for conversation: ${conversationDisplayTitle(conversation)}`, icon: <Icon name="more" size="sm" />,
         isIconOnly: true, variant: 'ghost', size: 'sm', isDisabled: pending, className: triggerClassName,
       }}>
-        <DropdownMenuItem label={archived ? 'Restore conversation' : 'Archive conversation'} onClick={() => { void change(); }} />
+        {menu}
       </DropdownMenu>
     </div>
     {error !== null && <p role="alert" className={styles.archiveError}>{error}</p>}
@@ -223,17 +235,24 @@ function useArchiveAction(conversation: Conversation, onArchive: ((cardId: strin
   return { pending, error, change };
 }
 
-/** ContextItem owns the current row/menu/status geometry; this feature owns its action. */
-function ContextConversationItem({ conversation, onArchive, ...props }: React.ComponentProps<typeof ContextItem> & Readonly<{
-  conversation: Conversation;
-  onArchive?: (cardId: string, archived: boolean) => Promise<void>;
-}>) {
+function useConversationMenu(conversation: Conversation, { onArchive, onRequestRename }: RowActions) {
   const { pending, error, change } = useArchiveAction(conversation, onArchive);
-  const canArchive = onArchive !== undefined && conversation.kind === 'agent' && conversation.isLead !== true;
+  const menu = onArchive === undefined && onRequestRename === undefined ? undefined : <>
+    {onRequestRename !== undefined && <DropdownMenuItem label="Rename conversation"
+      isDisabled={pending} onClick={() => onRequestRename(conversation)} />}
+    {onArchive !== undefined && <DropdownMenuItem label={conversation.archivedAt != null ? 'Restore conversation' : 'Archive conversation'}
+      isDisabled={pending} onClick={() => { void change(); }} />}
+  </>;
+  return { pending, error, menu };
+}
+
+/** ContextItem owns the row geometry. Both list renderers share the same actions. */
+function ContextConversationItem({ conversation, onArchive, onRequestRename, ...props }: React.ComponentProps<typeof ContextItem> & RowActions & Readonly<{
+  conversation: Conversation;
+}>) {
+  const { error, menu } = useConversationMenu(conversation, { onArchive, onRequestRename });
   return <>
-    <ContextItem {...props} menuLabel={`Actions for conversation: ${conversationName(conversation)}`}
-      menu={canArchive ? <DropdownMenuItem label={conversation.archivedAt != null ? 'Restore conversation' : 'Archive conversation'}
-        isDisabled={pending} onClick={() => { void change(); }} /> : undefined} />
+    <ContextItem {...props} menuLabel={`Actions for conversation: ${conversationDisplayTitle(conversation)}`} menu={menu} />
     {error !== null && <p role="alert" className={styles.archiveError}>{error}</p>}
   </>;
 }

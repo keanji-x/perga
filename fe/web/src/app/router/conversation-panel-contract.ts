@@ -65,6 +65,7 @@ export type ConversationPanelOptions = Readonly<{
   embedded?: EmbeddedConversationPresentation;
   presented?: boolean;
   onArchive?: (cardId: string, archived: boolean) => Promise<void>;
+  onRename?: (sessionId: string, title: string) => Promise<void>;
   terminal?: { workbench: TerminalWorkbench; render: () => ReactNode };
   showTrack?: boolean;
   resizable?: boolean;

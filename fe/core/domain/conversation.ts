@@ -265,6 +265,15 @@ const conversationStateSchema = z.enum([
 /** The longest first message the server accepts, checked before it is sent. */
 export const CONVERSATION_TEXT_MAX = 32768;
 
+export function renameConversationOperation(sessionId: string, title: string): ApiOperation<AgentSessionDto> {
+  return {
+    method: 'PATCH',
+    path: `/api/v1/sessions/${encodeURIComponent(sessionId)}`,
+    body: { title },
+    responseSchema: agentSessionDtoSchema,
+  };
+}
+
 /** Idempotent assignment: a retry cannot toggle a conversation back. */
 export function setConversationArchiveOperation(
   _trackId: string, cardId: string, archived: boolean,
