@@ -303,7 +303,7 @@ it('restores a focused overflow trigger into inline preferences without moving u
 });
 
 
-it('uses concentric composer contours and the shared preference trigger radius', async () => {
+it('uses a circular submit button and the shared preference trigger radius', async () => {
   await page.viewport(320, 844);
   const view = render(<ModelForm />);
   try {
@@ -324,7 +324,8 @@ it('uses concentric composer contours and the shared preference trigger radius',
       expect(trigger.borderRadius).toBe(trigger.getPropertyValue('--radius-highlight').trim());
     }
 
-    expect(getComputedStyle(screen.getByRole('button', { name: 'Create track' })).borderRadius).toBe('8px');
+    const submitStyle = getComputedStyle(screen.getByRole('button', { name: 'Create track' }));
+    expect(submitStyle.borderRadius).toBe(submitStyle.getPropertyValue('--radius-pill').trim());
     await page.getByRole('button', { name: 'Model: Default', exact: true }).click();
     const modelMenu = await page.getByRole('dialog').findElement();
     const menuStyle = getComputedStyle(modelMenu);

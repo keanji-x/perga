@@ -13,8 +13,8 @@
   }
 
   .ring svg {
-    inline-size: var(--glyph-sm);
-    block-size: var(--glyph-sm);
+    inline-size: var(--glyph);
+    block-size: var(--glyph);
     max-inline-size: none;
     flex: none;
   }
@@ -27,11 +27,11 @@
   .ring circle { stroke-width: var(--rule-marginalia); }
 
   .track {
-    stroke: var(--hairline-strong);
+    stroke: color-mix(in srgb, var(--hairline-strong) 75%, transparent);
   }
 
   .fill {
-    stroke: var(--text-3);
+    stroke: var(--text-2);
     transition: none;
   }
 

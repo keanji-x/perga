@@ -63,28 +63,44 @@
   .brand {
     display: inline-flex;
     align-items: center;
+    gap: var(--space-2);
     min-inline-size: 0;
-    color: var(--text-2);
+    min-block-size: var(--control-h);
+    padding-inline: 0;
+    border-radius: var(--radius-highlight);
+    color: var(--text);
     cursor: pointer;
     font: var(--type-wordmark);
     font-family: var(--font-wordmark);
     letter-spacing: var(--type-wordmark-tracking);
   }
 
-  .brand .brandMark {
-    inline-size: var(--glyph);
-    block-size: var(--glyph);
+  .brandBadge {
+    inline-size: var(--control-h);
+    block-size: var(--control-h);
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-highlight);
+    background: var(--surface-card);
+    color: var(--text);
+    box-shadow: var(--shadow-sheet);
+  }
+
+  .brandBadge .brandMark {
+    inline-size: calc(var(--glyph-lg) + var(--space-px));
+    block-size: calc(var(--glyph-lg) + var(--space-px));
   }
 
   .brandText {
     min-inline-size: 0;
+    line-height: 1;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
-  .brand:hover,
-  .brand:focus-visible { color: var(--text); }
+  .brand:hover .brandBadge { background: var(--navigation-active-hover-bg); }
 
   .iconButton {
     line-height: 1;
@@ -517,7 +533,5 @@
     .railCollapsed {
       position: fixed;
     }
-
-    .brand { min-block-size: var(--control-h); }
   }
 }

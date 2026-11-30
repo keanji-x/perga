@@ -11,8 +11,9 @@ it('updates the semantic reading immediately while the arc consumes the shared s
   const usage = { used_tokens: 1000, context_window: 10000, percent: 10, at_ms: 0 };
   const { container, rerender } = render(<ContextRing usage={usage} />);
   const size = container.querySelector('svg')!.getBoundingClientRect();
-  expect([size.width, size.height]).toEqual([14, 14]);
+  expect([size.width, size.height]).toEqual([16, 16]);
   const fill = container.querySelector('circle + circle')!;
+  expect(getComputedStyle(fill).strokeWidth).toBe('1.5px');
   expect(fill.getAnimations()).toHaveLength(0);
   expect(getComputedStyle(fill).transitionProperty).toBe('none');
   const before = fill.getAttribute('stroke-dasharray');
