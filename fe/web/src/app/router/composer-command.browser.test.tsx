@@ -12,6 +12,7 @@ it('opens the real slash menu and closes the Track through its command', async (
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
   await page.getByRole('combobox', { name: 'Message' }).fill('/');
   await expect.element(page.getByRole('option', { name: /^new / })).toBeVisible();
+  await expect.element(page.getByRole('option', { name: /^primary / })).not.toBeInTheDocument();
   await page.getByRole('option', { name: /^close / }).click();
   expect(fixture.requests.filter(request => request.method === 'PATCH')).toHaveLength(0);
   await userEvent.keyboard('{Enter}');

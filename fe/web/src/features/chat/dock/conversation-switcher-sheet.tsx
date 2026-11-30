@@ -59,7 +59,7 @@ export function ConversationSwitcherSheet({
             <ul className={styles.groupCard}>
               {sorted.map((row) => {
                 const selected = row.id === selectedId;
-                const role = row.isLead === true ? 'Lead' : 'Collaborator';
+                const role = row.isLead === true ? 'Primary' : 'Collaborator';
                 const name = conversationDisplayTitle(row, trackTitle);
                 const age = formatCompactAge(row.updatedAt, now);
                 return (
@@ -75,7 +75,7 @@ export function ConversationSwitcherSheet({
                       }}
                     >
                       <span className={styles.rowIcon} aria-hidden="true">
-                        <Icon name="chat" size="sm" />
+                        <Icon name={row.isLead === true ? 'primary' : 'chat'} size="sm" />
                       </span>
                       <span className={styles.rowBody}>
                         <span className={styles.rowTitle}>{name}</span>

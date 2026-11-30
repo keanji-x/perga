@@ -13,7 +13,7 @@ export function mobileConversationSubtitle(
   scopeTitle: string | undefined,
 ): string | undefined {
   if (open === null) return draftOpen ? 'New conversation' : undefined;
-  if (open.isLead === true) return 'Lead';
+  if (open.isLead === true) return 'Primary';
   return scopeTitle !== undefined ? `Collaborator · ${scopeTitle}` : 'Collaborator';
 }
 
@@ -23,7 +23,7 @@ export function mobileConversationRoleSlot(
   onOpen: () => void,
 ): ChatDockRoleSlot | undefined {
   if (!enabled) return undefined;
-  const label = activeRow === null || activeRow.isLead === true ? 'Lead' : conversationName(activeRow);
+  const label = activeRow === null || activeRow.isLead === true ? 'Primary' : conversationName(activeRow);
   return {
     label,
     ariaLabel: `Switch conversation, current: ${label}`,

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { commands, page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import '../../styles/entry.css';
@@ -513,10 +513,12 @@ it('keeps the first six direct children on the shared grid and reveals the rest 
   });
 
   const primary = page.getByRole('button', { name: `Conversation ${title}`, exact: true }).element();
+  expect(primary.querySelector('svg')?.classList.contains('lucide-compass')).toBe(true);
+  expect(primary.getAttribute('title')).toBe(`Primary: ${title}`);
   const name = page.getByText(title, { exact: true }).element();
   expect(getComputedStyle(name).textOverflow).toBe('ellipsis');
   expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
-  const parentBadge = page.getByText('Primary', { exact: true }).element();
+  const parentBadge = within(primary as HTMLElement).getByText('Primary', { exact: true, selector: 'span:not([hidden])' });
   expect(parentBadge.getBoundingClientRect().width).toBeGreaterThan(0);
   expect(primary.getBoundingClientRect().height).toBe(27);
 
