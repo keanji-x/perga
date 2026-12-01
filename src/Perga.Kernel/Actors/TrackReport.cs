@@ -110,23 +110,33 @@ public sealed partial class TrackActor
             string callerSessionId,
             ReportCommitRequest request,
             CancellationToken ct = default,
-            InteropPrincipal.Session? authorization = null, bool includeDocument = true)
+            InteropPrincipal.Session? authorization = null, bool includeDocument = true, int? approvedReportRevision = null)
         {
             // The dispatcher has pinned any implicit anchor before the outer approval.
             var anchor = request.Anchor;
+            var hasExactEdit = request.Ops.Any(op => op is BlockOp.EditBlockOp);
             Interlocked.Increment(ref actor._inFlightExternalOps);
             try
             {
-                var (completed, approval, evaluatedInputs) =
-                    await actor.EnqueueAsync<(ReportReadResult?, PolicyApproval?, ReportPolicyInputs?)>(async _ =>
+                var (completed, approval, evaluatedInputs, evaluatedDocRev) =
+                    await actor.EnqueueAsync<(ReportReadResult?, PolicyApproval?, ReportPolicyInputs?, int?)>(async _ =>
                 {
                     await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
                     actor.RequirePolicyAvailableCore();
                     actor.RequireMcpAuthorizationCore(authorization);
 
                     if (anchor is null)
-                        throw KernelException.Conflict("No Report revision is recorded for this session. Call report_read once to sync before retrying.");
+                    {
+                        if (request.Summary is not null || request.Ops.Count == 0 || !request.Ops.All(op => op is BlockOp.EditBlockOp))
+                            throw KernelException.Conflict("No Report revision is recorded for this session. Call report_read once to sync before retrying.");
+
+                        anchor = new ReadAnchor(_report.DocRev, new Dictionary<string, int>(StringComparer.Ordinal),
+                            WholeDocumentRead: false);
+                    }
+
                     var (preview, editorRole, diagnostics) = PreviewReportCommitCore(callerSessionId, request, anchor);
+                    if (hasExactEdit)
+                        EnsureApprovedReportRevision(approvedReportRevision);
                     if (actor._policy is not null)
                     {
                         var inputs = BuildReportPolicyInputsCore(callerSessionId, editorRole, preview);
@@ -143,13 +153,13 @@ public sealed partial class TrackActor
                                 throw KernelException.Conflict("A policy approval requires an authorized runtime.");
                             var open = actor.RequireRuntimeBindingCore(authorization);
                             actor._scheduler.TryGetActive(callerSessionId, out var approvalTurn);
-                            return (null, actor.ApplyGuardDecisionCore(ask, callerSessionId, open.RuntimeControl, ct, turn: approvalTurn)!, inputs);
+                            return (null, actor.ApplyGuardDecisionCore(ask, callerSessionId, open.RuntimeControl, ct, turn: approvalTurn)!, inputs, _report.DocRev);
                         }
                     }
 
                     return (await FinalizeReportCommitCoreAsync(preview, callerSessionId,
                         request.CommitMessage ?? $"Report commit ({editorRole})", diagnostics, anchor, includeDocument, ct, authorization)
-                        .ConfigureAwait(false), null, null);
+                        .ConfigureAwait(false), null, null, null);
                 }, CancellationToken.None).ConfigureAwait(false);
 
                 if (completed is not null) return completed;
@@ -160,6 +170,8 @@ public sealed partial class TrackActor
                 {
                     actor.RequireMcpAuthorizationCore(authorization);
                     var (preview, editorRole, diagnostics) = PreviewReportCommitCore(callerSessionId, request, anchor!);
+                    if (hasExactEdit)
+                        EnsureApprovedReportRevision(evaluatedDocRev);
                     if (evaluatedInputs != BuildReportPolicyInputsCore(callerSessionId, editorRole, preview))
                         throw KernelException.PolicyDenied("Report preview or session context changed during report approval.");
                     return await FinalizeReportCommitCoreAsync(preview, callerSessionId,
@@ -171,6 +183,12 @@ public sealed partial class TrackActor
             {
                 Interlocked.Decrement(ref actor._inFlightExternalOps);
             }
+        }
+
+        private void EnsureApprovedReportRevision(int? approvedRevision)
+        {
+            if (approvedRevision is { } revision && revision != _report.DocRev)
+                throw KernelException.PolicyDenied("Report revision changed during report approval.");
         }
 
         private ReportPolicyInputs BuildReportPolicyInputsCore(string callerSessionId, string editorRole, ReportCommitResult preview) =>

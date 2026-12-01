@@ -82,11 +82,11 @@ internal static class KernelMcpReportSupport
                   },
                   {
                     "type": "object",
-                    "required": ["op", "id", "target", "replacement"],
+                    "required": ["op", "target", "replacement"],
                     "properties": {
                       "op": { "type": "string", "const": "edit_block" },
-                      "id": { "type": "string", "minLength": 1 },
-                      "target": { "type": "string", "minLength": 1, "description": "Text that occurs exactly once in the prose block." },
+                      "id": { "type": ["string", "null"], "minLength": 1, "description": "Optional prose block ID. Omit to match unique prose text across the report." },
+                      "target": { "type": "string", "minLength": 1, "description": "Exact text that occurs once in the specified block or, without an ID, once across all prose blocks." },
                       "replacement": { "type": "string", "description": "Replacement text. Use an empty string to delete the match." }
                     }
                   },
@@ -342,7 +342,7 @@ internal static class KernelMcpReportSupport
 
             case "editblock" or "editblockop":
             {
-                var id = ReadBlockOpString(opElem, ["id", "blockId", "block_id"], required: true)!;
+                var id = ReadBlockOpString(opElem, ["id", "blockId", "block_id"], required: false);
                 var target = ReadBlockOpString(opElem, ["target"], required: true, allowBlank: true)!;
                 if (target.Length == 0)
                 {
@@ -411,7 +411,7 @@ internal static class KernelMcpReportSupport
 
             default:
                 throw KernelException.InvalidArgument(
-                    $"Unsupported BlockOp type '{type}'. Supported ops: replace_section ({{op,sectionH1,markdown?,newSectionH1?,beforeBlockId?,afterBlockId?}}), edit_block ({{op,id,target,replacement}}), upsert ({{op,id?,blockKind?,markdown?,payload?,position?,sectionH1?}}), delete ({{op,id}}), move ({{op,id,toIndex}}).");
+                    $"Unsupported BlockOp type '{type}'. Supported ops: replace_section ({{op,sectionH1,markdown?,newSectionH1?,beforeBlockId?,afterBlockId?}}), edit_block ({{op,id?,target,replacement}}), upsert ({{op,id?,blockKind?,markdown?,payload?,position?,sectionH1?}}), delete ({{op,id}}), move ({{op,id,toIndex}}).");
         }
     }
 
@@ -478,13 +478,22 @@ internal static class KernelMcpReportSupport
 
         foreach (var change in changes)
         {
-            if (change.CurrentRev is { } currentRev)
+            if (change.CurrentRev is not { } currentRev)
+            {
+                scopedRevs.Remove(change.Id);
+            }
+            else if (change.PreviousRev is not { } previousRev)
             {
                 scopedRevs[change.Id] = currentRev;
             }
-            else
+            else if (scopedRevs.TryGetValue(change.Id, out var observedRev))
             {
-                scopedRevs.Remove(change.Id);
+                // A substring match does not reveal the rest of the block.
+                if (observedRev == previousRev)
+                    scopedRevs[change.Id] = currentRev;
+                // A higher revision may belong to a deleted block with the same ID.
+                else if (observedRev > previousRev)
+                    scopedRevs.Remove(change.Id);
             }
         }
 
@@ -604,7 +613,7 @@ internal static class KernelMcpReportSupport
           "fenceSyntax": "```perga-block widget\n<json>\n```",
           "ops": {
             "replaceSection": { "op": "replace_section", "sectionH1": "Progress", "newSectionH1": "Results", "markdown": "The checks passed.", "beforeBlockId": "b_5678" },
-            "editBlock": { "op": "edit_block", "id": "b_1234", "target": "Draft: ", "replacement": "" },
+            "editBlock": { "op": "edit_block", "target": "Draft: ", "replacement": "" },
             "upsert": { "op": "upsert", "id": "b_1234", "sectionH1": "Results", "position": 0 },
             "delete": { "op": "delete", "id": "b_1234" },
             "move": { "op": "move", "id": "b_1234", "toIndex": 0 }

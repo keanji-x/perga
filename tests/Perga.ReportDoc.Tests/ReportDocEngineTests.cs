@@ -398,20 +398,83 @@ public sealed partial class ReportDocEngineTests
     }
 
     [Fact]
-    public void EditBlockUsesTheExistingBlockConflictCodes()
+    public void EditBlockMergesExactMatchesOnUnreadAndConcurrentlyEditedBlocks()
+    {
+        var original = _engine.Parse("<!-- perga:notes rev=2 -->\nDraft. Keep this.", docRev: 4);
+        var stale = WholeAnchor(original);
+        var concurrent = _engine.ApplyCommit(original, stale,
+            [new BlockOp.EditBlockOp("notes", "Keep this.", "Peer update.")]).NextDocument;
+        var unread = new ReadAnchor(concurrent.DocRev, new Dictionary<string, int>(), WholeDocumentRead: false);
+
+        foreach (var anchor in new[] { stale, unread })
+        {
+            var result = _engine.ApplyCommit(concurrent, anchor,
+                [new BlockOp.EditBlockOp("notes", "Draft.", "Final.")]);
+            var updated = Assert.Single(result.NextDocument.Blocks);
+            Assert.Equal("Final. Peer update.", updated.Markdown);
+            Assert.Equal(4, updated.Rev);
+        }
+    }
+
+    [Fact]
+    public void EditBlockUsesTheExistingBlockConflictCodesWhenTheTargetDisappears()
     {
         var doc = _engine.Parse("<!-- perga:notes rev=3 -->\nBody", docRev: 5);
-        var edit = new BlockOp.EditBlockOp("notes", "Body", "Updated");
+        var edit = new BlockOp.EditBlockOp("notes", "Removed text", "Updated");
         var stale = new ReadAnchor(4, new Dictionary<string, int> { ["notes"] = 2 }, WholeDocumentRead: false);
-        var unread = new ReadAnchor(5, new Dictionary<string, int>(), WholeDocumentRead: false);
+        var staleWhole = new ReadAnchor(4, new Dictionary<string, int> { ["notes"] = 3 }, WholeDocumentRead: true);
 
         Assert.Equal("stale_block_rev", Assert.Throws<ReportConflictException>(() =>
             _engine.ApplyCommit(doc, stale, [edit])).Code);
-        Assert.Equal("unread_block", Assert.Throws<ReportConflictException>(() =>
-            _engine.ApplyCommit(doc, unread, [edit])).Code);
+        Assert.Equal("stale_doc_rev", Assert.Throws<ReportConflictException>(() =>
+            _engine.ApplyCommit(doc, staleWhole, [edit])).Code);
         Assert.Equal("block_deleted", Assert.Throws<ReportConflictException>(() =>
             _engine.ApplyCommit(doc with { Blocks = [] }, stale, [edit])).Code);
         Assert.Throws<KeyNotFoundException>(() => _engine.ApplyCommit(doc, WholeAnchor(doc), [edit with { Id = "missing" }]));
+    }
+
+    [Fact]
+    public void EditBlockWithoutIdFindsUniqueProseAcrossSections()
+    {
+        var doc = _engine.Parse("""
+            # First
+
+            <!-- perga:first -->
+            Shared. banana.
+
+            # Second
+
+            <!-- perga:second rev=3 -->
+            Shared. Unique
+            target.
+
+            <!-- perga:widget -->
+            ```perga-block widget
+            {"use":"builtin:flow","view":"flow"}
+            ```
+            """, docRev: 5);
+        var anchor = new ReadAnchor(doc.DocRev, new Dictionary<string, int>(), WholeDocumentRead: false);
+        var result = _engine.ApplyCommit(doc, anchor,
+            [new BlockOp.EditBlockOp(null, "Unique\r\ntarget.", "Updated.")]);
+
+        Assert.Equal(doc.Blocks[0], result.NextDocument.Blocks[0]);
+        Assert.Equal("Shared. Updated.", result.NextDocument.Blocks[1].Markdown);
+        Assert.Equal(4, result.NextDocument.Blocks[1].Rev);
+
+        foreach (var ambiguous in new[] { "Shared", "ana" })
+        {
+            var error = Assert.Throws<ArgumentException>(() => _engine.ApplyCommit(doc, anchor,
+                [new BlockOp.EditBlockOp(null, ambiguous, "")]));
+            Assert.StartsWith("Target text matched multiple locations in the report", error.Message);
+        }
+
+        var missing = new BlockOp.EditBlockOp(null, "builtin:flow", "");
+        Assert.StartsWith("Target text was not found in any prose block.", Assert.Throws<ArgumentException>(() =>
+            _engine.ApplyCommit(doc, anchor, [missing])).Message);
+        Assert.Equal("stale_doc_rev", Assert.Throws<ReportConflictException>(() =>
+            _engine.ApplyCommit(doc, WholeAnchor(doc) with { DocRev = 4 }, [missing])).Code);
+        Assert.Throws<ArgumentException>(() =>
+            _engine.ApplyCommit(doc, anchor, [new BlockOp.EditBlockOp(" ", "Shared", "")]));
     }
 
     [Fact]
