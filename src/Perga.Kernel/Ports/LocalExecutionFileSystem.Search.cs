@@ -93,7 +93,7 @@ public sealed partial class LocalExecutionFileSystem
                     catch (DecoderFallbackException) { continue; } // Paths on the wire must be valid UTF-8.
                     finally { record.SetLength(0); }
                     if (Path.IsPathRooted(path)) continue;
-                    var relative = EscapeWorkspaceRelativePath(path);
+                    var relative = WorkspaceFileSearch.EscapeRelativePath(path);
                     if (filter.Score(relative) >= 0 && IsSearchableGitFile(path))
                         paths.Add(relative);
                 }

@@ -10,12 +10,14 @@ public sealed record ProcessRunRequest(
     string WorkingDirectory,
     IReadOnlyDictionary<string, string?>? Environment = null,
     string? StandardInput = null,
-    bool InheritEnvironment = true);
+    bool InheritEnvironment = true,
+    int? NulRecordLimit = null);
 
 public sealed record ProcessRunResult(
     int ExitCode,
     string StandardOutput,
-    string StandardError);
+    string StandardError,
+    bool OutputTruncated = false);
 
 public interface IProcessRunner
 {
@@ -153,7 +155,7 @@ public sealed class ProcessRunner : IProcessRunner
 
             process.StandardInput.Close();
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
+            var stdoutTask = NulRecordOutput.ReadAsync(process, request.NulRecordLimit, ct);
             var stderrTask = process.StandardError.ReadToEndAsync(ct);
 
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -161,7 +163,7 @@ public sealed class ProcessRunner : IProcessRunner
             var stdout = await stdoutTask.ConfigureAwait(false);
             var stderr = await stderrTask.ConfigureAwait(false);
 
-            return new ProcessRunResult(process.ExitCode, stdout, stderr);
+            return new ProcessRunResult(process.ExitCode, stdout.Text, stderr, stdout.Truncated);
         }
         catch (OperationCanceledException)
         {

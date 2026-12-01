@@ -16,7 +16,7 @@ public sealed class SshWorkspaceFileSystemOps : IWorkspaceFileSystemOps
     public bool IsLocal => false;
 
     public (string RootPath, bool HasJj, bool HasGit)? FindNearestVcsRoot(
-        string startDirectory, bool searchAncestors = true, bool ignoreAmbientRoots = true)
+        string startDirectory, bool searchAncestors = true, bool ignoreAmbientRoots = true, CancellationToken ct = default)
     {
         var script = $$"""
             current={{SshCommandBuilder.QuotePosix(Path.TrimEndingDirectorySeparator(Path.GetFullPath(startDirectory)))}}
@@ -36,7 +36,7 @@ public sealed class SshWorkspaceFileSystemOps : IWorkspaceFileSystemOps
               current=$(dirname -- "$current")
             done
             """;
-        var (code, stdout, stderr) = RunSync(script);
+        var (code, stdout, stderr) = RunSync(script, ct);
         if (code != 0)
         {
             throw new IOException($"Failed to find repository on target '{_config.TargetId}': {stderr.Trim()}");
@@ -46,7 +46,7 @@ public sealed class SshWorkspaceFileSystemOps : IWorkspaceFileSystemOps
         return parts.Length == 3 ? (parts[2], parts[0] == "1", parts[1] == "1") : null;
     }
 
-    public bool DirectoryExists(string path)
+    public bool DirectoryExists(string path, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -54,7 +54,7 @@ public sealed class SshWorkspaceFileSystemOps : IWorkspaceFileSystemOps
         }
 
         var script = $"[ -d {SshCommandBuilder.QuotePosix(path)} ]";
-        var (code, _, _) = RunSync(script);
+        var (code, _, _) = RunSync(script, ct);
         return code == 0;
     }
 
@@ -191,7 +191,7 @@ public sealed class SshWorkspaceFileSystemOps : IWorkspaceFileSystemOps
         }
     }
 
-    public string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null)
+    public string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(executableName))
         {
@@ -216,7 +216,7 @@ public sealed class SshWorkspaceFileSystemOps : IWorkspaceFileSystemOps
             targetDefaultEnv: _config.ExtraEnv,
             body: $"command -v -- {SshCommandBuilder.QuotePosix(executableName)} 2>/dev/null");
 
-        var (code, stdout, _) = RunSync(remoteScript);
+        var (code, stdout, _) = RunSync(remoteScript, ct);
         var resolved = code == 0 ? stdout.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() : null;
         if (!string.IsNullOrWhiteSpace(resolved))
         {
@@ -227,8 +227,8 @@ public sealed class SshWorkspaceFileSystemOps : IWorkspaceFileSystemOps
         return null;
     }
 
-    private (int ExitCode, string Stdout, string Stderr) RunSync(string remoteScript) =>
-        SshCommandBuilder.RunTextAsync(_config, remoteScript, stdin: null, CancellationToken.None).GetAwaiter().GetResult();
+    private (int ExitCode, string Stdout, string Stderr) RunSync(string remoteScript, CancellationToken ct = default) =>
+        SshCommandBuilder.RunTextAsync(_config, remoteScript, stdin: null, ct).GetAwaiter().GetResult();
 
     private (int ExitCode, byte[] Stdout, string Stderr) RunBytesSync(string remoteScript) =>
         SshCommandBuilder.RunBytesAsync(_config, remoteScript, stdinBytes: null, CancellationToken.None).GetAwaiter().GetResult();

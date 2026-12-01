@@ -1,7 +1,3 @@
-// The `@` search port (#1881): `GET /api/areas/{area_id}/mentions`, read fresh on every call.
-// No query cache: the server reads SQL per request so a new tag or a rename shows on the next
-// keystroke, and a client cache would undo that.
-
 import { useMemo } from 'react';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -16,11 +12,16 @@ export function mentionSearchOf(
   transport: ApiTransportPort, unauthorized: UnauthorizedChannel, areaId: string | null, trackId: string | null,
   onTemplates?: (templates: readonly TrackTemplate[]) => void,
   memoryAreaId: string | null | false = areaId,
+  fileSearch?: MentionSearch,
 ): MentionSearch {
   return async (typed, signal) => {
     const query = mentionQueryOf(typed);
+    if (query.kind === 'file') return fileSearch?.(query.text, signal) ?? [];
     const sources: Promise<readonly MentionSuggestion[]>[] = [];
 
+      if (fileSearch !== undefined && query.kind === null) {
+        sources.push(fileSearch(query.text, signal).then(matches => matches.slice(0, 8)));
+      }
       if (areaId !== null && (query.kind === null || query.kind === 'track')) {
         const needle = query.text.trim().toLocaleLowerCase();
         sources.push(
@@ -66,9 +67,10 @@ export function useMentionSearch(
   transport: ApiTransportPort, unauthorized: UnauthorizedChannel, areaId: string | null, trackId: string | null,
   onTemplates?: (templates: readonly TrackTemplate[]) => void,
   memoryAreaId: string | null | false = areaId,
+  fileSearch?: MentionSearch,
 ): MentionSearch {
   return useMemo(
-    () => mentionSearchOf(transport, unauthorized, areaId, trackId, onTemplates, memoryAreaId),
-    [transport, unauthorized, areaId, trackId, onTemplates, memoryAreaId],
+    () => mentionSearchOf(transport, unauthorized, areaId, trackId, onTemplates, memoryAreaId, fileSearch),
+    [transport, unauthorized, areaId, trackId, onTemplates, memoryAreaId, fileSearch],
   );
 }

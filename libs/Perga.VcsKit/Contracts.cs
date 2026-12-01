@@ -105,6 +105,8 @@ public sealed record PushResult(
     string RemoteName,
     string HeadCommitId);
 
+public sealed record WorkspaceRevisionFiles(IReadOnlyList<string> Paths, bool Truncated);
+
 public interface IVcsService
 {
     Task<VcsBackendKind> DetectAsync(string path, CancellationToken ct);
@@ -116,6 +118,9 @@ public interface IVcsService
     }
     Task<IsolatedWorkspace> CreateWorkspaceAsync(string repoPath, string workspaceName, string targetDir, string? baseRev = null,
         CancellationToken ct = default, VcsBackendKind? backend = null);
+    // A null backend previews an overlay snapshot, which may have a plain directory as its source.
+    Task<WorkspaceRevisionFiles?> ListWorkspaceRevisionFilesAsync(
+        string sourcePath, VcsBackendKind? backend, int scanLimit, CancellationToken ct = default);
     Task RemoveWorkspaceAsync(IsolatedWorkspace workspace, CancellationToken ct = default);
     Task<RevisionSnapshot> SnapshotWorkingCopyAsync(string workspacePath, string? commitMessageIfGit = null, CancellationToken ct = default, Func<CancellationToken, Task>? authorizeMutation = null);
     Task RestoreOperationAsync(string workspacePath, string opId, CancellationToken ct = default, Func<CancellationToken, Task>? authorizeMutation = null);

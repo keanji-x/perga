@@ -12,7 +12,7 @@ import { ApiError,classifyFailure,NotSentError,refusedText,writeFailureOf } from
 import { resolvePermissionControl } from '../../../../core/domain/planner-permission-mode.ts';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
 import {
-isBlankForKernel,TRACK_CREATE_FAILURES,TRACK_CREATE_TEXT,trackCreateWorkspaceError,
+isBlankForKernel,selectTrackWorkspaceOption,TRACK_CREATE_FAILURES,TRACK_CREATE_TEXT,trackCreateWorkspaceError,
 trackWorkspaceOptionsOperation,type NewTrackBody,
 } from '../../../../core/domain/track.ts';
 import { NewTrackForm,type NewTrackDraft,type NewTrackFormState } from '../../features/area/new-track/public.tsx';
@@ -26,6 +26,7 @@ import { useConversationCommands } from '../conversations/public.tsx';
 import { agentProvidersQueryOptions } from '../providers/agent-providers.ts';
 import { appSettingsQueryOptions } from '../providers/app-settings.ts';
 import { createDirectoryLister } from '../providers/directory.ts';
+import { useDraftFileMentionSearch } from '../providers/file-mention-search.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 import { useManagedProviderCatalogs } from '../providers/managed-providers.ts';
 import { useMentionSearch } from '../providers/mentions.ts';
@@ -92,9 +93,13 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
   const router = useRouter();
   const draftBack = useDraftBackOwner();
   const listDirectory = listDirectoryForTarget(targetId);
-  /* The sentence is the new track's Planner's first message, and that Planner reads this Area's reports; there is no track yet to rank first. */
+  const workspaceOptions = !workspaceOptionsQuery.isError ? workspaceOptionsQuery.data ?? null : null;
+  const workspaceChoice = session.form?.workspaceOptionId === undefined ? undefined
+    : { id: session.form.workspaceOptionId, cwd: session.form.workspaceOptionCwd ?? session.form.cwd };
+  const workspaceOptionId = selectTrackWorkspaceOption(workspaceOptions, optionCwd, workspaceChoice);
+  const fileSearch = useDraftFileMentionSearch(transport, unauthorized, { areaId, targetId, cwd: optionCwd, workspaceOptionId });
   const mentionTrigger = useMentionTrigger(useMentionSearch(transport, unauthorized, areaId, null, undefined,
-    memoryEnabled ? areaId : false), memoryEnabled);
+    memoryEnabled ? areaId : false, fileSearch), memoryEnabled, fileSearch);
 
   const savedProvider = settings.isSuccess ? settings.data.values['planners.default_provider'] : undefined;
   const defaultProvider = typeof savedProvider === 'string' && availabilityOf(availability.data, savedProvider)?.status === 'ready'
@@ -205,8 +210,7 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     area={area ?? session.area}
     areas={visibleAreas(workspace.areas)}
     onSelectArea={(nextAreaId) => go({ name: 'new-track', areaId: nextAreaId })}
-    workspaceOptions={{ cwd: optionCwd, targetId,
-      result: !workspaceOptionsQuery.isError ? workspaceOptionsQuery.data ?? null : null }}
+    workspaceOptions={{ cwd: optionCwd, targetId, result: workspaceOptions }}
     readNotice={workspace.areasLoading ? <Banner status="info" role="status" title="Loading Area…"
       description="You can keep writing. Create track will be available when loading finishes." />
       : workspaceOptionsQuery.isError && session.request === null

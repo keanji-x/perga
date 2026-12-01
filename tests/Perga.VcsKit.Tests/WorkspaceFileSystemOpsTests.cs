@@ -93,7 +93,7 @@ public sealed class WorkspaceFileSystemOpsTests
         public Dictionary<string, string> Executables { get; } = new(StringComparer.Ordinal);
 
         public bool IsLocal => false;
-        public bool DirectoryExists(string path) => Directories.Contains(path.TrimEnd('/'));
+        public bool DirectoryExists(string path, CancellationToken ct = default) => Directories.Contains(path.TrimEnd('/'));
         public bool FileExists(string path) => Files.ContainsKey(path);
         public string? ReadFirstLine(string path) => Files.TryGetValue(path, out var v) ? v.Split('\n')[0] : null;
         public byte[]? ReadContainedFileBytes(string workspaceRoot, string path, int maxBytes) =>
@@ -101,7 +101,7 @@ public sealed class WorkspaceFileSystemOpsTests
         public void CreateDirectory(string path) => Directories.Add(path.TrimEnd('/'));
         public void CopyDirectory(string sourceDir, string targetDir, CancellationToken ct) => Directories.Add(targetDir.TrimEnd('/'));
         public void DeleteDirectoryIfExists(string path) => Directories.Remove(path.TrimEnd('/'));
-        public string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null) =>
+        public string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null, CancellationToken ct = default) =>
             Executables.TryGetValue(executableName, out var resolved) ? resolved : null;
     }
 }

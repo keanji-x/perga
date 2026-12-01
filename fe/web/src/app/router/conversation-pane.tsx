@@ -89,6 +89,7 @@ type ConversationDraftId
 } from '../conversations/public.tsx';
 import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
 import { useMentionSearch } from '../providers/mentions.ts';
+import { useTrackFileMentionSearch } from '../providers/file-mention-search.ts';
 import { useReadReceipt,useReadReceipts,useViewReadReceipt } from '../providers/read-receipts.tsx';
 import { trackDetailQueryOptions } from '../providers/track-queries.ts';
 import { useConversationDrawerResize } from '../shell/public.tsx';
@@ -188,8 +189,9 @@ export function useConversationPane(
   const plannerRow = source.planner !== null && openRowId === source.planner.cardId ? source.planner : null;
   const memoryAreaId = source.planner?.memoryAreaId === undefined
     ? source.planner?.areaId ?? null : source.planner.memoryAreaId;
+  const fileSearch = useTrackFileMentionSearch(transport, unauthorized, scope?.id ?? source.scopeId);
   const mentionTrigger = useMentionTrigger(useMentionSearch(transport, unauthorized,
-    plannerRow?.areaId ?? null, source.scopeId, undefined, memoryAreaId), memoryAreaId !== false);
+    plannerRow?.areaId ?? null, source.scopeId, undefined, memoryAreaId, fileSearch), memoryAreaId !== false, fileSearch);
   const renderMemoryMention = useCallback<MemoryMentionRenderer>((scope, pill) => {
     if (memoryAreaId === false) return pill;
     if (scope === 'global') return <Link to={pathFor({ name: 'memory' })}>{pill}</Link>;

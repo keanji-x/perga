@@ -94,25 +94,24 @@ public sealed partial class VcsService : IVcsService
         return VcsBackendKind.PlainDirectory;
     }
 
-    public IReadOnlyList<VcsBackendKind> ListWorkspaceBackends(string path)
+    public IReadOnlyList<VcsBackendKind> ListWorkspaceBackends(string path) => ListWorkspaceBackends(path, CancellationToken.None);
+
+    private IReadOnlyList<VcsBackendKind> ListWorkspaceBackends(string path, CancellationToken ct)
     {
-        if (!_fs.DirectoryExists(path))
+        if (!_fs.DirectoryExists(path, ct))
             return [];
 
-        var root = _fs.FindNearestVcsRoot(Path.GetFullPath(path));
+        var root = _fs.FindNearestVcsRoot(Path.GetFullPath(path), ct: ct);
         if (root is null)
             return [VcsBackendKind.PlainDirectory];
 
         var candidates = new List<VcsBackendKind>(2);
-        if (root.Value.HasJj && ResolveJjExecutable() is not null)
+        if (root.Value.HasJj && ResolveJjExecutable(ct: ct) is not null)
             candidates.Add(VcsBackendKind.JjColocated);
         var git = _options.GitExecutablePath;
         if (OperatingSystem.IsWindows() && _fs.IsLocal && !Path.HasExtension(git))
             git += ".exe";
-        var gitAvailable = !_usesDefaultRunner && _fs.IsLocal
-            ? true
-            : _fs.ResolveExecutable(git) is not null;
-        if (root.Value.HasGit && gitAvailable)
+        if (root.Value.HasGit && (!_usesDefaultRunner && _fs.IsLocal || _fs.ResolveExecutable(git, ct: ct) is not null))
             candidates.Add(VcsBackendKind.GitWorktree);
         return candidates;
     }
@@ -120,7 +119,7 @@ public sealed partial class VcsService : IVcsService
     public Task<IReadOnlyList<VcsBackendKind>> ListWorkspaceBackendsAsync(string path, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.Run(() => ListWorkspaceBackends(path), ct);
+        return Task.Run(() => ListWorkspaceBackends(path, ct), ct);
     }
 
     public async Task<IsolatedWorkspace> CreateWorkspaceAsync(
@@ -640,7 +639,7 @@ public sealed partial class VcsService : IVcsService
         }
     }
 
-    public string? ResolveJjExecutable(string? pathEnvironmentOverride = null)
+    public string? ResolveJjExecutable(string? pathEnvironmentOverride = null, CancellationToken ct = default)
     {
         if (_options.DisableJj)
         {
@@ -659,11 +658,11 @@ public sealed partial class VcsService : IVcsService
                 return _options.JjExecutablePath;
             }
 
-            return _fs.ResolveExecutable(_options.JjExecutablePath, pathEnvironmentOverride);
+            return _fs.ResolveExecutable(_options.JjExecutablePath, pathEnvironmentOverride, ct);
         }
 
         var exeName = OperatingSystem.IsWindows() && _fs.IsLocal ? "jj.exe" : "jj";
-        return _fs.ResolveExecutable(exeName, pathEnvironmentOverride);
+        return _fs.ResolveExecutable(exeName, pathEnvironmentOverride, ct);
     }
 
     internal static (string Text, bool Truncated) TruncateUtf8Deterministically(string text, int maxBytes)
@@ -1776,7 +1775,8 @@ public sealed partial class VcsService : IVcsService
         string jjExe,
         string workingDirectory,
         IReadOnlyList<string> args,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? nulRecordLimit = null)
     {
         var fullArgs = new List<string>(args.Count + 3)
         {
@@ -1798,7 +1798,7 @@ public sealed partial class VcsService : IVcsService
         }
 
         return _processRunner.RunAsync(
-            new ProcessRunRequest(jjExe, fullArgs, workingDirectory, env),
+            new ProcessRunRequest(jjExe, fullArgs, workingDirectory, env, NulRecordLimit: nulRecordLimit),
             ct);
     }
 

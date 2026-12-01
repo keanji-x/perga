@@ -38,7 +38,7 @@ public partial interface IPergaKernel : IAsyncDisposable
     Task<TrackProvidersDto> ListProvidersForTrackAsync(string trackId, string? provider = null,
         bool refresh = false, bool includeUnavailable = false, CancellationToken ct = default);
     Task<TrackOverlaysResponseDto> GetOverlaysAsync(bool includeClosed = false, CancellationToken ct = default);
-    Task<HostListDirResultDto> ListHostDirectoryAsync(string? path = null, string? targetId = null, CancellationToken ct = default);
+    Task<HostListDirResultDto> ListHostDirectoryAsync(string? path = null, string? targetId = null, CancellationToken ct = default, bool literal = false);
     IReadOnlyList<CompiledTemplateManifest> ListTemplates();
     JsonElement InspectTemplate(string? templateId, string? format = null, string? file = null);
     Task<JsonElement> InspectCurrentTemplateAsync(string trackId, string sessionId, CancellationToken ct = default, string? format = null, string? file = null);
@@ -65,6 +65,8 @@ public partial interface IPergaKernel : IAsyncDisposable
     Task<TrackDiscoveryResult> DiscoverTracksAsync(string currentTrackId, string? area, string? query, bool includeClosed, CancellationToken ct = default);
     Task<TrackAggregateSnapshot> CreateTrackAsync(CreateTrackRequest req, CancellationToken ct = default, string? requestKey = null);
     Task<TrackWorkspaceOptionsDto> GetTrackWorkspaceOptionsAsync(string areaId, string? cwd, string? templateId, CancellationToken ct, string? targetId = null);
+    Task<WorkspaceFileSearchResultDto> SearchDraftWorkspaceFilesAsync(string areaId, string? cwd, string? targetId,
+        string? workspaceOptionId, string? query, int limit, CancellationToken ct = default);
     Task RetryWorkspaceAsync(string trackId, CancellationToken ct = default);
     Task<TrackAggregateSnapshot> GetTrackAggregateAsync(string trackId, CancellationToken ct = default);
     Task<TrackStatusDto> GetTrackStatusAsync(string trackId, CancellationToken ct = default);
@@ -75,7 +77,7 @@ public partial interface IPergaKernel : IAsyncDisposable
     Task DeleteTrackAsync(string trackId, CancellationToken ct = default);
 
     // Workspace Files & VCS Diff
-    Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(string trackId, string? relativePath = null, int maxBytes = 256 * 1024, CancellationToken ct = default);
+    Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(string trackId, string? relativePath = null, int maxBytes = 256 * 1024, CancellationToken ct = default, bool directoryOnly = false);
     Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(string trackId, string? path, CancellationToken ct = default);
     Task<(string Path, Stream Content)> OpenWorkspaceRawFileAsync(string trackId, string? relativePath, CancellationToken ct = default);
     Task<WorkspaceFileSearchResultDto> SearchWorkspaceFilesAsync(string trackId, string? query, int limit, CancellationToken ct = default);
@@ -357,10 +359,11 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     public Task<HostListDirResultDto> ListHostDirectoryAsync(
         string? path = null,
         string? targetId = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool literal = false)
     {
         var env = _executionEnvironments.GetRequired(ExecutionTargetIds.Normalize(targetId));
-        return env.Files.ListDirectoryAsync(path, ct);
+        return env.Files.ListDirectoryAsync(path, ct, literal);
     }
 
     private async Task<ProviderObservation> GetCachedOrProbeProvidersAsync(
@@ -681,17 +684,14 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
         var leadSessionId = $"ses_{Guid.NewGuid():N}";
         var now = NowMs();
 
-        var source = string.Equals(trackTargetId, area.ExecutionTargetId, StringComparison.Ordinal)
-            ? WorkspaceSource(area, req.Cwd, useExplicitEmpty: req.WorkspaceOptionId is not null)
-            : (string.IsNullOrWhiteSpace(req.Cwd) ? null : req.Cwd);
+        var source = WorkspaceSource(area, req.Cwd, trackTargetId, useExplicitEmpty: req.WorkspaceOptionId is not null);
         WorkspaceChoice? choice = null;
         if (req.WorkspaceOptionId is { } optionId)
         {
             if (!string.IsNullOrWhiteSpace(req.WorkspaceDriver))
                 throw KernelException.InvalidArgument("Choose a workspace option or specify a workspace driver.");
             var resolved = await ResolveWorkspaceChoicesAsync(env, source, policy?.Manifest.WorkspaceDriver, ct).ConfigureAwait(false);
-            choice = resolved.Choices.FirstOrDefault(candidate => candidate.Option.Id == optionId)
-                ?? throw KernelException.InvalidArgument("The selected workspace option is unavailable for this folder. Choose an available workspace option.");
+            choice = RequireWorkspaceChoice(resolved, optionId);
         }
         var memoryWorkspace = string.Equals(area.Id, MemoryTrackBinding.SystemAreaId, StringComparison.Ordinal);
         var explicitDriver = NormalizeWorkspaceDriver(req.WorkspaceDriver);
@@ -919,12 +919,13 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
         string trackId,
         string? relativePath = null,
         int maxBytes = 256 * 1024,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool directoryOnly = false)
     {
         var env = await ResolveTrackExecutionEnvironmentAsync(trackId, ct).ConfigureAwait(false);
         var mounted = await Actors.GetOrActivate(trackId).EnsureMountedAsync(ct).ConfigureAwait(false);
         return await TranslatePathNotFoundAsync(() => env.Files.BrowseOrReadWorkspaceFileAsync(
-            mounted.MergedCwd, relativePath, maxBytes, ct)).ConfigureAwait(false);
+            mounted.MergedCwd, relativePath, maxBytes, ct, directoryOnly)).ConfigureAwait(false);
     }
 
     public async Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(

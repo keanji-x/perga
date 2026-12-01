@@ -6,6 +6,9 @@ namespace Perga.Kernel.Ports;
 
 public static class WorkspaceFileSearch
 {
+    public static string EscapeRelativePath(string path) =>
+        path == "~" || path.StartsWith("~/", StringComparison.Ordinal) ? "./" + path : path;
+
     public const int ScanLimit = 20_000;
     // A query can find files beyond the initial index while keeping the same time budget.
     public const int QueryScanLimit = 200_000;

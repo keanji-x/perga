@@ -6,7 +6,7 @@ import { parseMemoryMentionAddress, type MemoryMention } from './memory.js';
 
 import type { ApiAbortSignal } from '../api/types.js';
 
-export type MentionKind = 'tag' | 'track' | 'block' | 'plugin' | 'template' | 'memory';
+export type MentionKind = 'tag' | 'track' | 'block' | 'plugin' | 'template' | 'memory' | 'file';
 
 /** One row of the `@` menu and the chip it becomes. */
 export type MentionSuggestion = Readonly<{
@@ -21,6 +21,8 @@ export type MentionSuggestion = Readonly<{
   chip: string;
   /** The exact text the message carries for this pick, from its candidate producer. */
   insert: string;
+  /** A directory pick replaces the editable query and opens its children. */
+  continueQuery?: true;
 }>;
 
 /** The `@` source's port: the ranked suggestions for the text typed after `@`, type prefix included, abandoned when `signal` aborts. */
@@ -29,7 +31,8 @@ export type MentionSearch = (query: string, signal: ApiAbortSignal) => Promise<r
 /**
  * What the text typed after `@` asks for. A leading `:`, `+`, `#`, `/` or `>` narrows the menu to templates, plugins,
  * tags, tracks or blocks (`kind`) and is not part of the search: `text` is the rest, the server's `q`.
- * Without one of them `kind` is `null` and `text` is everything typed, so a name that starts
+ * The `file:` and `memory:` prefixes also narrow the menu to their matching category.
+ * Without a prefix `kind` is `null` and `text` is everything typed, so a name that starts
  * with one of these characters is still found by typing it without that character.
  */
 export type MentionQuery = Readonly<{ kind: MentionKind | null; text: string }>;
@@ -47,10 +50,25 @@ function prefixKind(char: string): MentionKind | null {
 }
 
 export function mentionQueryOf(typed: string): MentionQuery {
+  const file = fileMentionPrefix.exec(typed);
+  if (file !== null) return { kind: 'file', text: typed.slice(file[0].length) };
   const memory = /^(?:memory|mem)(?:[:：](.*)|$)/i.exec(typed);
   if (memory !== null) return { kind: 'memory', text: memory[1] ?? '' };
   const kind = prefixKind(typed.charAt(0));
   return kind === null ? { kind, text: typed } : { kind, text: typed.slice(1) };
+}
+
+const fileMentionPrefix = /^file[:：]/i;
+
+/** Find a file-only query on this line, or through literal line breaks in a picked path. */
+export function fileMentionQueryStart(prefix: string, continued: boolean): number {
+  const lineStart = continued ? 0 : Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) + 1;
+  const line = prefix.slice(lineStart);
+  for (const match of line.matchAll(/(?:^|\s)@/g)) {
+    const start = match.index + match[0].length - 1;
+    if (fileMentionPrefix.test(line.slice(start + 1))) return lineStart + start;
+  }
+  return -1;
 }
 
 /** A persisted message keeps the server address, not the composer's transient chip metadata. */

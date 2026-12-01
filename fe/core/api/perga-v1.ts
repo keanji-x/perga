@@ -697,6 +697,7 @@ export type WorkspaceFileEntryDto = z.infer<typeof workspaceFileEntryDtoSchema>;
 
 export const workspaceFileResultDtoSchema = z.object({
   relativePath: z.string(),
+  absolutePath: z.string().nullish(),
   isDirectory: z.boolean(),
   isBinary: z.boolean().default(false),
   content: z.string().nullish(),

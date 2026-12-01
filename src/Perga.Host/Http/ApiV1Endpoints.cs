@@ -95,9 +95,9 @@ public static class ApiV1Endpoints
             return TypedResults.Json(overlays, PergaJsonDefaults.ApiOptions);
         });
 
-        v1.MapGet("/fs/listdir", async (string? path, string? targetId, IPergaKernel kernel, CancellationToken ct) =>
+        v1.MapGet("/fs/listdir", async (string? path, string? targetId, bool? literal, IPergaKernel kernel, CancellationToken ct) =>
         {
-            var listing = await kernel.ListHostDirectoryAsync(path, targetId, ct).ConfigureAwait(false);
+            var listing = await kernel.ListHostDirectoryAsync(path, targetId, ct, literal == true).ConfigureAwait(false);
             return TypedResults.Json(listing, PergaJsonDefaults.ApiOptions);
         });
 
@@ -164,6 +164,14 @@ public static class ApiV1Endpoints
         {
             var options = await kernel.GetTrackWorkspaceOptionsAsync(areaId, cwd, templateId, ct, targetId).ConfigureAwait(false);
             return TypedResults.Json(options, PergaJsonDefaults.ApiOptions);
+        });
+
+        v1.MapGet("/areas/{areaId}/workspace-files/search", async (string areaId, string? cwd, string? targetId,
+            string? workspaceOptionId, string? q, int? limit, IPergaKernel kernel, CancellationToken ct) =>
+        {
+            var result = await kernel.SearchDraftWorkspaceFilesAsync(areaId, cwd, targetId,
+                workspaceOptionId, q, limit ?? WorkspaceFileSearchResultDto.DefaultLimit, ct).ConfigureAwait(false);
+            return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
         });
 
         v1.MapGet("/areas/{areaId}/tracks", async (string areaId, bool? includeClosed, IPergaKernel kernel, CancellationToken ct) =>
@@ -241,14 +249,15 @@ public static class ApiV1Endpoints
         });
 
         // ------------------- Workspace & VCS -------------------
-        v1.MapGet("/tracks/{trackId}/files", async (string trackId, string? path, int? maxBytes, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
+        v1.MapGet("/tracks/{trackId}/files", async (string trackId, string? path, int? maxBytes, bool? directoryOnly, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
             ctx.Response.Headers.CacheControl = "no-cache";
             var result = await kernel.BrowseOrReadWorkspaceFileAsync(
                 trackId,
                 path,
                 maxBytes ?? (256 * 1024),
-                ct).ConfigureAwait(false);
+                ct,
+                directoryOnly == true).ConfigureAwait(false);
             return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
         }).WithMetadata(new ResponseHeader(200, "Cache-Control"));
 

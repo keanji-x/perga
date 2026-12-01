@@ -15,7 +15,7 @@ import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 
 import type { CreateExecutionTargetBody, ExecutionTargetDto } from '../../../../../core/domain/area.ts';
-import { isBlankForKernel } from '../../../../../core/domain/track.ts';
+import { isBlankForKernel, selectTrackWorkspaceOption } from '../../../../../core/domain/track.ts';
 import { DirectoryPicker } from '../directory-picker.tsx';
 import type { ListDirectory } from '../../../ui/directory-browser/public.tsx';
 import { PageHeader } from '../../../ui/page-header/public.tsx';
@@ -62,7 +62,7 @@ export type NewTrackFormProps = Readonly<{
   allowEmptyText?: boolean;
   /** Files dropped or pasted into the field; the caller owns validation and previews. */
   onFiles?: (files: File[]) => void;
-  /** The `@` menu over this Area's reports, composed by the app: the sentence is the new track's Planner's first message. Kept stable by the caller. */
+  /** The app-composed `@` picker for the first message. */
   mentionTrigger?: ComposerTrigger;
   submitting: boolean;
   error: string | null;
@@ -133,8 +133,7 @@ export function NewTrackForm({
     : workspaceOptionsState.cwd === cwd
       && (workspaceOptionsState.targetId ?? 'local') === executionTargetId
       ? workspaceOptionsState.result : null;
-  const selectedWorkspaceOption = workspaceChoice === null ? workspaceOptions?.defaultId ?? undefined
-    : workspaceChoice.cwd === cwd ? workspaceOptions?.options.find((option) => option.id === workspaceChoice.id)?.id : undefined;
+  const selectedWorkspaceOption = selectTrackWorkspaceOption(workspaceOptions, cwd, workspaceChoice);
 
   useEffect(() => {
     const workspace = workspaceChoice === null ? {} : { workspaceOptionId: workspaceChoice.id, workspaceOptionCwd: workspaceChoice.cwd };

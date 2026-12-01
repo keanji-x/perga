@@ -32,10 +32,11 @@ public sealed partial class OverlayWorkspaceDriver(
     public bool VerifyMountOnAccess => true;
 
     public Task<bool> IsAvailableAsync(string? source, CancellationToken ct) =>
-        !OperatingSystem.IsLinux() || VcsService.IsInsideRepository(_root) ||
-            (source is not null && (!CanUseSource(source) || VcsService.IsJjOnlySource(source)))
-            ? Task.FromResult(false)
-            : mounts.ProbeAsync(ct);
+        CanPreviewSource(source) ? mounts.ProbeAsync(ct) : Task.FromResult(false);
+
+    public bool CanPreviewSource(string? source) =>
+        OperatingSystem.IsLinux() && !VcsService.IsInsideRepository(_root) &&
+        (source is null || CanUseSource(source) && !VcsService.IsJjOnlySource(source));
 
     public async Task<WorkspaceSpec> ProvisionTrackAsync(
         WorkspaceProvisionRequest request, CancellationToken ct = default)
