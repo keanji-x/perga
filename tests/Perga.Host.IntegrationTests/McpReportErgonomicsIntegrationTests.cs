@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Perga.Contracts;
 using Perga.Host.IntegrationTests.Fixtures;
@@ -13,6 +15,59 @@ namespace Perga.Host.IntegrationTests;
 
 public sealed class McpReportErgonomicsIntegrationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReportWidgetExperimentControlsMcpDiscoveryAndAuthoring(bool enabled)
+    {
+        await using var cluster = new PergaHostTestCluster(configureHost: builder =>
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["PERGA_EXP_E3_INLINE_PRIMITIVES"] = enabled ? "1" : "0"
+            })));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (_, leadId) = await cluster.CreateTrackAsync();
+        var kernel = cluster.Services.GetRequiredService<IPergaKernel>();
+        var token = (await kernel.OpenMcpCallerAsync(leadId, deadline.Token)).Token;
+        using var response = await cluster.PostMcpAsync("/mcp/kernel", token,
+            new { jsonrpc = "2.0", id = 1, method = "tools/list" }, ct: deadline.Token);
+        response.EnsureSuccessStatusCode();
+        using var list = JsonDocument.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
+        var commitTool = Assert.Single(list.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray(),
+            tool => tool.GetProperty("name").GetString() == KernelMcpToolNames.ReportCommit);
+        var description = commitTool.GetProperty("description").GetString()!;
+        var baseline = Assert.Single(KernelMcpCatalog.GetAllTools(), t => t.Name == KernelMcpToolNames.ReportCommit).Description;
+        Assert.Equal(enabled, description.Contains("builtin:metrics", StringComparison.Ordinal));
+        Assert.Equal(enabled ? 1 : 0, description.Split('\n').Length - baseline.Split('\n').Length);
+        if (!enabled)
+            Assert.Equal(baseline, description);
+
+        var (readText, readError) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
+            cluster, "/mcp/kernel", token, KernelMcpToolNames.ReportRead,
+            new { format = "outline", includeContract = true }, deadline.Token);
+        Assert.False(readError, readText);
+        using var read = JsonDocument.Parse(readText);
+        var builtins = read.RootElement.GetProperty("blockContract").GetProperty("kinds")
+            .GetProperty("widget").GetProperty("builtins");
+        Assert.Equal(enabled, builtins.TryGetProperty("builtin:metrics", out _));
+
+        var (commitText, commitError) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
+            cluster, "/mcp/kernel", token, KernelMcpToolNames.ReportCommit, new
+            {
+                ops = new[] { new { op = "replace_section", sectionH1 = "Progress", markdown = """
+                    ```perga-block widget
+                    {"use":"builtin:table","data":{"columns":[{"key":"ci","label":"CI"}],"rows":[{"ci":{"text":"80%","meter":0.8}}]}}
+                    ```
+                    """ } }
+            }, deadline.Token);
+        Assert.True(commitError == !enabled, commitText);
+        if (enabled)
+        {
+            using var commit = JsonDocument.Parse(commitText);
+            Assert.Empty(commit.RootElement.GetProperty("diagnostics").EnumerateArray());
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

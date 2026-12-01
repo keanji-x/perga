@@ -20,7 +20,7 @@ public sealed class KernelMcpBackend : IMcpToolBackend
     {
         var isLead = caller.BoundTaskId is null &&
             await _kernel.GetTrackLeadSessionIdAsync(caller.TrackId, ct).ConfigureAwait(false) == caller.SessionId;
-        return KernelMcpCatalog.GetToolsForSession(caller.BoundTaskId, isLead)
+        return KernelMcpCatalog.GetToolsForSession(caller.BoundTaskId, isLead, _kernel.ExpInlinePrimitives)
             .Select(static t => new McpToolWireDescriptor(t.Name, t.Description, t.InputSchema, t.Annotations))
             .ToArray();
     }

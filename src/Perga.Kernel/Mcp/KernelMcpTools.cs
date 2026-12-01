@@ -119,12 +119,16 @@ public static class KernelMcpCatalog
 
     public static IReadOnlyList<McpToolDescriptor> GetAllTools() => AllDescriptors;
 
-    public static IReadOnlyList<McpToolDescriptor> GetToolsForSession(string? boundTaskId, bool isLead = false)
+    public static IReadOnlyList<McpToolDescriptor> GetToolsForSession(
+        string? boundTaskId, bool isLead = false, bool inlinePrimitives = false)
     {
         var isBound = boundTaskId is not null;
         return AllDescriptors
             .Where(d => isBound ? !IsGovernanceOnly(d.Name) : !IsCompletionOnly(d.Name))
             .Where(d => !IsLeadOnly(d.Name) || (!isBound && isLead))
+            .Select(d => inlinePrimitives && d.Name == KernelMcpToolNames.ReportCommit
+                ? d with { Description = d.Description + "\n- Without a template, use inline data for builtin:metrics, builtin:scale, builtin:table, or builtin:list sparingly when they sharpen readability. See report_read(includeContract: true)." }
+                : d)
             .ToArray();
     }
 
@@ -444,7 +448,7 @@ public static class KernelMcpDispatcher
                     var snapshot = await kernel.ReadReportSnapshotAsync(
                         trackId, options.SectionH1, options.BlockIds, includeTemplateViews: options.Format != "outline", ct)
                         .ConfigureAwait(false);
-                    return KernelMcpReportSupport.FormatReportSnapshotResponse(trackId, snapshot, options);
+                    return KernelMcpReportSupport.FormatReportSnapshotResponse(trackId, snapshot, options, kernel.ExpInlinePrimitives);
                 }
 
                 return await kernel.Actors.GetOrActivate(caller.TrackId)

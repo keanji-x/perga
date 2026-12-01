@@ -99,7 +99,8 @@ public sealed partial class TrackActor
                 var views = result.Blocks.Any(b => b.Kind == ReportBlockKind.Widget)
                     ? await actor.GetTemplateViewsCoreAsync(ct).ConfigureAwait(false)
                     : null;
-                var response = KernelMcpReportSupport.FormatReportReadResponse(result, options, views, out var anchor);
+                var response = KernelMcpReportSupport.FormatReportReadResponse(
+                    result, options, views, actor._options.ExpInlinePrimitives, out var anchor);
 
                 ct.ThrowIfCancellationRequested();
                 if (authorization.RuntimeBindingId is not null)
@@ -115,7 +116,8 @@ public sealed partial class TrackActor
             Blocks: _report.Blocks,
             Tasks: actor._taskCoordinator.Snapshot().Select(actor.ProjectFlowTaskCore).ToArray(),
             Anchor: CreateReadAnchor(),
-            Diagnostics: ReportWidgetValidator.Diagnose(_report, actor._policy, actor._policyVm, actor._track.TemplateInputs),
+            Diagnostics: ReportWidgetValidator.Diagnose(_report, actor._policy, actor._policyVm, actor._track.TemplateInputs,
+                allowInlinePrimitives: actor._options.ExpInlinePrimitives),
             DataRev: actor._policy is not null || actor._track.DataRev > 0 ? actor._track.DataRev : null);
 
         public async Task<ReportReadResult> CommitReportBySessionAsync(
@@ -211,7 +213,8 @@ public sealed partial class TrackActor
 
             ReportAuthoring.Validate(preview.NextDocument, _report);
             var diagnostics = ReportWidgetValidator.Diagnose(
-                preview.NextDocument, actor._policy, actor._policyVm, actor._track.TemplateInputs, _report, rejectInvalidChanges: true);
+                preview.NextDocument, actor._policy, actor._policyVm, actor._track.TemplateInputs, _report,
+                rejectInvalidChanges: true, allowInlinePrimitives: actor._options.ExpInlinePrimitives);
             return (preview, editorRole, diagnostics);
         }
 

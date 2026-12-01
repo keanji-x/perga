@@ -17,6 +17,8 @@ public sealed record KernelOptions
     public TimeSpan ActorEvictionSweepInterval { get; init; } = TimeSpan.FromMinutes(1);
     public double AutoCompactionThreshold { get; init; } = 0.80;
     public string McpBaseUri { get; init; } = "http://127.0.0.1:5000";
+    public bool ExpInlinePrimitives { get; init; }
+
     public bool DispatchWakesInBackground { get; init; } = false;
     public int DefaultHookTimeoutSecs { get; init; } = 300;
     public static readonly TimeSpan DefaultProviderCancelDispatchGrace = TimeSpan.FromSeconds(2);

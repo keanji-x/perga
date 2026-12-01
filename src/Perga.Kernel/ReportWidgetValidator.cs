@@ -12,7 +12,8 @@ internal static class ReportWidgetValidator
         IPolicyVm vm,
         JsonElement inputs,
         ReportDocument? previous = null,
-        bool rejectInvalidChanges = false)
+        bool rejectInvalidChanges = false,
+        bool allowInlinePrimitives = false)
     {
         var priorBlocks = previous?.Blocks.ToDictionary(block => block.Id, StringComparer.Ordinal);
         IReadOnlyList<string>? declaredViews = null;
@@ -23,7 +24,8 @@ internal static class ReportWidgetValidator
         {
             var isUnchanged = priorBlocks?.TryGetValue(block.Id, out var prior) == true &&
                               prior.HasSameContentAs(block);
-            if (!WidgetPayloadValidator.TryValidatePayload(ExtractPayload(block), out var use, out var view, out var error))
+            if (!WidgetPayloadValidator.TryValidatePayload(ExtractPayload(block), out var use, out var view, out var error,
+                    allowInlinePrimitives))
             {
                 if (rejectInvalidChanges && !isUnchanged)
                     throw KernelException.InvalidArgument($"Widget '{block.Id}': {error}");
@@ -31,13 +33,14 @@ internal static class ReportWidgetValidator
                 continue;
             }
 
-            if (policy is not null && !viewsResolved)
+            if (policy is not null && !viewsResolved && view.Length != 0)
             {
                 declaredViews = ResolveEffectiveViews(policy, vm, inputs);
                 viewsResolved = true;
             }
 
-            foreach (var (code, message) in WidgetPayloadValidator.ValidateReferences(use, view, declaredViews, policy?.WidgetAssets))
+            foreach (var (code, message) in WidgetPayloadValidator.ValidateReferences(use, view, declaredViews, policy?.WidgetAssets,
+                         allowInlinePrimitives))
             {
                 if (rejectInvalidChanges && !isUnchanged)
                     throw KernelException.InvalidArgument($"Widget '{block.Id}': {message}");

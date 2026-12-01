@@ -22,6 +22,7 @@ namespace Perga.Kernel;
 public partial interface IPergaKernel : IAsyncDisposable
 {
     IKernelEventBus EventBus { get; }
+    bool ExpInlinePrimitives { get; }
     ITemplateCatalog Templates { get; }
     IMcpSessionBridge McpSessionBridge { get; }
     IExecutionEnvironmentRegistry ExecutionEnvironments { get; }
@@ -230,6 +231,7 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
         DispatchAdmission.Resumed += ResumeSchedulers;
     }
 
+    public bool ExpInlinePrimitives => _options.ExpInlinePrimitives;
     public IKernelEventBus EventBus => _eventHub;
     private string DefaultProvider => _appSettings?.Current.DefaultProvider ?? _options.DefaultProvider;
     public ITemplateCatalog Templates { get; }
