@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Perga.Storage.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Perga.Kernel\Perga.Kernel.csproj" />
     <ProjectReference Include="..\Perga.Contracts\Perga.Contracts.csproj" />
   </ItemGroup>
