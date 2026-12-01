@@ -74,6 +74,29 @@ describe('preview in a real browser', () => {
     } finally { await trigger.unhover(); }
   });
 
+  it('waits for real pointer movement when a sheet reopens under the cursor', async () => {
+    await commands.emulateReducedMotion(true);
+    await page.viewport(390, 844);
+    const sheet = (open: boolean) => <PreviewTestSheet open={open} onCloseRequest={() => {}}>
+      <HoverPreview title="Stationary cursor" trigger={() => <button>Read notes</button>}>Preview body</HoverPreview>
+    </PreviewTestSheet>;
+    const { rerender } = render(sheet(true));
+    const trigger = page.getByRole('button', { name: 'Read notes' });
+    const preview = page.getByRole('dialog', { name: 'Preview: Stationary cursor' });
+    try {
+      await trigger.hover({ position: { x: 5, y: 5 } });
+      await expect.element(preview).toBeVisible();
+      rerender(sheet(false));
+      await expect.element(trigger).not.toBeInTheDocument();
+      rerender(sheet(true));
+      await expect.poll(() => trigger.element().matches(':hover')).toBe(true);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      expect(preview.query()).toBeNull();
+      await trigger.hover({ position: { x: 10, y: 5 } });
+      await expect.element(preview).toBeVisible();
+    } finally { await trigger.unhover(); }
+  });
+
   it.each([false, true])('uses the native Layer host inside Sheet (reduced=%s)', async reduced => {
     await commands.emulateReducedMotion(reduced);
     await page.viewport(390, 844);

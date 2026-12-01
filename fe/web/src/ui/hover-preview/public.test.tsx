@@ -9,6 +9,36 @@ function mount() {
 }
 function advance(ms: number) { act(() => { vi.advanceTimersByTime(ms); }); }
 
+it('only observes and reads host styles while a preview is engaged', () => {
+  const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+  const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+  const style = vi.spyOn(window, 'getComputedStyle');
+  try {
+    const { container } = mount();
+    const trigger = container.querySelector('button')!;
+    expect(observe).not.toHaveBeenCalled();
+    expect(style).not.toHaveBeenCalled();
+
+    fireEvent.pointerEnter(trigger);
+    expect(observe).toHaveBeenCalled();
+    expect(style).toHaveBeenCalled();
+    disconnect.mockClear();
+    fireEvent.pointerLeave(trigger);
+    advance(180);
+    expect(disconnect).toHaveBeenCalled();
+
+    observe.mockClear();
+    style.mockClear();
+    advance(300);
+    expect(observe).not.toHaveBeenCalled();
+    expect(style).not.toHaveBeenCalled();
+  } finally {
+    observe.mockRestore();
+    disconnect.mockRestore();
+    style.mockRestore();
+  }
+});
+
 it('keeps unavailable jsdom geometry in preparation without public identity or synthetic activation', () => {
   mount(); fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
   const card = screen.getByRole('dialog', { hidden: true });
