@@ -96,7 +96,6 @@ public sealed class PergaHostOptions
     public string? OarNodeExecutablePath { get; set; }
     public string? OarBridgeScriptPath { get; set; }
     public string DefaultWorkspaceDriver { get; set; } = "direct";
-
     public bool DispatchWakesInBackground { get; set; } = true;
 
     public string? TerminalBridgeEndpoint { get; set; }
