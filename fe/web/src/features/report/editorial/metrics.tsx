@@ -34,7 +34,7 @@ export function EditorialMetrics({ payload, title, renderMarkdown }: Readonly<{
       {payload.summary && (
         renderMarkdown?.(payload.summary, 'metrics-summary') ?? <Prose density="compact"><p>{payload.summary}</p></Prose>
       )}
-      <dl className={styles.metricsGrid}>
+      <dl className={styles.metricsGrid} data-nc-columns={payload.items.length >= 5 ? 3 : undefined}>
         {payload.items.map(({ label, value, delta, tone, note, sparkline }, index) => (
           <div className={styles.metric} key={index}>
             <dt className={styles.metricLabel}>{label}</dt>

@@ -3,8 +3,8 @@ import {
   builtinMetricsViewSchema,
   builtinScaleViewSchema,
   editorialItemSchema,
-  inlineEditorialItemSchema,
-  inlineTableViewSchema,
+  builtinTableViewSchema,
+  isWellFormed,
   max2048CodePoints,
   rejectPrototypeField,
 } from './report-editorial.js';
@@ -14,7 +14,6 @@ export { builtinTableViewSchema } from './report-editorial.js';
 
 export const WIDGET_MIN_HEIGHT = 48;
 export const WIDGET_MAX_HEIGHT = 2400;
-const MAX_INLINE_DATA_BYTES = 32_768;
 const INLINE_WIDGET_USES = Object.freeze(['builtin:metrics', 'builtin:scale', 'builtin:table', 'builtin:list'] as const);
 
 const identifierSchema = z.string().refine(
@@ -23,26 +22,11 @@ const identifierSchema = z.string().refine(
 );
 
 export const builtinListViewSchema = z.strictObject({
-  items: z.array(editorialItemSchema).max(100),
+  items: z.array(z.preprocess(rejectPrototypeField, editorialItemSchema)).max(100),
   title: max2048CodePoints(z.string()).nullish(),
   summary: max2048CodePoints(z.string()).nullish(),
   groups: z.array(max2048CodePoints(z.string().min(1))).max(100).nullish(),
 });
-
-export const inlineListViewSchema = z.preprocess(rejectPrototypeField, z.strictObject({
-  ...builtinListViewSchema.shape,
-  items: z.array(inlineEditorialItemSchema).max(100),
-}));
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object') return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-function isWellFormed(text: string): boolean {
-  return !/[\uD800-\uDFFF]/u.test(text);
-}
 
 function isHtmlWidget(use: string): boolean {
   return use.startsWith('./widgets/') && use.toLowerCase().endsWith('.html')
@@ -50,47 +34,10 @@ function isHtmlWidget(use: string): boolean {
     && use.slice(2).split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 }
 
-function inlineWidgetDataSchema(use: (typeof INLINE_WIDGET_USES)[number]) {
-  switch (use) {
-    case 'builtin:metrics': return builtinMetricsViewSchema;
-    case 'builtin:scale': return builtinScaleViewSchema;
-    case 'builtin:table': return inlineTableViewSchema;
-    case 'builtin:list': return inlineListViewSchema;
-  }
-}
-
-function fitsInlineDataBudget(data: Record<string, unknown>): boolean {
-  let valid = true;
-  let compact: string;
-  try {
-    compact = JSON.stringify(data, (key, value: unknown) => {
-      valid &&= isWellFormed(key) && (typeof value !== 'string' || isWellFormed(value));
-      // JSON decoding discards the wire spelling of numbers (for example,
-      // 1e20). Count their minimum size so a valid server payload still renders.
-      return typeof value === 'number' ? 0 : value;
-    });
-  } catch {
-    return false;
-  }
-  if (!valid || compact.length > MAX_INLINE_DATA_BYTES) return false;
-
-  // Match the relaxed System.Text.Json encoder for strings, including astral
-  // characters, which it writes as a pair of six-byte Unicode escapes.
-  let bytes = 0;
-  for (const character of compact) {
-    const codePoint = character.codePointAt(0)!;
-    if (codePoint > 0xffff) bytes += 12;
-    else if (codePoint === 0x7f || (codePoint > 0x7f && /[\p{Cc}\p{Co}\p{Cn}\p{Z}\uFEFF]/u.test(character))) bytes += 6;
-    else bytes += codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : 3;
-    if (bytes > MAX_INLINE_DATA_BYTES) return false;
-  }
-  return true;
-}
-
 const widgetPresentationSchema = z.strictObject({
   /** Default `seamless` for HTML widgets (zero white box, transparent bg, auto-height). */
   chrome: z.enum(['seamless', 'framed']).optional(),
-  title: max2048CodePoints(z.string()).refine(isWellFormed, 'Expected valid Unicode').nullish(),
+  title: max2048CodePoints(z.string()).nullish(),
   height: z.number().min(WIDGET_MIN_HEIGHT).max(WIDGET_MAX_HEIGHT).nullish(),
 });
 
@@ -108,23 +55,24 @@ const projectedWidgetSchema = z.strictObject({
   }
 });
 
-const inlineWidgetSchema = z.strictObject({
-  ...widgetPresentationSchema.shape,
-  use: z.enum(INLINE_WIDGET_USES),
-  data: z.custom<Record<string, unknown>>(isPlainRecord, 'Expected a JSON object'),
-  view: z.never().optional(),
-}).superRefine(({ use, data }, ctx) => {
-  if (!fitsInlineDataBudget(data)) {
-    ctx.addIssue({ code: 'custom', path: ['data'], message: 'Expected valid JSON data of at most 32768 UTF-8 bytes' });
-    return;
-  }
-  const parsed = inlineWidgetDataSchema(use).safeParse(data);
-  if (!parsed.success) {
-    for (const issue of parsed.error.issues) {
-      ctx.addIssue({ ...issue, path: ['data', ...issue.path] });
-    }
-  }
-});
+function inlineWidget<const Use extends (typeof INLINE_WIDGET_USES)[number], Data extends z.ZodType>(
+  use: Use,
+  data: Data,
+) {
+  return z.strictObject({
+    ...widgetPresentationSchema.shape,
+    use: z.literal(use),
+    data,
+    view: z.never().optional(),
+  });
+}
+
+const inlineWidgetSchema = z.discriminatedUnion('use', [
+  inlineWidget('builtin:metrics', builtinMetricsViewSchema),
+  inlineWidget('builtin:scale', builtinScaleViewSchema),
+  inlineWidget('builtin:table', z.preprocess(rejectPrototypeField, builtinTableViewSchema)),
+  inlineWidget('builtin:list', z.preprocess(rejectPrototypeField, builtinListViewSchema)),
+]);
 
 export const widgetBlockPayloadSchema = z.preprocess(
   rejectPrototypeField,

@@ -1,11 +1,16 @@
 import { z } from 'zod';
 
 function codePointText(max: number, schema = z.string()) {
-  return schema.refine(value => Array.from(value).length <= max, `Must contain at most ${max} Unicode code points`);
+  return schema.refine(isWellFormed, 'Expected valid Unicode')
+    .refine(value => Array.from(value).length <= max, `Must contain at most ${max} Unicode code points`);
 }
 
 export function max2048CodePoints(schema: z.ZodString) {
   return codePointText(2048, schema);
+}
+
+export function isWellFormed(text: string): boolean {
+  return !/[\uD800-\uDFFF]/u.test(text);
 }
 
 /** Zod drops this key before its strict-object check. Inspect the raw JSON object first. */
@@ -30,119 +35,89 @@ export const tableColumnSchema = z.strictObject({
   align: z.enum(['left', 'right', 'center']).optional(),
 });
 
-const tableMeterSchema = z.number().finite().min(0).max(1);
-
 export const tableCellContentSchema = z.strictObject({
-  text: z.string(),
+  text: max2048CodePoints(z.string()),
   tone: z.enum(EDITORIAL_TONES).optional(),
-  code: z.string().optional(),
-  tag: z.string().optional(),
+  code: max2048CodePoints(z.string()).optional(),
+  tag: max2048CodePoints(z.string()).optional(),
   check: z.boolean().optional(),
   markdown: z.boolean().optional(),
-  meter: tableMeterSchema.nullish(),
+  meter: z.number().finite().min(0).max(1).nullish(),
 });
 
-export const tableCellSchema = z.union([z.string(), tableCellContentSchema]);
+export const tableCellSchema = z.union([
+  max2048CodePoints(z.string()),
+  z.preprocess(rejectPrototypeField, tableCellContentSchema),
+]);
 export type TableCell = z.infer<typeof tableCellSchema>;
 
-const tableViewShape = z.strictObject({
-  columns: z.array(tableColumnSchema).min(1).max(12),
+export const builtinTableViewSchema = z.strictObject({
+  columns: z.array(z.preprocess(rejectPrototypeField, tableColumnSchema)).min(1).max(12),
   rows: z.array(z.record(z.string(), z.unknown())).max(100),
   title: max2048CodePoints(z.string()).nullish(),
   summary: max2048CodePoints(z.string()).nullish(),
-});
-
-function validateTableCells(
-  { columns, rows }: z.infer<typeof tableViewShape>,
-  ctx: z.RefinementCtx,
-  cellSchema: z.ZodType<TableCell>,
-) {
-  const keys = new Set<string>();
-  for (const { key } of columns) {
-    if (keys.has(key)) {
-      ctx.addIssue({ code: 'custom', path: ['columns'], message: 'Column keys must be unique' });
-      break;
-    }
-    keys.add(key);
+}).transform((view, ctx) => {
+  const keys = new Set(view.columns.map(({ key }) => key));
+  if (keys.size !== view.columns.length) {
+    ctx.addIssue({ code: 'custom', path: ['columns'], message: 'Column keys must be unique' });
+    return z.NEVER;
   }
-  const nullableCellSchema = cellSchema.nullish();
-  rows.forEach((row, rowIndex) => {
+
+  const nullableCell = tableCellSchema.nullish();
+  const rows = view.rows.map((row, index) => {
+    const projected: Record<string, TableCell | null | undefined> = {};
     for (const key of keys) {
       if (!Object.hasOwn(row, key)) continue;
-      const parsed = nullableCellSchema.safeParse(row[key]);
-      if (!parsed.success) {
-        for (const issue of parsed.error.issues) {
-          ctx.addIssue({ code: 'custom', path: ['rows', rowIndex, key, ...issue.path], message: issue.message });
+      const cell = nullableCell.safeParse(row[key]);
+      if (cell.success) {
+        projected[key] = cell.data;
+      } else {
+        for (const issue of cell.error.issues) {
+          ctx.addIssue({ ...issue, path: ['rows', index, key, ...issue.path] });
         }
       }
     }
+    return projected;
   });
-}
+  return { ...view, rows };
+});
 
-function projectTableColumns(view: z.infer<typeof tableViewShape>) {
-  const keys = view.columns.map(({ key }) => key);
-  return {
-    ...view,
-    rows: view.rows.map((row) => {
-      const projected: Record<string, TableCell | null | undefined> = {};
-      for (const key of keys) {
-        if (Object.hasOwn(row, key)) {
-          projected[key] = row[key] as TableCell | null | undefined;
-        }
-      }
-      return projected;
-    }),
-  };
-}
+const editorialMetricSchema = z.strictObject({
+  label: codePointText(120, z.string().min(1)),
+  value: codePointText(64, z.string().min(1)),
+  delta: codePointText(64).nullish(),
+  tone: z.enum(EDITORIAL_TONES).nullish(),
+  note: codePointText(160).nullish(),
+  sparkline: z.array(z.number().finite()).min(2).max(24).nullish(),
+});
 
-export const builtinTableViewSchema = z.strictObject(tableViewShape.shape)
-  .superRefine((view, ctx) => { validateTableCells(view, ctx, tableCellSchema); })
-  .transform(projectTableColumns);
+const editorialScaleCurrentSchema = z.strictObject({
+  value: z.number().finite(),
+  label: codePointText(64).nullish(),
+  display: codePointText(64).nullish(),
+});
 
-// Template projections may omit a meter using null. The inline wire contract
-// requires a number whenever the meter field is present.
-const inlineTableCellSchema = z.union([
-  z.string(),
-  z.preprocess(rejectPrototypeField, tableCellContentSchema.extend({ meter: tableMeterSchema.optional() })),
-]);
-
-export const inlineTableViewSchema = z.preprocess(rejectPrototypeField, z.strictObject({
-  ...tableViewShape.shape,
-  columns: z.array(z.preprocess(rejectPrototypeField, tableColumnSchema)).min(1).max(12),
-}))
-  .superRefine((view, ctx) => { validateTableCells(view, ctx, inlineTableCellSchema); })
-  .transform(projectTableColumns);
+const editorialScalePointSchema = z.strictObject({
+  value: z.number().finite(),
+  label: codePointText(64).nullish(),
+  display: codePointText(64).nullish(),
+  emphasis: z.boolean().nullish(),
+  tone: z.enum(EDITORIAL_TONES).nullish(),
+  note: codePointText(512).nullish(),
+});
 
 export const builtinMetricsViewSchema = z.preprocess(rejectPrototypeField, z.strictObject({
   title: max2048CodePoints(z.string()).nullish(),
   summary: max2048CodePoints(z.string()).nullish(),
-  items: z.array(z.preprocess(rejectPrototypeField, z.strictObject({
-    label: codePointText(120, z.string().min(1)),
-    value: codePointText(64, z.string().min(1)),
-    delta: codePointText(64).nullish(),
-    tone: z.enum(EDITORIAL_TONES).nullish(),
-    note: codePointText(160).nullish(),
-    sparkline: z.array(z.number().finite()).min(2).max(24).nullish(),
-  }))).min(1).max(6),
+  items: z.array(z.preprocess(rejectPrototypeField, editorialMetricSchema)).min(1).max(6),
 }));
 
 export const builtinScaleViewSchema = z.preprocess(rejectPrototypeField, z.strictObject({
   title: max2048CodePoints(z.string()).nullish(),
   summary: max2048CodePoints(z.string()).nullish(),
   unit: codePointText(32).nullish(),
-  current: z.preprocess(rejectPrototypeField, z.strictObject({
-    value: z.number().finite(),
-    label: codePointText(64).nullish(),
-    display: codePointText(64).nullish(),
-  })).nullish(),
-  points: z.array(z.preprocess(rejectPrototypeField, z.strictObject({
-    value: z.number().finite(),
-    label: codePointText(64).nullish(),
-    display: codePointText(64).nullish(),
-    emphasis: z.boolean().nullish(),
-    tone: z.enum(EDITORIAL_TONES).nullish(),
-    note: codePointText(512).nullish(),
-  }))).min(2).max(8),
+  current: z.preprocess(rejectPrototypeField, editorialScaleCurrentSchema).nullish(),
+  points: z.array(z.preprocess(rejectPrototypeField, editorialScalePointSchema)).min(2).max(8),
 }));
 
 const editorialCheckSchema = z.strictObject({
@@ -168,15 +143,9 @@ export const editorialItemSchema = z.strictObject({
   summary: max2048CodePoints(z.string()).nullish(),
   bullets: z.array(max2048CodePoints(z.string().min(1))).max(12).nullish(),
   note: max2048CodePoints(z.string()).nullish(),
-  table: builtinTableViewSchema.nullish(),
-  checks: z.array(editorialCheckSchema).max(16).nullish(),
-});
-
-export const inlineEditorialItemSchema = z.preprocess(rejectPrototypeField, z.strictObject({
-  ...editorialItemSchema.shape,
-  table: inlineTableViewSchema.nullish(),
+  table: z.preprocess(rejectPrototypeField, builtinTableViewSchema).nullish(),
   checks: z.array(z.preprocess(rejectPrototypeField, editorialCheckSchema)).max(16).nullish(),
-}));
+});
 
 export type BuiltinTableView = z.infer<typeof builtinTableViewSchema>;
 export type BuiltinMetricsView = z.infer<typeof builtinMetricsViewSchema>;

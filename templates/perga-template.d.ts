@@ -112,9 +112,12 @@ export interface TableColumn {
 }
 
 export interface TableCellContent {
+  /** At most 2048 Unicode code points. */
   text: string;
   tone?: EditorialTone;
+  /** At most 2048 Unicode code points. */
   code?: string;
+  /** At most 2048 Unicode code points. */
   tag?: string;
   check?: boolean;
   markdown?: boolean;
@@ -122,6 +125,7 @@ export interface TableCellContent {
   meter?: number | null;
 }
 
+/** Plain-text cells have a limit of 2048 Unicode code points. */
 export type TableCell = string | TableCellContent;
 
 /** View result for `builtin:table` and for tables embedded in a list item. */

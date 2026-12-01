@@ -1,18 +1,23 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { BuiltinListView, BuiltinTableView, EditorialListItem } from '../../../templates/perga-template.js';
+import type { BuiltinListView, BuiltinMetricsView, BuiltinScaleView, BuiltinTableView, EditorialListItem } from '../../../templates/perga-template.js';
 import type { input, output } from 'zod';
-import { editorialItemSchema } from './report-editorial.js';
+import { builtinMetricsViewSchema, builtinScaleViewSchema, editorialItemSchema } from './report-editorial.js';
 import { builtinListViewSchema, builtinTableViewSchema, widgetBlockPayloadSchema } from './report-widget.js';
+import { readTrackReportPayload } from './report.js';
 import { parseBuiltinListView, parseBuiltinTableView } from './report-widget-compat.js';
 
 describe('built-in report view payloads', () => {
   const columns = [{ key: 'result', label: 'Result' }];
 
   it('matches the template authoring types before defaulting omitted fields', () => {
+    expectTypeOf<output<typeof builtinMetricsViewSchema>>().toEqualTypeOf<BuiltinMetricsView>();
+    expectTypeOf<output<typeof builtinScaleViewSchema>>().toEqualTypeOf<BuiltinScaleView>();
     expectTypeOf<output<typeof builtinTableViewSchema>>().toEqualTypeOf<BuiltinTableView>();
     expectTypeOf<BuiltinTableView>().toExtend<input<typeof builtinTableViewSchema>>();
     expectTypeOf<Omit<input<typeof builtinListViewSchema>, 'items'>>().toEqualTypeOf<Omit<BuiltinListView, 'items'>>();
-    expectTypeOf<Omit<input<typeof editorialItemSchema>, 'table'>>().toEqualTypeOf<Omit<EditorialListItem, 'table'>>();
+    expectTypeOf<Omit<input<typeof editorialItemSchema>, 'table' | 'checks'>>()
+      .toEqualTypeOf<Omit<EditorialListItem, 'table' | 'checks'>>();
+    expectTypeOf<output<typeof editorialItemSchema>['checks']>().toEqualTypeOf<EditorialListItem['checks']>();
     expectTypeOf<BuiltinListView>().toExtend<input<typeof builtinListViewSchema>>();
   });
 
@@ -156,13 +161,13 @@ describe('widgetBlockPayloadSchema', () => {
     expect(widgetBlockPayloadSchema.safeParse(payload).success).toBe(false);
   });
 
-  it('allows null meters in projections and requires an actual meter when supplied inline', () => {
+  it('allows null meters in both bindings and in embedded tables', () => {
     const data = { columns: [{ key: 'x', label: 'X' }], rows: [{ x: { text: 'None', meter: null } }] };
     expect(builtinTableViewSchema.safeParse(data).success).toBe(true);
-    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data }).success).toBe(false);
+    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data }).success).toBe(true);
     expect(widgetBlockPayloadSchema.safeParse({
       use: 'builtin:list', data: { items: [{ id: 'x', title: 'X', table: data }] },
-    }).success).toBe(false);
+    }).success).toBe(true);
   });
 
   it('rejects undeclared fields that Zod skips and allows ignored table row fields', () => {
@@ -179,13 +184,41 @@ describe('widgetBlockPayloadSchema', () => {
     expect(widgetBlockPayloadSchema.safeParse(JSON.parse(ignoredRow)).success).toBe(true);
   });
 
-  it.each(['汉', '😀'])('counts %s by its encoded bytes at the inline budget boundary', (character) => {
-    const table = (cell: string) => ({ columns: [{ key: 'x', label: 'X' }], rows: [{ x: cell }] });
-    const remaining = 32_768 - JSON.stringify(table('')).length;
-    const bytesPerCharacter = character === '汉' ? 3 : 12;
-    const fitting = character.repeat(Math.floor(remaining / bytesPerCharacter)) + 'x'.repeat(remaining % bytesPerCharacter);
-    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data: table(fitting) }).success).toBe(true);
-    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data: table(fitting + 'x') }).success).toBe(false);
+  it('returns narrowed inline data with defaults and declared table columns already projected', () => {
+    const table = { columns: [{ key: 'x', label: 'X' }], rows: [{ x: 'done', ignored: 1 }] };
+    const payload = widgetBlockPayloadSchema.parse({
+      use: 'builtin:list',
+      data: { items: [{ id: 'x', title: 'X', table }] },
+    });
+
+    if (payload.data === undefined || payload.use !== 'builtin:list') throw new Error('Expected an inline list');
+    expect(payload.data.items[0]).toEqual({
+      id: 'x', title: 'X', status: 'pending', table: { ...table, rows: [{ x: 'done' }] },
+    });
+  });
+
+  it('keeps persisted widget data renderable without a read-time byte budget', () => {
+    const data = {
+      columns: [{ key: 'x', label: 'X' }],
+      rows: Array.from({ length: 20 }, () => ({ x: 'x'.repeat(2048) })),
+    };
+    expect(JSON.stringify(data).length).toBeGreaterThan(32_768);
+    const report = readTrackReportPayload({
+      blocks: [{ id: 'table', kind: 'widget', payload: { use: 'builtin:table', data } }],
+    });
+    expect(report?.blocks).toEqual([{ id: 'table', kind: 'widget', payload: { use: 'builtin:table', data } }]);
+  });
+
+  it.each(['text', 'code', 'tag'])('checks the %s cell field by code points in both bindings', (field) => {
+    const table = (count: number) => ({
+      columns: [{ key: 'x', label: 'X' }],
+      rows: [{ x: { text: 'Ready', [field]: '😀'.repeat(count) } }],
+    });
+    for (const [count, valid] of [[2048, true], [2049, false]] as const) {
+      const data = table(count);
+      expect(builtinTableViewSchema.safeParse(data).success).toBe(valid);
+      expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data }).success).toBe(valid);
+    }
   });
 
   it('counts metrics text in Unicode code points and accepts projected widget bindings', () => {

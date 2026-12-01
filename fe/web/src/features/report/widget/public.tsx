@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
 import type { ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
-import {
-  inlineListViewSchema,
-  type TemplateViewsProjection,
-  type TemplateViewsState,
-  type WidgetBlockPayload,
+import type {
+  TemplateViewsProjection,
+  TemplateViewsState,
+  WidgetBlockPayload,
 } from '../../../../../core/domain/report-widget.ts';
 import {
   parseBuiltinListView,
@@ -14,7 +13,6 @@ import {
 import {
   builtinMetricsViewSchema,
   builtinScaleViewSchema,
-  inlineTableViewSchema,
 } from '../../../../../core/domain/report-editorial.ts';
 import { EditorialMetrics } from '../editorial/metrics.tsx';
 import { EditorialScale } from '../editorial/scale.tsx';
@@ -141,24 +139,29 @@ export function ReportWidgetBlock({
   }
 
   if (payload.use === 'builtin:metrics') {
-    const parsed = builtinMetricsViewSchema.safeParse(viewData);
+    const parsed = payload.data === undefined
+      ? builtinMetricsViewSchema.safeParse(viewData)
+      : { success: true as const, data: payload.data };
     if (!parsed.success) return <WidgetContractError payload={payload} issues={parsed.error.issues} />;
     return <EditorialMetrics payload={parsed.data} title={payload.title} renderMarkdown={renderMarkdown} />;
   }
 
   if (payload.use === 'builtin:scale') {
-    const parsed = builtinScaleViewSchema.safeParse(viewData);
+    const parsed = payload.data === undefined
+      ? builtinScaleViewSchema.safeParse(viewData)
+      : { success: true as const, data: payload.data };
     if (!parsed.success) return <WidgetContractError payload={payload} issues={parsed.error.issues} />;
     return <EditorialScale payload={parsed.data} title={payload.title} renderMarkdown={renderMarkdown} />;
   }
 
   if (payload.use === 'builtin:list') {
-    const projectedList = payload.data === undefined ? parseBuiltinListView(viewData) : undefined;
-    const parsed = projectedList ?? inlineListViewSchema.safeParse(viewData);
+    const parsed = payload.data === undefined
+      ? parseBuiltinListView(viewData)
+      : { success: true as const, data: payload.data, legacyMetricsTable: undefined };
     if (!parsed.success) {
       return <WidgetContractError payload={payload} issues={parsed.error.issues} />;
     }
-    const legacyMetricsTable = projectedList?.success ? projectedList.legacyMetricsTable : undefined;
+    const { legacyMetricsTable } = parsed;
     if (parsed.data.items.length === 0 && legacyMetricsTable === undefined) {
       return (
         <div className={styles.emptyNote} role="note">
@@ -192,7 +195,9 @@ export function ReportWidgetBlock({
   }
 
   if (payload.use === 'builtin:table') {
-    const parsed = payload.data === undefined ? parseBuiltinTableView(viewData) : inlineTableViewSchema.safeParse(viewData);
+    const parsed = payload.data === undefined
+      ? parseBuiltinTableView(viewData)
+      : { success: true as const, data: payload.data };
     if (!parsed.success) {
       return <WidgetContractError payload={payload} issues={parsed.error.issues} />;
     }

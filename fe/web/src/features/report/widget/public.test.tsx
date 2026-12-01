@@ -70,6 +70,8 @@ describe('ReportWidgetBlock', () => {
     const slo = within(scale).getByRole('button', { name: 'SLO · SLO 50 ms' });
     expect(within(scale).getByText('Now 50 ms')).toBeTruthy();
     expect(within(scale).getByText('Measured')).toBeTruthy();
+    expect(within(scale).getByText('Budget 50 ms')).toBeTruthy();
+    expect(within(scale).getAllByText('SLO 50 ms')).toHaveLength(2);
     expect(slo.getAttribute('aria-pressed')).toBe('true');
     expect(slo.dataset.ncTone).toBe('warn');
     expect(annotation?.textContent).toBe('SLO · SLO 50 ms · Production target');
@@ -129,8 +131,14 @@ describe('ReportWidgetBlock', () => {
     expect(screen.getByText('99%')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Limit · 50' }).getAttribute('aria-pressed')).toBe('true');
 
-    rerender(<ReportWidgetBlock payload={{ use: 'builtin:scale', data: { points: [] } }} renderText={(text) => text} />);
-    expect(screen.getByRole('alert').textContent).toContain('Widget contract validation failed: builtin:scale (inline data)');
+    rerender(
+      <ReportWidgetBlock
+        payload={{ use: 'builtin:scale', view: 'scale' }}
+        projection={{ ...projection, views: { scale: { points: [] } } }}
+        renderText={(text) => text}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('Widget contract validation failed: builtin:scale (scale)');
     expect(screen.getByRole('alert').textContent).toContain('points');
   });
 

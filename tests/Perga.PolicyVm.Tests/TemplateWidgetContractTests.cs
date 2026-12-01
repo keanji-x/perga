@@ -6,6 +6,11 @@ public sealed class TemplateWidgetContractTests
 {
     [Theory]
     [InlineData("report-editorial.ts", "builtinTableViewSchema", "BuiltinTableView")]
+    [InlineData("report-editorial.ts", "builtinMetricsViewSchema", "BuiltinMetricsView")]
+    [InlineData("report-editorial.ts", "editorialMetricSchema", "EditorialMetric")]
+    [InlineData("report-editorial.ts", "builtinScaleViewSchema", "BuiltinScaleView")]
+    [InlineData("report-editorial.ts", "editorialScaleCurrentSchema", "EditorialScaleCurrent")]
+    [InlineData("report-editorial.ts", "editorialScalePointSchema", "EditorialScalePoint")]
     [InlineData("report-editorial.ts", "tableColumnSchema", "TableColumn")]
     [InlineData("report-editorial.ts", "tableCellContentSchema", "TableCellContent")]
     [InlineData("report-widget.ts", "builtinListViewSchema", "BuiltinListView")]
@@ -20,7 +25,7 @@ public sealed class TemplateWidgetContractTests
 
         var frontend = File.ReadAllText(Path.Combine(root.FullName, "fe", "core", "domain", file));
         var templateTypes = File.ReadAllText(Path.Combine(root.FullName, "templates", "perga-template.d.ts"));
-        var schemaBody = Regex.Match(frontend, $@"(?ms)^\s*(?:export )?const {schema} = z\.(?:strictObject|object)\(\{{\r?\n(.*?)^\}}\)");
+        var schemaBody = Regex.Match(frontend, $@"(?ms)^\s*(?:export )?const {schema} = (?:z\.preprocess\(rejectPrototypeField, )?z\.(?:strictObject|object)\(\{{\r?\n(.*?)^\}}\)");
         var typeBody = Regex.Match(templateTypes, $@"(?ms)^export interface {type} \{{\r?\n(.*?)^\}}");
         Assert.True(schemaBody.Success, $"Cannot find {schema}.");
         Assert.True(typeBody.Success, $"Cannot find {type}.");

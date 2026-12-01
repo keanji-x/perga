@@ -153,6 +153,13 @@
     flex-wrap: wrap;
   }
 
+  .cellLabel {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
   .cellCode,
   .cellTag {
     font-family: var(--font-mono);
@@ -167,6 +174,7 @@
   .cellCheck {
     display: inline-flex;
     align-self: center;
+    flex: none;
     color: var(--success-text);
   }
 
@@ -206,8 +214,12 @@
     border-block: 1px solid var(--hairline);
   }
 
+  .metricsGrid[data-nc-columns="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   @media (width < 60rem) {
-    .metricsGrid {
+    .metricsGrid, .metricsGrid[data-nc-columns="3"] {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
@@ -259,7 +271,15 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .metricNote, .scaleCurrent, .scaleNote {
+  .metricNote {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  .scaleCurrent, .scaleNote {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -275,11 +295,12 @@
 
   .scalePlot {
     --scale-axis-top: 12px;
-    --scale-lane-height: 26px;
+    --scale-tick-size: 24px;
 
     position: relative;
+    container-type: inline-size;
     margin-inline: var(--space-2);
-    block-size: calc(var(--scale-axis-top) + var(--scale-lanes) * var(--scale-lane-height));
+    block-size: calc(var(--scale-axis-top) + var(--scale-tick-space, 40px));
   }
 
   .scalePlot:has(.scaleCurrent) {
@@ -347,6 +368,8 @@
   }
 
   .scaleTickPosition {
+    --scale-lane-offset: 0px;
+
     position: absolute;
     inset-block-start: var(--scale-axis-top);
   }
@@ -354,7 +377,7 @@
   .scaleStem {
     position: absolute;
     inset-block-start: 0;
-    block-size: calc(var(--scale-lane) * var(--scale-lane-height));
+    block-size: var(--scale-lane-offset);
     border-inline-start: 1px solid var(--hairline);
     pointer-events: none;
   }
@@ -362,11 +385,11 @@
   .scaleTick {
     position: absolute;
     z-index: 1;
-    inset-block-start: calc(var(--scale-lane) * var(--scale-lane-height));
+    inset-block-start: var(--scale-lane-offset);
     display: grid;
     place-items: center;
-    inline-size: 24px;
-    block-size: 24px;
+    inline-size: var(--scale-tick-size);
+    block-size: var(--scale-tick-size);
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -395,6 +418,22 @@
   .scaleTick:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+
+  .scaleTickLabel {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: calc(var(--scale-lane-offset) + var(--scale-tick-size) / 2);
+    left: var(--scale-label-offset, 0px);
+    inline-size: max-content;
+    max-inline-size: 100cqi;
+    background: var(--report-surface, var(--paper));
+    color: var(--text-2);
+    font: var(--type-mono-meta);
+    font-size: 0.71875rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
 
   .scaleNote {
