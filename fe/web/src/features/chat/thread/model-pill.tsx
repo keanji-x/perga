@@ -23,9 +23,9 @@ import {
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
-  modelNameWithSource,
   modelRouteHint,
   providerLabel,
+  routedModelLabel,
   scoreModelSearch,
   shortProviderLabel,
   visibleModelGroups,
@@ -111,7 +111,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
   const name = activeSelection.model === null
     ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
     : (chosen?.display_name ?? activeSelection.model);
-  const named = modelNameWithSource(activeProvider, name, activeSelection.model ?? defaultEntry?.model ?? defaultName);
+  const named = routedModelLabel(name, activeSelection.model ?? defaultEntry?.model ?? defaultName) ?? name;
 
   const { efforts, effortDefault } = effortsFor(activeGroup, activeSelection.model);
   const activeReason = activeGroup ? catalogReason(activeGroup) : { reason: null, refused: false, blocked: null };
@@ -741,7 +741,7 @@ function SingleGroupPane<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${group.provider}:${model.id}`}
-              label={modelRowLabel(group.provider, model, section.models)}
+              label={modelRowLabel(model, section.models)}
               isSelected={group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(group.provider, model.model, viaKeyboard)}
             />
@@ -802,7 +802,7 @@ function SearchResultsList<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${section.group.provider}:${model.id}`}
-              label={modelRowLabel(section.group.provider, model, section.group.catalog?.models ?? [])}
+              label={modelRowLabel(model, section.group.catalog?.models ?? [])}
               isSelected={section.group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(section.group.provider, model.model, viaKeyboard)}
             />
@@ -939,16 +939,19 @@ function modelSearchScore<Provider extends string>(
 
 function defaultRowLabel<Provider extends string>(group: ModelGroup<Provider>): ReactNode {
   const defaultName = defaultNameOf(group.catalog);
+  const defaultEntry = defaultName === null ? undefined
+    : group.catalog?.models.find((entry) => entry.model === defaultName || entry.resolved_model === defaultName);
+  const resolved = routedModelLabel(defaultEntry?.display_name, defaultEntry?.model ?? defaultName) ?? defaultName;
   if (group.catalog?.default_source === 'acp_session') {
-    return <ResolvedLabel name="Session settings" resolved={defaultName ?? 'current'} />;
+    return <ResolvedLabel name="Session settings" resolved={resolved ?? 'current'} />;
   }
-  return defaultName === null
+  return resolved === null
     ? FOLLOW_DEFAULT_LABEL
-    : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={defaultName} />;
+    : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={resolved} />;
 }
 
-function modelRowLabel(provider: string, model: CatalogEntry, models: readonly CatalogEntry[]): ReactNode {
-  const route = modelRouteHint(provider, model, models);
+function modelRowLabel(model: CatalogEntry, models: readonly CatalogEntry[]): ReactNode {
+  const route = modelRouteHint(model, models);
   const detail = route ?? model.resolved_model;
   return detail === null
     ? model.display_name

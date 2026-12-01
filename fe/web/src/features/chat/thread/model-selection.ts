@@ -1,6 +1,6 @@
 import type { AgentProvider } from '../../../../../core/domain/presentation-types.ts';
 import { type ProviderAvailability } from '../../../../../core/domain/agent-providers.ts';
-import { PROVIDER_PRESENTATION, providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
+import { providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
 import type { ModelCatalog } from './../../../../../core/domain/conversation-models.ts';
 
 export const FOLLOW_DEFAULT_LABEL = 'Default';
@@ -30,23 +30,23 @@ export function providerLabel<Provider extends string>(_group: ModelGroup<Provid
 
 export type CatalogEntry = ModelCatalog['models'][number];
 
-/** OpenCode identifies its models as providerID/modelID, where modelID itself can contain slashes. */
-function openCodeModelSource(provider: string, model: string | null): string | null {
-  if (providerPresentation(provider) !== PROVIDER_PRESENTATION.opencode || model === null) return null;
+/** Routed model IDs use source/modelID, where modelID itself can contain slashes. */
+function modelSource(model: string | null): string | null {
+  if (model === null) return null;
   const separator = model.indexOf('/');
   return separator > 0 && separator < model.length - 1 ? model.slice(0, separator) : null;
 }
 
-export function modelNameWithSource(provider: string, name: string, model: string | null): string {
-  const source = openCodeModelSource(provider, model);
-  return source === null || name === model ? name : `${name} · ${source}`;
+export function routedModelLabel(name: string | null | undefined, model: string | null): string | null {
+  const source = modelSource(model);
+  return !name || source === null || name === model ? null : `${name} · ${source}`;
 }
 
-/** Keep the full ID for duplicate names and show the OpenCode source when the name omits it. */
-export function modelRouteHint(provider: string, model: CatalogEntry, models: readonly CatalogEntry[]): string | null {
+/** Keep the full ID for duplicate names and show the source when the name omits it. */
+export function modelRouteHint(model: CatalogEntry, models: readonly CatalogEntry[]): string | null {
   if (models.some((entry) => entry.model !== model.model && entry.display_name === model.display_name)) return model.model;
   if (!model.display_name || model.display_name === model.model) return null;
-  return openCodeModelSource(provider, model.model);
+  return modelSource(model.model);
 }
 
 /**

@@ -21,12 +21,15 @@ it('shows the route of same-named models in the mobile picker', () => {
     },
   }];
   const onChangeModel = vi.fn();
-  render(<MobileSessionSettingsControl groups={groups} provider="dsh" selection={FOLLOW_INSTALLATION_DEFAULT} onChangeModel={onChangeModel} />);
+  const props = { groups, onChangeModel, provider: 'dsh' };
+  const { rerender } = render(<MobileSessionSettingsControl {...props} selection={FOLLOW_INSTALLATION_DEFAULT} />);
   fireEvent.click(screen.getByRole('button', { name: /^Session model and mode:/ }));
 
   expect(screen.getByRole('radio', { name: /^DeepSeek V4\.1 Flash.*deepseek-official\/deepseek-v4-flash/ })).toBeTruthy();
   fireEvent.click(screen.getByRole('radio', { name: /^DeepSeek V4\.1 Flash.*custom-gateway\/deepseek-v4-flash/ }));
   expect(onChangeModel).toHaveBeenCalledExactlyOnceWith({ model: models[1], reasoning_effort: null }, 'dsh');
+  rerender(<MobileSessionSettingsControl {...props} selection={{ model: models[1], reasoning_effort: null }} />);
+  expect(screen.getByRole('button', { name: 'Session model and mode: DeepSeek V4.1 Flash · custom-gateway' })).toBeTruthy();
 });
 
 it('exposes Claude effort only after switching a Codex draft to Claude', () => {

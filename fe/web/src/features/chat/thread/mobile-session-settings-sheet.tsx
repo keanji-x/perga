@@ -12,9 +12,9 @@ import {
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
-  modelNameWithSource,
   modelRouteHint,
   providerLabel,
+  routedModelLabel,
   visibleModelGroups,
   type ModelGroup,
 } from './model-selection.ts';
@@ -91,7 +91,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
   const name = selection.model === null
     ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
     : (chosen?.display_name ?? selection.model);
-  const modelName = modelNameWithSource(provider, name, selection.model ?? defaultEntry?.model ?? defaultName);
+  const modelName = routedModelLabel(name, selection.model ?? defaultEntry?.model ?? defaultName) ?? name;
 
   const activeBlockedReason = activeGroup === undefined ? null : catalogReason(activeGroup).blocked;
   const { efforts, effortDefault } = effortsFor(activeGroup, selection.model);
@@ -127,8 +127,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
       ? undefined
       : groupModels.find((entry) => entry.model === groupDefaultName || entry.resolved_model === groupDefaultName);
     const resolvedDefaultName = groupDefaultEntry?.display_name ?? groupDefaultName;
-    const resolvedDefaultLabel = resolvedDefaultName === null ? null
-      : modelNameWithSource(group.provider, resolvedDefaultName, groupDefaultEntry?.model ?? groupDefaultName);
+    const resolvedDefaultLabel = routedModelLabel(resolvedDefaultName, groupDefaultEntry?.model ?? groupDefaultName) ?? resolvedDefaultName;
 
     if (group.defaultAvailable !== false || groupModels.length === 0) {
       const selected = group.provider === provider && selection.model === null;
@@ -144,7 +143,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     }
 
     for (const entry of groupModels) {
-      const route = modelRouteHint(group.provider, entry, groupModels);
+      const route = modelRouteHint(entry, groupModels);
       modelChoices.push({
         key: `${group.provider}:${entry.id}`,
         provider: group.provider,

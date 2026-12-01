@@ -93,6 +93,7 @@ it('distinguishes identically named DSH models and creates a track with the sele
   await expect.element(models.getByText(DSH_MODELS[1], { exact: true })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Filter models' }).fill('custom-gateway');
   await models.getByRole('radio', { name: /^DeepSeek V4\.1 Flash\s+custom-gateway\/deepseek-v4-flash$/ }).click();
+  await expect.element(page.getByRole('button', { name: /^Model:.*DeepSeek V4\.1 Flash · custom-gateway$/ })).toBeVisible();
   await page.getByRole('combobox', { name: 'What this track should do' }).fill('Plan the release');
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => creates.length).toBe(1);

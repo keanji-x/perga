@@ -122,6 +122,7 @@ it('shows the OpenCode model source in the list, search results, and selected mo
   await userEvent.click(screen.getByRole('button', { name: /^Model:.*Kimi K3 · 0g/ }));
   const menu = within(await screen.findByRole('dialog'));
   await userEvent.click(menu.getByRole('button', { name: /^Change model:/ }));
+  expect(menu.getByRole('radio', { name: 'Default Kimi K3 · 0g' })).toBeTruthy();
   expect(menu.getByRole('radio', { name: /^Kimi K3 0g/ }).getAttribute('aria-checked')).toBe('true');
   expect(menu.getByRole('radio', { name: 'Kimi K3 tokenhub/opencode-go/kimi-k3' })).toBeTruthy();
   expect(menu.getByRole('radio', { name: 'Kimi K3.1 Pro pojia' })).toBeTruthy();
