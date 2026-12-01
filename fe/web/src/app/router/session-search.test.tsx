@@ -373,7 +373,7 @@ it('stacks global search over Settings via Ctrl/Cmd+K defaulting to All, preserv
   expect(settingsPortal).not.toBeNull();
   const plannersButton = screen.getByRole('button', { name: 'Planners' });
   plannersButton.focus();
-  vi.spyOn(settingsDialog, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
+  vi.spyOn(settingsDialog.firstElementChild!, 'getClientRects').mockReturnValue({ length: 1 } as DOMRectList);
   press('k');
   const input = await searchBox();
   expect(input.closest('[role="dialog"]')).not.toBe(settingsDialog);

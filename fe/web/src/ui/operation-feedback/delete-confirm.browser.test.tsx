@@ -24,7 +24,7 @@ it('carries delete identity and explicit origin together while Cancel aborts wit
   render(<Entry />);
   const opener = screen.getByRole('button', { name: 'Delete item' });
   await page.getByRole('button', { name: 'Delete item' }).click();
-  const panel = screen.getByRole('dialog');
+  const panel = screen.getByRole('dialog').firstElementChild!;
   const animation = panel.getAnimations()[0]; await animation.ready;
   animation.pause(); animation.currentTime = 0;
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));

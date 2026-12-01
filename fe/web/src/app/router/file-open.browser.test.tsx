@@ -126,7 +126,7 @@ it('keeps the keyboard-focused Quick Open field flat and its keycaps legible in 
   expect(field.boxShadow).toBe('none');
   expect(field.borderBottomWidth).toBe('0px');
 
-  const panel = dialog().element();
+  const panel = dialog().element().firstElementChild!;
   const keycaps = panel.querySelectorAll('kbd');
   expect(keycaps).toHaveLength(6);
   const context = document.createElement('canvas').getContext('2d')!;
@@ -174,7 +174,7 @@ it('keeps filenames legible beside long directories and gives matches 4.5:1 cont
   try {
     for (const theme of ['light', 'dark']) {
       document.documentElement.dataset.theme = theme;
-      const surface = getComputedStyle(dialog().element()).backgroundColor;
+      const surface = getComputedStyle(dialog().element().firstElementChild!).backgroundColor;
       const active = getComputedStyle(row.element()).backgroundColor;
       for (const text of [match, name, directory]) {
         const foreground = luminance(context, getComputedStyle(text).color);

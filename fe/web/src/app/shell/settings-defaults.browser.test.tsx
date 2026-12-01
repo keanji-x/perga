@@ -119,8 +119,9 @@ it('keeps the desktop dialog and navigation rail in place across all settings se
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   const nav = dialog.getByRole('navigation', { name: 'Settings sections' });
   await expect.element(dialog.getByRole('region', { name: 'Display' })).toBeVisible();
-  await Promise.all(dialog.element().getAnimations().map(animation => animation.finished));
-  const start = dialog.element().getBoundingClientRect();
+  const panel = dialog.element().firstElementChild!;
+  await Promise.all(panel.getAnimations().map(animation => animation.finished));
+  const start = panel.getBoundingClientRect();
   const rail = nav.element().getBoundingClientRect();
   const { container } = render(<div hidden style={{ boxShadow: 'var(--shadow-sheet)' }} />);
   const sheetShadow = getComputedStyle(container.firstElementChild!).boxShadow;
@@ -131,7 +132,7 @@ it('keeps the desktop dialog and navigation rail in place across all settings se
     await expect.element(dialog.getByRole('region', { name: region })).toBeVisible();
     await expect.element(link).toHaveAttribute('aria-current', 'page');
     expect(getComputedStyle(link.element()).boxShadow).toBe(sheetShadow);
-    const frame = dialog.element().getBoundingClientRect();
+    const frame = panel.getBoundingClientRect();
     expect(frame.height, section).toBeCloseTo(start.height, 0);
     expect(frame.top, section).toBeCloseTo(start.top, 0);
     const currentRail = nav.element().getBoundingClientRect();
@@ -156,7 +157,8 @@ it.each([
     await expect.element(providers.getByRole('button', { name: 'Recheck planners' })).toBeVisible();
 
     const dialog = page.getByRole('dialog', { name: 'Settings' });
-    await Promise.all(dialog.element().getAnimations().map(animation => animation.finished));
+    const panel = dialog.element().firstElementChild!;
+    await Promise.all(panel.getAnimations().map(animation => animation.finished));
     expect(defaults.element().getBoundingClientRect().bottom).toBeLessThan(providers.element().getBoundingClientRect().top);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
     const controlWidth = timeout.element().parentElement!.getBoundingClientRect().width;
@@ -190,7 +192,7 @@ it.each([
     await dialog.screenshot({
       path: `../../../../test-results/settings-unified/planners-${theme}-${width}.png`,
     });
-    const frame = dialog.element().getBoundingClientRect();
+    const frame = panel.getBoundingClientRect();
     if (width === 1280 && providers.element().getBoundingClientRect().bottom > frame.bottom) {
       providers.element().scrollIntoView({ block: 'end', behavior: 'instant' });
       const providerBounds = providers.element().getBoundingClientRect();
@@ -228,7 +230,7 @@ it.each([
     await expect.element(dialog.getByRole('region', { name: 'Build' }).getByText('v0.18.2')).toBeVisible();
     await expect.element(dialog.getByRole('region', { name: 'Runtime' }).getByText('Active', { exact: true })).toBeVisible();
   }
-  await Promise.all(dialog.element().getAnimations().map(animation => animation.finished));
+  await Promise.all(dialog.element().firstElementChild!.getAnimations().map(animation => animation.finished));
   await dialog.screenshot({ path: `../../../../test-results/settings-unified/${section}-${theme}-1280.png` });
 });
 

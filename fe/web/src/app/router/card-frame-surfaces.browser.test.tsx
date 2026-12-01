@@ -65,7 +65,7 @@ for (const theme of ['light', 'dark'] as const) {
   it(`shares the conversation frame with modal card surfaces (${theme})`, () => {
     const expected = reference(theme);
     render(<Dialog purpose="info" origin={{ kind: 'surface-center' }} open title="Files" onClose={() => {}}><button type="button">Choose file</button></Dialog>);
-    expectFrame(screen.getByRole('dialog', { name: 'Files' }), expected);
+    expectFrame(screen.getByRole('dialog', { name: 'Files' }).firstElementChild!, expected);
   });
 
   it(`uses the shared card frame with floating elevation for context panels (${theme})`, () => {

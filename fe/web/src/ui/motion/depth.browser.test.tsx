@@ -137,8 +137,8 @@ it('cancels keyboard press on focus loss, reduced motion changes and unmount', a
 it('uses the same restrained depth direction for real confirmation portals with immediate actions', async () => {
   const cancel = vi.fn();
   render(<><DepthFeedback /><ConfirmDialog origin={{ kind: 'surface-center' }} open title="Depth confirm" onConfirm={() => {}} onCancel={cancel} /></>);
-  const dialog = screen.getByRole('dialog');
-  expect(new DOMMatrix(frames(dialog.getAnimations()[0])[0].transform as string).a)
+  const panel = screen.getByRole('dialog').firstElementChild!;
+  expect(new DOMMatrix(frames(panel.getAnimations()[0])[0].transform as string).a)
     .toBeCloseTo(liftProjection(0).scale, 5);
   const button = screen.getByRole('button', { name: 'Cancel' });
   down(button); expect(button.getAnimations()).toHaveLength(1);

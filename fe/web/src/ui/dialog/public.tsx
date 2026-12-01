@@ -56,16 +56,16 @@ const DialogViewContext = createContext<DialogViewController | null>(null);
 export function useDialogView(): DialogViewController | null { return useContext(DialogViewContext); }
 
 const focusableSelector = 'a[href],area[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]';
-function focusables(panel: HTMLElement): HTMLElement[] {
-  return Array.from(panel.querySelectorAll<HTMLElement>(focusableSelector)).filter((element) =>
+function focusables(scope: HTMLElement): HTMLElement[] {
+  return Array.from(scope.querySelectorAll<HTMLElement>(focusableSelector)).filter((element) =>
     element.getAttribute('tabindex') !== '-1'
-    && !element.hasAttribute('disabled') && !element.closest('[inert]') && isVisibleWithin(element, panel));
+    && !element.hasAttribute('disabled') && !element.closest('[inert], [data-nc-dialog-overlays]') && isVisibleWithin(element, scope));
 }
-function isVisibleWithin(element: HTMLElement, panel: HTMLElement): boolean {
+function isVisibleWithin(element: HTMLElement, scope: HTMLElement): boolean {
   for (let current: HTMLElement | null = element; current; current = current.parentElement) {
     const style = getComputedStyle(current);
     if (current.hidden || style.display === 'none' || style.visibility === 'hidden') return false;
-    if (current === panel) break;
+    if (current === scope) break;
   }
   return true;
 }
@@ -79,6 +79,7 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
   const titleId = `${useId()}-title`;
   const portalRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const overlaysRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   // Lock only the declaration, never coordinates. Motion owns tracking/freeze.
@@ -96,7 +97,7 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
   const pushView = useCallback((view: DialogChildView) => {
     const id = ++nextViewId.current;
     const active = document.activeElement;
-    if (active instanceof HTMLElement && panelRef.current?.contains(active)) {
+    if (active instanceof HTMLElement && frameRef.current?.contains(active)) {
       viewOpenersRef.current.set(id, active);
     }
     setViews((current) => [...current, { ...view, id }]);
@@ -122,21 +123,21 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
       ? viewOpenersRef.current.get(previous.id) ?? null
       : null;
     const frame = requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      if (panel === null || panel.closest('[inert]')) return;
-      const reachable = focusables(panel);
+      const dialog = frameRef.current;
+      if (dialog === null || dialog.closest('[inert]')) return;
+      const reachable = focusables(dialog);
       if (restoring !== null && reachable.includes(restoring)) {
         restoring.focus();
       } else {
         const child = current.depth > 0
-          ? panel.querySelector<HTMLElement>('[data-nc-dialog-child-view]')
+          ? dialog.querySelector<HTMLElement>('[data-nc-dialog-child-view]')
           : null;
         (child === null ? reachable : focusables(child))[0]?.focus();
       }
       // `.focus()` can silently fail for an element the syntactic filter accepted (e.g. inside a newly-disabled fieldset); verify.
       const active = document.activeElement;
       if (active === null || !(reachable as readonly Element[]).includes(active)) {
-        (reachable[0] ?? panel).focus();
+        (reachable[0] ?? dialog).focus();
       }
       if (current.depth < previous.depth && previous.id !== null && previous.id !== current.id) {
         viewOpenersRef.current.delete(previous.id);
@@ -146,11 +147,11 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
   }, [open, view?.id, views.length]);
   const dismissalLayer = <LayerDismissal {...{ isActive: open,
     onDismiss: () => { if (view) { if (view.onEscape) view.onEscape(); else popView(); } else onClose(); },
-    getContainer: () => panelRef.current,
+    getContainer: () => frameRef.current,
     isPresent: () => {
       const layers = [...document.querySelectorAll<HTMLElement>('[data-nc-escape-layer]')]
         .filter(layer => layer.closest('[hidden], [inert]') === null);
-      return open && panelRef.current !== null && layers.at(-1) === panelRef.current;
+      return open && frameRef.current !== null && layers.at(-1) === frameRef.current;
     },
   }} />;
   // Capture before inert: browsers run unfocusing steps when inert is applied.
@@ -167,18 +168,17 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
     const doc = portalRef.current?.ownerDocument;
     if (!open || doc === undefined) return;
     const frame = requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      if (!panel || panel.closest('[inert]')) return;
-      /* Opening focus yields to a reader who already landed on a real focusable — membership of `focusables(panel)`, not `panel.contains(…)`, which would also yield to the `tabIndex={-1}` panel itself and to a base view hidden under a pushed child. */
-      const reachable = focusables(panel);
+      const dialog = frameRef.current;
+      if (!dialog || dialog.closest('[inert]')) return;
+      const reachable = focusables(dialog);
       const active = doc.activeElement;
-      // Compared as `Element`, not `HTMLElement`: an SVG anchor matches `a[href]` but is an `SVGElement`.
-      if (active !== null && (reachable as readonly Element[]).includes(active)) return;
+      // Preserve focus that already reached a visible control, including SVG links and open popups.
+      if (overlaysRef.current?.contains(active) || (active !== null && (reachable as readonly Element[]).includes(active))) return;
       /* The named target is checked against the same list: `.focus()` on a disabled or hidden element is a silent no-op that leaves focus outside the modal. */
       const named = initialFocusRef?.current ?? null;
-      (named !== null && reachable.includes(named) ? named : reachable[0] ?? panel).focus();
+      (named !== null && reachable.includes(named) ? named : reachable[0] ?? dialog).focus();
       /* Disability is inherited (`<fieldset disabled>`) and `focusables` only tests the attribute, so read the result back rather than predict it. */
-      if (!panel.contains(doc.activeElement)) panel.focus();
+      if (!dialog.contains(doc.activeElement)) dialog.focus();
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -188,10 +188,10 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
         ?? (active === undefined ? doc.querySelector<HTMLElement>('[data-nc-page-title]') : null);
       if (target && (active === undefined || active.contains(target)) && !target.closest('[inert]')) target.focus();
       if (active !== undefined && !active.contains(doc.activeElement)) {
-        const panel = active.querySelector<HTMLElement>('[role="dialog"]');
-        if (panel !== null) {
-          (focusables(panel)[0] ?? panel).focus();
-          if (!panel.contains(doc.activeElement)) panel.focus();
+        const dialog = active.querySelector<HTMLElement>('[role="dialog"]');
+        if (dialog !== null) {
+          (focusables(dialog)[0] ?? dialog).focus();
+          if (!dialog.contains(doc.activeElement)) dialog.focus();
         }
       }
     };
@@ -211,28 +211,31 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
   const maxBlockSize = fullscreen || top
     ? undefined
     : { maxBlockSize: bottom ? `min(78dvh, calc(${viewport.height}px - var(--space-6)))` : `calc(${viewport.height}px - var(--space-6))` };
-  const onPanelKeyDown: KeyboardEventHandler<HTMLDivElement> = (event) => {
-    if (event.defaultPrevented || event.key !== 'Tab' || !panelRef.current) return;
-    const panel = panelRef.current;
-    if (!panel.contains(event.target as Node) && containsLayerTarget(panel, event.target)) return;
-    const items = focusables(panel);
-    if (items.length === 0) { event.preventDefault(); panel.focus(); return; }
+  const onDialogKeyDown: KeyboardEventHandler<HTMLDivElement> = (event) => {
+    const dialog = frameRef.current;
+    if (event.defaultPrevented || event.key !== 'Tab' || dialog === null) return;
+    const target = event.target as Node;
+    if (overlaysRef.current?.contains(target)) return;
+    if (!dialog.contains(target) && containsLayerTarget(dialog, target)) return;
+    const items = focusables(dialog);
+    if (items.length === 0) { event.preventDefault(); dialog.focus(); return; }
     const first = items[0]; const last = items[items.length - 1]; const active = document.activeElement;
-    if (event.shiftKey ? active === first || !panel.contains(active) : active === last || !panel.contains(active)) {
+    if (event.shiftKey ? active === first || !dialog.contains(active) : active === last || !dialog.contains(active)) {
       event.preventDefault(); (event.shiftKey ? last : first)?.focus();
     }
   };
   return createPortal(<>{dismissalLayer}<LayerDepthProvider><DialogViewContext.Provider value={controller}><div
     ref={portalRef} className={`dialog-overlay ${overlayClass}`} data-nc-dialog-portal="" role="presentation"
     style={{ insetBlockStart: viewport.bottomEdge - viewport.height, insetBlockEnd: viewport.bottomInset }}
-    onMouseDown={(event) => { if (purpose === 'info' && !showingView && event.target === event.currentTarget && canDismissOnBackdrop(panelRef.current)) onClose(); }}>
+    onMouseDown={(event) => { if (purpose === 'info' && !showingView && event.target === event.currentTarget && canDismissOnBackdrop(frameRef.current)) onClose(); }}>
+    {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The dialog owns the Tab focus trap around its interactive controls. */}
     <div ref={frameRef} className={`${styles.frame} ${top ? styles.topFrame : ''} ${bottom ? styles.bottomFrame : ''} ${fullscreen ? styles.fullscreenFrame : width === true ? styles.wide : width === 'medium' ? styles.medium : ''}`}
-      style={maxBlockSize}>
-    <CardFrame ref={panelRef} className={`dialog-panel ${styles.panel} ${bottom ? styles.bottomPanel : ''} ${fullscreen ? styles.fullscreenPanel : width === true ? 'dialog-panel-wide' : ''} ${flush && !showingView ? styles.flushPanel : ''}`} data-nc-escape-layer=""
-      style={maxBlockSize}
+      style={maxBlockSize} data-nc-escape-layer=""
       role="dialog" aria-modal="true" aria-label={typeof headerTitle === 'string' ? headerTitle : undefined}
       aria-labelledby={headerTitle && typeof headerTitle !== 'string' ? titleId : undefined}
-      tabIndex={-1} onMouseDown={(event) => event.stopPropagation()} onKeyDown={onPanelKeyDown}>
+      tabIndex={-1} onMouseDown={(event) => event.stopPropagation()} onKeyDown={onDialogKeyDown}>
+    <CardFrame ref={panelRef} className={`dialog-panel ${styles.panel} ${bottom ? styles.bottomPanel : ''} ${fullscreen ? styles.fullscreenPanel : width === true ? 'dialog-panel-wide' : ''} ${flush && !showingView ? styles.flushPanel : ''}`}
+      style={maxBlockSize}>
       {headerTitle && (showingView || !hideTitleRow) && <header className="dialog-header"><span id={titleId}>{headerTitle}</span>{(showingView || !hideClose) && <button type="button" data-nc-role="icon" aria-label="Close" onClick={() => {
         if (view) { if (view.onEscape) view.onEscape(); else popView(); }
         else onClose();
@@ -242,6 +245,7 @@ export function Dialog({ purpose, origin, open, onClose, title, hideTitleRow, hi
         <div className={fullscreen ? `dialog-body dialog-child-view ${styles.fullscreenBody}` : 'dialog-body dialog-child-view'} data-nc-dialog-child-view="">{view.body}</div>
       )}
     </CardFrame>
+    <div ref={overlaysRef} className={styles.overlays} data-nc-dialog-overlays="" />
     </div>
   </div></DialogViewContext.Provider></LayerDepthProvider></>, document.body);
 }

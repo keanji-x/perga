@@ -30,9 +30,9 @@ export function useOverlay(open: boolean) {
       trigger?.focus({ preventScroll: true });
     }
   }, [open, trigger]);
-  // Place inside the owning viewport surface so native top-layer and modal inert
-  // boundaries apply to the popup along with its trigger.
-  const container = trigger?.closest<HTMLElement>('dialog, [popover]:popover-open, [data-nc-dialog-portal]') ?? undefined;
+  // Keep popups inside the modal's accessibility boundary and outside its clipped, animated panel.
+  const owner = trigger?.closest<HTMLElement>('dialog, [popover]:popover-open, [data-nc-dialog-portal] > [role="dialog"]');
+  const container = owner?.querySelector<HTMLElement>(':scope > [data-nc-dialog-overlays]') ?? owner ?? undefined;
   return { setTrigger, popup, setPopup, mounted: popupElement !== null, positioner, canDismiss, container };
 }
 
