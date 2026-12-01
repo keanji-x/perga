@@ -17,6 +17,18 @@ using Perga.VcsKit;
 
 namespace Perga.Kernel.Tests.Fakes;
 
+internal static class ReportStatePromptExtensions
+{
+    public static string WithoutReportState(this string prompt)
+    {
+        const string separator = "</report_state>\n\n";
+        var end = prompt.StartsWith("<report_state>", StringComparison.Ordinal)
+            ? prompt.IndexOf(separator, StringComparison.Ordinal)
+            : -1;
+        return end < 0 ? prompt : prompt[(end + separator.Length)..];
+    }
+}
+
 internal static class TestJson
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
