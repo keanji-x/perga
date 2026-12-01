@@ -57,6 +57,11 @@ export function EditorialTable({
                                 ? renderMarkdown(cell.text, `table-${index}-${key}`)
                                 : text(cell.text)}
                             </div>
+                            {cell.meter != null && (
+                              <span className={styles.cellMeter} aria-hidden="true">
+                                <span style={{ inlineSize: `${Math.round(cell.meter * 100)}%` }} />
+                              </span>
+                            )}
                             {cell.tag && <span className={styles.cellTag}>{text(cell.tag)}</span>}
                           </div>
                         )}

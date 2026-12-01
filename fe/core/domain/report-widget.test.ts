@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { BuiltinListView, BuiltinTableView, EditorialListItem } from '../../../templates/perga-template.js';
 import type { input, output } from 'zod';
 import { editorialItemSchema } from './report-editorial.js';
-import { builtinListViewSchema, builtinTableViewSchema } from './report-widget.js';
+import { builtinListViewSchema, builtinTableViewSchema, widgetBlockPayloadSchema } from './report-widget.js';
 import { parseBuiltinListView, parseBuiltinTableView } from './report-widget-compat.js';
 
 describe('built-in report view payloads', () => {
@@ -130,5 +130,70 @@ describe('built-in report view payloads', () => {
     }
     expect(parseBuiltinListView({ items: [{ id: 'bad', title: 'Broken', status: 'unknown' }] }).success).toBe(false);
     expect(parseBuiltinListView({ items: [{ id: 'bad', title: 'Broken', status: 'done', bogus: 1 }] }).success).toBe(false);
+  });
+});
+
+describe('widgetBlockPayloadSchema', () => {
+  it.each([
+    { use: 'builtin:list' },
+    { use: 'builtin:list', data: null },
+    { use: 'builtin:list', data: [] },
+    { use: 'builtin:list', data: { items: [] }, view: null },
+    { use: 'builtin:list', data: { items: [] }, view: 'results' },
+    { use: 'builtin:list', data: { items: [], extra: true } },
+    { use: 'builtin:list', data: { items: [], title: '\uD800' } },
+    { use: 'builtin:list', view: ' \u0085' },
+    { use: 'builtin:flow', view: 'other' },
+    { use: 'builtin:flow', view: 'flow', data: {} },
+    { use: './widgets/chart.html', data: {} },
+    { use: './widgets/chart.html', view: 'results', data: null },
+    { use: './widgets/../chart.html', view: 'results' },
+    { use: 'builtin:metrics', data: { items: [] } },
+    { use: 'builtin:metrics', data: { items: [{ label: 'Rate', value: '99%', sparkline: [1, Infinity] }] } },
+    { use: 'builtin:scale', data: { points: [{ value: 1 }, { value: 2, extra: 3 }] } },
+    { use: 'builtin:scale', data: { points: [{ value: 1 }, { value: 2 }], current: { label: 'Missing' } } },
+  ])('rejects invalid bindings and shapes for $use', (payload) => {
+    expect(widgetBlockPayloadSchema.safeParse(payload).success).toBe(false);
+  });
+
+  it('allows null meters in projections and requires an actual meter when supplied inline', () => {
+    const data = { columns: [{ key: 'x', label: 'X' }], rows: [{ x: { text: 'None', meter: null } }] };
+    expect(builtinTableViewSchema.safeParse(data).success).toBe(true);
+    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data }).success).toBe(false);
+    expect(widgetBlockPayloadSchema.safeParse({
+      use: 'builtin:list', data: { items: [{ id: 'x', title: 'X', table: data }] },
+    }).success).toBe(false);
+  });
+
+  it('rejects undeclared fields that Zod skips and allows ignored table row fields', () => {
+    const payloads = [
+      '{"use":"builtin:list","data":{"items":[]},"__proto__":1}',
+      '{"use":"builtin:list","data":{"items":[],"__proto__":1}}',
+      '{"use":"builtin:metrics","data":{"items":[{"label":"X","value":"1","__proto__":1}]}}',
+      '{"use":"builtin:table","data":{"columns":[{"key":"x","label":"X"}],"rows":[{"x":{"text":"1","__proto__":1}}]}}',
+    ];
+    for (const payload of payloads) {
+      expect(widgetBlockPayloadSchema.safeParse(JSON.parse(payload)).success).toBe(false);
+    }
+    const ignoredRow = '{"use":"builtin:table","data":{"columns":[{"key":"x","label":"X"}],"rows":[{"x":"1","__proto__":1}]}}';
+    expect(widgetBlockPayloadSchema.safeParse(JSON.parse(ignoredRow)).success).toBe(true);
+  });
+
+  it.each(['汉', '😀'])('counts %s by its encoded bytes at the inline budget boundary', (character) => {
+    const table = (cell: string) => ({ columns: [{ key: 'x', label: 'X' }], rows: [{ x: cell }] });
+    const remaining = 32_768 - JSON.stringify(table('')).length;
+    const bytesPerCharacter = character === '汉' ? 3 : 12;
+    const fitting = character.repeat(Math.floor(remaining / bytesPerCharacter)) + 'x'.repeat(remaining % bytesPerCharacter);
+    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data: table(fitting) }).success).toBe(true);
+    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data: table(fitting + 'x') }).success).toBe(false);
+  });
+
+  it('counts metrics text in Unicode code points and accepts projected widget bindings', () => {
+    const metrics = (label: string) => ({ use: 'builtin:metrics', data: { items: [{ label, value: '1' }] } });
+    expect(widgetBlockPayloadSchema.safeParse(metrics('😀'.repeat(120))).success).toBe(true);
+    expect(widgetBlockPayloadSchema.safeParse(metrics('😀'.repeat(121))).success).toBe(false);
+    for (const use of ['builtin:metrics', 'builtin:scale', './widgets/results.HTML']) {
+      expect(widgetBlockPayloadSchema.safeParse({ use, view: 'result' }).success).toBe(true);
+    }
   });
 });

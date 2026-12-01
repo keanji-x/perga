@@ -100,7 +100,8 @@
   }
 
   .emptyTable {
-    color: var(--text-2);
+    color: var(--text-3);
+    font: var(--type-companion);
   }
 
   .tableWrap {
@@ -169,9 +170,245 @@
     color: var(--success-text);
   }
 
-  .tone[data-nc-tone="good"] { color: var(--success-text); }
-  .tone[data-nc-tone="warn"] { color: var(--warn-text); }
-  .tone[data-nc-tone="bad"] { color: var(--error-text); }
-  .tone[data-nc-tone="accent"] { color: var(--accent); }
+  .cellMeter {
+    display: inline-block;
+    flex: none;
+    align-self: center;
+    inline-size: 48px;
+    block-size: 3px;
+    background: var(--hairline);
+  }
 
+  .cellMeter > span {
+    display: block;
+    block-size: 100%;
+    background: var(--editorial-tone, var(--text));
+  }
+
+  .measurement {
+    margin-block-end: var(--space-4);
+    min-inline-size: 0;
+  }
+
+  .measurementTitle {
+    margin: 0 0 var(--space-2);
+    color: var(--text);
+    font: var(--type-chapter);
+    overflow-wrap: anywhere;
+  }
+
+  .metricsGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+    gap: var(--space-4);
+    margin: var(--space-2) 0 0;
+    padding-block: var(--space-3);
+    border-block: 1px solid var(--hairline);
+  }
+
+  @media (width < 60rem) {
+    .metricsGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .metric {
+    display: grid;
+    align-content: start;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .metric dd {
+    margin: 0;
+  }
+
+  .metricLabel {
+    color: var(--text-3);
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+  }
+
+  .metricValues {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+
+  .metricValue {
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 1.375rem;
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+  }
+
+  .metricDelta, .metricNote {
+    color: var(--text-3);
+    font: var(--type-companion);
+  }
+
+  .metricDelta {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .metricNote, .scaleCurrent, .scaleNote {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sparkline {
+    display: block;
+    inline-size: 72px;
+    max-inline-size: 100%;
+    block-size: 18px;
+    color: var(--text-2);
+  }
+
+  .scalePlot {
+    --scale-axis-top: 12px;
+    --scale-lane-height: 26px;
+
+    position: relative;
+    margin-inline: var(--space-2);
+    block-size: calc(var(--scale-axis-top) + var(--scale-lanes) * var(--scale-lane-height));
+  }
+
+  .scalePlot:has(.scaleCurrent) {
+    --scale-axis-top: 39px;
+  }
+
+  .scaleRail, .scaleSpan {
+    position: absolute;
+    inset-block-start: var(--scale-axis-top);
+    transform: translateY(-50%);
+  }
+
+  .scaleRail {
+    inset-inline: 0;
+    block-size: 1.5px;
+    background: var(--hairline);
+  }
+
+  .scaleSpan {
+    min-inline-size: 3px;
+    block-size: 3px;
+    background: var(--text-3);
+    opacity: 0.45;
+  }
+
+  .scaleCurrent {
+    position: absolute;
+    left: clamp(0px, calc(var(--scale-x) - 6rem), calc(100% - 12rem));
+    inset-block-start: var(--space-1);
+    inline-size: min(12rem, 100%);
+    color: var(--text-3);
+    font: var(--type-companion);
+    text-align: center;
+  }
+
+  .scaleCurrent strong, .scaleNote strong {
+    font-family: var(--font-mono);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scaleCurrent strong {
+    color: var(--accent);
+  }
+
+  .scalePin {
+    position: absolute;
+    inset-block-start: calc(var(--scale-axis-top) - 17px);
+    block-size: 11px;
+    inline-size: 1.5px;
+    background: var(--accent);
+    transform: translateX(-50%);
+  }
+
+  .scalePin::after {
+    position: absolute;
+    content: '';
+    inset-block-end: 0;
+    left: 50%;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    transform: translateX(-50%);
+  }
+
+  .scaleTickPosition {
+    position: absolute;
+    inset-block-start: var(--scale-axis-top);
+  }
+
+  .scaleStem {
+    position: absolute;
+    inset-block-start: 0;
+    block-size: calc(var(--scale-lane) * var(--scale-lane-height));
+    border-inline-start: 1px solid var(--hairline);
+    pointer-events: none;
+  }
+
+  .scaleTick {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: calc(var(--scale-lane) * var(--scale-lane-height));
+    display: grid;
+    place-items: center;
+    inline-size: 24px;
+    block-size: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+    transform: translate(-50%, -50%);
+  }
+
+  .scaleTick > span {
+    inline-size: 10px;
+    block-size: 10px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    background: var(--report-surface, var(--paper));
+  }
+
+  .scaleTick[data-nc-emphasis] > span {
+    border-width: 2px;
+  }
+
+  .scaleTick[aria-pressed="true"] > span, .scaleTick:hover > span {
+    background: currentColor;
+  }
+
+  .scaleTick:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .scaleNote {
+    min-block-size: var(--space-4);
+    color: var(--text-3);
+    font: var(--type-companion);
+  }
+
+  .scaleNote strong {
+    color: var(--text);
+  }
+
+  .tone[data-nc-tone="good"] { --editorial-tone: var(--success-text); color: var(--editorial-tone); }
+  .tone[data-nc-tone="warn"] { --editorial-tone: var(--warn-text); color: var(--editorial-tone); }
+  .tone[data-nc-tone="bad"] { --editorial-tone: var(--error-text); color: var(--editorial-tone); }
+  .tone[data-nc-tone="accent"] { --editorial-tone: var(--accent); color: var(--editorial-tone); }
 }

@@ -71,6 +71,8 @@ export interface TableCellContent {
   tag?: string;
   check?: boolean;
   markdown?: boolean;
+  /** Optional fraction from 0 to 1 rendered as a progress mark. */
+  meter?: number | null;
 }
 
 export type TableCell = string | TableCellContent;
