@@ -68,16 +68,29 @@ function renderVisionMarkdown(markdown, assetPrefix = './') {
       i++;
       continue;
     }
+    const resolveAssetHref = (rawSrc) => {
+      const trimmed = rawSrc.trim();
+      if (trimmed.startsWith('../assets/')) return `${assetPrefix}assets/${trimmed.slice('../assets/'.length)}`;
+      if (trimmed.startsWith('docs/assets/')) return `${assetPrefix}assets/${trimmed.slice('docs/assets/'.length)}`;
+      return trimmed;
+    };
+    const linkedVideoMatch = line.match(/^\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+\.(?:mp4|webm)(?:\?[^)]*)?)\)$/i);
+    if (linkedVideoMatch) {
+      const alt = escapeHtml(linkedVideoMatch[1]);
+      const poster = resolveAssetHref(linkedVideoMatch[2]);
+      const src = resolveAssetHref(linkedVideoMatch[3]);
+      const caption = alt ? `<figcaption>${alt}</figcaption>` : '';
+      blocks.push(`<figure class="editorial-figure"><video src="${escapeHtml(src)}" poster="${escapeHtml(poster)}" autoplay muted loop playsinline controls preload="metadata" aria-label="${alt}"></video>${caption}</figure>`);
+      i++;
+      continue;
+    }
     const imageMatch = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imageMatch) {
       const alt = escapeHtml(imageMatch[1]);
-      let src = imageMatch[2].trim();
-      if (src.startsWith('../assets/')) src = `${assetPrefix}assets/${src.slice('../assets/'.length)}`;
-      else if (src.startsWith('docs/assets/')) src = `${assetPrefix}assets/${src.slice('docs/assets/'.length)}`;
+      const src = resolveAssetHref(imageMatch[2]);
       const caption = alt ? `<figcaption>${alt}</figcaption>` : '';
       if (/\.(mp4|webm)(\?.*)?$/i.test(src)) {
-        const poster = `${assetPrefix}assets/hero.png`;
-        blocks.push(`<figure class="editorial-figure"><video src="${escapeHtml(src)}" poster="${escapeHtml(poster)}" autoplay muted loop playsinline controls preload="metadata" aria-label="${alt}"></video>${caption}</figure>`);
+        blocks.push(`<figure class="editorial-figure"><video src="${escapeHtml(src)}" autoplay muted loop playsinline controls preload="metadata" aria-label="${alt}"></video>${caption}</figure>`);
       } else {
         blocks.push(`<figure class="editorial-figure"><img src="${escapeHtml(src)}" alt="${alt}" loading="lazy" />${caption}</figure>`);
       }
