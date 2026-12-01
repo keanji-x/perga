@@ -16,7 +16,7 @@ it.each([400, 900])('contains a long wide dialog and its last action within a %i
     {Array.from({ length: 80 }, (_, index) => <p key={index}>Setting {index + 1}</p>)}
     <button type="button">Complete long dialog</button>
   </Dialog>);
-  const dialog = page.getByRole('dialog', { name: 'Long settings' }).element();
+  const dialog = page.getByRole('dialog', { name: 'Long settings' }).element().firstElementChild!;
   await Promise.all(dialog.getAnimations().map(animation => animation.finished));
   expect.soft(dialog.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
   expect.soft(dialog.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
@@ -36,7 +36,7 @@ it.each([
   render(<Dialog purpose="form" origin={{ kind: 'surface-center' }} open wide fullscreen hideTitleRow title="Settings" onClose={vi.fn()}>
     <p>Mobile settings body</p>
   </Dialog>);
-  const dialog = page.getByRole('dialog', { name: 'Settings' }).element() as HTMLElement;
+  const dialog = page.getByRole('dialog', { name: 'Settings' }).element().firstElementChild!;
   const overlay = dialog.closest('[role="presentation"]') as HTMLElement;
   const box = dialog.getBoundingClientRect();
   const style = getComputedStyle(dialog);
@@ -94,7 +94,7 @@ it('preserves child-view focus and Escape restoration when an open dialog crosse
 
   // Cross back to compact fullscreen: no scrim/panel animations and focus stays on the child action.
   await page.viewport(390, 844);
-  const dialog = page.getByRole('dialog', { name: 'Provider details' }).element() as HTMLElement;
+  const dialog = page.getByRole('dialog', { name: 'Provider details' }).element().firstElementChild!;
   await expect.poll(() => dialog.getBoundingClientRect().width).toBe(390);
   const overlay = dialog.closest('[role="presentation"]') as HTMLElement;
   expect(dialog.getAnimations()).toHaveLength(0);

@@ -18,11 +18,12 @@ function Scene() {
     </Dialog></>;
 }
 afterEach(async () => { cleanup(); await commands.emulateReducedMotion(false); });
+const panelElement = () => screen.getByRole('dialog', { name: 'Motion dialog' }).firstElementChild!;
 
 it('uses restrained shared depth for text surfaces and preserves backdrop feedback', () => {
   render(<Scene />);
   act(() => { screen.getByRole('button', { name: 'Open dialog' }).click(); });
-  const panel = screen.getByRole('dialog', { name: 'Motion dialog' });
+  const panel = panelElement();
   const animation = panel.getAnimations()[0];
   const effect = animation.effect as KeyframeEffect;
   expect(effect.getKeyframes().length).toBeGreaterThan(2);
@@ -56,7 +57,7 @@ it('has no entrance travel under reduced motion and fits a compact viewport', as
   await page.viewport(390, 844);
   render(<Scene />);
   await userEvent.click(screen.getByRole('button', { name: 'Open dialog' }));
-  const panel = screen.getByRole('dialog', { name: 'Motion dialog' });
+  const panel = panelElement();
   expect(getComputedStyle(panel).animationName).toBe('none');
   expect(panel.getAnimations()).toHaveLength(0);
   expect(getComputedStyle(panel.parentElement!).animationName).toBe('none');
@@ -68,13 +69,13 @@ it('has no entrance travel under reduced motion and fits a compact viewport', as
 it('discards an entry completion queued before dismissal without affecting the next dialog', async () => {
   render(<Scene />);
   act(() => { screen.getByRole('button', { name: 'Open dialog' }).click(); });
-  const first = screen.getByRole('dialog', { name: 'Motion dialog' });
+  const first = panelElement();
   for (const animation of first.getAnimations()) animation.finish();
   act(() => { screen.getByRole('button', { name: 'Done' }).click(); });
   expect(first.isConnected).toBe(false);
   expect(first.getAnimations()).toHaveLength(0);
   act(() => { screen.getByRole('button', { name: 'Open dialog' }).click(); });
-  const second = screen.getByRole('dialog', { name: 'Motion dialog' });
+  const second = panelElement();
   expect(second).not.toBe(first);
   await Promise.all(second.getAnimations().map(animation => animation.finished));
   expect(getComputedStyle(second).opacity).toBe('1');

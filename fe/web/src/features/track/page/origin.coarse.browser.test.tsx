@@ -12,7 +12,7 @@ it('opens mobile Track deletion and aborts immediately on Cancel', async () => {
   renderPage({ onDeleteTrack: remove });
   await page.getByRole('button', { name: 'Track actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete track' }).click();
-  const node = screen.getByRole('dialog');
+  const node = screen.getByRole('dialog').firstElementChild!;
   expect(node.getAnimations()).toHaveLength(1);
   await expect.element(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveFocus();
   await Promise.all(node.getAnimations().map(animation => animation.finished));

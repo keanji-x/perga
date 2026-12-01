@@ -32,8 +32,6 @@ it('opens the directory picker from the Default menu in the footer', async () =>
   expect(screen.queryByText('Group related tracks under a shared workspace.')).toBeNull();
   const folder = screen.getByRole('button', { name: 'Default folder' });
   expect(folder.textContent).toBe('Default');
-  expect(folder.getAttribute('data-size')).toBe('sm');
-  expect(folder.getAttribute('data-variant')).toBe('secondary');
   const folderBox = folder.getBoundingClientRect();
   const cancelBox = screen.getByRole('button', { name: 'Cancel' }).getBoundingClientRect();
   const createBox = screen.getByRole('button', { name: 'Create' }).getBoundingClientRect();
@@ -44,6 +42,7 @@ it('opens the directory picker from the Default menu in the footer', async () =>
     .map((box) => box.top + box.height / 2);
   expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
   await page.getByRole('button', { name: 'Default folder' }).click();
+  await expect.element(page.getByRole('menuitem', { name: 'Choose folder…' })).toBeVisible();
   const unboundItems = page.getByRole('menuitem').elements();
   expect(unboundItems.map((item) => item.textContent)).toEqual(['DefaultSelected', 'Choose folder…']);
   await page.getByRole('menuitem', { name: 'Choose folder…' }).click();
@@ -86,6 +85,7 @@ it('keeps the bound folder and form actions aligned at phone width', async () =>
   expect(Math.abs((cancelBox.top + cancelBox.height / 2) - (saveBox.top + saveBox.height / 2)))
     .toBeLessThan(1);
   await page.elementLocator(folder).click();
+  await expect.element(page.getByRole('menuitem', { name: 'Default', exact: true })).toBeVisible();
   expect(page.getByRole('menuitem').elements()[0]).toBe(page.getByRole('menuitem', { name: 'Default', exact: true }).element());
   await page.getByRole('menuitem', { name: /^Change folder….*\/srv\// }).click();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();

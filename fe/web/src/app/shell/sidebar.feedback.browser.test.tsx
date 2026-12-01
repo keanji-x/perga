@@ -66,7 +66,7 @@ it.each(['light', 'dark'] as const)('says a refused pin in the rail as an error 
 
 const tick = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 async function anchorIs(source: HTMLElement, name?: string) {
-  const node = screen.getByRole('dialog', name === undefined ? undefined : { name });
+  const node = screen.getByRole('dialog', name === undefined ? undefined : { name }).firstElementChild!;
   const animation = node.getAnimations()[0];
   expect(animation).toBeDefined(); await animation.ready;
   animation.pause(); animation.currentTime = 0; await tick();
@@ -88,7 +88,7 @@ it('opens the actual NewTrack folder picker from its inline folder host', async 
   await userEvent.click(folder);
   await page.getByRole('menuitem', { name: 'Choose folder…' }).click();
   expect(folder.parentElement!.getAnimations()).toHaveLength(0);
-  const node = screen.getByRole('dialog');
+  const node = screen.getByRole('dialog').firstElementChild!;
   expect(node.getAnimations()).toHaveLength(1);
   await expect.poll(() => node.getAnimations().length).toBe(0);
   await page.screenshot({ path: 'test-results/dialog-folder.png' });
@@ -152,7 +152,7 @@ it.each([false, true])('uses the actual Sidebar creation source with the Area fo
   await page.getByRole('button', { name: 'Default folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose folder…' }).click();
   await expect.element(page.getByRole('dialog', { name: 'Choose a directory' })).toBeVisible();
-  expect(screen.getByRole('dialog')).toBe(node);
+  expect(screen.getByRole('dialog').firstElementChild).toBe(node);
   await userEvent.keyboard('{Escape}');
   await expect.element(name).toHaveValue('Work draft');
   await page.screenshot({ path: `test-results/dialog-area-${empty ? 'empty' : 'icon'}.png` });

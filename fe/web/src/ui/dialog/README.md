@@ -8,7 +8,7 @@
 
 ## Accessibility contract
 
-The panel owns `role="dialog"`, `aria-modal` and an accessible name from its title. Initial focus resolves explicit ref → first visible focusable → panel, and Tab is trapped. Each document keeps a stack of open dialogs. Only the top dialog is interactive and exposed to assistive technology. Closing it reactivates the underlying dialog before restoring focus. Closing a lower dialog leaves the top dialog and scroll lock active. The last close restores the original background attributes and body overflow.
+The frame owns `role="dialog"`, `aria-modal` and an accessible name from its title. The frame hosts floating controls outside the animated panel so they stay within the modal's accessibility boundary and can extend past the panel. Initial focus resolves explicit ref → first visible focusable → frame, and Tab is trapped. Open floating controls manage their own focus. Each document keeps a stack of open dialogs. Only the top dialog is interactive and exposed to assistive technology. Closing it reactivates the underlying dialog before restoring focus. Closing a lower dialog leaves the top dialog and scroll lock active. The last close restores the original background attributes and body overflow.
 
 Child views form a LIFO stack. `pushView` returns an idempotent ownership disposer so one field cannot pop another field's view. Escape pops the top child before closing its dialog. The portal keeps modal stacking under the app's control. Focusable controls are queried when needed, and a child view requires explicit dismissal.
 

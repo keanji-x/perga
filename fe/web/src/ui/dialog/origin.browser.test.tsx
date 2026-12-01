@@ -38,7 +38,7 @@ function Scene({ firstNull = false, center = false, removeOnOpen = false }: { fi
       <button onClick={() => setOpen(false)}>Done</button>
     </Dialog></>;
 }
-function panel() { return screen.getByRole('dialog', { name: 'Origin' }); }
+function panel() { return screen.getByRole('dialog', { name: 'Origin' }).firstElementChild as HTMLElement; }
 async function hold(node = panel()) {
   const animation = node.getAnimations()[0];
   expect(animation).toBeDefined();
@@ -95,7 +95,7 @@ it('locks the kind/ref declaration and freezes replacement without restarting ch
   animation.finish(); await animation.finished;
   await page.getByRole('button', { name: 'Browse child' }).click();
   await expect.element(page.getByRole('button', { name: 'Child action' })).toHaveFocus();
-  expect(screen.getByRole('dialog', { name: 'Child' })).toBe(panelElement(animation));
+  expect(screen.getByRole('dialog', { name: 'Child' }).firstElementChild).toBe(panelElement(animation));
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('button', { name: 'Browse child' })).toHaveFocus();
   expect(screen.getByRole('textbox', { name: 'Draft' })).toHaveValue('Keep selection');
