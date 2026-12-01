@@ -202,7 +202,8 @@ public sealed record WorkspaceFileResultDto(
     string? Content,
     bool Truncated,
     IReadOnlyList<WorkspaceFileEntryDto>? Entries,
-    bool IsBinary = false);
+    bool IsBinary = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AbsolutePath = null);
 
 public sealed record HostDirEntryDto(
     string Name,

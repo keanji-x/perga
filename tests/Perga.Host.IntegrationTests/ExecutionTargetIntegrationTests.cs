@@ -1107,10 +1107,10 @@ public sealed class ExecutionTargetIntegrationTests
         public int ListDirectoryCalls { get; private set; }
         public int BrowseCalls { get; private set; }
 
-        public Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default)
+        public Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default, bool literal = false)
         {
             ListDirectoryCalls++;
-            return LocalExecutionFileSystem.Instance.ListDirectoryAsync(string.IsNullOrWhiteSpace(path) ? rootDir : path, ct);
+            return LocalExecutionFileSystem.Instance.ListDirectoryAsync(string.IsNullOrWhiteSpace(path) ? rootDir : path, ct, literal);
         }
 
         public Task<bool> DirectoryExistsAsync(string path, CancellationToken ct = default) =>
@@ -1128,10 +1128,10 @@ public sealed class ExecutionTargetIntegrationTests
         }
 
         public Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(
-            string workspaceRoot, string? relativePath, int maxBytes, CancellationToken ct = default)
+            string workspaceRoot, string? relativePath, int maxBytes, CancellationToken ct = default, bool directoryOnly = false)
         {
             BrowseCalls++;
-            return LocalExecutionFileSystem.Instance.BrowseOrReadWorkspaceFileAsync(workspaceRoot, relativePath, maxBytes, ct);
+            return LocalExecutionFileSystem.Instance.BrowseOrReadWorkspaceFileAsync(workspaceRoot, relativePath, maxBytes, ct, directoryOnly);
         }
 
         public Task<(string Path, Stream Content)> OpenWorkspaceRawFileAsync(
@@ -1160,6 +1160,10 @@ public sealed class ExecutionTargetIntegrationTests
             Task.FromResult(new IsolatedWorkspace(VcsBackendKind.PlainDirectory, repoPath, workspaceName, targetDir, baseRev));
 
         public Task RemoveWorkspaceAsync(IsolatedWorkspace workspace, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<WorkspaceRevisionFiles?> ListWorkspaceRevisionFilesAsync(
+            string sourcePath, VcsBackendKind? backend, int scanLimit, CancellationToken ct = default) =>
+            throw new NotSupportedException();
 
         public Task<RevisionSnapshot> SnapshotWorkingCopyAsync(string workspacePath, string? commitMessageIfGit = null, CancellationToken ct = default, Func<CancellationToken, Task>? authorizeMutation = null) =>
             Task.FromResult(new RevisionSnapshot(VcsBackendKind.PlainDirectory, "main", "0000000", null, false, []));

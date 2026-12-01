@@ -1754,6 +1754,10 @@ internal sealed class FakeTerminalBridgeClient : ITerminalBridgeClient
 
 internal sealed class FakeVcsService : IVcsService
 {
+    public Task<WorkspaceRevisionFiles?> ListWorkspaceRevisionFilesAsync(
+        string sourcePath, VcsBackendKind? backend, int scanLimit, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+
     public Task<VcsBackendKind> DetectAsync(string path, CancellationToken ct) =>
         Task.FromResult(VcsBackendKind.JjColocated);
 

@@ -8,7 +8,7 @@ namespace Perga.Kernel.Ports;
 
 public interface IExecutionFileSystem
 {
-    Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default);
+    Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default, bool literal = false);
     Task<bool> DirectoryExistsAsync(string path, CancellationToken ct = default);
     Task<string> ResolveCanonicalPathAsync(string path, CancellationToken ct = default);
     Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(string workspaceRoot, string? relativePath, CancellationToken ct = default);
@@ -16,7 +16,8 @@ public interface IExecutionFileSystem
         string workspaceRoot,
         string? relativePath,
         int maxBytes,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        bool directoryOnly = false);
     Task<(string Path, Stream Content)> OpenWorkspaceRawFileAsync(
         string workspaceRoot,
         string? relativePath,
@@ -76,20 +77,25 @@ public sealed partial class LocalExecutionFileSystem : IExecutionFileSystem
 
     public static LocalExecutionFileSystem Instance { get; } = new();
 
-    public Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default)
+    public Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default, bool literal = false)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(ListDirectory(path));
+        return Task.FromResult(ListDirectory(path, literal));
     }
 
-    public HostListDirResultDto ListDirectory(string? path)
+    public HostListDirResultDto ListDirectory(string? path, bool literal = false)
     {
-        var rawTarget = string.IsNullOrWhiteSpace(path) ? HomeDirectory() : ExpandHome(path.Trim());
+        if (path?.Contains('\0') == true)
+            throw KernelException.InvalidArgument("Path cannot contain a null character.");
+        var requested = literal ? path : path?.Trim();
+        var rawTarget = string.IsNullOrEmpty(requested) ? HomeDirectory() : ExpandHome(requested);
 
         string fullPath;
         try
         {
-            fullPath = Path.GetFullPath(rawTarget);
+            fullPath = literal
+                ? UseWorkspaceFileReader(() => WorkspaceFileReader.ResolveExistingPath(rawTarget))
+                : Path.GetFullPath(rawTarget);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -139,6 +145,8 @@ public sealed partial class LocalExecutionFileSystem : IExecutionFileSystem
                     continue;
                 }
 
+                if (literal && WorkspaceFileReader.GetEntryKind(childFullPath) == WorkspaceFileReader.EntryKind.Other)
+                    continue;
                 var attrs = File.GetAttributes(childFullPath);
                 var isSymlink = (attrs & FileAttributes.ReparsePoint) != 0;
                 bool isDir;
@@ -182,7 +190,9 @@ public sealed partial class LocalExecutionFileSystem : IExecutionFileSystem
         });
 
         var parent = Directory.GetParent(fullPath)?.FullName;
-        return new HostListDirResultDto(fullPath, parent, entries);
+        return literal
+            ? new HostListDirResultDto(ToWirePath(fullPath), parent is null ? null : ToWirePath(parent), entries)
+            : new HostListDirResultDto(fullPath, parent, entries);
     }
 
     public Task<bool> DirectoryExistsAsync(string path, CancellationToken ct = default)
@@ -201,14 +211,19 @@ public sealed partial class LocalExecutionFileSystem : IExecutionFileSystem
         string workspaceRoot,
         string? relativePath,
         int maxBytes,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool directoryOnly = false)
     {
         ct.ThrowIfCancellationRequested();
         var (root, canonicalPath) = ResolveWorkspacePath(workspaceRoot, relativePath);
         var relFile = DisplayWorkspacePath(root, canonicalPath);
         var kind = UseWorkspaceFileReader(() => WorkspaceFileReader.GetEntryKind(canonicalPath));
         if (kind == WorkspaceFileReader.EntryKind.Directory)
-            return UseWorkspaceFileReader(() => BrowseDirectory(root, canonicalPath, relFile, ct));
+        {
+            var listing = UseWorkspaceFileReader(() => BrowseDirectory(root, canonicalPath, relFile, ct));
+            return directoryOnly ? listing with { AbsolutePath = ToWirePath(canonicalPath) } : listing;
+        }
+        if (directoryOnly) throw KernelException.InvalidArgument("Path is not a directory.");
         RequireRegularFile(kind);
 
         await using var fs = UseWorkspaceFileReader(() => WorkspaceFileReader.OpenRegularFile(canonicalPath));
@@ -334,15 +349,11 @@ public sealed partial class LocalExecutionFileSystem : IExecutionFileSystem
         if (string.Equals(root, canonicalPath, comparison)) return string.Empty;
         var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
         return canonicalPath.StartsWith(prefix, comparison)
-            ? EscapeWorkspaceRelativePath(ToWirePath(canonicalPath[prefix.Length..]))
+            ? WorkspaceFileSearch.EscapeRelativePath(ToWirePath(canonicalPath[prefix.Length..]))
             : ToWirePath(canonicalPath);
     }
 
     private static string ToWirePath(string path) => OperatingSystem.IsWindows() ? path.Replace('\\', '/') : path;
-
-    // A relative path starting with a literal tilde component must survive the next read.
-    private static string EscapeWorkspaceRelativePath(string path) =>
-        path == "~" || path.StartsWith("~/", StringComparison.Ordinal) ? "./" + path : path;
 
     private static string HomeDirectory()
     {

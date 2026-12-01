@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Perga.Processes;
 
 namespace Perga.Host.Execution;
 
@@ -296,6 +297,13 @@ public static partial class SshCommandBuilder
         string? stdin = null,
         CancellationToken ct = default)
     {
+        var result = await RunCapturedTextAsync(config, remoteScript, stdin, null, ct).ConfigureAwait(false);
+        return (result.ExitCode, result.Stdout, result.Stderr);
+    }
+
+    internal static async Task<(int ExitCode, string Stdout, string Stderr, bool OutputTruncated)> RunCapturedTextAsync(
+        SshTargetConfig config, string remoteScript, string? stdin, int? nulRecordLimit, CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
         var args = BuildSshExecArguments(config, remoteScript);
         var psi = CreateSshStartInfo(config, args, redirectStdin: true);
@@ -316,11 +324,12 @@ public static partial class SshCommandBuilder
 
             process.StandardInput.Close();
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
+            var stdoutTask = NulRecordOutput.ReadAsync(process, nulRecordLimit, ct);
             var stderrTask = process.StandardError.ReadToEndAsync(ct);
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
 
-            return (process.ExitCode, await stdoutTask.ConfigureAwait(false), await stderrTask.ConfigureAwait(false));
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            return (process.ExitCode, stdout.Text, await stderrTask.ConfigureAwait(false), stdout.Truncated);
         }
         catch (OperationCanceledException)
         {

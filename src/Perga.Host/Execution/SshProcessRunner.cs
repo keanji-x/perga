@@ -53,10 +53,10 @@ public sealed class SshProcessRunner : IProcessRunner
 
         try
         {
-            var (exitCode, stdout, stderr) = await SshCommandBuilder
-                .RunTextAsync(_config, remoteScript, request.StandardInput, ct)
+            var (exitCode, stdout, stderr, truncated) = await SshCommandBuilder
+                .RunCapturedTextAsync(_config, remoteScript, request.StandardInput, request.NulRecordLimit, ct)
                 .ConfigureAwait(false);
-            return new ProcessRunResult(exitCode, stdout, stderr);
+            return new ProcessRunResult(exitCode, stdout, stderr, truncated);
         }
         catch (Win32Exception ex)
         {

@@ -56,6 +56,53 @@ public sealed class VcsServiceRealCliTests : IDisposable
     }
 
     [Fact]
+    public async Task RevisionPreviewUsesCheckoutTreesAndStopsAtTheRecordBudget()
+    {
+        var repo = await InitGitRepoAsync(Path.Combine(_tempRoot, "git-preview"));
+        var subdir = Directory.CreateDirectory(Path.Combine(repo, "docs")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(subdir, "Release notes.md"), "");
+        await RunCheckedAsync("git", ["add", "docs"], repo);
+        await RunCheckedAsync("git", ["commit", "-m", "Add preview file"], repo);
+        File.Delete(Path.Combine(subdir, "Release notes.md"));
+        await File.WriteAllTextAsync(Path.Combine(subdir, "scratch.md"), "");
+
+        var vcs = new VcsService();
+        var git = await vcs.ListWorkspaceRevisionFilesAsync(subdir, VcsBackendKind.GitWorktree, 2);
+        Assert.False(git!.Truncated);
+        Assert.Equal(["docs/Release notes.md", "hello.txt"], git.Paths);
+        var capped = await vcs.ListWorkspaceRevisionFilesAsync(subdir, VcsBackendKind.GitWorktree, 1);
+        Assert.True(capped!.Truncated);
+        Assert.Equal(["docs/Release notes.md"], capped.Paths);
+
+        await RunCheckedAsync("git", ["config", "core.sparseCheckout", "true"], repo);
+        await Assert.ThrowsAsync<WorkspaceUnavailableException>(() =>
+            vcs.ListWorkspaceRevisionFilesAsync(subdir, VcsBackendKind.GitWorktree, 2));
+        var overlay = await vcs.ListWorkspaceRevisionFilesAsync(subdir, backend: null, scanLimit: 2);
+        Assert.Equal(git.Paths, overlay!.Paths);
+    }
+
+    [Fact]
+    public async Task JujutsuRevisionPreviewMatchesWorkspaceAddAndDoesNotSnapshotDirtyFiles()
+    {
+        var repo = await InitColocatedRepoAsync(Path.Combine(_tempRoot, "jj-preview"));
+        var vcs = new VcsService();
+        var jj = vcs.ResolveJjExecutable()!;
+        await File.WriteAllTextAsync(Path.Combine(repo, "draft only.md"), "unsaved changes");
+        string[] operation = ["--at-operation", "@", "--ignore-working-copy", "op", "log", "-n", "1", "-T", "id"];
+        var before = await RunCheckedAsync(jj, operation, repo);
+
+        var preview = await vcs.ListWorkspaceRevisionFilesAsync(repo, VcsBackendKind.JjColocated, 10);
+        Assert.False(preview!.Truncated);
+        Assert.Equal(["hello.txt"], preview.Paths);
+        Assert.Equal(before.StandardOutput, (await RunCheckedAsync(jj, operation, repo)).StandardOutput);
+
+        var workspace = await vcs.CreateWorkspaceAsync(repo, "preview-track", Path.Combine(_tempRoot, "preview-target"),
+            backend: VcsBackendKind.JjColocated);
+        Assert.True(File.Exists(Path.Combine(workspace.WorkspacePath, "hello.txt")));
+        Assert.False(File.Exists(Path.Combine(workspace.WorkspacePath, "draft only.md")));
+    }
+
+    [Fact]
     public async Task JjColocated_SnapshotAndRestoreOperation_TimeMachineRollbackWithoutGitCommit()
     {
         var repoDir = await InitColocatedRepoAsync(Path.Combine(_tempRoot, "jj-timemachine"));

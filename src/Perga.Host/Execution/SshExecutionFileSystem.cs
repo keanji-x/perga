@@ -19,36 +19,33 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
         _config = config ?? throw new ArgumentNullException(nameof(config));
     }
 
-    public async Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default)
+    public async Task<HostListDirResultDto> ListDirectoryAsync(string? path, CancellationToken ct = default, bool literal = false)
     {
         const string pyScript = """
-            import errno, json, os, sys
-            raw = sys.argv[1] if len(sys.argv) > 1 else ""
+            import json, os, stat, sys
+            literal = sys.argv[2] == "1"
+            raw = sys.argv[1] if literal else sys.argv[1].strip()
             home = os.path.expanduser("~")
-            if not raw or not raw.strip():
+            if not raw or raw == "~":
                 target = home
+            elif raw.startswith("~/"):
+                target = home + raw[1:]
             else:
-                trimmed = raw.strip()
-                if trimmed == "~":
-                    target = home
-                elif trimmed.startswith("~/"):
-                    target = home + trimmed[1:]
-                else:
-                    target = trimmed
-            full = os.path.abspath(target)
-            if os.path.isfile(full) and not os.path.isdir(full):
-                print(json.dumps({"error": "invalid_argument", "message": f"Path '{full}' is a file, not a directory."}))
-                sys.exit(0)
-            if not os.path.exists(full):
-                print(json.dumps({"error": "not_found", "message": f"Directory '{full}' not found."}))
-                sys.exit(0)
+                target = raw
             try:
+                full = os.path.realpath(target, strict=True) if literal else os.path.abspath(target)
                 names = os.listdir(full)
+            except FileNotFoundError:
+                print(json.dumps({"error": "not_found", "message": f"Directory '{target}' not found."}))
+                sys.exit(0)
             except PermissionError:
-                print(json.dumps({"error": "forbidden", "message": f"Access denied reading directory '{full}'."}))
+                print(json.dumps({"error": "forbidden", "message": f"Access denied reading directory '{target}'."}))
                 sys.exit(0)
             except NotADirectoryError:
-                print(json.dumps({"error": "invalid_argument", "message": f"Path '{full}' is a file, not a directory."}))
+                print(json.dumps({"error": "invalid_argument", "message": f"Path '{target}' is not a directory."}))
+                sys.exit(0)
+            except OSError as error:
+                print(json.dumps({"error": "invalid_argument", "message": str(error)}))
                 sys.exit(0)
             entries = []
             for name in names:
@@ -56,6 +53,8 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
                 try:
                     is_link = os.path.islink(child)
                     is_dir = os.path.isdir(child)
+                    if literal and not is_dir and not stat.S_ISREG(os.stat(child).st_mode):
+                        continue
                     entries.append({"name": name, "isDir": is_dir, "isSymlink": is_link})
                 except OSError:
                     continue
@@ -67,7 +66,7 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
             """;
 
         RejectNul(path);
-        var remoteScript = BuildPythonCommand(pyScript, path ?? string.Empty);
+        var remoteScript = BuildPythonCommand(pyScript, path ?? string.Empty, literal ? "1" : "0");
 
         var (exitCode, stdout, stderr) = await SshCommandBuilder
             .RunTextAsync(_config, remoteScript, stdin: null, ct)
@@ -142,13 +141,15 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
         string workspaceRoot,
         string? relativePath,
         int maxBytes,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool directoryOnly = false)
     {
         RejectNul(relativePath);
         var limit = Math.Max(1, maxBytes);
         var pyScript = WorkspacePathScript + "\n" + """
             import base64
             max_bytes = int(sys.argv[3])
+            directory_only = sys.argv[4] == "1"
             try:
                 if stat.S_ISDIR(info.st_mode):
                     dirs = []
@@ -165,7 +166,12 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
                             dirs.append({"name": name, "relativePath": child_rel, "isDirectory": True, "sizeBytes": 0})
                         elif stat.S_ISREG(st.st_mode):
                             files.append({"name": name, "relativePath": child_rel, "isDirectory": False, "sizeBytes": st.st_size})
-                    print(json.dumps({"relativePath": rel, "isDirectory": True, "entries": dirs + files}))
+                    result = {"relativePath": rel, "isDirectory": True, "entries": dirs + files}
+                    if directory_only:
+                        result["absolutePath"] = real_cand
+                    print(json.dumps(result))
+                elif directory_only:
+                    fail("invalid_argument", "Path is not a directory.")
                 else:
                     with open_regular_file() as f:
                         data = f.read(max_bytes)
@@ -180,7 +186,7 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
             """;
 
         var remoteScript = BuildPythonCommand(pyScript, workspaceRoot, relativePath ?? string.Empty,
-            limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            limit.ToString(System.Globalization.CultureInfo.InvariantCulture), directoryOnly ? "1" : "0");
 
         var (exitCode, stdout, stderr) = await SshCommandBuilder
             .RunTextAsync(_config, remoteScript, stdin: null, ct)
@@ -208,7 +214,8 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
                 Content: null,
                 Truncated: false,
                 Entries: entries,
-                IsBinary: false);
+                IsBinary: false,
+                AbsolutePath: directoryOnly ? root.GetProperty("absolutePath").GetString() : null);
         }
 
         var truncated = root.GetProperty("truncated").GetBoolean();

@@ -17,9 +17,7 @@ public sealed partial class PergaKernelService
         var env = _executionEnvironments.GetRequired(effectiveTargetId);
         var templateDriver = string.IsNullOrWhiteSpace(templateId)
             ? null : Templates.GetRequiredPolicy(templateId).Manifest.WorkspaceDriver;
-        var source = string.Equals(effectiveTargetId, area.ExecutionTargetId, StringComparison.Ordinal)
-            ? WorkspaceSource(area, cwd)
-            : (string.IsNullOrWhiteSpace(cwd) ? null : cwd);
+        var source = WorkspaceSource(area, cwd, effectiveTargetId);
         var resolved = await ResolveWorkspaceChoicesAsync(env, source, templateDriver, ct).ConfigureAwait(false);
         return new(resolved.Recommended?.Option.Id, resolved.Choices.Select(choice => choice.Option).ToArray());
     }
@@ -27,13 +25,19 @@ public sealed partial class PergaKernelService
     private static string? NormalizeWorkspaceDriver(string? driver) =>
         string.IsNullOrWhiteSpace(driver) ? null : driver.Trim();
 
-    private static string? WorkspaceSource(AreaDto area, string? cwd, bool useExplicitEmpty = true)
+    private static string? WorkspaceSource(AreaDto area, string? cwd, string targetId, bool useExplicitEmpty = true)
     {
+        if (!string.Equals(targetId, area.ExecutionTargetId, StringComparison.Ordinal))
+            return string.IsNullOrWhiteSpace(cwd) ? null : cwd;
         if (useExplicitEmpty && cwd == string.Empty)
             return null;
         var source = string.IsNullOrWhiteSpace(cwd) ? area.DefaultCwd : cwd;
         return string.IsNullOrWhiteSpace(source) ? null : source;
     }
+
+    private static WorkspaceChoice RequireWorkspaceChoice(ResolvedWorkspaceChoices resolved, string optionId) =>
+        resolved.Choices.FirstOrDefault(candidate => candidate.Option.Id == optionId)
+        ?? throw KernelException.InvalidArgument("The selected workspace option is unavailable for this folder. Choose an available workspace option.");
 
     private string PreferredWorkspaceDriver(string? explicitDriver, string? templateDriver) =>
         NormalizeWorkspaceDriver(explicitDriver)

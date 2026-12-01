@@ -1776,7 +1776,8 @@ public sealed partial class VcsService : IVcsService
         string jjExe,
         string workingDirectory,
         IReadOnlyList<string> args,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? nulRecordLimit = null)
     {
         var fullArgs = new List<string>(args.Count + 3)
         {
@@ -1798,7 +1799,7 @@ public sealed partial class VcsService : IVcsService
         }
 
         return _processRunner.RunAsync(
-            new ProcessRunRequest(jjExe, fullArgs, workingDirectory, env),
+            new ProcessRunRequest(jjExe, fullArgs, workingDirectory, env, NulRecordLimit: nulRecordLimit),
             ct);
     }
 

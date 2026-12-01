@@ -64,6 +64,14 @@ public sealed class WorkspaceFileIntegrationTests
         foreach (var path in new[] { "inside.txt", "subdir/../inside.txt", inside })
             Assert.Equal("inside.txt", (await files.BrowseOrReadWorkspaceFileAsync(root, path, 16)).RelativePath);
 
+        var literal = await files.ListDirectoryAsync(Path.Combine(root, "alias-dir") + "/..", literal: true);
+        Assert.Equal(WorkspaceFileReader.ResolveCanonicalPath(fixture.Home), literal.Path);
+        var directoryOnly = await files.BrowseOrReadWorkspaceFileAsync(root, "alias-dir/..", 16, directoryOnly: true);
+        Assert.Equal(literal.Path, directoryOnly.AbsolutePath);
+        Assert.Null(directoryOnly.Content);
+        Assert.Equal(KernelErrorCode.InvalidArgument, (await Assert.ThrowsAsync<KernelException>(
+            () => files.BrowseOrReadWorkspaceFileAsync(root, "inside.txt", 16, directoryOnly: true))).Code);
+
         foreach (var path in new string?[] { null, "", "." })
         {
             var directory = await files.BrowseOrReadWorkspaceFileAsync(root, path, 16);
@@ -350,6 +358,60 @@ public sealed class WorkspaceFileIntegrationTests
         Assert.False(noResults.Truncated);
         using var missing = await client.GetAsync("/api/v1/tracks/missing/files/search");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task DraftWorkspaceSearchUsesTheSelectedWorkspaceBeforeAnyTrackExists()
+    {
+        await using var cluster = new PergaHostTestCluster();
+        var root = Directory.CreateDirectory(Path.Combine(cluster.DataDir, "draft-workspace")).FullName;
+        var child = Directory.CreateDirectory(Path.Combine(root, "docs")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(child, "Reference Notes.md"), "committed");
+        await RunAsync(root, "git", "init", "-q");
+        await RunAsync(root, "git", "add", ".");
+        await RunAsync(root, "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "commit", "-qm", "Fixture");
+        await File.WriteAllTextAsync(Path.Combine(child, "scratch.md"), "untracked");
+        var kernel = cluster.Services.GetRequiredService<IPergaKernel>();
+        var area = await kernel.CreateAreaAsync(new CreateAreaRequest("Draft files", DefaultCwd: child));
+        var client = cluster.AuthenticatedClient;
+        var route = $"/api/v1/areas/{area.Id}/workspace-files/search";
+        var live = await client.GetFromJsonAsync<WorkspaceFileSearchResultDto>(route + "?workspaceOptionId=direct");
+        Assert.Equal(["scratch.md", "Reference Notes.md"], live!.Paths);
+
+        var revision = await client.GetFromJsonAsync<WorkspaceFileSearchResultDto>(route + "?workspaceOptionId=git");
+        Assert.Equal(["docs/Reference Notes.md"], revision!.Paths);
+        Assert.False(revision.Truncated);
+
+        var blank = await client.GetFromJsonAsync<WorkspaceFileSearchResultDto>(route + "?cwd=&workspaceOptionId=managed");
+        Assert.Empty(blank!.Paths);
+        Assert.Empty(await kernel.ListTracksAsync(area.Id, includeClosed: true));
+    }
+
+    [Fact]
+    public async Task LiteralDirectoryResponsesProvidePathsWithoutReadingFiles()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        await using var cluster = new PergaHostTestCluster();
+        var root = Directory.CreateDirectory(Path.Combine(cluster.DataDir, "workspace")).FullName;
+        var outside = Directory.CreateDirectory(Path.Combine(cluster.DataDir, "outside ")).FullName;
+        var child = Directory.CreateDirectory(Path.Combine(outside, "nested")).FullName;
+        File.CreateSymbolicLink(Path.Combine(root, "alias"), child);
+        await File.WriteAllTextAsync(Path.Combine(outside, "notes.txt"), "file contents");
+        var track = await CreateTrackAsync(cluster, root);
+        var client = cluster.AuthenticatedClient;
+        var explicitDirectory = Uri.EscapeDataString(Path.Combine(root, "alias") + "/..");
+        var listing = await client.GetFromJsonAsync<HostListDirResultDto>(
+            $"/api/v1/fs/listdir?literal=true&path={explicitDirectory}");
+        Assert.Equal(WorkspaceFileReader.ResolveCanonicalPath(outside), listing!.Path);
+        Assert.Contains(listing.Entries, entry => entry.Name == "notes.txt" && !entry.IsDir);
+
+        var route = $"/api/v1/tracks/{track.Id}/files?directoryOnly=true&path=";
+        var result = await client.GetFromJsonAsync<JsonElement>(route + Uri.EscapeDataString("alias/.."));
+        Assert.Equal(listing.Path, result.GetProperty("absolutePath").GetString());
+        Assert.False(result.TryGetProperty("content", out var content) && content.ValueKind != JsonValueKind.Null);
+        using var file = await client.GetAsync(route + Uri.EscapeDataString("alias/../notes.txt"));
+        Assert.Equal(HttpStatusCode.BadRequest, file.StatusCode);
     }
 
     [Fact]
