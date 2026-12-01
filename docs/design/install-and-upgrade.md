@@ -139,6 +139,7 @@ name = "perga-4240"
 host_url = "http://127.0.0.1:4240"
 overlayfs = true
 # workspaces_dir = "/absolute/path/to/workspaces"
+# release_repo = "keanji-x/perga"
 # release_url_prefix = "https://releases.example.com/perga/"
 
 [providers.agy]
@@ -163,6 +164,8 @@ Unset executables use existing CLI discovery. Explicit paths apply to provider
 probes and sessions and require a Host release with provider configuration support.
 Use the `agy` or `antigravity` executable name for Antigravity's permission modes.
 The proxy URL applies to HTTP and HTTPS for the Host and its provider processes.
+Release downloads by `perga-ctl` support `http://` proxy URLs and honor `no_proxy`
+on each request, including redirects.
 Loopback addresses always bypass the configured proxy. Managed instances use a
 direct connection when the proxy section is absent. The controller always
 connects directly to the local Host for management traffic.
@@ -229,12 +232,21 @@ Sources are mutually exclusive: `--from-tarball` is an explicitly trusted local
 artifact; `--from-repo` builds a trusted local source tree in a temporary copy
 (`dotnet publish`, `npm ci && npm run build`, `cargo build --release --locked`).
 Build tools are prerequisites, not Python dependencies. The generated manifest
-uses SQL migration filenames for schemaVersion. `--from-release` is an HTTPS
-archive URL under the exact configured `instance.release_url_prefix`, with redirects
-rejected. Provision that allowlist out of band; no default arbitrary download
-origin. No remote shell, arbitrary systemctl command, or user-provided build
-command is accepted. Local builds execute trusted build scripts and must not be
+uses SQL migration filenames for schemaVersion. `--from-release` accepts HTTPS
+archive URLs under `https://github.com/<release_repo>/releases/download/` or a
+configured `instance.release_url_prefix`. GitHub downloads allow up to three HTTPS
+redirects to GitHub download hosts. Custom mirror downloads reject redirects.
+Use `--expected-sha256` with `check`, `upgrade`, or `apply` to verify the archive
+checksum before extraction, and `--expected-release-id` to verify the manifest's
+release ID. The Settings update API supplies the checksum and tag from GitHub.
+The controller accepts only its defined systemctl operations.
+Local builds execute trusted build scripts and must not be
 exposed as arbitrary worker arguments.
+
+GitHub Releases publish `perga-release-linux-x64.tar.gz` for managed installations,
+along with its checksum and manifest. Run `configure-services` once from an updated
+checkout to refresh the stable controller scripts before using in-app updates on
+an existing managed installation.
 
 Tar extraction rejects absolute/traversing paths, links, duplicate paths and
 special devices; extraction has count/size limits. The controller uses argument

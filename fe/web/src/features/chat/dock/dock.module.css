@@ -1,6 +1,5 @@
 @layer features {
   .bar {
-    --role-slot-w: clamp(4.125rem, 21vw, 4.75rem);
     display: flex;
     align-items: center;
     gap: var(--space-1);
@@ -8,9 +7,9 @@
     block-size: var(--control-h-touch);
     padding: var(--space-1);
     background: var(--surface-card);
-    border: 1px solid color-mix(in srgb, var(--hairline) 85%, transparent);
+    border: 0;
     border-radius: var(--radius-pill);
-    box-shadow: 0 4px 16px oklch(0% 0 0 / 8%);
+    box-shadow: var(--shadow-float);
   }
 
   /* Fixed-width left role slot: locked at 76px (390px) / 66px (320px) so the divider never jitters. */
@@ -19,8 +18,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-half);
-    flex: 0 0 var(--role-slot-w);
-    inline-size: var(--role-slot-w);
+    flex: 0 0 var(--composer-role-slot-width);
+    inline-size: var(--composer-role-slot-width);
     min-block-size: calc(var(--control-h-touch) - var(--space-2));
     padding: 0 var(--space-2) 0 var(--space-3);
     border: 0;
@@ -31,6 +30,10 @@
     font: var(--type-metadata);
     font-weight: var(--weight-semibold);
     cursor: pointer;
+  }
+
+  .roleSlot:has([data-nc-activity]) {
+    padding-inline: var(--space-2) var(--space-1);
   }
 
   .roleSlot:hover,

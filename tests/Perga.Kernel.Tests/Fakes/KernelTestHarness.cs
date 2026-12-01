@@ -17,6 +17,18 @@ using Perga.VcsKit;
 
 namespace Perga.Kernel.Tests.Fakes;
 
+internal static class ReportStatePromptExtensions
+{
+    public static string WithoutReportState(this string prompt)
+    {
+        const string separator = "</report_state>\n\n";
+        var end = prompt.StartsWith("<report_state>", StringComparison.Ordinal)
+            ? prompt.IndexOf(separator, StringComparison.Ordinal)
+            : -1;
+        return end < 0 ? prompt : prompt[(end + separator.Length)..];
+    }
+}
+
 internal static class TestJson
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
@@ -270,6 +282,10 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             return Task.FromResult<IReadOnlyList<ReportBlock>>(blocks);
         }
     }
+
+    public Task<IReadOnlyList<SessionSearchItemDto>> ReadSessionSearchItemsAsync(string? areaId, string? trackId,
+        (long UpdatedAtMs, string SessionId)? before, int? limit, CancellationToken ct) =>
+        throw new NotSupportedException();
 
     public Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(string sessionId, long afterId = 0, int limit = 100, CancellationToken ct = default, bool latest = false, long? beforeId = null)
     {
@@ -790,12 +806,13 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             if (!suppressDefaultWake)
             {
                 var child = task.SessionId is { } childId ? _sessions.GetValueOrDefault(childId) : null;
-                if (child?.ParentSessionId is { } parentId)
+                if (child?.ParentSessionId is { } parentId && child.NotifyParent == "task_settled")
                 {
-                    if (child.NotifyParent == "task_settled" && _sessions.GetValueOrDefault(parentId)?.ArchivedAtMs is null)
+                    if (_sessions.TryGetValue(parentId, out var parent) && parent.ArchivedAtMs is null)
                         EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey) with { TargetSessionId = parentId }, once: true);
                 }
-                else EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey), once: true);
+                else if (child?.ParentSessionId is null || TaskSessionOwnership.OwnsSessionLifecycle(task))
+                    EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey), once: true);
             }
 
             if (evt is not null)
@@ -1699,7 +1716,7 @@ internal sealed class FakeTerminalBridgeClient : ITerminalBridgeClient
     public Task<TermEnsureResult> EnsureAsync(TermEnsureRequest req, CancellationToken ct)
     {
         EnsureCalls.Enqueue(req);
-        return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 4242, Created: true));
+        return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 4242, Created: true, Program: req.Program ?? "/usr/bin/zsh"));
     }
 
     public Task<TermObserveResult> ObserveAsync(TermObserveRequest req, CancellationToken ct)

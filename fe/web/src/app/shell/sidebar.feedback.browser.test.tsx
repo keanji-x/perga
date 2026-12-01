@@ -2,9 +2,7 @@ import '../../styles/entry.css';
 import { useRef } from 'react';
 import { AreaEditorForm } from '../../features/area/editor/public.tsx';
 import { NewTrackForm } from '../../features/area/new-track/public.tsx';
-import { AddCardMenu,NewCardForm } from '../../features/track/new-card/public.tsx';
 import { renderPage } from '../../features/track/page/test-fixtures.tsx';
-import type { CardAddMenuEntry } from '../../systems/cards/public.ts';
 import { Dialog,type DialogOrigin } from '../../ui/dialog/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 // #2175-17: a failed sidebar write (here, a pin the server refused) is said in the rail as the Astryx error banner, in
@@ -68,7 +66,7 @@ it.each(['light', 'dark'] as const)('says a refused pin in the rail as an error 
 
 const tick = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 async function anchorIs(source: HTMLElement, name?: string) {
-  const node = screen.getByRole('dialog', name === undefined ? undefined : { name });
+  const node = screen.getByRole('dialog', name === undefined ? undefined : { name }).firstElementChild!;
   const animation = node.getAnimations()[0];
   expect(animation).toBeDefined(); await animation.ready;
   animation.pause(); animation.currentTime = 0; await tick();
@@ -82,25 +80,6 @@ async function anchorIs(source: HTMLElement, name?: string) {
   animation.play(); await expect.poll(() => node.getAnimations().length).toBe(0);
   return node;
 }
-function CardEntry() {
-  const [origin, setOrigin] = useState<DialogOrigin | null>(null);
-  const initial = useRef<HTMLInputElement | null>(null);
-  const entry: CardAddMenuEntry = { type: 'tool', label: 'Tool', fields: [{ kind: 'text', key: 'title', label: 'Title' }] };
-  return <><AddCardMenu entries={[entry]} onSelect={(_entry, _trigger, origin) => setOrigin(origin)} />
-    <Dialog purpose="form" open={origin !== null} origin={origin ?? { kind: 'surface-center' }} title="New tool" initialFocusRef={initial} onClose={() => setOrigin(null)}>
-      <NewCardForm entry={entry} submitting={false} error={null} onRetry={null} listDirectory={() => Promise.resolve({ path: '/', parent: null, entries: [] })}
-        firstFieldRef={initial} onCancel={() => setOrigin(null)} onSubmit={vi.fn()} />
-    </Dialog></>;
-}
-it('keeps actual AddCardMenu focus trigger separate from the NewCard source', async () => {
-  render(<CardEntry />);
-  const action = screen.getByRole('button', { name: 'Add card' });
-  await userEvent.click(action);
-  await page.getByRole('menuitem', { name: 'Tool' }).click();
-  await anchorIs(action.parentElement!);
-  await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveFocus();
-  await page.screenshot({ path: 'test-results/dialog-card.png' });
-});
 it('opens the actual NewTrack folder picker from its inline folder host', async () => {
   render(<NewTrackForm area={{ id: 'work', name: 'Work' }} submitting={false} error={null}
     initialCwd={null}
@@ -109,7 +88,7 @@ it('opens the actual NewTrack folder picker from its inline folder host', async 
   await userEvent.click(folder);
   await page.getByRole('menuitem', { name: 'Choose folder…' }).click();
   expect(folder.parentElement!.getAnimations()).toHaveLength(0);
-  const node = screen.getByRole('dialog');
+  const node = screen.getByRole('dialog').firstElementChild!;
   expect(node.getAnimations()).toHaveLength(1);
   await expect.poll(() => node.getAnimations().length).toBe(0);
   await page.screenshot({ path: 'test-results/dialog-folder.png' });
@@ -173,7 +152,7 @@ it.each([false, true])('uses the actual Sidebar creation source with the Area fo
   await page.getByRole('button', { name: 'Default folder' }).click();
   await page.getByRole('menuitem', { name: 'Choose folder…' }).click();
   await expect.element(page.getByRole('dialog', { name: 'Choose a directory' })).toBeVisible();
-  expect(screen.getByRole('dialog')).toBe(node);
+  expect(screen.getByRole('dialog').firstElementChild).toBe(node);
   await userEvent.keyboard('{Escape}');
   await expect.element(name).toHaveValue('Work draft');
   await page.screenshot({ path: `test-results/dialog-area-${empty ? 'empty' : 'icon'}.png` });

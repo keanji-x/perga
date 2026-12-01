@@ -119,7 +119,21 @@ public static class PergaHostServiceCollectionExtensions
             {
                 NodeExecutablePath = opts.OarNodeExecutablePath,
                 BridgeScriptPath = opts.OarBridgeScriptPath,
-                ProviderOverrides = opts.GetProviderOverrides()
+                ProviderOverrides = opts.GetProviderOverrides(),
+                SubprocessTransport = new LocalSubprocessTransport(async () =>
+                {
+                    try
+                    {
+                        if (!string.IsNullOrWhiteSpace(opts.TerminalBridgeExecutablePath))
+                            return Path.GetFullPath(opts.TerminalBridgeExecutablePath);
+                        return await TerminalBridgeDaemon.ResolveOrBuildExecutableAsync(
+                            buildIfMissing: false, ct: CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is TerminalBridgeException or FileNotFoundException)
+                    {
+                        return null;
+                    }
+                })
             });
         });
         services.TryAddSingleton<VcsService>();
@@ -207,7 +221,15 @@ public static class PergaHostServiceCollectionExtensions
         services.TryAddSingleton<ReleaseSnapshotManager>();
         services.TryAddSingleton<ITemplateCatalog>(sp => sp.GetRequiredService<ReleaseSnapshotManager>());
         services.TryAddSingleton<IUpgradeProcessRunner, UpgradeProcessRunner>();
-        services.TryAddSingleton<ISystemUpgradeController, SystemUpgradeController>();
+        services.TryAddSingleton<SystemUpgradeController>();
+        services.TryAddSingleton<ISystemUpgradeController>(sp => sp.GetRequiredService<SystemUpgradeController>());
+        services.TryAddTransient<SystemReleaseUpdater>();
+        services.AddHttpClient<IGitHubReleaseClient, GitHubReleaseClient>(http =>
+        {
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Perga");
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            http.Timeout = TimeSpan.FromSeconds(15);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.TryAddSingleton<ISystemUpgradeReceiptSource, UpgradeReceiptSource>();
 
         services.TryAddSingleton(sp =>
@@ -225,7 +247,7 @@ public static class PergaHostServiceCollectionExtensions
                 TemplatesDirectory = opts.TemplatesDirectory,
                 DataDir = paths.DataDir,
                 WorkspacesRootDirectory = paths.WorkspacesRootDir,
-                DefaultProvider = opts.DefaultProvider,
+                DefaultProvider = AgentRuntime.NormalizeProviderName(opts.DefaultProvider),
                 DefaultModel = opts.DefaultModel,
                 DefaultWorkspaceDriver = opts.DefaultWorkspaceDriver,
                 McpBaseUri = baseUri,
@@ -241,7 +263,7 @@ public static class PergaHostServiceCollectionExtensions
             new TomlAppSettingsStore(sp.GetRequiredService<ResolvedHostStoragePaths>().DataDir));
         services.TryAddSingleton(sp => new AppSettingsRegistry(
             sp.GetRequiredService<KernelOptions>(),
-            AgentRuntime.GetRegisteredProviderIds(sp.GetRequiredService<PergaHostOptions>().ProviderExecutables.Keys)));
+            AgentRuntime.GetRegisteredProviderIds(sp.GetRequiredService<PergaHostOptions>().ProviderExecutables.Keys, isLocal: true)));
         services.TryAddSingleton<AppSettingsService>();
 
         services.TryAddSingleton<IPergaKernel>(sp =>

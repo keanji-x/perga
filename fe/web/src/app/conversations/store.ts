@@ -262,7 +262,7 @@ export function useConversationStore(
   /* Server rows own names. The open projection adds local send feedback and activity. */
   const conversations = useMemo(() => conversation === null
     ? serverRows
-    : serverRows.map((row) => row.id === conversation.id ? { ...conversation, archivedAt: row.archivedAt } : row), [conversation, serverRows]);
+    : serverRows.map((row) => row.id === conversation.id ? { ...row, ...conversation, archivedAt: row.archivedAt } : row), [conversation, serverRows]);
   const modelId = run.data?.session.model ?? null;
   const reasoningEffort = run.data?.session.reasoningEffort ?? null;
   const hasRun = run.data !== undefined;
@@ -285,9 +285,9 @@ export function useConversationStore(
       return sessionSteeringOutcome(result.delivery);
     }) : undefined;
 
-  const sessionBlocksComposer = recoveryHoldsSend || readonlyReason !== null || sessionState === null || sessionState === 'stopping'
+  const sessionBlocksComposer = recoveryHoldsSend || readonlyReason !== null || sessionState === 'stopping'
     || sessionState === 'compacting' || history.error !== null || runReadError !== null;
-  const sendBlocked = sessionBlocksComposer || view.blocked;
+  const sendBlocked = !historyKnown || sessionState === null || sessionBlocksComposer || view.blocked;
   const composerBlocked = sessionBlocksComposer || view.sending || view.failed?.delivery === 'unknown';
   return {
     pendingApprovals: run.data?.pendingInteractions?.flatMap(interaction => interaction.kind === 'approval' && interaction.canRespond && interaction.executionId != null && interaction.options != null

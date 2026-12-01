@@ -15,7 +15,7 @@ public abstract record McpServerConfig
 }
 
 public sealed record HarnessLaunchSpec(
-    string Provider,   // "codex" | "claude" | "acp:antigravity" | "acp:opencode" | "oar:<runtime>"
+    string Provider,   // "codex" | "claude" | "acp:antigravity" | "acp:opencode" | "dsh" | "oar:<runtime>"
     string? Model,
     string Cwd,
     string? ResumeNativeThreadId,

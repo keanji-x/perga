@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import type { WorkspaceFileSearchResultDto } from '../api/generated/wire.js';
 
-import { diffSummaryDtoSchema, hostDirListDtoSchema, workspaceFileResultDtoSchema, type DiffSummaryDto } from '../api/perga-v1.js';
+import { hostDirListDtoSchema, workspaceFileResultDtoSchema } from '../api/perga-v1.js';
 import type { ApiAbortSignal, ApiOperation } from '../api/types.js';
 import { fileParentDirectory } from './report-file.js';
 import type { FailureTable } from './failure-class.js';
@@ -119,24 +119,6 @@ export function listTrackWorkspaceDirectoryOperation(
   };
 }
 
-export function trackVcsDiffOperation(
-  trackId: string,
-  fromRev?: string,
-  toRev?: string,
-  filePath?: string,
-): ApiOperation<DiffSummaryDto> {
-  const parts: string[] = [];
-  if (fromRev !== undefined && fromRev !== '') parts.push(`fromRev=${encodeURIComponent(fromRev)}`);
-  if (toRev !== undefined && toRev !== '') parts.push(`toRev=${encodeURIComponent(toRev)}`);
-  if (filePath !== undefined && filePath !== '') parts.push(`path=${encodeURIComponent(filePath)}`);
-  const query = parts.join('&');
-  return {
-    method: 'GET',
-    path: `/api/v1/tracks/${encodeURIComponent(trackId)}/vcs-diff${query === '' ? '' : `?${query}`}`,
-    responseSchema: diffSummaryDtoSchema,
-  };
-}
-
 /** Raw image counterpart to {@link readTrackWorkspaceFileOperation}. */
 export function trackWorkspaceRawFileUrl(
   trackId: string,
@@ -145,28 +127,15 @@ export function trackWorkspaceRawFileUrl(
   return `/api/v1/tracks/${encodeURIComponent(trackId)}/files/raw?path=${encodeURIComponent(path)}`;
 }
 
+export function trackWorkspaceFileWatchUrl(trackId: string, path: string): string {
+  return `/api/v1/tracks/${encodeURIComponent(trackId)}/files/watch?path=${encodeURIComponent(path)}`;
+}
+
 /** Filesystem reads bound to the Track execution environment. */
 export type WorkspaceFilePort = Readonly<{
   readFile: (path: string) => Promise<ReadFileWire>;
   rawUrl: (path: string) => string;
-}>;
-
-/** `status` is the kernel's word: modified / added / deleted / untracked / renamed. */
-export type GitChangedFileWire = Readonly<{ path: string; status: string; old_path?: string }>;
-export type GitStatusWire = Readonly<{ repo_root: string; files: readonly GitChangedFileWire[] }>;
-export type GitDiffWire = Readonly<{ path: string; status: string; head_text: string | null; working_text: string | null; truncated: boolean }>;
-
-/**
- * The filesystem reads a card may make, as a port: `systems/**` holds no transport, so the reads
- * arrive as injected functions.
- */
-export type CardFilesPort = Readonly<{
-  listDirectory: (path: string) => Promise<DirectoryListingWire>;
-  readFile: (path: string) => Promise<ReadFileWire>;
-  gitStatus: (path: string) => Promise<GitStatusWire>;
-  gitDiff: (path: string, oldPath?: string) => Promise<GitDiffWire>;
-  /** The `<img src>` for an image file — see `rawFileUrl`. */
-  rawUrl: (path: string) => string;
+  watch?: (path: string, onChange: () => void) => () => void;
 }>;
 
 export type DirectoryListingEntry = Readonly<{

@@ -1,3 +1,4 @@
+import type { SessionSearchItemDto } from '../../../../core/api/generated/wire.ts';
 import type { BootstrapDto, AgentSessionDto, ReportDocumentDto, SessionCreationReceipt, TrackAggregateSnapshotDto, TrackDto } from '../../../../core/api/perga-v1.ts';
 
 export function fixtureTrack(id: string, overrides: Partial<TrackDto> = {}): TrackDto {
@@ -7,7 +8,7 @@ export function fixtureTrack(id: string, overrides: Partial<TrackDto> = {}): Tra
 
 export function fixtureSession(id: string, trackId: string, overrides: Partial<AgentSessionDto> = {}): AgentSessionDto {
   return { id, trackId, isLead: false, provider: 'codex', title: null, model: null, nativeThreadId: null, epoch: 1,
-    spawnDepth: 0, configVersion: 0, notifyParent: 'none', reconnectInvalidated: false, status: 'idle', lastNotifiableTurnAtMs: null, contextUsage: null, archivedAtMs: null, createdAtMs: 1, updatedAtMs: 2, ...overrides };
+    spawnDepth: 0, configVersion: 0, notifyParent: 'none', reconnectInvalidated: false, status: 'idle', hasItems: false, lastNotifiableTurnAtMs: null, contextUsage: null, archivedAtMs: null, createdAtMs: 1, updatedAtMs: 2, ...overrides };
 }
 
 export function fixtureReport(markdown = '', docRev = 1): ReportDocumentDto {
@@ -34,4 +35,12 @@ export function fixtureCreation(session: AgentSessionDto): SessionCreationReceip
 
 export function fixtureBootstrap(providers = ['codex'], models: string[] = []): BootstrapDto {
   return { version: 'browser-test', providers: providers.map(provider => ({ provider, available: true, version: 'test', reason: null, models, modelCatalog: [], permissionModes: [] })), templates: [], areas: [] };
+}
+
+export function fixtureSessionSearchItem(overrides: Partial<SessionSearchItemDto> = {}): SessionSearchItemDto {
+  return {
+    sessionId: 'second-planner', trackId: 'daily', title: 'Other conversation', trackTitle: 'Renamed daily Track',
+    areaId: 'daily-area', areaName: 'Work', trackKind: 'track', dailyDate: null, memoryAreaId: null,
+    isLead: false, provider: 'codex', status: 'idle', archivedAtMs: null, trackClosedAtMs: null, updatedAtMs: 1, ...overrides,
+  };
 }

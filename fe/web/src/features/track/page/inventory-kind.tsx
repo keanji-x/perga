@@ -1,4 +1,4 @@
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
 

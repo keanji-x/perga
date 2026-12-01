@@ -9,17 +9,40 @@
   }
 
   .sectionNav {
-    inline-size: 12.75rem;
-    block-size: 100%;
+    inline-size: var(--settings-nav-width);
     padding: var(--space-5) var(--space-2);
-    background: var(--bg);
-    border-inline-end: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
-    --color-neutral: var(--paper);
-    --color-overlay-hover: var(--overlay-hover-faint);
+    background: var(--surface-rail);
   }
 
-  .sectionNav [aria-current='page'] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 65%, transparent);
+  .sectionList {
+    display: grid;
+    gap: var(--space-half);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sectionLink {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    inline-size: 100%;
+    min-block-size: var(--navigation-row-height);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-highlight);
+    color: var(--text-2);
+    font: var(--type-ui);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .sectionLink:hover { background: var(--overlay-hover); }
+
+  .sectionLink[aria-current='page'] {
+    background: var(--surface-card);
+    color: var(--text);
+    font-weight: var(--weight-medium);
+    box-shadow: var(--shadow-sheet);
   }
 
   .pane {
@@ -43,42 +66,30 @@
   }
 
   .group {
-    gap: var(--space-4);
+    gap: var(--space-5);
   }
 
   .paneHeader {
     gap: var(--space-1);
     padding-inline-end: var(--space-5);
-    padding-block-end: var(--space-4);
-    border-block-end: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
+    padding-block-end: var(--space-1);
   }
 
-  .categoryHeading,
-  .brandName {
-    font: var(--type-chapter);
-    letter-spacing: var(--type-chapter-tracking);
+  .lede { color: var(--text-2); font: var(--type-ui); }
+
+  .categoryHeading {
+    font: var(--type-interface-heading);
+    letter-spacing: var(--type-interface-heading-tracking);
     color: var(--text);
-  }
-
-  .list {
-    inline-size: 100%;
-    max-inline-size: none;
   }
 
   .row {
     gap: var(--space-3);
     padding-inline: 0;
+    padding-block: var(--space-3);
   }
 
-  .segmentedControl {
-    --color-neutral: var(--bg);
-    --color-background-surface: var(--paper);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 65%, transparent);
-  }
-
-  .segmentedControl [aria-checked='true'] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 65%, transparent);
-  }
+  .rowTitle { font-weight: var(--weight-medium); }
 
   .selectorSlot {
     inline-size: 10.5rem;
@@ -91,8 +102,8 @@
 
   .eyebrow {
     color: var(--text-3);
-    font: var(--type-label);
-    letter-spacing: 0.05em;
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
   }
 
@@ -103,7 +114,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding-block-end: var(--space-2);
-    border-block-end: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
+    border-block-end: var(--rule-hairline) solid color-mix(in srgb, var(--hairline) 65%, transparent);
   }
 
   .sectionHeading {
@@ -116,13 +127,9 @@
     color: var(--text-3);
   }
 
-  .providerList .row {
-    padding-block: var(--space-3);
-    align-items: center;
-  }
-
   .checkTime {
-    font: var(--type-metadata);
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
     color: var(--text-3);
   }
 
@@ -145,59 +152,36 @@
     color: var(--warn-text);
   }
 
-  .statusDot {
-    inline-size: var(--dot-sm);
-    block-size: var(--dot-sm);
-    --color-success: var(--success);
-    --color-warning: var(--warn);
-    --color-icon-secondary: var(--text-4);
-  }
-
   .providerIcon {
     display: inline-flex;
     align-items: center;
+    block-size: var(--type-ui-line);
     color: var(--text-3);
   }
 
+  .row:has(.providerIcon) { align-items: start; }
+
   .providerHeadline {
-    display: grid;
-    grid-template-columns: 5.5rem 7.25rem minmax(0, 1fr);
+    display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-3);
-    min-inline-size: 0;
   }
 
   .providerName {
-    white-space: nowrap;
+    flex: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
-  .plannerInlineMeta {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
-
-  .plannerNote {
-    min-inline-size: 0;
-    font: var(--type-metadata);
-    color: var(--text-3);
-  }
-
-  .authenticationMethod {
-    min-inline-size: 0;
-    color: var(--text-3);
-    font: var(--type-code);
-    letter-spacing: var(--type-code-tracking);
-  }
+  .providerHeadline > .statusIndicator { flex: none; }
 
   .error {
     font: var(--type-metadata);
-    padding: var(--space-2);
-    border: 1px solid var(--error-border);
-    border-radius: var(--radius-md);
-    background: var(--error-soft);
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: var(--rule-h) solid var(--error);
+    border-radius: var(--radius-sm);
+    background: var(--surface-companion);
     color: var(--error-text);
   }
 
@@ -224,25 +208,58 @@
     flex: 1 1 auto;
   }
 
+  .brandName {
+    font: var(--type-wordmark);
+    letter-spacing: var(--type-wordmark-tracking);
+    color: var(--text);
+  }
+
+  .machineValue,
   .brandVersion,
-  .metadata dd {
+  .codeChip {
     font: var(--type-code);
     letter-spacing: var(--type-code-tracking);
     font-variant-numeric: tabular-nums;
+  }
+
+  .brandVersion {
     color: var(--text-2);
-    overflow-wrap: anywhere;
   }
 
   .copyDiagnostics {
     margin-inline-start: auto;
   }
 
-  .metadata dl {
-    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  .codeChip {
+    padding: var(--space-half) var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-code);
   }
 
-  .metadata dd {
-    text-align: end;
+  .command,
+  .updateControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .releaseStatus { overflow-wrap: anywhere; }
+
+  .releaseNotes {
+    padding-block: var(--space-2);
+    color: var(--text-2);
+    font: var(--type-content);
+    overflow-wrap: anywhere;
+  }
+
+  .releaseNotes summary {
+    cursor: pointer;
+  }
+
+  .releaseNotes > div {
+    margin-block-start: var(--space-2);
+    white-space: pre-wrap;
   }
 
   .mobileSurface {
@@ -267,6 +284,7 @@
   }
 
   .categoryRow {
+    border-radius: var(--radius-md);
     font-size: var(--font-step-3-size);
     min-block-size: calc(var(--rail-w-collapsed) + var(--space-3));
   }
@@ -276,16 +294,10 @@
       inline-size: 100%;
     }
 
-    .providerHeadline {
-      grid-template-columns: 4.75rem 6.75rem minmax(0, 1fr);
-      gap: var(--space-2);
-    }
-
     .controlRow {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-2);
-      padding-block: var(--space-3);
     }
 
     .controlRow > span:last-child {
@@ -299,78 +311,7 @@
 
     .controlRow:has(.providerIcon) > span:last-child {
       grid-column: 2;
+      justify-content: flex-end;
     }
-  }
-
-  /*
-   * ── The state chip: one weight for all five states ────────────────────────
-   *
-   * Owner preview feedback: the column of chips down the trailing edge was
-   * three different marks pretending to be one. astryx's own variants ship
-   * three different *recipes* — `success`/`error`/`info` are solid fills with
-   * white type, `warning` is a bright amber fill with near-black type
-   * (`--color-on-warning` is `#0A1317`), and `neutral` is a 10–20% wash of the
-   * text colour, which on this app's paper is barely a block at all. Read down
-   * the column, that is a scale of loudness the states do not have: `installed`
-   * looked like nothing happened, `unavailable` shouted louder than `crashed`.
-   *
-   * So every chip becomes the same *object* — a solid, deep fill with white
-   * type — and hue alone carries the difference, which is the only channel that
-   * was ever meant to. This is scoped token overrides on the badge itself, not
-   * a DOM change and not a fork: astryx paints each variant from a
-   * `--color-<variant>` / `--color-on-<variant>` pair, and a custom property
-   * declared on the element is resolved before that element's own
-   * `background-color` is picked. One class therefore restates all five pairs
-   * and each variant takes the one it already asked for.
-   *
-   * **Why raw `oklch()` and not new tokens.** These are five use-specific fills
-   * for one list on one pane, not new semantic steps: `--warn` and `--error`
-   * stay exactly what they are everywhere else in the app, and a global
-   * `--color-warning` / `--color-neutral` override would repaint every Badge
-   * and Button in the product to fix one column. `styles/track-grid.css`,
-   * `styles/xterm-view.css` and the chat rail's dot all write per-theme
-   * `oklch()` outside `tokens.css` for the same reason; this follows them, and
-   * writes the dark theme the same way they write theirs.
-   *
-   * **The ratios are measured, not asserted.** `tools/styles/check-contrast.mjs`
-   * reads these ten declarations out of this file and checks white against each
-   * fill in both themes, so lowering one of them reddens `lint:css`. The
-   * numbers in the comments below are what that gate prints.
-   *
-   * The hues:
-   *
-   * - `running` green — the one "everything is as asked" state, and the only
-   *   green in the column.
-   * - `crashed` red — something meant to be running is not.
-   * - `unavailable` **ochre, deliberately not red**: it is a connector's normal
-   *   terminal state (see `plugins.tsx`), so it may not join the error colour;
-   *   45° of hue off the red keeps the two apart now that both are solid.
-   * - `spawning` / `installing` / `installed` the accent — on the way to
-   *   running, see `stateVariant`.
-   * - `unknown` grey — a state this build has no word for. Solid, because a
-   *   wash reads as "nothing to see" and an unknown state is not that.
-   *
-   * Dark raises every fill by four to five points of lightness: a 45% block on
-   * the 24.5% ground is a smudge, and the chip has to read as a block on both
-   * grounds before its hue means anything.
-   */
-  .pluginStateChip {
-    /* white on fill: 7.03:1 */
-    --color-success: var(--chip-success);
-    --color-on-success: var(--chip-on-success);
-    /* 8.09:1 */
-    --color-error: var(--chip-error);
-    --color-on-error: var(--chip-on-error);
-    /* 7.27:1 */
-    --color-warning: var(--chip-warning);
-    --color-on-warning: var(--chip-on-warning);
-    /* 7.55:1 */
-    --color-accent: var(--chip-accent);
-    --color-on-accent: var(--chip-on-accent);
-    /* 7.75:1 — `neutral` takes its type from `--color-text-primary`, so that is
-       the name this pair has to restate. It is scoped to the chip, and the chip
-       has no other text in it. */
-    --color-neutral: var(--chip-neutral);
-    --color-text-primary: var(--chip-text-primary);
   }
 }

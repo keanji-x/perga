@@ -1,26 +1,42 @@
 @layer ui {
-  .indicator { display: inline-block; flex: none; inline-size: var(--dot-sm); block-size: var(--dot-sm); border-radius: var(--radius-pill); }
+  .dot {
+    display: inline-block;
+    flex: none;
+    inline-size: var(--dot-sm);
+    block-size: var(--dot-sm);
+    border-radius: var(--radius-pill);
+  }
+
   .unread { background: var(--accent); }
-  /* Amber is "waiting on you", red is "broken" — two hues far enough apart to
-     tell two 6px dots apart (#1722 decision (b)); the browser test pins the
-     hue distance. */
   .attention { background: var(--warn); }
   .failed { background: var(--error); }
+  .success { background: var(--success); }
+  .neutral { background: var(--text-4); }
+
   .working {
-    inline-size: 10px;
-    block-size: 10px;
-    border: 1.5px solid var(--text-4);
-    border-block-start-color: var(--text-2);
-    border-inline-end-color: var(--text-2);
-    animation: activity-turn 900ms linear infinite;
+    display: inline-block;
+    flex: none;
+    inline-size: var(--activity-arc-size);
+    block-size: var(--activity-arc-size);
+    color: var(--accent);
+    animation: activity-turn var(--motion-activity-spin) linear infinite;
   }
+
   .loading {
-    border-color: color-mix(in srgb, currentColor 30%, transparent);
+    display: inline-block;
+    flex: none;
+    inline-size: calc(var(--glyph-meta) - var(--space-half));
+    block-size: calc(var(--glyph-meta) - var(--space-half));
+    border-radius: var(--radius-pill);
+    border: var(--rule-marginalia) solid color-mix(in srgb, currentColor 30%, transparent);
     border-block-start-color: currentColor;
     border-inline-end-color: currentColor;
+    animation: activity-turn var(--motion-loading-spin) linear infinite;
   }
+
   @keyframes activity-turn { to { rotate: 360deg; } }
+
   @media (prefers-reduced-motion: reduce) {
-    .working { animation: none; }
+    .working, .loading { animation: none; }
   }
 }

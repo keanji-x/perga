@@ -1,5 +1,5 @@
 import { cleanup, render } from '@testing-library/react';
-import { BottomSheet, BottomSheetSwitcher } from '@astryxdesign/core/BottomSheet';
+import { PreviewTestSheet } from './test-sheet.spec.tsx';
 import { commands, page, userEvent } from 'vitest/browser';
 import { afterEach, it, expect, vi } from 'vitest';
 
@@ -10,17 +10,15 @@ afterEach(async () => { cleanup(); await commands.emulateReducedMotion(false); }
 
   it.each([
     [false, 'content'], [false, 'trigger'], [true, 'content'], [true, 'trigger'],
-  ] as const)('keeps the parent on portal-to-trigger return (scrim=%s focus=%s)', async (hasScrim, focus) => {
-    await commands.emulateReducedMotion(true);
+  ] as const)('keeps the parent on portal-to-trigger return (reduced=%s focus=%s)', async (reduced, focus) => {
+    await commands.emulateReducedMotion(reduced);
     await page.viewport(390, 844);
     const close = vi.fn();
-    render(<BottomSheetSwitcher activeSheet="reading" onActiveSheetChange={close} hasScrim={hasScrim}>
-      <BottomSheet sheetId="reading" label="Reading host" height="650px"><div style={{ padding: 32 }}>
+    render(<PreviewTestSheet open onCloseRequest={close}>
       <HoverPreview title="Return parent" trigger={activate => <button onClick={activate}>Return parent</button>}>
         <HoverPreview title="Return child" trigger={activate => <button onClick={activate}>Return child</button>}>Child body</HoverPreview>
       </HoverPreview>
-    </div></BottomSheet>
-    </BottomSheetSwitcher>);
+    </PreviewTestSheet>);
     const root = page.getByRole('button', { name: 'Return parent', exact: true });
     const host = root.element().closest('dialog')!;
     await expect.poll(() => host.getAnimations({ subtree: true }).every(animation => animation.playState !== 'running')).toBe(true);

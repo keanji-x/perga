@@ -74,6 +74,14 @@ const pergaPage = (items: unknown[], extra = {}) => ({
   state: 'idle', readonlyReason: null, canReopen: false, workerPaused: false, lastTurn: null, unknownDetail: null, mcpHealth: null, attachmentsSupported: false, items, ...extra,
 });
 
+it('projects a compaction as a quiet system event with its recorded epoch', () => {
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    { id: 1, sessionId: 'session', turnId: null, kind: 'epoch_boundary', createdAtMs: 2, payload: { reason: 'compacted', epoch: 2 } },
+  ]));
+  expect(buildConversationTranscript(page.items, null)).toMatchObject([
+    { id: 'system:epoch-1', author: 'system', label: 'Context compacted', text: 'Context compacted · Epoch 2', quiet: true },
+  ]);
+});
 it.each(['loaded', 'refreshed', 'cleared'])('projects %s memory context as a quiet system observation', (mode) => {
   const content = mode === 'cleared' ? 'Memory is now empty (previous entries were removed).' : `Memory context ${mode} (2 entries).`;
   const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([

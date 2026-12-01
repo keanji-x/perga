@@ -1,15 +1,15 @@
 // The conversation list module of a route's panel card: presentational, it fetches nothing and opens nothing.
 
 import { ListText } from '../../../ui/list-typography/public.tsx';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useState } from '../../../ui/state/public.ts';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ConversationGroups } from './groups.tsx';
-import { activityLabelOf, type CardActivity } from '../../../../../core/domain/activity.ts';
-import { conversationName, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
+import { activityLabelOf, activityOrder, type ActivityState, type CardActivity } from '../../../../../core/domain/activity.ts';
+import { conversationDisplayTitle, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { deriveConversationList } from '../../../../../core/view/conversation-list.ts';
-import { ContextIconSlot, ContextItem, ContextList } from '../../../ui/panel-card/context.tsx';
+import { ContextBranchToggle, ContextItem, ContextMoreRow } from '../../../ui/panel-card/context.tsx';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import styles from './list.module.css';
@@ -30,89 +30,190 @@ export type ChatListProps = Readonly<{
   awaitingInputIds?: ReadonlySet<string>;
   onOpen: (conversation: Conversation) => void;
   onArchive?: (cardId: string, archived: boolean) => Promise<void>;
+  onRequestRename?: (conversation: Conversation) => void;
 }>;
 
 export function ChatList({
-  conversations, cards, activeId = null, showTrack = true, onOpen, onArchive, unreadIds, awaitingInputIds, context = false, variant = 'panel',
+  conversations, cards, activeId = null, showTrack = true, onOpen, onArchive, onRequestRename, unreadIds, awaitingInputIds, context = false, variant = 'panel',
 }: ChatListProps) {
   const descriptionPrefix = useId();
   if (conversations.length === 0) return context ? null : <EmptyState variant="compact" icon={<Icon name="chat" />} title="No conversations yet" description="Conversations started here appear in this list." />;
 
-  const List = context ? ContextList : 'ul';
   const listClassName = variant === 'mobile-page' ? `${styles.list} ${styles.mobilePageList}` : styles.list;
   return (
     <ConversationGroups variant={variant} enabled={onArchive !== undefined || conversations.some(row => row.archivedAt != null)} conversations={conversations} emptyActive={context ? null : <EmptyState variant="compact" icon={<Icon name="chat" />} title="No active conversations" description="Active conversations appear here." />}>
-    {shown => <List className={context ? undefined : listClassName}>
-      {deriveConversationList({ conversations: shown, cards, unreadIds, awaitingInputIds }).map(({ conversation, activity, unread, name }) => {
-        const description = activity === 'working' ? null : activityLabelOf(activity);
-        const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
-        const active = conversation.id === activeId;
-        const trackTitle = conversation.trackTitle;
-        const turns = conversation.turns;
-        if (context) {
-          const role = conversation.isLead === true ? 'Lead' : CONVERSATION_KIND_LABEL[conversation.kind];
-          const contextDescription = [name === role ? null : role, description].filter(Boolean).join(' · ') || null;
-          return <li key={conversation.id}>
-          <ContextConversationItem conversation={conversation} onArchive={onArchive} icon={conversation.isLead === true ? 'tasks' : 'chat'} label={name}
-            trailing={activity === 'quiet' ? undefined : <ContextIconSlot><ActivityIndicator state={activity} /></ContextIconSlot>} unread={unread} selected={active} buttonProps={{
-            'aria-label': `Conversation ${name}${activity === 'working' ? ', working' : ''}`,
-            'aria-current': active ? 'true' : undefined,
-            'aria-describedby': contextDescription === null ? undefined : descriptionId,
-            title: `${role}: ${name}`,
-            onClick: () => onOpen(conversation),
-          }} metadata={contextDescription === null ? undefined : <span hidden id={descriptionId}>{contextDescription}</span>} />
-        </li>;
-        }
-        return (
-          <li key={conversation.id} className={`${styles.item} ${onArchive !== undefined && conversation.kind === 'agent' && conversation.isLead !== true ? styles.withActions : ''}`}>
-            <button
-              type="button"
-              data-nc-role="row"
-              className={`${styles.row} ${active ? styles.rowActive : ''}`}
-              aria-current={active ? 'true' : undefined}
-              aria-label={`Conversation ${name}`
-                + (showTrack && trackTitle !== undefined ? `, on ${trackTitle}` : '')
-                + (turns === undefined ? '' : `, ${turns} turns`)
-                + (activity === 'working' ? ', working' : '')}
-              aria-describedby={description === null ? undefined : descriptionId}
-              onClick={() => onOpen(conversation)}
-            >
-              <span className={styles.label}>
-                <ListText tone="group" emphasis={active ? 'selected' : undefined} className={styles.name}>{name}</ListText>
-                {showTrack && trackTitle !== undefined && (
-                  <ListText tone="secondary" className={styles.track}>{trackTitle}</ListText>
-                )}
-              </span>
-            </button>
-            {description !== null && <span hidden id={descriptionId}>{description}</span>}
-            {onArchive !== undefined && conversation.kind === 'agent' && conversation.isLead !== true && <ConversationArchiveAction conversation={conversation} onArchive={onArchive} className={styles.actions} triggerClassName={variant === 'mobile-page' ? styles.mobileActionButton : undefined} />}
-            {activity !== 'quiet' && <span className={styles.statusSlot} aria-hidden="true">
-              <ActivityIndicator state={activity} />
-            </span>}
-          </li>
-        );
-      })}
-    </List>}
+      {shown => {
+        const rows = deriveConversationList({ conversations: shown, cards, unreadIds, awaitingInputIds });
+        if (context) return <CompanionList rows={rows} activeId={activeId} onOpen={onOpen} onArchive={onArchive} onRequestRename={onRequestRename} descriptionPrefix={descriptionPrefix} />;
+        return <ul className={listClassName}>
+          {rows.map(({ conversation, activity, name }) => {
+            const description = activity === 'working' ? null : activityLabelOf(activity);
+            const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
+            const active = conversation.id === activeId;
+            const trackTitle = conversation.trackTitle;
+            const turns = conversation.turns;
+            const actions = rowActions(conversation, { onArchive, onRequestRename });
+            const hasActions = actions.onArchive !== undefined || actions.onRequestRename !== undefined;
+            return (
+              <li key={conversation.id} className={`${styles.item} ${hasActions ? styles.withActions : ''}`}>
+                <button
+                  type="button"
+                  data-nc-role="row"
+                  className={`${styles.row} ${active ? styles.rowActive : ''}`}
+                  aria-current={active ? 'true' : undefined}
+                  aria-label={`Conversation ${name}`
+                    + (showTrack && trackTitle !== undefined ? `, on ${trackTitle}` : '')
+                    + (turns === undefined ? '' : `, ${turns} turns`)
+                    + (activity === 'working' ? ', working' : '')}
+                  aria-describedby={description === null ? undefined : descriptionId}
+                  onClick={() => onOpen(conversation)}
+                >
+                  <span className={styles.label}>
+                    <ListText tone="group" activity={activity} emphasis={active ? 'selected' : undefined} className={styles.name}>{name}</ListText>
+                    {showTrack && trackTitle !== undefined && (
+                      <ListText tone="secondary" className={styles.track}>{trackTitle}</ListText>
+                    )}
+                  </span>
+                </button>
+                {description !== null && <span hidden id={descriptionId}>{description}</span>}
+                {hasActions && <ConversationActions conversation={conversation} {...actions} className={styles.actions} triggerClassName={variant === 'mobile-page' ? styles.mobileActionButton : undefined} />}
+                {activity !== 'quiet' && <span className={styles.statusSlot} aria-hidden="true">
+                  <ActivityIndicator state={activity} />
+                </span>}
+              </li>
+            );
+          })}
+        </ul>;
+      }}
     </ConversationGroups>
   );
 }
 
-/** Failed writes leave the row visible. */
-function ConversationArchiveAction({ conversation, onArchive, className, triggerClassName }: Readonly<{
+type ConversationRow = ReturnType<typeof deriveConversationList>[number];
+
+type RowActions = Readonly<{
+  onArchive: ChatListProps['onArchive'];
+  onRequestRename: ChatListProps['onRequestRename'];
+}>;
+
+type CompanionActions = RowActions & Readonly<{
+  activeId: string | null;
+  onOpen: ChatListProps['onOpen'];
+  descriptionPrefix: string;
+}>;
+
+function rowActions(conversation: Conversation, { onArchive, onRequestRename }: RowActions): RowActions {
+  const isSession = conversation.kind === 'agent';
+  return {
+    onArchive: isSession && conversation.isLead !== true ? onArchive : undefined,
+    onRequestRename: isSession ? onRequestRename : undefined,
+  };
+}
+
+const INITIAL_CHILDREN = 6;
+
+function CompanionList({ rows, ...actions }: CompanionActions & { rows: readonly ConversationRow[] }) {
+  const rootIds = new Set(rows
+    .filter(({ conversation }) => conversation.isLead === true || conversation.parentSessionId === undefined)
+    .map(({ conversation }) => conversation.id));
+  const childrenByParent = new Map<string, ConversationRow[]>();
+  const roots = rows.filter(row => {
+    const parentId = row.conversation.parentSessionId;
+    // Deeper descendants and children whose parent is outside this archive group remain reachable.
+    if (rootIds.has(row.conversation.id) || parentId === undefined || !rootIds.has(parentId)) return true;
+    const children = childrenByParent.get(parentId) ?? [];
+    children.push(row);
+    childrenByParent.set(parentId, children);
+    return false;
+  });
+  const branchOrder = (row: ConversationRow) => childrenByParent.get(row.conversation.id)
+    ?.reduce<number>((top, child) => Math.min(top, activityOrder[child.activity]), activityOrder[row.activity]) ?? activityOrder[row.activity];
+  roots.sort((a, b) => Number(b.conversation.isLead === true) - Number(a.conversation.isLead === true)
+    || branchOrder(a) - branchOrder(b));
+  return <ul className={styles.companionList}>
+    {roots.map(row => {
+      const children = childrenByParent.get(row.conversation.id);
+      return children === undefined
+        ? <li key={row.conversation.id}><CompanionRow row={row} {...actions} /></li>
+        : <CompanionBranch key={row.conversation.id} row={row} children={children} {...actions} />;
+    })}
+  </ul>;
+}
+
+function CompanionBranch({ row, children, ...actions }: CompanionActions & { row: ConversationRow; children: readonly ConversationRow[] }) {
+  const branchId = useId();
+  const activeChildIds = new Set(children.flatMap(({ conversation, activity }) =>
+    activityOrder[activity] <= activityOrder.working ? [conversation.id] : []));
+  const [previousActiveChildIds, setPreviousActiveChildIds] = useState(activeChildIds);
+  const [expanded, setExpanded] = useState(activeChildIds.size > 0);
+  const [showAll, setShowAll] = useState(false);
+  const newlyActive = [...activeChildIds].some(id => !previousActiveChildIds.has(id));
+  if (newlyActive || activeChildIds.size !== previousActiveChildIds.size) {
+    setPreviousActiveChildIds(activeChildIds);
+    if (newlyActive) setExpanded(true);
+  }
+  const ordered = children.toSorted((a, b) => activityOrder[a.activity] - activityOrder[b.activity]);
+  const childActivity = ordered[0].activity;
+  const bubbledFromChild = !expanded && activeChildIds.size > 0
+    && activityOrder[childActivity] < activityOrder[row.activity];
+  const childActivityTitle = bubbledFromChild ? `Active in child: ${ordered[0].name}` : undefined;
+  const activity = bubbledFromChild ? childActivity : row.activity;
+  const visibleLimit = Math.max(INITIAL_CHILDREN, activeChildIds.size);
+  const visible = showAll ? ordered : ordered.slice(0, visibleLimit);
+  const hiddenCount = ordered.length - visibleLimit;
+  return <li>
+    <CompanionRow row={row} activity={activity} childActivityTitle={childActivityTitle} count={expanded ? undefined : children.length}
+      disclosure={<ContextBranchToggle label={`Child conversations for ${row.name}`} title={childActivityTitle} controls={branchId} expanded={expanded}
+        onToggle={() => setExpanded(!expanded)} />} {...actions} />
+    <ul className={styles.companionList} id={branchId} hidden={!expanded}>
+      {expanded && visible.map(child => <li key={child.conversation.id}>
+        <CompanionRow row={child} child {...actions} />
+      </li>)}
+      {expanded && hiddenCount > 0 && <ContextMoreRow label={showAll ? 'Show fewer' : `Show ${hiddenCount} more`} onClick={() => setShowAll(!showAll)} />}
+    </ul>
+  </li>;
+}
+
+function CompanionRow({ row, activeId, onOpen, onArchive, onRequestRename, descriptionPrefix, child, count, disclosure, childActivityTitle, activity = row.activity }: CompanionActions & {
+  row: ConversationRow;
+  child?: boolean;
+  count?: number;
+  disclosure?: ReactNode;
+  childActivityTitle?: string;
+  activity?: ActivityState;
+}) {
+  const { conversation, name } = row;
+  const active = conversation.id === activeId;
+  const primary = conversation.isLead === true;
+  const role = primary ? 'Primary' : CONVERSATION_KIND_LABEL[conversation.kind];
+  const description = [name === role ? null : role, childActivityTitle ?? (activity === 'working' ? null : activityLabelOf(activity))].filter(Boolean).join(' · ');
+  const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
+  const suffix = childActivityTitle !== undefined ? 'Child active' : primary ? (count === undefined ? 'Primary' : `Primary · ${count}`) : count;
+  return <ContextConversationItem conversation={conversation} {...rowActions(conversation, { onArchive, onRequestRename })}
+    icon={primary ? 'primary' : 'chat'} label={name} companion={{ child, disclosure, suffix, activity }}
+    trailing={activity === 'quiet' ? undefined : <ActivityIndicator state={activity} />}
+    selected={active} buttonProps={{
+      'aria-label': `Conversation ${name}${row.activity === 'working' ? ', working' : ''}`,
+      'aria-current': active ? 'true' : undefined,
+      'aria-describedby': description ? descriptionId : undefined,
+      title: childActivityTitle ?? `${role}: ${name}`,
+      onClick: () => onOpen(conversation),
+    }} metadata={description ? <span hidden id={descriptionId}>{description}</span> : undefined} />;
+}
+
+function ConversationActions({ conversation, className, triggerClassName, ...actions }: RowActions & Readonly<{
   conversation: Conversation;
-  onArchive: (cardId: string, archived: boolean) => Promise<void>;
   className?: string;
   triggerClassName?: string;
 }>) {
-  const { pending, error, change } = useArchiveAction(conversation, onArchive);
-  const archived = conversation.archivedAt != null;
+  const { pending, error, menu } = useConversationMenu(conversation, actions);
   return <>
     <div className={className}>
       <DropdownMenu placement="below" alignment="end" button={{
-        label: `Actions for conversation: ${conversationName(conversation)}`, icon: <Icon name="more" size="sm" />,
+        label: `Actions for conversation: ${conversationDisplayTitle(conversation)}`, icon: <Icon name="more" size="sm" />,
         isIconOnly: true, variant: 'ghost', size: 'sm', isDisabled: pending, className: triggerClassName,
       }}>
-        <DropdownMenuItem label={archived ? 'Restore conversation' : 'Archive conversation'} onClick={() => { void change(); }} />
+        {menu}
       </DropdownMenu>
     </div>
     {error !== null && <p role="alert" className={styles.archiveError}>{error}</p>}
@@ -134,32 +235,24 @@ function useArchiveAction(conversation: Conversation, onArchive: ((cardId: strin
   return { pending, error, change };
 }
 
-/** Archived history stays readable; restoring does not create a replacement session. */
-export function ArchivedConversationNotice({ conversation, onArchive }: Readonly<{
-  conversation: Conversation;
-  onArchive?: (cardId: string, archived: boolean) => Promise<void>;
-}>) {
+function useConversationMenu(conversation: Conversation, { onArchive, onRequestRename }: RowActions) {
   const { pending, error, change } = useArchiveAction(conversation, onArchive);
-  return <div className={styles.archiveNotice}>
-    <p>This conversation is archived. Restore it to continue.</p>
-    {onArchive !== undefined && <button type="button" disabled={pending} onClick={() => { void change(); }}>
-      {pending ? 'Restoring…' : 'Restore conversation'}
-    </button>}
-    {error !== null && <p role="alert">{error}</p>}
-  </div>;
+  const menu = onArchive === undefined && onRequestRename === undefined ? undefined : <>
+    {onRequestRename !== undefined && <DropdownMenuItem label="Rename conversation"
+      isDisabled={pending} onClick={() => onRequestRename(conversation)} />}
+    {onArchive !== undefined && <DropdownMenuItem label={conversation.archivedAt != null ? 'Restore conversation' : 'Archive conversation'}
+      isDisabled={pending} onClick={() => { void change(); }} />}
+  </>;
+  return { pending, error, menu };
 }
 
-/** ContextItem owns the current row/menu/status geometry; this feature owns its action. */
-function ContextConversationItem({ conversation, onArchive, ...props }: React.ComponentProps<typeof ContextItem> & Readonly<{
+/** ContextItem owns the row geometry. Both list renderers share the same actions. */
+function ContextConversationItem({ conversation, onArchive, onRequestRename, ...props }: React.ComponentProps<typeof ContextItem> & RowActions & Readonly<{
   conversation: Conversation;
-  onArchive?: (cardId: string, archived: boolean) => Promise<void>;
 }>) {
-  const { pending, error, change } = useArchiveAction(conversation, onArchive);
-  const canArchive = onArchive !== undefined && conversation.kind === 'agent' && conversation.isLead !== true;
+  const { error, menu } = useConversationMenu(conversation, { onArchive, onRequestRename });
   return <>
-    <ContextItem {...props} menuLabel={`Actions for conversation: ${conversationName(conversation)}`}
-      menu={canArchive ? <DropdownMenuItem label={conversation.archivedAt != null ? 'Restore conversation' : 'Archive conversation'}
-        isDisabled={pending} onClick={() => { void change(); }} /> : undefined} />
+    <ContextItem {...props} menuLabel={`Actions for conversation: ${conversationDisplayTitle(conversation)}`} menu={menu} />
     {error !== null && <p role="alert" className={styles.archiveError}>{error}</p>}
   </>;
 }

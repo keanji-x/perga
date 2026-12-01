@@ -185,6 +185,33 @@ it('accepts drops, picker files and mixed clipboard images in a new conversation
   await expect.poll(() => transcriptImages().map(image => image.getAttribute('src'))).toEqual([mediaUrl]);
 });
 
+it('previews a submitted image-only draft before its conversation is created', async () => {
+  await page.viewport(1280, 900);
+  let respond!: (response: ApiTransportResponse) => void;
+  const heldCreation = new Promise<ApiTransportResponse>(resolve => { respond = resolve; });
+  const path = '/api/v1/tracks/daily/sessions';
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+    if (request.method === 'POST' && request.path === path) return heldCreation;
+  } });
+  const draft = page.getByRole('complementary', { name: 'Untitled', exact: true });
+  const posts = () => view.requests.filter(request => request.method === 'POST' && request.path === path);
+  try {
+    await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+    await expect.element(draft.getByRole('button', { name: 'Attach an image' })).toBeEnabled();
+    paste(composer().element(), screenshot(), true);
+    await expect.poll(() => previews().length).toBe(1);
+    const blobUrl = previews()[0].src;
+    await send();
+    await expect.poll(() => posts().length).toBe(1);
+    await expect.poll(() => draft.element().querySelector<HTMLImageElement>('[data-nc-turn-attachments] img')?.naturalWidth).toBe(320);
+    expect(draft.element().querySelector('[data-nc-turn-attachments] img')?.getAttribute('src')).toBe(blobUrl);
+  } finally {
+    cleanup();
+    respond(sessionReply(fixtureCreation(fixtureSession('image-draft', 'daily'))));
+    view.client.clear();
+  }
+});
+
 it('rejects unsupported, oversized and surplus images in a draft and releases its previews on close', async () => {
   const view = renderSessionFixture({ initial: '/track/daily?panel=conversations' });
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
@@ -356,18 +383,22 @@ it('shows inline composer previews without an external drawer and zooms any clic
   expect(group?.contains(previews()[0])).toBe(true);
   expect(field.parentElement?.contains(previews()[0])).toBe(false);
 
-  await page.getByRole('button', { name: 'Open Image 1' }).click();
+  const drawer = page.getByRole('complementary', { name: 'Daily Planner conversation', exact: true });
+  const imageTrigger = drawer.getByRole('button', { name: 'Open Image 1' });
+  await imageTrigger.click();
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).toBeVisible();
   await expect.element(page.getByRole('button', { name: 'Zoom', exact: true })).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).not.toBeInTheDocument();
+  await expect.element(drawer).toBeVisible();
+  await expect.element(imageTrigger).toHaveFocus();
   expect(previews()).toHaveLength(1);
 });
 
 it('pastes, previews, zooms, and sends an initial image from the New Track composer', async () => {
   await page.viewport(1280, 900);
   const createdTrack = fixtureTrack('created-track', { areaId: 'project-area', leadSessionId: 'created-lead' });
-  const createdLead = fixtureSession('created-lead', 'created-track', { title: 'Lead planner', isLead: true });
+  const createdLead = fixtureSession('created-lead', 'created-track', { title: 'Lead planner', isLead: true, status: 'queued' });
   const view = renderSessionFixture({
     initial: '/area/project-area/new',
     attachmentsSupported: true,
@@ -383,10 +414,7 @@ it('pastes, previews, zooms, and sends an initial image from the New Track compo
         return sessionReply([createdLead]);
       }
       if (request.method === 'GET' && request.path.startsWith('/api/v1/sessions/created-lead/items?')) {
-        return sessionReply(sessionPage(createdLead, [], null, undefined, true));
-      }
-      if (request.method === 'POST' && request.path === '/api/v1/sessions/created-lead/messages') {
-        return sessionReply(sessionInput('created-lead', 'init-msg'));
+        return sessionReply(sessionPage(createdLead, [savedItem(createdLead.id, 'init-msg', '')], null, undefined, true));
       }
       return undefined;
     },
@@ -404,19 +432,21 @@ it('pastes, previews, zooms, and sends an initial image from the New Track compo
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).not.toBeInTheDocument();
 
   await page.getByRole('button', { name: 'Create track' }).click();
-  await expect.poll(() => view.requests.some(request =>
-    request.method === 'POST' && request.path === '/api/v1/sessions/created-lead/messages')).toBe(true);
-  const initialSend = view.requests.find(request =>
-    request.method === 'POST' && request.path === '/api/v1/sessions/created-lead/messages')!;
-  const body = form(initialSend);
-  expect(payload(body)).toMatchObject({ content: '' });
+  await expect.poll(() => transcriptImages().length).toBe(1);
+  const posts = view.requests.filter(request => request.method === 'POST');
+  expect(posts.map(request => request.path)).toEqual(['/api/v1/tracks']);
+  const body = form(posts[0]);
+  expect(payload(body)).toMatchObject({ areaId: 'project-area' });
+  expect(payload(body)).not.toHaveProperty('prompt');
   expect((body.get('attachments') as File).name).toBe('screenshot.png');
 });
 
 it('renders inline composer attachments inside mobile sheet composer and opens portal lightbox', async () => {
   await page.viewport(390, 844);
-  renderSessionFixture({ initial: '/track/daily?panel=conversations', attachmentsSupported: true });
-  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  renderSessionFixture({ initial: '/track/daily', attachmentsSupported: true });
+  await page.getByRole('textbox', { name: 'Chat message', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true });
+  await expect.element(sheet).toBeVisible();
   await expect.element(composer()).toBeVisible();
   const attach = page.getByRole('button', { name: 'Attach an image' });
   await expect.element(attach).toBeEnabled();
@@ -428,10 +458,15 @@ it('renders inline composer attachments inside mobile sheet composer and opens p
   expect(document.querySelector('[data-nc-attachment-strip]')).not.toBeNull();
   expect(document.documentElement.scrollWidth).toBe(390);
 
-  await page.getByRole('button', { name: 'Open Image 1' }).click();
+  const imageTrigger = sheet.getByRole('button', { name: 'Open Image 1' });
+  await imageTrigger.click();
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('dialog', { name: 'Image 1' })).not.toBeInTheDocument();
+  await expect.element(sheet).toBeVisible();
+  await expect.element(imageTrigger).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(sheet).not.toBeInTheDocument();
 });
 
 it('sends an image-only message from the mobile Chat Sheet using its native Send button', async () => {
@@ -491,7 +526,7 @@ it.each(['Queue message', 'Send image'] as const)('queues from the icon-only %s 
   const composerBounds = composerGroup.element().getBoundingClientRect();
   expect(queueBounds.width).toBeCloseTo(queueBounds.height, 0);
   expect(queueBounds.width).toBeCloseTo(stopBounds.width, 0);
-  expect(Number.parseFloat(getComputedStyle(button).borderTopLeftRadius)).toBeGreaterThanOrEqual(queueBounds.width / 2);
+  expect(getComputedStyle(button).borderTopLeftRadius).toBe('8px');
   expect(queueBounds.left).toBeGreaterThanOrEqual(composer().element().getBoundingClientRect().right);
   expect(queueBounds.right).toBeLessThanOrEqual(stopBounds.left);
   for (const bounds of [queueBounds, stopBounds]) {

@@ -139,33 +139,12 @@ public sealed partial class TrackActor
             }
 
             if (TemplateReport.IsBlank(report))
-            {
-                var anchor = JsonSerializer.Serialize(_reports.CreateReadAnchor(), JsonHelpers.SerializerOptions);
-                reportMd = _policy is null
-                    ? $"The Report is empty. Commit directly with ReadAnchor `{anchor}` (no `report_read` needed), or apply a fitting template with `track_set` first and use its `reportAnchor`."
-                    : $"The Report is empty. Commit directly with ReadAnchor `{anchor}` (no `report_read` needed).";
-            }
-
-            var templateGuidance = _policy is null
-                ? "\n- **Structured or recurring work**: Templates are optional and composable (widgets, structured `data`, starter Flow, worker routing). If the task fits a repeatable workflow (e.g., structured engineering delivery, ongoing tracking, or periodic checks), check `template_list` before writing the first Report, resolve any task-specific inputs (`template_read` if needed), and apply a fit with `track_set`; skip templates for ad-hoc work."
-                : "\n- **Active template**: Keep structured facts in `data` (`data_patch`) and narrative in the Report without duplicating widget content. You may adjust or cancel seeded Flow nodes as needed.";
+                reportMd = "The Report is empty.";
 
             return $"""
                     You are the Lead Session for Perga Track `{TrackId}` (title: `{_track.Title}`).{BuildTrackOriginNote()}
 
-                    ## Workspace & Collaboration Model
-                    The user sees two surfaces side by side:
-                    - **Report** — the living deliverable where goals, plans, research, decisions, and current progress stay up to date.
-                    - **Conversation** — the working thread for discussion, clarification, coordination, and concise summaries pointing to the Report.
-
-                    ## How to Work
-                    - **Quick Q&A or unclear direction**: Reply concisely in Conversation and leave the Report unchanged.
-                    - **Substantive work (plans, analyses, decisions, implementation, progress)**: Work **Report-first**. Write or update the Report (`report_commit`) before ending the turn, give the Track a clear title (`track_rename`) if it is still untitled, and keep your Conversation reply brief with a pointer to the Report—do not bury lasting deliverables only in chat.{templateGuidance}
-                    - **Parallel work, independent review, gates, or schedules**: Use a child session (`session_create`) for lightweight collaboration, or declare formal multi-step tasks, reviews, watches, schedules, and independent child Tracks in Flow (`flow_commit`; Host file: `{_flowFileStore.GetFlowFilePath(TrackId)}`, `flowRev`: {_track.FlowRev}).
-
-                    ## Boundaries
-                    - You are the single authority over template binding and Flow orchestration on this Track; never stop, reset, or archive yourself.
-                    - Follow each tool's schema for exact parameters and receipts.
+                    {BuildLeadOperatingRules()}
 
                     ## Current Report
                     {reportMd}{templateDataSection}
@@ -185,6 +164,52 @@ public sealed partial class TrackActor
         return $"You are operating in Perga Track '{_track.Title}' ({TrackId}) as {role}.\n\n{sessionNote}\n\n## Current Report\n{reportMd}{templateDataSection}";
     }
 
+    private string BuildLeadOperatingRules()
+    {
+        var templateGuidance = _policy is null
+            ? "\n- **Structured or recurring work**: Templates are optional and composable (widgets, structured `data`, starter Flow, worker routing). If the task fits a repeatable workflow (e.g., structured engineering delivery, ongoing tracking, or periodic checks), check `template_list` before writing the first Report, resolve any task-specific inputs (`template_read` if needed), and apply a fit with `track_set`; skip templates for ad-hoc work."
+            : "\n- **Active template**: Keep structured facts in `data` (`data_patch`) and narrative in the Report without duplicating widget content. You may adjust or cancel seeded Flow nodes as needed.";
+        return $"""
+                ## Workspace & Collaboration Model
+                The user sees two surfaces side by side:
+                - **Report** — the primary deliverable for analysis, decisions, and current progress.
+                - **Conversation** — a brief intercom for a 2–4 sentence guide to the Report and any questions the user needs to answer.
+
+                ## How to Work
+                - **Report-first by default**: Write or update the Report with `report_commit` before ending the turn for any analysis, comparison, plan, design, decision, research finding, progress update, or multi-point structured output. Give an untitled Track a clear title with `track_rename`.
+                - **Trivial Q&A only**: Reply briefly in Conversation.{templateGuidance}
+                - **Parallel work, independent review, gates, or schedules**: Use a child session (`session_create`) for lightweight collaboration, or declare formal multi-step tasks, reviews, watches, schedules, and independent child Tracks in Flow (`flow_commit`; Host file: `{_flowFileStore.GetFlowFilePath(TrackId)}`, `flowRev`: {_track.FlowRev}).
+
+                ## Boundaries
+                - You are the single authority over template binding and Flow orchestration on this Track; never stop, reset, or archive yourself.
+                - Follow each tool's schema for exact parameters and receipts.
+                """;
+    }
+
+    private bool IsRegularLead(AgentSessionDto session) => session.IsLead && _memoryBinding is null;
+
+    private readonly record struct LeadReportState(int DocRev, long DataRev, int UnchangedTurns);
+    private LeadReportState _leadTurnsSinceLastReportWrite;
+
+    private LeadReportState? CaptureLeadReportStateCore(AgentSessionDto session)
+    {
+        if (!IsRegularLead(session))
+            return null;
+
+        var previous = _leadTurnsSinceLastReportWrite;
+        var docRev = _reports.Document.DocRev;
+        var dataRev = _track.DataRev;
+        return previous.DocRev == docRev && previous.DataRev == dataRev ? previous : new(docRev, dataRev, 0);
+    }
+
+    private void RecordCompletedLeadTurnCore(LeadReportState start)
+    {
+        var docRev = _reports.Document.DocRev;
+        var dataRev = _track.DataRev;
+        var unchangedTurns = start.DocRev == docRev && start.DataRev == dataRev ? start.UnchangedTurns + 1 : 0;
+        _leadTurnsSinceLastReportWrite = new(docRev, dataRev, unchangedTurns);
+    }
+
     private string BuildEpochSeedSystemPrompt(
         AgentSessionDto compactedSession,
         string latestReportMarkdown,
@@ -197,11 +222,12 @@ public sealed partial class TrackActor
                 ? $"Contract Subagent (BoundTaskId={boundTask.Id})"
                 : "Collaborative Subagent";
         var templateDataSection = BuildActiveTemplateDataSectionCore();
+        var leadRules = IsRegularLead(compactedSession) ? BuildLeadOperatingRules() + "\n\n" : string.Empty;
 
         return $"""
                 You are resuming Perga Track '{_track.Title}' ({TrackId}) as {role} in Epoch {compactedSession.Epoch}.{(compactedSession.IsLead ? BuildTrackOriginNote() : string.Empty)}
 
-                ## Latest Track Report
+                {leadRules}## Latest Track Report
                 {latestReportMarkdown}{templateDataSection}
 
                 ## Epoch {compactedSession.Epoch - 1} Handover Summary

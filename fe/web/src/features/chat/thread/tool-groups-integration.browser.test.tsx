@@ -38,13 +38,13 @@ describe('tool groups alongside quiet syncs and turn outcomes', () => {
   it('renders historical task lists as Read plan', () => {
     const tool = 'perga_task_ls';
     const shape = conversationToolShape(tool, {});
-    render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation}
+    render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation}
       turns={[{ ...activity('plan'), tool, verb: shape.done, target: shape.target }]} />);
     expect(screen.getByText('Read plan').checkVisibility()).toBe(true);
   });
 
   it('keeps quiet tools inside their own disclosure without joining ordinary groups across it', () => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
       activity('before-1'), activity('before-2'), wake,
       activity('quiet-1'), activity('quiet-2'), outcome('completed'),
       { id: 'you', author: 'you', text: 'Continue', atMs: 4 },
@@ -54,32 +54,32 @@ describe('tool groups alongside quiet syncs and turn outcomes', () => {
     expect(groups).toHaveLength(2);
     expect(groups[0]?.textContent).toContain('before-2');
     expect(groups[1]?.textContent).toContain('after-2');
-    const fold = container.querySelector<HTMLDetailsElement>('[data-nc-turn="quiet-sync"]')!;
+    const fold = container.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
     const quiet = screen.getByText('quiet-1');
-    expect(fold.open).toBe(false);
+    expect(fold.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     expect(fold.contains(quiet)).toBe(true);
     expect(quiet.checkVisibility()).toBe(false);
-    fireEvent.click(fold.querySelector('summary')!);
-    expect(fold.open).toBe(true);
+    fireEvent.click(fold.querySelector('button')!);
+    expect(fold.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
     expect(quiet.checkVisibility()).toBe(true);
     expect(fold.querySelector('[role="group"][aria-label="2 tool calls"]')).toBeNull();
     expect(container.querySelector('[data-nc-turn="outcome"]')).toBeNull();
   });
 
   it('keeps one live mark on the quiet summary even when its running tools are revealed', () => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} lastSessionTurn={RUNNING_TURN} turns={[
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} lastSessionTurn={RUNNING_TURN} turns={[
       wake, activity('quiet-done'), activity('quiet-running', 'running'),
     ]} />);
-    const fold = container.querySelector<HTMLDetailsElement>('[data-nc-turn="quiet-sync"]')!;
+    const fold = container.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
     expect(workingMarks()).toHaveLength(1);
-    expect(fold.querySelector('summary [data-nc-activity="working"]')).not.toBeNull();
-    fireEvent.click(fold.querySelector('summary')!);
+    expect(fold.querySelector('button [data-nc-activity="working"]')).not.toBeNull();
+    fireEvent.click(fold.querySelector('button')!);
     expect(workingMarks()).toHaveLength(1);
     expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull();
   });
 
   it.each(['completed', 'failed', 'interrupted'] as const)('treats a %s outcome as a tool-run boundary', (status) => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[
       activity('before-1'), activity('before-2'), outcome(status), activity('after-1'), activity('after-2'),
     ]} />);
     const toolGroups = screen.getAllByRole('group', { name: '2 tool calls' });

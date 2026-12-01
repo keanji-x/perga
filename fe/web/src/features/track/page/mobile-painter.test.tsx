@@ -2,7 +2,7 @@
 //
 // The mobile painter against `checkProjection`'s synthetic mount: this file checks the painter, not the page.
 
-import { render } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PanelRow, RowModuleView } from '../../../../../core/view/panel.ts';
@@ -33,8 +33,8 @@ const titled: PanelRow = {
   actions: [
     { kind: 'open-card', cardId: 'card-1', label: null, hint: null, description: null },
     {
-      kind: 'delete-card', cardId: 'card-1', label: 'Delete card Build log',
-      hint: 'Delete card', description: null,
+      kind: 'delete-card', cardId: 'card-1', label: 'Delete terminal Build log',
+      hint: 'Delete terminal', description: null,
     },
   ],
 };
@@ -51,7 +51,7 @@ const untitled: PanelRow = {
 };
 
 const cardsModule: RowModuleView = {
-  key: 'cards', title: 'Tools', empty: '还没有工具', rows: [titled, untitled],
+  key: 'cards', title: 'Terminals', empty: '还没有工具', rows: [titled, untitled],
 };
 const emptyCards: RowModuleView = { ...cardsModule, rows: [] };
 
@@ -383,12 +383,11 @@ describe('what the painted Tasks module does at PanelRow’s boundaries', () => 
 
   it('describes a statusless not-admitted row without showing the reason in its body', () => {
     const container = paint({ ...tasksModule, rows: [notAdmittedReason] });
-    const row = container.querySelector('[data-nc-row="block-11"]')!;
-    const control = row.querySelector('button')!;
+    const row = container.querySelector<HTMLElement>('[data-nc-row="block-11"]')!;
+    const control = within(row).getByRole('button', { name: 'lambda-rejected' });
     const described = control.getAttribute('aria-describedby')!;
     expect(container.ownerDocument.getElementById(described)?.textContent)
       .toBe('Not admitted · raise planner ceiling');
-    expect(control.textContent).toBe('lambda-rejected');
     expect(row.querySelector('[data-nc-status]')).toBeNull();
   });
 });
@@ -474,14 +473,12 @@ describe('what the painted Tasks module puts on screen', () => {
       .toBe('failed — track /tmp/alpha is not a git repository');
   });
 
-  /* Astryx lays the meta lane out as a sibling of the invisible button, so the phrase reaches the control as a description; the visible key stays the name. */
+  /* The visible key provides the name. The status phrase describes the control. */
   it('describes the row’s control with the whole status phrase', () => {
     const container = paint(tasksModule);
-    const row = container.querySelector('[data-nc-row="block-2"]');
-    const control = row?.querySelector('button');
-    expect(control, 'the Task row must generate a control to describe').not.toBeNull();
-    expect(control?.textContent).toBe('beta-gate');
-    const described = control?.getAttribute('aria-describedby') ?? null;
+    const row = container.querySelector<HTMLElement>('[data-nc-row="block-2"]')!;
+    const control = within(row).getByRole('button', { name: 'beta-gate' });
+    const described = control.getAttribute('aria-describedby');
     expect(described).not.toBeNull();
     /* Looked up by id, not selector: `useId` spells ids with characters a CSS selector would have to escape. */
     expect(container.ownerDocument.getElementById(described!)?.textContent)

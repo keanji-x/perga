@@ -18,6 +18,18 @@ using Perga.VcsKit;
 
 namespace Perga.Host.IntegrationTests.Fixtures;
 
+internal static class ReportStatePromptExtensions
+{
+    public static string WithoutReportState(this string prompt)
+    {
+        const string separator = "</report_state>\n\n";
+        var end = prompt.StartsWith("<report_state>", StringComparison.Ordinal)
+            ? prompt.IndexOf(separator, StringComparison.Ordinal)
+            : -1;
+        return end < 0 ? prompt : prompt[(end + separator.Length)..];
+    }
+}
+
 public sealed class AdvanceableTimeProvider : TimeProvider
 {
     private long _utcNowMs;

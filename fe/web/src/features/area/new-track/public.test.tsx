@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createStaticSource } from '@astryxdesign/core/Typeahead';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DirectoryListing } from '../../../ui/directory-browser/public.tsx';
@@ -141,7 +140,7 @@ describe('NewTrackForm asks only what the track starts from', () => {
   });
 
   it('updates the composer placeholder and field ARIA when mention triggers are added and removed', () => {
-    const trigger = { character: '@', searchSource: createStaticSource([]), onSelect: () => '' };
+    const trigger = { character: '@', menuLabel: 'Mention', search: () => [] };
     const { props, rerender } = renderForm();
     expect(screen.getByRole('textbox', { name: TASK_LABEL }).getAttribute('aria-multiline')).toBe('true');
     rerender(<NewTrackForm {...props} mentionTrigger={trigger} />);
@@ -155,7 +154,7 @@ describe('NewTrackForm asks only what the track starts from', () => {
   });
 
   it('does not swallow Enter or trap Tab when an unmarked static trigger settles empty', async () => {
-    const trigger = { character: '@', searchSource: createStaticSource([]), onSelect: () => '' };
+    const trigger = { character: '@', menuLabel: 'Mention', search: () => [] };
     const { onSubmit } = renderForm({ mentionTrigger: trigger });
     const field = screen.getByRole('combobox', { name: TASK_LABEL });
     await userEvent.type(field, 'Fix @unmatched');
@@ -167,23 +166,12 @@ describe('NewTrackForm asks only what the track starts from', () => {
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ message: 'Fix @unmatched' });
   });
 
-  it('preserves suppressed multi-word empty menus and marks custom empty nodes reliably', async () => {
-    const multiWord = { character: '@', hasMultiWordQuery: true, searchSource: createStaticSource([]), onSelect: () => '' };
-    const { props, rerender } = renderForm({ mentionTrigger: multiWord });
+  it('lets Tab leave a custom empty state', async () => {
+    const trigger = { character: '@', menuLabel: 'Mention', search: () => [], empty: <span>Nothing here</span> };
+    renderForm({ mentionTrigger: trigger });
     const field = screen.getByRole('combobox', { name: TASK_LABEL });
-    await userEvent.type(field, '@no match here');
-    expect(field.getAttribute('aria-expanded')).toBe('false');
-
-    const customEmpty = {
-      character: '@',
-      searchSource: createStaticSource([]),
-      emptySearchText: <span data-nc-empty-state={undefined}>Nothing here</span>,
-      onSelect: () => '',
-    };
-    rerender(<NewTrackForm {...props} mentionTrigger={customEmpty} />);
-    await userEvent.clear(field);
     await userEvent.type(field, '@missing');
-    expect(field.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Nothing here')).toBeTruthy();
     await userEvent.tab();
     expect(document.activeElement).not.toBe(field);
   });

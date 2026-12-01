@@ -28,6 +28,13 @@ public static class SystemEndpoints
         {
             return Results.Ok(releases.Reload(request.ReleaseId, request.WebBuildId));
         }).RequireAuthorization(PergaAuthPolicies.SystemManagementOnly).Produces<SystemReloadResponse>();
+        var updates = system.MapGroup("/updates").RequireAuthorization(PergaAuthPolicies.UserSession);
+        updates.MapPost("/check", async (SystemReleaseUpdater updater, CancellationToken ct) =>
+            TypedResults.Ok(await updater.CheckAsync(ct))).WithMetadata(new NoRequestBody());
+        updates.MapPost("/apply", async (SystemReleaseApplyRequest request, SystemReleaseUpdater updater, CancellationToken ct) =>
+            TypedResults.Accepted((string?)null, await updater.ApplyAsync(request, ct)))
+            .WithMetadata(new JsonRequestContract(typeof(SystemReleaseApplyRequest), IsOptional: false), new StrictRequest())
+            .Produces<SystemUpgradeHandoff>(202);
         system.MapGet("/auth-status", async (HttpContext ctx, IAuthStore store, TimeProvider time) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";

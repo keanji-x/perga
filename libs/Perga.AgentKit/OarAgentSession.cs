@@ -62,11 +62,15 @@ public sealed class OarAgentSession : IAgentSession
     private readonly string? _executableOverride;
     private readonly TimeSpan _handshakeTimeout;
     private readonly Action<OarAgentSession>? _onInitialized;
+    private readonly ISubprocessTransport _transport;
+    private readonly IReadOnlyCollection<string> _preservedEnvironmentKeys;
 
     private OarAgentSession(ISubprocessHandle process, HarnessLaunchSpec spec, string runtimeId,
         string? executableOverride, TimeSpan handshakeTimeout, Action<IAgentSession>? onDispose,
-        Action<OarAgentSession>? onInitialized)
+        Action<OarAgentSession>? onInitialized, ISubprocessTransport transport, IReadOnlyCollection<string> preservedEnvironmentKeys)
     {
+        _transport = transport;
+        _preservedEnvironmentKeys = preservedEnvironmentKeys;
         _launchSpec = spec;
         _runtimeId = runtimeId;
         _executableOverride = executableOverride;
@@ -101,12 +105,13 @@ public sealed class OarAgentSession : IAgentSession
         string? executableOverride,
         TimeSpan handshakeTimeout,
         Action<IAgentSession>? onDispose,
-        Action<OarAgentSession>? onInitialized = null,
-        ISubprocessTransport? transport = null)
+        Action<OarAgentSession>? onInitialized,
+        ISubprocessTransport transport,
+        IReadOnlyCollection<string> preservedEnvironmentKeys)
     {
-        var handle = (transport ?? LocalSubprocessTransport.Instance).StartInteractive(invocation);
+        var handle = transport.StartInteractive(invocation);
         return new OarAgentSession(handle, spec, oarRuntimeId,
-            executableOverride, handshakeTimeout, onDispose, onInitialized);
+            executableOverride, handshakeTimeout, onDispose, onInitialized, transport, preservedEnvironmentKeys);
     }
 
     public async Task InitializeAsync(CancellationToken ct)
@@ -436,6 +441,7 @@ public sealed class OarAgentSession : IAgentSession
         HarnessLaunchSpec spec, string oarRuntimeId, string? executableOverride, CancellationToken ct)
     {
         var (permissionEnv, permissionLaunchArgs) = ResolvePermissionPolicy(oarRuntimeId, spec.PermissionMode);
+        var shellEnv = await _transport.GetShellEnvironmentAsync(_preservedEnvironmentKeys, ct).ConfigureAwait(false);
 
         JsonElement result;
         try
@@ -451,6 +457,7 @@ public sealed class OarAgentSession : IAgentSession
                 ["executable"] = executableOverride,
                 ["mcpServers"] = SerializeMcpServers(spec.McpServers),
                 ["env"] = permissionEnv,
+                ["shellEnv"] = shellEnv,
                 ["launchArgs"] = permissionLaunchArgs,
 
             }, ct, observeResult: response =>

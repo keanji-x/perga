@@ -3,24 +3,21 @@ import { resolve } from 'node:path';
 import postcss from 'postcss';
 import { expect, it } from 'vitest';
 
-function layers(file: string, outer = ''): string[] {
-  const result: string[] = [];
-  const css = postcss.parse(readFileSync(resolve(import.meta.dirname, '../../web/src/styles', file), 'utf8'));
-  css.walkAtRules('import', rule => {
-    const target = /^"([^"]+)"/.exec(rule.params)?.[1] ?? '';
-    const layer = /layer\(([^)]+)\)/.exec(rule.params)?.[1] ?? '';
-    const effective = [outer, layer].filter(Boolean).join('.');
-    if (target === './vendor.css') result.push(...layers('vendor.css', effective));
-    else if (target === './astryx-theme.css') {
-      const bridge = postcss.parse(readFileSync(resolve(import.meta.dirname, '../../web/src/styles/astryx-theme.css'), 'utf8'));
-      const declared = new Set<string>();
-      bridge.walkAtRules('layer', rule => { declared.add([effective, rule.params].filter(Boolean).join('.')); });
-      result.push(...declared);
-    }
-    else if (!target.startsWith('.')) result.push(effective);
-  });
-  return result;
+function css(file: string) {
+  return postcss.parse(readFileSync(resolve(import.meta.dirname, '../../web/src/styles', file), 'utf8'));
 }
-it('places vendor libraries and the Astryx bridge in their declared top-level layers', () => {
-  expect(layers('entry.css')).toEqual(['astryx', 'vendor', 'vendor', 'astryx']);
+
+it('imports the vendor aggregate without an outer layer and puts its libraries in the vendor layer', () => {
+  const aggregateImports: string[] = [];
+  css('entry.css').walkAtRules('import', rule => {
+    if (rule.params.startsWith('"./vendor.css"')) aggregateImports.push(rule.params);
+  });
+  expect(aggregateImports).toEqual(['"./vendor.css"']);
+
+  const imports: string[] = [];
+  css('vendor.css').walkAtRules('import', rule => { imports.push(rule.params); });
+  expect(imports).toEqual([
+    '"@xterm/xterm/css/xterm.css" layer(vendor)',
+    '"katex/dist/katex.min.css" layer(vendor)',
+  ]);
 });

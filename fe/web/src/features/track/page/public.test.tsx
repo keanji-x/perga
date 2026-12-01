@@ -8,7 +8,7 @@ import { NEUTRAL_ACTIVITY } from '../../../../../core/domain/track.ts';
 import { deriveTrackPageView } from '../../../../../core/view/track-page.ts';
 import { Dialog } from '../../../ui/dialog/public.tsx';
 import { TrackPage, type TrackPageProps } from './public.tsx';
-import { openInventoryDisclosures, manualCard as card, renderPage, track } from './test-fixtures.tsx';
+import { openInventoryDisclosures, terminalFixture, renderPage, track } from './test-fixtures.tsx';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -24,12 +24,13 @@ it('leaves Escape to a dialog above an open panel', async () => {
 
 async function openCards(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Tools' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Terminals' }));
   openInventoryDisclosures(document.body);
 }
 
 async function openDesktopTrackActions(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
+  await screen.findByRole('menu', { name: /^Track actions for / });
 }
 
 describe('TrackPage header', () => {
@@ -39,19 +40,15 @@ describe('TrackPage header', () => {
     expect(screen.queryAllByRole('status', { name: 'Track closed' })).toHaveLength(0);
   });
 
-  it('paints one activity indicator beside the title, from the overlay rather than the open/closed state', () => {
-    const view = renderPage({ track: track({ working: false }) });
-    expect(view.container.querySelector('[data-nc-activity]')).toBeNull();
-    cleanup();
-    const working = renderPage({ track: track({ closedAt: 5, working: true }) });
-    expect(working.container.querySelectorAll('[data-nc-activity]')).toHaveLength(1);
-    expect(working.container.querySelector('[data-nc-activity="working"]')?.closest('h1, div')?.contains(
-      screen.getByRole('button', { name: 'Rename track' }),
-    )).toBe(true);
-    cleanup();
-    const failed = renderPage({ track: track({ attention: 'failed' }) });
-    expect(failed.container.querySelectorAll('[data-nc-activity]')).toHaveLength(1);
-    expect(failed.container.querySelector('[data-nc-activity="failed"]')).toBeTruthy();
+  it('keeps the masthead and running head still while a Track is working', () => {
+    const view = renderPage({
+      track: track({ title: 'Ship the rewrite', closedAt: 5, working: true, updatedAt: Date.UTC(2026, 10, 29, 12) }),
+      areaName: 'Perga Core',
+    });
+    expect(screen.getByRole('button', { name: 'Rename track' }).textContent).toBe('Ship the rewrite');
+    expect(screen.getByText('Perga Core')).toBeTruthy();
+    expect(screen.getByText(/^Updated 2026-11-/)).toBeTruthy();
+    expect(view.container.querySelector('[data-nc-activity="working"]')).toBeNull();
   });
 
   it('shows the Closed badge on a closed track', () => {
@@ -63,7 +60,7 @@ describe('TrackPage header', () => {
     const onReopenTrack = vi.fn();
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true, onReopenTrack });
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: /Reopen/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Reopen/ }));
     expect(onReopenTrack).toHaveBeenCalledOnce();
   });
 
@@ -75,12 +72,11 @@ describe('TrackPage header', () => {
 
     const trigger = screen.getByRole('button', { name: /^Track actions for / });
     await userEvent.click(trigger);
-    await userEvent.click(screen.getByRole('menuitem', { name: /Reopen/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Reopen/ }));
     expect(onReopenTrack).toHaveBeenCalledOnce();
 
-    const desktopMenu = screen.getByRole('menu', { name: /^Track actions for /, hidden: true });
-    const repeatedAction = within(desktopMenu)
-      .getByRole('menuitem', { name: /Reopen/, hidden: true });
+    await openDesktopTrackActions();
+    const repeatedAction = await screen.findByRole('menuitem', { name: /Reopen/ });
     expect(repeatedAction.getAttribute('aria-disabled')).toBe('true');
     repeatedAction.click();
     expect(onReopenTrack).toHaveBeenCalledOnce();
@@ -97,7 +93,7 @@ describe('TrackPage header', () => {
     renderPage({ canCloseTrack: true, onCloseTrack });
     await openDesktopTrackActions();
     expect(screen.queryByRole('menuitem', { name: /Reopen/ })).toBeNull();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
     expect(onCloseTrack).toHaveBeenCalledOnce();
   });
 
@@ -105,7 +101,7 @@ describe('TrackPage header', () => {
     renderPage({ canCloseTrack: false });
     await openDesktopTrackActions();
     expect(screen.queryByRole('menuitem', { name: 'Close' })).toBeNull();
-    expect(screen.getByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
   });
 
   it('deduplicates Close while the first request is pending', async () => {
@@ -115,9 +111,9 @@ describe('TrackPage header', () => {
     renderPage({ canCloseTrack: true, onCloseTrack });
 
     await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
-    const desktopMenu = screen.getByRole('menu', { name: /^Track actions for /, hidden: true });
-    const repeatedAction = within(desktopMenu).getByRole('menuitem', { name: 'Close', hidden: true });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
+    await openDesktopTrackActions();
+    const repeatedAction = await screen.findByRole('menuitem', { name: 'Close' });
     expect(repeatedAction.getAttribute('aria-disabled')).toBe('true');
     repeatedAction.click();
     expect(onCloseTrack).toHaveBeenCalledOnce();
@@ -133,7 +129,7 @@ describe('TrackPage header', () => {
     const onCloseTrack = vi.fn();
     renderPage({ canCloseTrack: true, onCloseTrack });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Close' }));
     expect(onCloseTrack).toHaveBeenCalledOnce();
   });
 
@@ -141,7 +137,7 @@ describe('TrackPage header', () => {
     const onReopenTrack = vi.fn();
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true, onReopenTrack });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Reopen' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Reopen' }));
     expect(onReopenTrack).toHaveBeenCalledOnce();
   });
 
@@ -155,16 +151,6 @@ describe('TrackPage header', () => {
     expect(screen.queryByRole('button', { name: 'Back to area' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Back to track' })).toBeNull();
-  });
-
-  it('puts Back on the page title row when the card grid is open', async () => {
-    const onCloseBoard = vi.fn();
-    renderPage({
-      board: <div data-nc-card-grid="">grid</div>,
-      onCloseBoard,
-    });
-    await userEvent.click(screen.getByRole('button', { name: 'Back to track' }));
-    expect(onCloseBoard).toHaveBeenCalledOnce();
   });
 
   it.each([undefined, 'docs/README.md'])('labels desktop and mobile file Back with %s', async backLabel => {
@@ -181,12 +167,6 @@ describe('TrackPage header', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('makes the compact header return an open overlay to the Report', async () => {
-    const onCloseBoard = vi.fn();
-    renderPage({ board: <div>file</div>, onCloseBoard });
-    await userEvent.click(screen.getByRole('button', { name: 'Back to Report' }));
-    expect(onCloseBoard).toHaveBeenCalledOnce();
-  });
 });
 
 describe('TrackPage task inventory', () => {
@@ -216,16 +196,12 @@ describe('TrackPage task inventory', () => {
   });
 
   /* A row's indicator is the kernel's per-card verdict; a task is keyed by its worker card, so a task with none has no indicator. */
-  it('card and task rows paint activity.cards, not runtime status', () => {
+  it('terminal and task rows paint activity.cards, not runtime status', () => {
     const cards = [
-      card({ id: 'busy', title: 'Busy worker', kind: 'codex',
-        terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } }),
-      card({ id: 'stale', title: 'Stale worker', kind: 'codex',
-        terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } }),
-      card({ id: 'asking', title: 'Asking worker', kind: 'claude',
-        terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } }),
-      card({ id: 'independent', title: 'Independent stale resource', kind: 'terminal',
-        terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } }),
+      terminalFixture({ id: 'asking', title: 'Asking worker',
+        status: 'running' }),
+      terminalFixture({ id: 'independent', title: 'Independent stale resource',
+        status: 'running' }),
     ];
     const tasks = [
       running('impl', 'running', 'busy'),
@@ -236,7 +212,7 @@ describe('TrackPage task inventory', () => {
       } },
     ];
     const { container } = renderPage({
-      cards, tasks,
+      terminals: cards, tasks,
       track: track({ cards: { busy: 'working', asking: 'input' } }),
     }); openInventoryDisclosures(document.body);
     const desktop = container.querySelector('[data-nc-desktop-panel]')!;
@@ -261,17 +237,13 @@ describe('TrackPage task inventory', () => {
     });
   });
 
-  it('card and task rows speak the kernel verdict', () => {
+  it('terminal and task rows speak the kernel verdict', () => {
     const cards = [
-      card({ id: 'busy', title: 'Busy worker', kind: 'codex',
-        terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } }),
-      card({ id: 'broken', title: 'Broken worker', kind: 'claude',
-        terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'failed' } }),
-      card({ id: 'quiet', title: 'Quiet card', kind: 'terminal' }),
+      terminalFixture({ id: 'quiet', title: 'Quiet card' }),
     ];
     const tasks = [running('impl', 'running', 'busy'), running('doc', 'failed', 'broken'), task('plain', 'ready')];
     const { container } = renderPage({
-      cards, tasks,
+      terminals: cards, tasks,
       track: track({ cards: { busy: 'working', broken: 'failed' } }),
     }); openInventoryDisclosures(document.body);
     const desktop = container.querySelector('[data-nc-desktop-panel]')!;
@@ -292,7 +264,7 @@ describe('TrackPage task inventory', () => {
   it('has no Folder module: nobody chooses a track cwd any more', () => {
     renderPage({ tasks: [] });
     expect(screen.queryByText('Folder')).toBeNull();
-    expect(within(screen.getByRole('region', { name: 'Workbench' })).getByRole('heading', { name: 'Workbench' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Terminals' })).getByRole('heading', { name: 'Terminals' })).toBeTruthy();
   });
 
   it('says no tasks are declared yet when the report has none', () => {
@@ -328,7 +300,7 @@ describe('TrackPage task inventory', () => {
   /* The visible word is `aria-hidden`; the same complete phrase stays on the reveal control's accessible description. */
   it('keeps the full status on the reveal control without a duplicate status graphic', () => {
     const { container } = renderPage({
-      existingCardIds: new Set(['card-9', 'card-4']),
+      existingSessionIds: new Set(['card-9', 'card-4']),
       tasks: [
         running('alpha', 'running', 'card-9', 'terminal'),
         running('beta', 'pending', null),
@@ -352,7 +324,7 @@ describe('TrackPage task inventory', () => {
     };
     const { container } = renderPage({
       tasks: [running('alpha', 'running', 'card-9', 'terminal'), queued],
-      existingCardIds: new Set(['card-9']),
+      existingSessionIds: new Set(['card-9']),
     }); openInventoryDisclosures(document.body);
     const inventory = container.querySelector('[data-nc-module="work"]');
     expect(inventory).not.toBeNull();
@@ -374,7 +346,7 @@ describe('TrackPage task inventory', () => {
      in its tooltip and the row control's accessible description. */
   it('shows only the failed word and keeps its reason on hover and the reveal description', () => {
     const { container } = renderPage({
-      existingCardIds: new Set(['card-9', 'card-4']),
+      existingSessionIds: new Set(['card-9', 'card-4']),
       tasks: [
         running('alpha', 'running', 'card-9', 'terminal'),
         running('delta', 'failed', 'card-4', 'codex', 'track 9a4c is not a git repository'),
@@ -389,7 +361,6 @@ describe('TrackPage task inventory', () => {
       .toBe('failed — track 9a4c is not a git repository');
   });
 
-  /* Astryx lays the mobile row's meta lane out as a sibling of its invisible button, so the phrase arrives as the control's accessible description. */
   it('gives the mobile Task row the same reason, as its control’s description', () => {
     const { container } = renderPage({
       tasks: [running('delta', 'failed', 'card-4', 'codex', 'track 9a4c is not a git repository')],
@@ -397,8 +368,7 @@ describe('TrackPage task inventory', () => {
     });
     const row = container.querySelector('[data-nc-mobile-panel] [data-nc-row="b-delta"]');
     expect(row, 'the mobile task row must be on the page').not.toBeNull();
-    const control = within(row as HTMLElement).getByRole('button');
-    expect(control.textContent).toBe('delta');
+    const control = within(row as HTMLElement).getByRole('button', { name: 'delta' });
     const described = control.getAttribute('aria-describedby');
     expect(described, 'the mobile reveal control must carry a description').not.toBeNull();
     expect(document.getElementById(described!)?.textContent)
@@ -411,21 +381,10 @@ describe('TrackPage task inventory', () => {
     expect(screen.queryAllByRole('img', { name: /^Status: / })).toEqual([]);
   });
 
-  it('opens the executor from the item menu without revealing the task', async () => {
-    const onOpenCard = vi.fn();
-    const onOpenTask = vi.fn();
-    renderPage({ tasks: [running('alpha', 'running', 'card-9', 'terminal')], existingCardIds: new Set(['card-9']), onOpenCard, onOpenTask });
-    fireEvent.click(screen.getByRole('button', { name: 'Progress' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for alpha' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'View execution' }));
-    expect(onOpenCard).toHaveBeenCalledWith('card-9');
-    expect(onOpenTask).not.toHaveBeenCalled();
-  });
-
   it('reveals the block from the row even when the task has a worker card', async () => {
     const onOpenCard = vi.fn();
     const onOpenTask = vi.fn();
-    renderPage({ tasks: [running('alpha', 'running', 'card-9', 'terminal')], existingCardIds: new Set(['card-9']), onOpenCard, onOpenTask });
+    renderPage({ tasks: [running('alpha', 'running', 'card-9', 'terminal')], existingSessionIds: new Set(['card-9']), onOpenCard, onOpenTask });
     fireEvent.click(screen.getByRole('button', { name: 'Progress' }));
     await userEvent.click(screen.getByRole('button', { name: 'alpha' }));
     expect(onOpenTask).toHaveBeenCalledWith('b-alpha');
@@ -472,14 +431,14 @@ describe('TrackPage card inventory', () => {
       onOpenTask,
     });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Tools' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Tasks' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Conversations' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Tasks' }));
+    expect(await screen.findByRole('menuitem', { name: 'Terminals' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Tasks' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Conversations' })).toBeTruthy();
+    expect(await screen.findByRole('menuitem', { name: 'Delete track' })).toBeTruthy();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Tasks' }));
     openInventoryDisclosures(document.body);
     expect(screen.getByRole('heading', { name: 'Tasks' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Tools' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Terminals' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'mobile-layout' }));
     expect(onOpenTask).toHaveBeenCalledWith('task-1');
   });
@@ -502,7 +461,7 @@ describe('TrackPage card inventory', () => {
     expect(onOpenTask).toHaveBeenCalledTimes(1);
   });
 
-  const MENU_CARDS = [card({ id: 'card-1', kind: 'terminal', title: 'Build log' })];
+  const MENU_CARDS = [terminalFixture({ id: 'card-1', title: 'Build log' })];
   const MENU_TASKS: readonly ReportTaskRow[] = [{
     blockId: 'block-1', key: 'alpha-impl', state: 'ready', declaration: null,
     status: null, statusDetail: null, kind: 'codex', workerCardId: null, pendingReason: null,
@@ -510,15 +469,15 @@ describe('TrackPage card inventory', () => {
 
   it('offers exactly the derived row modules, in the derivation’s order', async () => {
     renderPage({
-      cards: MENU_CARDS,
+      terminals: MENU_CARDS,
       tasks: MENU_TASKS,
       outlineItems: [{ blockId: 'section-1', label: 'What changed', excerpt: '', number: 1, children: [] }],
     });
-    const modules = deriveTrackPageView({ existingCardIds: new Set(MENU_CARDS.map(card => card.id)), cards: MENU_CARDS, tasks: MENU_TASKS, activity: NEUTRAL_ACTIVITY, openableCards: new Set(['card-1']) }).rowModules;
+    const modules = deriveTrackPageView({ existingSessionIds: new Set(['card-9']), terminals: MENU_CARDS, tasks: MENU_TASKS, activity: NEUTRAL_ACTIVITY }).rowModules;
     expect(modules.length).toBeGreaterThan(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
       'Outline',
       ...modules.map((module) => module.title),
       'Conversations',
@@ -527,13 +486,13 @@ describe('TrackPage card inventory', () => {
   });
 
   it('and each of those entries opens the module it names', async () => {
-    const modules = deriveTrackPageView({ existingCardIds: new Set(MENU_CARDS.map(card => card.id)), cards: MENU_CARDS, tasks: MENU_TASKS, activity: NEUTRAL_ACTIVITY, openableCards: new Set(['card-1']) }).rowModules;
+    const modules = deriveTrackPageView({ existingSessionIds: new Set(['card-9']), terminals: MENU_CARDS, tasks: MENU_TASKS, activity: NEUTRAL_ACTIVITY }).rowModules;
     for (const [index, module] of modules.entries()) {
       /* No `outlineItems`, so the derived entries start the list and their menu
          position is their index in `rowModules`. */
-      const { container } = renderPage({ cards: MENU_CARDS, tasks: MENU_TASKS });
+      const { container } = renderPage({ terminals: MENU_CARDS, tasks: MENU_TASKS });
       await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-      await userEvent.click(screen.getAllByRole('menuitem')[index]);
+      await userEvent.click((await screen.findAllByRole('menuitem'))[index]);
       const painted = container.querySelector('[data-nc-mobile-panel] [data-nc-module]');
       expect(painted?.getAttribute('data-nc-module'), `menu entry ${index}`).toBe(module.key);
       cleanup();
@@ -543,7 +502,7 @@ describe('TrackPage card inventory', () => {
   /* A panel value the renderer does not special-case must reach the row-module lookup, not a trailing Conversations arm; the cast hands in an out-of-union value that `asMobilePanel` would fold to `null` in production. */
   it('routes an unrecognised panel value into the row-module lookup, not Conversations', () => {
     const unknown = 'no-such-module' as NonNullable<TrackPageProps['panel']>;
-    expect(() => renderPage({ cards: MENU_CARDS, tasks: MENU_TASKS, panel: unknown }))
+    expect(() => renderPage({ terminals: MENU_CARDS, tasks: MENU_TASKS, panel: unknown }))
       .toThrow('the track page view has no no-such-module module');
   });
 
@@ -557,7 +516,7 @@ describe('TrackPage card inventory', () => {
       onOpenOutline,
     });
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Outline' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Outline' }));
     expect(screen.getByRole('heading', { name: 'Outline' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Read path benchmark' }));
     expect(onOpenOutline).toHaveBeenCalledWith('benchmark');
@@ -576,20 +535,20 @@ describe('TrackPage card inventory', () => {
     await userEvent.click(reportChat!);
     expect(onQuickChat).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole('button', { name: 'Track actions' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Conversations' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Conversations' }));
     expect(screen.getByRole('heading', { name: 'Conversations' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Previous conversation' })).toBeTruthy();
     expect(document.querySelector('[data-nc-mobile-report-chat]')).toBeNull();
   });
 
   it('treats the compact inventory as a pushed page with an explicit return to Report', async () => {
-    const { container } = renderPage({ cards: [card({ id: 'k1', title: 'Build log' })] });
+    const { container } = renderPage({ terminals: [terminalFixture({ id: 'k1', title: 'Build log' })] });
     const panel = container.querySelector('[data-nc-mobile-page]');
     expect(panel?.getAttribute('data-nc-mobile-page')).toBe('closed');
 
     await openCards();
     expect(panel?.getAttribute('data-nc-mobile-page')).toBe('open');
-    expect(screen.getByRole('heading', { name: 'Tools' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Terminals' })).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'Back to Report' }));
     expect(panel?.getAttribute('data-nc-mobile-page')).toBe('closed');
@@ -609,27 +568,27 @@ describe('TrackPage card inventory', () => {
   it('renders whatever panel it is handed, and closes when that becomes null', () => {
     const props = {
       mobilePanelObscured: false,
-      track: track(), cards: [card({ id: 'k1', title: 'Build log' })], existingCardIds: new Set(['k1']), tasks: [], openableCards: new Set(['k1']),
+      track: track(), terminals: [terminalFixture({ id: 'k1', title: 'Build log' })], existingSessionIds: new Set(['k1']), tasks: [],
       canReopenTrack: false, canCloseTrack: false, onRenameTrack: vi.fn(), closedControl: { pending: false, setClosed: () => Promise.resolve(true), feedback: { error: null, clear: () => undefined, run: () => Promise.resolve(true) } }, onDeleteTrack: vi.fn(), onTrackDeleted: vi.fn(),
     };
     const { container, rerender } = render(<TrackPage {...props} panel="cards" />);
     expect(container.querySelector('[data-nc-mobile-page]')?.getAttribute('data-nc-mobile-page')).toBe('open');
-    expect(screen.getByRole('heading', { name: 'Tools' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Terminals' })).toBeTruthy();
     rerender(<TrackPage {...props} panel={null} />);
     expect(container.querySelector('[data-nc-mobile-page]')?.getAttribute('data-nc-mobile-page')).toBe('closed');
   });
 
   it('folds the empty Workbench and describes it when expanded', async () => {
-    renderPage({ cards: [] });
-    const workbench = screen.getByRole('button', { name: 'Workbench' });
+    renderPage({ terminals: [] });
+    const workbench = screen.getByRole('button', { name: 'Terminals' });
     expect(workbench.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('No tools yet')).toBeNull();
+    expect(screen.queryByText('No terminals yet')).toBeNull();
     await userEvent.click(workbench);
-    expect(screen.getByText('No tools yet')).toBeTruthy();
+    expect(screen.getByText('No terminals yet')).toBeTruthy();
   });
 
   it('labels a card by its title and keeps the kind beside it', () => {
-    renderPage({ cards: [card({ id: 'k1', kind: 'terminal', title: 'Build log' })] });
+    renderPage({ terminals: [terminalFixture({ id: 'k1', title: 'Build log' })] });
     expect(screen.getByText('Build log')).toBeTruthy();
     expect(screen.getByText('terminal')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Build log$/ })).toBeTruthy();
@@ -638,7 +597,7 @@ describe('TrackPage card inventory', () => {
   it('invokes onOpenCard with the wire id', async () => {
     const onOpenCard = vi.fn();
     renderPage({
-      cards: [card({ id: 'k1', kind: 'terminal', title: 'Build log' })],
+      terminals: [terminalFixture({ id: 'k1', title: 'Build log' })],
       onOpenCard,
     });
     await userEvent.click(screen.getByRole('button', { name: /^Build log/ }));
@@ -647,7 +606,7 @@ describe('TrackPage card inventory', () => {
 
   it('offers no card control on the mobile page: the row is text, not a landing', async () => {
     const onOpenCard = vi.fn();
-    renderPage({ cards: [card({ id: 'k1', title: 'Build log' })], onOpenCard });
+    renderPage({ terminals: [terminalFixture({ id: 'k1', title: 'Build log' })], onOpenCard });
     await openCards();
     const panel = document.querySelector('[data-nc-mobile-panel]');
     expect(panel?.textContent).toContain('Build log');
@@ -658,43 +617,21 @@ describe('TrackPage card inventory', () => {
     expect(document.querySelector('[data-nc-mobile-page]')?.getAttribute('data-nc-mobile-page')).toBe('closed');
   });
 
-  it('falls back to the kind when a card has no title', () => {
-    const { container } = render(<TrackPage
-      mobilePanelObscured={false}
-      track={track()}
-      cards={[card({ id: 'k1', kind: 'notes', title: null })]}
-      tasks={[]}
-      openableCards={new Set(['k1'])}
-      canReopenTrack={false}
-      canCloseTrack={false}
-      onRenameTrack={vi.fn()}
-      closedControl={{ pending: false, setClosed: () => Promise.resolve(true), feedback: { error: null, clear: () => undefined, run: () => Promise.resolve(true) } }}
-      onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingCardIds={new Set(["k1"])}
-    />);
-    expect(container.textContent).toContain('notes');
-    expect(screen.getAllByText('notes').length).toBe(1);
-  });
-
-  it('does not invent server ownership for non-removable panels', () => {
-    renderPage({ cards: [card({ id: 'k1', removable: false }), card({ id: 'k2', removable: true })] });
-    expect(screen.queryByText('kernel-owned')).toBeNull();
-  });
-
   it('offers no delete when the caller supplies no onDeleteCard', () => {
-    renderPage({ cards: [card({ id: 'k1', title: 'Build log' })] });
-    expect(screen.queryByRole('button', { name: 'Delete card Build log' })).toBeNull();
+    renderPage({ terminals: [terminalFixture({ id: 'k1', title: 'Build log' })] });
+    expect(screen.queryByRole('button', { name: 'Delete terminal Build log' })).toBeNull();
   });
 
   it('invokes onDeleteCard with the wire id of the row it sits on', async () => {
     const onDeleteCard = vi.fn<NonNullable<TrackPageProps['onDeleteCard']>>();
     const onOpenCard = vi.fn();
     renderPage({
-      cards: [card({ id: 'k1', title: 'Build log' }), card({ id: 'k2', title: 'Notes' })],
+      terminals: [terminalFixture({ id: 'k1', title: 'Build log' }), terminalFixture({ id: 'k2', title: 'Notes' })],
       onDeleteCard,
       onOpenCard,
     });
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Notes' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete card Notes' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete terminal Notes' }));
     expect(onDeleteCard).toHaveBeenCalledWith('k2', expect.objectContaining({ kind: 'anchor' }));
     const origin = onDeleteCard.mock.calls[0][1];
     if (origin.kind !== 'anchor') throw new Error('Expected the owned context row source');
@@ -704,25 +641,8 @@ describe('TrackPage card inventory', () => {
     expect(onOpenCard).not.toHaveBeenCalled();
   });
 
-  it('withholds the delete on a kernel-owned card even when onDeleteCard is supplied', () => {
-    renderPage({
-      cards: [
-        card({ id: 'k1', title: 'Track report', removable: false }),
-        card({ id: 'k2', title: 'Build log', removable: true }),
-      ],
-      onDeleteCard: vi.fn(),
-    });
-    expect(screen.queryByRole('button', { name: 'Delete card Track report' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Actions for Build log' })).toBeTruthy();
-  });
-
-  it('names the delete after the kind when the card has no title', () => {
-    renderPage({ cards: [card({ id: 'k1', kind: 'notes', title: null })], onDeleteCard: vi.fn() });
-    expect(screen.getByRole('button', { name: 'Actions for notes' })).toBeTruthy();
-  });
-
   it('does not apologise for unbuilt slices in the card panel', () => {
-    const { container } = renderPage({ cards: [card({ id: 'k1' })] });
+    const { container } = renderPage({ terminals: [terminalFixture({ id: 'k1' })] });
     expect(container.textContent).not.toMatch(/later slice/i);
   });
 });
@@ -736,7 +656,7 @@ describe('TrackPage delete', () => {
   it('uses the shared destructive copy', async () => {
     renderPage();
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     expect(screen.getByRole('dialog', { name: 'Delete this track?' })).toBeTruthy();
     expect(screen.getByText(/This cannot be undone/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete track' })).toBeTruthy();
@@ -746,7 +666,7 @@ describe('TrackPage delete', () => {
     const onDeleteTrack = vi.fn();
     renderPage({ onDeleteTrack });
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(onDeleteTrack).not.toHaveBeenCalled();
@@ -756,7 +676,7 @@ describe('TrackPage delete', () => {
     const onDeleteTrack = vi.fn(() => Promise.resolve());
     renderPage({ onDeleteTrack });
     await openDesktopTrackActions();
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete track' }));
     expect(onDeleteTrack).toHaveBeenCalledTimes(1);
     await screen.findByRole('button', { name: /^Track actions for / });
@@ -770,10 +690,6 @@ describe('the desktop Planner entry', () => {
     expect(screen.queryByRole('button', { name: 'Discuss' })).toBeNull();
   });
 
-  it('keeps the execution board header focused on returning to the report', () => {
-    renderPage({ onReply: vi.fn(), onCloseBoard: vi.fn(), board: <div>Worker output</div> });
-    expect(screen.queryByRole('button', { name: 'Discuss' })).toBeNull();
-  });
 });
 
 it('does not mount the mobile Chat entry on desktop', () => {

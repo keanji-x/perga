@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ApiRequest, ApiTransportPort, ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { createAppRouter } from '../router/public.tsx';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { withReadReceipts } from '../providers/read-receipts-fixture.tsx';
 
@@ -53,7 +52,7 @@ function setup(path: string, areaName = AREA.name, onRequest: (request: ApiReque
   }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }),
-    client, cards: bootTestCardRuntime() });
+    client });
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   const view = render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
     <RouterProvider router={router} />
@@ -179,7 +178,10 @@ it('uses Escape to close Planner before its Conversations page', async () => {
   await page.viewport(390, 844);
   const router = setup('/track/w1');
   await router.navigate({ to: '/track/w1', search: { panel: 'conversations' } });
-  await page.getByRole('button', { name: /Design review/ }).click();
+  const conversations = await page.getByRole('heading', { name: 'Conversations', exact: true }).findElement();
+  const panel = conversations.closest('[data-nc-mobile-page="open"]')!;
+  const plannerRow = page.elementLocator(panel).getByRole('button', { name: /^Conversation Design review(?:,|$)/ });
+  await plannerRow.click();
   await page.getByRole('button', { name: 'Close conversation', exact: true }).findElement();
   await page.elementLocator(document.querySelector('[data-nc-mobile-chat-panel]')!).getByRole('heading', { name: 'Design review', exact: true }).findElement();
   await userEvent.keyboard('{Escape}');
@@ -187,7 +189,7 @@ it('uses Escape to close Planner before its Conversations page', async () => {
   expect(router.state.location.search).toHaveProperty('panel', 'conversations');
   await expect.element(page.getByRole('heading', { name: 'Conversations', exact: true })).toBeVisible();
   await expect.poll(() => document.querySelector('[data-nc-mobile-chat-panel]')?.closest('dialog')?.open).toBe(false);
-  await expect.poll(() => document.activeElement).toBe(await page.getByRole('button', { name: /Design review/ }).findElement());
+  await expect.poll(() => document.activeElement).toBe(await plannerRow.findElement());
   await userEvent.keyboard('{Escape}');
   await settlePaint();
   expect(router.state.location.search).not.toHaveProperty('panel');
@@ -450,7 +452,7 @@ describe('Unified mobile headers', () => {
     await record('new-track', (await page.getByRole('button', { name: 'Switch area, Product' }).findElement()).closest('header')!);
     await router.navigate({ to: '/track/w1' });
     await router.navigate({ to: '/track/w1', search: { panel: 'cards' } });
-    await record('cards', (await page.getByRole('heading', { name: 'Tools', exact: true }).findElement()).closest('header')!);
+    await record('terminals', (await page.getByRole('heading', { name: 'Terminals', exact: true }).findElement()).closest('header')!);
     await page.getByRole('button', { name: 'Back to Report' }).click();
     await router.navigate({ to: '/track/w1', search: { panel: 'conversations' } });
     await record('conversations', (await page.getByRole('heading', { name: 'Conversations', exact: true }).findElement()).closest('header')!);
@@ -467,12 +469,14 @@ describe('Unified mobile headers', () => {
     expect(frames).toHaveLength(8);
   });
 
-  it('uses one shared header on a cold card view instead of stacking the shell and card headers', async () => {
+  it('keeps one Report header on a cold mobile terminal link', async () => {
     await page.viewport(390, 844);
-    setup('/track/w1?card=terminal');
-    const back = await page.getByRole('button', { name: 'Back to Report', exact: true }).findElement();
+    const router = setup('/track/w1?card=terminal');
+    await expect.poll(() => router.history.location.href).toBe('/track/w1');
+    const back = await page.getByRole('button', { name: 'Back to Focus', exact: true }).findElement();
     const header = back.closest('header')!;
     expect(header.getBoundingClientRect().y).toBe(0);
+    await expect.element(page.getByRole('heading', { name: 'Findings', exact: true })).toBeVisible();
     const painted = [...document.querySelectorAll('[data-nc-mobile-header]')]
       .filter((element) => element.getBoundingClientRect().height > 0);
     expect(painted).toHaveLength(1);
@@ -581,7 +585,7 @@ describe('shared desktop primary header', () => {
     expect(getComputedStyle(today.parentElement!).borderBlockEndWidth).toBe('0px');
     header.parentElement!.setAttribute('data-nc-scrolled', '');
     await settlePaint();
-    expect(getComputedStyle(header).borderBlockEndColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(header).borderBlockEndColor).toBe('rgba(0, 0, 0, 0)');
     const scroller = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
     expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
     const folders = rail.querySelector('[aria-label^="area "]')!.parentElement!;

@@ -1,10 +1,9 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import { useRef, type Ref } from 'react';
 import { flushSync } from 'react-dom';
-import { Divider } from '@astryxdesign/core/Divider';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { Divider } from '../../../ui/divider/public.tsx';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
+import { EllipsizedText } from '../../../ui/typography/public.tsx';
 
 import type { TrackWorkspaceOptions } from '../../../../../core/domain/track.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
@@ -42,6 +41,19 @@ export type RepoPillProps = Readonly<{
   onClear: () => void;
 }>;
 
+export function repoLabelParts({ value, targetLabel, isolation, workspaceOptions, workspaceOptionId }: Pick<
+  RepoPillProps, 'value' | 'targetLabel' | 'isolation' | 'workspaceOptions' | 'workspaceOptionId'
+>) {
+  const modeLabel = workspaceOptions?.options.find((option) => option.id === workspaceOptionId)?.label
+    ?? (workspaceOptions === undefined && isolation === 'none' ? 'Direct' : undefined);
+  return folderLabelParts({
+    value,
+    controlLabel: 'Repo',
+    showLabel: true,
+    modeSuffix: value !== '' ? [targetLabel, modeLabel].filter(Boolean).join(' · ') : targetLabel,
+  });
+}
+
 export function RepoPill({
   buttonId,
   buttonRef,
@@ -73,18 +85,11 @@ export function RepoPill({
     className: styles.trigger,
   };
   const folderBound = value !== '';
-  const modeLabel = workspaceOptions?.options.find((option) => option.id === workspaceOptionId)?.label
-    ?? (workspaceOptions === undefined && isolation === 'none' ? 'Direct' : undefined);
-  const { visibleLabel, accessibleName } = folderLabelParts({
-    value,
-    controlLabel: 'Repo',
-    showLabel: true,
-    modeSuffix: folderBound ? [targetLabel, modeLabel].filter(Boolean).join(' · ') : targetLabel,
-  });
+  const { visibleLabel, accessibleName } = repoLabelParts({ value, targetLabel, isolation, workspaceOptions, workspaceOptionId });
 
   const selectedMark = (
     <>
-      <AstryxIcon icon="check" size="sm" color="accent" />
+      <Icon name="check" size="sm" tone="accent" />
       <VisuallyHidden>Selected</VisuallyHidden>
     </>
   );
@@ -97,9 +102,9 @@ export function RepoPill({
         ...triggerProps,
         label: accessibleName,
         children: (
-          <Text key={visibleLabel} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!open}>
+          <EllipsizedText key={visibleLabel} tooltip={!open}>
             {visibleLabel}
-          </Text>
+          </EllipsizedText>
         ),
       }}
     >

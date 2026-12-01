@@ -63,8 +63,9 @@ export function EventBridge({ client, stream, syncEventVersion, dbInstanceId, cu
     }
     const unsubscribe = stream.onFrame((frame) => {
       const current = latest.current;
-      if (frame.type === 'event' && frame.event.ev === 'system.upgrade_status' && frame.meta.eventVersion <= syncEventVersion) {
-        upgradeStore?.acceptStatus(frame.event.data);
+      if (frame.type === 'event' && frame.meta.eventVersion <= syncEventVersion) {
+        if (frame.event.ev === 'system.upgrade_status') upgradeStore?.acceptStatus(frame.event.data);
+        if (frame.event.ev === 'system.upgrade_result') upgradeStore?.acceptReceipt(frame.event.data);
       }
       const reduction = reduceEventFrame(state, frame, current.context ?? trackLookupContext(current.client));
       state = reduction.state;

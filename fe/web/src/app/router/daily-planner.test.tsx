@@ -1,6 +1,7 @@
-import { cleanup,screen,waitFor,within } from '@testing-library/react';
+import { act,cleanup,screen,waitFor,within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach,expect,it } from 'vitest';
+import { queryKeys } from '../providers/query-keys.ts';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 
 afterEach(cleanup);
@@ -29,6 +30,48 @@ it('uses the real Planner and opens cited reports from the daily homepage withou
 it('keeps historical daily links readable without a second date toolbar', async () => {
   renderDailyFixture({ initial: '/?day=2026-10-03' });
   await screen.findByText('No daily Track was created for this date.');
+});
+
+it('reads the calendar on return even within the shared query freshness window', async () => {
+  const date = '2026-10-04';
+  let title = 'Original schedule';
+  const { client, router } = renderDailyFixture({
+    initial: `/?day=${date}`,
+    reply: request => {
+      if (!request.path.startsWith('/api/v1/today/calendar?')) return undefined;
+      const { searchParams } = new URL(request.path, 'http://fixture');
+      return { status: 200, statusText: 'OK', body: {
+        today: date, timeZone: 'UTC', start: searchParams.get('start'), end: searchParams.get('end'), days: [],
+        schedules: [{ id: 'schedule', date, trackId: 'project', trackTitle: 'Project evidence', title, scheduleKind: 'once',
+          cronExpr: null, timezone: 'UTC', nextFireAtMs: Date.parse(`${date}T14:30:00Z`), state: 'active' }],
+      } };
+    },
+  });
+  client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } });
+  await screen.findByText('Original schedule');
+  await act(async () => { await router.navigate({ to: '/track/$trackId', params: { trackId: 'project' } }); });
+  await screen.findByText('Release is ready.');
+
+  title = 'Updated schedule';
+  await act(async () => { await router.navigate({ to: '/', search: { day: date } }); });
+  await screen.findByText('Updated schedule');
+});
+
+it('resolves the new server day when returning to Today across midnight', async () => {
+  let daily = { date: '2026-10-04', timeZone: 'UTC', trackId: 'daily' };
+  const { client, router } = renderDailyFixture({
+    reply: request => request.path === '/api/v1/today/daily'
+      ? { status: 200, statusText: 'OK', body: daily } : undefined,
+  });
+  client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } });
+  await screen.findByText('Prioritize the release.', { exact: false });
+  await act(async () => { await router.navigate({ to: '/track/$trackId', params: { trackId: 'project' } }); });
+  await screen.findByText('Release is ready.');
+
+  daily = { ...daily, date: '2026-10-05', trackId: 'project' };
+  await act(async () => { await router.navigate({ to: '/' }); });
+  await screen.findByRole('region', { name: 'Calendar' });
+  await waitFor(() => expect(client.getQueryData(queryKeys.dailyPlanner('today'))).toEqual(daily));
 });
 
 it('shows the existing history retry in Today when conversation history cannot load', async () => {

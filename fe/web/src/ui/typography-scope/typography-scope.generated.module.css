@@ -1,9 +1,8 @@
 /* Generated from theme.config.json. Run npm run theme:generate; do not edit. */
 @layer ui {
   .scope {
-    --font-display: var(--font-sans);
-    --font-numeric: var(--font-sans);
     --font-code: var(--font-mono);
+    --font-wordmark: "Newsreader", "Noto Serif SC", var(--font-serif);
     --type-ui: 400 0.875rem/1.25rem var(--font-sans);
     --type-ui-family: var(--font-sans);
     --type-detail: 400 1rem/1.5rem var(--font-sans);
@@ -14,6 +13,12 @@
     --type-navigation-label-family: var(--font-sans);
     --type-reading: 400 1rem/1.5rem var(--font-serif);
     --type-reading-family: var(--font-serif);
+    --type-prose-document: 400 0.96875rem/1.7825rem var(--font-serif);
+    --type-prose-document-family: var(--font-serif);
+    --type-prose-compact: 400 0.8875rem/1.562rem var(--font-serif);
+    --type-prose-compact-family: var(--font-serif);
+    --type-mono-meta: 400 0.6875rem/1rem var(--font-mono);
+    --type-mono-meta-family: var(--font-mono);
     --type-chapter: 400 1.25rem/1.75rem var(--font-serif);
     --type-chapter-family: var(--font-serif);
     --type-table: 400 0.875rem/1.25rem var(--font-sans);
@@ -26,10 +31,6 @@
     --type-code-family: var(--font-mono);
     --type-content: 400 0.875rem/1.25rem var(--font-sans);
     --type-content-family: var(--font-sans);
-    --type-metric: 500 1.25rem/1.75rem var(--font-sans);
-    --type-metric-family: var(--font-sans);
-    --type-metric-primary: 500 2.1875rem/2.5rem var(--font-sans);
-    --type-metric-primary-family: var(--font-sans);
     --type-heading: 600 1.25rem/1.75rem var(--font-serif);
     --type-heading-family: var(--font-serif);
     --type-subheading: 500 1.125rem/1.625rem var(--font-serif);
@@ -40,13 +41,17 @@
     --type-interface-heading-family: var(--font-sans);
     --type-empty-heading: 400 1.25rem/1.75rem var(--font-serif);
     --type-empty-heading-family: var(--font-serif);
-    --type-display-title: 500 1.75rem/2.25rem var(--font-sans);
-    --type-display-title-family: var(--font-sans);
     --type-compact-metadata: 400 0.75rem/0.75rem var(--font-sans);
     --type-compact-metadata-family: var(--font-sans);
     --type-code-detail: 400 1rem/1.5rem var(--font-mono);
     --type-code-detail-family: var(--font-mono);
     --type-input: 400 1rem/1.5rem var(--font-sans);
     --type-input-family: var(--font-sans);
+    --type-wordmark: 500 1.1875rem/1.5rem var(--font-serif);
+    --type-wordmark-family: var(--font-serif);
+    --type-eyebrow: 500 0.65625rem/1rem var(--font-mono);
+    --type-eyebrow-family: var(--font-mono);
+    --type-companion: 400 0.78125rem/1rem var(--font-sans);
+    --type-companion-family: var(--font-sans);
   }
 }

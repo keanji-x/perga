@@ -1,4 +1,3 @@
-import { terminalPanelItem } from '../../../../core/domain/panel-item.ts';
 import '../../styles/entry.css';
 import { cleanup, render } from '@testing-library/react';
 import { page } from 'vitest/browser';
@@ -10,7 +9,7 @@ import { makeDesktopPainter, paintDesktopPanel } from '../../features/track/page
 import { ChatList } from '../../features/chat/list/public.tsx';
 import { PanelCard } from '../../ui/panel-card/public.tsx';
 import { SidebarFixture as Sidebar } from './sidebar-fixture.tsx';
-import { withFontRoleProbe } from '../../../../tools/styles/font-role-fixture.ts';
+import { fontRoleSnapshot, withFontRoleProbe } from '../../../../tools/styles/font-role-fixture.ts';
 import { readReceiptsFixture } from '../providers/read-receipts-fixture.tsx';
 
 const receipts = readReceiptsFixture();
@@ -25,27 +24,28 @@ function draw(selected = false) {
     pinnedAt: null, closedAt: null, createdAt: 1, updatedAt: 1, ...NEUTRAL_ACTIVITY,
   }));
   const view = deriveTrackPageView({
-    existingCardIds: new Set(['card-0', 'card-1']),
-    cards: ['Card first', 'Card second'].map((title, i) => terminalPanelItem({
+    existingSessionIds: new Set(['card-0', 'card-1']),
+    terminals: ['Card first', 'Card second'].map((title, i) => ({
       id: `card-${i}`, trackId: 'track-0', title, cwd: '/tmp', status: 'running', createdAtMs: 1,
-    }, i)),
+    })),
     tasks: ['Task first', 'Task second'].map((key, i) => ({
       blockId: `task-${i}`, key, state: 'ready', declaration: null, status: 'running', statusDetail: null,
       kind: 'codex', workerCardId: null, pendingReason: null,
     })),
     activity: NEUTRAL_ACTIVITY,
-    openableCards: new Set(),
   });
   render(receipts.wrap(<div style={{ display: 'flex', gap: 32 }}>
     <div style={{ inlineSize: 240, background: 'var(--surface-navigation)' }}><Sidebar areas={[area]} tracksByArea={new Map([[area.id, tracks]])}
       tracks={tracks} currentPath={selected ? '/track/track-0' : '/'} onGo={vi.fn()} onRequestCreateArea={vi.fn()} onRequestEditArea={vi.fn()}
       onDeleteArea={vi.fn()} onNewTrack={vi.fn()} onSetPinned={vi.fn()} onDeleteTrack={vi.fn()}
       onOpenSettings={vi.fn()} onOpenPlugins={vi.fn()} onSignOut={vi.fn()} collapsed={false} onToggleCollapsed={vi.fn()} /></div>
-    <div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ progressDisclosure: { open: true, onOpenChange: vi.fn() }, taskSummary: '2',
-      cardEntries: <ChatList activeId={selected ? 'chat-0' : null} showTrack={false} onOpen={vi.fn()} cards={{}}
+    <div style={{ inlineSize: 300 }}><PanelCard>
+      {paintDesktopPanel(makeDesktopPainter({ progressDisclosure: { open: true, onOpenChange: vi.fn() }, taskSummary: '2' }),
+        { ...view, rowModules: view.desktop.rowModules })}
+      <ChatList activeId={selected ? 'chat-0' : null} showTrack={false} onOpen={vi.fn()} cards={{}}
         conversations={['Chat first', 'Chat second'].map((title, i) => ({ provider: 'codex' as const, id: `chat-${i}`, trackId: 'track-0', title,
-          isLead: false, kind: 'agent', state: 'idle', updatedAt: 1 }))} />,
-    }), { ...view, rowModules: view.desktop.rowModules })}</PanelCard></div>
+          isLead: false, kind: 'agent', state: 'idle', updatedAt: 1 }))} />
+    </PanelCard></div>
   </div>));
   return { tracks };
 }
@@ -53,11 +53,6 @@ function element(node: HTMLElement | null) {
   expect(node).not.toBeNull();
   return node!;
 }
-function typography(node: HTMLElement) {
-  const style = getComputedStyle(node);
-  return [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight, style.letterSpacing, style.color];
-}
-
 it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side panels', async theme => {
   await page.viewport(1400, 900);
   draw(); document.documentElement.dataset.theme = theme;
@@ -70,19 +65,22 @@ it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side p
     });
   };
   expect(getComputedStyle(name).fontFamily).toBe(getComputedStyle(primary[0]).fontFamily);
-  expect(getComputedStyle(name).fontSize).toBe('13px');
+  expect(getComputedStyle(name).fontSize).toBe(fontRoleSnapshot('--type-companion', document.documentElement).fontSize);
   for (const node of primary) assertRole(node, '--type-content');
   const group = element(document.querySelector<HTMLElement>('[title="Work"]'));
   assertRole(group, '--type-content');
   assertRole(element(document.querySelector<HTMLElement>('[title="Today"]')), '--type-content');
   const inventoryGroup = element(document.querySelector<HTMLElement>('[data-nc-work-inventory] h2'));
   assertRole(inventoryGroup, '--type-metadata');
-  expect(typography(element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"] > span > span')))).toEqual(typography(primary[0]));
-  const workbenchTitle = element(document.querySelector<HTMLElement>('section[aria-label="Workbench"] h2'));
+  const chat = element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"] > span > span'));
+  assertRole(chat, '--type-ui');
+  const quietInk = render(<span style={{ color: 'var(--text-3)' }} />).container.firstElementChild!;
+  expect(getComputedStyle(chat).color).toBe(getComputedStyle(quietInk).color);
+  const workbenchTitle = element(document.querySelector<HTMLElement>('section[aria-label="Terminals"] h2'));
   const progressTitle = element(document.querySelector<HTMLElement>('[data-nc-work-inventory] h2'));
-  expect(workbenchTitle.textContent).toBe('Workbench');
+  expect(workbenchTitle.textContent).toBe('Terminals');
   expect(progressTitle.textContent).toBe('Progress');
-  assertRole(workbenchTitle, '--type-metadata');
+  assertRole(element(workbenchTitle.querySelector('button')), '--type-companion');
   assertRole(progressTitle, '--type-metadata');
 
 });
@@ -103,8 +101,8 @@ it('uses configured sidebar density and uses compact single-line contextual tool
   expect(today.getBoundingClientRect().height).toBeCloseTo(30, 0);
   expect(recipes.getBoundingClientRect().height).toBeCloseTo(30, 0);
   expect(area.getBoundingClientRect().height).toBeCloseTo(30, 0);
-  const panelHeader = element(document.querySelector<HTMLElement>('[data-nc-module="cards"] section[aria-label="Workbench"] h2')).parentElement!;
-  expect(element(document.querySelector<HTMLElement>('[data-nc-module="cards"] [data-nc-card-inventory]')).getBoundingClientRect().top
+  const panelHeader = element(document.querySelector<HTMLElement>('[data-nc-module="cards"] section[aria-label="Terminals"] h2')).parentElement!;
+  expect(element(document.querySelector<HTMLElement>('[data-nc-module="cards"] [data-nc-terminal-inventory]')).getBoundingClientRect().top
     - panelHeader.getBoundingClientRect().bottom).toBeCloseTo(0, 0);
 
   expect(element(document.querySelector<HTMLElement>('[title="Work"]')).getBoundingClientRect().left).toBeCloseTo(element(document.querySelector<HTMLElement>('[title="Left first"]')).getBoundingClientRect().left, 1);
@@ -114,12 +112,11 @@ it('uses configured sidebar density and uses compact single-line contextual tool
     [element(document.querySelector<HTMLElement>('[data-nc-row="task:task-0"]')), element(document.querySelector<HTMLElement>('[data-nc-row="task:task-1"]'))],
     [element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"]')), element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat second"]'))],
   ];
-  for (const [index, [first, second]] of pairs.entries()) expect(second.getBoundingClientRect().top - first.getBoundingClientRect().top).toBeCloseTo(index === 0 ? 30 : 28, 0);
+  for (const [index, [first, second]] of pairs.entries()) expect(second.getBoundingClientRect().top - first.getBoundingClientRect().top).toBeCloseTo(index === 0 ? 32 : 28, 0);
 
 });
 
-// Rail selection lifts onto the card material while in-card lists use selection tokens; both stay opaque.
-it.each(['light', 'dark'])('uses opaque elevated selection on the rail and opaque selection tokens on lists (%s)', async theme => {
+it.each(['light', 'dark'])('uses opaque elevated selection on the rail and alpha overlays on lists (%s)', async theme => {
   document.documentElement.dataset.theme = theme;
   await page.viewport(1280, 900);
   draw(true);
@@ -133,12 +130,11 @@ it.each(['light', 'dark'])('uses opaque elevated selection on the rail and opaqu
   const selected = expected('var(--selection-bg)');
   await expect.poll(() => paint(rail, '::before')).toBe(railSelected);
   await expect.poll(() => paint(chat)).toBe(selected);
-  for (const color of [railSelected, selected]) {
-    expect(color).not.toBe('rgba(0, 0, 0, 0)');
-    expect(color).not.toMatch(/rgba\(|\//);
-  }
+  expect(railSelected).not.toBe('rgba(0, 0, 0, 0)');
+  expect(railSelected).not.toMatch(/rgba\(|\//);
   const railSelectedHover = expected('color-mix(in srgb, var(--text) 2.5%, var(--surface-card))');
   const selectedHover = expected('var(--selection-hover-bg)');
+  for (const color of [selected, selectedHover]) expect(color).toMatch(/ \/ 0\.\d+\)$/);
   await page.elementLocator(rail).hover();
   await expect.poll(() => paint(rail, '::before')).toBe(railSelectedHover);
   await page.elementLocator(chat).hover();

@@ -2,7 +2,7 @@ import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import type { SidebarTrackGroups } from '../sidebar-track-groups.ts';
 // The workspace rail: shared groups with owner-defined membership and actions.
-import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
 import { useEffect,useRef } from 'react';
 
 import { visibleAreas,type Area,type ExecutionTargetDto } from '../../../../../core/domain/area.ts';
@@ -14,6 +14,7 @@ TRACK_PATCH_FAILURES,TRACK_PATCH_TEXT,userVisibleTracks,type Track,
 import { SIDEBAR_SECTION_IDS,moveSidebarGroup,type SidebarGroupId,type SidebarMove,type SidebarSectionId } from '../../../../../core/view/sidebar-layout.ts';
 import { DELETE_TRACK_COPY } from '../../../features/track/delete-copy.ts';
 import { deleteAreaCopy } from '../../../features/area/delete-copy.ts';
+import { BrandMark } from '../../../ui/brand/mark.tsx';
 import { Icon, type IconName } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { Menu } from '../../../ui/menu/public.tsx';
@@ -28,6 +29,7 @@ import { useReadReceipts } from '../../providers/read-receipts.tsx';
 import { useUiPreferences } from '../../providers/ui-preferences.tsx';
 import type { NavTarget } from '../../router/navigation.ts';
 import { pathFor, routeParamFromPath } from '../../router/navigation.ts';
+import { platformShortcutLabel } from '../../router/search-interaction.ts';
 import { AreaGroup } from './area-group.tsx';
 import { ConnectionIndicator } from './connection-indicator.tsx';
 import styles from './sidebar.module.css';
@@ -44,6 +46,7 @@ export type SidebarProps = Readonly<{
   currentPath: string;
   renderTrackReportPreview?: RowProps['renderTrackReportPreview'];
   shareScope?: unknown;
+  onSearchConversations?: () => void;
   onGo: (target: NavTarget) => void;
   onShareTrack?: (track: Track, origin: DialogOrigin) => void;
   onShareArea?: (area: Area, origin: DialogOrigin) => void;
@@ -85,7 +88,7 @@ export function initialsOf(label: string): string {
  * as well as in the query layer.
  */
 export function Sidebar({
-  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, renderTrackReportPreview, shareScope = null, onGo,
+  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, renderTrackReportPreview, shareScope = null, onSearchConversations, onGo,
   onShareTrack, onShareArea, onRequestCreateArea, onRequestEditArea, onDeleteArea, onNewTrack, onSetPinned, onDeleteTrack,
   onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, collapsed, onToggleCollapsed,
   userLabel = 'You', nowMs, readError = null, activityError = null,
@@ -111,9 +114,9 @@ export function Sidebar({
   const userTracks = userVisibleTracks(tracks, areas);
   const receipts = useReadReceipts();
   const isUnread = (track: Track) => receipts.isTrackUnread(track.id, track.notifiableSessions);
-  const groups: ReadonlyArray<{ id: Exclude<SidebarSectionId, 'areas'>; title: string; icon: 'star' | 'pin'; tracks: readonly Track[] }> = [
-    { id: 'focus', title: 'Focus', icon: 'star', tracks: memberships.focus },
-    { id: 'pinned', title: 'Pinned', icon: 'pin', tracks: memberships.pinned },
+  const groups: ReadonlyArray<{ id: Exclude<SidebarSectionId, 'areas'>; title: string; tracks: readonly Track[] }> = [
+    { id: 'focus', title: 'Focus', tracks: memberships.focus },
+    { id: 'pinned', title: 'Pinned', tracks: memberships.pinned },
   ];
 
   // Saved section slots remain intact; only shortcut siblings may swap within the top region.
@@ -249,11 +252,11 @@ export function Sidebar({
           <button
             type="button"
             data-nc-role="row"
-            className={`${styles.brand} ${rowLayout('row')} ${rowLayout('labelStart')}`}
+            className={styles.brand}
             aria-label="Go to Today"
             onClick={() => onGo({ name: 'today' })}
           >
-            <span className={rowLayout('leading')}><span className={styles.brandMark} aria-hidden="true" /></span>
+            <span className={styles.brandBadge} aria-hidden="true"><BrandMark className={styles.brandMark} /></span>
             <span className={styles.brandText}>Perga</span>
           </button>
         )}
@@ -270,8 +273,14 @@ export function Sidebar({
             <Icon name="panel-left" />
           </button>
         )}
-        <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
-        {collapsed && <SystemUpgradeBannerHost variant="collapsed" />}
+        {collapsed && shareScope === null && onSearchConversations !== undefined &&
+          <button type="button" data-nc-role="icon" className={styles.iconButton}
+            aria-label="Search conversations" title={`Search conversations (${platformShortcutLabel('K')})`} aria-keyshortcuts="Control+K Meta+K"
+            onClick={onSearchConversations}><Icon name="search" /></button>}
+        {collapsed && <>
+          <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
+          <SystemUpgradeBannerHost variant="collapsed" />
+        </>}
         {!collapsed && (
           <div className={`${styles.brandActions} ${rowLayout('inlineActions')}`}>
             <DropdownMenu placement="below" button={{
@@ -300,6 +309,8 @@ export function Sidebar({
       {!collapsed && (
         <>
           <div className={styles.primaryNav} data-nc-primary-nav="">
+            {shareScope === null && onSearchConversations !== undefined &&
+              <SearchTrigger onSearchConversations={onSearchConversations} />}
             <PrimaryNavRow title="Today" icon="calendar" active={todayActive} onSelect={() => onGo({ name: 'today' })} />
             {shareScope === null && <PrimaryNavRow title="Memory" icon="book-open" active={memoryActive} onSelect={() => onGo({ name: 'memory' })} />}
           </div>
@@ -307,7 +318,7 @@ export function Sidebar({
           {shownShortcuts.length > 0 && <div className={styles.shortcuts} data-nc-sidebar-scrollport="">
             {shownShortcuts.map((id) => {
               const group = groups.find((group) => group.id === id)!;
-              return <SidebarTrackGroup key={id} title={group.title} label={group.title} icon={group.icon} level="section"
+              return <SidebarTrackGroup key={id} title={group.title} label={group.title} level="section"
                 management={management(id, `Group actions for ${group.title}`)}
                 emptyState={null} tracks={group.tracks} areas={userAreas} activeTrackId={activeTrackId} markCurrent={false}
                 expanded={preferences.sidebarGroupExpanded(id)}
@@ -321,7 +332,7 @@ export function Sidebar({
           </div>}
           {sectionVisible('areas') && <div className={styles.areaGroups} data-nc-sidebar-scrollport="">
               <div className={styles.areasHeader}>
-                <ListText tone="section" className={styles.areasHeading}>Areas</ListText>
+                <span className={styles.eyebrow}>Areas</span>
                 <span ref={createRef} className={styles.newAreaAnchor}>
                   <button
                     type="button"
@@ -400,6 +411,7 @@ export function Sidebar({
               )}
             />
             <span className={styles.userName} aria-hidden="true">{userLabel}</span>
+            <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
             <button
               type="button"
               data-nc-role="icon"
@@ -423,7 +435,21 @@ export function Sidebar({
   );
 }
 
-function PrimaryNavRow({ title, icon, active, onSelect }: Readonly<{ title: string; icon: IconName; active: boolean; onSelect: () => void }>) {
+function SearchTrigger({ onSearchConversations }: Readonly<{ onSearchConversations: () => void }>) {
+  const row = navigationRowPresentation({ kind: 'entry', depth: 0 });
+  return <div className={`${styles.areaRowWrap} ${styles.searchTriggerWrap} ${row.className}`}>
+    <button type="button" data-nc-role="row" className={`${styles.searchTrigger} ${rowLayout('content')}`}
+      aria-label="Search conversations" aria-keyshortcuts="Control+K Meta+K" onClick={onSearchConversations}>
+      <span className={rowLayout('leading')} aria-hidden="true"><Icon name="search" /></span>
+      <span className={styles.searchTriggerLabel}>Search</span>
+      <span className={styles.searchShortcut} aria-hidden="true">{platformShortcutLabel('K')}</span>
+    </button>
+  </div>;
+}
+
+function PrimaryNavRow({ title, icon, active, onSelect }: Readonly<{
+  title: string; icon: IconName; active: boolean; onSelect: () => void;
+}>) {
   const row = navigationRowPresentation({ kind: 'entry', depth: 0 });
   return <div className={`${styles.areaRowWrap} ${row.className}`}>
     <button type="button" data-nc-role="row" className={`${styles.areaRow} ${styles.primaryNavRow} ${active ? styles.primaryNavActive : ''} ${rowLayout('content')}`}

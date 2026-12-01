@@ -201,9 +201,12 @@ public static partial class SshCommandBuilder
         string? workingDirectory,
         IEnumerable<KeyValuePair<string, string?>>? extraEnv,
         IReadOnlyDictionary<string, string>? targetDefaultEnv,
-        string body)
+        string body,
+        bool preserveOriginalPath = false)
     {
         var sb = new StringBuilder();
+        if (preserveOriginalPath)
+            sb.AppendLine("export PERGA_OAR_TERMINAL_PATH=\"${PATH+x}${PATH-}\"");
         sb.AppendLine(BuildRemotePathBootstrapScript());
 
         if (targetDefaultEnv is not null)

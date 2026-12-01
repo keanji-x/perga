@@ -18,6 +18,8 @@ it('classifies all eleven protocol refusals with paired copy and blocking card',
   for (const [code, copy] of Object.entries(PLANNER_SWITCH_COPY)) {
     expect(copy.zh).toMatch(/[\u4e00-\u9fff]/u);
     expect(copy.en).toMatch(/[a-z]/u);
+    expect(copy.zh).not.toContain('Planner');
+    expect(copy.en).not.toContain('Planner');
     expect(Object.isFrozen(copy)).toBe(true);
     expect(plannerSwitchFailure({ kind: 'http', status: code === 'planner_user_required' ? 403 : code === 'planner_target_invalid' ? 400 : 409,
       code, message: 'wire copy', body: { card_id: 'blocked' } })).toEqual({ message: copy.en, cardId: 'blocked', unconfirmed: false });

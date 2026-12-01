@@ -1,8 +1,6 @@
 // Anchored floating card for mobile session model, reasoning effort, and permission mode.
-// Built on Astryx Popover (presentation="popover", placement="above") so layer stacking,
-// Escape dismissal, outside light-dismiss, and focus restoration share one runtime contract.
 
-import { Popover } from '@astryxdesign/core/Popover';
+import { Popover } from '../../../ui/popover/public.tsx';
 import type { KeyboardEvent } from 'react';
 import type { PermissionModeOptionDto } from '../../../../../core/api/perga-v1.ts';
 import type { ModelSelection } from '../../../../../core/domain/conversation.ts';
@@ -15,7 +13,7 @@ import {
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
   modelNameWithSource,
-  openCodeModelSource,
+  modelRouteHint,
   providerLabel,
   visibleModelGroups,
   type ModelGroup,
@@ -93,7 +91,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
   const name = selection.model === null
     ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
     : (chosen?.display_name ?? selection.model);
-  const modelName = modelNameWithSource(provider, name, selection.model ?? defaultName);
+  const modelName = modelNameWithSource(provider, name, selection.model ?? defaultEntry?.model ?? defaultName);
 
   const activeBlockedReason = activeGroup === undefined ? null : catalogReason(activeGroup).blocked;
   const { efforts, effortDefault } = effortsFor(activeGroup, selection.model);
@@ -130,7 +128,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
       : groupModels.find((entry) => entry.model === groupDefaultName || entry.resolved_model === groupDefaultName);
     const resolvedDefaultName = groupDefaultEntry?.display_name ?? groupDefaultName;
     const resolvedDefaultLabel = resolvedDefaultName === null ? null
-      : modelNameWithSource(group.provider, resolvedDefaultName, groupDefaultName);
+      : modelNameWithSource(group.provider, resolvedDefaultName, groupDefaultEntry?.model ?? groupDefaultName);
 
     if (group.defaultAvailable !== false || groupModels.length === 0) {
       const selected = group.provider === provider && selection.model === null;
@@ -146,13 +144,13 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     }
 
     for (const entry of groupModels) {
-      const source = openCodeModelSource(group.provider, entry.model);
+      const route = modelRouteHint(group.provider, entry, groupModels);
       modelChoices.push({
         key: `${group.provider}:${entry.id}`,
         provider: group.provider,
         model: entry.model,
         label: entry.display_name || entry.model,
-        meta: source === null ? pName : `${pName} · ${source}`,
+        meta: route === null ? pName : `${route} · ${pName}`,
         selected: group.provider === provider && selection.model === entry.model,
         disabled: false,
       });
@@ -372,35 +370,27 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
 
   return (
     <Popover
-      presentation="popover"
       placement="above"
       alignment="start"
       width="min(calc(100vw - var(--space-6)), 23rem)"
-      padding={0}
       label="Session model and mode"
       hasCloseButton={false}
-      className={styles.popoverSurface}
       isOpen={open && !triggerDisabled}
       onOpenChange={(next) => setOpen(next && !triggerDisabled)}
       isEnabled={!triggerDisabled}
       content={cardContent}
     >
-      {({ ref, onClick, ...ariaProps }) => (
-        <button
-          ref={ref}
-          type="button"
-          className={`${styles.trigger} ${open ? styles.triggerOpen : ''}`}
-          aria-label={`Session model and mode: ${triggerLabel}`}
-          disabled={triggerDisabled}
-          {...ariaProps}
-          onClick={(event) => onClick(event)}
-        >
-          <span className={styles.triggerText}>{triggerLabel}</span>
-          <span className={styles.triggerChevron} aria-hidden="true">
-            <Icon name="chevron-down" size="sm" />
-          </span>
-        </button>
-      )}
+      <button
+        type="button"
+        className={`${styles.trigger} ${open ? styles.triggerOpen : ''}`}
+        aria-label={`Session model and mode: ${triggerLabel}`}
+        disabled={triggerDisabled}
+      >
+        <span className={styles.triggerText}>{triggerLabel}</span>
+        <span className={styles.triggerChevron} aria-hidden="true">
+          <Icon name="chevron-down" size="sm" />
+        </span>
+      </button>
     </Popover>
   );
 }

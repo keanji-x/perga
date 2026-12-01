@@ -20,6 +20,71 @@ internal sealed class TrackReadRepository
         _taskRepository = taskRepository;
     }
 
+    public async Task<IReadOnlyList<SessionSearchItemDto>> ReadSessionSearchItemsAsync(
+        string? areaId, string? trackId, (long UpdatedAtMs, string SessionId)? before, int? limit, CancellationToken ct)
+    {
+        _context.EnsureInitialized();
+        await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        var scope = (trackId, areaId) switch
+        {
+            (not null, _) => "t.id = @TrackId",
+            (_, not null) => $"areas.id = @AreaId AND {AreaRepository.VisibleAreaSql}",
+            _ => $"t.area_id <> @MemorySystemAreaId AND m.track_id IS NULL AND ({AreaRepository.VisibleAreaSql} OR d.track_id IS NOT NULL)"
+        };
+        var sql = $"""
+            SELECT s.id, t.id, areas.id, s.title, t.title, areas.name, t.lead_session_id,
+                   s.provider, s.status, s.archived_at_ms, t.closed_at_ms, s.updated_at_ms,
+                   d.date, m.area_id, m.track_id IS NOT NULL
+            FROM agent_sessions s
+            JOIN tracks t ON t.id = s.track_id
+            JOIN areas ON areas.id = t.area_id
+            LEFT JOIN daily_tracks d ON d.track_id = t.id
+            LEFT JOIN memory_tracks m ON m.track_id = t.id
+            WHERE {scope}
+            """;
+        if (before is not null)
+            sql += " AND (s.updated_at_ms, s.id) < (@BeforeUpdatedAtMs, @BeforeSessionId)";
+        if (limit is not null)
+            sql += " ORDER BY s.updated_at_ms DESC, s.id DESC LIMIT @Limit";
+
+        await using var reader = await conn.ExecuteReaderAsync(new CommandDefinition(sql, new
+        {
+            AreaId = areaId,
+            TrackId = trackId,
+            MemorySystemAreaId = MemoryTrackBinding.SystemAreaId,
+            BeforeUpdatedAtMs = before?.UpdatedAtMs,
+            BeforeSessionId = before?.SessionId,
+            Limit = limit
+        }, cancellationToken: ct)).ConfigureAwait(false);
+
+        var items = new List<SessionSearchItemDto>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var id = reader.GetString(0);
+            var dailyDate = ReadOptionalString(12);
+            items.Add(new(
+                SessionId: id,
+                TrackId: reader.GetString(1),
+                AreaId: reader.GetString(2),
+                Title: ReadOptionalString(3),
+                TrackTitle: reader.GetString(4),
+                AreaName: reader.GetString(5),
+                IsLead: SessionRepository.IsLeadSession(id, ReadOptionalString(6)),
+                Provider: reader.GetString(7),
+                Status: reader.GetString(8),
+                ArchivedAtMs: reader.IsDBNull(9) ? null : reader.GetInt64(9),
+                TrackClosedAtMs: reader.IsDBNull(10) ? null : reader.GetInt64(10),
+                UpdatedAtMs: reader.GetInt64(11),
+                TrackKind: reader.GetBoolean(14) ? SessionSearchTrackKind.Memory
+                    : dailyDate is not null ? SessionSearchTrackKind.Daily : SessionSearchTrackKind.Track,
+                DailyDate: dailyDate,
+                MemoryAreaId: ReadOptionalString(13)));
+        }
+        return items;
+
+        string? ReadOptionalString(int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+    }
+
     public async Task<IReadOnlyDictionary<string, AreaTrackCounts>> GetAreaTrackCountsAsync(CancellationToken ct = default)
     {
         _context.EnsureInitialized();

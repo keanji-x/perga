@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import { useHoverCard } from '@astryxdesign/core/HoverCard';
+import { PreviewCard } from '@base-ui/react/preview-card';
+import { useCallback, useEffect, useId, useRef } from 'react';
+import { useLayer } from '../layer/public.tsx';
+import { overlayStyles as overlay, useOverlay, useOverlayLift } from '../overlay/surface.ts';
 import { useState } from '../state/public.ts';
 import { observeResize } from './resize.ts';
 import styles from './edge-navigation.module.css';
@@ -22,23 +24,42 @@ export function EdgeNavigator({ items, activeId, onSelect, label, className, pre
   previewSide?: 'before' | 'after';
 }>) {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const pointerType = useRef<string | null>(null);
   const dotRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const pointerY = useRef<number | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverIntent = useRef<'outside' | 'cold' | 'warm'>('outside');
   const itemKey = items.map(item => item.id).join('\0');
   const [roved, setRoved] = useState<string | null>(null);
   const [previewed, setPreviewed] = useState<string | null>(null);
-  const [closeRequested, setCloseRequested] = useState(false);
-  const preview = useHoverCard({
-    placement: previewSide === 'after' ? 'end' : 'start',
-    focusTrigger: 'always', touchTrigger: 'none', delay: 180, hideDelay: 120,
-    isEnabled: items.length > 0,
-    isOpen: closeRequested ? false : undefined,
-    onShow: () => { if (hoverIntent.current !== 'outside') hoverIntent.current = 'warm'; },
-  });
-  // Astryx 0.6.3's public hide() leaves hover timers armed. Its controlled effect
-  // cancels them before this effect releases the one-commit close request.
-  useEffect(() => { if (closeRequested) setCloseRequested(false); }, [closeRequested]);
+  const [open, setOpen] = useState(false);
+  const surface = useOverlay(open);
+  useOverlayLift(open, surface);
+  const cancelLeave = useCallback(() => {
+    if (leaveTimer.current !== null) clearTimeout(leaveTimer.current);
+    leaveTimer.current = null;
+  }, []);
+  useEffect(() => cancelLeave, [cancelLeave]);
+  const closePreview = () => { cancelLeave(); setOpen(false); };
+  const leavePreview = () => {
+    hoverIntent.current = 'outside';
+    if (!open) return;
+    cancelLeave();
+    leaveTimer.current = setTimeout(closePreview, 120);
+  };
+  const previewId = useId();
+  const nativeRef = useLayer(open);
+  const { positioner } = surface;
+  const connectPositioner = useCallback((node: HTMLDivElement | null) => {
+    positioner.current = node;
+    const release = nativeRef(node);
+    return () => { release?.(); positioner.current = null; };
+  }, [nativeRef, positioner]);
+  const sideOffset = useCallback(() => {
+    const rail = railRef.current;
+    return rail === null ? 0 : parseFloat(getComputedStyle(rail).getPropertyValue('--space-1'));
+  }, []);
   const activeIndex = items.findIndex(item => item.id === activeId);
   const rovedIndex = items.findIndex(item => item.id === roved);
   const litStop = Math.max(0, activeIndex);
@@ -47,16 +68,11 @@ export function EdgeNavigator({ items, activeId, onSelect, label, className, pre
   const previewIndex = selectedIndex < 0 ? tabStop : selectedIndex;
   const selected = items[previewIndex];
   // A closed preview does not consume its body; content policy stays with the host.
-  const excerpt = preview.isOpen && selected !== undefined ? selected.readExcerpt() : '';
+  const excerpt = open && selected !== undefined ? selected.readExcerpt() : '';
   const litStopRef = useRef(litStop);
-  const previewOpenRef = useRef(preview.isOpen);
+  const previewOpenRef = useRef(open);
   litStopRef.current = litStop;
-  previewOpenRef.current = preview.isOpen;
-  const positionPreview = preview.positionRef;
-  useLayoutEffect(() => {
-    positionPreview(dotRefs.current[previewIndex] ?? null);
-    return () => { positionPreview(null); };
-  }, [previewIndex, selected?.id, positionPreview]);
+  previewOpenRef.current = open;
   useEffect(() => {
     setRoved(null);
     const track = trackRef.current;
@@ -157,19 +173,30 @@ export function EdgeNavigator({ items, activeId, onSelect, label, className, pre
     keepInRailView(trackRef.current, dot);
   };
   return (
-    <div className={`${styles.rail}${className === undefined ? '' : ` ${className}`}`} role="group" aria-label={label}>
-      <div className={styles.railTrack} data-nc-rail-track=""
-        ref={node => { trackRef.current = node; preview.interactionRef(node); }}
-        onPointerEnter={event => {
-          hoverIntent.current = event.pointerType === 'touch' ? 'outside' : preview.isOpen ? 'warm' : 'cold';
-        }}
-        onPointerLeave={() => { hoverIntent.current = 'outside'; }}
-        onPointerDown={event => { if (event.pointerType === 'touch') hoverIntent.current = 'outside'; }}
-        onPointerCancel={() => { hoverIntent.current = 'outside'; setCloseRequested(true); preview.hide(); }}
-        onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) preview.hide();
-        }}
-      >
+    <div ref={railRef} className={`${styles.rail}${className === undefined ? '' : ` ${className}`}`} role="group" aria-label={label}>
+      <PreviewCard.Root open={open} onOpenChange={(next, details) => {
+        if (!surface.canDismiss(details) || details.reason === 'trigger-focus') return;
+        if (details.reason === 'trigger-hover') {
+          if (!next || hoverIntent.current !== 'cold') return;
+          hoverIntent.current = 'warm';
+        }
+        if (next) setOpen(true); else closePreview();
+      }}>
+        <PreviewCard.Trigger delay={180} ref={surface.setTrigger} render={<div
+          className={styles.railTrack} data-nc-rail-track="" ref={trackRef}
+          onPointerEnter={event => {
+            cancelLeave();
+            hoverIntent.current = event.pointerType === 'touch' ? 'outside' : open ? 'warm' : 'cold';
+          }}
+          onPointerLeave={leavePreview}
+          onPointerDown={event => {
+            pointerType.current = event.pointerType;
+            if (event.pointerType === 'touch') hoverIntent.current = 'outside';
+          }}
+          onPointerUp={() => { pointerType.current = null; }}
+          onPointerCancel={() => { pointerType.current = null; hoverIntent.current = 'outside'; closePreview(); }}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) closePreview(); }}
+        >
         {items.map((item, index) => (
           <button key={item.id} type="button"
             ref={node => {
@@ -178,17 +205,21 @@ export function EdgeNavigator({ items, activeId, onSelect, label, className, pre
             }}
             className={`${styles.railDot} ${item.id === activeId ? styles.railDotActive : ''}`}
             aria-label={item.label}
-            aria-describedby={preview.isOpen && item.id === selected?.id ? preview.id : undefined}
+            aria-describedby={open && item.id === selected?.id ? previewId : undefined}
             tabIndex={index === tabStop ? 0 : -1}
             {...(item.id === activeId ? { 'aria-current': true as const } : {})}
             onPointerEnter={event => {
               if (event.pointerType === 'touch') return;
               setPreviewed(item.id);
-              if (preview.isOpen) hoverIntent.current = 'warm';
+              if (open) hoverIntent.current = 'warm';
               // A selection or Escape dismisses the card, not the ongoing rail interaction.
-              if (hoverIntent.current === 'warm') preview.show();
+              if (hoverIntent.current === 'warm') setOpen(true);
             }}
-            onFocus={() => { setRoved(item.id); setPreviewed(item.id); }}
+            onFocus={() => {
+              setRoved(item.id);
+              setPreviewed(item.id);
+              if (pointerType.current !== 'touch') setOpen(true);
+            }}
             onKeyDown={event => {
               const move = ARROW_MOVES[event.key];
               if (move === undefined) return;
@@ -198,21 +229,26 @@ export function EdgeNavigator({ items, activeId, onSelect, label, className, pre
             onClick={() => {
               // Also warm a fast pointer selection that cancelled the first-entry timer.
               if (hoverIntent.current !== 'outside') hoverIntent.current = 'warm';
-              setCloseRequested(true);
-              preview.hide();
+              closePreview();
               onSelect(item.id);
             }}
           />
         ))}
-      </div>
-      {selected !== undefined && preview.renderHoverCard(<div data-nc-rail-preview="">
-        <div className={styles.previewTitle}>{railPreviewText(selected.title)}</div>
-        {excerpt.trim() !== '' && <p className={styles.previewExcerpt}>{railPreviewText(excerpt)}</p>}
-      </div>, { className: styles.railPreview, style: {
-        inlineSize: 'min(17rem, var(--nc-rail-preview-max-inline-size, 17rem))',
-        maxInlineSize: 'min(17rem, var(--nc-rail-preview-max-inline-size, 17rem))',
-        boxSizing: 'border-box', animationDuration: 'var(--motion-quick)',
-      } })}
+        </div>} />
+        {selected !== undefined && <PreviewCard.Portal container={railRef}>
+          <PreviewCard.Positioner ref={connectPositioner} positionMethod="fixed" anchor={dotRefs.current[previewIndex]}
+            popover="manual" role="group" sideOffset={sideOffset}
+            side={previewSide === 'after' ? 'inline-end' : 'inline-start'} className={`${overlay.positioner} ${styles.previewPositioner}`}>
+            <PreviewCard.Popup ref={surface.setPopup} id={previewId} inert={!open} className={`${overlay.paper} ${styles.railPreview}`}
+              onPointerEnter={cancelLeave} onPointerLeave={leavePreview}>
+              <div data-nc-rail-preview={open ? "" : undefined}>
+                <div className={styles.previewTitle}>{railPreviewText(selected.title)}</div>
+                {excerpt.trim() !== '' && <p className={styles.previewExcerpt}>{railPreviewText(excerpt)}</p>}
+              </div>
+            </PreviewCard.Popup>
+          </PreviewCard.Positioner>
+        </PreviewCard.Portal>}
+      </PreviewCard.Root>
     </div>
   );
 }

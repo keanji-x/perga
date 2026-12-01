@@ -9,7 +9,6 @@ import type { AgentProvider } from '../../../../core/domain/presentation-types.t
 import type { ApiRequest, ApiTransportPort } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 
 /** Real router/query/draft/store over explicit server declarations, without CLI credentials. */
@@ -93,7 +92,7 @@ export function renderAssistantProviderFixture(options: {
     return { status, statusText: 'OK', body };
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(),
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client,
     unauthorized: createUnauthorizedChannel({ enqueue: task => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: [`/track/${track.id}${options.mobile ? "" : "?panel=conversations"}`] }) });
   const container = document.createElement('div'); container.id = 'root'; document.body.append(container);

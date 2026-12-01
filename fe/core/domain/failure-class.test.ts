@@ -17,7 +17,7 @@ import { PLANNER_PERMISSION_MODE_FAILURES } from './planner-permission-mode.js';
 import { PROBE_FAILURES } from './read-failure.js';
 import { READ_RECEIPT_FAILURES } from './read-receipts.js';
 import { SETTINGS_FAILURES } from './settings.js';
-import { CARD_CREATE_FAILURES,TRACK_CREATE_FAILURES,TRACK_PATCH_FAILURES } from './track.js';
+import { TERMINAL_CREATE_FAILURES,TRACK_CREATE_FAILURES,TRACK_PATCH_FAILURES } from './track.js';
 
 const http = (status: number, code = 'http_error', message = 'answered'): ApiFailure =>
   ({ kind: 'http', status, code, message, body: { error: message, code } });
@@ -124,7 +124,7 @@ const cases: ReadonlyArray<readonly [string, FailureTable<string>, ReadonlyArray
     [http(500, 'db_error'), 'unknown'], [http(503), 'unknown'],
     [transport, 'unknown'], [decode, 'unknown'], [null, 'unknown'],
   ]],
-['POST a card', CARD_CREATE_FAILURES, [
+['POST a terminal', TERMINAL_CREATE_FAILURES, [
     [http(400, 'bad_request'), 'refused'], [http(403, 'plugin_permission'), 'refused'], [http(404, 'not_found'), 'refused'],
     [http(422, 'not_a_card_tool'), 'refused'], [unauthorized, 'refused'],
     /* A key bound to another body, or one the server cannot store: final, the next intent mints a new key (#2131 S2). */

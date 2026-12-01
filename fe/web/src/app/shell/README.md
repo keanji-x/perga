@@ -20,8 +20,7 @@ position as the features it wraps (see the comment in
 `SidebarTrackGroup` for the same row renderer, active-Track retention and
 `Show N more` control. `AreaGroup` supplies only Area membership and actions. Desktop Area colour arrives as inline `style`
 because it is per-row data. Phone Area rows use a monochrome folder icon;
-Track rows and Track-switcher choices use the matching file icon. The running pulse is a token-timed animation
-(`--motion-pulse`) with a `prefers-reduced-motion` opt-out.
+Track rows and Track-switcher choices use the matching file icon. Running activity uses the shared status arc and respects `prefers-reduced-motion`.
 
 ## Phone layout
 
@@ -90,24 +89,17 @@ real shell composition, Area routing, modal focus boundaries and panel history.
 
 ## Accessibility contract
 
-- The rail is a `<nav aria-label="Workspace">`; shortcut sections (`Focus`, `Pinned`)
-  wrap their disclosure button in an `<h2>`, while peer `Area` folders render directly as
-  Level 1 disclosures without an outer `"Areas"` wrapper heading. All groups have an
-  accessible group label (`Focus`, `Pinned`, `area <name>`) and share the unified folder
-  pattern: a fixed type icon (`star`, `pin`, `folder`) on the leading axis, a medium label
-  on the shared `40px` spine, and an inline rotating chevron immediately after the label.
+- The rail is a `<nav aria-label="Workspace">`. The `Focus` and `Pinned` headings
+  wrap their disclosure buttons in `<h2>` and align with the `Areas` eyebrow. Each
+  shortcut heading has a trailing chevron. Individual Area disclosures have one
+  leading chevron and share the primary navigation label inset. Group labels are
+  `Focus`, `Pinned`, and `area <name>`.
 - Track rows are `<button>` with `aria-current="page"` when their URL is open.
-- On the desktop rail, an Area is a muted disclosure button with `aria-expanded` and no page URL.
-  Click, Enter, Space and assistive activation all toggle it immediately;
-  editing belongs to the permanently visible actions menu. Controlled open
-  state comes from Astryx `useCollapsible`; the product-specific row DOM keeps
-  `…` and `+` as non-nested sibling controls.
-- The chevron is decorative inside that button. The permanent
-  new-Track button and permanent Area actions menu are siblings, so no
-  interactive element is nested inside another.
-- The Area actions menu is permanently visible with every pointer type.
-  Activating an Area initial in the collapsed rail focuses and scrolls to the
-  disclosure revealed by expansion.
+- The Area disclosure exposes `aria-expanded` and responds to click, Enter, and
+  Space. `ui/collapsible` supplies open state and the decorative chevron rotates
+  with it. The Area actions menu and new-Track button sit beside the disclosure.
+  Activating an Area initial in the collapsed rail expands the rail, then focuses
+  and scrolls to that Area's disclosure.
 - An expanded desktop Area lists its five most recent Tracks plus the open one,
   which keeps its sorted position. When more are left out, one button in a fixed
   slot after the rows reads `Show N more` / `Show less`; its name adds the Area
@@ -202,11 +194,11 @@ line, watch the named test go red) before landing.
 ## Responsive Settings ownership
 
 Settings remains one shell-owned route surface. On a phone `/settings` is a
-vertical category index built from Astryx List rows; the pane stays hidden from
-paint and the accessibility tree. Each category has its own URL, including
-`/settings/network`, and shows just its content beneath one page header. The
+vertical category index. The pane stays hidden from paint and the accessibility
+tree. Each category has its own URL, including `/settings/network`, and shows
+its content beneath one page header. The
 header's Back returns to the index; the index's Back returns to the workspace.
-Desktop `/settings` opens Network beside the existing SideNav.
+Desktop `/settings` opens Network beside the category navigation.
 
 The shell records the workspace and index history entries it actually observed.
 Category selection pushes one detail entry; Back pops to the observed index,
@@ -244,7 +236,7 @@ and rail Track rows consume ui/navigation-row/public.ts. That UI module
 owns the leading slot, text inset and both trailing control centres; shell and
 feature styles own appearance and behavior. No per-host desktop gap or duplicated
 rail-offset arithmetic is needed. The header retains its larger hit targets on
-the same slot centres. Running uses the common complete-circle icon.
+the same slot centres. Running uses the shared open arc.
 
 The browser contract compares actual text bounds, compact status glyphs and
 action centres at narrow/wide widths, with both light/dark themes and changed

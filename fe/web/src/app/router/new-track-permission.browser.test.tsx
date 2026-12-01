@@ -9,7 +9,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 
 afterEach(async () => { cleanup(); document.getElementById('root')?.remove(); await page.viewport(1280, 720); });
@@ -37,7 +36,7 @@ function mount(refuseDiscovery = false) {
     return Promise.resolve({ status: 200, statusText: 'OK', body });
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(),
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client,
     unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: ['/area/c1/new'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider><RouterProvider router={router} /></ThemeProvider></QueryClientProvider>);

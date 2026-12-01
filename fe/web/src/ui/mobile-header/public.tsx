@@ -1,4 +1,3 @@
-import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
 import { Icon } from '../icon/public.tsx';
 import type { ReactNode, Ref } from 'react';
 
@@ -27,6 +26,7 @@ export function MobileHeader({
   /** Replaces the standard Back control only at a root navigation entry. */
   leading?: ReactNode;
 }> & MobileHeaderTitle) {
+  const Heading = level === 1 ? 'h1' : 'h2';
   return (
     <header
       className={[styles.header, className].filter(Boolean).join(' ')}
@@ -47,15 +47,12 @@ export function MobileHeader({
         ))}
       </span>
       <div className={styles.titleGroup}>
-        {titleContent ?? <AstryxHeading
-          level={level}
-          color="secondary"
-          maxLines={1}
+        {titleContent ?? <Heading
           className={styles.title}
           {...(titleFieldMarker === undefined ? {} : { 'data-nc-field': titleFieldMarker })}
         >
           {titleText ?? title}
-        </AstryxHeading>}
+        </Heading>}
         {meta}
       </div>
       <span className={styles.trailing} hidden={actionsHidden}>{actions}</span>

@@ -9,6 +9,8 @@ mod child_environment;
 pub mod rpc;
 pub mod runtime;
 pub mod screen_diff;
+#[cfg(unix)]
+pub mod shell_env;
 pub mod view;
 pub mod wait_plan;
 pub mod ws;

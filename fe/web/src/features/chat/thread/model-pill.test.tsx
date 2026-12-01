@@ -67,15 +67,15 @@ function claudeCatalog(overrides: Partial<ModelCatalog> = {}): ModelCatalog {
 const CLAUDE_UNAVAILABLE = 'Claude cannot run on this server right now';
 
 function ready(provider: AgentProvider): ProviderAvailability {
-  return { provider, status: 'ready', reason: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
+  return { provider, status: 'ready', reason: null, version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
 }
 
 function unavailable(provider: AgentProvider, reason: string): ProviderAvailability {
-  return { provider, status: 'unavailable', reason, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
+  return { provider, status: 'unavailable', reason, version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
 }
 
 function notConfigured(provider: AgentProvider): ProviderAvailability {
-  return { provider, status: 'not_configured', reason: 'Planner authentication is not configured', authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
+  return { provider, status: 'not_configured', reason: 'Planner authentication is not configured', version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1 };
 }
 
 function both(
@@ -524,15 +524,15 @@ describe('ModelPill', () => {
     expect(within(openMenu()).getByText(/No models available on this account/)).toBeTruthy();
   });
 
-  it('says why an unavailable catalog is empty in the words of its provider', () => {
+  it.each([
+    ['codex', 'codex is not running'],
+    ['claude', CLAUDE_UNAVAILABLE],
+  ] as const)('explains an unavailable %s catalog in the open picker', (provider, message) => {
     const unavailableCatalog = catalog({ models: [], source: 'unavailable', default_source: 'unknown' });
-    const { unmount } = render(<ModelPill provider="codex" groups={[{ provider: 'codex', availability: null, catalog: unavailableCatalog }]} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={vi.fn()} />);
-    /* The menu cannot open while unavailable, but its rows are rendered; the text is what a Codex reader is told. */
-    expect(document.body.textContent).toContain('codex is not running');
-    unmount();
-    render(<ModelPill provider="claude" groups={[{ provider: 'claude', availability: null, catalog: unavailableCatalog }]} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={vi.fn()} />);
-    expect(document.body.textContent).toContain(CLAUDE_UNAVAILABLE);
-    expect(document.body.textContent).not.toContain('codex is not running');
+    render(<ModelPill provider={provider} groups={[
+      { provider, availability: null, catalog: unavailableCatalog, acceptsUnavailableBlankTrack: true },
+    ]} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={vi.fn()} />);
+    expect(within(openMenu()).getByText(message, { exact: false })).toBeTruthy();
   });
 
   it('does not invent a provider compaction warning', () => {

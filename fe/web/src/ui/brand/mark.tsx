@@ -3,8 +3,6 @@ import { useMemo } from 'react';
 import canonicalMarkSvg from './perga-mark.svg?raw';
 import styles from './mark.module.css';
 
-export type BrandMarkVariant = 'default';
-
 interface ParsedBrandMark {
   readonly viewBox: string;
   readonly paths: readonly string[];
@@ -19,20 +17,9 @@ function parseBrandMarkSvg(raw: string): ParsedBrandMark {
   return { viewBox, paths };
 }
 
-/**
- * Single source lookup for canonical brand mark SVGs.
- * Add future optical variants (for example a simplified compact mark) here without duplicating path literals.
- */
-function brandMarkSource(variant: BrandMarkVariant): string {
-  switch (variant) {
-    case 'default':
-      return canonicalMarkSvg;
-  }
-}
-
 /** Static theme-owned brand mark rendered in currentColor. */
-export function BrandMark({ variant = 'default', className = '' }: Readonly<{ variant?: BrandMarkVariant; className?: string }>) {
-  const { viewBox, paths } = useMemo(() => parseBrandMarkSvg(brandMarkSource(variant)), [variant]);
+export function BrandMark({ className = '' }: Readonly<{ className?: string }>) {
+  const { viewBox, paths } = useMemo(() => parseBrandMarkSvg(canonicalMarkSvg), []);
   return (
     <svg
       className={`${styles.mark} ${className}`}
@@ -40,7 +27,7 @@ export function BrandMark({ variant = 'default', className = '' }: Readonly<{ va
       fill="currentColor"
       aria-hidden="true"
       focusable="false"
-      data-nc-brand-mark={variant}
+      data-nc-brand-mark="default"
     >
       {paths.map((d, index) => <path key={index} d={d} />)}
     </svg>

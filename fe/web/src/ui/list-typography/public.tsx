@@ -1,15 +1,17 @@
 import { useCallback, useLayoutEffect, useRef, type HTMLAttributes } from 'react';
+import type { ActivityState } from '../activity-indicator/public.tsx';
 import { useState } from '../state/public.ts';
 import styles from './list-typography.module.css';
 
 export type ListTextRole = 'primary' | 'compact' | 'group' | 'section' | 'secondary' | 'count';
 
 /** Shared list text, including emphasis. Hosts retain truncation and actions. */
-export function ListText({ as: Tag = 'span', tone, emphasis, className, fadeOverflow = false, ...attributes }: Readonly<
+export function ListText({ as: Tag = 'span', tone, emphasis, activity, className, fadeOverflow = false, ...attributes }: Readonly<
   HTMLAttributes<HTMLElement> & {
     as?: 'span' | 'h2' | 'button';
     tone: ListTextRole;
     emphasis?: 'medium' | 'selected';
+    activity?: ActivityState;
     /** Fade actual overflow; hosts provide bounded width and text-overflow: clip. */
     fadeOverflow?: boolean;
   }
@@ -36,7 +38,7 @@ export function ListText({ as: Tag = 'span', tone, emphasis, className, fadeOver
     content.observe(element, { subtree: true, childList: true, characterData: true, attributes: true });
     return () => { observer.disconnect(); content.disconnect(); if (frame !== null) cancelAnimationFrame(frame); };
   }, [fadeOverflow, Tag]);
-  return <Tag {...attributes} ref={setElement} className={[styles[tone], fadeOverflow && overflowing ? styles.fade : '',  emphasis === undefined ? '' : styles[emphasis], className]
+  return <Tag {...attributes} data-nc-title-activity={activity} ref={setElement} className={[styles[tone], fadeOverflow && overflowing ? styles.fade : '',  emphasis === undefined ? '' : styles[emphasis], className]
     .filter(Boolean).join(' ')}
     {...(Tag === 'button' ? { type: 'button' as const } : {})} />;
 }

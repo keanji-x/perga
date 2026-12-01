@@ -1,6 +1,6 @@
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // Area-owned membership and actions, composed into the shared sidebar group.
-import { DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { DropdownMenuItem } from '../../../ui/menu/public.tsx';
 
 import type { Area } from '../../../../../core/domain/area.ts';
 import { areaPinnedTracks, railAreaTracks, type Track } from '../../../../../core/domain/track.ts';
@@ -46,7 +46,6 @@ export function AreaGroup({
     emptyState={readReady ? { icon: <Icon name="file" />, title: 'No active tracks', description: 'Open tracks in this area appear here.' } : null}
     title={areaTitle}
     label={`area ${area.name}`}
-    icon="folder"
     level="area"
     tracks={tracks}
     activeTrackId={activeTrackId}

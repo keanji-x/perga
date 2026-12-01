@@ -8,7 +8,7 @@ import { auditLayeredCss, compareGlobalClassManifest, extractGlobalClasses, laye
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 export const EXPECTED_LAYER_ORDER = Object.freeze([
-  'reset', 'vendor', 'tokens', 'base', 'astryx', 'ui', 'features', 'overrides',
+  'reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'overrides',
 ]);
 export const CSS_SOURCE_ENTRY_FORMS = Object.freeze([
   'static-import-plain', 'static-import-query', 'static-import-fragment',
@@ -72,10 +72,14 @@ export function auditDataAttributes(code, file) {
   return violations;
 }
 
+// The workspace file system renders its own content in both the Track overlay and hover previews.
+// Keep that one shared module with its component and in the UI cascade layer.
+const WORKSPACE_FILE_VIEW = 'web/src/systems/fs-viewers/workspace-file-view';
+
 // A `@layer` name is a cascade position, not a directory name: `app` composes features, so its
 // shell styles declare `@layer features`.
 export function auditModuleLayer(css, file) {
-  const expected = file.startsWith('web/src/ui/') ? 'ui'
+  const expected = file.startsWith('web/src/ui/') || file === `${WORKSPACE_FILE_VIEW}.module.css` ? 'ui'
     : file.startsWith('web/src/features/') || file.startsWith('web/src/app/') ? 'features' : undefined;
   if (!expected) return [`${file}: CSS Module must live below ui/, features/, or app/`];
   const violations = auditLayeredCss(css, [expected]);
@@ -89,7 +93,8 @@ const COLOCATED_CSS_MODULE = /^\.\/[^/?#]+\.module\.css$/;
 
 export function isColocatedCssModuleImport(specifier, file) {
   return COLOCATED_CSS_MODULE.test(specifier)
-    && CSS_MODULE_IMPORTER_ROOTS.some((root) => file.startsWith(root));
+    && (CSS_MODULE_IMPORTER_ROOTS.some((root) => file.startsWith(root))
+      || (file === `${WORKSPACE_FILE_VIEW}.tsx` && specifier === './workspace-file-view.module.css'));
 }
 
 export function auditCssImports(code, file) {
@@ -211,8 +216,8 @@ export function auditStyleRepository(feRoot) {
     if (path.endsWith('.module.css')) violations.push(...auditModuleLayer(css, file));
     if (!exceptionPaths.includes(file)) {
       const auditedCss = file === 'web/src/styles/entry.css'
-        ? css.replace(/@import "\.\/(vendor|astryx-theme)\.css"\s*;/g, (_match, name) =>
-          readFileSync(resolve(stylesRoot, `${name}.css`), 'utf8')) : css;
+        ? css.replace(/@import "\.\/vendor\.css"\s*;/g, () =>
+          readFileSync(resolve(stylesRoot, 'vendor.css'), 'utf8')) : css;
       violations.push(...auditLayeredCss(auditedCss, order).map(({ message }) => `${file}: ${message}`));
     }
   }

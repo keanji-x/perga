@@ -1,3 +1,4 @@
+using System.Net.ServerSentEvents;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
@@ -15,7 +16,7 @@ public sealed record ResponseHeader(int StatusCode, string Name, string SchemaTy
 // Unlike IAcceptsMetadata, this never participates in content-type route matching.
 public sealed record JsonRequestContract(Type RequestType, bool IsOptional);
 public sealed record NoRequestBody;
-public sealed record MultipartImageRequest(Type PayloadType, string PayloadDescription);
+public sealed record MultipartImageRequest(Type PayloadType, string PayloadDescription, bool StrictPayload = true);
 public sealed record BinaryResponse(IReadOnlyList<string> ContentTypes);
 public sealed record RequestHeader(string Name, bool Required, string? Description = null);
 public sealed record StrictRequest;
@@ -56,7 +57,8 @@ public static class OpenApiDocumentExporter
                 if (body is null || accepts is null)
                     throw new InvalidOperationException($"Multipart images require a JSON payload contract: {method} {route}");
                 var payload = registry.Schema(multipart.PayloadType, request: true);
-                registry.Schemas[multipart.PayloadType.Name]!["additionalProperties"] = false;
+                if (multipart.StrictPayload)
+                    registry.Schemas[multipart.PayloadType.Name]!["additionalProperties"] = false;
                 body["content"]!["multipart/form-data"] = MultipartImageSchema(payload, multipart);
             }
             foreach (var parameter in endpoint.Metadata.GetRequiredMetadata<MethodInfo>().GetParameters())
@@ -113,7 +115,18 @@ public static class OpenApiDocumentExporter
             foreach (var response in endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().GroupBy(r => r.StatusCode).Select(group => group.Last()).OrderBy(r => r.StatusCode))
             {
                 var item = new JsonObject { ["description"] = response.Description ?? $"HTTP {response.StatusCode}" };
-                if (response.Type is not null && response.Type != typeof(void))
+                if (response.Type is { IsGenericType: true } sse && sse.GetGenericTypeDefinition() == typeof(SseItem<>))
+                {
+                    item["content"] = new JsonObject
+                    {
+                        ["text/event-stream"] = new JsonObject
+                        {
+                            ["schema"] = new JsonObject { ["type"] = "string" },
+                            ["x-sse-data-schema"] = Schema(sse.GetGenericArguments()[0]),
+                        },
+                    };
+                }
+                else if (response.Type is not null && response.Type != typeof(void))
                 {
                     JsonNode schema = Schema(response.Type);
                     if (endpoint.Metadata.OfType<NullableResponse>().Any())

@@ -23,11 +23,20 @@ export const PROVIDER_PRESENTATION: Readonly<Record<string, Readonly<{
     icon: 'agent', label: 'Grok', unavailable: 'Grok cannot run on this server right now', hiddenUntilKnown: true,
     switchNote: false,
   }),
+  dsh: Object.freeze({
+    icon: 'agent', label: 'DeepSeek Harness (DSH)', shortLabel: 'DSH',
+    unavailable: 'DeepSeek Harness cannot run on this server right now', hiddenUntilKnown: true,
+    switchNote: false,
+  }),
+  'oar:dsh': Object.freeze({
+    label: 'oar:dsh', unavailable: 'oar:dsh cannot run on this server right now', hiddenUntilKnown: false,
+    switchNote: false,
+  }),
 });
 
 /** Resolve known product labels without changing the runtime provider identity. */
 export function providerPresentation(provider: string) {
-  const labelKey = provider.slice(provider.lastIndexOf(':') + 1);
+  const labelKey = Object.hasOwn(PROVIDER_PRESENTATION, provider) ? provider : provider.slice(provider.lastIndexOf(':') + 1);
   return (Object.hasOwn(PROVIDER_PRESENTATION, labelKey) ? PROVIDER_PRESENTATION[labelKey] : undefined) ?? {
     icon: undefined,
     shortLabel: undefined,

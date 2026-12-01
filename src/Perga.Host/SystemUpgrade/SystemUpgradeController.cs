@@ -96,6 +96,21 @@ public sealed class SystemUpgradeController(PergaHostOptions options, IUpgradePr
         }
         var args = Command(rollback ? "rollback" : "upgrade", sourceId);
         args.AddRange(["--notify-track-id", notifyTrackId]);
+        return await HandoffAsync(args, ct).ConfigureAwait(false);
+    }
+
+    internal Task<SystemUpgradeHandoff> ScheduleReleaseAsync(Uri url, string sha256, string releaseId, bool restartTermBridge,
+        CancellationToken ct)
+    {
+        var args = Command("upgrade", null);
+        args.AddRange(["--from-release", url.AbsoluteUri, "--expected-sha256", sha256, "--expected-release-id", releaseId]);
+        if (restartTermBridge)
+            args.Add("--restart-term-bridge");
+        return HandoffAsync(args, ct);
+    }
+
+    private async Task<SystemUpgradeHandoff> HandoffAsync(List<string> args, CancellationToken ct)
+    {
         using var result = JsonDocument.Parse(await runner.RunAsync(args, ct).ConfigureAwait(false));
         return new(result.RootElement.GetProperty("jobId").GetString()!, "queued");
     }

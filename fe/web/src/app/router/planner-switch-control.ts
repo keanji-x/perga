@@ -50,7 +50,7 @@ export function usePlannerSwitchControl(transport: ApiTransportPort, unauthorize
           else void refresh().catch(() => undefined);
         }
         const card = snapshot.sessions.find(session => session.id === failure.cardId);
-        const role = failure.cardId === planner.id ? 'Original Planner' : failure.cardId === scope.cardId ? 'Target Assistant' : null;
+        const role = failure.cardId === planner.id ? 'Current Primary' : failure.cardId === scope.cardId ? 'Target Assistant' : null;
         throw new Error(`${failure.message}${role === null ? '' : ` (${role}: ${card?.title ?? failure.cardId})`}`);
       }
       const confirmed = await refresh();

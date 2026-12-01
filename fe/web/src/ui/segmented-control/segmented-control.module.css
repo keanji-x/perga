@@ -1,0 +1,28 @@
+@layer ui {
+  .group {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    background: var(--surface-companion);
+    color: var(--text-2);
+    font: var(--type-ui);
+  }
+
+  .item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-block-size: max(var(--control-h), 1lh);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-highlight);
+    cursor: pointer;
+  }
+
+  .item:where(:hover):not(:where([data-disabled], [data-checked])) { background: var(--overlay-hover); }
+  .item[data-checked] { background: var(--paper); color: var(--text); font-weight: var(--weight-medium); }
+  .item:focus-visible { outline: var(--rule-h) solid var(--accent); }
+  .item[data-disabled] { color: var(--text-3); cursor: default; }
+  .group[data-nc-size='sm'] .item { min-block-size: max(var(--control-h-sm), 1lh); }
+}

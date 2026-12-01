@@ -2,7 +2,7 @@ import type { BootstrapDto } from '../../../../core/api/perga-v1.ts';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 // @vitest-environment jsdom
 // Settings › Planners through the real router and query layer (#1817): the pane reads
-// shared availability and managed capabilities; Recheck refreshes only availability.
+// shared availability and managed capabilities; Recheck refreshes both snapshots.
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider,createMemoryHistory } from '@tanstack/react-router';
 import { act,cleanup,render,screen,waitFor,within } from '@testing-library/react';
@@ -12,15 +12,15 @@ import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import type { ApiRequest,ApiTransportPort,ApiTransportResponse } from '../../../../core/api/types.ts';
 import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { RECHECK_TEXT,unavailableCreationNote } from '../../../../core/domain/agent-providers.ts';
+import { RECHECK_TEXT,unavailableCreationNote,type ManagedProviderAvailability } from '../../../../core/domain/agent-providers.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { createAppRouter } from '../router/public.tsx';
-import { bootTestCardRuntime } from '../router/test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { settingsSectionForPath } from './settings-overlay.tsx';
 
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
 const LOGGED_OUT = 'not logged in — run `claude /login` with CLAUDE_CONFIG_DIR=/srv/claude';
+const CLAUDE_OUTAGE = `${LOGGED_OUT} — ${unavailableCreationNote('Claude')}`;
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({
@@ -38,7 +38,7 @@ afterEach(() => {
 function answer(claude: Readonly<{ status: string; reason: string | null }>): BootstrapDto {
   return { version: 'test', providers: [
     { provider: 'codex', available: true, reason: null, version: 'test', models: [], modelCatalog: [], permissionModes: [] },
-    { provider: 'claude', available: claude.status === 'ready', reason: claude.reason, version: 'test', models: [], modelCatalog: [], permissionModes: [] },
+    { provider: 'claude', available: claude.status === 'ready', reason: claude.reason, version: null, models: [], modelCatalog: [], permissionModes: [] },
   ], templates: [], areas: [] };
 }
 
@@ -70,7 +70,7 @@ function renderPlanners(recheck?: () => Promise<ApiTransportResponse>,
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(queryKeys.modelCatalog({ kind: 'provider', provider: 'claude' }), { models: [], modelCatalog: [] });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
   });
   router.update({ history: createMemoryHistory({ initialEntries: ['/settings/planners'] }) });
   render(
@@ -151,7 +151,7 @@ it('shows a retryable Defaults read error alongside the provider checks', async 
 it('lists each provider with its status and reason, and Recheck replaces the answer and refreshes the catalogs', async () => {
   const { sent, client } = renderPlanners();
   const claudeCatalog = queryKeys.modelCatalog({ kind: 'provider', provider: 'claude' });
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(within(row('Claude')).getByText('Unavailable')).toBeTruthy();
   expect(within(row('Codex')).getByText('Ready')).toBeTruthy();
   expect(sent.filter((request) => request.path === '/api/v1/bootstrap?scope=providers&refresh=true')).toHaveLength(0);
@@ -159,13 +159,41 @@ it('lists each provider with its status and reason, and Recheck replaces the ans
   const readsBeforeRecheck = sent.filter((request) => request.path === '/api/v1/bootstrap?scope=managed').length;
 
   await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
-  await waitFor(() => expect(screen.queryByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(CLAUDE_OUTAGE)).toBeNull());
   expect(within(row('Claude')).getByText('Ready')).toBeTruthy();
   expect(sent.filter((request) => request.path === '/api/v1/bootstrap?scope=providers&refresh=true')).toHaveLength(1);
   /* The recheck re-fetched the Claude CLI's model list on the server (#1822). */
   expect(client.getQueryState(claudeCatalog)?.isInvalidated).toBe(true);
   expect(sent.filter((request) => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(readsBeforeRecheck + 1);
   expect(client.getQueryData(queryKeys.agentProviders())).toMatchObject([{ provider: 'codex', status: 'ready' }, { provider: 'claude', status: 'ready' }]);
+});
+
+it('reads the managed catalogs after the planner probe updates the server snapshot', async () => {
+  let finishProbe!: () => void;
+  const probe = new Promise<void>(resolve => { finishProbe = resolve; });
+  let model = 'old-model';
+  const snapshot = () => {
+    const bootstrap = answer({ status: 'ready', reason: null });
+    bootstrap.providers[0].models = [model];
+    return { status: 200, statusText: 'OK', body: bootstrap };
+  };
+  const { client, sent } = renderPlanners(undefined, undefined, request => {
+    if (request.path.endsWith('&refresh=true')) return probe.then(() => { model = 'new-model'; return snapshot(); });
+    return Promise.resolve(snapshot());
+  });
+  const managedReads = () => sent.filter(request => request.path === '/api/v1/bootstrap?scope=managed');
+  await screen.findByRole('button', { name: 'Recheck planners' });
+  const codexModels = () => client.getQueryData<ManagedProviderAvailability[]>(queryKeys.managedProviders())
+    ?.find(entry => entry.availability.provider === 'codex')?.catalog?.models.map(entry => entry.id);
+  await waitFor(() => expect(codexModels()).toEqual(['old-model']));
+  const initialReads = managedReads().length;
+
+  await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
+  expect(managedReads()).toHaveLength(initialReads);
+  act(() => { finishProbe(); });
+
+  await waitFor(() => expect(codexModels()).toEqual(['new-model']));
+  expect(managedReads()).toHaveLength(initialReads + 1);
 });
 
 /* #2131 S7: Recheck is a probe; a lost answer shows a fixed sentence, never transport text, and the answer stays. */
@@ -181,11 +209,11 @@ describe('a failed Recheck', () => {
       body: { error: 'must be true or false', code: 'bad_request', field: 'refresh' } }), 'refresh: must be true or false'],
   ] as const)('shows %s as its sentence and keeps the previous answer', async (_name, reply, text) => {
     renderPlanners(reply);
-    await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+    await screen.findByText(CLAUDE_OUTAGE);
     await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
     expect((await screen.findByRole('alert')).textContent).toBe(text);
     expect(screen.getByRole('alert').textContent).not.toMatch(RAW_OR_CONNECTIVITY);
-    expect(screen.getByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeTruthy();
+    expect(screen.getByText(CLAUDE_OUTAGE)).toBeTruthy();
   });
 });
 
@@ -193,7 +221,7 @@ describe('a failed Recheck', () => {
 it('injects blank-creation facts through the route without consulting managed-conversation readiness', async () => {
   const entries = answer({ status: 'unavailable', reason: LOGGED_OUT });
   renderPlanners(undefined, undefined, (request) => Promise.resolve(providerResponse(request, entries)));
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(within(row('Claude')).getByText('Unavailable')).toBeTruthy();
 });
 
@@ -209,12 +237,12 @@ it('retains Checking, first-read retry and pending Recheck states through the ro
   expect(screen.queryByText('Checking providers…')).toBeNull();
   fail = false;
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
   expect(screen.getByRole('button', { name: 'Recheck planners' }).getAttribute('aria-disabled')).toBe('true');
-  expect(screen.getByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeTruthy();
+  expect(screen.getByText(CLAUDE_OUTAGE)).toBeTruthy();
   release({ status: 200, statusText: 'OK', body: answer({ status: 'ready', reason: null }) });
-  await waitFor(() => expect(screen.queryByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(CLAUDE_OUTAGE)).toBeNull());
   expect(sent.filter((request) => request.path.endsWith('refresh=true'))).toHaveLength(1);
 });
 
@@ -228,7 +256,7 @@ it.each(['/api/v1/bootstrap?scope=providers', '/api/v1/bootstrap?scope=managed']
   await screen.findByText('Checking providers…');
   await waitFor(() => expect(release).toBeTypeOf('function'));
   act(() => { release(providerResponse({ path: delayedPath } as ApiRequest, delayedPath === '/api/v1/bootstrap?scope=providers' ? live : managed)); });
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(within(row('Claude')).getByText('Unavailable')).toBeTruthy();
   expect(screen.getAllByRole('listitem').indexOf(row('Codex'))).toBeLessThan(screen.getAllByRole('listitem').indexOf(row('Claude')));
 });
@@ -240,10 +268,10 @@ it('reports missing managed capabilities explicitly and retries both reads', asy
     return Promise.resolve(providerResponse(request, missing && request.path === '/api/v1/bootstrap?scope=managed' ? { ...entries, providers: entries.providers.slice(0, 1) } : entries));
   });
   await screen.findByText('Planner capabilities are unavailable for claude.');
-  expect(screen.queryByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`)).toBeNull();
+  expect(screen.queryByText(CLAUDE_OUTAGE)).toBeNull();
   missing = false;
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await screen.findByText(`${LOGGED_OUT} ${unavailableCreationNote('Claude')}`);
+  await screen.findByText(CLAUDE_OUTAGE);
   expect(sent.filter(({ path }) => path === '/api/v1/bootstrap?scope=providers').length).toBeGreaterThan(1);
   expect(sent.filter(({ path }) => path === '/api/v1/bootstrap?scope=managed').length).toBeGreaterThan(1);
 });

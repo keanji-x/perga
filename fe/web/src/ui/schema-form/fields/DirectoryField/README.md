@@ -2,7 +2,7 @@
 
 ## Visual contract
 
-The field is one `@astryxdesign/core` `Button` in two states, and pointer and keyboard enter the same selection flow through it. Unset, it is the folder mark alone: the control has only a path to say, and a full-width box saying it has none is a placeholder taking a form row to say nothing. Set, the mark is joined by the path's last segment in mono, and the control is as wide as that. A long name truncates rather than stretching the row it sits in — astryx's own label span carries the ellipsis.
+The field is one Perga `Button` in two states, and pointer and keyboard enter the same selection flow through it. Unset, it is the folder mark alone: the control has only a path to say, and a full-width box saying it has none is a placeholder taking a form row to say nothing. Set, the mark is joined by the path's last segment in mono, and the control is as wide as that. A long name truncates rather than stretching the row it sits in because the button label truncates with an ellipsis.
 
 There is no `Browse…` affordance. It labelled what the control already is: a button marked with a folder, carrying `aria-haspopup="dialog"`.
 
@@ -10,7 +10,7 @@ There is no `Browse…` affordance. It labelled what the control already is: a b
 
 Inside Dialog it pushes one owned child view and changes the outer accessible name; the returned disposer removes exactly that view so concurrent owners cannot pop each other. Outside Dialog it falls back inline so the field remains reusable. It does not nest a dialog because one modal must own focus and Escape; cancel leaves the value unchanged because only explicit selection commits.
 
-The control names itself: the accessible name is the placeholder, plus the **whole** path once there is one ("Choose a folder: /srv/app"), set through `aria-label` and repeated in the native `title` for the pointer. Neither half can come from the contents — unset there are none, and set they are a basename, which answers neither "which folder" nor "what is this control for". A call site therefore must not wrap this in a labelled field: a second name for one control is the defect, not the fix. `title` is passed through as a rest prop because astryx's prop surface drops it in favour of a `tooltip` that would mount a floating layer on a control whose job is to open one.
+The control names itself: the accessible name is the placeholder, plus the **whole** path once there is one ("Choose a folder: /srv/app"), set through `aria-label` and repeated in the native `title` for the pointer. Neither half can come from the contents — unset there are none, and set they are a basename, which answers neither "which folder" nor "what is this control for". A call site therefore must not wrap this in a labelled field: a second name for one control is the defect, not the fix.
 
 ## Test contract
 

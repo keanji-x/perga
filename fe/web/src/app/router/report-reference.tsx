@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import type { TrackAggregateSnapshotDto } from "../../../../core/api/perga-v1.ts";
 import { EmptyState } from '../../ui/empty-state/public.tsx';
@@ -56,8 +56,9 @@ function ReferenceDocument({ transport, unauthorized, target, detail, report: re
   report: TrackReport | null;
   allowAutoFlow: boolean;
 }>) {
-  const files = useMemo(() => createTrackWorkspaceFilesPort(transport, unauthorized, target.trackId),
-    [transport, unauthorized, target.trackId]);
+  const queryClient = useQueryClient();
+  const files = useMemo(() => createTrackWorkspaceFilesPort(transport, unauthorized, target.trackId, queryClient),
+    [transport, unauthorized, target.trackId, queryClient]);
   const hasWidget = referencedReport?.blocks?.some((block) => block.kind === 'widget') ?? false;
   const templateViews = useTrackTemplateViews(transport, target.trackId, unauthorized, hasWidget || allowAutoFlow);
   const flow = templateViews?.status === 'ready' ? templateViews.projection.flow : null;

@@ -5,6 +5,7 @@ namespace Perga.Kernel;
 
 public partial interface IPergaKernel
 {
+    Task<SessionSearchPageDto> SearchSessionsAsync(string? q, string? areaId, string? trackId, int? limit, string? cursor, CancellationToken ct);
     Task<IReadOnlyList<SessionSummaryDto>> ListSessionsAsync(string trackId, SessionListFilter filter, InteropPrincipal caller, CancellationToken ct);
     Task<(SessionCreationReceipt Receipt, bool Replay)> CreateSessionAsync(string trackId, CreateSessionRequest request, string requestKey, InteropPrincipal caller, CancellationToken ct);
     Task<SessionItemsPageDto> GetSessionItemsAsync(string sessionId, SessionReadQuery query, InteropPrincipal caller, CancellationToken ct);

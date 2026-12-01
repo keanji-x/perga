@@ -1,5 +1,5 @@
+import { List, ListItem } from '../../ui/list/public.tsx';
 // One category roster drives desktop navigation, the mobile index and page titles.
-import { List, ListItem } from '@astryxdesign/core/List';
 import { Icon, type IconName } from '../../ui/icon/public.tsx';
 import { MobileListGroup } from '../../ui/mobile-list/public.tsx';
 import styles from './settings.module.css';

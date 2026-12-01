@@ -6,6 +6,29 @@ import { MobileSessionSettingsControl } from './mobile-session-settings-sheet.ts
 
 afterEach(cleanup);
 
+it('shows the route of same-named models in the mobile picker', () => {
+  const models = ['deepseek-official/deepseek-v4-flash', 'custom-gateway/deepseek-v4-flash'];
+  const groups: ModelGroup[] = [{
+    provider: 'dsh',
+    availability: null,
+    catalog: {
+      models: models.map(model => ({ id: model, model, display_name: 'DeepSeek V4.1 Flash', description: '',
+        resolved_model: null, is_default: false, supported_reasoning_efforts: [], default_reasoning_effort: null })),
+      default: { model: null, reasoning_effort: null, supported_reasoning_efforts: null },
+      default_source: 'unknown',
+      source: 'live',
+      fetched_at_ms: 1,
+    },
+  }];
+  const onChangeModel = vi.fn();
+  render(<MobileSessionSettingsControl groups={groups} provider="dsh" selection={FOLLOW_INSTALLATION_DEFAULT} onChangeModel={onChangeModel} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Session model and mode:/ }));
+
+  expect(screen.getByRole('radio', { name: /^DeepSeek V4\.1 Flash.*deepseek-official\/deepseek-v4-flash/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: /^DeepSeek V4\.1 Flash.*custom-gateway\/deepseek-v4-flash/ }));
+  expect(onChangeModel).toHaveBeenCalledExactlyOnceWith({ model: models[1], reasoning_effort: null }, 'dsh');
+});
+
 it('exposes Claude effort only after switching a Codex draft to Claude', () => {
   const groups: ModelGroup[] = [{
     provider: 'claude',
@@ -45,7 +68,7 @@ it('explains alternate providers before selection and preserves their model admi
     { provider: 'claude', catalog: null, availability: null, selectionProblem: 'Sign in before sending.' },
     { provider: 'codex', catalog: null, selectionProblem: null, availability: {
       provider: 'codex', status: 'unavailable', reason: 'Account read failed.',
-      authentication_method: null, authentication_notice: null, checked_at_ms: 1,
+      version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1,
     } },
   ];
   const onChangeModel = vi.fn();
@@ -71,10 +94,12 @@ it('opens the picker when the only content is a blocked alternate provider notic
   expect(screen.getByRole('note').textContent).toBe('Sign in before sending.');
 });
 
-it.each(['acp:opencode', 'oar:opencode'])('distinguishes same-name OpenCode choices and the active model by source (%s)', (provider) => {
+it.each(['acp:opencode', 'oar:opencode', 'oar:acp:opencode'])('shows the source of OpenCode choices and the active model (%s)', (provider) => {
   const groups: ModelGroup[] = [{ provider, availability: null, catalog: {
-    models: ['0g/kimi-k3', 'pojia/kimi-k3'].map((model) => ({
-      id: model, model, display_name: 'Kimi K3', resolved_model: null, description: '',
+    models: [
+      ['0g/kimi-k3', 'Kimi K3'], ['pojia/kimi-k3', 'Kimi K3'], ['pojia/kimi-k3.1-pro', 'Kimi K3.1 Pro'],
+    ].map(([model, display_name]) => ({
+      id: model, model, display_name, resolved_model: null, description: '',
       is_default: false, supported_reasoning_efforts: [], default_reasoning_effort: null,
     })),
     default: { model: '0g/kimi-k3', reasoning_effort: null, supported_reasoning_efforts: null },
@@ -85,6 +110,7 @@ it.each(['acp:opencode', 'oar:opencode'])('distinguishes same-name OpenCode choi
     selection={FOLLOW_INSTALLATION_DEFAULT} />);
   fireEvent.click(screen.getByRole('button', { name: 'Session model and mode: Kimi K3 · 0g' }));
   expect(screen.getByRole('radio', { name: /Default.*Kimi K3 · 0g/ }).getAttribute('aria-checked')).toBe('true');
-  fireEvent.click(screen.getByRole('radio', { name: /Kimi K3.*OpenCode · pojia/ }));
+  expect(screen.getByRole('radio', { name: /^Kimi K3\.1 Pro\s*pojia · OpenCode$/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: /^Kimi K3\s*pojia\/kimi-k3 · OpenCode$/ }));
   expect(onChangeModel).toHaveBeenCalledExactlyOnceWith({ model: 'pojia/kimi-k3', reasoning_effort: null }, provider);
 });

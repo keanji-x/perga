@@ -1,0 +1,45 @@
+@layer ui {
+  .row {
+    display: grid;
+    grid-template-columns: var(--glyph) minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    align-items: center;
+    min-inline-size: 0;
+    inline-size: 100%;
+    min-block-size: var(--control-h-sm);
+    font: var(--type-metadata);
+    color: var(--text-3);
+    text-align: start;
+  }
+
+  .toggle {
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .toggle:hover { color: var(--text-2); }
+  .toggle:focus-visible { outline: var(--rule-h) solid var(--accent); }
+
+  .axis {
+    display: grid;
+    place-items: center;
+    inline-size: var(--glyph);
+    block-size: var(--glyph);
+  }
+
+  .label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { font: var(--type-mono-meta); font-variant-numeric: tabular-nums; color: var(--text-3); white-space: nowrap; }
+  .trailing { display: flex; align-items: center; gap: var(--space-1); }
+  .chevron { display: inline-flex; }
+
+  .branch {
+    margin-inline-start: calc((var(--glyph) - var(--rule-hairline)) / 2);
+    padding-inline-start: var(--space-4);
+    border-inline-start: var(--rule-hairline) solid var(--hairline);
+  }
+
+  .branch > * + * { margin-block-start: var(--space-1); }
+}

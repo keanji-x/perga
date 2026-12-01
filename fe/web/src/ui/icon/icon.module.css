@@ -8,4 +8,13 @@
     inline-size: var(--glyph-sm);
     block-size: var(--glyph-sm);
   }
+
+  .xs {
+    inline-size: var(--glyph-meta);
+    block-size: var(--glyph-meta);
+  }
+
+  .accent { color: var(--accent); }
+  .error { color: var(--error-text); }
+  .secondary { color: var(--text-2); }
 }

@@ -13,3 +13,11 @@ public sealed record SystemUpgradeReceipt(string JobId, string? OldReleaseId, st
     string Status, string? Error, string? RollbackError, string? NotifyTrackId, double FinishedAt,
     IReadOnlyList<string> Changed);
 public sealed record SystemUpgradeHandoff(string JobId, string Status);
+
+public sealed record SystemReleaseCheckResponse(string CurrentReleaseId, string CurrentVersion, string Repository,
+    string LatestTag, string? ReleaseName, string HtmlUrl, string? PublishedAt, string? Body,
+    bool UpdateAvailable, bool CanApply, string? CannotApplyReason, IReadOnlyList<string>? ChangedComponents,
+    bool? RestartHost, bool? RestartTermBridge, long CheckedAtMs);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SystemReleaseApplyRequest([property: JsonRequired] string Tag, bool RestartTermBridge = false);

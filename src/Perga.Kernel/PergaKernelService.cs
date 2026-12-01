@@ -76,6 +76,7 @@ public partial interface IPergaKernel : IAsyncDisposable
 
     // Workspace Files & VCS Diff
     Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(string trackId, string? relativePath = null, int maxBytes = 256 * 1024, CancellationToken ct = default);
+    Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(string trackId, string? path, CancellationToken ct = default);
     Task<(string Path, Stream Content)> OpenWorkspaceRawFileAsync(string trackId, string? relativePath, CancellationToken ct = default);
     Task<WorkspaceFileSearchResultDto> SearchWorkspaceFilesAsync(string trackId, string? query, int limit, CancellationToken ct = default);
     Task<DiffSummary> GetTrackVcsDiffAsync(string trackId, string? fromRev = null, string? toRev = null, CancellationToken ct = default);
@@ -617,8 +618,25 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     public Task<IReadOnlyList<TrackDto>> ListTracksAsync(string? areaId = null, bool includeClosed = false, CancellationToken ct = default) =>
         _store.ListTracksAsync(areaId, includeClosed, ct);
 
-    public Task<TrackAggregateSnapshot> CreateTrackAsync(CreateTrackRequest req, CancellationToken ct = default, string? requestKey = null) =>
-        CreateTrackCoreAsync(req, ct, requestKey);
+    public async Task<TrackAggregateSnapshot> CreateTrackAsync(CreateTrackRequest req, CancellationToken ct = default, string? requestKey = null)
+    {
+        var created = await CreateTrackCoreAsync(req, ct, requestKey).ConfigureAwait(false);
+        if (req.Prompt is not null || req.Images is { Count: > 0 })
+            await WarmCreatedTrackAsync(created.Track.Id).ConfigureAwait(false);
+        return created;
+    }
+
+    private async Task WarmCreatedTrackAsync(string trackId)
+    {
+        try
+        {
+            await Actors.GetOrActivate(trackId).WarmWorkspaceAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not warm created Track {0}: {1}", trackId, ex.Message);
+        }
+    }
 
     private async Task<TrackAggregateSnapshot> CreateTrackCoreAsync(CreateTrackRequest req, CancellationToken ct, string? requestKey,
         string? dailyDate = null, AreaDto? systemArea = null, string? memoryScopeKey = null, string? memoryAreaId = null,
@@ -628,7 +646,12 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
             throw KernelException.NotFound($"Area '{req.AreaId}' not found.");
         if (memoryScopeKey is null && req.TemplateId == MemoryTemplate.Id)
             throw KernelException.Forbidden(MemoryTemplate.ReservedMessage);
-        var key = flowKey ?? CreateKey("track", req.AreaId, requestKey, req);
+        var images = ImageAttachmentPolicy.Validate(req.Images);
+        var prompt = TrackActor.NormalizeFirstPrompt(req.Prompt, images.Count > 0);
+        req = req with { Prompt = prompt };
+        var key = flowKey ?? (images.Count == 0
+            ? CreateKey("track", req.AreaId, requestKey, req)
+            : CreateKey("track", req.AreaId, requestKey, new { Request = req, Attachments = images.Select(image => image.Attachment.Id) }));
         if (key is not null && await _store.FindCreationAsync(key, ct).ConfigureAwait(false) is { } replay)
             return await ReadCreatedTrackAsync(replay, ct).ConfigureAwait(false);
 
@@ -750,6 +773,22 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
 
         var configuredDefaultProvider = SessionLaunchValidator.NormalizeProvider(_options.DefaultProvider);
         var leadProvider = SessionLaunchValidator.NormalizeTaskProviderId(req.Provider) ?? DefaultProvider;
+        if (images.Count > 0)
+        {
+            var canonicalLeadProvider = SessionLaunchValidator.NormalizeProvider(leadProvider);
+            var observation = await GetCachedOrProbeProvidersAsync(trackTargetId, forceRefresh: false, ct).ConfigureAwait(false);
+            SessionLaunchValidator.ValidateProvider(observation.Providers, canonicalLeadProvider,
+                explicitlySelected: !string.IsNullOrWhiteSpace(req.Provider), requireAvailable: false);
+            TrackActor.RequireNewSessionImagesSupported(env.AgentRuntime, canonicalLeadProvider, observation.Providers);
+        }
+        if (prompt is not null)
+        {
+            var inputKey = requestKey is null ? $"track-init:{trackId}" : $"{requestKey}:init";
+            firstInput = new(inputKey, TrackActor.HashMessage(prompt, "default", null, null, images), prompt)
+            {
+                MediaWrites = images
+            };
+        }
         var leadPermissionMode = RuntimePermissionModes.Resolve(leadProvider, req.PermissionMode);
         var leadModel = req.Model ?? (flowKey is null &&
             SessionLaunchValidator.NormalizeProvider(leadProvider) == configuredDefaultProvider
@@ -769,7 +808,8 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
             CreatedAtMs: now,
             UpdatedAtMs: now,
             ReasoningEffort: string.IsNullOrWhiteSpace(req.ReasoningEffort) ? null : req.ReasoningEffort.Trim(),
-            PermissionMode: leadPermissionMode);
+            PermissionMode: leadPermissionMode,
+            HasItems: firstInput is not null);
 
         TrackFlowUpdate? initialFlow = null;
         if (policy is not null)
@@ -883,9 +923,17 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     {
         var env = await ResolveTrackExecutionEnvironmentAsync(trackId, ct).ConfigureAwait(false);
         var mounted = await Actors.GetOrActivate(trackId).EnsureMountedAsync(ct).ConfigureAwait(false);
-        return await env.Files
-            .BrowseOrReadWorkspaceFileAsync(mounted.MergedCwd, relativePath, maxBytes, ct)
-            .ConfigureAwait(false);
+        return await TranslatePathNotFoundAsync(() => env.Files.BrowseOrReadWorkspaceFileAsync(
+            mounted.MergedCwd, relativePath, maxBytes, ct)).ConfigureAwait(false);
+    }
+
+    public async Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(
+        string trackId, string? path, CancellationToken ct = default)
+    {
+        var env = await ResolveTrackExecutionEnvironmentAsync(trackId, ct).ConfigureAwait(false);
+        var mounted = await Actors.GetOrActivate(trackId).EnsureMountedAsync(ct).ConfigureAwait(false);
+        return await TranslatePathNotFoundAsync(() => env.Files.PrepareWorkspaceFileWatchAsync(
+            mounted.MergedCwd, path, ct)).ConfigureAwait(false);
     }
 
     public async Task<(string Path, Stream Content)> OpenWorkspaceRawFileAsync(
@@ -895,9 +943,20 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     {
         var env = await ResolveTrackExecutionEnvironmentAsync(trackId, ct).ConfigureAwait(false);
         var mounted = await Actors.GetOrActivate(trackId).EnsureMountedAsync(ct).ConfigureAwait(false);
-        return await env.Files
-            .OpenWorkspaceRawFileAsync(mounted.MergedCwd, relativePath, ct)
-            .ConfigureAwait(false);
+        return await TranslatePathNotFoundAsync(() => env.Files.OpenWorkspaceRawFileAsync(
+            mounted.MergedCwd, relativePath, ct)).ConfigureAwait(false);
+    }
+
+    private static async Task<T> TranslatePathNotFoundAsync<T>(Func<Task<T>> operation)
+    {
+        try
+        {
+            return await operation().ConfigureAwait(false);
+        }
+        catch (KernelException ex) when (ex.Code == KernelErrorCode.NotFound)
+        {
+            throw new KernelException(KernelErrorCode.PathNotFound, ex.Message, ex.NextStep, ex);
+        }
     }
 
     public async Task<WorkspaceFileSearchResultDto> SearchWorkspaceFilesAsync(

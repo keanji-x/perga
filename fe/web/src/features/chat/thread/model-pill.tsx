@@ -1,15 +1,14 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { HStack } from '../../../ui/layout/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
 // Codex-style drill-down model & reasoning-effort picker for the composer footer and new-track page.
 // Presentational: every value is a prop; queries and writes live in `app/router`.
 // Level 1 shows the active model entry (`>`) above an instant-apply reasoning-effort slider.
 // Level 2 drills into a compact master-detail provider rail + model list with global cross-provider search.
 // Every selection applies immediately on click/slide — zero Save/Cancel form chrome.
 
-import { Button } from '@astryxdesign/core/Button';
-import { HStack } from '@astryxdesign/core/HStack';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Popover } from '@astryxdesign/core/Popover';
-import { Text } from '@astryxdesign/core/Text';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { Popover } from '../../../ui/popover/public.tsx';
+import { EllipsizedText, SupportingText } from '../../../ui/typography/public.tsx';
 
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 
@@ -25,7 +24,7 @@ import {
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
   modelNameWithSource,
-  openCodeModelSource,
+  modelRouteHint,
   providerLabel,
   scoreModelSearch,
   shortProviderLabel,
@@ -112,7 +111,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
   const name = activeSelection.model === null
     ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
     : (chosen?.display_name ?? activeSelection.model);
-  const named = modelNameWithSource(activeProvider, name, activeSelection.model ?? defaultName);
+  const named = modelNameWithSource(activeProvider, name, activeSelection.model ?? defaultEntry?.model ?? defaultName);
 
   const { efforts, effortDefault } = effortsFor(activeGroup, activeSelection.model);
   const activeReason = activeGroup ? catalogReason(activeGroup) : { reason: null, refused: false, blocked: null };
@@ -402,7 +401,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
       {appliesNextTurn && (
         <div className={styles.pickerNoteFooter}>
           <div className={styles.settingNote} role="note">
-            <Text type="supporting">{PERMISSION_NOTE}</Text>
+            <SupportingText>{PERMISSION_NOTE}</SupportingText>
           </div>
         </div>
       )}
@@ -418,7 +417,6 @@ export function ModelPill<Provider extends string = AgentProvider>({
           width={popoverWidth}
           label="Select model and reasoning effort"
           hasCloseButton={false}
-          className={styles.compactPopover}
           isOpen={open && !triggerDisabled}
           onOpenChange={(next) => { handleOpenChange(next && !triggerDisabled); }}
           isEnabled={!triggerDisabled}
@@ -434,14 +432,13 @@ export function ModelPill<Provider extends string = AgentProvider>({
             className={styles.trigger}
           >
             <span className={styles.triggerInner}>
-              <Text key={label} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!open}>
+              <EllipsizedText key={label} tooltip={!open}>
                 {label}
-              </Text>
+              </EllipsizedText>
               {!isCompactTrigger && !triggerDisabled && (
-                <AstryxIcon
-                  icon="chevronDown"
-                  size="xsm"
-                  color="inherit"
+                <Icon
+                  name="chevron-down"
+                  size="xs"
                   className={styles.triggerChevron}
                 />
               )}
@@ -710,12 +707,12 @@ function SingleGroupPane<Provider extends string>({
     <>
       {section.authNotice !== null && (
         <div className={styles.reason} role="note">
-          <Text type="supporting">{section.authNotice}</Text>
+          <SupportingText>{section.authNotice}</SupportingText>
         </div>
       )}
       {section.warningNotice !== null && (
         <div className={`${styles.reason} ${styles.warning}`} role="note">
-          <Text type="supporting" color="inherit">{section.warningNotice}</Text>
+          <SupportingText inheritColor>{section.warningNotice}</SupportingText>
         </div>
       )}
       {unavailableEmpty ? (
@@ -744,7 +741,7 @@ function SingleGroupPane<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${group.provider}:${model.id}`}
-              label={modelRowLabel(group.provider, model)}
+              label={modelRowLabel(group.provider, model, section.models)}
               isSelected={group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(group.provider, model.model, viaKeyboard)}
             />
@@ -805,7 +802,7 @@ function SearchResultsList<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${section.group.provider}:${model.id}`}
-              label={modelRowLabel(section.group.provider, model)}
+              label={modelRowLabel(section.group.provider, model, section.group.catalog?.models ?? [])}
               isSelected={section.group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(section.group.provider, model.model, viaKeyboard)}
             />
@@ -908,7 +905,7 @@ function UnavailableNoticeList<Provider extends string>({
   return <>
     {authNotices.map((notice) => (
       <div key={notice.key} className={styles.reason} role="note">
-        <Text type="supporting">{notice.text}</Text>
+        <SupportingText>{notice.text}</SupportingText>
       </div>
     ))}
     {groupedReasons.map(({ key, labels, reason, refused }) => {
@@ -918,9 +915,9 @@ function UnavailableNoticeList<Provider extends string>({
       const suffix = refused ? '' : ` ${unavailableCreationNote(labels.length === 1 ? labels[0] : 'the provider')}`;
       return (
         <div key={key} className={refused ? styles.reason : `${styles.reason} ${styles.warning}`} role="note">
-          <Text type="supporting" color={refused ? undefined : 'inherit'}>
+          <SupportingText inheritColor={!refused}>
             {`${subject}: ${reason}${suffix}`}
-          </Text>
+          </SupportingText>
         </div>
       );
     })}
@@ -950,11 +947,12 @@ function defaultRowLabel<Provider extends string>(group: ModelGroup<Provider>): 
     : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={defaultName} />;
 }
 
-function modelRowLabel(provider: string, model: CatalogEntry): ReactNode {
-  const detail = openCodeModelSource(provider, model.model) ?? model.resolved_model;
+function modelRowLabel(provider: string, model: CatalogEntry, models: readonly CatalogEntry[]): ReactNode {
+  const route = modelRouteHint(provider, model, models);
+  const detail = route ?? model.resolved_model;
   return detail === null
     ? model.display_name
-    : <ResolvedLabel name={model.display_name} resolved={detail} />;
+    : <ResolvedLabel name={model.display_name} resolved={detail} stacked={route === model.model} />;
 }
 
 function ModelRow({
@@ -977,7 +975,7 @@ function ModelRow({
       <span className={styles.pickerRowLabel}>{label}</span>
       {isSelected && (
         <>
-          <AstryxIcon icon="check" size="sm" color="accent" className={styles.pickerCheck} />
+          <Icon name="check" size="sm" tone="accent" className={styles.pickerCheck} />
           <VisuallyHidden>Selected</VisuallyHidden>
         </>
       )}
@@ -986,12 +984,12 @@ function ModelRow({
 }
 
 /**
- * One line (owner layout, 2026-09-28): the entry's name, and the model it resolves to small and quiet at the
- * right, which gives way with an ellipsis first when the menu runs out of room.
+ * On a single line, the resolved model gives way first when space runs out.
+ * An identifier that distinguishes two matching names gets the full width of a second line.
  */
-function ResolvedLabel({ name, resolved }: Readonly<{ name: string; resolved: string }>) {
+function ResolvedLabel({ name, resolved, stacked = false }: Readonly<{ name: string; resolved: string; stacked?: boolean }>) {
   return (
-    <span className={styles.resolvedRow}>
+    <span className={stacked ? `${styles.resolvedRow} ${styles.stackedResolvedRow}` : styles.resolvedRow}>
       <span className={styles.resolvedName}>{name}</span>
       <span className={styles.resolvedId} title={resolved}>{resolved}</span>
     </span>

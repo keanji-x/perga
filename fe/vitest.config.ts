@@ -21,6 +21,10 @@ const memoryWidgetFixtureFiles = Object.freeze([
   '../src/Perga.Kernel/Templates/Memory/widgets/entries.html',
   '../src/Perga.Kernel/Templates/Memory/widgets/entries.html?raw',
 ]);
+const rangeAxisFixtureFiles = Object.freeze([
+  '../templates/equity-research/widgets/range-axis.html',
+  '../templates/equity-research/widgets/range-axis.html?raw',
+]);
 
 export default defineConfig({
   resolve: {
@@ -55,7 +59,7 @@ export default defineConfig({
       },
       {
         resolve: { alias: markdownRuntimeAliases() },
-        server: { fs: { allow: [...readmeFixtureFiles, ...memoryWidgetFixtureFiles] } },
+        server: { fs: { allow: [...readmeFixtureFiles, ...memoryWidgetFixtureFiles, ...rangeAxisFixtureFiles] } },
         optimizeDeps: {
           // Browser projects are isolated Vite configs and do not inherit the
           // root list, so use the complete roster rather than a partial copy.
@@ -74,6 +78,14 @@ export default defineConfig({
             instances: [{ browser: 'chromium' }],
             /* `prefers-reduced-motion` is a media feature only the driver can emulate, so it is exposed as a command. */
             commands: {
+              readReportWidgetBackground: ({ iframe }, title: string, selector: string) =>
+                iframe.frameLocator(`iframe[title="${title}"]`).locator(selector)
+                  .evaluate(element => getComputedStyle(element).backgroundColor),
+              focusReportWidgetElement: ({ iframe }, title: string, selector: string) =>
+                iframe.frameLocator(`iframe[title="${title}"]`).locator(selector).focus(),
+              reportWidgetElementHasFocus: ({ iframe }, title: string, selector: string) =>
+                iframe.frameLocator(`iframe[title="${title}"]`).locator(selector)
+                  .evaluate(element => element === element.ownerDocument.activeElement),
               readMemoryWidget: async ({ iframe }, view: 'pinned' | 'topics', filter?: string) => {
                 const frame = iframe.frameLocator(`iframe[title="${view}"]`);
                 await frame.locator('.entry').first().waitFor({ state: 'attached' });
@@ -200,8 +212,8 @@ export default defineConfig({
                   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
                 } finally { await session.detach(); }
               },
-              tap: async ({ iframe }, selector: string) => {
-                await iframe.locator(selector).tap();
+              tap: async ({ iframe }, selector: string, force: boolean = false) => {
+                await iframe.locator(selector).tap({ force });
               },
             },
           },

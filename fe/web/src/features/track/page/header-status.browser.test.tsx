@@ -66,8 +66,8 @@ describe('Track actions menu text geometry', () => {
   function expectReadableLabel(menu: HTMLElement, text: string) {
     const item = browserPage.getByRole('menuitem', { name: text, exact: true }).element();
     expect(menu.contains(item)).toBe(true);
-    // Locate the element containing the actual text node, not the item's accessible name
-    // or its wider wrapper. Astryx can expose the full name even when its label is ellipsized.
+    // The menu item wraps its label in a span. Measure the text node directly
+    // to catch clipping even when the accessible name is complete.
     const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
     let node = walker.nextNode();
     while (node !== null && node.textContent !== text) node = walker.nextNode();
@@ -164,7 +164,13 @@ describe('the track closed status in the page header', () => {
     renderPage();
 
     const actions = document.querySelector<HTMLElement>('[aria-label^="Track actions for "]')!;
-    const text2 = getComputedStyle(document.documentElement).getPropertyValue('--text-2');
+    const tokens = getComputedStyle(document.documentElement);
+    const text2 = tokens.getPropertyValue('--text-2');
+    const actionStyle = getComputedStyle(actions);
+    expect(actionStyle.inlineSize).toBe(tokens.getPropertyValue('--control-h').trim());
+    expect(actionStyle.blockSize).toBe(actionStyle.inlineSize);
+    expect(actionStyle.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(actionStyle.boxShadow).toBe('none');
     expect(paintedRgb(getComputedStyle(actions).color)).toEqual(paintedRgb(text2));
   });
 
@@ -173,10 +179,8 @@ describe('the track closed status in the page header', () => {
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true });
     const actions = document.querySelector<HTMLButtonElement>('[aria-label^="Track actions for "]')!;
 
-    actions.click();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect(document.querySelector<HTMLElement>('[role="menu"]')?.closest('[popover]')
-      ?.matches(':popover-open')).toBe(true);
+    await userEvent.click(actions);
+    await expect.element(browserPage.getByRole('menu')).toBeVisible();
 
     await userEvent.keyboard('{Escape}');
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -194,14 +198,13 @@ describe('the track closed status in the page header', () => {
       <TrackPage
         mobilePanelObscured={false}
         track={track({ closedAt: closed ? 5 : null })}
-        cards={[]}
+        terminals={[]}
         tasks={[]}
-        openableCards={new Set()}
         canReopenTrack={closed}
         canCloseTrack={!closed}
         onRenameTrack={vi.fn()}
         closedControl={closedControl}
-        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingCardIds={new Set<string>()}
+        onDeleteTrack={vi.fn()} onTrackDeleted={vi.fn()} existingSessionIds={new Set<string>()}
       />
     );
   }
@@ -242,13 +245,11 @@ describe('the track closed status in the page header', () => {
     await browserPage.viewport(1200, 800);
     renderPage({ track: track({ closedAt: 5 }), canReopenTrack: true });
     const actions = document.querySelector<HTMLButtonElement>('[aria-label^="Track actions for "]')!;
-    const popover = () => document.querySelector<HTMLElement>('[role="menu"]')?.closest<HTMLElement>('[popover]');
-
-    actions.click();
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect(popover()?.matches(':popover-open')).toBe(true);
+    await userEvent.click(actions);
+    const menu = browserPage.getByRole('menu');
+    await expect.element(menu).toBeVisible();
     await userEvent.click(document.body);
-    expect(popover()?.matches(':popover-open')).toBe(false);
+    await expect.element(menu).not.toBeInTheDocument();
   });
 
   it('keeps the subdued closed colour readable in both themes', async () => {
@@ -349,10 +350,15 @@ it('previews the compact share arrow, menu entry and inline owner links on deskt
 it('keeps owner sharing controls and the share-link group off the mobile surface', async () => {
   await browserPage.viewport(390, 844);
   renderPage({ onShareTrack: vi.fn(), shareLinks: <section aria-label="分享链接">Owner links</section> });
-  await expect.element(browserPage.getByRole('button', { name: 'Track actions', exact: true })).toBeVisible();
+  const actions = browserPage.getByRole('button', { name: 'Track actions', exact: true });
+  const actionStyle = getComputedStyle(await actions.findElement());
+  expect(actionStyle.inlineSize).toBe(getComputedStyle(document.documentElement).getPropertyValue('--rail-w-collapsed').trim());
+  expect(actionStyle.blockSize).toBe(actionStyle.inlineSize);
+  expect(actionStyle.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(actionStyle.boxShadow).toBe('none');
   expect(document.querySelector('button[aria-label="Share"]')).toBeNull();
   expect(document.querySelector('section[aria-label="分享链接"]')).toBeNull();
-  await browserPage.getByRole('button', { name: 'Track actions', exact: true }).click();
+  await actions.click();
   expect(document.querySelector('[role="menu"]')?.textContent).not.toContain('Share track');
 });
 

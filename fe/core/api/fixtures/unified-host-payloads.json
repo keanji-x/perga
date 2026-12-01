@@ -25,7 +25,8 @@
       "spawnDepth": 0,
       "configVersion": 0,
       "notifyParent": "none",
-      "systemPrompt": null
+      "systemPrompt": null,
+      "hasItems": true
     },
     "firstInput": {
       "inputId": "input",
@@ -64,7 +65,8 @@
       "spawnDepth": 0,
       "configVersion": 0,
       "notifyParent": "none",
-      "systemPrompt": null
+      "systemPrompt": null,
+      "hasItems": false
     },
     "firstInput": null,
     "requestKey": null
@@ -98,7 +100,8 @@
       "spawnDepth": 0,
       "configVersion": 0,
       "notifyParent": "none",
-      "systemPrompt": null
+      "systemPrompt": null,
+      "hasItems": false
     },
     "hasMoreBefore": false,
     "queuedMessages": [],
@@ -201,7 +204,8 @@
       "spawnDepth": 0,
       "configVersion": 0,
       "notifyParent": "none",
-      "systemPrompt": null
+      "systemPrompt": null,
+      "hasItems": false
     },
     "state": "idle",
     "readonlyReason": "task_finished",

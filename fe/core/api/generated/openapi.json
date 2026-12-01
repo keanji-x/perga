@@ -414,6 +414,9 @@
           "epoch": {
             "type": "integer"
           },
+          "hasItems": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -568,6 +571,7 @@
           "contextUsage",
           "createdAtMs",
           "epoch",
+          "hasItems",
           "id",
           "isLead",
           "lastNotifiableTurnAtMs",
@@ -1557,6 +1561,16 @@
             ]
           },
           "permissionMode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt": {
             "anyOf": [
               {
                 "type": "string"
@@ -4511,6 +4525,138 @@
         ],
         "type": "object"
       },
+      "SessionSearchItemDto": {
+        "properties": {
+          "archivedAtMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "areaId": {
+            "type": "string"
+          },
+          "areaName": {
+            "type": "string"
+          },
+          "dailyDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isLead": {
+            "type": "boolean"
+          },
+          "memoryAreaId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackClosedAtMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackId": {
+            "type": "string"
+          },
+          "trackKind": {
+            "enum": [
+              "track",
+              "daily",
+              "memory"
+            ],
+            "type": "string"
+          },
+          "trackTitle": {
+            "type": "string"
+          },
+          "updatedAtMs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archivedAtMs",
+          "areaId",
+          "areaName",
+          "dailyDate",
+          "isLead",
+          "memoryAreaId",
+          "provider",
+          "sessionId",
+          "status",
+          "title",
+          "trackClosedAtMs",
+          "trackId",
+          "trackKind",
+          "trackTitle",
+          "updatedAtMs"
+        ],
+        "type": "object"
+      },
+      "SessionSearchPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
       "SessionSummaryDto": {
         "properties": {
           "lastTurn": {
@@ -5041,6 +5187,140 @@
         ],
         "type": "object"
       },
+      "SystemReleaseApplyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "restartTermBridge": {
+            "type": "boolean"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag"
+        ],
+        "type": "object"
+      },
+      "SystemReleaseCheckResponse": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canApply": {
+            "type": "boolean"
+          },
+          "cannotApplyReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changedComponents": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAtMs": {
+            "type": "integer"
+          },
+          "currentReleaseId": {
+            "type": "string"
+          },
+          "currentVersion": {
+            "type": "string"
+          },
+          "htmlUrl": {
+            "type": "string"
+          },
+          "latestTag": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "releaseName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "type": "string"
+          },
+          "restartHost": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restartTermBridge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "body",
+          "canApply",
+          "cannotApplyReason",
+          "changedComponents",
+          "checkedAtMs",
+          "currentReleaseId",
+          "currentVersion",
+          "htmlUrl",
+          "latestTag",
+          "publishedAt",
+          "releaseName",
+          "repository",
+          "restartHost",
+          "restartTermBridge",
+          "updateAvailable"
+        ],
+        "type": "object"
+      },
       "SystemReloadRequest": {
         "properties": {
           "releaseId": {
@@ -5068,6 +5348,21 @@
         "required": [
           "releaseId",
           "webBuildId"
+        ],
+        "type": "object"
+      },
+      "SystemUpgradeHandoff": {
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId",
+          "status"
         ],
         "type": "object"
       },
@@ -6414,6 +6709,17 @@
         ],
         "type": "object"
       },
+      "WorkspaceFileChange": {
+        "properties": {
+          "rev": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "type": "object"
+      },
       "WorkspaceFileEntryDto": {
         "properties": {
           "isDirectory": {
@@ -7701,6 +8007,119 @@
         }
       }
     },
+    "/api/v1/sessions/search": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "areaId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "trackId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSearchPageDto"
+                }
+              }
+            },
+            "description": "HTTP 200"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "HTTP 400"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
+      }
+    },
     "/api/v1/sessions/{sessionId}": {
       "patch": {
         "parameters": [
@@ -8366,6 +8785,70 @@
         ]
       }
     },
+    "/api/v1/system/updates/apply": {
+      "post": {
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemReleaseApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemUpgradeHandoff"
+                }
+              }
+            },
+            "description": "HTTP 202"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
+      }
+    },
+    "/api/v1/system/updates/check": {
+      "post": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemReleaseCheckResponse"
+                }
+              }
+            },
+            "description": "HTTP 200"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
+      }
+    },
     "/api/v1/targets": {
       "get": {
         "parameters": [],
@@ -8792,6 +9275,7 @@
       "post": {
         "parameters": [
           {
+            "description": "Required for multipart requests.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": false,
@@ -8806,6 +9290,39 @@
               "schema": {
                 "$ref": "#/components/schemas/CreateTrackRequest"
               }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "attachments": {
+                    "description": "PNG, JPEG, GIF or WebP. Up to 10485760 bytes per image and 26214400 bytes in total.",
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "payload": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/CreateTrackRequest"
+                    },
+                    "description": "JSON-encoded request. prompt may be omitted or empty for image-only input.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "payload",
+                  "attachments"
+                ],
+                "type": "object"
+              },
+              "x-required-headers": [
+                "Idempotency-Key"
+              ]
             }
           },
           "required": true
@@ -9036,7 +9553,14 @@
                 }
               }
             },
-            "description": "HTTP 200"
+            "description": "HTTP 200",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -9088,7 +9612,14 @@
                 }
               }
             },
-            "description": "Binary file (range requests supported)"
+            "description": "Binary file (range requests supported)",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "content": {
@@ -9155,6 +9686,73 @@
               }
             },
             "description": "HTTP 200"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/{trackId}/files/watch": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trackId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-sse-data-schema": {
+                  "$ref": "#/components/schemas/WorkspaceFileChange"
+                }
+              }
+            },
+            "description": "HTTP 200",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "HTTP 204"
+          },
+          "401": {
+            "description": "HTTP 401"
           },
           "default": {
             "content": {

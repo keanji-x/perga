@@ -9,8 +9,8 @@ import { renderPlannerSwitchFixture } from './planner-switch-fixture.tsx';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 const posts = (fixture: ReturnType<typeof renderPlannerSwitchFixture>) => fixture.requests.filter(request => request.method === 'PATCH');
-async function open() {
-  await page.getByRole('button', { name: /Conversation Other conversation/ }).click();
+async function open(name = 'Other conversation') {
+  await page.getByRole('button', { name: `Conversation ${name}`, exact: true }).click();
   await expect.element(page.getByText('Ready for switching')).toBeVisible();
   return page.getByRole('combobox', { name: 'Message' });
 }
@@ -18,8 +18,10 @@ async function open() {
 it.each([1280, 390])('promotes through the real menu and Enter flow at width %s', async width => {
   await page.viewport(width, 844);
   const fixture = renderPlannerSwitchFixture(); const input = await open();
-  await input.fill('/planner');
-  await expect.element(page.getByRole('option', { name: /^planner / })).toBeVisible();
+  await input.fill('/primary');
+  const option = page.getByRole('option', { name: /^primary / });
+  await expect.element(option).toHaveTextContent('Make this the Primary conversation');
+  expect(option.element().querySelector('svg')?.classList.contains('lucide-compass')).toBe(true);
   await userEvent.keyboard('{Enter}'); expect(posts(fixture)).toHaveLength(0);
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => posts(fixture).map(request => request.body)).toEqual([{
@@ -37,19 +39,33 @@ it('keeps the draft and shows a specific refusal', async () => {
   await page.viewport(1280, 800);
   const fixture = renderPlannerSwitchFixture({ switch: () => ({ status: 409, statusText: 'Conflict',
     body: { code: 'planner_open_ask', error: 'open question', card_id: 'second-planner' } }) });
-  const input = await open(); await input.fill('/planner');
-  await page.getByRole('option', { name: /^planner / }).click();
+  const input = await open(); await input.fill('/primary');
+  await page.getByRole('option', { name: /^primary / }).click();
   await userEvent.keyboard('{Enter}');
   await expect.element(page.getByRole('alert')).toHaveTextContent('Resolve the open questions first. (Target Assistant: Other conversation)');
-  await expect.element(input).toHaveTextContent('/planner'); expect(posts(fixture)).toHaveLength(1);
+  await expect.element(input).toHaveTextContent('/primary'); expect(posts(fixture)).toHaveLength(1);
 });
 
 it('rejects arguments without a write', async () => {
   await page.viewport(1280, 800);
-  const fixture = renderPlannerSwitchFixture(); const input = await open(); await input.fill('/planner now');
+  const fixture = renderPlannerSwitchFixture(); const input = await open(); await input.fill('/primary now');
   await page.getByRole('button', { name: 'Send' }).click();
-  await expect.element(page.getByRole('alert')).toHaveTextContent('Use /planner without arguments.');
-  await expect.element(input).toHaveTextContent('/planner now'); expect(posts(fixture)).toHaveLength(0);
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Use /primary without arguments.');
+  await expect.element(input).toHaveTextContent('/primary now'); expect(posts(fixture)).toHaveLength(0);
+});
+
+it('labels the Primary session and rejects /primary there', async () => {
+  await page.viewport(1280, 800);
+  const fixture = renderPlannerSwitchFixture();
+  const input = await open('Daily Planner conversation');
+  await page.getByRole('button', { name: 'Session actions' }).click();
+  await expect.element(page.getByRole('menu').getByRole('note')).toHaveTextContent('Primary');
+  await userEvent.keyboard('{Escape}');
+  await input.fill('/primary');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Primary switching is not available in this conversation.');
+  await expect.element(input).toHaveTextContent('/primary');
+  expect(fixture.requests.filter(request => request.method === 'PATCH' || request.path.endsWith('/messages'))).toHaveLength(0);
 });
 
 it('blocks another submission while the first request is pending', async () => {
@@ -58,10 +74,10 @@ it('blocks another submission while the first request is pending', async () => {
   const fixture = renderPlannerSwitchFixture({ switch: (_request, commit) => new Promise(resolve => {
     finish = () => { commit(); resolve(fixture.receipt()); };
   }) });
-  const input = await open(); await input.fill('/planner');
-  await page.getByRole('option', { name: /^planner / }).click(); await userEvent.keyboard('{Enter}');
+  const input = await open(); await input.fill('/primary');
+  await page.getByRole('option', { name: /^primary / }).click(); await userEvent.keyboard('{Enter}');
   await expect.poll(() => posts(fixture).length).toBe(1);
-  await input.fill('/planner'); await page.getByRole('option', { name: /^planner / }).click(); await userEvent.keyboard('{Enter}');
+  await input.fill('/primary'); await page.getByRole('option', { name: /^primary / }).click(); await userEvent.keyboard('{Enter}');
   await expect.element(page.getByRole('alert')).toHaveTextContent('was not accepted');
   expect(posts(fixture)).toHaveLength(1); finish();
   await expect.poll(() => fixture.snapshot().track.leadSessionId).toBe('second-planner');
@@ -72,13 +88,13 @@ it('dispatches a direct mobile dock submission and retains a refused command dra
   await page.viewport(390, 844);
   const fixture = renderPlannerSwitchFixture({ switch: () => ({ status: 409, statusText: 'Conflict',
     body: { code: 'planner_open_ask', error: 'open question', card_id: 'second-planner' } }) });
-  const input = await open(); await input.fill('/planner');
+  const input = await open(); await input.fill('/primary');
   await page.getByRole('button', { name: 'Close conversation' }).click();
   await page.getByRole('button', { name: 'Back to Report', exact: true }).click();
-  await expect.element(page.getByRole('textbox', { name: 'Chat message', exact: true })).toHaveValue('/planner');
+  await expect.element(page.getByRole('textbox', { name: 'Chat message', exact: true })).toHaveValue('/primary');
   await page.getByRole('button', { name: 'Send chat message' }).click();
   await expect.element(page.getByRole('alert')).toHaveTextContent('Resolve the open questions first.');
-  await expect.element(page.getByRole('textbox', { name: 'Chat message', exact: true })).toHaveValue('/planner');
+  await expect.element(page.getByRole('textbox', { name: 'Chat message', exact: true })).toHaveValue('/primary');
   expect(posts(fixture).map(request => request.path)).toEqual(['/api/v1/tracks/daily']);
 });
 
@@ -88,7 +104,7 @@ it.each(['mounted', 'remounted', 'unchanged'] as const)('dock clears only its ow
   const fixture = renderPlannerSwitchFixture({ switch: (_request, commit) => new Promise(resolve => {
     finish = () => { commit(); resolve(fixture.receipt()); };
   }) });
-  const input = await open(); await input.fill('/planner');
+  const input = await open(); await input.fill('/primary');
   await page.getByRole('button', { name: 'Close conversation' }).click();
   await page.getByRole('button', { name: 'Back to Report', exact: true }).click();
   const dock = page.getByRole('textbox', { name: 'Chat message', exact: true });
@@ -163,7 +179,7 @@ it('saves and reads back null effort on an existing session without materializin
 });
 
 
-it('defaults the mobile dock to Lead and keeps an explicitly switched conversation draft with its session', async () => {
+it('labels the mobile Primary and keeps an explicitly switched conversation draft with its session', async () => {
   await page.viewport(390, 844);
   const lead = fixtureSession('daily-planner', 'daily', { isLead: true, title: 'Daily Planner conversation' });
   const sibling = fixtureSession('second-planner', 'daily', { title: 'Other conversation' });
@@ -176,8 +192,14 @@ it('defaults the mobile dock to Lead and keeps an explicitly switched conversati
     return undefined;
   } });
   const dock = page.getByRole('textbox', { name: 'Chat message', exact: true });
+  const primaryRoleSlot = page.getByRole('button', { name: 'Switch conversation, current: Primary', exact: true });
+  await expect.element(primaryRoleSlot).toHaveTextContent('Primary');
   await dock.click();
-  await expect.element(page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true })).toBeVisible();
+  const conversation = page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true });
+  await expect.element(conversation).toBeVisible();
+  const heading = conversation.getByRole('heading', { name: 'Daily Planner conversation', exact: true });
+  await expect.element(heading).toBeVisible();
+  expect(heading.element().nextElementSibling?.textContent).toBe('Primary');
   const settingsTrigger = page.getByRole('button', { name: /^Session model and mode/ });
   await expect.element(settingsTrigger).toBeVisible();
   await settingsTrigger.click();
@@ -188,9 +210,15 @@ it('defaults the mobile dock to Lead and keeps an explicitly switched conversati
   await expect.element(card).not.toBeInTheDocument();
   await expect.element(page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true })).toBeVisible();
   // Opening ConversationSwitcherSheet from inside Chat Sheet and pressing Escape closes only the switcher.
-  const inSheetRoleSlot = page.getByRole('button', { name: /^Switch conversation,/ });
+  const inSheetRoleSlot = conversation.getByRole('button', { name: 'Switch conversation, current: Primary', exact: true });
   await inSheetRoleSlot.click();
-  await expect.element(page.getByRole('dialog', { name: 'Switch conversation', exact: true })).toBeVisible();
+  const switcher = page.getByRole('dialog', { name: 'Switch conversation', exact: true });
+  const primaryRow = switcher.getByRole('button', { name: /^Primary: Daily Planner conversation/ });
+  const assistantRow = switcher.getByRole('button', { name: /^Other conversation/ });
+  await expect.element(primaryRow).toHaveTextContent('Primary');
+  await expect.element(assistantRow).toHaveTextContent('Collaborator');
+  expect(primaryRow.element().querySelector('svg')?.classList.contains('lucide-compass')).toBe(true);
+  expect(assistantRow.element().querySelector('svg')?.classList.contains('lucide-message-square')).toBe(true);
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('dialog', { name: 'Switch conversation', exact: true })).not.toBeInTheDocument();
   await expect.element(page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true })).toBeVisible();

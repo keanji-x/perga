@@ -1,0 +1,214 @@
+diff --git a/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js b/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js
+index 904e272..5d2d145 100644
+--- a/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js
++++ b/node_modules/micromark-extension-gfm-autolink-literal/dev/lib/syntax.js
+@@ -12,6 +12,8 @@ import {
+ } from 'micromark-util-character'
+ import {codes} from 'micromark-util-symbol'
+
++import {astralPunctuation, isHighSurrogate, nonAsciiPunctuation, previousUnicodePunctuation} from '../../lib/unicode-punctuation.js'
++
+ const wwwPrefix = {tokenize: tokenizeWwwPrefix, partial: true}
+ const domain = {tokenize: tokenizeDomain, partial: true}
+ const path = {tokenize: tokenizePath, partial: true}
+@@ -529,6 +531,10 @@ function tokenizeDomain(effects, ok, nok) {
+       return effects.check(trail, domainAfter, domainAtPunctuation)(code)
+     }
+
++    if (isHighSurrogate(code)) {
++      return effects.check(astralPunctuation, domainAfter, consumeDomainCode)(code)
++    }
++
+     // GH documents that only alphanumerics (other than `-`, `.`, and `_`) can
+     // occur, which sounds like ASCII only, but they also support `www.點看.com`,
+     // so that’s Unicode.
+@@ -544,6 +550,11 @@ function tokenizeDomain(effects, ok, nok) {
+       return domainAfter(code)
+     }
+
++    return consumeDomainCode(code)
++  }
++
++  /** @type {State} */
++  function consumeDomainCode(code) {
+     seen = true
+     effects.consume(code)
+     return domainInside
+@@ -659,10 +670,15 @@ function tokenizePath(effects, ok) {
+       return effects.check(trail, ok, pathAtPunctuation)(code)
+     }
+
++    if (isHighSurrogate(code)) {
++      return effects.check(astralPunctuation, ok, pathAtPunctuation)(code)
++    }
++
+     if (
+       code === codes.eof ||
+       markdownLineEndingOrSpace(code) ||
+-      unicodeWhitespace(code)
++      unicodeWhitespace(code) ||
++      nonAsciiPunctuation(code)
+     ) {
+       return ok(code)
+     }
+@@ -762,12 +778,13 @@ function tokenizeTrail(effects, ok, nok) {
+       // So is whitespace.
+       code === codes.eof ||
+       markdownLineEndingOrSpace(code) ||
+-      unicodeWhitespace(code)
++      unicodeWhitespace(code) ||
++      nonAsciiPunctuation(code)
+     ) {
+       return ok(code)
+     }
+
+-    return nok(code)
++    return isHighSurrogate(code) ? effects.check(astralPunctuation, ok, nok)(code) : nok(code)
+   }
+
+   /**
+@@ -906,7 +923,8 @@ function previousWww(code) {
+     code === codes.leftSquareBracket ||
+     code === codes.rightSquareBracket ||
+     code === codes.tilde ||
+-    markdownLineEndingOrSpace(code)
++    markdownLineEndingOrSpace(code) ||
++    previousUnicodePunctuation(this, code)
+   )
+ }
+
+diff --git a/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js b/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
+index dffbaf1..c49254f 100644
+--- a/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
++++ b/node_modules/micromark-extension-gfm-autolink-literal/lib/syntax.js
+@@ -3,6 +3,8 @@
+  */
+
+ import { asciiAlpha, asciiAlphanumeric, asciiControl, markdownLineEndingOrSpace, unicodePunctuation, unicodeWhitespace } from 'micromark-util-character';
++import {astralPunctuation, isHighSurrogate, nonAsciiPunctuation, previousUnicodePunctuation} from './unicode-punctuation.js';
++
+ const wwwPrefix = {
+   tokenize: tokenizeWwwPrefix,
+   partial: true
+@@ -480,6 +482,10 @@ function tokenizeDomain(effects, ok, nok) {
+       return effects.check(trail, domainAfter, domainAtPunctuation)(code);
+     }
+
++    if (isHighSurrogate(code)) {
++      return effects.check(astralPunctuation, domainAfter, consumeDomainCode)(code);
++    }
++
+     // GH documents that only alphanumerics (other than `-`, `.`, and `_`) can
+     // occur, which sounds like ASCII only, but they also support `www.點看.com`,
+     // so that’s Unicode.
+@@ -489,6 +495,11 @@ function tokenizeDomain(effects, ok, nok) {
+     if (code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code) || code !== 45 && unicodePunctuation(code)) {
+       return domainAfter(code);
+     }
++    return consumeDomainCode(code);
++  }
++
++  /** @type {State} */
++  function consumeDomainCode(code) {
+     seen = true;
+     effects.consume(code);
+     return domainInside;
+@@ -584,7 +595,10 @@ function tokenizePath(effects, ok) {
+     if (code === 33 || code === 34 || code === 38 || code === 39 || code === 41 || code === 42 || code === 44 || code === 46 || code === 58 || code === 59 || code === 60 || code === 63 || code === 93 || code === 95 || code === 126) {
+       return effects.check(trail, ok, pathAtPunctuation)(code);
+     }
+-    if (code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)) {
++    if (isHighSurrogate(code)) {
++      return effects.check(astralPunctuation, ok, pathAtPunctuation)(code);
++    }
++    if (code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code) || nonAsciiPunctuation(code)) {
+       return ok(code);
+     }
+     effects.consume(code);
+@@ -665,10 +679,10 @@ function tokenizeTrail(effects, ok, nok) {
+     // `<` is an end.
+     code === 60 ||
+     // So is whitespace.
+-    code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code)) {
++    code === null || markdownLineEndingOrSpace(code) || unicodeWhitespace(code) || nonAsciiPunctuation(code)) {
+       return ok(code);
+     }
+-    return nok(code);
++    return isHighSurrogate(code) ? effects.check(astralPunctuation, ok, nok)(code) : nok(code);
+   }
+
+   /**
+@@ -791,7 +805,7 @@ function tokenizeEmailDomainDotTrail(effects, ok, nok) {
+  * @type {Previous}
+  */
+ function previousWww(code) {
+-  return code === null || code === 40 || code === 42 || code === 95 || code === 91 || code === 93 || code === 126 || markdownLineEndingOrSpace(code);
++  return code === null || code === 40 || code === 42 || code === 95 || code === 91 || code === 93 || code === 126 || markdownLineEndingOrSpace(code) || previousUnicodePunctuation(this, code);
+ }
+
+ /**
+diff --git a/node_modules/micromark-extension-gfm-autolink-literal/lib/unicode-punctuation.js b/node_modules/micromark-extension-gfm-autolink-literal/lib/unicode-punctuation.js
+new file mode 100644
+index 0000000..2cb7787
+--- /dev/null
++++ b/node_modules/micromark-extension-gfm-autolink-literal/lib/unicode-punctuation.js
+@@ -0,0 +1,59 @@
++/** @import {Code, Construct, TokenizeContext} from 'micromark-util-types' */
++
++const punctuation = /\p{P}/u
++
++/** @param {Code} code */
++export function nonAsciiPunctuation(code) {
++  return code !== null && code > 127 && punctuation.test(String.fromCharCode(code))
++}
++
++/**
++ * @param {Code} code
++ * @returns {code is number}
++ */
++export function isHighSurrogate(code) {
++  return code !== null && code >= 0xd800 && code <= 0xdbff
++}
++
++/**
++ * @param {Code} code
++ * @returns {code is number}
++ */
++function isLowSurrogate(code) {
++  return code !== null && code >= 0xdc00 && code <= 0xdfff
++}
++
++/** @type {Construct} */
++export const astralPunctuation = {
++  partial: true,
++  tokenize(effects, ok, nok) {
++    return high => {
++      if (!isHighSurrogate(high)) return nok(high)
++      effects.consume(high)
++      return low => isLowSurrogate(low) && punctuation.test(String.fromCharCode(high, low))
++        ? ok(low) : nok(low)
++    }
++  }
++}
++
++/**
++ * Check the character just before a potential www link.
++ * @param {TokenizeContext} context
++ * @param {Code} code
++ */
++export function previousUnicodePunctuation(context, code) {
++  if (nonAsciiPunctuation(code)) return true
++  if (!isLowSurrogate(code)) return false
++
++  const end = context.now()
++  // A contiguous surrogate pair and the next ASCII character occupy one
++  // string chunk. Slice just the preceding code point.
++  if (end._bufferIndex < 2) return false
++  const start = {
++    ...end,
++    _bufferIndex: end._bufferIndex - 2,
++    column: end.column - 2,
++    offset: end.offset - 2
++  }
++  return punctuation.test(context.sliceSerialize({start, end}))
++}

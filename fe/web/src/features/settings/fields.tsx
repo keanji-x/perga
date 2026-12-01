@@ -1,5 +1,5 @@
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Selector } from '@astryxdesign/core/Selector';
+import { SegmentedControl, SegmentedControlItem } from '../../ui/segmented-control/public.tsx';
+import { Selector } from '../../ui/select/public.tsx';
 
 import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
 import { Icon, type IconName } from '../../ui/icon/public.tsx';
@@ -32,7 +32,7 @@ export function bindSettingField<const Field extends SettingField>(
   return {
     ...field,
     value: binding.value,
-    // Astryx accepts strings and emits values from the items rendered below.
+    // The controls accept strings and emits values from the items rendered below.
     onChange: (value) => binding.onChange(value),
   };
 }
@@ -66,25 +66,24 @@ export function bindSettingsSection(
   });
 }
 
-export function SettingFieldsList({ fields, disabled = false, density }: Readonly<{
+export function SettingFieldsList({ fields, disabled = false }: Readonly<{
   fields: readonly BoundSettingField[];
   disabled?: boolean;
-  density?: 'compact' | 'balanced';
 }>) {
   return (
-    <SettingsList density={density}>
+    <SettingsList>
       {fields.map((field) => (
         <SettingRow key={field.id}
           title={field.label}
-          description={field.description === undefined ? undefined : <span>{field.description}</span>}
+          description={field.description}
           control={field.control === 'select' ? (
-            <div className={styles.selectorSlot}>
-              <Selector width="100%" size="sm" label={field.label} isLabelHidden
-                options={[...field.options]} value={field.value} onChange={field.onChange}
+            <span className={styles.selectorSlot}>
+              <Selector width="100%" label={field.label}
+                options={field.options} value={field.value} onChange={field.onChange}
                 isDisabled={disabled} disabledMessage="Saving setting…" />
-            </div>
+            </span>
           ) : (
-            <SegmentedControl className={styles.segmentedControl} size="sm" label={field.label}
+            <SegmentedControl size="sm" label={field.label}
               value={field.value} onChange={field.onChange} isDisabled={disabled}>
               {field.options.map((option) => (
                 <SegmentedControlItem key={option.value} value={option.value} label={option.label}

@@ -1,6 +1,6 @@
 import { createTerminalWorkbenchSessions } from '../../features/track/workbench/public.tsx';
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useRouterState } from '@tanstack/react-router';
+import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useState } from '../../ui/state/public.ts';
 import { createReportPreparationCache } from '../../features/report/document/preparation.ts';
 import type { TrackSearch } from './track-search.ts';
@@ -17,10 +17,16 @@ type TrackView = {
 
 function createTrackViews() {
   const views = new Map<string, TrackView>();
+  const mountedScrollPorts = new Set<() => void>();
   return {
     reports: createReportPreparationCache(),
     terminals: createTerminalWorkbenchSessions(),
     get: (id: string) => views.get(id),
+    registerScrollPort: (remember: () => void) => {
+      mountedScrollPorts.add(remember);
+      return () => { mountedScrollPorts.delete(remember); };
+    },
+    captureScroll: () => { for (const remember of mountedScrollPorts) remember(); },
     ensure: (id: string) => {
       let view = views.get(id);
       if (view === undefined) {
@@ -123,7 +129,7 @@ export function useTrackFileView(trackId: string, entryKey: string | undefined, 
       }
     };
     const scan = () => {
-      const file = document.querySelector<HTMLElement>('[data-nc-report-file-viewer][data-nc-report-file-ready]');
+      const file = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]:has(> [data-nc-workspace-file-ready])');
       for (const port of ports) {
         const node = port === 'file' ? file : file?.querySelector<HTMLElement>('[data-nc-code-scroller]');
         if (node == null) continue;
@@ -153,12 +159,12 @@ export function useTrackFileView(trackId: string, entryKey: string | undefined, 
     };
     const resize = new ResizeObserver(schedule);
     const mutations = new MutationObserver(scan);
-    const root = document.querySelector('[data-nc-report-file-viewer]') ?? document.querySelector('[data-nc-track-page]');
-    if (root !== null) mutations.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-nc-report-file-ready', 'data-nc-code-scroller'] });
+    const root = document.querySelector('[data-nc-workspace-file-overlay]') ?? document.querySelector('[data-nc-track-page]');
+    if (root !== null) mutations.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-nc-workspace-file-ready', 'data-nc-code-scroller'] });
     const input = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (!isUserScrollInput(event, target)) return;
-      if (target?.closest('[data-nc-report-file-viewer]') == null) return;
+      if (target?.closest('[data-nc-workspace-file-overlay]') == null) return;
       const port = target.closest('[data-nc-code-scroller]') === null ? 'file' : 'code';
       acted.add(port);
       pending.delete(port);
@@ -192,60 +198,69 @@ export function useTrackFileView(trackId: string, entryKey: string | undefined, 
   return { restoreScroll: saved !== undefined && saved.scroll.size > 0, initialSourceMode: saved?.sourceMode, onSourceModeChange };
 }
 
-/** One input subscription per Track. The nearest scrollport owns each gesture. */
 function useTrackScrollPorts(views: ReturnType<typeof useTrackViews>, trackId: string,
   reportReady: boolean, hash: string) {
+  const router = useRouter();
   const actedRef = useRef(new Set<ScrollPort>());
   useLayoutEffect(() => { actedRef.current.clear(); }, [trackId]);
+  // The old Track is still mounted here, including on history traversal.
+  useLayoutEffect(() => views === null ? undefined : router.subscribe('onBeforeNavigate', views.captureScroll), [router, views]);
   useLayoutEffect(() => {
     if (views === null) return;
-    const ports: readonly ScrollPort[] = ['page', 'panel'];
-    const view = views.ensure(trackId);
     const acted = actedRef.current;
-    const observed = new Map<ScrollPort, HTMLElement>();
-    const saved = new Map(view.scroll);
-    const ready = (port: ScrollPort) => port !== 'page' || reportReady;
     const input = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null;
       const node = target?.closest('[data-nc-panel], [data-nc-track-page]');
-      const port = ports.find(candidate => node != null && portNode(candidate) === node);
-      if (port === undefined) return;
-      if (!isUserScrollInput(event, target)) return;
-      acted.add(port);
+      if (node == null || !isUserScrollInput(event, target)) return;
+      if (node === portNode('panel')) acted.add('panel');
+      else if (node === portNode('page')) acted.add('page');
     };
-    const restore = (port: ScrollPort) => {
-      const node = portNode(port);
-      if (node === null || !ready(port)) return;
-      observed.set(port, node);
-      const offset = saved.get(port);
-      if (offset !== undefined && hash === '' && !acted.has(port)) {
-        node.scrollTop = offset.top; node.scrollLeft = offset.left;
-      }
-    };
-    const remember = (event: Event) => {
-      for (const port of ports) {
-        const node = portNode(port);
-        if (ready(port) && node !== null && event.target === node) {
-          observed.set(port, node);
-          view.scroll.set(port, { top: node.scrollTop, left: node.scrollLeft });
-        }
-      }
-    };
-    ports.forEach(restore);
     document.addEventListener('wheel', input, { capture: true, passive: true });
     document.addEventListener('touchmove', input, { capture: true, passive: true });
     document.addEventListener('pointerdown', input, true);
     document.addEventListener('keydown', input, true);
-    document.addEventListener('scroll', remember, true);
     return () => {
       document.removeEventListener('wheel', input, true);
       document.removeEventListener('touchmove', input, true);
       document.removeEventListener('pointerdown', input, true);
       document.removeEventListener('keydown', input, true);
-      document.removeEventListener('scroll', remember, true);
-      for (const [port, node] of observed) {
-        if (ready(port)) view.scroll.set(port, { top: node.scrollTop, left: node.scrollLeft });
-      }
     };
-  }, [hash, reportReady, trackId, views]);
+  }, [views]);
+  useTrackScrollPort(views, trackId, 'panel', true, hash, actedRef);
+  useTrackScrollPort(views, trackId, 'page', reportReady, hash, actedRef);
+}
+
+function useTrackScrollPort(views: ReturnType<typeof useTrackViews>, trackId: string,
+  port: ScrollPort, ready: boolean, hash: string, actedRef: Readonly<{ current: Set<ScrollPort> }>) {
+  const previousNode = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (views === null) return;
+    const node = portNode(port);
+    const reused = node === previousNode.current;
+    previousNode.current = node;
+    if (!ready) return;
+    const { scroll } = views.ensure(trackId);
+    const offset = scroll.get(port);
+    if (node !== null && offset !== undefined && hash === '' && !actedRef.current.has(port)
+      && (reused || offset.top !== 0 || offset.left !== 0)) {
+      node.scrollTop = offset.top;
+      node.scrollLeft = offset.left;
+    }
+    const remember = (element: HTMLElement) => {
+      scroll.set(port, { top: element.scrollTop, left: element.scrollLeft });
+    };
+    const onScroll = (event: Event) => {
+      const element = portNode(port);
+      if (element !== null && event.target === element) remember(element);
+    };
+    const unregister = views.registerScrollPort(() => {
+      const element = portNode(port);
+      if (element !== null) remember(element);
+    });
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('scroll', onScroll, true);
+      unregister();
+    };
+  }, [actedRef, hash, port, ready, trackId, views]);
 }

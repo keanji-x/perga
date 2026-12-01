@@ -1,0 +1,100 @@
+diff --git a/node_modules/mdast-util-gfm-autolink-literal/lib/index.js b/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
+index c5ca771..ec11acd 100644
+--- a/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
++++ b/node_modules/mdast-util-gfm-autolink-literal/lib/index.js
+@@ -131,7 +131,8 @@ function transformGfmAutolinkLiterals(tree) {
+   findAndReplace(
+     tree,
+     [
+-      [/(https?:\/\/|www(?=\.))([-.\w]+)([^ \t\r\n]*)/gi, findUrl],
++      // Leave ASCII punctuation to splitUrl.
++      [/(https?:\/\/|www(?=\.))([-.\w\p{L}\p{M}\p{N}]+)((?:[!-~]|[^\p{P}!-~ \t\r\n])*)/giu, findUrl],
+       [/(?<=^|\s|\p{P}|\p{S})([-.\w+]+)@([-\w]+(?:\.[-\w]+)+)/gu, findEmail]
+     ],
+     {ignore: ['link', 'linkReference']}
+@@ -140,7 +141,7 @@ function transformGfmAutolinkLiterals(tree) {
+
+ /**
+  * @type {ReplaceFunction}
+- * @param {string} _
++ * @param {string} value
+  * @param {string} protocol
+  * @param {string} domain
+  * @param {string} path
+@@ -148,7 +149,7 @@ function transformGfmAutolinkLiterals(tree) {
+  * @returns {Array<PhrasingContent> | Link | false}
+  */
+ // eslint-disable-next-line max-params
+-function findUrl(_, protocol, domain, path, match) {
++function findUrl(value, protocol, domain, path, match) {
+   let prefix = ''
+
+   // Not an expected previous character.
+@@ -167,7 +168,10 @@ function findUrl(_, protocol, domain, path, match) {
+     return false
+   }
+
+-  const parts = splitUrl(domain + path)
++  const after = match.index + value.length
++  const code = match.input.codePointAt(after)
++  const unicodeBoundary = code !== undefined && code > 127 && /\p{P}/u.test(String.fromCodePoint(code))
++  const parts = splitUrl(domain + path, unicodeBoundary)
+
+   if (!parts[0]) return false
+
+@@ -223,10 +227,10 @@ function isCorrectDomain(domain) {
+     parts.length < 2 ||
+     (parts[parts.length - 1] &&
+       (/_/.test(parts[parts.length - 1]) ||
+-        !/[a-zA-Z\d]/.test(parts[parts.length - 1]))) ||
++        !/[\p{L}\p{N}]/u.test(parts[parts.length - 1]))) ||
+     (parts[parts.length - 2] &&
+       (/_/.test(parts[parts.length - 2]) ||
+-        !/[a-zA-Z\d]/.test(parts[parts.length - 2])))
++        !/[\p{L}\p{N}]/u.test(parts[parts.length - 2])))
+   ) {
+     return false
+   }
+@@ -236,18 +240,21 @@ function isCorrectDomain(domain) {
+
+ /**
+  * @param {string} url
++ * @param {boolean} unicodeBoundary
+  * @returns {[string, string | undefined]}
+  */
+-function splitUrl(url) {
+-  const trailExec = /[!"&'),.:;<>?\]}]+$/.exec(url)
++function splitUrl(url, unicodeBoundary) {
++  // Use the tokenizer's Markdown trail characters at a Unicode boundary.
++  const trailingMark = unicodeBoundary ? /[!"&'),.:;<>?*_~\]}]/ : /[!"&'),.:;<>?\]}]/
++  let end = url.length
++  while (trailingMark.test(url.charAt(end - 1))) end--
+
+-  if (!trailExec) {
++  if (end === url.length) {
+     return [url, undefined]
+   }
+
+-  url = url.slice(0, trailExec.index)
+-
+-  let trail = trailExec[0]
++  let trail = url.slice(end)
++  url = url.slice(0, end)
+   let closingParenIndex = trail.indexOf(')')
+   const openingParens = ccount(url, '(')
+   let closingParens = ccount(url, ')')
+@@ -269,11 +276,13 @@ function splitUrl(url) {
+  */
+ function previous(match, email) {
+   const code = match.input.charCodeAt(match.index - 1)
++  const astralPunctuation = !email && code >= 0xdc00 && code <= 0xdfff && match.index >= 2 &&
++    /\p{P}/u.test(match.input.slice(match.index - 2, match.index))
+
+   return (
+     (match.index === 0 ||
+       unicodeWhitespace(code) ||
+-      unicodePunctuation(code)) &&
++      unicodePunctuation(code) || astralPunctuation) &&
+     // If it’s an email, the previous character should not be a slash.
+     (!email || code !== 47)
+   )

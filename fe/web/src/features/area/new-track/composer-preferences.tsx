@@ -1,12 +1,12 @@
+import { Button } from '../../../ui/button/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { useEffect, useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
-import { Button } from '@astryxdesign/core/Button';
-import { Popover } from '@astryxdesign/core/Popover';
+import { Popover } from '../../../ui/popover/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
-import { RepoPill } from './repo-pill.tsx';
+import { repoLabelParts, RepoPill } from './repo-pill.tsx';
 import styles from './composer-preferences.module.css';
 
 type Props = Readonly<{
@@ -34,7 +34,8 @@ export function ComposerPreferences({ folder, browsing }: Props) {
   const repoButtonRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const requiredWidth = useRef(0);
-  const measuredLabels = useRef('');
+  const measuredLabel = useRef('');
+  const { visibleLabel } = repoLabelParts(folder);
   const restoreFocus = useRef(false);
   const wasBrowsing = useRef(browsing);
 
@@ -71,26 +72,24 @@ export function ComposerPreferences({ folder, browsing }: Props) {
 
   useLayoutEffect(() => {
     const host = hostRef.current;
-    // Closed popovers hide their content (zero measurable width even though Astryx 0.7
-    // retains closed DOM). Keep observing the footer and reuse its last measured control width.
-    const items = itemsRef.current;
+    // While the popover is hidden, use the last measured control width.
     // ChatComposer exposes footer slots, but not a ref for their shared row.
     const row = host?.parentElement?.parentElement;
     const actions = row?.lastElementChild;
     if (host === null || !(row instanceof HTMLElement) || !(actions instanceof HTMLElement)) return;
     const measure = () => {
+      const items = itemsRef.current;
       const button = repoButtonRef.current;
-      const label = button === null ? '' : (button.getAttribute('aria-label') ?? button.textContent ?? '');
       if (items !== null && items.getBoundingClientRect().width > 0 && button !== null) {
         requiredWidth.current = fullButtonWidth(button);
-        measuredLabels.current = label;
-      } else if (items !== null && label !== measuredLabels.current) {
+        measuredLabel.current = visibleLabel;
+      } else if (collapsed && visibleLabel !== measuredLabel.current) {
         // A selection may change while its directory dialog hides the popover.
         // Measure the single live trigger inline before the next paint, then fold
         // it again if necessary. Width never depends on the overflow trigger.
         // A workspace-option read can change the label after focus returned.
         // Carry that ownership through the temporary inline measurement.
-        if (collapsed) restoreFocus.current = items.contains(document.activeElement) || moreRef.current === document.activeElement;
+        restoreFocus.current = (items?.contains(document.activeElement) ?? false) || moreRef.current === document.activeElement;
         setCollapsed(false);
         return;
       }
@@ -120,7 +119,7 @@ export function ComposerPreferences({ folder, browsing }: Props) {
     observer.observe(row);
     observer.observe(actions);
     if (host.parentElement !== null) observer.observe(host.parentElement);
-    if (items !== null) observer.observe(items);
+    if (itemsRef.current !== null) observer.observe(itemsRef.current);
     return () => observer.disconnect();
   });
 
@@ -141,9 +140,9 @@ export function ComposerPreferences({ folder, browsing }: Props) {
   return <div ref={hostRef} className={styles.host} data-nc-composer-preferences>
     {collapsed ? <Popover label="Track options" placement="above" isOpen={open} onOpenChange={setOpen}
       content={<div className={styles.panel}>{preferences}</div>}>
-      {(trigger) => <Button {...trigger} ref={(node) => { moreRef.current = node; trigger.ref(node); }}
+      <Button ref={moreRef}
         label="Track options" variant="secondary" className={styles.trigger} isIconOnly
-        icon={<Icon name="more" />} isDisabled={folder.isDisabled} />}
+        icon={<Icon name="more" />} isDisabled={folder.isDisabled} />
     </Popover> : preferences}
   </div>;
 }

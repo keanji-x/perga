@@ -1,12 +1,9 @@
-import { PROVIDER_PRESENTATION } from '../domain/provider-presentation.js';
 import type { PanelRow, RowModuleView } from './panel.js';
 
 export type InventoryGroupKey = keyof typeof GROUPS;
 export type InventoryGroup<T> = Readonly<{ key: InventoryGroupKey; label: string; expanded: boolean; attentionCount: number; rows: readonly T[] }>;
 const GROUPS = Object.freeze({
   'terminals': Object.freeze({ label: 'Terminals', expanded: false }),
-  'agents': Object.freeze({ label: 'Agents', expanded: false }),
-  'other-tools': Object.freeze({ label: 'Other tools', expanded: false }),
   'working': Object.freeze({ label: 'In progress', expanded: true }),
   'attention': Object.freeze({ label: 'Needs input', expanded: true }),
   'waiting': Object.freeze({ label: 'Waiting', expanded: false }),
@@ -17,10 +14,7 @@ const GROUPS = Object.freeze({
 } as const);
 
 export function panelRowGroup(row: PanelRow, kind: RowModuleView['key']): InventoryGroupKey {
-  if (kind === 'cards' || kind === 'temporary') {
-    if (row.kind === 'terminal') return 'terminals';
-    return row.kind !== null && Object.hasOwn(PROVIDER_PRESENTATION, row.kind) ? 'agents' : 'other-tools';
-  }
+  if (kind === 'cards') return 'terminals';
   if (row.badges.some(badge => badge.struck)) return 'canceled';
   switch (row.status?.token ?? null) {
     case 'running': case 'working': case 'starting': case 'turn_pending': case 'dispatched': case 'verifying': return 'working';
@@ -36,7 +30,7 @@ export function panelRowGroup(row: PanelRow, kind: RowModuleView['key']): Invent
 
 /** Explicit kernel activity and runtime evidence make a tool group important; no inferred policy. */
 export function inventoryNeedsAttention(row: PanelRow, kind: RowModuleView['key']): boolean {
-  if (kind !== 'cards' && kind !== 'temporary') return false;
+  if (kind !== 'cards') return false;
   if (row.badges.some(badge => badge.struck)) return false;
   return row.activity === 'failed' || row.activity === 'attention'
     || (row.status !== null && ['failed', 'errored', 'needs_input', 'awaiting_input', 'blocked'].includes(row.status.token));

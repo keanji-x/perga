@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useOnlineMutation } from './online-mutation.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { createTrackOperation, deleteTrackOperation, toTrack, updateTrackOperation, type NewTrackBody, type TrackPatchBody } from '../../../../core/domain/track.ts';
+import { createTrackOperation, deleteTrackOperation, toTrack, updateTrackOperation, type TrackPatchBody } from '../../../../core/domain/track.ts';
 import { cancelThenInvalidate } from '../events/query-refresh.ts';
 import { deleteDone, runOperation } from './query-operation.ts';
 export function useTrackLifecycleMutations(transport: ApiTransportPort, unauthorized: UnauthorizedChannel) {
@@ -15,11 +15,10 @@ export function useTrackLifecycleMutations(transport: ApiTransportPort, unauthor
     client.removeQueries({ queryKey: queryKeys.trackDetail(trackId) });
   };
   const create = useOnlineMutation({
-    mutationFn: (variables: { body: NewTrackBody; idempotencyKey: string }) =>
-      runOperation(transport, createTrackOperation(variables.body, variables.idempotencyKey), unauthorized),
-    onSuccess: (track) => {
+    mutationFn: ([body, idempotencyKey, attachments]: Parameters<typeof createTrackOperation>) =>
+      runOperation(transport, createTrackOperation(body, idempotencyKey, attachments), unauthorized),
+    onSuccess: ({ track }) => {
       void client.invalidateQueries({ queryKey: queryKeys.tracksInArea(track.areaId) });
-
     },
   });
   const patch = useOnlineMutation({
@@ -54,7 +53,7 @@ export function useTrackLifecycleMutations(transport: ApiTransportPort, unauthor
   });
   const patchTrack = async (trackId: string, areaId: string, body: TrackPatchBody) => toTrack(await patch.mutateAsync({ trackId, areaId, body }));
   return {
-    create: async (body: NewTrackBody, idempotencyKey: string) => toTrack(await create.mutateAsync({ body, idempotencyKey })),
+    create: (...args: Parameters<typeof createTrackOperation>) => create.mutateAsync(args),
     patch: patchTrack,
     setPinned: (trackId: string, areaId: string, pinned: boolean, nowMs: number) => {
       // The Host stamps pin time; callers still supply their display clock.

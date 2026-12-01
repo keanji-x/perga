@@ -3,7 +3,7 @@
 
 import { Outlet } from '@tanstack/react-router';
 import {
-  createContext, useContext, type CSSProperties,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, type CSSProperties,
 } from 'react';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -19,6 +19,8 @@ import { SidebarTrackReportPreview } from './desktop/track-report-preview.tsx';
 import { MobileWorkspaceHeader } from './mobile/header.tsx';
 import { MobileWorkspaceRoute, type WorkspaceRoutes } from './mobile/workspace-routes.tsx';
 import { useRouteParam } from '../router/navigation.ts';
+import { useCommandShortcut } from '../router/search-interaction.ts';
+import { SessionSearchHost, type ActiveSearchTrack } from './session-search.tsx';
 import { SettingsOverlay } from './settings-overlay.tsx';
 import styles from './shell.module.css';
 import { SystemUpgradeBannerHost } from './system-upgrade-banner.tsx';
@@ -73,6 +75,14 @@ export function useMobileHeaderTitleHost(): HTMLElement | null | undefined {
   return useContext(MobileHeaderTitleContext);
 }
 
+const ActiveSearchTrackContext = createContext<((track: ActiveSearchTrack) => () => void) | null>(null);
+
+export function useRegisterActiveSearchTrack({ trackId, areaId, isSystemArea }: ActiveSearchTrack) {
+  const register = useContext(ActiveSearchTrackContext);
+  useLayoutEffect(() => register?.({ trackId, areaId, isSystemArea }), [register, trackId, areaId, isSystemArea]);
+  return register !== null;
+}
+
 export function AppShell({
   transport, unauthorized, onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, onOwnerSetupComplete, nowMs, userLabel, shareScope = null,
 }: AppShellProps) {
@@ -81,6 +91,21 @@ export function AppShell({
   const [mobileHeaderActionsHost, setMobileHeaderActionsHost] = useState<HTMLDivElement | null>(null);
   const [mobileHeaderTitleHost, setMobileHeaderTitleHost] = useState<HTMLDivElement | null>(null);
   const controller = useShellController({ transport, unauthorized, nowMs });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeSearchTrack, setActiveSearchTrack] = useState<ActiveSearchTrack | null>(null);
+  const registerSearchTrack = useCallback((track: ActiveSearchTrack) => {
+    setActiveSearchTrack(track);
+    return () => setActiveSearchTrack(current => current === track ? null : current);
+  }, [setActiveSearchTrack]);
+  const openSearch = useCallback(() => setSearchOpen(true), [setSearchOpen]);
+  const closeSearch = useCallback(() => setSearchOpen(false), [setSearchOpen]);
+  const requestSearch = shareScope === null ? openSearch : undefined;
+  const workspaceRoutes = useMemo<WorkspaceRoutes>(() => ({
+    controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs, onSearchConversations: requestSearch,
+  }), [controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs, requestSearch]);
+  useCommandShortcut('k', requestSearch, { allowOverSingleModal: controller.settingsOpen && !searchOpen });
+  useEffect(() => { setSearchOpen(false); }, [controller.currentPath, setSearchOpen]);
+  const searchTrack = controller.settingsOpen ? null : activeSearchTrack;
   const mobileFullBleedRoute = controller.settingsOpen || controller.routeOwnsMobileChrome;
 
   const railCollapsed = controller.manualRailCollapsed ?? narrowRail;
@@ -119,6 +144,7 @@ export function AppShell({
           renderTrackReportPreview={(trackId, openReport) => <SidebarTrackReportPreview trackId={trackId}
             transport={transport} unauthorized={unauthorized} onOpen={openReport} />}
           shareScope={shareScope}
+          onSearchConversations={requestSearch}
           readError={controller.readError}
           readLoading={controller.readLoading || controller.workspace.overlaysLoading}
           activityError={controller.activityError}
@@ -149,8 +175,10 @@ export function AppShell({
           <CreateAreaContext.Provider value={controller.requestCreateArea}>
             <MobileHeaderActionsContext.Provider value={narrowRail && !mobileFullBleedRoute ? mobileHeaderActionsHost : null}>
               <MobileHeaderTitleContext.Provider value={narrowRail && !mobileFullBleedRoute ? mobileHeaderTitleHost : undefined}>
-                <WorkspaceRoutesContext.Provider value={{ controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs }}>
-                  <DrawerResizeProvider value={controller.drawerWidth.resize}><Outlet /></DrawerResizeProvider>
+                <WorkspaceRoutesContext.Provider value={workspaceRoutes}>
+                  <ActiveSearchTrackContext.Provider value={shareScope === null ? registerSearchTrack : null}>
+                    <DrawerResizeProvider value={controller.drawerWidth.resize}><Outlet /></DrawerResizeProvider>
+                  </ActiveSearchTrackContext.Provider>
                 </WorkspaceRoutesContext.Provider>
               </MobileHeaderTitleContext.Provider>
             </MobileHeaderActionsContext.Provider>
@@ -160,6 +188,8 @@ export function AppShell({
         <SettingsOverlay areas={controller.areas} transport={transport} unauthorized={unauthorized} onOwnerSetupComplete={onOwnerSetupComplete} />
       </main>
       <AreaEditorDialog editor={controller.areaEditor} />
+      {shareScope === null && searchOpen && <SessionSearchHost key={searchTrack?.trackId ?? 'all'} activeTrack={searchTrack}
+        transport={transport} unauthorized={unauthorized} nowMs={nowMs} onClose={closeSearch} />}
     </div>
   );
 }

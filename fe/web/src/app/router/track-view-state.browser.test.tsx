@@ -12,9 +12,8 @@ import { queryKeys } from '../providers/query-keys.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
-import { RecentFiles } from '../../features/report/recent-files/public.tsx';
+import { RecentFiles } from '../../features/files/recent-files/public.tsx';
 import { renderPage } from '../../features/track/page/test-fixtures.tsx';
 import { TrackViewProvider, useTrackFileView } from './track-view-state.tsx';
 import '../../styles/entry.css';
@@ -46,9 +45,8 @@ function setup(prepareReport: ReportPreparationPort = prepareReportDocument, ini
     }
     return { status: 200, statusText: 'OK', body };
   } };
-  const runtime = bootTestCardRuntime();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport, transport, client, cards: runtime,
+  const router = createAppRouter({ prepareReport, transport, client,
     unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: [initial] }) });
   const container = document.createElement('div');
@@ -68,9 +66,11 @@ function FileScrollProbe({ entryKey, height, code }: { entryKey: string; height:
   const { restoreScroll } = useTrackFileView('file-track', entryKey, `${entryKey}.md`);
   const content = <div style={{ height }} />;
   return <div data-nc-track-page="">
-    <div key={entryKey} data-nc-report-file-viewer="" data-nc-report-file-ready="" data-restoring={restoreScroll}
+    <div key={entryKey} data-nc-workspace-file-overlay="" data-restoring={restoreScroll}
       style={{ height: 200, overflow: 'auto' }}>
-      {code ? <div data-nc-code-scroller="" style={{ height: 200, overflow: 'auto' }}>{content}</div> : content}
+      <div data-nc-workspace-file-ready="">
+        {code ? <div data-nc-code-scroller="" style={{ height: 200, overflow: 'auto' }}>{content}</div> : content}
+      </div>
     </div>
   </div>;
 }
@@ -79,11 +79,11 @@ it.each([false, true])('retries clamped file restoration without overwriting its
   const view = (entryKey: string, height: number) => <TrackViewProvider><FileScrollProbe entryKey={entryKey} height={height} code={code} /></TrackViewProvider>;
   const { rerender } = render(view('a', 1200));
   const node = () => (code ? document.querySelector<HTMLElement>('[data-nc-code-scroller]')
-    : document.querySelector<HTMLElement>('[data-nc-report-file-viewer]'))!;
+    : document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]'))!;
   node().scrollTop = 650;
   node().dispatchEvent(new Event('scroll'));
   rerender(view('a', 1200));
-  expect(document.querySelector('[data-nc-report-file-viewer]')?.getAttribute('data-restoring')).toBe('false');
+  expect(document.querySelector('[data-nc-workspace-file-overlay]')?.getAttribute('data-restoring')).toBe('false');
   expect(node().scrollTop).toBe(650);
   rerender(view('b', 1200));
   rerender(view('a', 100));
@@ -97,7 +97,7 @@ it.each([false, true])('retries clamped file restoration without overwriting its
   rerender(view('a', 1200));
   await settle();
   expect(node().scrollTop).toBe(650);
-  expect(document.querySelector('[data-nc-report-file-viewer]')?.getAttribute('data-restoring')).toBe('true');
+  expect(document.querySelector('[data-nc-workspace-file-overlay]')?.getAttribute('data-restoring')).toBe('true');
 
   rerender(view('b', 1200));
   rerender(view('a', 100));
@@ -107,7 +107,7 @@ it.each([false, true])('retries clamped file restoration without overwriting its
   expect(node().scrollTop).toBe(0);
 });
 
-it('resumes independent report positions through real sidebar navigation', async () => {
+it('resumes independent report positions through sidebar navigation and Back/Forward', async () => {
   await page.viewport(1440, 900);
   const { router } = setup();
   async function reportReady(trackId: string) {
@@ -139,13 +139,33 @@ it('resumes independent report positions through real sidebar navigation', async
   await reportReady('b');
   expect(stageOf(reportPage())).toBe(stage);
   expect(reportPage().scrollTop).toBe(0);
-  reportPage().scrollTop = 350;
-  await settle();
-  await page.getByRole('button', { name: /^Track Track a\b/ }).click();
+  const trackA = page.getByRole('button', { name: /^Track Track a\b/ }).element() as HTMLButtonElement;
+  act(() => {
+    // This scroll has no chance to dispatch its native scroll event before go().
+    reportPage().scrollTop = 350;
+    trackA.click();
+  });
   await reportReady('a');
   expect(reportPage().scrollTop).toBe(700);
+  await page.getByRole('button', { name: /^Track Track b\b/ }).click();
+  await reportReady('b');
+  expect(reportPage().scrollTop).toBe(350);
 
-
+  act(() => {
+    reportPage().scrollTop = 470;
+    router.history.back();
+  });
+  await reportReady('a');
+  expect(reportPage().scrollTop).toBe(700);
+  act(() => {
+    reportPage().scrollTop = 810;
+    router.history.forward();
+  });
+  await reportReady('b');
+  expect(reportPage().scrollTop).toBe(470);
+  act(() => router.history.back());
+  await reportReady('a');
+  expect(reportPage().scrollTop).toBe(810);
 });
 
 it('keeps recent files as typed entries within Related', async () => {

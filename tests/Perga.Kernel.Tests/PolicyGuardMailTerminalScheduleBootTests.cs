@@ -149,7 +149,9 @@ public sealed class PolicyGuardMailTerminalScheduleBootTests
         var term1 = await ctx.Kernel.OpenTerminalAsync(trackId, leadId, new OpenTerminalRequest(Title: "Dev", IdempotencyKey: "term-k1"));
         var term2 = await ctx.Kernel.OpenTerminalAsync(trackId, leadId, new OpenTerminalRequest(Title: "Dev", IdempotencyKey: "term-k1"));
         Assert.Equal(term1.Id, term2.Id);
-        Assert.Single(ctx.TerminalClient.EnsureCalls);
+        Assert.Null(Assert.Single(ctx.TerminalClient.EnsureCalls).Program);
+        Assert.Equal("/usr/bin/zsh", term1.Program);
+        Assert.Equal(term1.Program, term2.Program);
 
         ctx.TerminalClient.ObserveHandler = _ => new TermObserveResult(
             5,
@@ -161,6 +163,7 @@ public sealed class PolicyGuardMailTerminalScheduleBootTests
         Assert.True(obs.Exited);
         var terms = await ctx.Kernel.ListTerminalsAsync(trackId);
         Assert.Equal(TerminalStatus.Exited, terms[0].Status);
+        Assert.Equal(term1.Program, terms[0].Program);
 
         // 4. Independent sessions get unified controls; bound Workers retain observation and completion.
         var leadTools = KernelMcpCatalog.GetToolsForSession(boundTaskId: null, isLead: true);

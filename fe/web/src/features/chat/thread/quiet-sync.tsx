@@ -7,7 +7,8 @@ import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import {
   REPORT_EDIT_AUTHORS, type QuietSyncGroup, type QuietSyncOutcome, type ReportEditAuthor,
 } from '../../../../../core/domain/conversation-quiet-sync.ts';
-import styles from './quiet-sync.module.css';
+import { ChronologyFold } from '../../../ui/thread/chronology.tsx';
+import { Icon } from '../../../ui/icon/public.tsx';
 
 /** The sentence per author. `satisfies` inside `Object.freeze` keeps the excess-property check a bare `Object.freeze({...})` would defeat. */
 export const EDITED_BY: Readonly<Record<ReportEditAuthor, string>> = Object.freeze({
@@ -46,23 +47,12 @@ export function QuietSyncFold({ group, time, live, children, expanded, onExpande
   const completed = group.entries.some(entry => entry.author === 'turn' && entry.status === 'completed');
   const phase = live ? 'Syncing' : completed ? 'Synced' : 'Sync';
   const verdict = group.outcome === null ? '' : ` · ${OUTCOME_LINE[group.outcome]}`;
-  return (
-    <details open={expanded} onToggle={(event) => onExpandedChange?.(event.currentTarget.open)}
-      className={styles.fold}
-      data-nc-turn="quiet-sync"
-      data-nc-quiet-sync-author={group.author ?? 'unknown'}
-      data-nc-quiet-sync-outcome={group.outcome ?? undefined}
-    >
-      <summary className={styles.summary} title={`${phase} · ${line} · ${time}${verdict}`}>
-        <span className={styles.disclosure} aria-hidden="true">›</span>
-        <span className={styles.label} data-nc-quiet-sync-label="">
-          {phase} · {line} · <span className={styles.time}>{time}</span>{verdict}
-        </span>
-        {live && <ActivityIndicator state="working" />}
-      </summary>
-      <div className={styles.body} data-nc-quiet-sync-body="">
-        {children}
-      </div>
-    </details>
-  );
+  return <div data-nc-turn="quiet-sync" data-nc-chronology=""
+    title={`${phase} · ${line} · ${time}${verdict}`} data-nc-quiet-sync-author={group.author ?? 'unknown'} data-nc-quiet-sync-outcome={group.outcome ?? undefined}>
+    <ChronologyFold keepMounted open={expanded ?? false} onOpenChange={next => onExpandedChange?.(next)}
+      mark={live ? <ActivityIndicator state="working" /> : <Icon name="refresh" size="xs" />}
+      summary={<span data-nc-quiet-sync-label="">{phase} · {line}{verdict}</span>} meta={time}>
+      <div data-nc-quiet-sync-body="">{children}</div>
+    </ChronologyFold>
+  </div>;
 }

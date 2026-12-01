@@ -29,7 +29,7 @@ function Pane({ turns, width = 640 }: { turns: readonly TranscriptEntry[]; width
     <CardFrame className={drawerStyles.drawer} data-nc-drawer="" style={{ animation: 'none', transition: 'none', position: 'relative', inlineSize: width, blockSize: 448 }}>
       <div className={drawerStyles.scroll} data-nc-drawer-scroll="" style={{ blockSize: 400, flex: 'none' }}>
         <div className={drawerStyles.bodyInner}>
-          <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} pending conversation={conversation} turns={turns} />
+          <ChatThread canContinue={false} cards={{}} stalled={false} pending conversation={conversation} turns={turns} />
         </div>
       </div>
     </CardFrame>

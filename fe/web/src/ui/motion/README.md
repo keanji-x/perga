@@ -28,7 +28,7 @@ native-child transition events never own the spring lifecycle.
 
 `DepthFeedback` is installed once by ProductionApp (including login). Its
 UI-owned document event adapter resolves native buttons and explicit button roles,
-including Astryx and portal controls, without DOM observation or business identities.
+including controls inside portals.
 The entire button, including text and icons, moves. `depth.ts` defines one camera:
 rest is zero, positive depth projects smaller and slightly lower, release returns
 to zero. Text surfaces use the same projection at a restrained depth; `SizeMotion`
@@ -38,9 +38,7 @@ The initial press gives the shared spring a small inward velocity so even an
 instant release has visible travel without delaying click. Every reversal samples
 and inherits position and velocity; there is no dwell timer or component curve.
 Additive transform keyframes preserve existing layout transforms and independent
-translate/scale properties. The styles-owned Astryx theme neutralizes the published
-Button hook's vendor resting/active transform so the spring is the only press source;
-caller layout transforms still win through inline or component-layer styles.
+translate and scale properties. The spring owns the press transform.
 Each control retains its input-source set independently of replaceable playback.
 Only the last source release retargets to rest. Focus loss cancels that control's
 keyboard sources; a still-valid pointer remains held. Pointer cancellation/pan/drag
@@ -54,7 +52,7 @@ remains caller-owned. Controls must use native disabled or aria-disabled semanti
 
 ## Other motion
 
-The test-only `readMotionTransition` helper in `fe/tools/vitest/read-motion-transition.ts` reads the styles-owned enter, exit, layout, disclosure, feedback and emphasis recipes for assertions. Motion physics replaces the former size-specific distance formula. Keep simple color feedback, static controls, pointer-linear response, report emphasis and owner-defined activity/brand native loops on their existing contracts.
+The test-only `readMotionTransition` helper in `fe/tools/vitest/read-motion-transition.ts` reads the styles-owned feedback and emphasis recipes for assertions. Motion physics replaces the former size-specific distance formula. Keep simple color feedback, static controls, pointer-linear response, report emphasis and owner-defined activity/brand native loops on their existing contracts.
 
 ## Verification
 

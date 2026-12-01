@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { withScrollRestoration } from './follow-scroll.ts';
 
 /** Restore a control after DOM changes without declaring reading navigation.
@@ -6,26 +6,6 @@ import { withScrollRestoration } from './follow-scroll.ts';
 export function restoreDrawerFocus(element: HTMLElement): void {
   const pane = element.closest<HTMLElement>('[data-nc-drawer-scroll]');
   withScrollRestoration(pane === null ? [] : [pane], () => element.focus({ preventScroll: true }));
-}
-
-/** Switcher exposes its native dialog, but no finalFocusRef. Observe native exit
- * completion rather than focusing while a modal/animating shell is still open.
- * A presentation change while logically open must preserve the editor instead. */
-export function useNativeDialogFinalFocus(dialog: HTMLDialogElement | null, open: boolean, finalFocus: RefObject<HTMLElement | null>): void {
-  const presented = useRef(false);
-  useLayoutEffect(() => {
-    if (dialog === null) return;
-    const sync = () => {
-      if (dialog.open) { presented.current = true; return; }
-      if (!presented.current) return;
-      presented.current = false;
-      if (!open && finalFocus.current?.isConnected) restoreDrawerFocus(finalFocus.current);
-    };
-    const observer = new MutationObserver(sync);
-    observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
-    sync();
-    return () => observer.disconnect();
-  }, [dialog, open, finalFocus]);
 }
 
 /** Retain the focused editor across moves of one stable portal container.

@@ -428,7 +428,19 @@ public sealed partial class TrackActor
         JsonElement arguments,
         CancellationToken ct = default,
         bool write = true,
-        bool isPlugin = false)
+        bool isPlugin = false) =>
+        (await GuardMcpToolCallCoreAsync(principal, mcpServer, toolName, arguments, ct, write, isPlugin)
+            .ConfigureAwait(false)).PolicyGeneration;
+
+    internal Task<(string PolicyGeneration, ReadAnchor? Anchor, int? ApprovedReportRevision)> GuardReportCommitAsync(
+        McpSessionPrincipal principal, JsonElement arguments, CancellationToken ct) =>
+        GuardMcpToolCallCoreAsync(principal, "perga", KernelMcpToolNames.ReportCommit,
+            arguments, ct, write: true, isPlugin: false,
+            pinImplicitReportAnchor: KernelMcpReportSupport.UsesImplicitCommitAnchor(arguments));
+
+    private async Task<(string PolicyGeneration, ReadAnchor? Anchor, int? ApprovedReportRevision)> GuardMcpToolCallCoreAsync(
+        McpSessionPrincipal principal, string mcpServer, string toolName, JsonElement arguments,
+        CancellationToken ct, bool write, bool isPlugin, bool pinImplicitReportAnchor = false)
     {
         var identity = new InteropPrincipal.Session(principal.TrackId, principal.SessionId, principal.IsLead,
             principal.BoundTaskId, 0, principal.Token, principal.RuntimeBindingId);
@@ -437,6 +449,8 @@ public sealed partial class TrackActor
         try
         {
             string authorizedPolicyGeneration = null!;
+            ReadAnchor? reportAnchor = null;
+            int? approvedReportRevision = null;
             var askSuspension = await EnqueueAsync<PolicyApproval?>(async _ =>
             {
                 await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
@@ -461,6 +475,9 @@ public sealed partial class TrackActor
                     dryRunOnly = dryRun.ValueKind == JsonValueKind.True;
                 if (!trackSet)
                     RequirePolicyAvailableCore();
+                // Capture after runtime access checks. Defer a missing-anchor error until policy admission succeeds.
+                if (pinImplicitReportAnchor)
+                    reportAnchor = _reports.TryResolveImplicitCommitAnchor(sessionId);
                 if (_policy is null)
                     return null;
 
@@ -475,6 +492,10 @@ public sealed partial class TrackActor
 
                 if (eval is GuardDecision.Allow) return null;
                 if (eval is GuardDecision.Deny deny) throw KernelException.PolicyDenied(deny.Reason);
+
+                // Exact edits can match a different block after the report changes.
+                if (kernelTool && toolName == KernelMcpToolNames.ReportCommit)
+                    approvedReportRevision = _reports.Document.DocRev;
                 open ??= RequireRuntimeBindingCore(identity, authorized: false);
                 var approvalTurn = _scheduler.TryGetActive(sessionId, out var active) ? active : null;
                 return ApplyGuardDecisionCore(eval, caller.Id, open.RuntimeControl, ct, toolName, arguments, approvalTurn);
@@ -483,15 +504,15 @@ public sealed partial class TrackActor
             if (askSuspension is not null)
             {
                 await RequirePolicyApprovalAsync(askSuspension, ct).ConfigureAwait(false);
-                return await EnqueueAsync(_ =>
+                await EnqueueAsync(_ =>
                 {
                     RequireMcpToolAccessCore(sessionId, mcpServer, toolName, isPlugin);
                     RequireRuntimeBindingCore(identity with { AuthorizedPolicyGeneration = authorizedPolicyGeneration });
-                    return Task.FromResult(authorizedPolicyGeneration);
+                    return Task.CompletedTask;
                 }, ct).ConfigureAwait(false);
             }
 
-            return authorizedPolicyGeneration;
+            return (authorizedPolicyGeneration, reportAnchor, approvedReportRevision);
         }
         finally
         {

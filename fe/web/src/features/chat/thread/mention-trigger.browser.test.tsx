@@ -140,7 +140,7 @@ it('opens Templates by mouse, shows its marker and sends the badge reference', a
   await expect.element(page.getByRole('option', { name: /Deploy/ })).toBeVisible();
   expect(search).toHaveBeenLastCalledWith(':', expect.anything());
   await page.getByRole('option', { name: /Deploy/ }).click();
-  expect(field.element().querySelector('[data-astryx-token]')?.textContent).toBe('Deploy');
+  expect(field.element().querySelector('[data-nc-composer-token]')?.textContent).toBe('Deploy');
   await page.screenshot({ path: './__screenshots__/template-mention-chip.png' });
   await userEvent.keyboard('{Enter}');
   expect(onSend).toHaveBeenLastCalledWith('@`template:deploy`');
@@ -195,18 +195,17 @@ it.each(['standard', 'mobile'] as const)('aligns pasted text pills, structured m
   await page.getByRole('option', { name: /Long plugin/ }).click();
   await userEvent.keyboard(' 结束');
 
-  const tokens = [...editable.querySelectorAll<HTMLElement>('[data-astryx-token]')];
+  const tokens = [...editable.querySelectorAll<HTMLElement>('[data-nc-composer-token]')];
   expect(tokens).toHaveLength(3);
   const [structuredToken, pastedToken, customToken] = tokens;
   expect(structuredToken.textContent).toBe('#release');
   expect(pastedToken.textContent).toBe('360 chars');
   expect(customToken.textContent).toBe('Long plugin');
-  // Custom tokens must portal directly into [data-astryx-token] with no extra wrapper <span>.
-  expect(customToken.firstElementChild?.getAttribute('data-variant')).toBe('neutral');
+  expect(customToken.dataset.ncComposerToken).toBe(longInsert);
 
   const textMid = textNodeMidpoint(editable, '中文Abc');
   for (const token of tokens) {
-    const visual = token.querySelector<HTMLElement>('[data-variant]') ?? token.firstElementChild as HTMLElement;
+    const visual = token.firstElementChild as HTMLElement;
     expect(visual).not.toBeNull();
     expect(Math.abs(verticalMidpoint(visual.getBoundingClientRect()) - textMid)).toBeLessThanOrEqual(0.5);
   }
@@ -231,11 +230,56 @@ it('aligns persisted outgoing mention pills and memory links with adjacent text'
   const textMid = textNodeMidpoint(paragraph, '前面中文Abc');
   const expectedRefs = ['@`tag:release`', '@`memory:area/guide`'];
   pills.forEach((wrapper, index) => {
-    const badge = wrapper.querySelector<HTMLElement>('[data-variant]')!;
+    const badge = wrapper.querySelector<HTMLElement>('[data-nc-badge]')!;
     expect(badge).not.toBeNull();
     // Preserve full reference tooltip without the inner Badge shadowing it with the short label.
     expect(wrapper.getAttribute('title')).toBe(expectedRefs[index]);
     expect(wrapper.querySelector('[title]')).toBeNull();
     expect(Math.abs(verticalMidpoint(badge.getBoundingClientRect()) - textMid)).toBeLessThanOrEqual(0.5);
   });
+});
+
+it('sends the rest of a dismissed mention as literal text', async () => {
+  const onSend = vi.fn();
+  const search = vi.fn<MentionSearch>(() => Promise.resolve([
+    { id: 'tag', kind: 'tag', label: '#release', chip: '#release', detail: null, insert: '@`tag:release`' },
+  ]));
+  render(<Composer search={search} onSend={onSend} />);
+  const field = page.getByRole('combobox', { name: 'Message' });
+  await field.click();
+  await userEvent.keyboard('@re');
+  await expect.element(page.getByRole('option', { name: '#release' })).toBeVisible();
+  await userEvent.keyboard('{Escape}lease');
+  expect(field.element().getAttribute('aria-expanded')).toBe('false');
+  await userEvent.keyboard('{Enter}');
+  expect(onSend).toHaveBeenCalledExactlyOnceWith('@release');
+
+  await userEvent.keyboard('@re');
+  await expect.element(page.getByRole('option', { name: '#release' })).toBeVisible();
+  await userEvent.keyboard('{Escape}{Home}{End}l');
+  await expect.element(page.getByRole('option', { name: '#release' })).toBeVisible();
+});
+
+it('previews and expands long clipboard text while keeping the full draft for sending', async () => {
+  const onSend = vi.fn();
+  render(<ChatComposer onSend={onSend} />);
+  const field = page.getByRole('textbox', { name: 'Message' });
+  await field.click();
+  await userEvent.keyboard('before');
+  const text = 'A detailed draft with an exact line break.\n'.repeat(8).trimEnd();
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  field.element().dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  const suffix = 'after\u00a0the chip';
+  await userEvent.keyboard(suffix);
+  await page.getByRole('button', { name: /^Preview pasted text/ }).click();
+  const preview = page.getByRole('dialog', { name: 'Pasted text' });
+  await expect.element(preview).toBeVisible();
+  expect(preview.element().querySelector('pre')?.textContent).toBe(text);
+  await preview.getByRole('button', { name: 'Expand' }).click();
+  await expect.element(field).toHaveFocus();
+  const expected = `before${text}${suffix}`;
+  expect(field.element().textContent).toBe(expected);
+  await userEvent.keyboard('{Enter}');
+  expect(onSend).toHaveBeenCalledExactlyOnceWith(expected);
 });

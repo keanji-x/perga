@@ -11,7 +11,6 @@ import type { ApiRequest, ApiTransportPort, ApiTransportResponse } from '../../.
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 afterEach(cleanup);
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
@@ -30,7 +29,7 @@ it('requires the shared confirmation before deleting a sidebar track', async () 
     return Promise.resolve({ status: 200, statusText: 'OK', body: request.method === 'DELETE' ? undefined : [] });
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: ['/'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
     <RouterProvider router={router} />
@@ -62,17 +61,17 @@ it('does not navigate on a delete success that arrives after cancellation', asyn
     return Promise.resolve({ status: 200, statusText: 'OK', body: [] });
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: ['/track/w1'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
     <RouterProvider router={router} />
   </ThemeProvider></QueryClientProvider>);
   await userEvent.click(await screen.findByRole('button', { name: 'Track actions for Risky' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
   await userEvent.click(screen.getByRole('button', { name: 'Delete track' }));
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await userEvent.click(screen.getByRole('button', { name: 'Account menu for You' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
   resolveDelete({ status: 204, statusText: 'No Content', body: undefined });
   await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
 });
@@ -88,13 +87,13 @@ it('does not navigate on an area delete success that arrives after cancellation'
     return Promise.resolve({ status: 200, statusText: 'OK', body: [] });
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: ['/'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
     <RouterProvider router={router} />
   </ThemeProvider></QueryClientProvider>);
   await userEvent.click(await screen.findByRole('button', { name: 'Area actions for Work' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Delete area' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete area' }));
   await userEvent.type(screen.getByRole('textbox', { name: 'Type Work to confirm.' }), 'Work');
   await userEvent.click(screen.getByRole('button', { name: 'Delete area' }));
   await waitFor(() => expect(resolveDelete).toBeTypeOf('function'));
@@ -120,7 +119,7 @@ it('round-trips an encoded track id through useGo, TanStack history, and useRout
     return Promise.resolve({ status: 200, statusText: 'OK', body: [] });
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: ['/'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
     <RouterProvider router={router} />

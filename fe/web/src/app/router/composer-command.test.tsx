@@ -1,5 +1,5 @@
 import { ChatComposer } from '../../features/chat/thread/public.tsx';
-import { conversationCommands } from '../../features/chat/thread/composer-command.ts';
+import { composerCommands, conversationCommands } from '../../features/chat/thread/composer-command.ts';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -21,7 +21,9 @@ async function type(input: HTMLElement, text: string) {
 }
 async function submit(input: HTMLElement, text: string) {
   await type(input, text);
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const send = screen.getByRole('button', { name: 'Send' });
+  await waitFor(() => expect(send.matches(':disabled, [aria-disabled="true"]')).toBe(false));
+  fireEvent.click(send);
 }
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
@@ -47,11 +49,20 @@ it.each(['reopen', 'close', 'stop'] as const)('typed unavailable /%s is not sent
   expect(fixture.requests.filter(request => request.method === 'PATCH' || request.path.endsWith('/messages') || request.path.endsWith('/control'))).toHaveLength(0);
 });
 
-it('sends an unregistered /xxx as ordinary Planner text', async () => {
+it.each(['/xxx a question', '/planner'])('sends unregistered %s as ordinary chat text', async text => {
   const fixture = renderCommandFixture();
-  await submit(await open(), '/xxx a question');
+  await submit(await open(), text);
   await waitFor(() => expect(fixture.requests.filter(request => request.path.endsWith('/messages'))).toHaveLength(1));
-  expect(fixture.requests.find(request => request.path.endsWith('/messages'))?.body).toMatchObject({ content: '/xxx a question' });
+  expect(fixture.requests.find(request => request.path.endsWith('/messages'))?.body).toMatchObject({ content: text });
+});
+
+it('registers /primary with its own icon and no /planner alias', () => {
+  const execute = vi.fn();
+  const commands = composerCommands({ primary: { execute } });
+  expect(commands.find(command => command.name === 'primary')).toMatchObject({
+    icon: 'primary', hint: 'Make this the Primary conversation', execute,
+  });
+  expect(commands.some(command => command.name === 'planner')).toBe(false);
 });
 
 it('menu and typed close share the same execution and the page menu refetch fence', async () => {
@@ -66,7 +77,7 @@ it('menu and typed close share the same execution and the page menu refetch fenc
   expect(fixture.requests.filter(request => request.method === 'PATCH')).toHaveLength(1);
   await userEvent.click(screen.getByRole('button', { name: 'Close conversation' }));
   await userEvent.click(screen.getByRole('button', { name: /^Track actions for/ }));
-  expect(screen.getByRole('menuitem', { name: 'Close' }).getAttribute('aria-disabled')).toBe('true');
+  expect((await screen.findByRole('menuitem', { name: 'Close' })).getAttribute('aria-disabled')).toBe('true');
 });
 
 it('shows registry order and filters by command-name prefix', async () => {

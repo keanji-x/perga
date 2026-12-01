@@ -1,73 +1,16 @@
 // @vitest-environment jsdom
-import { Button } from '@astryxdesign/core';
+import { Button } from '../../ui/button/public.tsx';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory,createRootRoute,createRouter } from '@tanstack/react-router';
 import { cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { createPortal } from 'react-dom';
-import { afterEach,describe,expect,it,vi } from 'vitest';
+import { afterEach,expect,it,vi } from 'vitest';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { bootCards } from '../cards.ts';
-import { createAppRouter } from '../router/public.tsx';
 import { useSignOut } from './current-user.tsx';
 import { LogoutGate } from './logout-gate.tsx';
-import { mountProductionApp,ProductionApp } from './production-app.tsx';
+import { ProductionApp } from './production-app.tsx';
 
-const mocks = vi.hoisted(() => ({ render: vi.fn(), cursorClear: vi.fn() }));
-
-vi.mock('react-dom/client', () => ({ createRoot: vi.fn(() => ({ render: mocks.render })) }));
-vi.mock('../composition.ts', () => ({ createBrowserEventComposition: vi.fn(() => ({
-  store: { clear: mocks.cursorClear }, stream: {},
-})) }));
-vi.mock('../providers/transport.ts', () => ({ createFetchTransport: vi.fn(() => ({ send: vi.fn() })) }));
-vi.mock('../router/public.tsx', () => ({ createAppRouter: vi.fn(() => ({})) }));
-vi.mock('../cards.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../cards.ts')>();
-  return { bootCards: vi.fn(actual.bootCards) };
-});
-afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.cursorClear.mockReset(); });
-
-describe('production app mount', () => {
-
-  it('assembles the card runtime exactly once and injects that instance into the router', () => {
-    const root = document.createElement('div');
-    const storage = {
-      length: 0, clear: vi.fn(), getItem: vi.fn(() => null), key: vi.fn(() => null),
-      removeItem: vi.fn(), setItem: vi.fn(),
-    } satisfies Storage;
-
-    mountProductionApp(root, { storage, reload: vi.fn(), deleteDatabase: vi.fn() });
-
-    // One mount, one boot: there is no module-level registry or "already registered" guard to fall back on.
-    expect(bootCards).toHaveBeenCalledOnce();
-    const cards = vi.mocked(createAppRouter).mock.calls[0]?.[0]?.cards;
-    expect(cards).toBeDefined();
-    // The booted registry is the one the router got — not a second instance.
-    expect(vi.mocked(bootCards).mock.calls[0]?.[0]).toBe(cards?.registry);
-    expect(cards?.registry.entries().map((entry) => entry.type))
-      .toEqual(['terminal', 'track-report', 'file-viewer']);
-    expect(cards?.host).toBeDefined();
-    /* The host is built with the filesystem port, not bare: a card mounted on a
-       host without it renders "this board was built without filesystem access",
-       which is the shape of the defect this line exists to catch. */
-    expect(cards?.host.mount({ type: 'terminal', id: 'probe', title: null, terminalId: null, sessionState: null, cwd: null, gateCwd: null }).card.files)
-      .toBeNull();
-  });
-
-  it('gives each mount its own registry instead of sharing module state', () => {
-    const storage = {
-      length: 0, clear: vi.fn(), getItem: vi.fn(() => null), key: vi.fn(() => null),
-      removeItem: vi.fn(), setItem: vi.fn(),
-    } satisfies Storage;
-    const browser = { storage, reload: vi.fn(), deleteDatabase: vi.fn() };
-
-    mountProductionApp(document.createElement('div'), browser);
-    mountProductionApp(document.createElement('div'), browser);
-
-    expect(bootCards).toHaveBeenCalledTimes(2);
-    const [first, second] = vi.mocked(createAppRouter).mock.calls.map((call) => call[0]?.cards.registry);
-    expect(first).not.toBe(second);
-  });
-});
+afterEach(cleanup);
 
 function PrivateWorkspace() {
   const signOut = useSignOut();
@@ -93,17 +36,17 @@ it('locks the workspace and retries logout with the original session ID', async 
   }
 });
 
-it('installs one depth adapter through ProductionApp for native, Astryx and portal login actions', async () => {
+it('installs one depth adapter through ProductionApp for native, Perga and portal login actions', async () => {
   const client = new QueryClient();
   const unauthorized = createUnauthorizedChannel({ enqueue: task => task() });
   const transport = { send: () => Promise.resolve({ status: 401, statusText: 'Unauthorized', body: {} }) };
   const view = render(<ProductionApp transport={transport} unauthorized={unauthorized} client={client}
     runtime={{ fetchVersion: vi.fn(), reload: vi.fn(), deleteDatabase: vi.fn(), idbDatabaseName: 'test', storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }}
     cursorStore={{ clear: vi.fn() }} router={createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() })}
-    renderLogin={() => <><button>Native login</button><Button label="Astryx login">Astryx login</Button>{createPortal(<button>Portal login</button>, document.body)}</>}
+    renderLogin={() => <><button>Native login</button><Button label="Perga login" />{createPortal(<button>Portal login</button>, document.body)}</>}
     renderError={() => <p>Error</p>} />);
   await screen.findByRole('button', { name: 'Native login' });
-  for (const name of ['Native login', 'Astryx login', 'Portal login']) {
+  for (const name of ['Native login', 'Perga login', 'Portal login']) {
     const button = screen.getByRole('button', { name });
     const animate = vi.spyOn(button, 'animate');
     fireEvent.keyDown(button, { key: ' ' });

@@ -16,7 +16,7 @@ search adapter, or editing/history/completion lifecycle. Reads remain in
   Line numbers are excluded from accessible text.
   `scrollHighlight` defaults to true; false decorates highlighted lines without
   moving the viewport, letting the host restore its own reading position.
-- `MarkdownCode`: adapts Astryx's declared fence props; missing labels are plain text.
+- `MarkdownCode` renders a Markdown code fence. An omitted language uses plain text.
 
 The editor and selected upstream grammar load on demand. The immediate fallback
 supports copying before the editor loads. Unknown languages and load failures show

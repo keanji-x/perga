@@ -1,8 +1,7 @@
 import { memo, useCallback, useMemo } from 'react';
-import type { ChatToolCallItem } from '@astryxdesign/core/Chat';
-import { Code } from '@astryxdesign/core/Code';
+import { InlineCode } from '../../../ui/code/inline.tsx';
 import type { ConversationActivity } from '../../../../../core/domain/conversation.ts';
-import { ToolCallGroup, withDetailOpen, type ToolCallGroupUi } from './activity-groups.tsx';
+import { ToolCallGroup, withDetailOpen, type ExecutionCall, type ToolCallGroupUi } from './activity-groups.tsx';
 import type { ThreadReadingView } from './reading-view.tsx';
 import styles from './activity-groups.module.css';
 
@@ -26,29 +25,15 @@ export const ActivityRun = memo(function ActivityRun({ activities, entry, ui, up
     onDetailOpenChange={onDetailOpenChange} live={live} showMotion={showMotion} />;
 });
 
-/** A duration is printed only when the reader felt it. */
-const ACTIVITY_DURATION_FLOOR_MS = 1_000;
-
-/** `4.3s` under a minute, `3m 12s` over; round before choosing the branch. */
-function formatActivityDuration(durationMs: number): string {
-  const tenths = Math.round(durationMs / 100);
-  if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
-  const seconds = Math.round(durationMs / 1_000);
-  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
-}
-
-/** Feature-owned vendor conversion; the detail marker is also the existing replay/focus contract. */
-export function toolCallOf(activity: ConversationActivity, live = true): ChatToolCallItem {
-  const duration = activity.durationMs !== null && activity.durationMs >= ACTIVITY_DURATION_FLOOR_MS
-    ? formatActivityDuration(activity.durationMs) : undefined;
+function toolCallOf(activity: ConversationActivity, live: boolean): ExecutionCall {
   const body = [activity.detail, activity.content].filter(Boolean).join('\n\n');
   return {
     key: activity.id,
     name: !live && activity.state === 'running' ? `${activity.verb} · Completion unconfirmed` : activity.verb,
     target: activity.target ?? undefined,
     status: activity.state === 'done' ? 'complete' : activity.state === 'failed' ? 'error' : 'running',
-    duration,
+    durationMs: activity.durationMs,
     errorMessage: activity.detail ?? undefined,
-    resultDetail: body === '' ? undefined : <div className={styles.detail} data-nc-detail={activity.id}><Code>{body}</Code></div>,
+    detail: body === '' ? undefined : <div className={styles.detail} data-nc-detail={activity.id}><InlineCode>{body}</InlineCode></div>,
   };
 }

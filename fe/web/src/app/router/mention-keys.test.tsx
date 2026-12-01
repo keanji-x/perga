@@ -79,7 +79,7 @@ describe('Enter in the new-track sentence while the @ menu is open', () => {
     await userEvent.type(field(), 'fix @zz');
     await screen.findByRole('option', { name: /#zz/ });
     imeEnter();
-    expect(field().querySelector('[data-astryx-token]')).toBeNull();
+    expect(field().querySelector('[data-nc-composer-token]')).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(field().textContent).toBe('fix @zz');
   });
@@ -110,7 +110,7 @@ describe('Enter in the new-track sentence while the @ menu is open', () => {
     await userEvent.type(field(), 'fix @zz');
     await screen.findByRole('option', { name: /#zz/ });
     await userEvent.keyboard('{Enter}');
-    expect(field().querySelector('[data-astryx-token]')?.textContent).toBe('#zz');
+    expect(field().querySelector('[data-nc-composer-token]')?.textContent).toBe('#zz');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });

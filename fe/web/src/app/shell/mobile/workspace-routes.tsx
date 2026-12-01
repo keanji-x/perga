@@ -11,6 +11,7 @@ import { WorkspaceLevelOne } from './workspace-level-one.tsx';
 export type WorkspaceRoutes = Readonly<{
   controller: ShellController;
   onOpenSettings: () => void;
+  onSearchConversations?: () => void;
   onSignOut?: () => void;
   onSetupAccount?: () => void;
   userLabel?: string;
@@ -27,7 +28,7 @@ export function MobileWorkspaceRoute({ routes, areaId }: { routes: WorkspaceRout
   return <WorkspacePage key={`${areaId ?? 'workspace'}:${historyIndex}`} historyIndex={historyIndex} {...routes} areaId={areaId} />;
 }
 
-function WorkspacePage({ controller, areaId, historyIndex, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs }: WorkspaceRoutes & {
+function WorkspacePage({ controller, areaId, historyIndex, onOpenSettings, onSearchConversations, onSignOut, onSetupAccount, userLabel, nowMs }: WorkspaceRoutes & {
   areaId?: string;
   historyIndex: number;
 }) {
@@ -44,7 +45,7 @@ function WorkspacePage({ controller, areaId, historyIndex, onOpenSettings, onSig
   };
   return <>
     {areaId === undefined
-      ? <WorkspaceLevelOne {...props} accountLabel={userLabel} onOpenSettings={onOpenSettings}
+      ? <WorkspaceLevelOne {...props} accountLabel={userLabel} onOpenSettings={onOpenSettings} onSearchConversations={onSearchConversations}
           onSignOut={onSignOut} onSetupAccount={onSetupAccount}
           onSelectArea={(id) => {
             rememberReturnFocus(`workspace-area:${id}`);

@@ -24,18 +24,21 @@ declare module '@tanstack/history' {
     ncFileSilent?: boolean;
     ncFileOpenRequest?: number;
     ncOpenPlanner?: boolean;
+    ncOpenSession?: SessionOpenIntent;
   }
 }
 
 export const FILE_PUSHED_STATE_KEY = 'ncFilePushed';
 export const PLANNER_OPEN_STATE_KEY = 'ncOpenPlanner';
 
+export type SessionOpenIntent = Readonly<{ trackId: string; sessionId: string }>;
+
 export type NavTarget =
-  | Readonly<{ name: 'today'; day?: string; view?: 'today' }>
+  | Readonly<{ name: 'today'; day?: string; view?: 'today'; openSession?: SessionOpenIntent }>
   | Readonly<{ name: 'workspace' }>
   | Readonly<{ name: 'area'; areaId: string }>
-  | Readonly<{ name: 'memory' }>
-  | Readonly<{ name: 'area-memory'; areaId: string }>
+  | Readonly<{ name: 'memory'; openSession?: SessionOpenIntent }>
+  | Readonly<{ name: 'area-memory'; areaId: string; openSession?: SessionOpenIntent }>
   /** Starting a track is a route, not a dialog; the track row is minted on submit, not on entering the route. */
   | Readonly<{ name: 'new-track'; areaId: string }>
   /** `blockId` rides in the hash; `cardId`/`filePath`/`panel` become `?card=`/`?file=`/`?panel=`. */
@@ -48,6 +51,7 @@ export type NavTarget =
     fileLine?: number | string;
     panel?: MobilePanel;
     openPlanner?: boolean;
+    openSession?: SessionOpenIntent;
   }>
   | Readonly<{ name: 'settings' }>
   /** Settings › Plugins — the installed list and its enable/disable switch. */
@@ -59,7 +63,7 @@ export type NavTarget =
 
 export type GoOptions = Readonly<{ replace?: boolean }>;
 
-type TrackRouteAlias = Readonly<{ trackId: string; path: string }>;
+export type TrackRouteAlias = Readonly<{ trackId: string; path: string }>;
 
 function trackPath(trackId: string, alias?: TrackRouteAlias): string {
   return alias?.trackId === trackId ? alias.path : pathFor({ name: 'track', trackId });
@@ -106,25 +110,28 @@ export function useGo(alias?: TrackRouteAlias): (target: NavTarget, options?: Go
           : {};
       // A plain cross-track selection resumes that track. Explicit links and
       // same-track commands retain their existing clear/replace semantics.
+      const openSession = 'openSession' in target ? target.openSession : undefined;
       const resumeTrack = target.name === 'track' && target.blockId === undefined
         && target.cardId === undefined && target.filePath === undefined
-        && target.panel === undefined && target.openPlanner !== true
+        && target.panel === undefined && target.openPlanner !== true && openSession === undefined
         && !source.pathname.endsWith(destination);
       const resumedView = resumeTrack ? views?.get(target.trackId) : undefined;
       if (resumedView !== undefined) Object.assign(search, resumedView.search);
-      // The planner-open intent rides on the history entry this navigation creates;
-      // written only when asked for, so an ordinary move leaves `state` alone.
-      const state = target.name === 'track' && target.openPlanner === true
-        ? { [PLANNER_OPEN_STATE_KEY]: true }
-        : undefined;
+      // Arrival intents ride on the history entry this navigation creates.
+      const trackState = target.name === 'track' ? {
+        ncResumeTrackView: resumeTrack,
+        ...(target.openPlanner === true ? { [PLANNER_OPEN_STATE_KEY]: true } : {}),
+        ...(target.blockId === undefined ? {} : { ncReportAnchorIntent: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-') }),
+      } : {};
       const switchingDraft = target.name === 'new-track' && isNewTrackPath(source.pathname);
+      // A later search selection takes over the unresolved entry so Back returns to the source.
+      const supersedesPendingSession = openSession !== undefined && source.state.ncOpenSession !== undefined;
       void navigate({
         to: destination,
         hash,
         search,
-        replace: switchingDraft || options?.replace,
-        ...(target.name === 'track' ? { state: { ...state, ncResumeTrackView: resumeTrack,
-          ...(target.blockId === undefined ? {} : { ncReportAnchorIntent: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-') }) } } : {}),
+        replace: switchingDraft || supersedesPendingSession || options?.replace,
+        state: { ...trackState, ...(openSession === undefined ? {} : { ncOpenSession: openSession }) },
       });
     };
     if (owner === null) execute(router.parseLocation((router.history as RouterHistory).location));

@@ -116,6 +116,20 @@ internal sealed class OverlayRepository
         ORDER BY tr.updated_at_ms DESC, tr.id ASC;
         """;
 
+    internal const string ListOverlayWatermarksSql = $"""
+        SELECT s.track_id AS TrackId, s.id AS SessionId,
+               (SELECT MAX(t.completed_at_ms)
+                FROM session_turns t
+                WHERE t.session_id = s.id
+                  AND LOWER(t.status) IN ('completed', 'failed')
+                  AND t.completed_at_ms IS NOT NULL) AS LastNotifiableTurnAtMs
+        FROM agent_sessions s
+        JOIN tracks tr ON tr.id = s.track_id
+        WHERE tr.area_id != @MemorySystemAreaId AND s.archived_at_ms IS NULL AND {ExcludeTaskOwnedSessionSql}
+          AND (@IncludeClosed = 1 OR tr.closed_at_ms IS NULL)
+        ORDER BY s.id;
+        """;
+
     public async Task<IReadOnlyList<StoredTrackOverlay>> ListStoredTrackOverlaysAsync(
         bool includeClosed = false,
         CancellationToken ct = default)
@@ -135,15 +149,9 @@ internal sealed class OverlayRepository
                 filter,
                 cancellationToken: ct)).ConfigureAwait(false);
 
-        var watermarks = (await conn.QueryAsync<OverlayWatermarkRow>(new CommandDefinition($"""
-            SELECT s.track_id AS TrackId, s.id AS SessionId, MAX(t.completed_at_ms) AS LastNotifiableTurnAtMs
-            FROM agent_sessions s JOIN session_turns t ON t.session_id = s.id
-            JOIN tracks tr ON tr.id = s.track_id
-            WHERE tr.area_id != @MemorySystemAreaId AND s.archived_at_ms IS NULL AND {ExcludeTaskOwnedSessionSql}
-              AND LOWER(t.status) IN ('completed', 'failed') AND t.completed_at_ms IS NOT NULL
-              AND (@IncludeClosed = 1 OR tr.closed_at_ms IS NULL)
-            GROUP BY s.track_id, s.id ORDER BY s.id;
-            """, filter, cancellationToken: ct)).ConfigureAwait(false))
+        var watermarks = (await conn.QueryAsync<OverlayWatermarkRow>(
+            new CommandDefinition(ListOverlayWatermarksSql, filter, cancellationToken: ct)).ConfigureAwait(false))
+            .Where(r => r.LastNotifiableTurnAtMs.HasValue)
             .ToLookup(r => r.TrackId);
         return rows.Select(r =>
         {
@@ -153,7 +161,7 @@ internal sealed class OverlayRepository
             var (text, kind) = TrackOverlayPreview.Select(previews, open);
             var overlay = new TrackOverlayDto(r.TrackId, r.AreaId, open && r.IsWorking != 0,
                 open ? (int)r.OpenAskCount : 0, 0, open && r.HasBlockedSession != 0, open && r.WorkspaceFailed != 0,
-                r.UpdatedAtMs, watermarks[r.TrackId].Select(w => new NotifiableSessionWatermarkDto(w.SessionId, w.LastNotifiableTurnAtMs)).ToArray(),
+                r.UpdatedAtMs, watermarks[r.TrackId].Select(w => new NotifiableSessionWatermarkDto(w.SessionId, w.LastNotifiableTurnAtMs!.Value)).ToArray(),
                 text, kind);
             return new StoredTrackOverlay(overlay, previews)
             {
@@ -167,7 +175,7 @@ internal sealed class OverlayRepository
     {
         public string TrackId { get; init; } = "";
         public string SessionId { get; init; } = "";
-        public long LastNotifiableTurnAtMs { get; init; }
+        public long? LastNotifiableTurnAtMs { get; init; }
     }
 
     private sealed class TrackOverlayRow

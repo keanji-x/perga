@@ -1,8 +1,27 @@
 import type { ApiOperation } from '../api/types.js';
-import { systemInfoDtoSchema, type SystemInfoDto, type SystemUpgradeReceipt, type SystemUpgradeStatusPayload } from '../api/perga-v1.js';
+import {
+  systemInfoDtoSchema, systemReleaseApplyRequestSchema, systemReleaseCheckResponseSchema, systemUpgradeHandoffSchema,
+  type SystemInfoDto, type SystemReleaseApplyRequest, type SystemReleaseCheckResponse,
+  type SystemUpgradeHandoff, type SystemUpgradeReceipt, type SystemUpgradeStatusPayload,
+} from '../api/perga-v1.js';
 
 export function systemInfoOperation(): ApiOperation<SystemInfoDto> {
   return { method: 'GET', path: '/api/v1/system/info', responseSchema: systemInfoDtoSchema };
+}
+
+export function checkSystemReleaseOperation(): ApiOperation<SystemReleaseCheckResponse> {
+  return {
+    method: 'POST', path: '/api/v1/system/updates/check',
+    responseSchema: systemReleaseCheckResponseSchema, expectedStatuses: [200],
+  };
+}
+
+export function applySystemReleaseOperation(request: SystemReleaseApplyRequest): ApiOperation<SystemUpgradeHandoff> {
+  return {
+    method: 'POST', path: '/api/v1/system/updates/apply',
+    body: systemReleaseApplyRequestSchema.parse(request),
+    responseSchema: systemUpgradeHandoffSchema, expectedStatuses: [202],
+  };
 }
 
 export type SystemUpgradeState = Readonly<{
@@ -40,16 +59,20 @@ export class SystemUpgradeStore {
   }
   acceptStatus(status: SystemUpgradeStatusPayload): void {
     this.statusRevision++;
-    const receipt = status.receipt;
-    // Replayed/older receipts cannot replace the latest observation or reopen its dismissal.
-    const latest = receipt && (!this.state.receipt || receipt.finishedAt >= this.state.receipt.finishedAt)
-      ? receipt : this.state.receipt;
     this.update({ ...this.state, draining: status.draining, activeDispatches: status.activeDispatches,
       info: this.state.info && { ...this.state.info, draining: status.draining, activeDispatches: status.activeDispatches },
-      receipt: latest });
+      receipt: this.latestReceipt(status.receipt) });
+  }
+  acceptReceipt(receipt: SystemUpgradeReceipt): void {
+    const latest = this.latestReceipt(receipt);
+    if (latest !== this.state.receipt) this.update({ ...this.state, receipt: latest });
   }
   dismissReceipt(): void {
     this.update({ ...this.state, dismissedReceipt: this.state.receipt?.jobId ?? null });
+  }
+  private latestReceipt(receipt: SystemUpgradeReceipt | null | undefined): SystemUpgradeReceipt | null {
+    return receipt && (!this.state.receipt || receipt.finishedAt >= this.state.receipt.finishedAt)
+      ? receipt : this.state.receipt;
   }
   private update(state: SystemUpgradeState): void {
     this.state = state;

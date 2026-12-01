@@ -9,6 +9,31 @@ import type { ApiRequest } from '../../../../core/api/types.ts';
 
 afterEach(cleanup);
 
+it('exposes the folder choices inside the New area dialog before a name is entered', async () => {
+  await page.viewport(1280, 800);
+  const requests: ApiRequest[] = [];
+  setup('/', AREA.name, (request) => requests.push(request));
+  await page.getByRole('button', { name: 'New area', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New area', exact: true });
+  const folder = dialog.getByRole('button', { name: 'Default folder', exact: true });
+  await folder.click();
+  await expect.element(dialog.getByRole('menuitem', { name: /^Default.*Selected$/ })).toBeVisible();
+  const chooseFolder = dialog.getByRole('menuitem', { name: 'Choose folder…', exact: true });
+  await expect.element(chooseFolder).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(folder).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  await chooseFolder.click();
+  const directoryPicker = page.getByRole('dialog', { name: 'Choose a directory', exact: true });
+  await directoryPicker.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect.element(folder).toHaveFocus();
+  await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Research');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(requests.find(({ method, path }) => method === 'POST' && path === '/api/v1/areas')?.body)
+    .toMatchObject({ name: 'Research', defaultCwd: null });
+});
+
 describe('creating an Area after navigation changes', () => {
   it.each(['Back', 'same-URL push', 'same-URL replace'] as const)('keeps the current history entry after %s during creation', async (navigation) => {
     await page.viewport(390, 844);

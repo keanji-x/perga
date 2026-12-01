@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import '../../../styles/entry.css';
 import { CardFrame } from '../../../ui/card-frame/public.tsx';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip } from '../../../ui/tooltip/public.tsx';
 
 import { ChatComposer, ChatThread } from './public.tsx';
 import { Drawer } from '../../../ui/drawer/public.tsx';
@@ -33,7 +33,7 @@ function Pane({ turns, width = 640 }: { turns: readonly TranscriptEntry[]; width
     <CardFrame className={drawerStyles.drawer} data-nc-drawer="" style={{ animation: 'none', transition: 'none', position: 'relative', inlineSize: width, blockSize: 448 }}>
       <div className={drawerStyles.scroll} data-nc-drawer-scroll="" style={{ blockSize: 400, flex: 'none' }}>
         <div className={drawerStyles.bodyInner}>
-          <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} pending conversation={conversation} turns={turns} />
+          <ChatThread canContinue={false} cards={{}} stalled={false} pending conversation={conversation} turns={turns} />
         </div>
       </div>
     </CardFrame>
@@ -179,7 +179,7 @@ describe('jump to the newest message', () => {
   it('keeps the control above the composer in the real mobile drawer', async () => {
     await page.viewport(390, 844);
     render(<Drawer open title="Review" onClose={() => {}} footer={<ChatComposer onSend={() => {}} />}>
-      <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={history} />
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={history} />
     </Drawer>);
     const drawer = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
     await Promise.all(drawer.getAnimations().map((animation) => animation.finished));
@@ -206,18 +206,22 @@ describe('jump to the newest message', () => {
 });
 
 it('releases a pending real tooltip before fixture teardown detaches its anchor', async () => {
-  const show = vi.spyOn(HTMLElement.prototype, 'showPopover');
+  const positive = render(<Tooltip content="Connected tooltip" delay={80}><button type="button">Connected anchor</button></Tooltip>);
+  await page.getByRole('button', { name: 'Connected anchor' }).hover();
+  await expect.element(page.getByRole('tooltip')).toHaveTextContent('Connected tooltip');
+  positive.unmount();
+
+  render(<Tooltip content="Pending tooltip" delay={80}><button type="button">Delayed anchor</button></Tooltip>);
+  fireEvent.mouseEnter(page.getByRole('button', { name: 'Delayed anchor' }).element());
+  expect(page.getByRole('tooltip').query()).toBeNull();
+  disposeFixture();
+  const mounts = vi.fn();
+  const observer = new MutationObserver(() => {
+    if (document.querySelector('[role="tooltip"]')) mounts();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
   try {
-    const positive = render(<Tooltip content="Connected tooltip" delay={80}><button type="button">Connected anchor</button></Tooltip>);
-    fireEvent.mouseEnter(positive.getByRole('button', { name: 'Connected anchor' }));
-    await expect.poll(() => show.mock.calls.length).toBe(1);
-    positive.unmount(); show.mockClear();
-    const view = render(<Tooltip content="Pending tooltip" delay={80}><button type="button">Delayed anchor</button></Tooltip>);
-    const trigger = view.getByRole('button', { name: 'Delayed anchor' });
-    fireEvent.mouseEnter(trigger);
-    expect(show).not.toHaveBeenCalled();
-    disposeFixture();
     await new Promise(resolve => setTimeout(resolve, 160));
-    expect(show).not.toHaveBeenCalled();
-  } finally { show.mockRestore(); }
+    expect(mounts).not.toHaveBeenCalled();
+  } finally { observer.disconnect(); }
 });

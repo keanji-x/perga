@@ -1,4 +1,5 @@
 use portable_pty::CommandBuilder;
+use std::ffi::OsString;
 
 const RESERVED_PREFIXES: &[&str] = &[
     "PERGA_",
@@ -16,11 +17,13 @@ const RESERVED_NAMES: &[&str] = &[
 
 pub(crate) fn apply(command: &mut CommandBuilder) {
     command.env_clear();
-    for (name, value) in std::env::vars_os() {
-        if name.to_str().is_some_and(|key| !is_host_reserved(key)) {
-            command.env(name, value);
-        }
+    for (name, value) in capture() {
+        command.env(name, value);
     }
+}
+
+pub(crate) fn capture() -> impl Iterator<Item = (OsString, OsString)> {
+    std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(|key| !is_host_reserved(key)))
 }
 
 fn is_host_reserved(name: &str) -> bool {

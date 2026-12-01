@@ -1,9 +1,9 @@
+import { isImeKeyEvent } from '../utils/public.ts';
 import { LayerDismissal } from '../dialog/public.tsx';
 export { PreviewSummary, PreviewTextLink } from './summary.tsx';
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
-import { LayerDepthProvider, useLayer } from '@astryxdesign/core/Layer';
+import { containsLayerTarget, LayerDepthProvider, useLayer } from '../layer/public.tsx';
 
 import { useSurfacePresence } from '../motion/surface-presence.ts';
 import { readSurfaceFrame, type BindingView } from '../motion/geometry.ts';
@@ -12,7 +12,7 @@ import { restoreDrawerFocus } from '../drawer/restore-focus.ts';
 import { inPreviewBridge, placePreview, PREVIEW_GAP, PREVIEW_WIDTH, PREVIEW_MAX_HEIGHT, type Placement } from './placement.ts';
 import styles from './preview.module.css';
 import { CardFrame } from '../card-frame/public.tsx';
-import { useInteractionScope } from './interaction-scope.ts';
+import { isInteractionScopePermitted, useInteractionScope } from './interaction-scope.ts';
 import { subscribeAncestorVisualChange } from './visual-change.ts';
 
 type Phase = 'closed' | 'waiting' | 'open';
@@ -42,12 +42,7 @@ function gate(slot: HTMLElement | null, actual: HTMLElement | null, part: HTMLEl
   if (actual !== null && actual.style.clipPath !== clip) actual.style.clipPath = clip;
 }
 
-/** Transient, non-modal preview. The host owns destination admission and content.
- * Timers, portal and listeners live only as long as this trigger.
- * ArrowDown moves focus into the preview content; Escape closes the topmost preview. No focus trap.
- * Clicking a trigger still follows the host's ordinary navigation contract.
- */
-export function HoverPreview({ title, trigger, children, getReadingSurface, getAvoidSurfaces }: Readonly<{
+type HoverPreviewProps = Readonly<{
   title: string;
   trigger: (activate: () => void, dismissForNavigation: () => void) => ReactNode;
   /** Navigation dismisses this preview and its ancestors; ordinary close/Escape stays local. */
@@ -55,7 +50,114 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
   /** Host-owned reading area. The primitive never infers document/application layout. */
   getReadingSurface?: (trigger: HTMLElement) => HTMLElement | null;
   getAvoidSurfaces?: (trigger: HTMLElement) => readonly HTMLElement[];
-}>) {
+}>;
+type Engagement = 'enter' | 'activate' | 'focus-content';
+type TriggerActions = {
+  enter: () => void;
+  leave: () => void;
+  activate: () => void;
+  dismissForNavigation: () => void;
+  blur: (event: FocusEvent) => void;
+  keyDown: (event: ReactKeyboardEvent) => void;
+};
+
+/** Transient, non-modal preview. ArrowDown moves focus into its content.
+ * Escape closes the topmost preview. The host owns ordinary trigger navigation. */
+export function HoverPreview({ trigger, ...props }: HoverPreviewProps) {
+  const id = useId();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const actions = useRef<TriggerActions | null>(null);
+  const focusNeedsInput = useRef(false);
+  const skipFocus = useRef(false);
+  const awaitingPointerMove = useRef(false);
+  const [engagement, setEngagement] = useState<Engagement | null>(null);
+  const idle = useCallback(() => setEngagement(null), [setEngagement]);
+  const focusTrigger = useCallback(() => {
+    skipFocus.current = true;
+    const target = anchor.current?.querySelector<HTMLElement>('button, a, [tabindex]');
+    if (target != null) restoreDrawerFocus(target);
+    skipFocus.current = false;
+  }, []);
+  const enter = () => {
+    if (focusNeedsInput.current) return;
+    if (actions.current !== null) actions.current.enter();
+    else if (isInteractionScopePermitted(anchor.current)) setEngagement('enter');
+  };
+  const activate = useCallback(() => {
+    if (actions.current !== null) actions.current.activate();
+    else if (isInteractionScopePermitted(anchor.current)) setEngagement('activate');
+  }, [setEngagement]);
+  const dismissForNavigation = useCallback(() => {
+    if (actions.current !== null) actions.current.dismissForNavigation();
+    else {
+      setEngagement(null);
+      if (isInteractionScopePermitted(anchor.current)) focusTrigger();
+      anchor.current?.dispatchEvent(new Event(NAVIGATION_DISMISS, { bubbles: true }));
+    }
+  }, [focusTrigger, setEngagement]);
+
+  return <span ref={anchor} id={`${id}-owner`} className={styles.anchor} role="presentation"
+    onPointerEnter={event => {
+      if (event.pointerType === 'touch' || !(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
+      // Layout can generate a native boundary event under a stationary cursor.
+      if (actions.current === null && event.nativeEvent.isTrusted) awaitingPointerMove.current = true;
+      else enter();
+    }}
+    onPointerMove={event => {
+      if ((!awaitingPointerMove.current && !focusNeedsInput.current) || event.pointerType === 'touch'
+        || (focusNeedsInput.current && event.movementX === 0 && event.movementY === 0)
+        || !(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
+      awaitingPointerMove.current = false;
+      if (!isInteractionScopePermitted(anchor.current)) return;
+      focusNeedsInput.current = false;
+      if (actions.current === null) setEngagement('enter');
+      else actions.current.enter();
+    }}
+    onPointerLeave={event => {
+      if (!(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
+      awaitingPointerMove.current = false;
+      actions.current?.leave();
+    }}
+    onFocus={() => { if (!skipFocus.current) enter(); }}
+    onKeyUp={event => {
+      // Tab is released on the newly focused trigger. A scripted focus alone
+      // cannot rearm an idle trigger whose previous interaction was revoked.
+      if (actions.current !== null || !focusNeedsInput.current || event.key !== 'Tab'
+        || event.defaultPrevented || isImeKeyEvent(event.nativeEvent)
+        || !(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
+      if (!isInteractionScopePermitted(anchor.current)) return;
+      focusNeedsInput.current = false;
+      setEngagement('enter');
+    }}
+    onBlur={event => actions.current?.blur(event)}
+    onKeyDown={event => {
+      if (event.defaultPrevented || isImeKeyEvent(event.nativeEvent)) return;
+      // React portals bubble through this span; only its actual trigger owns activation.
+      if (!(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
+      if (actions.current !== null) actions.current.keyDown(event);
+      else if (event.key === 'ArrowDown' && isInteractionScopePermitted(anchor.current)) {
+        event.preventDefault();
+        setEngagement('focus-content');
+      }
+    }}>
+    {trigger(activate, dismissForNavigation)}
+    {engagement !== null && <ActiveHoverPreview {...props} {...{
+      id, anchor, actions, focusNeedsInput, focusTrigger, engagement, idle,
+    }} />}
+  </span>;
+}
+
+function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfaces,
+  id, anchor, actions, focusNeedsInput, focusTrigger: restoreFocus, engagement, idle,
+}: Omit<HoverPreviewProps, 'trigger'> & {
+  id: string;
+  anchor: RefObject<HTMLSpanElement | null>;
+  actions: RefObject<TriggerActions | null>;
+  focusNeedsInput: RefObject<boolean>;
+  focusTrigger: () => void;
+  engagement: Engagement;
+  idle: () => void;
+}) {
   const parent = useRef<ParentView>({ kind: 'admitted', token: {}, read: () => true, dependsOn: () => false });
   const paint = useRef<Paint>({ kind: 'empty' });
   const cycle = useRef<object>({});
@@ -64,8 +166,6 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
   const schedule = useCallback(() => refresh(value => value + 1), [refresh]);
   const nested = useRef(new Set<NestedInteraction>());
   const inform = (view: ParentView) => { for (const child of nested.current) child.setParent(view); };
-  const id = useId();
-  const anchor = useRef<HTMLSpanElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const actual = useRef<HTMLDivElement>(null);
   // A committed paint node is the retention capability, not merely open intent.
@@ -76,8 +176,6 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
   const positioner = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(false);
-  const skipFocus = useRef(false);
-  const focusNeedsInput = useRef(false);
   const travelling = useRef(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -86,18 +184,10 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
   const [placement, setPlacement] = useState<Placement>({ x: PREVIEW_GAP, y: PREVIEW_GAP, width: PREVIEW_WIDTH, maxHeight: PREVIEW_MAX_HEIGHT, side: 'right' });
   const requested = phase === 'open';
   const present = requested || paint.current.kind !== 'empty';
-  const layer = useLayer({ mode: 'context', lazyMount: true });
-  const { show, hide, ref: layerRef } = layer;
-  const [layerHost, setLayerHost] = useState<HTMLElement | null>(null);
-  const captureAnchor = useCallback((element: HTMLSpanElement | null) => {
-    anchor.current = element;
-    layerRef(element);
-    // Viewport slots must sit outside ancestor paint/zoom. Keep them in the
-    // nearest native dialog's top-layer scope, or the document's viewport root.
-    setLayerHost(element === null ? null : element.closest('dialog') ?? element.ownerDocument.body);
-  }, [layerRef, setLayerHost]);
-  // Native hosting follows paint retention; interaction follows post-bind admission.
-  useLayoutEffect(() => { if (present) show(); else hide(); }, [present, show, hide]);
+  const layerRef = useLayer(present);
+  // Viewport slots sit outside ancestor paint/zoom, in the nearest native
+  // dialog's top-layer scope or the document's viewport root.
+  const [layerHost, setLayerHost] = useState(() => anchor.current!.closest('dialog') ?? anchor.current!.ownerDocument.body);
   const admitted = () => {
     // Host reads may revoke synchronously. Inspect the publication afterwards.
     const ancestor = readParent(); const current = paint.current;
@@ -149,7 +239,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
     const ownedFocus = focused instanceof HTMLElement && card.current?.contains(focused);
     close();
     if (ownedFocus) focused.blur();
-  }, [close]);
+  }, [close, focusNeedsInput]);
   const readHost = useInteractionScope(anchor, () => {
     revoke();
     const element = anchor.current;
@@ -164,14 +254,10 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
     };
     document.addEventListener('keydown', tab);
     return () => { document.removeEventListener('keydown', tab); };
-  }, [readParent]);
+  }, [focusNeedsInput, readParent]);
   const focusTrigger = useCallback(() => {
-    if (!readHost()) return;
-    skipFocus.current = true;
-    const target = anchor.current?.querySelector<HTMLElement>('button, a, [tabindex]');
-    if (target != null) restoreDrawerFocus(target);
-    skipFocus.current = false;
-  }, [readHost]);
+    if (readHost()) restoreFocus();
+  }, [readHost, restoreFocus]);
   const dismissLayer = useCallback(() => {
     close();
     if (card.current?.contains(document.activeElement)) focusTrigger();
@@ -198,7 +284,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
     const register = (event: Event) => registerChild(event);
     endpoint.addEventListener(INTERACTION_REGISTER, register);
     return () => { endpoint.removeEventListener(INTERACTION_REGISTER, register); };
-  }, []);
+  }, [anchor]);
   const registeredParent = useRef<{ endpoint: HTMLElement; child: NestedInteraction } | null>(null);
   useLayoutEffect(() => {
     const trigger = anchor.current!;
@@ -232,18 +318,18 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
     // A nested portal's trigger lives inside its parent card. Propagate through
     // that trigger so navigation dismisses ancestors without closing unrelated previews.
     anchor.current?.dispatchEvent(new Event(NAVIGATION_DISMISS, { bubbles: true }));
-  }, [close, focusTrigger]);
+  }, [anchor, close, focusTrigger]);
   useEffect(() => {
     const element = card.current;
     if (!requested || element === null) return;
     element.addEventListener(NAVIGATION_DISMISS, dismissForNavigation);
     return () => { element.removeEventListener(NAVIGATION_DISMISS, dismissForNavigation); };
-  }, [requested, layer.isOpen, dismissForNavigation]);
+  }, [requested, present, layerHost, dismissForNavigation]);
   const activate = useCallback(() => {
     if (!readHost() || parent.current.kind === 'revoked') return;
     focusNeedsInput.current = false;
     cancelLeave(); cancelOpen(); intent.current = 'open'; setPhase('open'); schedule();
-  }, [cancelLeave, cancelOpen, setPhase, schedule, readHost]);
+  }, [cancelLeave, cancelOpen, focusNeedsInput, setPhase, schedule, readHost]);
   const focusContent = useCallback(() => {
     body.current?.focus({ preventScroll: true });
   }, []);
@@ -382,7 +468,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
     };
     document.addEventListener('pointermove', move);
     return () => { document.removeEventListener('pointermove', move); };
-  }, [requested, placement.side, cancelLeave, delayClose]);
+  }, [anchor, requested, placement.side, cancelLeave, delayClose]);
   useEffect(() => {
     if (!requested) return;
     const outsidePress = (event: PointerEvent) => {
@@ -390,7 +476,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
       const target = event.target;
       if (!(target instanceof Node) || anchor.current?.contains(target)) return;
       // Descendant previews are portals; pressing within any preview remains interaction.
-      if (target instanceof Element && target.closest('[data-nc-link-preview]') !== null) return;
+      if ((target instanceof Element && target.closest('[data-nc-link-preview]') !== null) || containsLayerTarget(card.current, target)) return;
       close();
     };
     const scroll = (event: Event) => {
@@ -410,7 +496,7 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
       document.removeEventListener('pointerdown', outsidePress, true);
       document.removeEventListener('scroll', scroll, true);
     };
-  }, [requested, focusTrigger, close, cancelLeave, readHost]);
+  }, [anchor, requested, close, readHost]);
 
   const measurement = useSurfacePresence({ parts: { kind: 'single', primary: { element: card, readFrame: () => candidate !== null && candidate === actual.current && (intent.current !== 'open' || readParent() !== null) ? readSurfaceFrame(actual.current) : null } },
     geometry: { kind: 'lift', origin: { kind: 'anchor', anchor: { ref: anchor }, unavailable: 'surface-center' } },
@@ -453,41 +539,46 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
   const attachActual = useCallback((node: HTMLDivElement | null) => { actual.current = node; if (node !== null) gate(null, node, null, false, false); }, []);
   const attachCard = useCallback((node: HTMLDivElement | null) => { card.current = node; if (node !== null) gate(null, null, node, false, false); }, []);
 
-  return <span ref={captureAnchor} id={`${id}-owner`} className={styles.anchor} role="presentation"
-    onPointerEnter={(event) => {
-      if (event.pointerType !== 'touch' && event.target instanceof Node && anchor.current?.contains(event.target) && readHost() && !focusNeedsInput.current) {
-        focusNeedsInput.current = false; enter();
-      }
-    }}
-    onPointerMove={event => {
-      if (focusNeedsInput.current && event.pointerType !== 'touch' && (event.movementX !== 0 || event.movementY !== 0)
-        && event.target instanceof Node && anchor.current?.contains(event.target) && readHost()) {
-        focusNeedsInput.current = false; enter();
-      }
-    }}
-    onPointerLeave={event => { if (intent.current !== 'closed' && readParent() !== null && event.target instanceof Node && anchor.current?.contains(event.target)) leave(); }} onFocus={() => { if (!skipFocus.current && !focusNeedsInput.current) enter(); }}
-    onBlur={(event) => {
-      if (intent.current === 'closed') return;
-      if (readParent() === null || !admitted() && event.target instanceof Node && card.current?.contains(event.target)) return;
-      if (event.relatedTarget instanceof Node && (anchor.current?.contains(event.relatedTarget)
-        || card.current?.contains(event.relatedTarget))) return;
-      leave();
-    }}
-    onKeyDown={(event) => {
-      if (event.defaultPrevented || isImeKeyEvent(event.nativeEvent)) return;
-      // React portals bubble through this span; only its actual trigger owns activation.
-      if (!(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
-      if (!readHost() || parent.current.kind === 'revoked') return;
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        activate();
-        if (!admitted()) focusOnOpen.current = true; else focusContent();
-      }
-      if (event.key === 'Escape' && !admitted() && phase !== 'closed') { event.preventDefault(); close(); }
-    }}>
+  useLayoutEffect(() => {
+    actions.current = {
+      enter,
+      leave: () => { if (intent.current !== 'closed' && readParent() !== null) leave(); },
+      activate,
+      dismissForNavigation,
+      blur: event => {
+        if (intent.current === 'closed') return;
+        if (readParent() === null || !admitted() && event.target instanceof Node && card.current?.contains(event.target)) return;
+        if (event.relatedTarget instanceof Node && (anchor.current?.contains(event.relatedTarget)
+          || containsLayerTarget(card.current, event.relatedTarget))) return;
+        leave();
+      },
+      keyDown: event => {
+        if (!readHost() || parent.current.kind === 'revoked') return;
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          activate();
+          if (!admitted()) focusOnOpen.current = true; else focusContent();
+        }
+        if (event.key === 'Escape' && !admitted() && phase !== 'closed') { event.preventDefault(); close(); }
+      },
+    };
+    return () => { actions.current = null; };
+  });
+  const begin = useEffectEvent(() => {
+    if (engagement === 'enter') enter();
+    else {
+      activate();
+      if (engagement === 'focus-content' && intent.current === 'open') focusOnOpen.current = true;
+    }
+  });
+  useLayoutEffect(() => { begin(); }, []);
+  useLayoutEffect(() => {
+    if (phase === 'closed' && intent.current === 'closed' && paint.current.kind === 'empty') idle();
+  });
+
+  return <>
     {dismissalLayer}
-    {trigger(activate, dismissForNavigation)}
-    {layerHost !== null && createPortal(layer.render(<LayerDepthProvider>{present && <div ref={attachSlot} className={styles.positioner} data-nc-preview-slot="" inert aria-hidden="true"
+    {layerHost !== null && present && createPortal(<div ref={layerRef} popover="manual" className={styles.nativeHost}><LayerDepthProvider><div ref={attachSlot} className={styles.positioner} data-nc-preview-slot="" inert aria-hidden="true"
       onClickCapture={event => { if (!admitted()) { event.preventDefault(); event.stopPropagation(); } }}
       onPointerDownCapture={event => { if (!admitted()) { event.preventDefault(); event.stopPropagation(); } }}
       onFocusCapture={event => { if (!admitted()) { event.stopPropagation(); (event.target as HTMLElement).blur(); } }}
@@ -498,11 +589,11 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
         // ancestor does not deliver another trigger enter to cancel a leave.
         if (admitted() && !(event.relatedTarget instanceof Node && anchor.current?.contains(event.relatedTarget))) leave();
       }}>
-      <CardFrame ref={attachCard} className={styles.card} role="dialog" data-nc-preview-owner={`${id}-owner`}
+      <CardFrame ref={attachCard} className={styles.card} elevation="preview" role="dialog" data-nc-preview-owner={`${id}-owner`}
       aria-label={`Preview: ${title}`} id={id} inert aria-hidden="true"
       onFocus={() => { if (intent.current === 'open') enter(); }} onBlur={(event) => {
         if (!admitted()) return;
-        if (event.relatedTarget instanceof Node && card.current?.contains(event.relatedTarget)) return;
+        if (containsLayerTarget(card.current, event.relatedTarget)) return;
         leave();
       }}>
       <div ref={header} className={styles.header}>
@@ -511,11 +602,6 @@ export function HoverPreview({ title, trigger, children, getReadingSurface, getA
       <div ref={body} className={styles.body} tabIndex={-1} role="region" aria-label={`Preview content: ${title}`}>
         <div ref={intrinsic} className={styles.intrinsic}>{typeof children === 'function' ? children(dismissForNavigation) : children}</div>
       </div>
-    </CardFrame></div></div>}</LayerDepthProvider>, { positioning: 'custom',
-      // Layer owns native presentation and safe hosting; the slot/actual/card
-      // retain viewport placement, measurement and physical paint ownership.
-      style: { position: 'fixed', inset: 0, width: 0, height: 0, margin: 0, padding: 0,
-        border: 0, overflow: 'visible', background: 'transparent' },
-    }), layerHost)}
-  </span>;
+    </CardFrame></div></div></LayerDepthProvider></div>, layerHost)}
+  </>;
 }

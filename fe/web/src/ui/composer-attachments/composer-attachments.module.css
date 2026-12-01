@@ -1,10 +1,4 @@
 @layer ui {
-  .field {
-    display: flex;
-    flex-direction: column;
-    min-inline-size: 0;
-  }
-
   .strip {
     display: flex;
     flex-direction: column;
@@ -13,7 +7,27 @@
   }
 
   .thumb {
+    position: relative;
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-float);
+    box-shadow: var(--shadow-sheet);
+  }
+
+  .preview {
+    display: block;
+    inline-size: var(--space-9);
+    block-size: var(--space-9);
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: var(--surface-chip);
+    cursor: pointer;
+  }
+
+  .preview img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: inherit; }
+
+  .remove {
+    position: absolute;
+    inset-block-start: var(--space-half);
+    inset-inline-end: var(--space-half);
   }
 }

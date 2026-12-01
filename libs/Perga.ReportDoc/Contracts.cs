@@ -42,7 +42,7 @@ public abstract record BlockOp
         string? NewSectionH1 = null,
         string? BeforeBlockId = null,
         string? AfterBlockId = null) : BlockOp;
-    public sealed record EditBlockOp(string Id, string Target, string Replacement) : BlockOp;
+    public sealed record EditBlockOp(string? Id, string Target, string Replacement) : BlockOp;
     public sealed record UpsertBlockOp(
         string? Id,
         ReportBlockKind? Kind,

@@ -21,6 +21,10 @@ function permitted(nodes: readonly HTMLElement[]) {
   }) && !['hidden', 'collapse'].includes(getComputedStyle(nodes[0]).visibility);
 }
 
+export function isInteractionScopePermitted(source: HTMLElement | null): boolean {
+  return permitted(chain(source));
+}
+
 /** Every authority consumer calls read(), including before observer delivery.
  * The observer clears dormant requests/DOM permissions before the next input
  * task. Only the source's ancestor edges and permission-bearing attributes are
@@ -29,7 +33,7 @@ function permitted(nodes: readonly HTMLElement[]) {
 export function useInteractionScope(source: RefObject<HTMLElement | null>, revoke: () => void) {
   const onRevoke = useEffectEvent(revoke);
   const scope = useRef<{ read: () => boolean; dispose: () => void } | null>(null);
-  const read = useCallback(() => scope.current?.read() ?? permitted(chain(source.current)), [source]);
+  const read = useCallback(() => scope.current?.read() ?? isInteractionScopePermitted(source.current), [source]);
   useLayoutEffect(() => {
     let nodes = chain(source.current);
     let allowed = permitted(nodes);

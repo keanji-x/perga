@@ -1,3 +1,6 @@
+import { CrossSessionAttention } from '../../features/chat/thread/activity-switcher.tsx';
+import { activityOrder, cardActivityState, type ActivityState } from '../../../../core/domain/activity.ts';
+import { HStack } from '../../ui/layout/public.tsx';
 import { permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
 import { providerPresentation } from '../../../../core/domain/provider-presentation.ts';
 import { conversationCommandEnabled } from '../../../../core/domain/conversation-action.ts';
@@ -17,13 +20,11 @@ import { useConversationDraftAutoSend,useConversationDraftRetention,useConversat
 import { useConversationStore } from '../conversations/store.ts';
 import { managedProvidersQueryOptions,useManagedProviders } from '../providers/managed-providers.ts';
 import { useConversationActionArea } from './conversation-action-area.tsx';
-import { useConversationInitialSend } from './conversation-initial-send.ts';
 import { useConversationLinks } from './conversation-links.tsx';
 import { useMemorySaveControl } from './memory-save-control.tsx';
 import { usePlannerSwitchControl } from './planner-switch-control.ts';
 
-import { HStack } from '@astryxdesign/core/HStack';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { createRef,useCallback,useEffect,useLayoutEffect,useMemo,useRef,type Dispatch,type SetStateAction } from 'react';
 
@@ -35,6 +36,7 @@ import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { approvalsForSession,type PendingApproval } from '../../../../core/domain/approval.ts';
 import { type OpenAsk } from '../../../../core/domain/ask.ts';
 import {
+conversationDisplayTitle,
 conversationName,
 isUserConversationTurn,
 type Conversation,
@@ -54,6 +56,7 @@ toTrack
 } from '../../../../core/domain/track.ts';
 import { ConversationSwitcherSheet } from '../../features/chat/dock/conversation-switcher-sheet.tsx';
 import { ChatList } from '../../features/chat/list/public.tsx';
+import { RenameConversationDialog } from '../../features/chat/rename-dialog.tsx';
 import { ContextRing } from '../../features/chat/thread/context-ring.tsx';
 import { useMentionTrigger } from '../../features/chat/thread/mention-trigger.tsx';
 import { ModelPill,PermissionModePill } from '../../features/chat/thread/model-pill.tsx';
@@ -66,7 +69,6 @@ import type { ModelGroup } from '../../features/chat/thread/model-selection.ts';
 import { MessageImages } from '../../features/chat/thread/message-images.tsx';
 import { OutgoingMessage, type MemoryMentionRenderer } from '../../features/chat/thread/outgoing-message.tsx';
 import {
-ChatEmpty,
 ChatFooterError,ChatFooterNotice,ChatFooterRemedy,ChatThread,
 type ComposerFocusHandle,
 } from '../../features/chat/thread/public.tsx';
@@ -105,7 +107,8 @@ export function useConversationPane(
   unauthorized: UnauthorizedChannel,
   source: ConversationPanelSource,
   target: ReturnType<typeof useConversationPaneTarget>,
-  options?: { onPresent?: () => void; onAdmittedMessage?: (id: string) => void; embedded?: EmbeddedConversationPresentation; onArchive?: (cardId: string, archived: boolean) => Promise<void>; onTerminal?: () => void; retainCompanion?: boolean; companionVisible?: boolean; reportComposer?: Readonly<{ ready: boolean; returnLabel: string; conversationId: string | null }>; showSideCommand?: boolean; stacked?: boolean; ownedCardIds?: readonly string[]; showTrack?: boolean; resizable?: boolean; inline?: boolean; slotId?: string; enabled?: boolean; presented?: boolean;
+  options?: { onPresent?: () => void; onAdmittedMessage?: (id: string) => void; embedded?: EmbeddedConversationPresentation; onArchive?: (cardId: string, archived: boolean) => Promise<void>; onRename?: ConversationPanelOptions['onRename']; onTerminal?: () => void; retainCompanion?: boolean; companionVisible?: boolean; reportComposer?: Readonly<{ ready: boolean; returnLabel: string; conversationId: string | null }>; showSideCommand?: boolean; stacked?: boolean; ownedCardIds?: readonly string[]; showTrack?: boolean; resizable?: boolean; inline?: boolean; slotId?: string; enabled?: boolean; presented?: boolean;
+    onRevealActivitySource?: ConversationPanelOptions['onRevealActivitySource'];
     workspace?: ConversationPanelOptions['workspace']; mobileSheet?: boolean; allowNewConversation?: boolean; title?: string; initialFocusRowId?: string | null;
     companion?: (group: PaneResizeGroup) => React.ReactNode; onSide?: (source: Conversation, entries: readonly TranscriptEntry[], question: string) => void | boolean },
 ) {
@@ -114,6 +117,10 @@ export function useConversationPane(
   const [openTarget, setOpenTarget] = target;
   const registry = useConversationCommands();
   const sourceScopeId = options?.slotId ?? source.scopeId;
+  const onRename = options?.onRename;
+  const [renameTarget, setRenameTarget] = useState<Conversation | null>(null);
+  if (onRename === undefined && renameTarget !== null) setRenameTarget(null);
+  const requestRename = onRename === undefined ? undefined : setRenameTarget;
   // Terminal intent belongs to this pane's scope, including its draft. Keep the
   // event identity stable while dispatching to the latest committed Track view.
   const revealTerminal = useCommittedCallback(sourceScopeId, () => { options?.onTerminal?.(); });
@@ -164,8 +171,9 @@ export function useConversationPane(
   });
   const imageRoot = source.workspaceRoot
     ?? (imageTrack.data === undefined ? null : toTrack(imageTrack.data.track).agentCwd);
+  const queryClient = useQueryClient();
   const conversationFiles = useMemo(() => imageTrackId === null ? null
-    : createTrackWorkspaceFilesPort(transport, unauthorized, imageTrackId), [imageTrackId, transport, unauthorized]);
+    : createTrackWorkspaceFilesPort(transport, unauthorized, imageTrackId, queryClient), [imageTrackId, transport, unauthorized, queryClient]);
   const imageFiles = useMemo(() => imageRoot === null || conversationFiles === null ? null : ({
     root: imageRoot, files: conversationFiles,
   }), [imageRoot, conversationFiles]);
@@ -217,6 +225,7 @@ export function useConversationPane(
   });
   /* The one readiness every response action and the continue guidance share. */
   const archived = rows.find(row => row.id === composerRowId)?.archivedAt != null;
+  const coldReadonly = !store.runReady && (archived || source.trackClosed);
   const canContinue = !archived && store.runReady && store.runError === null && store.historyReady && !store.sendBlocked && !store.working && !store.stopping;
   /* An existing conversation keeps its provider once it has history; before the first input it can switch freely. */
   const scopeProvider: AgentProvider = scope === null ? 'codex' : scope.provider;
@@ -236,19 +245,17 @@ export function useConversationPane(
   const chatLinks = useConversationLinks({ transport, unauthorized, conversationId: openRowId, trackId: imageTrackId,
     root: imageRoot, files: conversationFiles, onOpenLink: openChatLink, onOpenFile: openChatFile });
   const open = store.conversations.find((conversation) => conversation.id === openRowId) ?? null;
-  const openTurns = open === null ? [] : store.turns;
+  const directChildren = compactViewport || open === null ? []
+    : store.conversations.filter(conversation => conversation.parentSessionId === open.id);
   const hasPendingMessages = store.pendingQueue.length > 0 || store.pendingSends.length > 0;
-  const hasPendingInitialSend = useConversationInitialSend({
-    primaryPlanner: options?.slotId === undefined && source.planner != null && open?.id === source.planner.cardId,
-    scopeId: source.scopeId, plannerCardId: source.planner?.cardId, open, store, registry, focusComposer,
-  });
+  const openTurns = open === null ? [] : store.turns;
   const canSwitchProvider = open !== null && canSwitchSessionProvider({
     ready: store.historyReady && store.runReady,
     sessionState: store.sessionState,
     readonlyReason: store.readonlyReason,
     taskId: store.taskId,
-    hasHistory: openTurns.length > 0 || store.hasEarlier || store.lastTurn !== null,
-    hasPendingInput: hasPendingMessages || hasPendingInitialSend || store.failedSend !== null,
+    hasHistory: store.turns.length > 0 || store.hasEarlier || store.lastTurn !== null,
+    hasPendingInput: hasPendingMessages || store.failedSend !== null,
     busy: store.working || store.sending || store.recovering,
   });
   const managed = useManagedProviders(
@@ -257,8 +264,7 @@ export function useConversationPane(
     openTarget?.kind === 'draft' || canSwitchProvider,
     source.executionTargetId,
   );
-  const threadAvailable = open !== null
-    && (store.historyReady || openTurns.length > 0 || hasPendingMessages || store.stopFeedback !== null);
+  const threadAvailable = open !== null && (store.historyReady || openTurns.length > 0 || hasPendingMessages || store.stopFeedback !== null);
   const threadPresented = useContentAdmission(open?.id ?? null, threadAvailable);
   const outgoingPreview = open === null || threadPresented ? undefined : openTurns.findLast((entry): entry is ConversationTurn & { author: 'you' | 'human' | 'unknown' } =>
     isUserConversationTurn(entry) && (entry.text !== '' || (entry.attachments?.length ?? 0) > 0));
@@ -409,7 +415,6 @@ export function useConversationPane(
     attachmentsSupported: store.attachmentsSupported,
     contextUsage: store.contextUsage,
     historyReady: store.historyReady,
-    runReady: store.runReady,
     interrupt: interrupt,
     model: store.model,
     modelCatalog: store.modelCatalog,
@@ -425,7 +430,7 @@ export function useConversationPane(
     setPermissionMode: setPermissionMode,
     stopping: store.stopping,
     working: store.working
-  }), [compact, store.compacting, store.manualCompactSupported, store.attachmentsSupported, store.contextUsage, store.historyReady, store.runReady, interrupt, store.model, store.modelCatalog, store.modelDefaultAvailable, store.modelChangeDisabled, store.permissionChangeDisabled,
+  }), [compact, store.compacting, store.manualCompactSupported, store.attachmentsSupported, store.contextUsage, store.historyReady, interrupt, store.model, store.modelCatalog, store.modelDefaultAvailable, store.modelChangeDisabled, store.permissionChangeDisabled,
     store.permissionMode, store.sendBlocked, store.composerBlocked, store.sending, store.canQueueWhileRunning, setModel, setPermissionMode, store.stopping, store.working]);
   const permissionOptions = store.permissionOptions ?? scopePermissionModes;
   const permissionControl = useMemo(() => resolvePermissionControl({
@@ -438,16 +443,16 @@ export function useConversationPane(
   const replacing = false;
   const editingQueue = false;
   const changeComposer = setComposerText;
-  const composerStop = store.canStop ? composerView.interrupt : undefined;
-  const plannerCommands = plannerRow?.commands;
   const draftOnly = options?.workspace?.waiting === true;
+  const composerStop = !draftOnly && store.canStop ? composerView.interrupt : undefined;
+  const plannerCommands = plannerRow?.commands;
   const memorySave = useMemorySaveControl({
     transport,
     unauthorized,
     trackId: scope?.id ?? source.rememberOn,
     eligible: plannerRow !== null && !plannerRow.hideMemoryCommand && memoryAreaId !== false,
     hasUserArea: typeof memoryAreaId === 'string',
-    trackClosed: plannerRow?.trackClosed === true || store.readonlyReason === 'track_closed',
+    trackClosed: source.trackClosed || store.readonlyReason === 'track_closed',
     sendBlocked: store.sendBlocked,
     draftOnly,
     openConversationId: open?.id ?? null,
@@ -475,7 +480,7 @@ export function useConversationPane(
     }),
     ...plannerCommands?.(composerStop),
     mem: memorySave.commandBinding,
-    planner: plannerSwitchBinding,
+    primary: plannerSwitchBinding,
     ...Object.fromEntries((['stop', 'compact', 'reconnect', 'reset'] as const).map(command => [command, {
       execute: () => { if (!commandEnabled(command)) return;
         if (command === 'stop') interrupt(); else if (command === 'compact') compact();
@@ -525,13 +530,32 @@ export function useConversationPane(
     )}
   </>, [existingId, sessionModelGroups, activeProvider, canSwitchProvider, composerView, permissionControl]);
 
+  const openConversation = useCommittedCallback(sourceScopeId, (conversation: Conversation) => {
+    options?.onPresent?.();
+    requestComposerFocus(conversation.id);
+    setOpenTarget({ kind: 'row', id: conversation.id });
+  });
+  const unreadIds = useMemo(() => new Set(rows.filter(row => receipts.isUnread('conversation', row.id,
+    row.lastTurnCompletedAt ?? null)).map(row => row.id)), [rows, receipts]);
+  const currentId = open?.id ?? dockRowId;
+  const otherSources = source.activitySources?.filter(({ target }) =>
+    target.kind === 'workspace' || currentId === null || target.sessionId !== currentId) ?? [];
+  const revealActivity = options?.inline === true || options?.embedded?.active === true
+    ? undefined : options?.onRevealActivitySource;
+  const otherConversationState = [
+    ...rows.filter(row => row.id !== currentId && row.archivedAt == null).map(row => {
+      const card = source.cards[row.id];
+      return card === undefined ? 'quiet' : cardActivityState(card);
+    }),
+    ...otherSources.filter(item => item.target.kind === 'conversation').map(item => item.state),
+  ].reduce<ActivityState>((top, state) => (activityOrder[state] < activityOrder[top] ? state : top), 'quiet');
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const mobileRoleSlotEnabled = mobileSheet || compactComposer;
   if (!mobileRoleSlotEnabled && switcherOpen) setSwitcherOpen(false);
   const activeDockRow = dockRowId === null ? null : rows.find((row) => row.id === dockRowId) ?? null;
   const mobileRoleSlot = useMemo(
-    () => mobileConversationRoleSlot(mobileRoleSlotEnabled, open ?? activeDockRow, () => setSwitcherOpen(true)),
-    [mobileRoleSlotEnabled, open, activeDockRow],
+    () => mobileConversationRoleSlot(mobileRoleSlotEnabled, open ?? activeDockRow, () => setSwitcherOpen(true), otherConversationState),
+    [mobileRoleSlotEnabled, open, activeDockRow, otherConversationState],
   );
   const mobileMetaBar = useMemo(() => (
     !mobileSheet ? undefined : (
@@ -563,7 +587,7 @@ export function useConversationPane(
               focusOnMount={panePresented && composerFocusFor === existingId}
               focusRequest={composerFocusRequest}
               changeText={changeComposer}
-              disabled={(!draftOnly && composerView.composerBlocked) || !composerView.historyReady || !composerView.runReady || replacing}
+              disabled={composerView.composerBlocked || replacing}
               sendDisabled={draftOnly || composerView.sendBlocked}
               sendWaiting={composerView.sending}
               /* Admission transfers these previews to the conversation outbox. */
@@ -586,7 +610,6 @@ export function useConversationPane(
               /* The kernel reads the selection when it hands a batch to codex, so a change
                                lands on the next turn not yet issued; a REFUSED turn is re-issued and
                                reads it again. */
-              /* With `headerActions` unset Astryx does not render that row at all. */
               footerActions={(
                 /* The same controls can live in a desktop sidebar or the phone's options panel. */
                 <HStack gap={1} align="center" wrap="wrap" className={footerStyles.group}>
@@ -606,7 +629,10 @@ export function useConversationPane(
   const { actionArea, mcpNotice, changeArchive } = useConversationActionArea({ open, options, store, shownComposer, existingId,
     conversationAsks, conversationApprovals, decideApproval, answerAsk, retrySend, focusComposer });
 
-  const centeredEmpty = options?.embedded?.active === true && open !== null && store.historyReady && openTurns.length === 0 && !hasPendingMessages && !(pendingPresentation?.conversationId === existingId && pendingPresentation.visible) && !store.sending && !store.working && store.failedSend === null;
+  const centeredEmpty = options?.embedded?.active === true && open !== null && openTurns.length === 0
+    && (store.historyReady || (open.hasItems === false && open.state === 'idle'))
+    && !hasPendingMessages && !(pendingPresentation?.conversationId === existingId && pendingPresentation.visible)
+    && !store.sending && !store.working && store.failedSend === null;
 
   const mobileSubtitle = mobileConversationSubtitle(open, draftOpen, scope?.title);
 
@@ -622,6 +648,9 @@ export function useConversationPane(
         titleActions={memorySave.headerButton}
         sessionHeader={open === null ? undefined : <ConversationSessionHeader session={store.session} state={store.sessionState}
           taskId={store.taskId} readonlyReason={store.readonlyReason} workerPaused={store.workerPaused} mcpHealth={store.mcpHealth}
+          activitySwitcher={compactViewport || revealActivity === undefined ? undefined
+            : { conversations: store.conversations, currentId: open.id, otherSources, trackTitle: scope?.title, onSelect: openConversation, onReveal: revealActivity }}
+          childSwitcher={directChildren.length === 0 ? undefined : { conversations: directChildren, onSelect: openConversation }}
           compactEnabled={commandEnabled('compact') && store.manualCompactSupported}
           resetEnabled={commandEnabled('reset')}
           onCompact={compact} onReset={() => store.recover('reset_context')}
@@ -638,7 +667,9 @@ export function useConversationPane(
         /* A draft has no name yet, and naming it after the words being typed
            would rename the drawer on every keystroke. */
         title={options?.title ?? (options?.inline === true ? `Side conversation · ${providerPresentation(open?.provider ?? draft?.provider ?? activeProvider).label}`
-          : open !== null ? conversationName(open) : draftOpen ? 'Untitled' : '')}
+          : open !== null ? conversationDisplayTitle(open, scope?.title) : draftOpen ? 'Untitled' : '')}
+        titleDialogAction={open !== null && requestRename !== undefined && options?.inline !== true && options?.title === undefined
+          ? { label: 'Rename conversation', onOpen: () => requestRename(open) } : undefined}
         mobileBackLabel={options?.reportComposer?.returnLabel ?? 'Conversations'}
         onClose={closeDrawer}
         resize={options?.resizable === false ? undefined : drawerResize}
@@ -732,8 +763,9 @@ export function useConversationPane(
           <>
             {memorySave.notice}
             {mcpNotice}
+            {revealActivity !== undefined && <CrossSessionAttention sources={otherSources} onReveal={revealActivity} />}
             {actionArea}
-            {store.readonlyReason === null && composerNode}
+            {store.readonlyReason === null && !coldReadonly && composerNode}
             {store.readonlyReason === 'waiting_task' && <HStack gap={1} align="center" wrap="wrap" className={footerStyles.group}>
               {sessionConfigurationControls}
             </HStack>}
@@ -745,23 +777,18 @@ export function useConversationPane(
           <p>From {contextSource === undefined ? 'an earlier conversation' : conversationName(contextSource)}.
             {' '}Uses a snapshot of loaded text, not complete history. Choose the backend before sending.</p>
         )}
-        {/* Shown back because the composer clears its field on send; nothing here
-                    claims they arrived. */}
-        {draftOpen && (draft?.text == null
-          ? <ChatEmpty />
-          : (draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} />))}
+        {/* Keep the submitted draft visible after the composer clears its field. */}
+        {draftOpen && draft?.text != null && draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} />}
+        {draftOpen && draft?.submitted?.attachments?.length ? <MessageImages attachments={draft.submitted.attachments} /> : null}
         {open !== null && (
           <>
-            {!conversationBodyVisible && (!threadPresented || !store.historyReady) && store.historyError === null && (
+            {!conversationBodyVisible && !store.historyReady && store.historyError === null && (
               <LoadingStatus>Loading conversation…</LoadingStatus>
             )}
             {/* Keyed on the conversation: the drawer stays mounted across a switch, and
                           without the key `ChatThread`'s follow-the-newest refs and rail state
                           would be A's applied to B. */}
-            {/* Not while the first page is unknown and there is nothing to show:
-                          `ChatThread` draws its empty state (with the live dot) for an empty list.
-                          `turnsOf` is the second arm so a reopen whose query was collected still
-                          shows the remembered transcript. */}
+            {/* The shell can show the outgoing preview before the thread is admitted. */}
             {!threadPresented && outgoingPreview !== undefined && <>
               {outgoingPreview.text !== '' && <OutgoingMessage speaker={outgoingPreview.author} text={outgoingPreview.text} mobile={compactViewport} renderMemoryMention={renderMemoryMention} />}
               {outgoingPreview.attachments?.length ? <MessageImages attachments={outgoingPreview.attachments} /> : null}
@@ -769,7 +796,7 @@ export function useConversationPane(
             {!threadPresented && hasPendingMessages && pendingMessages}
             {threadPresented && !centeredEmpty && (
               <ChatThread historyPrefetch={historyPrefetch} readingView={threadReadingView} key={open.id} pendingMessages={pendingMessages}
-                hasPendingMessages={hasPendingMessages || (pendingPresentation?.conversationId === existingId && pendingPresentation.visible)}
+                density={options?.embedded?.active ? 'document' : 'compact'}
                 conversation={open}
                 imageFiles={imageFiles}
                 renderLink={chatLinks.renderLink}
@@ -800,24 +827,20 @@ export function useConversationPane(
           open={switcherOpen}
           onClose={() => setSwitcherOpen(false)}
           conversations={store.conversations}
-          selectedId={open?.id ?? dockRowId}
+          selectedId={currentId}
+          cards={source.cards}
+          unreadIds={unreadIds}
+          activitySources={source.activitySources}
           trackTitle={scope?.title}
-          onSelect={(conversation) => {
-            openConversation(conversation);
-          }}
+          onSelect={openConversation}
           onNew={allowNewConversation ? start : undefined}
         />
       )}
+      {renameTarget !== null && onRename !== undefined && <RenameConversationDialog
+        key={renameTarget.id} conversation={renameTarget} onRename={onRename} onClose={() => setRenameTarget(null)} />}
       </>
   );
 
-  const openConversation = useCommittedCallback(sourceScopeId, (conversation: Conversation) => {
-    options?.onPresent?.();
-    requestComposerFocus(conversation.id);
-    setOpenTarget({ kind: 'row', id: conversation.id });
-  });
-  const unreadIds = useMemo(() => new Set(rows.filter(row => receipts.isUnread('conversation', row.id,
-    row.lastTurnCompletedAt ?? null)).map(row => row.id)), [rows, receipts]);
   const markAllRead = useCommittedCallback(sourceScopeId, () => {
     for (const row of rows) {
       if (unreadIds.has(row.id)) receipts.markRead('conversation', row.id, row.lastTurnCompletedAt ?? 0);
@@ -825,8 +848,8 @@ export function useConversationPane(
   });
   const listProps = useMemo(() => ({
     conversations: store.conversations, cards: source.cards, unreadIds, activeId: existingId,
-    showTrack: options?.showTrack ?? true, onOpen: openConversation, onArchive: options?.onArchive,
-  }), [store.conversations, source.cards, unreadIds, existingId, options?.showTrack, options?.onArchive, openConversation]);
+    showTrack: options?.showTrack ?? true, onOpen: openConversation, onArchive: options?.onArchive, onRequestRename: requestRename,
+  }), [store.conversations, source.cards, unreadIds, existingId, options?.showTrack, options?.onArchive, requestRename, openConversation]);
   const mobileList = useMemo(() => <ChatList {...listProps} variant="mobile-page" />, [listProps]);
   const contextList = useMemo(() => <ChatList {...listProps} context />, [listProps]);
 
@@ -863,6 +886,7 @@ export function useConversationPane(
     markAllRead: unreadIds.size === 0 ? undefined : markAllRead,
     openConversation,
     startConversation: start,
+    requestRename,
     drawer: renderDrawer(),
     drawerFor: renderDrawer,
   };

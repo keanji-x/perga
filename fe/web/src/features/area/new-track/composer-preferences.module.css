@@ -1,6 +1,6 @@
 @layer features {
   .trigger {
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-highlight);
   }
 
   .host,
@@ -37,6 +37,13 @@
   .panel button {
     min-inline-size: 0;
     max-inline-size: 100%;
+  }
+
+  @media (width >= 60rem) {
+    .items,
+    .folder {
+      min-inline-size: 0;
+    }
   }
 
   @media (width < 60rem) {

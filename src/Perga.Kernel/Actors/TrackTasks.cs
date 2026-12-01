@@ -413,40 +413,56 @@ public sealed partial class TrackActor
                     actor._scheduler.Clear(previousSession.Id);
                 }
                 var isFlowFreshEpoch = FlowConstants.IsFlowTask(task) && !preserveSessionContext;
-                var subagent = isCommandTask ? null : previousSession is not null ? (preserveSessionContext ? previousSession with
+                AgentSessionDto? subagent;
+                if (isCommandTask)
                 {
-                    Status = "idle",
-                    ArchivedAtMs = null,
-                    UnknownReason = null, UnknownTurnId = null, UnknownLastError = null, ReconnectInvalidated = false,
-                    UpdatedAtMs = now
-                } : previousSession with
+                    subagent = null;
+                }
+                else if (previousSession is not null)
                 {
-                    Status = "idle", NativeThreadId = null, ContextUsage = null,
-                    Provider = isFlowFreshEpoch ? workerProvider : previousSession.Provider,
-                    Model = isFlowFreshEpoch ? (route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider)) : previousSession.Model,
-                    ReasoningEffort = isFlowFreshEpoch ? ReadTaskReasoningEffort(task) : (ReadTaskReasoningEffort(task) ?? previousSession.ReasoningEffort),
-                    PermissionMode = isFlowFreshEpoch || ReadTaskPermissionMode(task) is not null
-                        ? actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true)
-                        : previousSession.PermissionMode,
-                    ArchivedAtMs = null,
-                    UnknownReason = null, UnknownTurnId = null, UnknownLastError = null, ReconnectInvalidated = false,
-                    Epoch = task.RunCount == 0 ? previousSession.Epoch : checked(previousSession.Epoch + 1),
-                    UpdatedAtMs = now
-                }) : new AgentSessionDto(
-                    Id: $"ses_{Guid.NewGuid():N}",
-                    TrackId: actor.TrackId,
-                    IsLead: false,
-                    Title: $"Task: {task.TaskKey}",
-                    Provider: workerProvider,
-                    Model: route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider),
-                    NativeThreadId: null,
-                    Epoch: 1,
-                    Status: "idle",
-                    ArchivedAtMs: null,
-                    CreatedAtMs: now,
-                    UpdatedAtMs: now,
-                    ReasoningEffort: ReadTaskReasoningEffort(task),
-                    PermissionMode: actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true));
+                    subagent = preserveSessionContext ? previousSession with
+                    {
+                        Status = "idle",
+                        ArchivedAtMs = null,
+                        UnknownReason = null, UnknownTurnId = null, UnknownLastError = null, ReconnectInvalidated = false,
+                        UpdatedAtMs = now
+                    } : previousSession with
+                    {
+                        Status = "idle", NativeThreadId = null, ContextUsage = null,
+                        Provider = isFlowFreshEpoch ? workerProvider : previousSession.Provider,
+                        Model = isFlowFreshEpoch ? (route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider)) : previousSession.Model,
+                        ReasoningEffort = isFlowFreshEpoch ? ReadTaskReasoningEffort(task) : (ReadTaskReasoningEffort(task) ?? previousSession.ReasoningEffort),
+                        PermissionMode = isFlowFreshEpoch || ReadTaskPermissionMode(task) is not null
+                            ? actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true)
+                            : previousSession.PermissionMode,
+                        ArchivedAtMs = null,
+                        UnknownReason = null, UnknownTurnId = null, UnknownLastError = null, ReconnectInvalidated = false,
+                        Epoch = task.RunCount == 0 ? previousSession.Epoch : checked(previousSession.Epoch + 1),
+                        UpdatedAtMs = now
+                    };
+                }
+                else
+                {
+                    var lead = FlowConstants.IsFlowTask(task) && actor._track.LeadSessionId is { } leadId
+                        ? actor._sessions.GetValueOrDefault(leadId) : null;
+                    subagent = new AgentSessionDto(
+                        Id: $"ses_{Guid.NewGuid():N}",
+                        TrackId: actor.TrackId,
+                        IsLead: false,
+                        Title: $"Task: {task.TaskKey}",
+                        Provider: workerProvider,
+                        Model: route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider),
+                        NativeThreadId: null,
+                        Epoch: 1,
+                        Status: "idle",
+                        ArchivedAtMs: null,
+                        CreatedAtMs: now,
+                        UpdatedAtMs: now,
+                        ReasoningEffort: ReadTaskReasoningEffort(task),
+                        ParentSessionId: lead?.Id,
+                        SpawnDepth: lead is null ? 0 : lead.SpawnDepth + 1,
+                        PermissionMode: actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true));
+                }
 
                 var effectiveTask = actor.InterpolateFlowTaskForExecutionCore(task);
                 var runningTask = task with
@@ -464,6 +480,9 @@ public sealed partial class TrackActor
                     FinishedAtMs = null,
                     UpdatedAtMs = now
                 };
+                var writeNewRunBoundary = previousSession is not null && task.RunCount > 0 && !preserveSessionContext;
+                if (subagent is not null && writeNewRunBoundary)
+                    subagent = subagent with { HasItems = true };
                 var sessionEvent = subagent is null ? null : actor.SessionUpdatedEvent(subagent);
                 var prompt = subagent is null ? null : TrackActor.BuildContractSubagentPrompt(effectiveTask with { SessionId = subagent.Id, RunCount = nextRunCount });
                 var initial = subagent is null ? null : new SessionMessage(
@@ -482,7 +501,7 @@ public sealed partial class TrackActor
                 {
                     var taskEvent = CreateTaskUpdatedEventCore(now);
                     await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
-                    await actor._store.UpsertTaskAsync(runningTask, taskEvent, ct, subagent, sessionEvent, initialMessage: initial, writeNewRunBoundary: previousSession is not null && task.RunCount > 0 && !preserveSessionContext).ConfigureAwait(false);
+                    await actor._store.UpsertTaskAsync(runningTask, taskEvent, ct, subagent, sessionEvent, initialMessage: initial, writeNewRunBoundary: writeNewRunBoundary).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {

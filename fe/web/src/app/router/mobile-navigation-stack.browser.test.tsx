@@ -191,7 +191,7 @@ it.each([
   ['/memory', 'Focus', '/'], ['/settings/appearance', 'Settings', '/settings'],
   [`${area}/memory`, 'Project', area], [`${area}/new`, 'Project', area],
   ['/area/missing/new', 'Focus', '/'], ['/?day=2026-10-04', 'Focus', '/'],
-  [`${track}?card=terminal`, 'Report', track], [`${track}?panel=cards`, 'Report', track],
+  [`${track}?panel=cards`, 'Report', track],
 ])('replaces a cold %s link via Back to %s without traversing to the earlier document', async (initial, label, parent) => {
   await page.viewport(390, 844);
   const app = await nativeFixture(initial, { reply: memoryReply });
@@ -201,6 +201,21 @@ it.each([
     await app.at(parent);
     expect(app.host.history.length).toBe(length);
     expect(app.router.history.location.state.__TSR_index).toBe(1);
+  } finally { app.close(); }
+});
+
+it('removes a cold terminal query in place and takes Back directly to Focus', async () => {
+  await page.viewport(390, 844);
+  const app = await nativeFixture(`${track}?card=terminal`, { reply: memoryReply });
+  try {
+    const length = app.host.history.length;
+    await app.at(track);
+    expect(app.host.history.length).toBe(length);
+    expect(app.router.history.location.state.__TSR_index).toBe(1);
+    expect(back('Report').query()).toBeNull();
+    await back('Focus').click();
+    await app.at('/');
+    expect(app.host.history.length).toBe(length);
   } finally { app.close(); }
 });
 
@@ -274,23 +289,6 @@ it('returns directly from password setup to Workspace', async () => {
     await app.at('/settings/account');
     await back('Workspace').click();
     await app.at('/workspace');
-  } finally { app.close(); }
-});
-
-it('pops a pushed card so the next Back leaves the report', async () => {
-  await page.viewport(390, 844);
-  const app = await nativeFixture('/', { reply: memoryReply });
-  try {
-    await button('All').click();
-    await openProject();
-    await app.at(track);
-    await app.router.navigate({ to: track, search: { card: 'terminal' } });
-    await app.at(`${track}?card=terminal`);
-    await back('Report').click();
-    await app.at(track);
-    expect(app.router.history.location.state.__TSR_index).toBe(2);
-    await back('Focus').click();
-    await app.at('/');
   } finally { app.close(); }
 });
 

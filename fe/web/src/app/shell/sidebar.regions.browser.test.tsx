@@ -24,7 +24,7 @@ async function scene(height: number, longShortcuts = false, initiallyCollapsed =
   const tracks: Track[] = Array.from({ length: noShortcuts ? 0 : longShortcuts ? 40 : 2 }, (_, i) => ({
     id: `t${i}`, title: `Task ${i}`, areaId: 'a39', sort: i, cwd: '/tmp', isolation: 'none', agentCwd: '/tmp',
     pinnedAt: i % 2 ? i : null, closedAt: null, createdAt: 1, updatedAt: i + 1,
-    ...NEUTRAL_ACTIVITY, working: true,
+    ...NEUTRAL_ACTIVITY, working: i % 2 === 0,
   }));
   const { wrap } = readReceiptsFixture(createReadReceiptsKernel());
   function Scene() {
@@ -117,16 +117,18 @@ it.each([900, 400])('keeps long shortcuts and folders independently reachable at
   focus.focus();
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}');
   reachable(focus);
-  await page.getByRole('button', { name: /^Show \d+ more in Focus$/ }).click();
+  expect(page.getByRole('button', { name: /^Show \d+ more in Focus$/ }).query()).toBeNull();
   for (const label of ['Pinned', 'Focus']) {
     const group = page.getByRole('group', { name: label, exact: true });
     const rows = group.getByRole('button', { name: /^Track Task/ }).elements();
     expect(rows).toHaveLength(20);
     for (const row of rows) { row.focus(); reachable(row); }
-    const less = group.getByRole('button', { name: `Show less in ${label}` });
-    const revealButton = less.element();
-    await less.click();
-    reachable(revealButton);
+    if (label === 'Pinned') {
+      const less = group.getByRole('button', { name: 'Show less in Pinned' });
+      const revealButton = less.element();
+      await less.click();
+      reachable(revealButton);
+    }
   }
   first.focus();
   reachable(first);
@@ -175,21 +177,27 @@ it.each([200, 250])('reveals complete operation rows through nested scrollports 
   for (const label of ['Pinned', 'Focus']) {
     const group = page.getByRole('group', { name: label, exact: true });
     const more = group.getByRole('button', { name: /^Show \d+ more/ });
-    more.element().focus();
-    reachable(more.element());
-    await more.click();
+    if (label === 'Pinned') {
+      more.element().focus();
+      reachable(more.element());
+      await more.click();
+    } else {
+      expect(more.query()).toBeNull();
+    }
     for (const row of group.getByRole('button', { name: /^Track Task/ }).elements()) {
       row.focus();
       reachable(row);
       expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(button('Today').element().getBoundingClientRect().height);
     }
-    const less = group.getByRole('button', { name: `Show less in ${label}` });
-    less.element().focus();
-    const reveal = less.element();
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}');
-    reachable(reveal);
-    await less.click();
-    reachable(reveal);
+    if (label === 'Pinned') {
+      const less = group.getByRole('button', { name: 'Show less in Pinned' });
+      less.element().focus();
+      const reveal = less.element();
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}');
+      reachable(reveal);
+      await less.click();
+      reachable(reveal);
+    }
     const row = group.getByRole('button', { name: /^Track Task/ }).first();
     row.element().focus();
     reachable(row.element());
@@ -274,18 +282,20 @@ it.each([200, 250])('keeps long shortcuts actionable with Areas hidden at height
 });
 
 
-it('uses the Today cadence and label column for adjacent collapsed folder headings', async () => {
+it('aligns collapsed shortcuts with Areas and folder labels with Today', async () => {
   const { preferences } = await scene(900);
   for (const label of ['Pinned', 'Focus', 'area Folder 0', 'area Folder 1']) {
     await button(`Collapse ${label}`).click();
   }
   const today = button('Today').element();
+  const areas = page.getByText('Areas', { exact: true }).element();
   const stride = today.getBoundingClientRect().height + 2;
-  const textLeft = (row: Element) => {
+  const textLeft = (label: Element) => {
     const range = document.createRange();
-    range.selectNodeContents(row.querySelector('[title]')!);
+    range.selectNodeContents(label);
     return range.getBoundingClientRect().left;
   };
+  const titleLeft = (row: Element) => textLeft(row.querySelector('[title]')!);
   const checkRows = () => {
     const pinned = button('Expand Pinned').element();
     const focus = button('Expand Focus').element();
@@ -294,13 +304,14 @@ it('uses the Today cadence and label column for adjacent collapsed folder headin
     for (const row of [pinned, focus, first, second]) {
       reachable(row);
       expect(row.getBoundingClientRect().height).toBe(today.getBoundingClientRect().height);
-      expect(textLeft(row)).toBeCloseTo(textLeft(today), 1);
     }
+    for (const row of [pinned, focus]) expect(titleLeft(row)).toBeCloseTo(textLeft(areas), 1);
+    for (const row of [first, second]) expect(titleLeft(row)).toBeCloseTo(titleLeft(today), 1);
     const memory = button('Memory').element();
     expect(top(memory) - top(today)).toBeCloseTo(today.getBoundingClientRect().height + 4, 1);
     expect(Math.min(top(pinned), top(focus)) - top(memory)).toBeGreaterThan(stride);
-    expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(stride, 1);
-    expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 8, 1);
+    expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
+    expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
     const folders = first.closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
     const lastShortcut = top(focus) > top(pinned) ? focus : pinned;
     const above = top(folders) - lastShortcut.getBoundingClientRect().bottom;

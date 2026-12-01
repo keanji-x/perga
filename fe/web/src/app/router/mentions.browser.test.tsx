@@ -16,7 +16,6 @@ import type { TrackTemplate } from '../../../../core/domain/track.ts';
 import type { MentionCandidates } from '../../../../core/domain/presentation-types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 
 afterEach(async () => { cleanup(); await page.viewport(1280, 720); });
@@ -68,7 +67,7 @@ function mount(path: string, storedText: string | null = null, pluginDescription
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(), unauthorized });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, unauthorized });
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   render(<QueryClientProvider client={client}><ThemeProvider><RouterProvider router={router} /></ThemeProvider></QueryClientProvider>);
   const mentionReads = () => requests.filter((request) => request.path.startsWith('/api/areas/c1/mentions?')).map((request) => request.path);
@@ -107,8 +106,7 @@ it.each([
   await expect.poll(sends).toEqual([text]);
   /* A frame for a close the send might have set off. */
   await new Promise((resolve) => { requestAnimationFrame(resolve); });
-  expect(document.querySelector('[data-nc-escape-layer]')).not.toBeNull();
-  await expect.element(page.getByRole('combobox', { name: 'Message' })).toBeInTheDocument();
+  await expect.element(page.getByRole('combobox', { name: 'Message' })).toBeVisible();
   expect(sends()).toEqual([text]);
 });
 
@@ -173,7 +171,7 @@ it('loads v1 template documentation after @ and preserves its chip in the first 
   await expect.element(field).toHaveTextContent('Use @:');
   await expect.element(menu().getByRole('option', { name: /Small change/ })).toBeVisible();
   await menu().getByRole('option', { name: /Small change/ }).click();
-  expect(field.element().querySelector('[data-astryx-token]')?.textContent).toBe('Small change');
+  expect(field.element().querySelector('[data-nc-composer-token]')?.textContent).toBe('Small change');
   await page.screenshot({ path: './__screenshots__/new-track-template-mention.png' });
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => requests.filter(request => request.method === 'POST' && request.path === '/api/v1/tracks').length).toBe(1);
@@ -181,5 +179,5 @@ it('loads v1 template documentation after @ and preserves its chip in the first 
     areaId: 'c1',
     provider: 'codex',
   });
-  expect(requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')!.body).not.toHaveProperty('first_message');
+  expect(requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')!.body).toHaveProperty('prompt', 'Use @`template:small-change`\u00a0');
 });

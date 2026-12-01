@@ -1,5 +1,6 @@
 import mobileStyles from './mobile-composer.module.css';
 import { memo } from 'react';
+import type { ProseDensity } from '../../../ui/prose/public.tsx';
 import { messageStatusLabel, type ConversationTurn } from '../../../../../core/domain/conversation.ts';
 import { InputCopy } from './input-copy.tsx';
 import { MessageImages } from './message-images.tsx';
@@ -21,6 +22,7 @@ type MessageEntryProps = Readonly<{
   human: ConversationTurn['human'];
   imported: boolean;
   text: string;
+  density?: ProseDensity;
   deliveryError?: string | undefined;
   messageStatus?: ConversationTurn['messageStatus'];
   attachments: ConversationTurn['attachments'];
@@ -35,7 +37,7 @@ type MessageEntryProps = Readonly<{
   copyText: ((text: string) => Promise<void>) | undefined;
 }>;
 
-export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, deliveryError, messageStatus, attachments,
+export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, attachments,
   opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, mobile, atMs, timestampFormatter, copyText,
 }: MessageEntryProps) {
   return (
@@ -72,9 +74,9 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
           {replacement && <p className={styles.queuedNote}>Replaces the marked message above</p>}
         </>
       ) : (
-        <div className={`${styles.reply} ${mobile ? mobileStyles.reply : ''}`} data-nc-turn="agent">
+        <div data-nc-turn="agent">
           <>{imported && <p className={styles.queuedNote}>Imported history</p>}</>
-          <Reply text={text} imageFiles={imageFiles} renderLink={renderLink} />
+          <Reply text={text} density={density} imageFiles={imageFiles} renderLink={renderLink} />
           {timestampFormatter !== null && <time className={mobileStyles.timestamp} dateTime={new Date(atMs).toISOString()}>{timestampFormatter.format(atMs)}</time>}
         </div>
       )}

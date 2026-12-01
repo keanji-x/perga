@@ -365,6 +365,93 @@ public sealed class ExecutionTargetIntegrationTests
     }
 
     [Fact]
+    public async Task SshAgentProbeCapturesRemoteEnvironmentAndPreservesExplicitConfiguration()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var bridgeScript = Path.Combine(AppContext.BaseDirectory, "oar-bridge", "perga-oar-bridge.mjs");
+        if (!File.Exists(bridgeScript)) return;
+
+        var root = Directory.CreateTempSubdirectory("perga-ssh-shell-env-").FullName;
+        var remoteHome = Directory.CreateDirectory(Path.Combine(root, "remote account")).FullName;
+        Directory.CreateDirectory(Path.Combine(remoteHome, ".local", "bin"));
+        var ssh = Path.Combine(root, "ssh");
+        var terminalBridge = Path.Combine(root, "terminal bridge");
+        var executable = Path.Combine(root, "codex");
+        var captureLog = Path.Combine(root, "capture-log");
+        await File.WriteAllTextAsync(ssh, $$"""
+            #!/bin/sh
+            for arg do last=$arg; done
+            exec /usr/bin/env -i PATH=/usr/bin:/bin HOME={{SshCommandBuilder.QuotePosix(remoteHome)}} \
+                REMOTE_ACCOUNT_SETTING=remote /bin/sh -c "$last"
+            """);
+        await File.WriteAllTextAsync(terminalBridge, $$"""
+            #!/bin/sh
+            [ "$1" = shell-env ] && [ "$#" = 1 ] || exit 70
+            [ "$HOME" = {{SshCommandBuilder.QuotePosix(remoteHome)}} ] &&
+            [ "$(pwd -P)" = "$(cd "$HOME" && pwd -P)" ] &&
+            [ "$PATH" = '/usr/bin:/bin' ] &&
+            [ "$REMOTE_ACCOUNT_SETTING" = remote ] &&
+            [ -z "${TARGET_SETTING+x}${PROVIDER_SETTING+x}${HOST_PRIVATE_SETTING+x}" ] || exit 71
+            echo capture >> {{SshCommandBuilder.QuotePosix(captureLog)}}
+            printf '%s\n' '{"env":{"REMOTE_ACCOUNT_SETTING":"captured","TARGET_SETTING":"shell","PROVIDER_SETTING":"shell","PATH":"/usr/bin:/bin"} }'
+            """);
+        await File.WriteAllTextAsync(executable, """
+            #!/bin/sh
+            [ "$REMOTE_ACCOUNT_SETTING" = captured ] &&
+            [ "$TARGET_SETTING" = target ] &&
+            [ "$PROVIDER_SETTING" = provider ] &&
+            [ -z "${HOST_PRIVATE_SETTING+x}${PERGA_OAR_TERMINAL_PATH+x}" ] &&
+            [ "$PATH" = '/usr/bin:/bin' ] || exit 72
+            if [ "$1" = --version ]; then echo 'codex-cli 90.0.9'; exit 0; fi
+            if [ "$1 $2" = 'app-server --help' ]; then echo 'Usage: codex app-server'; exit 0; fi
+            exit 1
+            """);
+        const UnixFileMode executableMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        foreach (var path in new[] { ssh, terminalBridge, executable })
+            File.SetUnixFileMode(path, executableMode);
+
+        var config = new SshTargetConfig("workspace-shell", new ExecutionTargetOptions
+        {
+            User = "test", WorkspacesRoot = root, SshExecutablePath = ssh,
+            OarNodeExecutablePath = LocalSubprocessTransport.Instance.ResolveNodeExecutable(null, null),
+            OarBridgeScriptPath = bridgeScript,
+            ExtraEnv = new Dictionary<string, string> { ["TARGET_SETTING"] = "target", ["PROVIDER_SETTING"] = "target" }
+        });
+        try
+        {
+            var resolutions = 0;
+            var transport = new SshSubprocessTransport(config, _ =>
+            {
+                return Interlocked.Increment(ref resolutions) == 1
+                    ? Task.FromException<string>(new IOException("temporary SSH lookup failure"))
+                    : Task.FromResult(terminalBridge);
+            });
+            Assert.Null(await transport.GetShellEnvironmentAsync([], CancellationToken.None));
+            await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+            {
+                SubprocessTransport = transport,
+                BaseEnvironment = new Dictionary<string, string> { ["HOST_PRIVATE_SETTING"] = "host-only" },
+                ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
+                {
+                    ["codex"] = new(executable, new Dictionary<string, string> { ["PROVIDER_SETTING"] = "provider" })
+                }
+            });
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var providers = await runtime.ProbeProvidersAsync(deadline.Token);
+            var codex = Assert.Single(providers, status => status.Provider == "codex");
+            Assert.True(codex.Available, codex.Reason);
+            Assert.Equal("codex-cli 90.0.9", codex.Version);
+            Assert.Equal(4, (await File.ReadAllLinesAsync(captureLog, deadline.Token)).Length);
+            Assert.Equal(2, resolutions);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            if (Directory.Exists(config.ControlDir)) Directory.Delete(config.ControlDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task SshAdapters_StreamFiles_AndCleanUpCommandGroups()
     {
         if (OperatingSystem.IsWindows()) return;
@@ -415,6 +502,11 @@ public sealed class ExecutionTargetIntegrationTests
             File.CreateSymbolicLink(Path.Combine(root, "escape"), outsideFile);
             var missing = await Assert.ThrowsAsync<KernelException>(() => files.OpenWorkspaceRawFileAsync(root, "missing"));
             Assert.Equal(KernelErrorCode.NotFound, missing.Code);
+            var callsBeforeWatch = File.ReadAllLines(callsFile).Length;
+            Assert.Null(await files.PrepareWorkspaceFileWatchAsync(root, outsideFile));
+            var invalidWatch = await Assert.ThrowsAsync<KernelException>(() => files.PrepareWorkspaceFileWatchAsync(root, "bad\0path"));
+            Assert.Equal(KernelErrorCode.InvalidArgument, invalidWatch.Code);
+            Assert.Equal(callsBeforeWatch, File.ReadAllLines(callsFile).Length);
             var dirErr = await Assert.ThrowsAsync<KernelException>(() => files.OpenWorkspaceRawFileAsync(root, "."));
             Assert.Equal(KernelErrorCode.NotFound, dirErr.Code);
 
@@ -563,7 +655,7 @@ public sealed class ExecutionTargetIntegrationTests
         Assert.Equal(("claude", "remote-default", null, "bypassPermissions"),
             (lead.Provider, lead.Model, lead.ReasoningEffort, lead.PermissionMode));
         await kernel.WaitForTrackIdleAsync(child.Track.Id, ct);
-        Assert.Equal("Work on the alternate target", Assert.Single(alternate.ExecutedTurns).Input.Prompt);
+        Assert.Equal("Work on the alternate target", Assert.Single(alternate.ExecutedTurns).Input.Prompt.WithoutReportState());
         Assert.Empty(host.AgentRuntime.ExecutedTurns);
     }
 
@@ -715,6 +807,12 @@ public sealed class ExecutionTargetIntegrationTests
                 Assert.Equal(HttpStatusCode.OK, rawResp.StatusCode);
                 Assert.Equal("hello from jasper", await rawResp.Content.ReadAsStringAsync());
 
+                using var watchResponse = await client.GetAsync($"/api/v1/tracks/{trackId}/files/watch?path=hello.txt");
+                Assert.Equal(HttpStatusCode.NoContent, watchResponse.StatusCode);
+
+                using var invalidWatchResponse = await client.GetAsync($"/api/v1/tracks/{trackId}/files/watch?path=bad%00path");
+                Assert.Equal(HttpStatusCode.BadRequest, invalidWatchResponse.StatusCode);
+
                 // 8. VCS diff routes to jasper's IVcsService.
                 var diffRes = await client.GetFromJsonAsync<DiffSummary>(
                     $"/api/v1/tracks/{trackId}/vcs-diff",
@@ -752,6 +850,7 @@ public sealed class ExecutionTargetIntegrationTests
                 Assert.Equal(HttpStatusCode.Created, termResp.StatusCode);
                 var termDto = await termResp.Content.ReadFromJsonAsync<TerminalDto>(PergaJsonDefaults.ApiOptions);
                 Assert.NotNull(termDto);
+                Assert.Equal("/usr/bin/fish", termDto.Program);
                 Assert.Equal(1, jasperTerminals.EnsureCalls);
                 var resolvedTermClient = await kernel.ResolveTerminalClientAsync(termDto!.Id);
                 Assert.Same(jasperTerminals, resolvedTermClient);
@@ -1020,6 +1119,14 @@ public sealed class ExecutionTargetIntegrationTests
         public Task<string> ResolveCanonicalPathAsync(string path, CancellationToken ct = default) =>
             LocalExecutionFileSystem.Instance.ResolveCanonicalPathAsync(path, ct);
 
+        public Task<LocalWorkspaceFileWatcher?> PrepareWorkspaceFileWatchAsync(
+            string workspaceRoot, string? relativePath, CancellationToken ct = default)
+        {
+            if (relativePath?.Contains('\0') == true)
+                throw KernelException.InvalidArgument("Path cannot contain a null character.");
+            return Task.FromResult<LocalWorkspaceFileWatcher?>(null);
+        }
+
         public Task<WorkspaceFileResultDto> BrowseOrReadWorkspaceFileAsync(
             string workspaceRoot, string? relativePath, int maxBytes, CancellationToken ct = default)
         {
@@ -1085,7 +1192,7 @@ public sealed class ExecutionTargetIntegrationTests
         public Task<TermEnsureResult> EnsureAsync(TermEnsureRequest req, CancellationToken ct)
         {
             EnsureCalls++;
-            return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 9001, Created: true));
+            return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 9001, Created: true, Program: req.Program ?? "/usr/bin/fish"));
         }
 
         public Task<TermObserveResult> ObserveAsync(TermObserveRequest req, CancellationToken ct) =>

@@ -26,7 +26,7 @@ function Pane({ height = 400, turns = history, historyPrefetch }: { height?: num
   return <CardFrame className={drawerStyles.drawer} data-nc-drawer="" style={{ animation: 'none', position: 'relative', inlineSize: 396, blockSize: height + 48 }}>
     <div className={drawerStyles.scroll} data-nc-drawer-scroll="" style={{ blockSize: height, flex: 'none' }}>
       <div className={drawerStyles.bodyInner}>
-        <ChatThread historyPrefetch={historyPrefetch} hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={turns} />
+        <ChatThread historyPrefetch={historyPrefetch} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={turns} />
       </div>
     </div>
   </CardFrame>;
@@ -193,7 +193,7 @@ function ResizablePane({ turns }: { turns: readonly TranscriptEntry[] }) {
       onPreview: (rem) => { host.current?.style.setProperty('--conversation-span', rem === null ? '396px' : `${rem}rem`); },
       onCommit: () => {},
     }}>
-      <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={turns} />
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={turns} />
     </Drawer>
   </div>;
 }
@@ -278,7 +278,7 @@ it('retains expanded cross-page tool groups and an opened detail in the real bro
   await commands.wheelScroll('[data-nc-drawer-scroll]', -100000);
   await expect.poll(() => pane().scrollTop).toBe(0);
   const group = page.getByRole('group', { name: '2 tool calls' }).element();
-  await userEvent.click(group.querySelector<HTMLElement>(':scope > [role="button"]')!);
+  await userEvent.click(group.querySelector<HTMLElement>(':scope > button')!);
   await page.getByRole('button', { name: /retained-a/ }).click();
   await expect.element(page.getByText('Detail retained-a', { exact: true })).toBeVisible();
   const detail = document.querySelector('[data-nc-detail="retained-a"]');

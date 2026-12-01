@@ -19,9 +19,10 @@ function draftFixture() {
   </CurrentUserScope>;
   const request = {
     key: 'original-key',
+    attachmentCount: 0,
     body: {
       areaId: area.id, provider: 'claude', cwd: '/repo', permissionMode: 'plan',
-      } as const,
+    } as const,
   };
   return { area, storage, storageKey, request, mount: () => renderHook(() => useNewTrackSession(area.id, area), { wrapper }) };
 }
@@ -31,7 +32,7 @@ it.each([undefined, 'Already submitted'])('restores an unconfirmed creation with
   const original = mount();
   const key = original.result.current.session?.key;
   if (key === undefined) throw new Error('Draft did not initialize');
-  const request = { ...originalRequest, key, ...(firstMessage === undefined ? {} : { message: firstMessage }) };
+  const request = { ...originalRequest, key, body: { ...originalRequest.body, ...(firstMessage === undefined ? {} : { prompt: firstMessage }) } };
   act(() => { original.result.current.store.update(area.id, { request, creating: true }); });
   expect(JSON.parse(storage.getItem(storageKey) ?? 'null')).toStrictEqual(request);
   original.unmount();
@@ -54,7 +55,7 @@ it.each([undefined, 'Already submitted'])('restores a confirmed creation with fi
   const original = mount();
   const key = original.result.current.session?.key;
   if (key === undefined) throw new Error('Draft did not initialize');
-  const request = { ...originalRequest, key, ...(firstMessage === undefined ? {} : { message: firstMessage }) };
+  const request = { ...originalRequest, key, body: { ...originalRequest.body, ...(firstMessage === undefined ? {} : { prompt: firstMessage }) } };
   act(() => { original.result.current.store.update(area.id, { request, creating: true }); });
   act(() => { original.result.current.store.update(area.id, { createdTrackId: 'confirmed-track' }); });
   original.unmount();
@@ -101,6 +102,25 @@ it('clears the old confirmation when the request is replaced', () => {
   act(() => { draft.result.current.store.update(area.id, { key: replacement.key, request: replacement }); });
   expect(draft.result.current.session).toMatchObject({ request: replacement, createdTrackId: null });
   expect(JSON.parse(storage.getItem(storageKey) ?? 'null')).toStrictEqual(replacement);
+});
+
+it('displays a pre-upgrade draft message without changing the saved request', () => {
+  const { area, storage, storageKey, request: { key, body }, mount } = draftFixture();
+  const message = '  Keep the submitted wording.  ';
+  storage.setItem(storageKey, JSON.stringify({ key, body, message }));
+  const draft = mount();
+  expect(draft.result.current.session).toMatchObject({
+    key, request: { key, attachmentCount: 0 },
+    form: { message }, createdTrackId: null, canRetryAsNewTrack: false,
+  });
+  const request = draft.result.current.session?.request;
+  expect(JSON.stringify(request?.body)).toBe(JSON.stringify(body));
+
+  act(() => { draft.result.current.store.update(area.id, { request }); });
+  draft.unmount();
+  const restored = mount().result.current.session;
+  expect(restored?.form?.message).toBe(message);
+  expect(JSON.stringify(restored?.request?.body)).toBe(JSON.stringify(body));
 });
 
 it('keeps a mode for same-provider model changes and clears it on provider change', () => {

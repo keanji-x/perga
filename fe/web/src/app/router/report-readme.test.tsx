@@ -16,7 +16,7 @@ async function readmeDocument() {
   expect(within(file).getByRole('button', { name: 'Using Perga' }).getAttribute('title')).toBe('docs/using-perga.md');
   expect(within(file).getByRole('button', { name: 'English README' }).getAttribute('title')).toBe('docs/../README.md');
   expect(file.querySelector('pre')).toBeNull();
-  expect(file.querySelector('[data-nc-report-file-source]')).toBeNull();
+  expect(file.querySelector('[data-nc-workspace-file-source]')).toBeNull();
   expect(file.closest('[data-nc-track-page]')).not.toBeNull();
   expect(file.closest('[data-nc-conversation-drawer-host]')).toBeNull();
   expect(file.closest('[inert]')).toBeNull();

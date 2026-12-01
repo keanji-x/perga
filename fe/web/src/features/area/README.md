@@ -29,18 +29,17 @@ desktop-only capability.
 
 ## Create: a sentence and optional project, model and role
 
-The surface is `/area/{id}/new`; `area_id` comes from the URL. Submit requires
-a nonblank message. New drafts never select templates or recipes, read their
-rosters, or inherit an Area template default. Only the directory starts from
-the Area snapshot. The ordinary create omits `template_id`, `template_input`
-and `recipe_id`. An already submitted request retains its original body and
-idempotency key on retry, including any legacy template fields.
+The surface is `/area/{id}/new`. New drafts neither select templates or recipes
+nor inherit an Area template default. The directory starts from the Area
+snapshot. Session storage retains the submitted JSON payload and idempotency key
+across reloads. Image files stay in memory for retries during the same page
+session. Reloading an unconfirmed image draft offers a fresh attempt with
+reattached files. A confirmed draft can open its Track after reload.
 
-`NewTrackDraft.message` is the Track's intent, not its title. The route puts it
-on the create as `first_message` (#1299), which delivers it to the planner agent
-inside the harness-start transaction; a blank draft omits the key rather than
-sending an empty string the kernel would reject. The route still opens that
-conversation on arrival — now for the reply.
+The route sends `NewTrackDraft.message` as `prompt` on `POST /api/v1/tracks`.
+Image drafts use the same multipart fields as conversation creation. An
+image-only draft omits `prompt`. The Host commits the initial user item with
+the Track, and the route opens the Lead conversation on arrival.
 
 Blank is `isBlankForKernel` (`core/domain/track.ts`) — the kernel's Unicode
 `White_Space` criterion, not JS `trim()`, which disagrees about `U+0085` — and

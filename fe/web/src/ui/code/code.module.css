@@ -1,4 +1,14 @@
 @layer ui {
+  .inline {
+    padding: var(--prose-code-padding);
+    border-radius: var(--radius-sm);
+    background: var(--surface-code);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--prose-code-size);
+  }
+
+
   .code {
     min-width: 0;
     max-width: 100%;
@@ -33,7 +43,8 @@
     color: var(--text);
   }
 
-  .fallback {
+  .fallback,
+  .markdownCode {
     max-height: 24rem;
     overflow: auto;
     padding: var(--space-4);
@@ -42,5 +53,81 @@
     font: var(--type-code);
     letter-spacing: var(--type-code-tracking);
     white-space: pre;
+  }
+
+  .markdownCode {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 12rem;
+    color-scheme: dark;
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    [data-theme='light'] & {
+      color-scheme: light;
+    }
+
+    /* GitHub's CodeMirror palette, mapped to Lezer's static token classes. */
+    [class~='tok-comment'],
+    [class~='tok-punctuation'] {
+      color: light-dark(#6a737d, #8b949e);
+    }
+
+    [class~='tok-className'],
+    [class~='tok-propertyName'] {
+      color: light-dark(#6f42c1, #d2a8ff);
+    }
+
+    [class~='tok-variableName'],
+    [class~='tok-number'],
+    [class~='tok-operator'] {
+      color: light-dark(#005cc5, #79c0ff);
+    }
+
+    [class~='tok-keyword'],
+    [class~='tok-typeName'] {
+      color: light-dark(#d73a49, #ff7b72);
+    }
+
+    [class~='tok-string'],
+    [class~='tok-string2'],
+    [class~='tok-meta'] {
+      color: light-dark(#032f62, #a5d6ff);
+    }
+
+    [class~='tok-atom'],
+    [class~='tok-bool'],
+    [class~='tok-variableName2'] {
+      color: light-dark(#e36209, #ffab70);
+    }
+
+    [class~='tok-heading'],
+    [class~='tok-strong'] {
+      color: light-dark(#24292e, #d2a8ff);
+      font-weight: bold;
+    }
+
+    [class~='tok-emphasis'] {
+      color: light-dark(#24292e, #d2a8ff);
+      font-style: italic;
+    }
+
+    [class~='tok-link'] {
+      text-decoration: underline;
+    }
+
+    [class~='tok-url'] {
+      color: light-dark(#032f62, #a5d6ff);
+    }
+
+    [class~='tok-deleted'] {
+      color: light-dark(#b31d28, #ffdcd7);
+    }
+
+    [class~='tok-invalid'] {
+      color: light-dark(#cb2431, #f97583);
+    }
   }
 }

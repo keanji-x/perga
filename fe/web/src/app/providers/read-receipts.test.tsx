@@ -54,6 +54,34 @@ it('marks unread optimistically, posts it, and refetches', async () => {
   expect(screen.getByText('t: unread')).toBeTruthy();
 });
 
+it('shares fresh receipts with new Track observers and refetches on focus and writes', async () => {
+  const kernel = createReadReceiptsKernel({ baselineMs: 100 });
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const gets = () => kernel.requests.filter(request => request.method === 'GET');
+  function TrackView() {
+    useViewReadReceipt('track', 't', true);
+    const receipts = useReadReceipts();
+    return <button onClick={() => { void receipts.markUnread('track', 't'); }}>Mark unread</button>;
+  }
+  const view = mount(kernel, <Verdict id="t" at={50} />);
+  await screen.findByText('t: read');
+
+  view.rerender(<><Verdict id="t" at={50} /><TrackView /></>);
+  expect(view.client.isFetching()).toBe(0);
+  expect(gets()).toHaveLength(1);
+
+  visibility.mockReturnValue('hidden');
+  act(() => { window.dispatchEvent(new Event('visibilitychange')); });
+  visibility.mockReturnValue('visible');
+  act(() => { window.dispatchEvent(new Event('visibilitychange')); });
+  await waitFor(() => expect(gets()).toHaveLength(2));
+  await waitFor(() => expect(view.client.isFetching()).toBe(0));
+
+  act(() => { screen.getByRole('button', { name: 'Mark unread' }).click(); });
+  await waitFor(() => expect(gets()).toHaveLength(3));
+  expect(kernel.stored('track', 't')?.manualUnread).toBe(true);
+});
+
 it('puts the kernel state back when a write fails', async () => {
   const fake = createReadReceiptsKernel({ fail: true, writeDelayMs: 20 });
   let markUnread!: () => Promise<void>;

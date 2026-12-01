@@ -18,7 +18,6 @@ import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 /* A send's automatic retries wait no real time here; how long they back off is not under test. */
 vi.mock('../../../../core/domain/conversation-delivery.ts', async (importOriginal) => ({
@@ -87,7 +86,7 @@ function setup(reply?: Reply) {
     },
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, structuralSharing: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
   render(<QueryClientProvider client={client}><ThemeProvider storage={themeStorage}>
     <RouterProvider router={router} />
   </ThemeProvider></QueryClientProvider>);
@@ -218,16 +217,19 @@ it('says nothing when the conversation is not blocked', async () => {
     expect(screen.queryByText(/Pick a model to start it again/)).toBeNull();
   });
 
-it('offers exactly the close, the resize edge, Send, the model picker, the role, and no other control at all', async () => {
+it('offers the exact Planner conversation controls, including the title rename trigger and resize edge', async () => {
     setupWithTurns();
     await openConversationWithTurns();
     const drawer = screen.getByRole('complementary', { name: 'Planner chat' });
+    const title = within(drawer).getByRole('heading', { name: 'Planner chat' });
+    const rename = within(title).getByRole('button', { name: 'Planner chat', description: 'Rename conversation' });
+    expect(rename.getAttribute('aria-haspopup')).toBe('dialog');
     const names = within(drawer)
       .getAllByRole('button', { hidden: true })
       .map((button) => button.getAttribute('aria-label') ?? button.textContent);
     /* Bootstrap declares no models, so the trigger reads `Model: Default` and no effort control or Save/Cancel chrome appears. */
     expect([...names].sort()).toEqual([
-      'Attach an image', 'Close conversation', 'Model: Default', 'Save to memory', 'Send', 'Session actions',
+      'Attach an image', 'Close conversation', 'Model: Default', 'Planner chat', 'Save to memory', 'Send', 'Session actions',
     ]);
     /* One shell contract and one shared host edge serve the conversation layout. */
     expect(screen.getAllByRole('separator').map((edge) => edge.getAttribute('aria-label'))).toEqual(['Resize conversation']);
@@ -490,7 +492,7 @@ it('surfaces send failures and prevents a second send while the first is pending
 it('does not mark a message sent from an idle conversation as queued', async () => {
     let stored = false;
     setup(request => {
-      if (request.path.endsWith('/messages')) { stored = true; return ok(sessionInput(CARD.id)); }
+      if (request.path.endsWith('/messages')) { stored = true; return ok(sessionInput(CARD.id, 'input-1')); }
       if (request.path.includes('/items?') && !request.path.includes('limit=1')) return ok(historyPage(conversationCardId(request.path),
         stored ? [sessionItem(CARD.id, 1, 'idle words', 'user')] : []));
       return undefined;
@@ -699,7 +701,7 @@ it('keeps a v1 tool group expanded when a result arrives for its running call', 
     ? ok(historyPage(CARD.id, rows)) : undefined);
   await openConversation();
   const group = await screen.findByRole('group', { name: '2 tool calls' });
-  const header = group.querySelector<HTMLElement>(':scope > [role="button"]')!;
+  const header = group.querySelector<HTMLElement>(':scope > button')!;
   fireEvent.click(header);
   expect(header.getAttribute('aria-expanded')).toBe('true');
   rows = [...rows, toolResult(3, 'call-1', 'passed'), toolResult(4, 'call-2', 'done')];
@@ -719,7 +721,7 @@ it('extends a tool group across the v1 history window when earlier reading is re
   });
   await openConversation();
   const group = await screen.findByRole('group', { name: '60 tool calls' });
-  fireEvent.click(group.querySelector<HTMLElement>(':scope > [role="button"]')!);
+  fireEvent.click(group.querySelector<HTMLElement>(':scope > button')!);
   await readEarlierWithInput();
   const expanded = await screen.findByRole('group', { name: '61 tool calls' });
   expect(expanded.querySelector(':scope > [aria-expanded="true"]')).not.toBeNull();
@@ -733,7 +735,7 @@ it('retains an opened tool failure as the latest v1 window rolls forward', async
     ? ok(historyPage(CARD.id, rows)) : undefined);
   await openConversation();
   const group = await screen.findByRole('group', { name: '2 tool calls' });
-  fireEvent.click(group.querySelector<HTMLElement>(':scope > [role="button"]')!);
+  fireEvent.click(group.querySelector<HTMLElement>(':scope > button')!);
   fireEvent.click(within(group).getByRole('button', { name: /verify/ }));
   expect((await within(group).findAllByText(/failure detail/)).length).toBeGreaterThan(0);
   rows = [...initial, sessionItem(CARD.id, TRANSCRIPT_PAGE_LIMIT + 1, 'new reply')];

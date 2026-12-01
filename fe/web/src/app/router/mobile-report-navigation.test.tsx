@@ -15,7 +15,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { ThemeProvider } from '../theme/public.tsx';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 const AREA = { id: 'c1', name: 'Product', color: '#5B8DEF', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 };
 /* A second empty Area makes the centered selector’s destination observable. */
@@ -58,7 +57,7 @@ function setup(path: string, onCommit: ProfilerOnRenderCallback = () => {}) {
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
   });
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   render(<Profiler id="mobile shell" onRender={onCommit}><QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
@@ -121,7 +120,7 @@ describe('the mobile report panel is the URL (#1191 §2.4)', () => {
     await openPanel(router, 'cards');
 
     await waitFor(() => { expect(href(router)).toBe('/track/w1?panel=cards'); });
-    expect(screen.getByRole('heading', { name: 'Tools' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Terminals' })).toBeTruthy();
     // The panel container takes focus, not whatever the menu left behind.
     await waitFor(() => { expect(document.activeElement).toBe(mobilePanel()); });
   });
@@ -223,7 +222,7 @@ describe('mobile Track surface Back', () => {
     expect(router.history.location.state.__TSR_index).toBe(1);
   });
 
-  it.each(['panel=tasks', 'file=src%2Fa.ts', 'card=card-term'])('closes a saved %s resumed from Focus on the same Track', async (search) => {
+  it.each(['panel=tasks', 'file=src%2Fa.ts'])('closes a saved %s resumed from Focus on the same Track', async (search) => {
     const router = setup(`/track/w1?${search}`);
     await screen.findByRole('button', { name: 'Back to Report' });
     await act(() => router.navigate({ to: '/' }));
@@ -236,13 +235,12 @@ describe('mobile Track surface Back', () => {
     expect(router.history.location.state.__TSR_index).toBe(2);
   });
 
-  it('pops a card pushed from its own Report', async () => {
+  it('replaces a mobile terminal bookmark with its report', async () => {
     const router = setup('/track/w1');
     await screen.findByRole('button', { name: 'Open area Product' });
     await act(() => router.navigate({ to: '/track/w1', search: { card: 'card-term' } }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Back to Report' }));
     await waitFor(() => { expect(href(router)).toBe('/track/w1'); });
-    expect(router.history.location.state.__TSR_index).toBe(0);
+    expect(router.history.location.state.__TSR_index).toBe(1);
   });
 });
 
@@ -320,7 +318,7 @@ describe('a desktop viewport never lets ?panel= disable the track panel', () => 
     const router = setup('/track/w1?panel=cards');
 
     // A role query is the right instrument: `inert` + `aria-hidden` take the surface out of the accessibility tree.
-    await screen.findByRole('region', { name: 'Workbench' });
+    await screen.findByRole('region', { name: 'Terminals' });
     /* `^` anchors to the row itself: the delete sibling's accessible name also carries the card's title. */
     expect(await screen.findByRole('button', { name: /^Build log/ })).toBeTruthy();
     // And the URL stops claiming a state this viewport cannot be in.
@@ -334,7 +332,7 @@ describe('a desktop viewport never lets ?panel= disable the track panel', () => 
 
     await openPanel(router, 'cards');
 
-    await screen.findByRole('region', { name: 'Workbench' });
+    await screen.findByRole('region', { name: 'Terminals' });
     await waitFor(() => { expect(href(router)).toBe('/track/w1'); });
     expect(router.history.length).toBe(2);
   });
@@ -342,7 +340,7 @@ describe('a desktop viewport never lets ?panel= disable the track panel', () => 
   it('drops ?panel= when the reader widens the window with the panel open', async () => {
     const viewport = stubViewport(true);
     const router = setup('/track/w1?panel=cards');
-    expect(await screen.findByRole('heading', { name: 'Tools' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Terminals' })).toBeTruthy();
     expect(href(router)).toBe('/track/w1?panel=cards');
 
     viewport.widen();

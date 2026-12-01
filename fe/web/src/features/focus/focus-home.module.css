@@ -447,6 +447,10 @@
     background: var(--overlay-active);
   }
 
+  .feedItemCurrent:has(> .feedRow:is(:hover, :focus-visible, :active)) {
+    background: var(--selection-hover-bg);
+  }
+
   .feedItemFailed:has(> .feedRow:is(:hover, :focus-visible)) {
     background: color-mix(in srgb, var(--error-soft) 80%, var(--overlay-hover));
   }
@@ -455,6 +459,7 @@
     background: color-mix(in srgb, var(--error-soft) 65%, var(--overlay-active));
   }
 
+  .feedItemCurrent > .feedRow,
   .feedItemFailed > .feedRow {
     background: transparent;
   }
@@ -610,6 +615,11 @@
 
   .statusMuted {
     color: var(--text-3);
+  }
+
+  .feedItemCurrent .feedMeta,
+  .feedItemCurrent .statusMuted {
+    color: var(--text-2);
   }
 
   .srOnly {

@@ -1,0 +1,19 @@
+@layer features {
+  .layer {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-overlay);
+    min-block-size: 0;
+    min-inline-size: 0;
+    overflow: auto;
+    background: var(--report-surface, var(--bg));
+  }
+
+  .layer:has(> [data-nc-workspace-file-line-jump]) {
+    container-type: size;
+  }
+
+  .wide {
+    --file-view-columns: minmax(var(--space-4), 1fr) minmax(0, 64rem) minmax(var(--space-4), 1fr);
+  }
+}

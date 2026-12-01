@@ -58,6 +58,8 @@ public sealed class AgentRuntime : IAgentRuntime
             return "acp:antigravity";
         if (trimmed.Equals("opencode", StringComparison.OrdinalIgnoreCase))
             return "acp:opencode";
+        if (trimmed.Equals("dsh", StringComparison.OrdinalIgnoreCase))
+            return "dsh";
         if (trimmed.StartsWith("oar:", StringComparison.OrdinalIgnoreCase))
             return "oar:" + trimmed["oar:".Length..].Trim().ToLowerInvariant();
         return trimmed;
@@ -66,11 +68,17 @@ public sealed class AgentRuntime : IAgentRuntime
     public Task<IReadOnlyList<ProviderStatus>> ProbeProvidersAsync(CancellationToken ct) =>
         ProbeProvidersAsync(forceRefresh: false, ct);
 
-    public static IReadOnlyList<string> GetRegisteredProviderIds(IEnumerable<string> configuredProviders) =>
-        CanonicalProviders.Concat(configuredProviders.Select(NormalizeProviderName))
+    public static IReadOnlyList<string> GetRegisteredProviderIds(IEnumerable<string> configuredProviders, bool isLocal = true)
+    {
+        var providers = CanonicalProviders.Concat(configuredProviders.Select(NormalizeProviderName));
+        if (isLocal)
+            providers = providers.Append("dsh");
+
+        return providers
             .Where(provider => !string.IsNullOrWhiteSpace(provider))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
 
     public async Task<IReadOnlyList<ProviderStatus>> ProbeProvidersAsync(bool forceRefresh, CancellationToken ct = default)
     {
@@ -95,7 +103,7 @@ public sealed class AgentRuntime : IAgentRuntime
                 return _cachedProbeStatuses;
             }
 
-            var providers = GetRegisteredProviderIds(_options.ProviderOverrides.Keys);
+            var providers = GetRegisteredProviderIds(_options.ProviderOverrides.Keys, _transport.IsLocal);
             var results = await Task.WhenAll(providers.Select(p => ProbeSingleProviderAsync(p, ct))).ConfigureAwait(false);
             if (ttl > TimeSpan.Zero)
             {
@@ -142,7 +150,7 @@ public sealed class AgentRuntime : IAgentRuntime
                 invocation, spec with { Provider = provider, Cwd = fullCwd }, oarRuntimeId,
                 exeOverride, _options.HandshakeTimeout, UnregisterSession,
                 initialized => _resumeCapabilities[provider] = initialized.SupportsSessionResume,
-                _transport);
+                _transport, extraEnv?.Keys.ToArray() ?? []);
             _activeSessions.TryAdd(session, 0);
             return session;
         }
@@ -187,6 +195,8 @@ public sealed class AgentRuntime : IAgentRuntime
             using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             probeCts.CancelAfter(timeout);
 
+            var shellEnv = await _transport.GetShellEnvironmentAsync(extraEnv?.Keys.ToArray() ?? [], probeCts.Token)
+                .ConfigureAwait(false);
             var process = _transport.StartInteractive(new CommandInvocation(nodeExe, [bridgeScript], cwd, env));
             await using var rpc = new JsonRpcStdioConnection(
                 process, static (_, _) => { }, static (_, _, _) => { }, static _ => { });
@@ -196,6 +206,7 @@ public sealed class AgentRuntime : IAgentRuntime
                 ["runtime"] = oarRuntimeId,
                 ["cwd"] = cwd,
                 ["executable"] = exeOverride,
+                ["shellEnv"] = shellEnv,
                 ["timeoutMs"] = (int)timeout.TotalMilliseconds
             }, probeCts.Token).ConfigureAwait(false);
 
@@ -284,14 +295,19 @@ public sealed class AgentRuntime : IAgentRuntime
                 home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!string.IsNullOrWhiteSpace(home))
             {
-                var segments = (env.GetValueOrDefault("PATH") ?? string.Empty)
+                var originalPath = env.GetValueOrDefault("PATH");
+                var segments = (originalPath ?? string.Empty)
                     .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).ToList();
                 foreach (var extra in GetExtraLocalPathDirectories(home))
                 {
                     if (Directory.Exists(extra) && !segments.Contains(extra, comparer))
                         segments.Add(extra);
                 }
-                env["PATH"] = string.Join(Path.PathSeparator, segments);
+                var path = string.Join(Path.PathSeparator, segments);
+                // The OAR bridge uses the original PATH for the login shell.
+                if (path != originalPath && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+                    env["PERGA_OAR_TERMINAL_PATH"] = originalPath is null ? "" : "x" + originalPath;
+                env["PATH"] = path;
             }
         }
 

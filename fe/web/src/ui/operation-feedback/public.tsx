@@ -1,6 +1,6 @@
+import { Banner } from '../banner/public.tsx';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ConfirmDialog, type DialogOrigin } from '../dialog/public.tsx';
-import { Banner } from '@astryxdesign/core/Banner';
 
 import { useState } from '../state/public.ts';
 
@@ -40,16 +40,16 @@ export function useOperationFeedback(): OperationFeedbackState {
 }
 
 /**
- * The write's failure where the write was made, as the Astryx error alert every other surface uses: its sentence, the
- * caller's way out (`action`, such as a Try again) when it has one, and Dismiss, which clears it (the banner returns
- * focus to where it came from). A host that closes on blur must treat this as inside itself (see `ui/editable-title`).
+ * Shows the failure where the write was made, with an optional retry action.
+ * Dismiss clears the failure and returns focus to where it came from.
+ * A host that closes on blur treats the banner as part of its focus boundary.
  */
 export function OperationFeedback({ feedback, action }: {
   feedback: OperationFeedbackState;
   action?: ReactNode;
 }) {
   if (feedback.error === null) return null;
-  return <Banner status="error" role="alert" title={feedback.error} endContent={action} isDismissable onDismiss={feedback.clear} data-nc-operation-feedback="" />;
+  return <Banner status="error" role="alert" title={feedback.error} endContent={action} onDismiss={feedback.clear} data-nc-operation-feedback="" />;
 }
 
 export type DeleteConfirmState = Readonly<{

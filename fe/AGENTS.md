@@ -26,5 +26,7 @@ fixture 方法论有固有边界：同源产物互比（两侧可能一起陈旧
 
 ## 设计系统与 token
 
-遵循 [前端设计系统](web/src/styles/README.md)，使用现有语义 token，
-优先复用 Astryx 和本仓库 UI 原语。等值 token 替换保持现有视觉。
+遵循 [Perga 设计系统与品味规范](../docs/design/design-system.md) 与 [Styles 契约](web/src/styles/README.md)，使用现有语义 token，
+优先复用 `fe/web/src/ui/` 的 Perga 原语。`@base-ui/react` 仅在 UI 层封装，
+`no-astryx` 门禁禁止在 `core/` 和 `web/src/` 引入已移除的供应商包。
+等值 token 替换保持现有视觉。

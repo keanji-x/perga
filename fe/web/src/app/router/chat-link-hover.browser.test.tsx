@@ -9,7 +9,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { trackReportLinkUrl } from '../../../../core/domain/report.ts';
 import { createEvidencePreviewTransport } from '../shell/link-preview-data.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { cleanup, render } from '@testing-library/react';
 import { page, userEvent } from 'vitest/browser';
@@ -49,7 +48,7 @@ async function setup({ streaming = false, historySuffix = '', narrow = false, fi
     return { status: 200, statusText: 'OK', body };
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(),
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client,
     unauthorized: createUnauthorizedChannel({ enqueue: task => task() }) });
   let registry: ConversationRegistry;
   const stale: string[] = [];

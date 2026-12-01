@@ -12,7 +12,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
@@ -42,7 +41,7 @@ function mount() {
     return Promise.resolve({ status: 200, statusText: 'OK', body });
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(),
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client,
     unauthorized: createUnauthorizedChannel({ enqueue: (task) => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: ['/area/a/new'] }) });
   const container = document.createElement('div');
@@ -60,7 +59,7 @@ it.each([1280, 390])('composer uses the backend workspace option for attached fo
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0]?.body).toMatchObject({ cwd: '/repo', workspaceOptionId: 'vcs-workspace' });
-  expect(creates[0]?.body).not.toHaveProperty('first_message');
+  expect(creates[0]?.body).toHaveProperty('prompt', 'Plan');
   await expect.element(page.getByText('Folder overlaps Perga-owned location /repo/.claude/worktrees/track-other')).toBeVisible();
   expect(document.documentElement.scrollWidth).toBe(width);
 });

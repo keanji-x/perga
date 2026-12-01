@@ -15,6 +15,10 @@ use std::sync::Arc;
     about = "Perga cross-platform terminal bridge daemon"
 )]
 struct Cli {
+    #[cfg(unix)]
+    #[command(subcommand)]
+    command: Option<ShellCommand>,
+
     /// Listen on a Unix Domain Socket path (can be combined with --listen-tcp).
     #[arg(long = "listen-uds")]
     listen_uds: Option<PathBuf>,
@@ -28,9 +32,30 @@ struct Cli {
     linux_unshare: bool,
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+#[cfg(unix)]
+#[derive(Debug, clap::Subcommand)]
+enum ShellCommand {
+    /// Capture the workspace's interactive login shell environment as JSON.
+    ShellEnv,
+    #[command(hide = true)]
+    ShellEnvReport { socket: PathBuf },
+}
+
+fn main() -> Result<()> {
     let cli = Cli::parse();
+    #[cfg(unix)]
+    match cli.command {
+        Some(ShellCommand::ShellEnv) => return perga_term_bridge::shell_env::run(),
+        Some(ShellCommand::ShellEnvReport { socket }) => {
+            return perga_term_bridge::shell_env::report(&socket);
+        }
+        None => {}
+    }
+    run_server(cli)
+}
+
+#[tokio::main]
+async fn run_server(cli: Cli) -> Result<()> {
     let tcp_addr: Option<SocketAddr> = match cli.listen_tcp {
         Some(raw) => Some(
             raw.parse::<SocketAddr>()

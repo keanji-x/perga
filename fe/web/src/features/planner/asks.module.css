@@ -1,22 +1,5 @@
 @layer features {
-  .drawer {
-    --color-icon-primary: var(--text-3);
-    --color-icon-secondary: var(--hairline-strong);
-    padding-inline: var(--space-2);
-    padding-block-start: var(--space-1);
-    padding-block-end: calc(var(--space-2) + var(--radius-chat));
-    border: 1px solid var(--hairline);
-    border-block-end: 0;
-    background-image: none;
-  }
-  [data-nc-embedded-reading] .drawer {
-    --color-background-surface: color-mix(in oklab, var(--paper) 60%, var(--bg));
-  }
   .asks {
-    --color-accent: var(--accent);
-    --color-accent-muted: var(--accent-soft);
-    --color-icon-primary: var(--text);
-    --color-icon-secondary: var(--text-2);
     font-family: var(--font-sans);
     font-size: var(--font-step-2-size);
     line-height: var(--font-step-2-line);
@@ -40,13 +23,9 @@
   }
 
   .stepBadge {
-    display: inline-flex;
-    align-items: center;
-    padding-block: 1px;
-    padding-inline: var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--surface-chip);
-    color: var(--text-2);
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
+    color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
 
@@ -102,25 +81,25 @@
     block-size: auto;
     height: auto;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--hairline);
+    border: 0;
     border-radius: var(--radius-highlight);
-    background: var(--surface-card);
+    background: transparent;
+    color: var(--text-2);
     box-shadow: none;
     justify-content: start;
     text-align: start;
     transition: background-color var(--motion-quick) var(--ease-feedback),
-      border-color var(--motion-quick) var(--ease-feedback);
+      color var(--motion-quick) var(--ease-feedback);
   }
 
   .option:hover {
     background: var(--overlay-hover);
-    border-color: var(--hairline-strong);
+    color: var(--text);
   }
 
   .optionSelected {
     font-weight: var(--weight-medium);
     background: var(--selection-bg);
-    border-color: var(--hairline-strong);
     color: var(--text);
   }
 
@@ -213,24 +192,6 @@
   .own > :first-child {
     flex: 1;
     min-inline-size: 0;
-  }
-
-  .answerInput {
-    font: var(--type-input);
-    letter-spacing: var(--type-input-tracking);
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .answerInput input {
-    font: var(--type-input);
-    letter-spacing: var(--type-input-tracking);
-  }
-
-  .answerInput:focus-within {
-    box-shadow: none;
   }
 
   .answerButton {

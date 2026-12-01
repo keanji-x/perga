@@ -1,0 +1,100 @@
+@layer ui {
+  .list {
+    margin: 0;
+    padding: var(--space-0);
+    list-style: none;
+  }
+
+  .item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    min-block-size: var(--row-h);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-highlight);
+    color: var(--text);
+    font: var(--type-ui);
+  }
+
+  .compact > .item { padding-block: var(--space-1); }
+  .balanced > .item { padding-block: var(--space-2); }
+  .dividers > .item { border-radius: 0; }
+  .dividers > li + li { border-block-start: var(--rule-hairline) solid var(--hairline); }
+
+  .action {
+    position: absolute;
+    z-index: var(--z-raised);
+    inset: 0;
+    inline-size: 100%;
+    padding: var(--space-0);
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .item:has(> .action:is(:hover, :focus-visible)) { background: var(--overlay-hover); }
+
+  .action:focus-visible {
+    outline: var(--rule-h) solid var(--accent);
+    outline-offset: calc(-1 * var(--space-half));
+  }
+
+  .body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--space-half);
+    min-inline-size: 0;
+  }
+
+  .label { display: block; }
+
+  .description {
+    display: block;
+    color: var(--text-3);
+    font: var(--type-metadata);
+  }
+
+  .start, .end {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  .end {
+    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+
+  .terms {
+    margin: 0;
+    font: var(--type-metadata);
+  }
+
+  .terms > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-block-size: 36px;
+    padding-block: var(--space-2);
+  }
+
+  .terms > div + div {
+    border-block-start: var(--rule-hairline) solid color-mix(in srgb, var(--hairline) 65%, transparent);
+  }
+
+  .terms dt { color: var(--text-2); }
+
+  .terms dd {
+    min-inline-size: 0;
+    margin: 0;
+    color: var(--text);
+    text-align: end;
+    overflow-wrap: anywhere;
+  }
+}

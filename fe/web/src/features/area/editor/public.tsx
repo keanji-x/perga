@@ -1,15 +1,13 @@
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { TextInput } from '../../../ui/field/public.tsx';
+import { HStack, VStack } from '../../../ui/layout/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
+import { Banner } from '../../../ui/banner/public.tsx';
 // One editor for both Area creation and Area settings; a pure form, the shell owns
 // the Dialog, mutations and directory transport.
 
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
-import { HStack } from '@astryxdesign/core/HStack';
-import { Icon as AstryxIcon } from '@astryxdesign/core/Icon';
-import { Text } from '@astryxdesign/core/Text';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { VStack } from '@astryxdesign/core/VStack';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
+import { EllipsizedText } from '../../../ui/typography/public.tsx';
 import { useRef, type FormEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -20,10 +18,6 @@ import { useState } from '../../../ui/state/public.ts';
 import { basenameOf, compactPathDescription, folderLabelParts } from '../default-pills/public.tsx';
 import { DirectoryPicker } from '../directory-picker.tsx';
 import styles from './area-editor.module.css';
-
-// Astryx's public type does not expose the native `required` constraint, and
-// `isRequired` would duplicate this dialog's only field label with "· Required".
-const NATIVE_REQUIRED_INPUT_PROPS = Object.freeze({ required: true });
 
 export type AreaEditorValues = Readonly<{
   name: string;
@@ -84,9 +78,9 @@ export function AreaEditorForm(props: AreaEditorFormProps) {
     icon: <Icon name="folder" size="sm" />,
     className: styles.folderPill,
     isDisabled: fieldsDisabled,
-    children: <Text key={visibleLabel} type="inherit" color="inherit" maxLines={1} hasTruncateTooltip={!folderMenuOpen}>
+    children: <EllipsizedText key={visibleLabel} tooltip={!folderMenuOpen}>
       {visibleLabel}
-    </Text>,
+    </EllipsizedText>,
   };
 
   const openFolderPicker = () => {
@@ -111,21 +105,20 @@ export function AreaEditorForm(props: AreaEditorFormProps) {
     <VStack as="form" gap={3} className={styles.form} onSubmit={submit}>
       {error !== null && <Banner status="error" role="alert" title={error} data-nc-area-editor-error />}
       <TextInput
-        {...NATIVE_REQUIRED_INPUT_PROPS}
+        required
         ref={nameInputRef}
         label="Name"
         isLabelHidden
         placeholder="Area name"
         value={name}
         onChange={setName}
-        width="100%"
         isDisabled={fieldsDisabled}
       />
       <div className={styles.footer}>
         <DropdownMenu isMenuOpen={folderMenuOpen && !fieldsDisabled}
           onOpenChange={(open) => setFolderMenuOpen(open && !fieldsDisabled)} button={folderButton}>
           <DropdownMenuItem label="Default"
-            endContent={folderBound ? undefined : <><AstryxIcon icon="check" size="sm" color="accent" /><VisuallyHidden>Selected</VisuallyHidden></>}
+            endContent={folderBound ? undefined : <><Icon name="check" size="sm" tone="accent" /><VisuallyHidden>Selected</VisuallyHidden></>}
             onClick={folderBound ? () => {
               setCwd('');
               if (targetEditable) setTargetId('local');
@@ -144,11 +137,11 @@ export function AreaEditorForm(props: AreaEditorFormProps) {
             variant="primary"
             label={submitting ? 'Saving…' : submitLabel}
             isDisabled={normalizedName === ''}
-            isLoading={submitting}
+            busy={submitting}
             tooltip={submitting
               ? 'Saving in progress'
               : normalizedName === '' ? 'Enter a name to save' : submitLabel}
-          />
+          >{submitLabel}</Button>
         </HStack>
       </div>
       <DirectoryPicker

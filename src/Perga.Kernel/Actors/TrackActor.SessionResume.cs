@@ -160,7 +160,8 @@ public sealed partial class TrackActor
                             UnknownLastError = null, ReconnectInvalidated = false, UpdatedAtMs = now,
                             Epoch = mode == "reset_context" ? checked(session.Epoch + 1) : session.Epoch,
                             NativeThreadId = mode == "reset_context" ? null : session.NativeThreadId,
-                            ContextUsage = mode == "reset_context" ? null : session.ContextUsage };
+                            ContextUsage = mode == "reset_context" ? null : session.ContextUsage,
+                            HasItems = session.HasItems || mode == "reset_context" };
                         var unknown = session.Status == "unknown"
                             ? await _store.SessionInputs.FindUnresolvedAsync(sessionId, CancellationToken.None).ConfigureAwait(false) : null;
                         SessionItemDto? boundary = mode == "reset_context" ? new(0, sessionId, null, "epoch_boundary",
@@ -332,6 +333,7 @@ public sealed partial class TrackActor
                         compacted = compacted with
                         {
                             NativeThreadId = current.NativeThreadId ?? prep.OldAgentSession.NativeThreadId,
+                            HasItems = true,
                             Status = "idle",
                             LastNotifiableTurnAtMs = Math.Max(current.LastNotifiableTurnAtMs ?? 0, now),
                             UpdatedAtMs = now
@@ -415,6 +417,7 @@ public sealed partial class TrackActor
                         Epoch = current.Epoch + 1,
                         NativeThreadId = null,
                         ContextUsage = null,
+                        HasItems = true,
                         Status = "idle",
                         LastNotifiableTurnAtMs = Math.Max(current.LastNotifiableTurnAtMs ?? 0, now),
                         UpdatedAtMs = now
@@ -426,6 +429,7 @@ public sealed partial class TrackActor
 
                     var latestReportMarkdown = _reportEngine.RenderMarkdown(_reports.Document, withMarkers: true);
                     var seedPrompt = BuildEpochSeedSystemPrompt(compacted, latestReportMarkdown, handoverSummary);
+                    _reports.ObserveRead(sessionId, _reports.CreateReadAnchor());
 
                     return (Session: compacted, SeedPrompt: seedPrompt);
                 }, ct).ConfigureAwait(false);

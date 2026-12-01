@@ -1,7 +1,6 @@
 import type { SessionTurnDto } from '../../../../../core/api/perga-v1.ts';
 import { useMemo, useRef } from 'react';
 import { conversationCommands } from './composer-command.ts';
-import { ChatComposer as SdkComposer, ChatComposerInput as SdkComposerInput } from '@astryxdesign/core/Chat';
 import { withFontRoleProbe } from '../../../../../tools/styles/font-role-fixture.ts';
 /* The composer, the exchange rail and the reply's type, measured against a real rendering engine. */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -10,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /* The whole cascade before the component: `thread.module.css` declares `@layer features` of its own, and whichever registers first wins. */
 import '../../../styles/entry.css';
-import { useReadingHostRef } from '../../../ui/drawer/reading-host.tsx';
+import { EmbeddedReadingHost, useReadingHostRef } from '../../../ui/drawer/reading-host.tsx';
 import { CardFrame } from '../../../ui/card-frame/public.tsx';
 import { DepthFeedback } from '../../../ui/motion/depth-feedback.tsx';
 
@@ -39,7 +38,7 @@ function registeredLayerOrder(): readonly string[] {
 }
 
 const PRODUCTION_LAYER_ORDER = [
-  'reset', 'vendor', 'tokens', 'base', 'astryx', 'ui', 'features', 'overrides',
+  'reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'overrides',
 ];
 
 /** The composer as the drawer hands it over: a card that publishes the inset
@@ -60,8 +59,7 @@ function Card() {
   );
 }
 
-/** A card with an image picked and nothing typed, which is the one state that
- *  renders the composer's own send door beside Astryx's. */
+/** A composer card with an image attachment and no text. */
 function ImageOnlyCard({ sendWaiting = false, disabled = sendWaiting }: { sendWaiting?: boolean; disabled?: boolean }) {
   return (
     <div style={{ position: 'absolute', insetBlock: 20, insetInlineEnd: 24, inlineSize: 396 }}>
@@ -103,7 +101,7 @@ const composer = () => document.querySelector<HTMLElement>('[data-nc-composer]')
 const field = () => document.querySelector<HTMLElement>('[contenteditable="true"]')!;
 const menu = () => document.querySelector<HTMLElement>('[role="listbox"]')!;
 /** The positioned box is the popover, not the listbox inside it. */
-const popover = () => menu().closest<HTMLElement>('[popover]') ?? menu();
+const popover = () => menu().closest<HTMLElement>('[data-nc-composer-suggestions]')!;
 
 async function openMenu() {
   await page.viewport(1400, 900);
@@ -112,18 +110,21 @@ async function openMenu() {
   expect(document.querySelector('[role="listbox"]')).not.toBeNull();
 }
 
-it('keeps the public flat composer border and resting material owned by the SDK', async () => {
+it('uses a borderless Drawer composer with a subtle keyboard focus highlight', async () => {
   await page.viewport(1400, 900);
   render(<Card />);
-  const actualRoot = field().closest('[data-density]')!;
-  const reference = render(<SdkComposer density="compact" elevation="none" onSubmit={vi.fn()} input={<SdkComposerInput />} />);
-  const expectedRoot = reference.container.querySelector('[data-density]')!;
-  const actual = getComputedStyle(actualRoot.firstElementChild!);
-  const expected = getComputedStyle(expectedRoot.firstElementChild!);
-  expect(actual.borderTopStyle).toBe(expected.borderTopStyle);
-  expect(actual.borderTopWidth).toBe(expected.borderTopWidth);
-  expect(actual.borderTopColor).toBe(expected.borderTopColor);
-  expect(actual.boxShadow).toBe(expected.boxShadow);
+  const body = field().closest('[data-nc-composer-surface]')!;
+  const style = getComputedStyle(body);
+  expect(style.borderTopWidth).toBe('0px');
+  expect(style.outlineStyle).toBe('none');
+  expect(style.boxShadow).toBe('none');
+  await page.elementLocator(body).hover();
+  expect(style.boxShadow).toBe('none');
+  await userEvent.keyboard('{Tab}');
+  await expect.element(page.getByRole('combobox', { name: 'Message' })).toHaveFocus();
+  expect(style.borderTopWidth).toBe('0px');
+  expect(style.outlineStyle).toBe('none');
+  expect(style.boxShadow).not.toBe('none');
 });
 
 describe('the / command menu, as the engine lays it out', () => {
@@ -139,14 +140,23 @@ describe('the / command menu, as the engine lays it out', () => {
     expect(lid.width).toBeGreaterThan(100);
     expect(Math.round(lid.left - box.left)).toBe(inset);
     expect(Math.round(box.right - lid.right)).toBe(inset);
-    expect(Math.round(lid.bottom)).toBeLessThanOrEqual(Math.round(box.top + inset) + 1);
+    const surface = field().closest('[data-nc-composer-surface]')!.getBoundingClientRect();
+    expect(Math.round(lid.top)).toBeGreaterThanOrEqual(Math.round(surface.bottom) - 1);
   });
 
-  /* `--color-background-popover` and `--shadow-low` are Astryx's internal names; Astryx paints them on the popover's child, not the `[popover]` box. */
+  it('opens above the writing surface when it is docked at the bottom', async () => {
+    await page.viewport(1400, 900);
+    render(<div style={{ position: 'fixed', insetBlockEnd: 20, insetInlineEnd: 24, inlineSize: 396 }}>
+      <ChatComposer commands={conversationCommands({ newConversation: vi.fn() })} onSend={vi.fn()} />
+    </div>);
+    await typeInto(field(), '/');
+    const surface = field().closest('[data-nc-composer-surface]')!.getBoundingClientRect();
+    await expect.poll(() => Math.round(popover().getBoundingClientRect().bottom)).toBeLessThanOrEqual(Math.round(surface.top) + 1);
+  });
+
   it('paints the menu on --paper with the float shadow, not on a fallback surface', async () => {
     await openMenu();
-    /* `[popover]` itself is transparent; Astryx paints the box inside it. */
-    const surface = popover().firstElementChild as HTMLElement;
+    const surface = popover();
     const painted = getComputedStyle(surface);
 
     const probe = document.createElement('div');
@@ -164,21 +174,20 @@ describe('the / command menu, as the engine lays it out', () => {
     probe.remove();
   });
 
-  /* Send uses a Perga-owned class for its chip fill while Stop stays on Astryx's secondary fill. */
-  it('fills Send with the chip surface rather than Astryx\'s accent', async () => {
+  it('uses the accent for Send when the draft can be sent', async () => {
     await page.viewport(1400, 900);
     render(<Card />);
     await typeInto(field(), 'Ship it');
     const send = document.querySelector<HTMLElement>('button[aria-label="Send"]')!;
 
     const probe = document.createElement('div');
-    probe.style.backgroundColor = 'var(--surface-chip)';
+    probe.style.backgroundColor = 'var(--accent)';
     document.body.append(probe);
     expect(getComputedStyle(send).backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
     probe.remove();
   });
 
-  it('turns Send into a spinner on the same round chip while a pressed message waits to go', async () => {
+  it('turns Send into a spinner on the same button while a pressed message waits to go', async () => {
     await page.viewport(1400, 900);
     /* The same composer, disabled as it is while the message waits, showing Send. */
     const view = render(<ImageOnlyCard disabled />);
@@ -202,11 +211,12 @@ describe('the / command menu, as the engine lays it out', () => {
     const box = waiting.getBoundingClientRect();
     expect([box.width, box.height, box.right]).toEqual([send.width, send.height, send.right]);
     expect(screen.queryByText(/^(Sending…|正在发送…)$/)).toBeNull();
-    expect(parseFloat(getComputedStyle(waiting).borderTopLeftRadius)).toBeGreaterThanOrEqual(box.height / 2);
+    const waitingStyle = getComputedStyle(waiting);
+    expect(waitingStyle.borderRadius).toBe(waitingStyle.getPropertyValue('--radius-pill').trim());
     const probe = document.createElement('div');
-    probe.style.backgroundColor = 'var(--surface-chip)';
+    probe.style.backgroundColor = 'var(--surface-companion)';
     document.body.append(probe);
-    expect(getComputedStyle(waiting).backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
+    expect(waitingStyle.backgroundColor).toBe(getComputedStyle(probe).backgroundColor);
     probe.remove();
     view.rerender(<ImageOnlyCard disabled />);
     const settledNodes = [...control.querySelectorAll('*')];
@@ -242,7 +252,7 @@ describe('the / command menu, as the engine lays it out', () => {
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   });
 
-  it('paints the composer\'s own send door in Send\'s material and on its baseline', async () => {
+  it('paints the image send action in the shared material and centers it beside Send', async () => {
     await page.viewport(1400, 900);
     render(<ImageOnlyCard />);
 
@@ -260,9 +270,9 @@ describe('the / command menu, as the engine lays it out', () => {
 
     const doorBox = door.getBoundingClientRect();
     const sendBox = send.getBoundingClientRect();
-    expect(doorBox.height).toBe(sendBox.height);
-    expect(Math.abs(doorBox.top - sendBox.top)).toBeLessThan(1);
-    expect(doorBox.right).toBeLessThanOrEqual(sendBox.left + 1);
+    expect(doorBox.height).toBe(parseFloat(painted.getPropertyValue('--control-h-lg')));
+    expect(doorBox.top + doorBox.height / 2).toBeCloseTo(sendBox.top + sendBox.height / 2);
+    expect(sendBox.left - doorBox.right).toBe(8);
   });
 
   /* `check-contrast.mjs` does not read this stylesheet, so the 4.5:1 this text needs has no gate of its own. */
@@ -533,7 +543,7 @@ function RailPane({ turns, lastSessionTurn = null, paneHeight = 400, conversatio
             style={{ blockSize: paneHeight, flex: 'none' }}
           >
             <div className={drawerStyles.bodyInner} data-nc-rail-pane-inner="">
-              <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={turns} lastSessionTurn={lastSessionTurn} />
+              <ChatThread canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={turns} lastSessionTurn={lastSessionTurn} />
             </div>
           </div>
         </CardFrame>
@@ -565,6 +575,18 @@ async function frame() {
 }
 
 describe('the structured system disclosure in a real engine', () => {
+  it('puts quiet memory notices on the same left rail as execution', async () => {
+    const memory: ConversationSystemEntry = { id: 'memory', author: 'system', label: 'Memory context loaded', text: 'Memory context loaded (2 entries).', quiet: true, atMs: 1 };
+    const activity: ConversationActivity = { id: 'tool', author: 'activity', verb: 'Read', target: 'file', state: 'done', durationMs: null, detail: 'Tool result', tool: null, atMs: 2 };
+    render(<RailPane turns={[memory, activity]} />);
+    await frame();
+    const notice = screen.getByText('Memory context loaded', { exact: true });
+    const tool = screen.getByText('Read', { exact: true });
+    expect(screen.getByText('2 entries').checkVisibility()).toBe(true);
+    expect(getComputedStyle(notice).textAlign).not.toBe('center');
+    expect(Math.abs(notice.getBoundingClientRect().left - tool.getBoundingClientRect().left)).toBeLessThan(1);
+  });
+
   it('keeps system notices independent from neighboring tool calls and marks them as system notices', async () => {
     const activity: ConversationActivity = { id: 'tool', author: 'activity', verb: 'Read', target: 'file', state: 'done', durationMs: null, detail: 'Tool result', tool: null, atMs: 0 };
     const notices: ConversationSystemEntry[] = [
@@ -592,7 +614,7 @@ describe('the structured system disclosure in a real engine', () => {
     render(<RailPane turns={[system]} />);
     await frame();
     const button = screen.getByRole('button', { name: /Long system update/ });
-    const icon = [...button.querySelectorAll<HTMLElement>('[data-size="xsm"]')].at(-1)!;
+    const icon = button.querySelector('[data-nc-spring-rotation] svg')!;
     expect(icon.getBoundingClientRect().right).toBeLessThanOrEqual(button.getBoundingClientRect().right);
     expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
   });
@@ -629,7 +651,7 @@ describe('the structured system disclosure in a real engine', () => {
     await frame();
 
     const details = document.querySelector<HTMLElement>('[data-nc-turn="system"]')!;
-    const summary = details.querySelector<HTMLElement>('[role="button"]')!;
+    const summary = details.querySelector<HTMLElement>('button')!;
     expect(summary.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
 
     summary.focus();
@@ -660,21 +682,20 @@ describe('a failed turn in a real engine', () => {
     const outcome = outcomes[0];
     expect(outcome.dataset['ncTurnOutcome']).toBe('failed');
     expect(screen.getByText('Turn failed', { exact: true }).checkVisibility()).toBe(true);
-    const disclosure = screen.getByRole('button', { name: /^Turn failed(?: ·|$)/, expanded: false });
-    disclosure.focus();
-    await userEvent.keyboard('{Enter}');
-    expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+    const label = screen.getByText('Turn failed', { exact: true });
+    expect(getComputedStyle(outcome).borderInlineStartWidth).toBe('2px');
     const message = within(outcome).getByText(failed.text!);
     expect(message.textContent).toBe(failed.text);
     expect(message.checkVisibility()).toBe(true);
-    const labelBox = disclosure.getBoundingClientRect();
+    const labelBox = label.getBoundingClientRect();
     const messageBox = message.getBoundingClientRect();
     expect(messageBox.top).toBeGreaterThanOrEqual(labelBox.bottom);
     expect(messageBox.width).toBeLessThanOrEqual(outcome.getBoundingClientRect().width + 1);
     expect(messageBox.height).toBeGreaterThan(Number.parseFloat(getComputedStyle(message).lineHeight) * 1.5);
     rerender(<RailPane turns={[you, failed, { ...you, id: 'you-2' }, completed]} lastSessionTurn={{ id: 'turn-2', sessionId: 'chat', turnIndex: 2, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} />);
     expect(document.querySelectorAll('[data-nc-current-meta]')).toHaveLength(1);
-    expect(screen.getByText('Done', { exact: true }).checkVisibility()).toBe(true);
+    expect(document.querySelector('[data-nc-colophon]')).not.toBeNull();
+    expect(screen.queryByText('Done')).toBeNull();
     expect(screen.queryByText(failed.text!)).toBeNull();
   });
 });
@@ -859,6 +880,7 @@ describe('the exchange rail, as the engine lays it out', () => {
     await page.viewport(1400, 900);
     render(<RailPane turns={railTurns(8)} />);
     await frame();
+    await userEvent.keyboard("{Tab}");
     dots()[0].focus();
     await frame();
 
@@ -1079,7 +1101,6 @@ describe('the exchange rail, as the engine lays it out', () => {
       expect(preview).not.toBeNull();
       const popup = preview!.closest('[popover]')!;
       expect(popup.getBoundingClientRect().width).toBeLessThanOrEqual(272);
-      expect(getComputedStyle(popup).animationDuration).toBe('0.1s');
       expect(preview!.querySelector('div')?.textContent).toBe('Prompt 2');
       expect(dots()[2].getBoundingClientRect().height).toBe(20);
       await userEvent.hover(dots()[3]);
@@ -1264,9 +1285,8 @@ describe('the exchange rail, as the engine lays it out', () => {
     expect(railPreview()).toBeNull();
 
     const enter = (pointerType: string) => {
-      dots()[3].dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType }));
-      railTrack().dispatchEvent(new PointerEvent('pointerenter', { pointerType }));
-      railTrack().dispatchEvent(new MouseEvent('mouseenter'));
+      fireEvent.pointerOver(dots()[3], { pointerType });
+      fireEvent.mouseEnter(railTrack());
     };
 
     enter('touch');
@@ -1652,7 +1672,7 @@ describe('the exchange rail, as the engine lays it out', () => {
     const onClose = vi.fn();
     render(<div style={{ position: 'relative', blockSize: 600, inlineSize: 900 }}>
       <Drawer open title="Ship the rewrite" onClose={onClose}>
-        <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
+        <ChatThread canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
         <textarea aria-label="Preview test composer" />
       </Drawer>
     </div>);
@@ -1694,7 +1714,7 @@ describe('the exchange rail, as the engine lays it out', () => {
     function Harness({ open }: { open: boolean }) {
       return (
         <Drawer open={open} title="Ship the rewrite" onClose={() => {}}>
-          <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
+          <ChatThread canContinue={false} cards={{}} stalled={false} conversation={railConversation()} turns={railTurns(8)} />
         </Drawer>
       );
     }
@@ -1797,12 +1817,12 @@ describe('the reply’s type, through shared markdown', () => {
     return snapshot;
   }
 
-  it('paints the reply in the report’s serif at the drawer’s step, not Astryx’s body sans', () => {
+  it('paints the reply with compact reading typography', () => {
     render(<RailPane turns={MARKDOWN_REPLY} />);
     const painted = getComputedStyle(paintedParagraph());
 
     const wanted = probe({
-      font: 'var(--type-reading)',
+      font: 'var(--type-prose-compact)',
     });
     expect(painted.fontFamily).toBe(wanted.fontFamily);
     expect(painted.fontSize).toBe(wanted.fontSize);
@@ -1811,7 +1831,6 @@ describe('the reply’s type, through shared markdown', () => {
     expect(painted.fontFamily).not.toBe(probe({ fontFamily: 'var(--font-sans)' }).fontFamily);
   });
 
-  /* Headings take `--font-family-heading`, which the app-wide bridge maps to the display sans. */
   it.each([390, 1440])('paints reply text and headings in the same serif at %ipx', async (width) => {
     await page.viewport(width, 900);
     render(<RailPane turns={MARKDOWN_REPLY} />);
@@ -1819,11 +1838,11 @@ describe('the reply’s type, through shared markdown', () => {
 
     expect(heading.fontFamily).toBe(probe({ fontFamily: 'var(--font-serif)' }).fontFamily);
     expect(getComputedStyle(paintedParagraph()).fontFamily).toBe(heading.fontFamily);
-    expect(heading.fontFamily).not.toBe(probe({ fontFamily: 'var(--font-display)' }).fontFamily);
+    expect(heading.fontFamily).not.toBe(probe({ fontFamily: 'var(--font-sans)' }).fontFamily);
   });
 });
 
-/* A lone call is Astryx's single-call row, the same row a group draws; jsdom computes no layout, so only this tier can count rows. */
+/* Lone and grouped tool calls share a row. The layout assertions need a browser. */
 describe('a lone tool call’s row, as the engine lays it out', () => {
   /** `clip()` cuts at `ACTIVITY_TARGET_MAX`, so 64 characters is the widest noun that can reach this component. */
   const LONG_TARGET = 'cargo clippy --workspace --all-targets --all-features -- -D war…';
@@ -1839,8 +1858,8 @@ describe('a lone tool call’s row, as the engine lays it out', () => {
   /** Each lone call's element: the transcript child that carries the call's target. */
   const runOf = (target: string) => [...document.querySelectorAll<HTMLElement>('[data-nc-thread] > [data-nc-entry]')]
     .find((element) => element.textContent?.includes(target))!;
-  /** The painted text, not Astryx's visually hidden status announcement. */
-  const painted = (run: HTMLElement, text: string) => [...run.querySelectorAll<HTMLElement>('span')]
+  /** The visible row text. */
+  const painted = (run: HTMLElement, text: string) => [...run.querySelectorAll<HTMLElement>('span, code')]
     .find((span) => span.textContent === text && span.getBoundingClientRect().width > 1)!;
 
   /** Same row when vertical extents overlap, not when tops are equal: the spans are set in different families and aligned on their baselines. */
@@ -1927,19 +1946,34 @@ function contrast(a: string, b: string): number {
 }
 
 
-describe('Send and Stop circular contours', () => {
-  it.each(['Send', 'Stop'] as const)('keeps %s full even inside the concentric composer radius', async (label) => {
+describe('Send and Stop contours', () => {
+  it.each(['Send', 'Stop'] as const)('keeps %s circular and evenly inset from the composer corner', async (label) => {
     await page.viewport(1180, 800);
     render(label === 'Send' ? <Card /> : <ChatComposer commands={conversationCommands({ newConversation: vi.fn() })} onSend={vi.fn()} onStop={vi.fn()} />);
     const button = await page.getByRole('button', { name: label, exact: true }).findElement();
     const box = button.getBoundingClientRect();
-    expect(box.width).toBe(box.height);
-    expect(getComputedStyle(button).borderRadius).toBe('999px');
+    expect([box.width, box.height]).toEqual([28, 28]);
+    const buttonStyle = getComputedStyle(button);
+    expect(buttonStyle.borderRadius).toBe(buttonStyle.getPropertyValue('--radius-pill').trim());
+    const surface = button.closest('[data-nc-composer-surface]')!;
+    expect(getComputedStyle(surface).borderBottomRightRadius).toBe('16px');
+    const corner = surface.getBoundingClientRect();
+    expect([corner.right - box.right, corner.bottom - box.bottom]).toEqual([8, 8]);
   });
 });
 
 
 describe('Mobile conversation contours', () => {
+  it('keeps the mobile composer borderless and without an outline on keyboard focus', async () => {
+    await page.viewport(390, 844);
+    render(<ChatComposer layout="mobile" onSend={vi.fn()} />);
+    await userEvent.keyboard('{Tab}');
+    await expect.element(page.getByLabelText('Message', { exact: true })).toHaveFocus();
+    const body = field().closest('[data-nc-composer-surface]')!;
+    expect(getComputedStyle(body).borderTopWidth).toBe('0px');
+    expect(getComputedStyle(body).outlineStyle).toBe('none');
+  });
+
   it('keeps the real chat composer and message radius rounded on the full mobile page', async () => {
     await page.viewport(390, 844);
     render(<Drawer open title="A very long conversation title that must remain within the mobile header"
@@ -1949,9 +1983,9 @@ describe('Mobile conversation contours', () => {
     const drawer = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
     await Promise.all(drawer.getAnimations().map((animation) => animation.finished));
     const input = await page.getByRole('textbox', { name: 'Message' }).findElement();
-    const composer = input.closest('[data-density]')!.firstElementChild!;
-    expect(getComputedStyle(composer).borderRadius).toBe('16px');
-    expect(getComputedStyle(composer).backgroundColor).not.toBe(getComputedStyle(drawer).backgroundColor);
+    const composer = input.closest('[data-nc-composer-surface]')!;
+    expect(getComputedStyle(composer).borderRadius).toBe('12px');
+    expect(getComputedStyle(composer).boxShadow).toBe('none');
     expect(getComputedStyle(drawer).getPropertyValue('--radius-chat').trim()).toBe('16px');
     const heading = await page.getByRole('heading', { name: /^A very long conversation/ }).findElement();
     withFontRoleProbe('--type-page-title', heading.closest('header')!, expected => {
@@ -1966,7 +2000,7 @@ it('paints persisted mention pills in a narrow transcript', async () => {
   await page.viewport(414, 896);
   const text = 'see @`tag:部署` @`/研发/Deploy notes/report.md` '
     + '@`/研发/Deploy notes/report.md#b_1a2b`';
-  render(<div style={{ width: 320 }}><ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  render(<div style={{ width: 320 }}><ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={railConversation()}
     turns={[{ id: 'mention-turn', author: 'you', text, atMs: 1 }]} /></div>);
   await expect.element(page.getByText('#部署', { exact: true })).toBeVisible();
@@ -1984,7 +2018,7 @@ it('keeps long mention pills inside a narrow transcript', async () => {
   await page.viewport(414, 896);
   const name = 'Very long report name '.repeat(12);
   const tag = '部署'.repeat(32);
-  render(<div style={{ width: 320 }}><ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  render(<div style={{ width: 320 }}><ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={railConversation()}
     turns={[{ id: 'long-mention', author: 'you',
       text: '@`/研发/' + name + '/report.md` @`tag:' + tag + '`', atMs: 1 }]} /></div>);
@@ -1997,6 +2031,35 @@ it('keeps long mention pills inside a narrow transcript', async () => {
   }
   await page.screenshot({ path: '../../../../../test-results/planner-long-mentions.png' });
   await page.viewport(1280, 720);
+});
+
+it.each(['drawer', 'embedded'] as const)('matches the sent message and composer surfaces in %s chat', async (host) => {
+  await page.viewport(1280, 800);
+  const thread = <ChatThread canContinue={false} cards={{}} stalled={false}
+    conversation={railConversation()} turns={railTurns(1, 0)} />;
+  const footer = <ChatComposer onSend={vi.fn()} />;
+  render(host === 'drawer'
+    ? <Drawer open title="Review" onClose={vi.fn()} footer={footer}>{thread}</Drawer>
+    : <EmbeddedReadingHost id="c1" label="Review" hidden={false} footer={footer}>{thread}</EmbeddedReadingHost>);
+
+  const message = await page.getByText('Ask 0', { exact: true }).findElement();
+  expect(message.matches('[data-nc-turn="you"]')).toBe(true);
+  const composerSurface = field().closest('[data-nc-composer-surface]')!;
+  const rail = document.body.appendChild(document.createElement('span'));
+  rail.style.backgroundColor = 'var(--surface-rail)';
+  const root = document.documentElement;
+  const previousTheme = root.getAttribute('data-theme');
+  try {
+    for (const theme of ['light', 'dark']) {
+      root.dataset.theme = theme;
+      const expected = getComputedStyle(rail).backgroundColor;
+      expect(getComputedStyle(composerSurface).backgroundColor, theme).toBe(expected);
+      expect(getComputedStyle(message).backgroundColor, theme).toBe(expected);
+    }
+  } finally {
+    if (previousTheme === null) root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', previousTheme);
+  }
 });
 
 it('renders three distinct command icons and runs compact by keyboard', async () => {
@@ -2027,9 +2090,9 @@ it('keeps mobile reply paragraphs spaced and native list markers indented', asyn
     text: 'First paragraph.\n\nSecond paragraph.\n\n- Bullet\n  - Nested bullet\n\n1. Numbered',
   }]} />);
   const reply = replies()[0];
-  const paragraphs = reply.querySelectorAll('p');
-  expect(getComputedStyle(paragraphs[0]).marginBlockStart).toBe('0px');
-  expect(getComputedStyle(paragraphs[1]).marginBlockStart).toBe('12px');
+  const [first, second] = reply.querySelectorAll('p');
+  const paragraphGap = second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
+  expect(paragraphGap).toBeCloseTo(8);
   for (const list of reply.querySelectorAll('ul, ol')) {
     expect(getComputedStyle(list).paddingInlineStart).toBe('24px');
     expect(list.firstElementChild!.getBoundingClientRect().left - list.getBoundingClientRect().left).toBeGreaterThanOrEqual(24);

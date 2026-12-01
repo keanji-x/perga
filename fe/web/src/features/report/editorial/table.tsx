@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { BuiltinTableView } from '../../../../../core/domain/report-editorial.ts';
+import { Prose } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import styles from './editorial.module.css';
 
@@ -19,7 +20,7 @@ export function EditorialTable({
   return (
     <div className={styles.tableRoot}>
       {payload.summary && (
-        renderMarkdown?.(payload.summary, 'table-summary') ?? <p>{text(payload.summary)}</p>
+        renderMarkdown?.(payload.summary, 'table-summary') ?? <Prose density="compact"><p>{text(payload.summary)}</p></Prose>
       )}
       {payload.rows.length === 0 ? (
         <div className={styles.emptyTable} role="note">
@@ -45,17 +46,24 @@ export function EditorialTable({
                       <td key={key} data-nc-align={align}>
                         {cell == null ? '—' : typeof cell === 'string' ? text(cell) : (
                           <div className={`${styles.cellContent} ${styles.tone}`} data-nc-tone={cell.tone}>
-                            {cell.check && (
-                              <span className={styles.cellCheck} role="img" aria-label="Passed">
-                                <Icon name="check" size="sm" />
+                            <div className={styles.cellLabel}>
+                              {cell.check && (
+                                <span className={styles.cellCheck} role="img" aria-label="Passed">
+                                  <Icon name="check" size="sm" />
+                                </span>
+                              )}
+                              {cell.code && <code className={styles.cellCode}>{cell.code}</code>}
+                              <div className={styles.cellText}>
+                                {cell.markdown && renderMarkdown !== undefined
+                                  ? renderMarkdown(cell.text, `table-${index}-${key}`)
+                                  : text(cell.text)}
+                              </div>
+                            </div>
+                            {cell.meter != null && (
+                              <span className={styles.cellMeter} aria-hidden="true">
+                                <span style={{ inlineSize: `${Math.round(cell.meter * 100)}%` }} />
                               </span>
                             )}
-                            {cell.code && <code className={styles.cellCode}>{cell.code}</code>}
-                            <div className={styles.cellText}>
-                              {cell.markdown && renderMarkdown !== undefined
-                                ? renderMarkdown(cell.text, `table-${index}-${key}`)
-                                : text(cell.text)}
-                            </div>
                             {cell.tag && <span className={styles.cellTag}>{text(cell.tag)}</span>}
                           </div>
                         )}

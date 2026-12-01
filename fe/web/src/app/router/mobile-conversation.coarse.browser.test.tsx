@@ -50,6 +50,10 @@ it('keeps the real composer drawer queue controls tappable above a floating inpu
   await expect.element(page.getByRole('dialog', { name: 'Conversation', exact: true })).toBeVisible();
   const panel = document.querySelector<HTMLElement>('[data-nc-mobile-chat-panel]')!;
   await expect.poll(() => panel.getAnimations().every(animation => animation.playState !== 'running')).toBe(true);
+  const send = await page.getByRole('button', { name: 'Send', exact: true }).findElement();
+  const { width, height } = send.getBoundingClientRect();
+  expect([width, height]).toEqual([48, 48]);
+  expect(Number.parseFloat(getComputedStyle(send).borderTopLeftRadius)).toBeGreaterThanOrEqual(width / 2);
   const control = await page.getByRole('button', { name: 'Withdraw', exact: true }).findElement();
   expect(getComputedStyle(control).pointerEvents).toBe('auto');
   await commands.tap('button[aria-label="Withdraw"]');

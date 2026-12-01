@@ -1,0 +1,12 @@
+@layer ui {
+  .stack { display: flex; }
+  .vertical { flex-direction: column; }
+  .center { align-items: center; }
+  .between { justify-content: space-between; }
+  .end { justify-content: flex-end; }
+  .wrap { flex-wrap: wrap; }
+  .gap0 { gap: var(--space-0); }
+  .gap1 { gap: var(--space-1); }
+  .gap2 { gap: var(--space-2); }
+  .gap3 { gap: var(--space-3); }
+}

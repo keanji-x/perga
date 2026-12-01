@@ -1,0 +1,13 @@
+@layer ui {
+  .badge {
+    display: inline-block;
+    max-inline-size: 100%;
+    overflow: hidden;
+    color: var(--text-2);
+    font: var(--type-metadata);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+}

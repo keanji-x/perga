@@ -92,7 +92,7 @@ describe('extractEffectiveLayerOrder', () => {
   it('records first-come top-level registration across statements, blocks, @import layer(), and @media wrappers', () => {
     const sheets = [
       '@import "./a.css" layer(reset); @media screen { @layer vendor.sub { .x {} } }',
-      '@layer tokens, base; @layer astryx { @layer astryx-base { .btn {} } }',
+      '@layer tokens, base; @layer vendor { @layer example { .btn {} } }',
       '@layer ui.card { .c {} } @layer features { @layer components { .p {} } } @layer overrides {}',
     ];
     expect(extractEffectiveLayerOrder(sheets)).toEqual([...EXPECTED_LAYER_ORDER]);
@@ -156,7 +156,7 @@ describe('auditBuiltCascadeOrder', () => {
         '@layer vendor{}',
         '@layer tokens{}',
         '@layer base{h1{font-size:inherit}}',
-        '@layer astryx{@layer astryx-base{}}',
+        '@layer vendor{@layer example{}}',
         '@layer ui{._content{padding-inline-start:28px}}',
         '@layer features{}',
         '@layer overrides{}',
@@ -164,7 +164,7 @@ describe('auditBuiltCascadeOrder', () => {
     });
     const violations = auditBuiltCascadeOrder(dir, EXPECTED_LAYER_ORDER);
     expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain('got [ui, reset, vendor, tokens, base, astryx, features, overrides]');
+    expect(violations[0]).toContain('got [ui, reset, vendor, tokens, base, features, overrides]');
   });
 
   it('rejects an inline <style> tag that registers a layer before the linked bundle', () => {
@@ -174,7 +174,7 @@ describe('auditBuiltCascadeOrder', () => {
     });
     const violations = auditBuiltCascadeOrder(dir, EXPECTED_LAYER_ORDER);
     expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain('got [features, reset, vendor, tokens, base, astryx, ui, overrides]');
+    expect(violations[0]).toContain('got [features, reset, vendor, tokens, base, ui, overrides]');
   });
 
   it('rejects subset, extra/unknown, anonymous, and invalid comma-list layer outcomes', () => {

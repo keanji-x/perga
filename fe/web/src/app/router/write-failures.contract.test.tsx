@@ -15,7 +15,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { withReadReceipts } from '../providers/read-receipts-fixture.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
 const area = { id: 'c1', name: 'One', color: '#123456', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 };
@@ -50,7 +49,7 @@ function renderApp(path: string, write: (request: ApiRequest, world: World) => P
     return Promise.resolve(ok([]));
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
     <RouterProvider router={router} />
@@ -63,11 +62,11 @@ const lost = (): Promise<ApiTransportResponse> => Promise.reject(new Error('sock
 async function rail() { return screen.findByRole('navigation', { name: 'Workspace' }); }
 async function trackMenu(item: string) {
   await userEvent.click(await screen.findByRole('button', { name: 'Track actions for Reliable' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: item }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }));
 }
 async function areaMenu(item: string) {
   await userEvent.click(await screen.findByRole('button', { name: 'Area actions for One' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: item }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }));
 }
 async function deleteFromRail() {
   await userEvent.click(await within(await rail()).findByRole('button', { name: 'Delete Reliable' }));
@@ -81,7 +80,7 @@ describe('a lost answer shows the write’s fixed state, never transport text', 
   const surfaces: ReadonlyArray<readonly [string, string, () => Promise<void>, string]> = [
     ['sidebar pin', '/', async () => {
       await userEvent.click(await within(await rail()).findByRole('button', { name: 'Actions for track Reliable' }));
-      await userEvent.click(screen.getByRole('menuitem', { name: 'Pin globally' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Pin globally' }));
     }, 'The pin change is unconfirmed.'],
     ['rename', '/track/w1', async () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Rename track' }));
@@ -96,11 +95,11 @@ describe('a lost answer shows the write’s fixed state, never transport text', 
       await userEvent.type(screen.getByRole('textbox', { name: 'Type One to confirm.' }), 'One');
       await userEvent.click(screen.getByRole('button', { name: 'Delete area' }));
     }, 'The delete is unconfirmed.'],
-    ['card delete', '/track/w1', async () => {
-      await screen.findByRole('region', { name: 'Workbench' });
+    ['terminal delete', '/track/w1', async () => {
+      await screen.findByRole('region', { name: 'Terminals' });
       await userEvent.click(await screen.findByRole('button', { name: /^Build log/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete card Build log' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Delete card' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete terminal Build log' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Delete terminal' }));
     }, 'The delete is unconfirmed.'],
     ['area edit', '/', async () => {
       await areaMenu('Edit area');
@@ -159,25 +158,25 @@ describe('a DELETE retried after a lost answer and answered 404 is done', () => 
     expect(writes.map((request) => `${request.method} ${request.path}`)).toEqual(['DELETE /api/v1/tracks/w1', 'DELETE /api/v1/tracks/w1']);
   });
 
-  /* #2131 S2: the board draws the cached detail, so a done delete drops the card there rather than waiting for a read. */
-  it('drops the card from the board before any read answers', async () => {
+  /* #2131 S2: the inventory draws the cached data, so a done delete drops the terminal there rather than waiting for a read. */
+  it('drops the terminal from the inventory before any read answers', async () => {
     let attempt = 0;
     const { writes } = renderApp('/track/w1', (_request, world) => {
       attempt += 1;
       if (attempt === 1) return lost();
       world.stale = true;
-      return Promise.resolve({ status: 404, statusText: 'Not Found', body: { error: 'card not found', code: 'not_found' } });
+      return Promise.resolve({ status: 404, statusText: 'Not Found', body: { error: 'terminal not found', code: 'not_found' } });
     });
     const deleteCard = async () => {
-      await screen.findByRole('region', { name: 'Workbench' });
+      await screen.findByRole('region', { name: 'Terminals' });
       await userEvent.click(await screen.findByRole('button', { name: /^Build log/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete card Build log' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Delete card' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete terminal Build log' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Delete terminal' }));
     };
     await deleteCard();
-    const dialog = screen.getByRole('dialog', { name: 'Delete this card?' });
+    const dialog = screen.getByRole('dialog', { name: 'Delete this terminal?' });
     expect((await within(dialog).findByRole('alert')).textContent).toContain('The delete is unconfirmed.');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete card' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete terminal' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Build log/ })).toBeNull());
     expect(screen.queryAllByRole('alert').map((alert) => alert.textContent)).toEqual([]);
     expect(writes.map((request) => `${request.method} ${request.path}`)).toEqual(['DELETE /api/v1/tracks/w1/terminals/k1', 'DELETE /api/v1/tracks/w1/terminals/k1']);

@@ -23,14 +23,7 @@ public sealed partial class PergaKernelService
             ? await ReadCreatedTrackAsync(existingId, ct).ConfigureAwait(false)
             : await CreateFlowTrackAsync(parent, parentLead, action, creationKey, firstInput, ct).ConfigureAwait(false);
 
-        try
-        {
-            await Actors.GetOrActivate(child.Track.Id).WarmWorkspaceAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Trace.TraceWarning("Could not warm spawned Track {0}: {1}", child.Track.Id, ex.Message);
-        }
+        await WarmCreatedTrackAsync(child.Track.Id).ConfigureAwait(false);
         return child.Track;
     }
 

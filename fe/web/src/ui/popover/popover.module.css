@@ -1,0 +1,24 @@
+@layer ui {
+  .popover {
+    position: relative;
+    max-block-size: var(--available-height, 100dvb);
+    padding: var(--space-1);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .close {
+    display: grid;
+    place-items: center;
+    margin-inline-start: auto;
+    inline-size: var(--control-h);
+    block-size: var(--control-h);
+    border: 0;
+    border-radius: var(--radius-highlight);
+    background: transparent;
+    color: var(--text-2);
+  }
+
+  .close:hover { background: var(--overlay-hover); }
+  .close:focus-visible { outline: var(--rule-h) solid var(--accent); }
+}

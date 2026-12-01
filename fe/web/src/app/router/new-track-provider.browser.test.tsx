@@ -11,12 +11,12 @@ import { page, userEvent } from 'vitest/browser';
 import type { ApiRequest, ApiTransportPort, ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 
 afterEach(async () => { cleanup(); await page.viewport(1280, 720); });
 
 const AREA = { id: 'c1', name: 'Work', color: '#5B8DEF', sortOrder: 1, createdAtMs: 1, updatedAtMs: 1 };
+const DSH_MODELS = ['deepseek-official/deepseek-v4-flash', 'custom-gateway/deepseek-v4-flash'];
 
 function mount(providers = ['codex', 'claude', 'opencode']) {
   const creates: ApiRequest[] = [];
@@ -31,12 +31,21 @@ function mount(providers = ['codex', 'claude', 'opencode']) {
     let body: unknown = [];
     if (request.path === '/api/v1/areas') body = [AREA];
     if (request.path.startsWith('/api/v1/bootstrap')) body = { version: 'providers', areas: [AREA], templates: [],
-      providers: providers.map(provider => ({ provider: provider === 'opencode' ? 'acp:opencode' : provider, available: true, version: 'test', models: [`${provider}-model`] })) };
+      providers: providers.map(provider => ({
+        provider: provider === 'opencode' ? 'acp:opencode' : provider,
+        available: true,
+        version: 'test',
+        models: provider === 'dsh' ? DSH_MODELS : [`${provider}-model`],
+        modelCatalog: provider === 'dsh' ? DSH_MODELS.map(model => ({
+          model, displayName: 'DeepSeek V4.1 Flash', description: 'DeepSeek', isDefault: false,
+          defaultReasoningEffort: null, supportedReasoningEfforts: [],
+        })) : undefined,
+      })) };
     if (request.path === '/api/settings') body = {};
     return { status: 200, statusText: 'OK', body };
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(), unauthorized: createUnauthorizedChannel({ enqueue: task => task() }) });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, unauthorized: createUnauthorizedChannel({ enqueue: task => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: ['/area/c1/new'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider><RouterProvider router={router} /></ThemeProvider></QueryClientProvider>);
   return { creates, requests, client };
@@ -58,7 +67,7 @@ it.each([['claude', 'Claude', 1280], ['claude', 'Claude', 390], ['opencode', 'Op
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0].body).toMatchObject({ provider: provider === 'opencode' ? 'acp:opencode' : provider, areaId: 'c1', model: `${provider}-model` });
-  expect(creates[0].body).not.toHaveProperty('first_message');
+  expect(creates[0].body).toHaveProperty('prompt', 'Plan the release');
   expect(creates[0].headers?.['Idempotency-Key']).toBeTruthy();
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
 });
@@ -68,8 +77,26 @@ it('offers only providers declared by bootstrap', async () => {
   await openModelMenu('Model: Default');
   await expect.element(page.getByRole('radio', { name: 'codex-model' })).toBeVisible();
   expect(page.getByRole('group', { name: 'Providers' }).getByRole('radio', { name: 'Claude' }).query()).toBeNull();
-  expect(requests.filter(request => request.path.includes('?provider=')).map(request => request.path))
-    .toEqual(['/api/v1/bootstrap?provider=codex']);
+  expect(requests.filter(request => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(1);
+  expect(requests.filter(request => request.path.includes('?provider='))).toHaveLength(0);
+});
+
+it('distinguishes identically named DSH models and creates a track with the selected route', async () => {
+  await page.viewport(390, 844);
+  const { creates } = mount(['codex', 'dsh', 'oar:dsh', 'claude', 'opencode', 'grok']);
+  await openModelMenu('Model: Codex Default');
+  const providers = page.getByRole('group', { name: 'Providers' });
+  await expect.element(providers.getByRole('radio', { name: 'oar:dsh', exact: true })).toBeVisible();
+  await providers.getByRole('radio', { name: 'DeepSeek Harness (DSH)', exact: true }).click();
+  const models = page.getByRole('group', { name: 'Models' });
+  await expect.element(models.getByText(DSH_MODELS[0], { exact: true })).toBeVisible();
+  await expect.element(models.getByText(DSH_MODELS[1], { exact: true })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Filter models' }).fill('custom-gateway');
+  await models.getByRole('radio', { name: /^DeepSeek V4\.1 Flash\s+custom-gateway\/deepseek-v4-flash$/ }).click();
+  await page.getByRole('combobox', { name: 'What this track should do' }).fill('Plan the release');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => creates.length).toBe(1);
+  expect(creates[0].body).toMatchObject({ provider: 'dsh', areaId: 'c1', model: 'custom-gateway/deepseek-v4-flash' });
 });
 
 it('loads newly registered providers after the managed list refreshes', async () => {
@@ -86,7 +113,8 @@ it('loads newly registered providers after the managed list refreshes', async ()
   await openModelMenu('Model: Codex Default');
   await page.getByRole('group', { name: 'Providers' }).getByRole('radio', { name: 'Grok', exact: true }).click();
   await expect.element(page.getByRole('radio', { name: 'grok-model', exact: true })).toBeVisible();
-  expect(requests.some(request => request.path === '/api/v1/bootstrap?provider=grok')).toBe(true);
+  expect(requests.filter(request => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(2);
+  expect(requests.filter(request => request.path.includes('?provider='))).toHaveLength(0);
 });
 
 function mountRichCatalog() {
@@ -157,7 +185,7 @@ function mountRichCatalog() {
     return { status: 200, statusText: 'OK', body };
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, cards: bootTestCardRuntime(), unauthorized: createUnauthorizedChannel({ enqueue: task => task() }) });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, client, unauthorized: createUnauthorizedChannel({ enqueue: task => task() }) });
   router.update({ history: createMemoryHistory({ initialEntries: ['/area/c1/new'] }) });
   render(<QueryClientProvider client={client}><ThemeProvider><RouterProvider router={router} /></ThemeProvider></QueryClientProvider>);
   return { creates };

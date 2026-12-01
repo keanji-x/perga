@@ -1,59 +1,44 @@
-import { terminalPanelItem } from '../../../../core/domain/panel-item.ts';
 import type { TrackAggregateSnapshotDto } from "../../../../core/api/perga-v1.ts";
-import { priorityConversation } from '../../../../core/domain/activity.ts';
 import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../core/domain/failure-class.ts';
-import { terminalPresentation } from '../../../../core/domain/terminal-presentation.ts';
 import { TemplateProtocolBar } from '../../features/report/template-protocol/public.tsx';
 import { useTrackClosedControl } from '../../features/track/page/closed-control.ts';
 import { TerminalWorkbenchView,useTerminalWorkbench } from '../../features/track/workbench/public.tsx';
+import { Banner } from '../../ui/banner/public.tsx';
+import { IconButton } from '../../ui/button/public.tsx';
+import { Icon } from '../../ui/icon/public.tsx';
 import { PanelModule } from '../../ui/panel-card/public.tsx';
+import { useSessionOpenIntent } from './session-open-intent.ts';
 import { trackCommandBindings } from './track-composer-command.ts';
-import { useTrackQuickOpen } from './track-file-open.tsx';
+import { useTrackFileViewer } from './use-track-file-viewer.tsx';
 
 import { useQuery } from '@tanstack/react-query';
 import {
 useRouterState
 } from '@tanstack/react-router';
-import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,type ReactNode } from 'react';
+import { useCallback,useEffect,useMemo,useRef,type ReactNode } from 'react';
 import type { ReportPreparationPort } from '../../features/report/document/preparation.ts';
 import { TrackReportRegion,useTrackReportArrival,useTrackReportPresentation } from './track-report-presentation.tsx';
-import { useTrackFileView, useTrackViews, useTrackViewState } from './track-view-state.tsx';
+import { useTrackViews, useTrackViewState } from './track-view-state.tsx';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { cardActivityOf } from '../../../../core/domain/activity.ts';
+import { priorityConversation, type TrackActivitySource } from '../../../../core/domain/activity.ts';
 import { NO_PENDING_APPROVALS } from '../../../../core/domain/approval.ts';
 import { openAsksOf } from '../../../../core/domain/ask.ts';
 import {
 agentSessionDtoToConversation
 } from '../../../../core/domain/conversation.ts';
-import { isAbsoluteFilePath, joinFilePath, parseFileLine, type ReportFileLinkTarget } from '../../../../core/domain/report-file.ts';
-import { normalizeWorkspaceDisplayPath } from '../../../../core/domain/report-file-layout.ts';
 import type { ReportSourceLinkTarget } from '../../../../core/domain/report-source.ts';
 import type { ReportLinkTarget } from '../../../../core/domain/report.ts';
 import { trackTaskInventory } from '../../../../core/domain/track-task-inventory.ts';
 import {
 toTrack,trackActivityFromSnapshot,trackDisplayTitle
 } from '../../../../core/domain/track.ts';
-import { parkedWorkerNotices,workbenchTerminalCardIds } from '../../../../core/view/track-page.ts';
 import { ReportEmpty } from '../../features/report/empty/public.tsx';
-import { FileLayoutNav, ReportFileViewer } from '../../features/report/file-viewer/public.tsx';
 import { ReportOutline } from '../../features/report/outline/public.tsx';
-import { RecentFiles } from '../../features/report/recent-files/public.tsx';
 import { reportSourcePosition,type ReportSourcePosition } from '../../features/report/source/placement.ts';
-import { CardPanelOverlay,TrackStage } from '../../features/track/grid/public.tsx';
-import {
-sameCardDraft,
-type CardDraft,type KeyedCardBody
-} from '../../features/track/new-card/create.ts';
-import { TrackPage, type TrackPageProps } from '../../features/track/page/public.tsx';
-import type {
-CardHostItem
-} from '../../systems/cards/public.js';
-import {
-createCardHost,partitionTrackCards
-} from '../../systems/cards/public.js';
-import { DELETE_CARD_COPY } from '../../features/track/delete-copy.ts';
+import { TrackPage } from '../../features/track/page/public.tsx';
+import { DELETE_TERMINAL_COPY } from '../../features/track/delete-copy.ts';
 import { DeleteConfirmDialog,useDeleteConfirm } from '../../ui/operation-feedback/public.tsx';
 import type { ReturnFocusKey } from '../../ui/return-focus/public.ts';
 import { useState } from '../../ui/state/public.ts';
@@ -61,8 +46,7 @@ import { useCompactViewport } from '../../ui/viewport/public.ts';
 import {
 useConversationCommands
 } from '../conversations/public.tsx';
-import { createDirectoryLister,createTrackCardFilesPort,createTrackWorkspaceFilesPort } from '../providers/directory.ts';
-import { mintIdempotencyKey,useKeyedIntent } from '../providers/idempotency-key.ts';
+import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 import { useReadReceipts } from '../providers/read-receipts.tsx';
 import {
 type RecentFileHistory
@@ -71,8 +55,7 @@ import { useTrackConversationMutations } from '../providers/track-conversation-m
 import { useTrackMutations } from '../providers/track-mutations.ts';
 import { trackToolsQueryOptions } from '../providers/track-queries.ts';
 import { areaListQueryOptions } from '../providers/workspace-queries.ts';
-import { useUiPreferences } from '../providers/ui-preferences.tsx';
-import { useMobileHeaderActionsHost,useMobileHeaderTitleHost } from '../shell/public.tsx';
+import { useMobileHeaderActionsHost,useMobileHeaderTitleHost,useRegisterActiveSearchTrack } from '../shell/public.tsx';
 import { mobileBackLabel, useMobileShellBack } from './mobile-back.ts';
 import { visibleAreas } from '../../../../core/domain/area.ts';
 import { useHistoryReturnFocus, useHistoryTrack } from './app-history.tsx';
@@ -81,30 +64,27 @@ import dailyStyles from './daily-planner.module.css';
 import { deriveEmptyTrackCenter, type CenteredStagePresentation } from './centered-stage.tsx';
 import mobileChatStyles from './mobile-chat.module.css';
 import {
-cardIdFromLocation,isSameTrackEntry,renderedMobilePanel,
+isSameTrackEntry,renderedMobilePanel,
 useAppBack,useGo,useGoSameTrack,
 usePlannerOpenIntent,
-useRouteCardId,useRouteFileBackPath,useRouteFileLine,useRouteFilePath,useRouteHash,
+useRouteCardId,useRouteHash,
 useRoutePanel,
-useTrackFileNavigation,
 useTrackPanelNavigation
 } from './navigation.ts';
 import { ReportReferencePreview } from './report-reference.tsx';
 import { ReportSourceInDocument,ReportSourcePreview } from './report-source.tsx';
 import { useTrackTemplateViews } from './report-views.ts';
 
-import { useNewTrackCard } from '../../features/track/new-card/controller.tsx';
-import type { CardRuntime } from './card-runtime.ts';
 import { useConversationPanel } from './conversation-panel.tsx';
 export function TrackRouteBody({
-  transport, unauthorized, snapshot, memoryAreaId, trackPath, showWorkspaceIsolation = true, cardRuntime, recentFiles, reportEvidence, reportHeader, reportEmpty, panelContent, mobileReportIntro, mobileReportTitleOnScroll, prepareReport, center, workspaceWaiting = false, workspaceNotice,
+  transport, unauthorized, snapshot, snapshotReady = true, memoryAreaId, trackPath, showWorkspaceIsolation = true, recentFiles, reportEvidence, reportHeader, reportEmpty, panelContent, mobileReportIntro, mobileReportTitleOnScroll, prepareReport, center, workspaceWaiting = false, workspaceNotice,
 }: {
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   snapshot: TrackAggregateSnapshotDto;
+  snapshotReady?: boolean;
   memoryAreaId?: string | null | false;
   trackPath?: string;
-  cardRuntime: CardRuntime;
   recentFiles: RecentFileHistory;
   center?: CenteredStagePresentation;
   showWorkspaceIsolation?: boolean;
@@ -122,27 +102,20 @@ export function TrackRouteBody({
   const track = useMemo(() => toTrack(snapshot.track, trackActivityFromSnapshot(snapshot)), [snapshot]);
   useHistoryTrack(track.id);
   const isMemoryTrack = track.areaId === 'sys_memory';
+  const sessionSearchEnabled = useRegisterActiveSearchTrack({
+    trackId: track.id, areaId: track.areaId, isSystemArea: isMemoryTrack || memoryAreaId === null,
+  });
+  const sessionArrival = useSessionOpenIntent(snapshot, sessionSearchEnabled, snapshotReady);
   const canReopenTrack = !isMemoryTrack && snapshot.track.closedAtMs != null;
   const canCloseTrack = !isMemoryTrack && !canReopenTrack;
   const mobileAreaId = isMemoryTrack ? (typeof memoryAreaId === 'string' ? memoryAreaId : null) : track.areaId;
   const areasQuery = useQuery({ ...areaListQueryOptions(transport, unauthorized), enabled: mobileAreaId !== null && memoryAreaId !== false });
   const areas = visibleAreas(areasQuery.data ?? []);
-  const mobileAreaName = mobileAreaId === null ? undefined : areas.find((area) => area.id === mobileAreaId)?.name;
+  const areaName = mobileAreaId === null ? undefined : areas.find((area) => area.id === mobileAreaId)?.name;
   const alias = useMemo(() => trackPath === undefined ? undefined : { trackId: track.id, path: trackPath }, [track.id, trackPath]);
   const toolsQuery = useQuery(trackToolsQueryOptions(transport, snapshot.track.id, unauthorized));
-  const rawCards = useMemo(() => (toolsQuery.data ?? []).map((terminal, index) => terminalPanelItem(terminal, 100 + index)), [toolsQuery.data]);
+  const terminals = toolsQuery.data ?? [];
   const [centerHost, setCenterHost] = useState<HTMLDivElement | null>(null);
-  const preferences = useUiPreferences();
-  const cards = (() => {
-
-    const withPlacement = rawCards.map((card) => {
-      if (card.kind !== 'terminal') return card;
-      const visible = preferences.terminalWorkbench(track.id, card.id);
-      if (visible === null || visible === terminalPresentation(card).inWorkbench) return card;
-      return { ...card, presentation: { ...terminalPresentation(card), inWorkbench: visible } };
-    });
-    return withPlacement.some((card, index) => card !== rawCards[index]) ? withPlacement : rawCards;
-  })();
   const reportPresentation = useTrackReportPresentation(track.id, snapshot.report, prepareReport);
   const progressDisclosure = useTrackViewState(track.id, reportPresentation.presentable);
   // The same key and comparison point the rail uses: the overlay's completion
@@ -160,84 +133,30 @@ export function TrackRouteBody({
   const go = useGo(alias);
   const mobileHeaderActionsHost = useMobileHeaderActionsHost();
   const mobileHeaderTitleHost = useMobileHeaderTitleHost();
-  const { previousEntry, pop } = useAppBack(alias);
+  const { previousEntry } = useAppBack(alias);
   const shellBack = useMobileShellBack(areas, memoryAreaId === false);
   const surfaceBackEntry = isSameTrackEntry(previousEntry, track.id, alias) ? previousEntry : null;
   const surfaceBackLabel = mobileBackLabel(surfaceBackEntry, 'Report', areas);
   const goSameTrack = useGoSameTrack(alias);
-  const fileNavigation = useTrackFileNavigation(alias);
   const { openPanel, closePanel } = useTrackPanelNavigation(alias);
   const requestedCardId = useRouteCardId();
-  const rawRequestedFilePath = useRouteFilePath();
-  const requestedFilePath = requestedCardId === null ? rawRequestedFilePath : null;
-  const requestedFileLine = useRouteFileLine();
-  const backFilePath = useRouteFileBackPath(track.id, alias);
-  const fileEntryKey = useRouterState({ select: (state) => state.location.state.__TSR_key
-    ?? (state.location.state.__TSR_index === undefined ? undefined : `index:${state.location.state.__TSR_index}`) });
-  const fileView = useTrackFileView(track.id, fileEntryKey, requestedFilePath);
-  const silentFile = useRouterState({ select: (state) => state.location.state.ncFileSilent === true });
-  const fileOpenRequest = useRouterState({ select: (state) => state.location.state.ncFileOpenRequest });
-  const [resolvedFile, setResolvedFile] = useState<Readonly<{ requested: string; canonical: string }> | null>(null);
-  useEffect(() => () => { setResolvedFile(null); }, [requestedFilePath, setResolvedFile]);
-  const [recentFilePaths, setRecentFilePaths] = useState<readonly string[]>(
-    () => recentFiles.read(track.id),
-  );
-  const fileReturnFocusRef = useRef<HTMLElement | null>(null);
-  const rememberReportFile = useCallback((path: string) => {
-    setRecentFilePaths(recentFiles.record(track.id, path));
-  }, [recentFiles, setRecentFilePaths, track.id]);
-  const displayFile = resolvedFile?.requested === requestedFilePath ? resolvedFile.canonical : requestedFilePath;
-  const { openFile } = fileNavigation;
-  const openReportFile = useCallback((target: ReportFileLinkTarget, focus = true, opener: Element | null = document.activeElement) => {
-    const opened = openFile(track.id, target.path, { ...target, focus, fromPath: displayFile ?? undefined });
-    if (opened && focus && requestedFilePath === null && opener instanceof HTMLElement) {
-      fileReturnFocusRef.current = opener;
-    }
-    return opened;
-  }, [displayFile, openFile, requestedFilePath, track.id]);
-  const quickOpen = useTrackQuickOpen({
-    trackId: track.id, transport, unauthorized, recent: recentFilePaths,
-    open: openReportFile, remember: rememberReportFile,
-  });
-  const previousFilePathRef = useRef(requestedFilePath);
-  useLayoutEffect(() => {
-    const previous = previousFilePathRef.current;
-    previousFilePathRef.current = requestedFilePath;
-    if (previous === null || requestedFilePath !== null) return;
-    const opener = fileReturnFocusRef.current;
-    fileReturnFocusRef.current = null;
-    if (document.activeElement !== document.body) return;
-    // The stable region exists even when report preparation has not completed.
-    const target = opener?.isConnected === true
-      ? opener
-      : document.querySelector<HTMLElement>('section[aria-label="Track report"]');
-    target?.focus({ preventScroll: true });
-  }, [requestedFilePath]);
-  /* The URL is turned into props here: `features-no-app` keeps `TrackPage` a pure
-   * renderer. A live `?card=` wins over a hand-edited `?panel=`. */
+  const fileViewer = useTrackFileViewer({ trackId: track.id, fileRoot: track.agentCwd, alias, transport, unauthorized, recentFiles });
   const routePanel = useRoutePanel();
   /* Whether `?panel=` describes anything at all on this viewport. */
   const compactViewport = useCompactViewport();
   const mobilePanel = renderedMobilePanel(routePanel, {
     compact: compactViewport,
-    overlayOpen: requestedCardId !== null || rawRequestedFilePath !== null,
+    overlayOpen: fileViewer.path !== null,
   });
   const { rememberReturnFocus, restoreReturnFocus } = useHistoryReturnFocus(compactViewport && mobileHeaderTitleHost != null);
   const openReportArea = memoryAreaId === false ? undefined : (key: ReturnFocusKey) => {
     rememberReturnFocus(key);
     chat.close();
-    go(mobileAreaId !== null && mobileAreaName !== undefined
+    go(mobileAreaId !== null && areaName !== undefined
       ? { name: 'area', areaId: mobileAreaId } : { name: 'workspace' });
   };
-  const openMobileArea = openReportArea !== undefined && (mobileAreaName !== undefined || mobileReportTitleOnScroll)
+  const openMobileArea = openReportArea !== undefined && (areaName !== undefined || mobileReportTitleOnScroll)
     ? () => openReportArea('report-area') : undefined;
-  const cardRegistry = cardRuntime.registry;
-  const trackCardHost = useMemo(
-    () => createCardHost(cardRegistry, {
-          files: createTrackCardFilesPort(transport, unauthorized, track.id, track.agentCwd),
-        }),
-    [cardRegistry, transport, unauthorized, track.id, track.agentCwd],
-  );
   // Role and conversation metadata come directly from the aggregate sessions.
   const trackReceipts = useReadReceipts();
   const plannerCard = snapshot.sessions.find(session => session.isLead);
@@ -249,7 +168,7 @@ export function TrackRouteBody({
     && (templateViews.projection.flow.nodes.length > 0 || templateViews.projection.flow.archived.length > 0);
   const hasTrackReportContent = reportPresentation.hasBody || hasFlowContent;
   const centerLead = center === undefined && reportEmpty === undefined && !isMemoryTrack
-    && !workspaceWaiting && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
+    && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
   const effectiveCenter = center ?? (centerLead ? deriveEmptyTrackCenter(track.title) : undefined);
   const centerAvailable = effectiveCenter !== undefined && !compactViewport;
   const plannerOpenIntent = usePlannerOpenIntent(track.id);
@@ -262,47 +181,14 @@ export function TrackRouteBody({
     .toSorted((left, right) => Number(right.isLead) - Number(left.isLead)), [snapshot.sessions, trackTitle]);
   const pendingApprovals = snapshot.pendingApprovals ?? NO_PENDING_APPROVALS;
   const openAsks = useMemo(() => openAsksOf(track.attentionItems), [track.attentionItems]);
-  /* The CARDS module lists cards that have a surface; unclaimed kinds stay listed,
-   * and `originalIndex` is bound before the filter so the merge keeps item order. */
-  const panelCards = useMemo(() => {
-    const { visible, unknown } = partitionTrackCards(cardRegistry, cards);
-    return [...visible, ...unknown]
-      .sort((left, right) => left.originalIndex - right.originalIndex)
-      .map((slot) => slot.item);
-  }, [cardRegistry, cards]);
   const { report, outline } = reportPresentation;
   const reportBlocks = report?.blocks ?? null;
   const tasks = useMemo(() => trackTaskInventory(reportBlocks, snapshot.tasks), [reportBlocks, snapshot.tasks]);
-  /* Compare notices by content so unrelated task updates keep the board items stable. */
-  const noticeKey = JSON.stringify([...parkedWorkerNotices(tasks)]);
-  const notices = useMemo(() => new Map(JSON.parse(noticeKey) as [string, string][]), [noticeKey]);
-  const panelItems: readonly CardHostItem[] = useMemo(() => {
-    const { visible } = partitionTrackCards(cardRegistry, cards);
-    return [...visible]
-      .sort((left, right) => {
-        const sort = left.item.sort - right.item.sort;
-        return sort !== 0 ? sort : left.originalIndex - right.originalIndex;
-      })
-      .map((slot) => Object.freeze({
-        card: slot.card,
-        title: slot.item.title ?? slot.item.kind,
-        originalIndex: slot.originalIndex,
-        /* The same client removal capability drives the board and inventory. */
-        deletable: slot.item.removable,
-        /* The kernel's verdict for the card, from the same overlay the CARDS row reads. */
-        activity: cardActivityOf(track, slot.card.id),
-        notice: notices.get(slot.card.id) ?? null,
-      }));
-  }, [cardRegistry, cards, track, notices]);
-  const openableCards = useMemo(() => new Set(panelItems.map((item) => item.card.id)), [panelItems]);
-  const existingCardIds = useMemo(() => new Set([...cards.map(card => card.id), ...snapshot.sessions.map(session => session.id)]), [cards, snapshot.sessions]);
-  const defaultTerminalIds = useMemo(() => workbenchTerminalCardIds({ cards: panelCards, existingCardIds, tasks,
-    activity: track, openableCards }), [panelCards, existingCardIds, tasks, track, openableCards]);
-  /* `'rows'` unconditionally: an empty list with a `+` over it is the whole feature. */
+  const existingSessionIds = useMemo(() => new Set(snapshot.sessions.map(session => session.id)), [snapshot.sessions]);
   const trackViews = useTrackViews();
   if (trackViews === null) throw new Error('Terminal workbench requires TrackViewProvider');
-  const workbench = useTerminalWorkbench({ session: trackViews.terminals.forTrack(track.id), trackId: track.id, cards, defaultCardIds: defaultTerminalIds, ordinaryCardOpen: requestedCardId !== null,
-    onHide: () => { if (requestedCardId !== null && cards.some(card => card.id === requestedCardId && card.kind === 'terminal')) goSameTrack(track.id, { card: undefined }, { replace: true }); },
+  const workbench = useTerminalWorkbench({ session: trackViews.terminals.forTrack(track.id), trackId: track.id, terminals,
+    onHide: () => { if (requestedCardId !== null) goSameTrack(track.id, { card: undefined }, { replace: true }); },
     create: (body, key) => trackMutations.createTerminal(track.id, body, key),
     request: () => ({ key: mintIdempotencyKey(), body: {} }),
   });
@@ -312,16 +198,18 @@ export function TrackRouteBody({
     {
       scopeId: track.id,
       rows,
+      trackClosed: track.closedAt != null,
       defaultProvider: plannerCard === undefined ? undefined : agentSessionDtoToConversation(plannerCard).provider,
       executionTargetId: snapshot.track.executionTargetId,
       /* The track's own overlay-derived verdicts (`toTrack(detail, detailActivity)`). */
       cards: track.cards,
+      activitySources: track.activitySources,
       /* These rows are on a track the reader can be sent to, so Today may hold and
                open them; the store checks each row's `trackId` against this. */
       rememberOn: track.id,
       workspaceRoot: track.agentCwd,
-      openFile: openReportFile,
-      openFileCommand: quickOpen.command,
+      openFile: fileViewer.open,
+      openFileCommand: fileViewer.command,
       scopeOf: (conversationId) => {
         const row = rows.find(candidate => candidate.id === conversationId);
         /* `id: row.trackId`, never `track.id`: this is the line the `rememberOn`
@@ -338,7 +226,7 @@ export function TrackRouteBody({
       decideApproval: (approval, optionId) => trackMutations.decideApproval(track.id, approval, optionId),
       planner: plannerCard === undefined ? null : {
         cardId: plannerCard.id, areaId: track.areaId, memoryAreaId, asks: openAsks,
-        hideMemoryCommand: isMemoryTrack, trackClosed: track.closedAt != null,
+        hideMemoryCommand: isMemoryTrack,
         answerAsk: (askId, answers) => {
           const ask = openAsks.find(item => item.askId === askId);
           return trackMutations.answerAsk(track.id, askId, answers, ask?.questions);
@@ -348,6 +236,7 @@ export function TrackRouteBody({
     },
     {
       initialOpen: plannerInitialOpen,
+      onRevealActivitySource: revealActivitySource,
       workspace: { waiting: workspaceWaiting, notice: workspaceNotice },
       defaultRowId: effectiveCenter === undefined ? null : plannerCard?.id ?? null,
       onPresent: effectiveCenter?.onOpenAssistant,
@@ -358,68 +247,45 @@ export function TrackRouteBody({
         defaultRowOnly: centerLead, retainDefaultOnSend: centerLead,
       },
       onArchive: conversationMutations.archive,
-      terminal: { workbench, render: () => <TerminalWorkbenchView workbench={workbench} host={trackCardHost}
-        items={workbench.ordinaryHost ? [] : panelItems.filter(item => workbench.cardIds.has(item.card.id))} visible={!compactViewport && workbench.open}
-        onRemove={(id) => cardDeletion.request(id, { kind: 'surface-center' })} /> },
+      onRename: !isMemoryTrack && track.closedAt === null ? conversationMutations.rename : undefined,
+      terminal: { workbench, render: () => <TerminalWorkbenchView workbench={workbench}
+        terminals={terminals} visible={!compactViewport && workbench.open}
+        onRemove={(id) => terminalDeletion.request(id, { kind: 'surface-center' })} /> },
       showTrack: false,
       reportComposer: { ready: true, returnLabel: routePanel === 'conversations' ? 'Conversations' : 'Report' },
     },
   );
   const centerActive = chat.embeddedActive;
-  /* The cards this route can open, asked of the registry through the list the board
-   * draws. A worker card whose kind no entry claims is `unknown` and its `?card=`
-   * is bounced; its task keeps its `workerCardId` regardless, because the TASKS
-   * row looks its activity verdict up by that id. */
-  const knownCard = requestedCardId !== null
-    && panelItems.some((item) => item.card.id === requestedCardId);
-  useEffect(() => {
-    if (requestedCardId === null || !toolsQuery.isSuccess || knownCard) return;
-    // Bouncing an unopenable `?card=` must drop only that parameter: the panel,
-    // return surface and block anchor describe where the reader is.
-    goSameTrack(track.id, { card: undefined }, { replace: true });
-  }, [goSameTrack, knownCard, requestedCardId, toolsQuery.isSuccess, track.id]);
-  // A card URL is an open intent, including on reload while secondary reads are pending.
-  // Admit it once per desktop visit; ordinary rerenders must not reopen a hidden view.
+  const centeredPrimary = centerActive && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;
+  // Desktop bookmarks still reveal their terminal in the companion.
   const admittedTerminalRoute = useRef<string | null>(null);
+  const linkedTerminal = terminals.some(terminal => terminal.id === requestedCardId);
   useEffect(() => {
-    if (compactViewport || requestedCardId === null) { admittedTerminalRoute.current = null; return; }
-    if (!workbench.cardIds.has(requestedCardId) || admittedTerminalRoute.current === requestedCardId) return;
+    if (requestedCardId === null) { admittedTerminalRoute.current = null; return; }
+    if (compactViewport || (toolsQuery.isSuccess && !linkedTerminal)) {
+      goSameTrack(track.id, { card: undefined }, { replace: true });
+      return;
+    }
+    if (!linkedTerminal || admittedTerminalRoute.current === requestedCardId) return;
     admittedTerminalRoute.current = requestedCardId;
     workbench.reveal(requestedCardId);
-  }, [compactViewport, requestedCardId, workbench]);
+  }, [compactViewport, goSameTrack, linkedTerminal, requestedCardId, toolsQuery.isSuccess, track.id, workbench]);
   useEffect(() => {
     if (compactViewport || routePanel === null) return;
     goSameTrack(track.id, { panel: undefined }, { replace: true });
   }, [compactViewport, goSameTrack, routePanel, track.id]);
-  /* One confirm for both delete gestures. Nothing navigates on success: the
-   * `knownCard` effect bounces `?card=<deleted>` off the URL, and a `go()` here
-   * would race it. */
-  const cardDeletion = useDeleteConfirm(
-    (cardId, signal) => trackMutations.removeCard(track.id, cardId, signal), writeFailureText(DELETE_FAILURES, DELETE_TEXT),
+  const terminalDeletion = useDeleteConfirm(
+    (id, signal) => trackMutations.removeTerminal(track.id, id, signal), writeFailureText(DELETE_FAILURES, DELETE_TEXT),
   );
-
-  const reportFiles = useMemo(
-    () => createTrackWorkspaceFilesPort(transport, unauthorized, track.id),
-    [track.id, transport, unauthorized],
-  );
-  const cardCreation = useNewTrackCard({ registry: cardRegistry,
-    cardCreatePort: { createTerminal: (body, key) => trackMutations.createTerminal(track.id, body, key) },
-    cardIntent: useKeyedIntent<CardDraft, KeyedCardBody>(sameCardDraft),
-    directory: useMemo(() => createDirectoryLister(transport, unauthorized), [transport, unauthorized]),
-    onCreated: cardId => goSameTrack(track.id, { card: cardId }),
-    compactViewport, newTerminalSession: workbench.newSession,
-  });
-  const openableWorkerIds = useMemo(() => {
-
-    const next = new Set(openableCards);
-    for (const row of rows) next.add(row.id);
-    return next;
-  }, [openableCards, rows]);
 
   /* Every report arrival follows the current committed content boundary. */
   const arrivalAnchorId = useRouteHash();
   const reportAnchorIntent = useRouterState({ select: (state) => state.location.state.ncReportAnchorIntent });
-  useTrackReportArrival(arrivalAnchorId, reportAnchorIntent, reportPresentation.current);
+  const reportCurrent = reportPresentation.current;
+  const flowArrival = useMemo(() => reportCurrent && arrivalAnchorId?.startsWith('flow:')
+    ? { anchorId: arrivalAnchorId, intent: reportAnchorIntent } : undefined,
+  [reportCurrent, arrivalAnchorId, reportAnchorIntent]);
+  useTrackReportArrival(flowArrival === undefined ? arrivalAnchorId : null, reportAnchorIntent, reportPresentation.current);
   const openReportLink = (target: ReportLinkTarget) => {
     if (target.trackId === track.id) {
       // A report anchor opens the report itself.
@@ -433,17 +299,17 @@ export function TrackRouteBody({
   const [sourceSelection, setSourceSelection] = useState<{
     trackId: string; target: ReportSourceLinkTarget; opener: HTMLElement | null; filePath: string | null; position: ReportSourcePosition | null;
   } | null>(null);
-  if (sourceSelection !== null && sourceSelection.filePath !== requestedFilePath) setSourceSelection(null);
+  if (sourceSelection !== null && sourceSelection.filePath !== fileViewer.path) setSourceSelection(null);
   const openSource = (trackId: string, target: ReportSourceLinkTarget) => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setSourceSelection({ trackId, target, opener, filePath: requestedFilePath, position: reportSourcePosition(opener) });
+    setSourceSelection({ trackId, target, opener, filePath: fileViewer.path, position: reportSourcePosition(opener) });
   };
   const openReportSource = (target: ReportSourceLinkTarget) => { openSource(track.id, target); };
-  const linkPreview = { files: reportFiles, trackId: track.id, report,
+  const linkPreview = { files: fileViewer.files, trackId: track.id, report,
     renderSource: (target: ReportSourceLinkTarget) => <ReportSourcePreview transport={transport} trackId={track.id} target={target} unauthorized={unauthorized} />,
     renderReference: (target: ReportLinkTarget) => <ReportReferencePreview transport={transport} unauthorized={unauthorized} target={target}
       onOpenLink={openReportLink} onOpenSource={openSource}
-      onOpenFile={(owner, file) => { if (owner === track.id) openReportFile(file); else openFile(owner, file.path, file); }} />,
+      onOpenFile={fileViewer.openForTrack} />,
   };
   const sourceInsertion = sourceSelection === null ? undefined : {
     position: sourceSelection.position,
@@ -451,21 +317,29 @@ export function TrackRouteBody({
       transport={transport} unauthorized={unauthorized} selection={sourceSelection} onClose={() => { setSourceSelection(null); }} />,
   };
 
-  const closeBoard = () => {
-    if (compactViewport && surfaceBackEntry !== null && cardIdFromLocation(surfaceBackEntry) === null && pop()) return;
-    go({ name: 'track', trackId: track.id }, { replace: true });
-  };
-  const closeFile = () => { fileNavigation.closeFile(track.id); };
-
   const openReportAnchor = (blockId: string) => {
     go({ name: 'track', trackId: track.id, blockId });
   };
+  function revealActivitySource({ target }: TrackActivitySource) {
+    const sessionId = target.kind === 'workspace' ? null : target.sessionId;
+    if (sessionId != null && (target.kind === 'conversation' || rows.some(row => row.id === sessionId))) {
+      effectiveCenter?.onOpenAssistant();
+      registry.requestOpen(sessionId, { focusComposer: false });
+      return;
+    }
+    const anchor = target.kind === 'workspace' ? 'workspace-setup'
+      : target.kind === 'task' ? target.blockId : undefined;
+    if (anchor === undefined) return;
+    chat.close();
+    openReportAnchor(anchor);
+  }
   const openRelatedTrack = (trackId: string) => { go({ name: 'track', trackId }); };
 
   const openConversation = (destination: (typeof rows)[number] | undefined) => {
     if (destination === undefined) { chat.startConversation(); return; }
     chat.openConversation(destination);
   };
+  const hasPanelActivity = track.activitySources.some(source => source.state !== 'working' || source.kind === 'task_running');
   const emptyState = workspaceWaiting ? 'workspace-waiting'
     : track.working ? 'working'
     : rows.some(row => (row.turns ?? 0) > 0 || row.lastTurnCompletedAt != null) ? 'conversing' : 'blank';
@@ -475,24 +349,18 @@ export function TrackRouteBody({
     {centerActive && !hasTrackReportContent ? null : (
         <TrackReportRegion
         presentation={reportPresentation}
-        sourceInsertion={requestedFilePath === null ? sourceInsertion : undefined}
+        sourceInsertion={fileViewer.path === null ? sourceInsertion : undefined}
         trackId={track.id}
         openedAt={navigationCompletedAt}
         templateViews={templateViews}
+        flowArrival={flowArrival}
         taskRows={tasks}
         rail={<ReportOutline items={outline} />}
 
         onOpenLink={openReportLink}
-        onOpenFileLink={openReportFile}
+        onOpenFileLink={fileViewer.open}
         onOpenTrack={openRelatedTrack}
-        onOpenWorker={(cardId) => {
-          if (!openableWorkerIds.has(cardId)) return;
-          if (rows.some((row) => row.id === cardId)) {
-            registry.requestOpen(cardId, { focusComposer: false });
-            return;
-          }
-          go({ name: 'track', trackId: track.id, cardId });
-        }}
+        onOpenWorker={id => { if (existingSessionIds.has(id)) registry.requestOpen(id, { focusComposer: false }); }}
         onOpenSourceLink={openReportSource}
         fileRoot={track.agentCwd}
         linkPreview={linkPreview}
@@ -504,60 +372,14 @@ export function TrackRouteBody({
       >{reportEvidence}</TrackReportRegion>
     )}
   </>;
-  let fileViewer: TrackPageProps['fileViewer'];
-  if (requestedFilePath !== null) {
-    const displayFile = resolvedFile?.requested === requestedFilePath ? resolvedFile.canonical : requestedFilePath;
-    const lineSuffix = requestedFileLine === undefined ? undefined : `:${requestedFileLine}`;
-    const fullPath = isAbsoluteFilePath(track.agentCwd) && !isAbsoluteFilePath(displayFile) && !/^~(?:\/|$)/.test(displayFile)
-      ? joinFilePath(track.agentCwd, displayFile) : displayFile;
-    fileViewer = {
-      label: displayFile + (lineSuffix ?? ''),
-      backLabel: backFilePath === null ? undefined : normalizeWorkspaceDisplayPath(backFilePath, track.agentCwd),
-      fullPath,
-      title: (
-        <FileLayoutNav
-          path={displayFile}
-          fullPath={fullPath}
-          lineSuffix={lineSuffix}
-          fileRoot={track.agentCwd}
-          onOpenQuickOpen={quickOpen.open}
-        />
-      ),
-      onClose: closeFile,
-      render: hasBackFocus => (
-        <ReportFileViewer
-          key={requestedFilePath}
-          {...fileView}
-          path={requestedFilePath}
-          {...parseFileLine(requestedFileLine)}
-          silent={silentFile}
-          openRequest={fileOpenRequest}
-          files={reportFiles}
-          sourceInsertion={sourceInsertion}
-          linkPreview={linkPreview}
-          fileRoot={track.agentCwd}
-          wide
-          onClose={closeFile}
-          hasBackFocus={hasBackFocus}
-          onFileOpened={(path) => {
-            setResolvedFile({ requested: requestedFilePath, canonical: path });
-            rememberReportFile(path);
-          }}
-          onOpenFileLink={openReportFile}
-          onOpenSourceLink={openReportSource}
-        />
-      ),
-    };
-  }
   return (
     <>
-    <TrackStage>
     <TrackPage
       isReportEmpty={report === null}
       fillReading={centerActive}
       articleMasthead={effectiveCenter === undefined}
-      hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && panelCards.length === 0
-        && tasks.length === 0 && recentFilePaths.length === 0}
+      hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && terminals.length === 0
+        && !hasPanelActivity && tasks.length === 0 && fileViewer.recent === undefined}
       showWorkspaceIsolation={showWorkspaceIsolation}
       shareLinks={undefined}
       progressDisclosure={progressDisclosure}
@@ -567,50 +389,33 @@ export function TrackRouteBody({
       mobilePanelObscured={!centerActive && chat.isOpen}
       mobileHeaderActionsHost={mobileHeaderActionsHost}
       mobileHeaderTitleHost={mobileHeaderTitleHost}
-      mobileAreaName={mobileAreaName}
+      areaName={areaName}
       mobileReportTitleOnScroll={mobileReportTitleOnScroll}
       onOpenMobileArea={openMobileArea}
       mobileTitleReadView={openReportArea === undefined ? undefined : (controls) => <TrackSelector track={track} controls={controls}
         onOpenTracks={() => openReportArea('report-title')} onVisible={restoreReturnFocus} />}
       track={track}
+      onRevealActivitySource={revealActivitySource}
       onOpenOriginTrack={openRelatedTrack}
       canReopenTrack={canReopenTrack}
       canCloseTrack={canCloseTrack}
-      cards={panelCards}
+      terminals={terminals}
       /* Derived from the report's own blocks, so the panel and the document
          cannot disagree about what tasks exist. */
       tasks={tasks}
-      openableCards={openableCards}
-      existingCardIds={existingCardIds}
+      existingSessionIds={existingSessionIds}
       outlineItems={outline}
       /* Tasks and the mobile Outline share one anchor landing. The URL carries
          it too, so the reader can hand the destination to somebody else. */
       onOpenTask={openReportAnchor}
       onOpenOutline={openReportAnchor}
-      cardsAction={cardCreation.menu}
-      recentFiles={recentFilePaths.length === 0 ? undefined : <RecentFiles inline
-        paths={recentFilePaths}
-        onOpen={(path) => openReportFile({ path })}
-      />}
-      onOpenCard={(cardId) => { if (!compactViewport && workbench.cardIds.has(cardId)) { workbench.reveal(cardId); return; } go({ name: 'track', trackId: track.id, cardId }); }}
-      onDeleteCard={cardDeletion.request}
-      onSetWorkbench={(cardId, inWorkbench) => {
-
-          preferences.setTerminalWorkbench(track.id, cardId, inWorkbench);
-          return;
-
-      }}
-      board={
-        <CardPanelOverlay
-          open={knownCard && (compactViewport || !workbench.cardIds.has(requestedCardId))}
-          items={workbench.ordinaryHost ? panelItems : panelItems.filter(item => !workbench.cardIds.has(item.card.id))}
-          host={trackCardHost}
-          activeCardId={requestedCardId}
-          onRemoveCard={(id) => cardDeletion.request(id, { kind: 'surface-center' })}
-          onClose={knownCard ? closeBoard : undefined}
-        />}
-      onCloseBoard={knownCard || (compactViewport && requestedCardId !== null) ? closeBoard : undefined}
-      fileViewer={fileViewer}
+      cardsAction={compactViewport ? undefined : <IconButton label="New terminal" tooltip="New terminal"
+        variant="ghost" size="sm" icon={<Icon name="plus" size="sm" />} isDisabled={workbench.pending}
+        onClick={event => workbench.newSession(event.currentTarget)} />}
+      recentFiles={fileViewer.recent}
+      onOpenCard={workbench.reveal}
+      onDeleteCard={terminalDeletion.request}
+      fileViewer={fileViewer.overlay({ sourceInsertion, linkPreview, onOpenSourceLink: openReportSource })}
       panel={mobilePanel}
       onOpenPanel={(kind) => { openPanel(track.id, kind); }}
       onClosePanel={() => { closePanel(track.id); }}
@@ -618,12 +423,15 @@ export function TrackRouteBody({
       onMobileBack={shellBack.onBack}
       mobileSurfaceBackLabel={surfaceBackLabel}
       report={<>
+        {sessionArrival.missing && <Banner title="This conversation no longer exists." onDismiss={sessionArrival.dismiss} />}
         {reportHeader}
         {effectiveCenter !== undefined && <div className={mobileChatStyles.embeddedSlot} hidden={!centerActive}>
           {effectiveCenter.render(<div ref={setCenterHost} className={mobileChatStyles.embeddedSlot} />)}
         </div>}
-        {!centerActive && <>{(!chat.isOpen || chat.selectedConversationId !== plannerCard?.id) && workspaceNotice}
-        {reportRegion}</>}
+        {workspaceNotice != null && (arrivalAnchorId === 'workspace-setup'
+          || (!centerActive && (!chat.isOpen || chat.selectedConversationId !== plannerCard?.id)))
+          && <div id="workspace-setup">{workspaceNotice}</div>}
+        {!centerActive && reportRegion}
       </>}
       mobileChatComposer={chat.dock}
       onMarkAllConversationsRead={!centerActive || rows.length > 1 ? chat.markAllRead : undefined}
@@ -634,15 +442,15 @@ export function TrackRouteBody({
       unread={trackReceipts.isTrackUnread(track.id, track.notifiableSessions)}
       onReply={() => openConversation(priorityConversation(rows, track.cards,
         row => trackReceipts.isUnread('conversation', row.id, row.lastTurnCompletedAt ?? null)))}
+      onRenamePrimaryConversation={centeredPrimary !== undefined && chat.requestRename !== undefined
+        ? () => chat.requestRename?.(centeredPrimary) : undefined}
       onRenameTrack={isMemoryTrack ? undefined : (title) => trackMutations.patch(track.id, track.areaId, { title }).then(() => undefined)}
       closedControl={closedControl}
       onDeleteTrack={isMemoryTrack ? undefined : (signal) => trackMutations.remove(track.id, track.areaId, signal)}
       onTrackDeleted={() => go({ name: 'today' })}
     />
-    </TrackStage>
-    {quickOpen.dialog}
-    {cardCreation.surfaces}
-    <DeleteConfirmDialog confirm={cardDeletion} copy={DELETE_CARD_COPY} />
+    {fileViewer.dialog}
+    <DeleteConfirmDialog confirm={terminalDeletion} copy={DELETE_TERMINAL_COPY} />
     <div data-nc-conversation-drawer-host="">
       <div className={mobileChatStyles.history}>{chat.drawer}</div>
     </div>

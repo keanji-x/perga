@@ -158,20 +158,23 @@ public sealed partial class TrackFlowTests
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var trackId = snapshot.Track.Id;
+        var leadId = snapshot.Track.LeadSessionId!;
         var parent = (await ctx.Kernel.CreateSessionAsync(trackId, new(), "parent", Human, default)).Receipt.Session;
         var child = (await ctx.Kernel.CreateSessionAsync(trackId, new(), "child", Human, default)).Receipt.Session;
-        // Seed the stored task-settlement notification policy used by the task repository.
+        // Give the borrowed session a different lineage and policy from a new Flow worker.
         await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+        await ctx.Store.UpsertSessionAsync(parent with { ParentSessionId = leadId, SpawnDepth = 1 }, null, default);
         await ctx.Store.UpsertSessionAsync(child with
         {
-            ParentSessionId = parent.Id, SpawnDepth = 1, NotifyParent = "task_settled"
+            ParentSessionId = parent.Id, SpawnDepth = 2, NotifyParent = "task_settled"
         }, null, default);
 
-        await FlowFixture.AddAsync(ctx.Kernel, trackId,
-            FlowFixture.Worker("review", "Review", session: child.Id),
+        await FlowFixture.AddAsync(ctx.Kernel, trackId, FlowFixture.Worker("review", "Review", session: child.Id),
             new("notify", new("wake", Session: "lead", Prompt: "Review finished"), When: new(After: [new("review", "any")])));
-        await WaitUntilAsync(async () => (await ctx.Kernel.ListTasksAsync(trackId))
-            .Any(task => task.TaskKey == "review" && task.Status == TaskRunStatus.Running));
+        var running = await WaitForWorkerRunningAsync(ctx.Kernel, trackId, "review");
+        Assert.Equal(child.Id, running.SessionId);
+        var borrowed = (await ctx.Kernel.GetSessionItemsAsync(child.Id, new(), Human, default)).Session;
+        Assert.Equal((parent.Id, 2, "task_settled"), (borrowed.ParentSessionId, borrowed.SpawnDepth, borrowed.NotifyParent));
         var settled = await ctx.Kernel.CompleteTaskDoneAsync(trackId, child.Id, outcome: FlowOutcome.Attention);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -179,7 +182,7 @@ public sealed partial class TrackFlowTests
         Assert.Equal(TrackWakeRequests.TaskSettled(settled).CoalesceKey, wake.CoalesceKey);
         Assert.Equal(parent.Id, wake.TargetSessionId);
         Assert.Single(ctx.Store.GetTurnsForSession(parent.Id));
-        Assert.Single(ctx.Store.GetTurnsForSession(snapshot.Track.LeadSessionId!));
+        Assert.Single(ctx.Store.GetTurnsForSession(leadId));
     }
 
     [Theory]
@@ -206,7 +209,7 @@ public sealed partial class TrackFlowTests
 
         var turn = Assert.Single(ctx.Store.GetTurnsForSession(snapshot.Track.LeadSessionId!));
         AssertSuperseded(Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, default)), turn.Id);
-        Assert.Single(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs), input => input.Prompt == "Watch settled");
+        Assert.Single(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs), input => input.Prompt.WithoutReportState() == "Watch settled");
     }
 
     [Theory]
@@ -252,7 +255,7 @@ public sealed partial class TrackFlowTests
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
 
         var explicitInputs = ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs)
-            .Where(input => input.Prompt == "Both reviews finished");
+            .Where(input => input.Prompt.WithoutReportState() == "Both reviews finished");
         if (expectExplicitWake)
         {
             Assert.Single(explicitInputs);
@@ -363,7 +366,7 @@ public sealed partial class TrackFlowTests
         var secondWake = Assert.Single(wakes, w => w.CoalesceKey == TrackWakeRequests.TaskSettled(second.Task).CoalesceKey);
         Assert.Equal(expectedState, firstWake.State);
         Assert.Equal(expectedState, secondWake.State);
-        var joinInputs = ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs).Where(input => input.Prompt == "Join wake");
+        var joinInputs = ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs).Where(input => input.Prompt.WithoutReportState() == "Join wake");
         if (siblingOutcome == FlowOutcome.Ok)
         {
             Assert.Single(joinInputs);
@@ -393,7 +396,7 @@ public sealed partial class TrackFlowTests
         var turn = Assert.Single(ctx.Store.GetTurnsForSession(leadId));
         AssertSuperseded(await ReadTaskWakeAsync(ctx, worker.Task), turn.Id);
         Assert.Single(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs),
-            input => input.Prompt == "Direct Lead wake");
+            input => input.Prompt.WithoutReportState() == "Direct Lead wake");
     }
 
     [Theory]
@@ -426,7 +429,7 @@ public sealed partial class TrackFlowTests
         Assert.Equal(TrackWakeStates.Done, delivered.State);
         Assert.Single(ctx.Store.GetTurnsForSession(leadId));
         Assert.DoesNotContain(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs),
-            input => input.Prompt == "Join wake");
+            input => input.Prompt.WithoutReportState() == "Join wake");
     }
 
     [Fact]
@@ -483,7 +486,7 @@ public sealed partial class TrackFlowTests
         var delivered = await ReadTaskWakeAsync(ctx, workerTask);
         Assert.Equal(deferred.Id, delivered.Id);
         Assert.Equal(TrackWakeStates.Done, delivered.State);
-        Assert.DoesNotContain(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs), input => input.Prompt == "Cron join");
+        Assert.DoesNotContain(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs), input => input.Prompt.WithoutReportState() == "Cron join");
 
         async Task FireAsync()
         {
@@ -576,15 +579,15 @@ public sealed partial class TrackFlowTests
         if (startupFailure)
             Assert.Equal(2, attempts);
         else
-            Assert.Single(leadInputs, input => input.Prompt == "Explicit wake");
-        Assert.Contains("Task 'review'", Assert.Single(leadInputs, input => input.Prompt != "Explicit wake").Prompt);
+            Assert.Single(leadInputs, input => input.Prompt.WithoutReportState() == "Explicit wake");
+        Assert.Contains("Task 'review'", Assert.Single(leadInputs, input => input.Prompt.WithoutReportState() != "Explicit wake").Prompt);
         Assert.Contains((await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Archived,
             node => node.Id == "notify" && node.Status == "failed");
 
         static async IAsyncEnumerable<UnifiedAgentEvent> ReplyAsync(TurnInput input, string failure)
         {
             await Task.Yield();
-            if (input.Prompt != "Explicit wake")
+            if (input.Prompt.WithoutReportState() != "Explicit wake")
                 yield return new UnifiedAgentEvent.TurnCompleted(null);
             else if (failure == "interrupted")
                 yield return new UnifiedAgentEvent.TurnInterrupted();
@@ -669,7 +672,7 @@ public sealed partial class TrackFlowTests
         Assert.Equal(pending.Id, delivered.Id);
         Assert.Equal(TrackWakeStates.Done, delivered.State);
         Assert.DoesNotContain(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs),
-            input => input.Prompt == "Review ready");
+            input => input.Prompt.WithoutReportState() == "Review ready");
     }
 
     [Fact]
@@ -695,7 +698,7 @@ public sealed partial class TrackFlowTests
     private static async IAsyncEnumerable<UnifiedAgentEvent> RunScript(
         TurnInput input, Task hold, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        if (input.Prompt == "Hold lead")
+        if (input.Prompt.WithoutReportState() == "Hold lead")
             await hold.WaitAsync(ct);
         yield return new UnifiedAgentEvent.TurnCompleted(null);
     }

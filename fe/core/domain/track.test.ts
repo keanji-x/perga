@@ -1,12 +1,10 @@
 import { describe,expect,it } from 'vitest';
 
-import { terminalPanelItem } from './panel-item.js';
 
 import { performApiRequest } from '../api/client.js';
-import { trackDtoSchema, trackOverlayItemDtoSchema, type TrackOverlayItemDto } from '../api/perga-v1.js';
+import { trackAggregateSnapshotDtoSchema, trackDtoSchema, trackOverlayItemDtoSchema, type TrackOverlayItemDto } from '../api/perga-v1.js';
 import { decodeWireEvent } from '../api/schemas.js';
 import type { Area } from './area.js';
-import { terminalPresentation } from './terminal-presentation.js';
 import {
 AREA_TRACK_LIMIT,
 NEUTRAL_ACTIVITY,UNTITLED_TRACK_LABEL,
@@ -23,6 +21,7 @@ sortAreaTracksByRecent,
 toTrack,
 trackActivitiesFromOverlays,
 trackActivityFromOverlay,
+trackActivityFromSnapshot,
 trackActivityState,
 trackDetailOperation,trackWorkspaceOptionsOperation,
 trackDisplayTitle,
@@ -275,7 +274,79 @@ describe('Area recent-activity order', () => {
   });
 });
 
+describe('Track snapshot activity sources', () => {
+  const session = (id: string, status: string) => ({
+    id, trackId: baseWire.id, provider: 'codex', title: id, status, contextUsage: null, createdAtMs: 1, updatedAtMs: 1,
+  });
+  const task = (id: string, status: string, sessionId?: string) => ({
+    id, trackId: baseWire.id, blockId: `flow:${id}`, taskKey: id, kind: 'command', status, sessionId,
+    createdAtMs: 1, updatedAtMs: 1,
+  });
+  const snapshot = trackAggregateSnapshotDtoSchema.parse({
+    track: baseWire, report: {}, workspacePreparation: 'failed',
+    sessions: [
+      { ...session('lead', 'idle'), isLead: true, title: 'Primary' },
+      session('blocked', 'unknown'), session('working', 'compacting'),
+      { ...session('archived', 'running'), archivedAtMs: 2 },
+    ],
+    tasks: [task('cli', 'verifying'), task('worker', 'running', 'working')],
+    pendingApprovals: ['approval1', 'approval2'].map(id => ({
+      id, executionId: 'execution', sessionId: 'archived', title: 'Approval', options: [], createdAtMs: 1,
+    })),
+    openAsks: [{ id: 'ask', delivery: 'wake', trackId: baseWire.id, status: 'open', questions: [], createdAtMs: 1 }],
+  });
+
+  it('groups waiting inputs, preserves archived destinations, and avoids a duplicate worker task', () => {
+    const activity = trackActivityFromSnapshot(snapshot);
+    expect(activity.activitySources).toEqual([
+      { id: 'workspace', state: 'failed', kind: 'workspace_failed', label: 'Workspace',
+        reason: 'Workspace setup failed', target: { kind: 'workspace' } },
+      { id: 'session:blocked', state: 'failed', kind: 'session_blocked', label: 'blocked',
+        reason: 'Status unknown', target: { kind: 'conversation', sessionId: 'blocked' } },
+      { id: 'approval:archived', state: 'attention', kind: 'approval', label: 'archived',
+        reason: '2 approvals waiting', target: { kind: 'conversation', sessionId: 'archived', archived: true } },
+      { id: 'ask:lead', state: 'attention', kind: 'ask', label: 'Primary',
+        reason: 'Waiting for answer', target: { kind: 'conversation', sessionId: 'lead', archived: false } },
+      { id: 'session:working', state: 'working', kind: 'session_working', label: 'working',
+        reason: 'Compacting', target: { kind: 'conversation', sessionId: 'working' } },
+      { id: 'task:cli', state: 'working', kind: 'task_running', label: 'cli',
+        reason: 'Verifying', target: { kind: 'task', taskId: 'cli', blockId: 'flow:cli', sessionId: null } },
+    ]);
+    expect(activity).toMatchObject({ working: true, attention: 'failed', cards: { blocked: 'failed', lead: 'input', working: 'working' } });
+    expect(activity.cards.archived).toBeUndefined();
+  });
+
+  it('projects workspace preparation while running and suppresses sources when closed', () => {
+    expect(trackActivityFromSnapshot({ ...snapshot, workspacePreparation: 'pending' }).activitySources.at(-1))
+      .toEqual({ id: 'workspace', state: 'working', kind: 'workspace_pending', label: 'Workspace',
+        reason: 'Preparing workspace', target: { kind: 'workspace' } });
+    expect(trackActivityFromSnapshot({ ...snapshot, track: { ...snapshot.track, closedAtMs: 10 } }))
+      .toMatchObject({ activitySources: [], working: false, attention: 'none', cards: {}, attentionItems: [] });
+  });
+
+  it('keeps working true when the only running session is also paused on approval', () => {
+    const runningApproval = trackAggregateSnapshotDtoSchema.parse({
+      track: baseWire, report: {},
+      sessions: [session('reviewer', 'running')],
+      tasks: [],
+      pendingApprovals: [{ id: 'a1', executionId: 'e1', sessionId: 'reviewer', title: 'Approve', options: [], createdAtMs: 1 }],
+      openAsks: [],
+    });
+    expect(trackActivityFromSnapshot(runningApproval)).toMatchObject({
+      working: true, attention: 'input', cards: { reviewer: 'input' },
+    });
+  });
+});
+
 describe('limitAreaTracks', () => {
+  it('retains working and waiting tracks alongside the first rows and current track', () => {
+    const rows = [track({ id: 'first' }), track({ id: 'quiet' }), track({ id: 'waiting', attention: 'input' }),
+      track({ id: 'running', working: true }), track({ id: 'failed', attention: 'failed' }), track({ id: 'current' })];
+    const limited = limitAreaTracks(rows, 1, 'current');
+    expect(limited.rows.map(row => row.id)).toEqual(['first', 'waiting', 'running', 'failed', 'current']);
+    expect(limited.hiddenCount).toBe(1);
+  });
+
   const ids = (count: number) => Array.from({ length: count }, (_, index) => track({ id: `t${index + 1}` }));
   const shown = (rows: readonly Track[]) => rows.map((row) => row.id);
 
@@ -447,11 +518,6 @@ describe('isBlankForKernel', () => {
     expect(isBlankForKernel('  keep indentation  ')).toBe(false);
     expect(isBlankForKernel('\u0085x\u0085')).toBe(false);
   });
-});
-
-it.each([null, 'session-1'])('makes a v1 terminal consumable by the Track workbench (session=%s)', sessionId => {
-  const card = terminalPanelItem({ id: 'terminal-1', trackId: 'w1', sessionId, title: 'Shell', cwd: '/tmp', status: 'exited', createdAtMs: 1 });
-  expect(terminalPresentation(card)).toEqual({ source: sessionId === null ? 'unrecorded' : 'agent', inWorkbench: true });
 });
 
 describe('template report projection', () => {

@@ -6,7 +6,7 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { openInventoryDisclosures, manualCard as card, renderPage, track } from './test-fixtures.tsx';
+import { openInventoryDisclosures, terminalFixture, renderPage, track } from './test-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -28,7 +28,7 @@ describe('TrackPage delete confirm contract', () => {
     renderPage({ onDeleteTrack });
 
     await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete track' }));
 
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -53,7 +53,7 @@ describe('TrackPage delete confirm contract', () => {
     renderPage({ onDeleteTrack });
 
     await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete track' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete track' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete track' }));
 
     gate.reject();
@@ -72,8 +72,8 @@ describe('TrackPage delete confirm contract', () => {
 
   it('renders no <a> element anywhere on the page (INV-A11Y-061)', () => {
     const { container } = renderPage({
-      cards: [card({ id: 'k1' }), card({ id: 'k2', title: null, removable: false })],
-      existingCardIds: new Set(['k1', 'k2', 'card-9']),
+      terminals: [terminalFixture({ id: 'k1' }), terminalFixture({ id: 'k2', title: 'Terminal' })],
+      existingSessionIds: new Set(['k1', 'k2', 'card-9']),
       tasks: taskRows(),
     }); openInventoryDisclosures(document.body);
     expect(container.querySelectorAll('[data-nc-work-inventory] [data-nc-row^="task:"]').length).toBe(4);
@@ -83,13 +83,11 @@ describe('TrackPage delete confirm contract', () => {
   /* A `<button>` inside a `<button>` is dropped by every browser's HTML parser, and jsdom happily renders what a browser would discard — so the shape is asserted, not a click. */
   it('nests no button inside another button (INV-A11Y-061)', () => {
     const { container } = renderPage({
-      cards: [card({ id: 'k1' })],
-      existingCardIds: new Set(['k1', 'card-9']),
+      terminals: [terminalFixture({ id: 'k1' })],
+      existingSessionIds: new Set(['k1', 'card-9']),
       tasks: taskRows(),
-      board: <div>grid</div>,
-      onCloseBoard: () => undefined,
     }); openInventoryDisclosures(document.body);
-    expect(container.querySelectorAll('[data-nc-work-inventory] [data-nc-row^="task:"] button').length).toBe(5);
+    expect(container.querySelectorAll('[data-nc-work-inventory] [data-nc-row^="task:"] button').length).toBe(4);
     expect(container.querySelectorAll('button button').length).toBe(0);
   });
 
@@ -148,7 +146,7 @@ it('offers compact title sharing and desktop menu sharing, and places owner link
   await userEvent.click(trigger);
   expect(onShareTrack).toHaveBeenCalledWith(expect.objectContaining({ kind: 'anchor' }));
   await userEvent.click(screen.getByRole('button', { name: /^Track actions for / }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Share track' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Share track' }));
   expect(onShareTrack).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('region', { name: '分享链接' }).compareDocumentPosition(screen.getByRole('region', { name: 'Related' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(container.querySelector('a')).toBeNull();

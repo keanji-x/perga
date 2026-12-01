@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Primitives;
 using Perga.Host.Configuration;
@@ -14,7 +12,7 @@ namespace Perga.Host.SystemUpgrade;
 public sealed class ReleaseSnapshotManager : ITemplateCatalog, IFileProvider, IDisposable
 {
     private sealed record Snapshot(string ReleaseId, string WebBuildId, string HostBuildId, string BridgeBuildId,
-        ITemplateCatalog Templates, PhysicalFileProvider? Files, IReadOnlyList<PhysicalFileProvider> OldFiles);
+        ITemplateCatalog Templates, PhysicalFileProvider? Files, IReadOnlyList<PhysicalFileProvider> OldFiles, ReleaseManifest? Manifest);
     private readonly PergaHostOptions _options;
     private readonly IPolicyVm _vm;
     private readonly object _swap = new();
@@ -31,6 +29,7 @@ public sealed class ReleaseSnapshotManager : ITemplateCatalog, IFileProvider, ID
     public string WebBuildId => Volatile.Read(ref _snapshot).WebBuildId;
     public string HostBuildId => Volatile.Read(ref _snapshot).HostBuildId;
     public string BridgeBuildId => Volatile.Read(ref _snapshot).BridgeBuildId;
+    internal ReleaseManifest? CurrentManifest => Volatile.Read(ref _snapshot).Manifest;
 
     public ReleaseSnapshotManager(PergaHostOptions options, IPolicyVm vm)
     {
@@ -39,15 +38,14 @@ public sealed class ReleaseSnapshotManager : ITemplateCatalog, IFileProvider, ID
         if (options.InstallationRoot is not null)
         {
             var (directory, manifest) = VerifyCurrent();
-            var components = manifest.GetProperty("components");
-            _snapshot = Build(directory, manifest, components.GetProperty("host").GetString()!,
+            _snapshot = Build(directory, manifest, manifest.Components["host"],
                 options.BridgeBuildId ?? "unknown", []);
         }
         else
         {
             _snapshot = new(options.Version, options.Version, options.Version, options.BridgeBuildId ?? "unknown",
                 PergaHostServiceCollectionExtensions.CreateResilientTemplateCatalog(vm, options.TemplatesDirectory),
-                options.StaticWebRootDirectory is { } web && Directory.Exists(web) ? new PhysicalFileProvider(Path.GetFullPath(web)) : null, []);
+                options.StaticWebRootDirectory is { } web && Directory.Exists(web) ? new PhysicalFileProvider(Path.GetFullPath(web)) : null, [], null);
         }
     }
 
@@ -56,7 +54,7 @@ public sealed class ReleaseSnapshotManager : ITemplateCatalog, IFileProvider, ID
         lock (_swap)
         {
             var (directory, manifest) = VerifyCurrent();
-            if (manifest.GetProperty("releaseId").GetString() != releaseId || manifest.GetProperty("webBuildId").GetString() != webBuildId)
+            if (manifest.ReleaseId != releaseId || manifest.WebBuildId != webBuildId)
                 throw KernelException.Conflict("Reload identity does not match the verified current manifest.");
             var old = _snapshot;
             var previous = old.Files is null ? old.OldFiles.ToArray() : old.OldFiles.Prepend(old.Files).ToArray();
@@ -69,12 +67,12 @@ public sealed class ReleaseSnapshotManager : ITemplateCatalog, IFileProvider, ID
         }
     }
 
-    private Snapshot Build(string directory, JsonElement manifest, string hostId, string bridgeId, IReadOnlyList<PhysicalFileProvider> old) =>
-        new(manifest.GetProperty("releaseId").GetString()!, manifest.GetProperty("webBuildId").GetString()!, hostId, bridgeId,
+    private Snapshot Build(string directory, ReleaseManifest manifest, string hostId, string bridgeId, IReadOnlyList<PhysicalFileProvider> old) =>
+        new(manifest.ReleaseId, manifest.WebBuildId, hostId, bridgeId,
             PergaHostServiceCollectionExtensions.CreateResilientTemplateCatalog(_vm, Path.Combine(directory, "templates")),
-            new PhysicalFileProvider(Path.Combine(directory, "web")), old);
+            new PhysicalFileProvider(Path.Combine(directory, "web")), old, manifest);
 
-    private (string Directory, JsonElement Manifest) VerifyCurrent()
+    private (string Directory, ReleaseManifest Manifest) VerifyCurrent()
     {
         if (_options.InstallationRoot is null)
         {
@@ -89,32 +87,9 @@ public sealed class ReleaseSnapshotManager : ITemplateCatalog, IFileProvider, ID
         var manifestPath = Path.Combine(directory, "manifest.json");
         if ((File.GetAttributes(manifestPath) & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0)
             throw KernelException.InvalidArgument("Manifest must be a regular file.");
-        JsonElement manifest;
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(manifestPath));
-            manifest = document.RootElement.Clone();
-            if (manifest.ValueKind != JsonValueKind.Object ||
-                !manifest.TryGetProperty("formatVersion", out var format) || !format.TryGetInt32(out var formatVersion) || formatVersion != 1 ||
-                !manifest.TryGetProperty("schemaVersion", out var schema) || !schema.TryGetInt32(out var schemaVersion) || schemaVersion < 0 ||
-                !manifest.TryGetProperty("releaseId", out var release) || release.ValueKind != JsonValueKind.String ||
-                release.GetString() is not { } id || !Regex.IsMatch(id, @"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z") ||
-                Path.GetFileName(directory) != id ||
-                !manifest.TryGetProperty("webBuildId", out var web) || web.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(web.GetString()) ||
-                !manifest.TryGetProperty("components", out var components) || components.ValueKind != JsonValueKind.Object ||
-                components.EnumerateObject().Count() != 4)
-                throw KernelException.InvalidArgument("Invalid release manifest.");
-            foreach (var name in new[] { "host", "web", "templates", "termBridge" })
-            {
-                if (!components.TryGetProperty(name, out var hash) || hash.ValueKind != JsonValueKind.String ||
-                    !Regex.IsMatch(hash.GetString()!, @"\A[0-9a-f]{64}\z"))
-                    throw KernelException.InvalidArgument("Invalid manifest components.");
-            }
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
-        {
+        var manifest = ReleaseManifest.Parse(File.ReadAllBytes(manifestPath));
+        if (Path.GetFileName(directory) != manifest.ReleaseId)
             throw KernelException.InvalidArgument("Invalid release manifest.");
-        }
         // perga-ctl verifies payload integrity before publishing current. The Host
         // checks only the roots it consumes, without reading resident binaries.
         foreach (var name in new[] { "web", "templates" })

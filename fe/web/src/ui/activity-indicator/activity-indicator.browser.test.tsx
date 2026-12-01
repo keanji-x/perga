@@ -79,15 +79,22 @@ describe('activity indicator colours', () => {
   });
 });
 
-it('keeps the default working indicator as the original compact rotating ring', () => {
+it('renders an open rounded 11px accent arc that rotates linearly', () => {
   const { container, unmount } = render(<ActivityIndicator state="working" />);
-  const marker = container.querySelector<HTMLElement>('[data-nc-activity="working"]')!;
+  const marker = container.querySelector<SVGSVGElement>('svg[data-nc-activity="working"]')!;
   const style = getComputedStyle(marker);
-  expect(marker.getBoundingClientRect().width).toBe(10);
-  expect(marker.getBoundingClientRect().height).toBe(10);
-  expect(style.borderTopStyle).toBe('solid');
+  expect(style.width).toBe('11px');
+  expect(style.height).toBe('11px');
+  const path = marker.querySelector('path')!;
+  expect(path.getAttribute('d')).toBe('M 7 1.75 A 5.25 5.25 0 1 1 1.75 7');
+  expect(path.getAttribute('stroke-linecap')).toBe('round');
+  const probe = document.createElement('span');
+  probe.style.color = 'var(--accent)';
+  container.append(probe);
+  expect(getComputedStyle(path).stroke).toBe(getComputedStyle(probe).color);
+  probe.remove();
   expect(style.animationName).not.toBe('none');
-  expect(style.animationDuration).toBe('0.9s');
+  expect(style.animationDuration).toBe('1.2s');
   expect(style.animationTimingFunction).toBe('linear');
   expect(marker.getAnimations()).toHaveLength(1);
   unmount();
@@ -98,9 +105,9 @@ it('keeps a visible static working mark and disposes the loop under reduced moti
   await commands.emulateReducedMotion(true);
   try {
     const { container, unmount } = render(<ActivityIndicator state="working" />);
-    const marker = container.querySelector<HTMLElement>('[data-nc-activity="working"]')!;
+    const marker = container.querySelector<SVGSVGElement>('svg[data-nc-activity="working"]')!;
     expect(getComputedStyle(marker).animationName).toBe('none');
-    expect(marker.getBoundingClientRect().width).toBe(10);
+    expect(marker.getBoundingClientRect().width).toBe(11);
     unmount();
     expect(marker.isConnected).toBe(false);
     expect(marker.getAnimations()).toHaveLength(0);

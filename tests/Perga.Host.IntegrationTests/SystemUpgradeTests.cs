@@ -1,12 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Perga.AgentKit;
 using Perga.Contracts;
+using Perga.Host.Configuration;
 using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Serialization;
 using Perga.Host.SystemUpgrade;
@@ -350,6 +354,212 @@ public sealed class SystemUpgradeTests
         Assert.False((await Info(host)).Draining);
     }
 
+    [Theory]
+    [InlineData("check")]
+    [InlineData("apply")]
+    public async Task ReleaseUpdatesRequireUserSessionAndSameOrigin(string action)
+    {
+        var github = new ReleaseClient();
+        await using var host = new PergaHostTestCluster(configureExtraServices: services => services.AddSingleton<IGitHubReleaseClient>(github));
+
+        using var anonymous = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/system/updates/{action}");
+        anonymous.Headers.Add("Origin", "http://localhost");
+        if (action == "apply") anonymous.Content = JsonContent.Create(new { tag = "v1.2.0" });
+        using var unauthenticated = await host.Client.SendAsync(anonymous);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
+
+        using var csrf = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/system/updates/{action}");
+        csrf.Headers.Add("Origin", "https://attacker.example");
+        if (action == "apply") csrf.Content = JsonContent.Create(new { tag = "v1.2.0" });
+        using var denied = await host.AuthenticatedClient.SendAsync(csrf);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Empty(github.Lookups);
+        Assert.Empty(github.Downloads);
+    }
+
+    [Theory]
+    [InlineData("web", 33, false, false, true)]
+    [InlineData("host", 33, true, false, true)]
+    [InlineData("termBridge", 33, true, true, true)]
+    [InlineData(null, 34, true, false, true)]
+    [InlineData(null, 32, true, false, false)]
+    public async Task ManualReleaseCheckReportsManifestImpact(string? changed, int schemaVersion, bool restartHost,
+        bool restartTermBridge, bool canApply)
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var github = new ReleaseClient { Manifest = ReleaseManifest("v1.2.0", schemaVersion, changed) };
+        var root = CreateManagedRelease();
+        try
+        {
+            await using var host = ReleaseHost(github, root);
+            Assert.Empty(github.Lookups);
+            using var response = await host.AuthenticatedClient.PostAsync("/api/v1/system/updates/check", null);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var check = Assert.IsType<SystemReleaseCheckResponse>(await response.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>());
+            Assert.Equal("v1.1.0", check.CurrentReleaseId);
+            Assert.Equal(ReleaseClient.Repository, check.Repository);
+            Assert.Equal("v1.2.0", check.LatestTag);
+            Assert.True(check.UpdateAvailable);
+            Assert.Equal(canApply, check.CanApply);
+            if (!canApply) Assert.Contains("older database schema", check.CannotApplyReason);
+            Assert.Equal<string>(changed is null ? [] : [changed], check.ChangedComponents!);
+            Assert.Equal(restartHost, check.RestartHost);
+            Assert.Equal(restartTermBridge, check.RestartTermBridge);
+            Assert.Equal((ReleaseClient.Repository, null), Assert.Single(github.Lookups));
+            Assert.Equal(ReleaseClient.AssetUrl(check.LatestTag, ReleaseClient.ManifestName), Assert.Single(github.Downloads));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(null, "v0.1.2", true)]
+    [InlineData("dev-abcd1234", "v0.1.2", true)]
+    [InlineData("v1.1.0", "0.9.0", false)]
+    [InlineData("v1.1.0", "v1.1.0", false)]
+    [InlineData("v1.1.0", "v1.10.0", true)]
+    [InlineData("v1.1.0", "repo-abcd", true)]
+    [InlineData("v1.2.0-rc.1", "v1.1.0", false)]
+    [InlineData("v1.2.0-rc.1", "v1.2.0", true)]
+    public async Task UnmanagedReleaseCheckReportsVersionNotesAndDownloadLink(string? version, string tag, bool updateAvailable)
+    {
+        var github = new ReleaseClient { LatestTag = tag };
+        await using var host = ReleaseHost(github, version: version);
+        using var response = await host.AuthenticatedClient.PostAsync("/api/v1/system/updates/check", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var check = Assert.IsType<SystemReleaseCheckResponse>(await response.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>());
+        Assert.Equal(version ?? "1.0.0", check.CurrentVersion);
+        Assert.Equal(updateAvailable, check.UpdateAvailable);
+        Assert.False(check.CanApply);
+        Assert.NotNull(check.CannotApplyReason);
+        Assert.Equal($"https://github.com/{ReleaseClient.Repository}/releases/tag/{tag}", check.HtmlUrl);
+        Assert.Equal("Release notes", check.Body);
+        Assert.Null(check.ChangedComponents);
+        Assert.Null(check.RestartTermBridge);
+        using var rejected = await host.AuthenticatedClient.PostAsJsonAsync("/api/v1/system/updates/apply", new { tag });
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Equal((ReleaseClient.Repository, null), Assert.Single(github.Lookups));
+        Assert.Empty(github.Downloads);
+    }
+
+    [Theory]
+    [InlineData("v1.2.0-rc.1", "v1.1.0", false)]
+    [InlineData("v1.2.0-rc.1", "v1.2.0", true)]
+    [InlineData("v1.2.0", "v1.2.0-rc.1", false)]
+    [InlineData("v1.2.0-rc.2", "v1.2.0-rc.10", true)]
+    [InlineData("v1.2.0-rc.10", "v1.2.0-rc.2", false)]
+    [InlineData("v1.2.0-alpha", "v1.2.0-alpha.1", true)]
+    [InlineData("v1.2.0-1", "v1.2.0-alpha", true)]
+    [InlineData("v1.2.0-rc.1", "v1.2.0-rc.1", false)]
+    [InlineData("repo-abcd", "v1.2.0", true)]
+    [InlineData("adopted-abcd", "v1.2.0", true)]
+    [InlineData("v1.2.2147483648", "v1.2.2147483648-rc.1", false)]
+    public async Task ManagedReleaseCheckReportsUpdateAvailability(string current, string latest, bool updateAvailable)
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var github = new ReleaseClient { LatestTag = latest, Manifest = null };
+        var root = CreateManagedRelease(current);
+        try
+        {
+            await using var host = ReleaseHost(github, root);
+            using var response = await host.AuthenticatedClient.PostAsync("/api/v1/system/updates/check", null);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var check = Assert.IsType<SystemReleaseCheckResponse>(await response.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>());
+            Assert.Equal(current, check.CurrentReleaseId);
+            Assert.Equal(updateAvailable, check.UpdateAvailable);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void HostVersionReadsFirstNonEmptyBundledLineAndHonorsOverride()
+    {
+        var package = Directory.CreateTempSubdirectory();
+        try
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+            Assert.Equal("1.0.0", PergaHostOptions.BindFrom(config, AppContext.BaseDirectory, package.FullName).Version);
+
+            File.WriteAllText(Path.Combine(package.FullName, "VERSION"), "\n  \n  v0.1.3  \nv0.1.4\n");
+            Assert.Equal("v0.1.3", PergaHostOptions.BindFrom(config, AppContext.BaseDirectory, package.FullName).Version);
+
+            config["Perga:Version"] = "v0.1.5";
+            Assert.Equal("v0.1.5", PergaHostOptions.BindFrom(config, AppContext.BaseDirectory, package.FullName).Version);
+        }
+        finally { package.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ReleaseApplyResolvesTagAndVerifiesChecksumAndRestartConfirmationBeforeHandoff()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        const string route = "/api/v1/system/updates/apply";
+        const string tag = "v1.3.0";
+        var digest = new string('a', 64);
+        var github = new ReleaseClient { Manifest = ReleaseManifest(tag, 33, "termBridge"), Checksum = "malformed" };
+        var runner = new RecordingRunner();
+        var root = CreateManagedRelease();
+        try
+        {
+            await using var host = ReleaseHost(github, root, runner);
+            using var invalidTag = await host.AuthenticatedClient.PostAsJsonAsync(route, new { tag = "../other" });
+            Assert.Equal(HttpStatusCode.BadRequest, invalidTag.StatusCode);
+            using var suppliedUrl = await host.AuthenticatedClient.PostAsJsonAsync(route, new { tag, url = "https://example.org/other.tar.gz" });
+            Assert.Equal(HttpStatusCode.BadRequest, suppliedUrl.StatusCode);
+            Assert.Empty(github.Lookups);
+
+            using var invalidHash = await host.AuthenticatedClient.PostAsJsonAsync(route, new { tag });
+            Assert.Equal(HttpStatusCode.Conflict, invalidHash.StatusCode);
+            Assert.Contains("SHA-256 file is invalid", await invalidHash.Content.ReadAsStringAsync());
+            Assert.Equal(ReleaseClient.AssetUrl(tag, ReleaseClient.ArchiveName + ".sha256"), Assert.Single(github.Downloads));
+
+            github.Checksum = $"{digest.ToUpperInvariant()}  {ReleaseClient.ArchiveName}\n";
+            github.Manifest = ReleaseManifest(tag, 32, "termBridge");
+            using var downgrade = await host.AuthenticatedClient.PostAsJsonAsync(route, new { tag, restartTermBridge = true });
+            Assert.Equal(HttpStatusCode.Conflict, downgrade.StatusCode);
+            Assert.Contains("older database schema", await downgrade.Content.ReadAsStringAsync());
+
+            github.Manifest = ReleaseManifest(tag, 33, "termBridge");
+            using var confirmation = await host.AuthenticatedClient.PostAsJsonAsync(route, new { tag });
+            Assert.Equal(HttpStatusCode.Conflict, confirmation.StatusCode);
+            Assert.Contains("terminal bridge restart", await confirmation.Content.ReadAsStringAsync());
+
+            github.Manifest = null;
+            using var unknownImpact = await host.AuthenticatedClient.PostAsJsonAsync(route, new { tag });
+            Assert.Equal(HttpStatusCode.Conflict, unknownImpact.StatusCode);
+            Assert.Contains("terminal bridge restart", await unknownImpact.Content.ReadAsStringAsync());
+            Assert.Empty(runner.Commands);
+
+            using var accepted = await host.AuthenticatedClient.PostAsJsonAsync(route, new { tag, restartTermBridge = true });
+            Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+            Assert.Equal(new SystemUpgradeHandoff("detached-job", "queued"), await accepted.Content.ReadFromJsonAsync<SystemUpgradeHandoff>());
+            Assert.Equal(Enumerable.Repeat((ReleaseClient.Repository, (string?)tag), 5), github.Lookups);
+            Assert.Equal<string>(["/usr/bin/python3", Path.Combine(root.FullName, "bin/perga_ctl.py"), "--root", root.FullName,
+                "--name", "perga", "upgrade", "--from-release", ReleaseClient.AssetUrl(tag, ReleaseClient.ArchiveName),
+                "--expected-sha256", digest, "--expected-release-id", tag, "--restart-term-bridge"], Assert.Single(runner.Commands));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ReleaseHandoffContinuesWhenRequestIsCanceled()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        const string tag = "v1.2.0";
+        using var request = new CancellationTokenSource();
+        var github = new ReleaseClient { Checksum = new string('a', 64) };
+        var runner = new RecordingRunner { OnRun = _ => request.Cancel() };
+        var root = CreateManagedRelease();
+        try
+        {
+            await using var host = ReleaseHost(github, root, runner);
+            var updater = host.Services.GetRequiredService<SystemReleaseUpdater>();
+            var handoff = await updater.ApplyAsync(new(tag), request.Token);
+            Assert.True(request.IsCancellationRequested);
+            Assert.Equal(new SystemUpgradeHandoff("detached-job", "queued"), handoff);
+        }
+        finally { root.Delete(true); }
+    }
+
     [Fact]
     public async Task LeadOnlyToolsUsePersistedIdentityAndRejectArbitraryOptions()
     {
@@ -589,6 +799,74 @@ public sealed class SystemUpgradeTests
         using var timeout = new CancellationTokenSource(Deadline);
         while (!await condition()) await Task.Delay(20, timeout.Token);
     }
+    private static PergaHostTestCluster ReleaseHost(ReleaseClient github, DirectoryInfo? root = null, RecordingRunner? runner = null,
+        string? version = null) =>
+        new(explicitDataDir: root is null ? null : Path.Combine(root.FullName, "data"), configureHostOptions: options =>
+        {
+            options.InstallationRoot = root?.FullName;
+            options.ReleaseRepository = ReleaseClient.Repository;
+            if (version is not null) options.Version = version;
+        }, configureExtraServices: services =>
+        {
+            services.AddSingleton<IGitHubReleaseClient>(github);
+            if (runner is not null) services.AddSingleton<IUpgradeProcessRunner>(runner);
+        });
+
+    private static DirectoryInfo CreateManagedRelease(string releaseId = "v1.1.0")
+    {
+        var root = Directory.CreateTempSubdirectory("perga-release-update-");
+        var current = Path.Combine(root.FullName, "releases", releaseId);
+        Directory.CreateDirectory(Path.Combine(current, "web"));
+        Directory.CreateDirectory(Path.Combine(current, "templates"));
+        File.WriteAllBytes(Path.Combine(current, "manifest.json"), ReleaseManifest(releaseId, 33));
+        Directory.CreateSymbolicLink(Path.Combine(root.FullName, "current"), current);
+        Directory.CreateDirectory(Path.Combine(root.FullName, "bin"));
+        File.WriteAllText(Path.Combine(root.FullName, "bin", "perga_ctl.py"), "");
+        return root;
+    }
+
+    private static byte[] ReleaseManifest(string tag, int schemaVersion, string? changed = null)
+    {
+        var components = new[] { "host", "web", "templates", "termBridge" }
+            .ToDictionary(name => name, name => new string(name == changed ? 'b' : 'a', 64));
+        return JsonSerializer.SerializeToUtf8Bytes(new { formatVersion = 1, releaseId = tag, schemaVersion, webBuildId = components["web"], components });
+    }
+
+    private sealed class ReleaseClient : IGitHubReleaseClient
+    {
+        public const string Repository = "owner/perga-fork";
+        public const string ArchiveName = "perga-release-linux-x64.tar.gz";
+        public const string ManifestName = "perga-release-linux-x64.manifest.json";
+        public string LatestTag { get; init; } = "v1.2.0";
+        public byte[]? Manifest { get; set; } = ReleaseManifest("v1.2.0", 33);
+        public string Checksum { get; set; } = "";
+        public List<(string Repository, string? Tag)> Lookups { get; } = [];
+        public List<string> Downloads { get; } = [];
+
+        public static string AssetUrl(string tag, string asset) => $"https://github.com/{Repository}/releases/download/{tag}/{asset}";
+
+        public Task<GitHubRelease> GetReleaseAsync(string repository, string? tag, CancellationToken ct)
+        {
+            Lookups.Add((repository, tag));
+            var resolvedTag = tag ?? LatestTag;
+            List<string> names = [ArchiveName, ArchiveName + ".sha256"];
+            if (Manifest is not null) names.Add(ManifestName);
+            var assets = names.Select(name => new GitHubReleaseAsset(name, AssetUrl(resolvedTag, name))).ToArray();
+            return Task.FromResult(new GitHubRelease(resolvedTag, "Release name", "2026-10-01T00:00:00Z", "Release notes", assets));
+        }
+
+        public Task<byte[]> GetAssetAsync(Uri uri, int maxBytes, CancellationToken ct)
+        {
+            Downloads.Add(uri.AbsoluteUri);
+            return Task.FromResult(Path.GetFileName(uri.AbsolutePath) switch
+            {
+                ManifestName when Manifest is { } manifest => manifest,
+                ArchiveName + ".sha256" => Encoding.ASCII.GetBytes(Checksum),
+                _ => throw new InvalidOperationException("Unexpected release download.")
+            });
+        }
+    }
+
     private sealed class RecordingRunner : IUpgradeProcessRunner
     {
         public List<string[]> Commands { get; } = [];
@@ -597,6 +875,7 @@ public sealed class SystemUpgradeTests
         {
             Commands.Add(arguments.ToArray());
             OnRun?.Invoke(arguments);
+            ct.ThrowIfCancellationRequested();
             return Task.FromResult(arguments.Contains("check") ? "{\"verified\":true}" : "{\"jobId\":\"detached-job\"}");
         }
     }

@@ -34,12 +34,7 @@ export function buildExecutableEnv(
   executable: string | undefined,
   extraEnv?: Readonly<Record<string, string | null>>,
 ): Readonly<Record<string, string | null>> | undefined {
-  const result: Record<string, string | null> = {};
-  if (extraEnv) {
-    for (const [k, v] of Object.entries(extraEnv)) {
-      result[k] = v;
-    }
-  }
+  const result = { ...extraEnv };
   const envVar = BIN_ENV_VARS[runtimeId];
   if (executable && executable.trim().length > 0 && envVar) {
     result[envVar] = executable.trim();

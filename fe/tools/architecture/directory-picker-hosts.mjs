@@ -15,7 +15,6 @@ import ts from 'typescript';
 export const DIRECTORY_PICKER_HOSTS = Object.freeze({
   'web/src/ui/schema-form/fields/DirectoryField/public.tsx': 'component',
   'web/src/features/area/directory-picker.tsx': 'component',
-  'web/src/features/track/new-card/public.tsx': 'pushes-into-host-dialog',
   'web/src/features/area/editor/public.tsx': 'pushes-into-host-dialog',
   'web/src/features/area/new-track/public.tsx': 'owns-its-modal',
   'web/src/app/router/normal-empty-fixtures.tsx': 'owns-its-modal',

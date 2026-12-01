@@ -6,9 +6,8 @@
     /* One relative reading ceiling shared with the document and file overlay.
        The remaining space becomes equal margins inside the document track;
        opening a wider conversation spends those margins before shrinking text.
-       At the default root size, 40rem is 640px (about 35 CJK glyphs at 18px).
-       Keep this local: the global prose token also sizes unrelated UI surfaces. */
-    --document-measure-max: 45rem;
+       The ceiling matches the conversation-centered stage. */
+    --document-measure-max: var(--measure-reading);
     /* Preserve the reading measure whenever it fits. A wide
        conversation may consume the margin before the shell reaches compact
        mode; then the measure shrinks to the real first grid track instead of
@@ -36,18 +35,12 @@
      * by 2000 it was 1380px above the window.
      *
      * A flex column is what lets the two halves be said separately, and they
-     * had to be: *fill* the leftover when the document is short (the reason the
-     * `1fr` was there — an empty document centres in the space it owns) and
-     * *grow past it* when the document is long, which is what gives sticky its
-     * travel. The first cut said both on `.workspace` with `flex: 1 0 auto` and
-     * broke the card board, whose containing block that box is; see the note
-     * there for where the two now live.
+     * had to be: fill the space for a short document and let a long document
+     * provide the panel's sticky travel.
      */
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    /* Same as Today: fill `.main` so the panel sits on the trailing page pad
-       (24px), not 24px plus leftover from a 1180px page cap. */
     max-inline-size: none;
     inline-size: 100%;
 
@@ -118,7 +111,7 @@
     overflow: hidden;
   }
 
-  .pageBoard {
+  .pageOverlay {
     overflow: hidden;
   }
 
@@ -178,31 +171,8 @@
     flex: none;
   }
 
-  /*
-   * **This box stays one viewport. Its row does not.**
-   *
-   * `.workspace` is `position: relative` and the card board
-   * (`features/track/grid`) is `position: absolute; inset: 0` inside it, so this
-   * element's height *is* the board's height. The first cut of the sticky fix
-   * gave it `flex: 1 0 auto` — content-sized, never shrinking — and on a 4000px
-   * report the board became a 4000px overlay inside a `.page` that
-   * `.pageBoard` gives `overflow: hidden`: the top screenful visible and the
-   * rest unreachable. Not only a layout bug — `ActivePanelHost` measures its
-   * container to choose terminal rows and resizes the PTY to match, so the
-   * number reaches a real process.
-   *
-   * The travel `.panel` needs was never this box's to give. Sticky moves inside
-   * *its own* containing block, which is `.content` one level down, and
-   * `.content` may overflow this box freely: nothing here clips, so its
-   * overflow still reaches `.page`'s scrollport and the page still scrolls the
-   * full document.
-   *
-   * So the two are separated: `flex: 1 1 auto` keeps the box itself at the
-   * viewport (it grows into the leftover on a short page and shrinks back on a
-   * long one), and `minmax(max-content, 1fr)` on the row is what actually
-   * carries the document's height — at least its content, and the leftover when
-   * there is less content than that.
-   */
+  /* The workspace stays viewport-sized for the file overlay. The content row
+     can grow beyond it so the report and its sticky panel can scroll. */
   .page > .workspace {
     position: relative;
     --track-column-gap: var(--space-6);
@@ -213,26 +183,9 @@
     flex: 1 1 auto;
   }
 
-  /*
-   * Opening a card locks `.page` at the reader's current scroll offset. Keep
-   * the board's containing block in the visible content region at that offset:
-   * the absolute board still fills this viewport-high box, but the box itself
-   * no longer scrolls above the clipped page before the board is painted.
-   *
-   * Sticky is scoped to the open state. The ordinary workspace must stay in
-   * flow while the report scrolls so its overflowing `.content` continues to
-   * provide the panel's full sticky travel. The inset is the workspace's
-   * resting position — the sticky header's height plus the page gap — which
-   * preserves the Track title/back affordance instead of covering it. Because
-   * the containing block remains `.workspace`, the board also remains inside
-   * the shell's main column and cannot cover the navigation rail. Clip only
-   * this open-state box: the report deliberately overflows the ordinary
-   * workspace for panel sticky travel, but underneath an open board that same
-   * overflow would otherwise paint into the page's trailing padding. A paint
-   * clip, rather than `overflow: hidden`, keeps that overflow in `.page`'s
-   * scroll range so opening does not clamp the reader's retained `scrollTop`.
-   */
-  .pageBoard > .workspace {
+  /* Keep the file overlay below the sticky header at the retained report
+     offset. Clip paint while preserving the report's scroll range. */
+  .pageOverlay > .workspace {
     position: sticky;
     inset-block-start: calc(var(--header-band) + var(--header-h) + var(--space-4));
     clip-path: inset(0);
@@ -249,18 +202,18 @@
   }
 
   .trackActions button {
-    inline-size: var(--control-h) !important;
-    min-inline-size: var(--control-h) !important;
-    block-size: var(--control-h) !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    color: inherit !important;
+    inline-size: var(--control-h);
+    min-inline-size: var(--control-h);
+    block-size: var(--control-h);
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
   }
 
   .trackActions button:hover,
   .trackActions button:focus-visible,
   .trackActions button[aria-expanded='true'] {
-    color: var(--text) !important;
+    color: var(--text);
   }
 
   .mobilePanelButton,
@@ -275,8 +228,6 @@
     display: contents;
   }
 
-  /* Main column plus the `--panel-span` track, separated by the standard
-     24px gutter. At 1440 / rail 240 that is leftover / 24 / 300. */
   /*
    * One row, and it fills. Left implicit, the row is sized by its tallest item
    * — the panel card — so the document column ended where the card ended and an
@@ -285,9 +236,9 @@
    */
   .content {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--panel-span, 25%);
+    grid-template-columns: minmax(0, 1fr) calc(var(--panel-rest-span, 25%) * clamp(0, 1 - var(--nc-panel-open, 0), 1));
     grid-template-rows: minmax(0, 1fr);
-    gap: var(--track-column-gap);
+    gap: var(--track-column-gap) calc(var(--track-column-gap) * clamp(0, 1 - var(--nc-panel-open, 0), 1));
     min-block-size: 0;
   }
 
@@ -296,7 +247,7 @@
   .fileSurface {
     position: absolute;
     inset: 0;
-    inset-inline-end: calc(var(--panel-span, 25%) + var(--track-column-gap));
+    inset-inline-end: calc((var(--panel-rest-span, 25%) + var(--track-column-gap)) * clamp(0, 1 - var(--nc-panel-open, 0), 1));
   }
 
   /*
@@ -364,24 +315,8 @@
     margin-block-end: var(--space-4);
   }
 
-  /* Uppercase plus tracking standing in for a size the panel cannot spend. */
-  .sectionLabel {
-    font-size: var(--font-step-1-size);
-    font-weight: var(--weight-semibold);
-    line-height: 1;
-    letter-spacing: var(--font-step-1-tracking);
-    margin-block-start: var(--space-4);
-    color: var(--text-3);
-    text-transform: uppercase;
-  }
-
-  .sectionLabel:first-child {
-    margin-block-start: var(--space-0);
-  }
-
-  /* Compact/mobile is a navigation redesign, not a squeezed desktop grid.
-     Report is the root page. The inventory becomes a right-pushed page, and a
-     selected card becomes a second list-detail page without loading Grid. */
+  /* Compact navigation opens the inventory alongside the report and gives
+     the file viewer the full document column. */
   @media (width < 60rem) {
     .page {
       /* The mobile panel overlays the report instead of sharing its grid. */
@@ -393,8 +328,8 @@
       padding-right: calc(env(safe-area-inset-right) + var(--space-4));
     }
 
-    /* The compact header and page gap form the content edge for a cold `?card=` open. */
-    .pageBoard > .workspace {
+    /* The compact header and page gap set the top of the file overlay. */
+    .pageOverlay > .workspace {
       inset-block-start: calc(env(safe-area-inset-top) + var(--header-primary-h) + var(--space-3));
     }
 
@@ -546,14 +481,12 @@
     }
 
     .mobilePanelButton button {
-      /* Astryx's `lg` icon button is 36px. Mobile keeps its ghost appearance
-         but expands the actual button—not a fake wrapper—to the 44px target. */
-      inline-size: var(--rail-w-collapsed) !important;
-      min-inline-size: var(--rail-w-collapsed) !important;
-      block-size: var(--rail-w-collapsed) !important;
-      min-block-size: var(--rail-w-collapsed) !important;
-      background: transparent !important;
-      box-shadow: none !important;
+      inline-size: var(--rail-w-collapsed);
+      min-inline-size: var(--rail-w-collapsed);
+      block-size: var(--rail-w-collapsed);
+      min-block-size: var(--rail-w-collapsed);
+      background: transparent;
+      box-shadow: none;
     }
 
     /* Timeout is independent of attention; old ask/down mobile presentation stays unchanged. */
@@ -600,10 +533,7 @@
       display: none;
     }
 
-    /* The mobile Cards row's quiet rank: the kind and `kernel-owned`, each its
-       own element because each is its own field carrier (#1234). They sit in
-       `MobileListItem`'s meta lane, which supplies the type scale; this only
-       keeps the two words apart. */
+    /* Keep the mobile inventory row's metadata fields spaced within the meta lane. */
     .mobileRowMeta {
       display: inline-flex;
       align-items: center;
@@ -733,8 +663,10 @@
   }
   /* Desktop controls stay separate from the compact Report action. */
   @media (width >= 60rem) {
-    .workHeaderBesideDrawer {
-      padding-inline-end: calc(var(--conversation-span) + var(--space-6));
+    .page {
+      inline-size: auto;
+      margin-inline: var(--workspace-sheet-start, 0px) var(--workspace-sheet-end, 0px);
+      border-radius: var(--radius-lg);
     }
 
     /* Running folio: restrained sans metadata (`dir · Updated YYYY-MM-DD`) anchors the top bar
@@ -767,17 +699,18 @@
     .runningHeadFolio {
       display: inline-flex;
       align-items: center;
-      font: var(--type-metadata);
-      letter-spacing: 0.01em;
+      font: var(--type-mono-meta);
       font-variant-numeric: tabular-nums;
       color: var(--text-3);
       opacity: 1;
     }
 
-    .folioPart {
-      display: inline-flex;
-      align-items: center;
+    .folioScope {
       min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-transform: uppercase;
+      letter-spacing: var(--type-eyebrow-tracking);
     }
 
     .folioDot {
@@ -814,7 +747,7 @@
        above subordinate numbered chapters. */
     .articleMasthead {
       margin-inline-start: var(--document-start, 0px);
-      inline-size: min(100%, var(--document-measure, 45rem));
+      inline-size: min(100%, var(--document-measure, var(--measure-reading)));
       padding-block-end: var(--space-5);
       margin-block-end: var(--space-6);
       border-block-end: 1px solid color-mix(in srgb, var(--hairline) 80%, transparent);
@@ -857,9 +790,7 @@
     }
 
     .panel {
-      /* Give the floating card's soft shadow room inside the sticky scroll container so none of the 4 edges clip. */
-      margin-inline: calc(var(--space-3) * -1);
-      padding: var(--space-5) var(--space-3) var(--space-5);
+      padding-block: var(--space-5);
     }
 
     /* Running head: quiet, poised sans so the Report's serif Chapter 1 owns the visual hierarchy. */

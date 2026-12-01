@@ -23,7 +23,7 @@ describe('central theme generation', () => {
     const scope = renderTypographyScope(source());
     expect(scope).not.toContain('--bg:');
     expect(scope).not.toContain('--space-');
-    expect(scope).toContain('--font-numeric: var(--font-sans);');
+    expect(scope).toContain('--font-code: var(--font-mono);');
   });
   it('changes paired role fonts, tracking and published fields from one step', () => {
     const config = source();

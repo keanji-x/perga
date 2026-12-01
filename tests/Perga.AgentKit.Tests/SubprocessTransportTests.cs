@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Perga.AgentKit;
 
@@ -5,6 +6,75 @@ namespace Perga.AgentKit.Tests;
 
 public sealed class SubprocessTransportTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NonLocalTransport_OnlyProbesDshWhenConfigured(bool configured)
+    {
+        var overrides = new Dictionary<string, ProviderCommandOverride>();
+        if (configured) overrides["dsh"] = new("/remote/bin/dsh");
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            SubprocessTransport = new RecordingRemoteTransport(),
+            ProviderOverrides = overrides
+        });
+
+        var providers = await runtime.ProbeProvidersAsync(CancellationToken.None);
+
+        Assert.Equal(configured, providers.Any(provider => provider.Provider == "dsh"));
+    }
+
+    [Fact]
+    public async Task LocalShellEnvironmentResolutionIsSharedAcrossRequestsWithoutExecutingTheBridge()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        var resolution = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var transport = new LocalSubprocessTransport(() =>
+        {
+            Interlocked.Increment(ref calls);
+            return resolution.Task;
+        });
+        using var cancellation = new CancellationTokenSource();
+        var session = transport.GetShellEnvironmentAsync(["CANCELLED_KEY"], cancellation.Token).AsTask();
+        var probe = transport.GetShellEnvironmentAsync(["PROBE_KEY"], CancellationToken.None).AsTask();
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session);
+        const string path = "/nonexistent/terminal bridge";
+        resolution.SetResult(path);
+
+        var probeOptions = Assert.IsType<ShellEnvironmentOptions>(await probe);
+        Assert.Equal(path, probeOptions.BridgePath);
+        Assert.Equal(["PROBE_KEY"], probeOptions.PreserveKeys);
+        var sessionOptions = Assert.IsType<ShellEnvironmentOptions>(
+            await transport.GetShellEnvironmentAsync(["SESSION_KEY"], CancellationToken.None));
+        Assert.Equal(path, sessionOptions.BridgePath);
+        Assert.Equal(["SESSION_KEY"], sessionOptions.PreserveKeys);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task LocalShellEnvironmentResolutionRetriesMissingFaultedAndCancelledLookups()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        const string path = "/resolved/terminal bridge";
+        var calls = 0;
+        var transport = new LocalSubprocessTransport(() => ++calls switch
+        {
+            1 => Task.FromResult<string?>(null),
+            2 => Task.FromException<string?>(new IOException("temporary lookup failure")),
+            3 => Task.FromCanceled<string?>(new CancellationToken(true)),
+            _ => Task.FromResult<string?>(path)
+        });
+
+        Assert.Null(await transport.GetShellEnvironmentAsync([], CancellationToken.None));
+        await Assert.ThrowsAsync<IOException>(() => transport.GetShellEnvironmentAsync([], CancellationToken.None).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transport.GetShellEnvironmentAsync([], CancellationToken.None).AsTask());
+        Assert.Equal(path, (await transport.GetShellEnvironmentAsync([], CancellationToken.None))?.BridgePath);
+        Assert.Equal(path, (await transport.GetShellEnvironmentAsync([], CancellationToken.None))?.BridgePath);
+        Assert.Equal(4, calls);
+    }
+
     [Fact]
     public async Task NonLocalTransport_DoesNotLeakHostEnvironment_AndDelegatesResolution()
     {
@@ -31,8 +101,7 @@ public sealed class SubprocessTransportTests
 
         await session.InitializeAsync(CancellationToken.None);
 
-        Assert.Single(transport.StartedInvocations);
-        var inv = transport.StartedInvocations[0];
+        var inv = Assert.Single(transport.StartedInvocations);
         Assert.Equal("/remote/bin/node24", inv.FileName);
         Assert.Equal(["/remote/staged/perga-oar-bridge.mjs"], inv.Arguments);
         Assert.Equal("/home/jasper/repo", inv.WorkingDirectory);
@@ -42,18 +111,35 @@ public sealed class SubprocessTransportTests
         Assert.False(inv.Environment.ContainsKey("USER"));
         Assert.False(inv.Environment.ContainsKey("SSH_AUTH_SOCK"));
         Assert.Equal("from-spec", inv.Environment["CUSTOM_TARGET_VAR"]);
+        var open = Assert.Single(transport.Requests, request => request.Method == "session/open");
+        Assert.Equal("/remote/bin/perga-term-bridge", open.ShellEnvironment.GetProperty("bridgePath").GetString());
+        Assert.Equal("CUSTOM_TARGET_VAR", Assert.Single(open.ShellEnvironment.GetProperty("preserveKeys").EnumerateArray()).GetString());
+
+        await runtime.ProbeProvidersAsync(CancellationToken.None);
+        var probes = transport.Requests.Where(request => request.Method == "probe").ToArray();
+        Assert.Equal(4, probes.Length);
+        Assert.All(probes, probe => Assert.Equal("/remote/bin/perga-term-bridge",
+            probe.ShellEnvironment.GetProperty("bridgePath").GetString()));
+        Assert.Single(probes, probe => probe.ShellEnvironment.GetProperty("preserveKeys").GetArrayLength() == 1);
+        await runtime.ProbeProvidersAsync(CancellationToken.None);
+        Assert.Equal(4, transport.Requests.Count(request => request.Method == "probe"));
     }
 
     private sealed class RecordingRemoteTransport : ISubprocessTransport
     {
-        public List<CommandInvocation> StartedInvocations { get; } = [];
+        public ConcurrentQueue<CommandInvocation> StartedInvocations { get; } = new();
+        public ConcurrentQueue<(string Method, JsonElement ShellEnvironment)> Requests { get; } = new();
         public bool IsLocal => false;
 
         public ISubprocessHandle StartInteractive(CommandInvocation invocation)
         {
-            StartedInvocations.Add(invocation);
-            return new FakeOarRpcHandle();
+            StartedInvocations.Enqueue(invocation);
+            return new FakeOarRpcHandle(Requests);
         }
+
+        public ValueTask<ShellEnvironmentOptions?> GetShellEnvironmentAsync(
+            IReadOnlyCollection<string> preserveKeys, CancellationToken ct) =>
+            ValueTask.FromResult<ShellEnvironmentOptions?>(new("/remote/bin/perga-term-bridge", preserveKeys));
 
         public string ResolveNodeExecutable(string? configuredExecutable, IReadOnlyDictionary<string, string>? environment) =>
             "/remote/bin/node24";
@@ -64,7 +150,7 @@ public sealed class SubprocessTransportTests
         public bool DirectoryExists(string path) => path == "/home/jasper/repo";
     }
 
-    private sealed class FakeOarRpcHandle : ISubprocessHandle
+    private sealed class FakeOarRpcHandle(ConcurrentQueue<(string Method, JsonElement ShellEnvironment)> requests) : ISubprocessHandle
     {
         private readonly System.Threading.Channels.Channel<string> _stdout =
             System.Threading.Channels.Channel.CreateUnbounded<string>();
@@ -83,7 +169,9 @@ public sealed class SubprocessTransportTests
             {
                 var method = methodElem.GetString();
                 var idRaw = idElem.GetRawText();
-                if (method == "session.open")
+                if (method is "session/open" or "probe")
+                    requests.Enqueue((method, root.GetProperty("params").GetProperty("shellEnv").Clone()));
+                if (method == "session/open")
                 {
                     _stdout.Writer.TryWrite(
                         "{\"jsonrpc\":\"2.0\",\"id\":" + idRaw + ",\"result\":{\"sessionId\":\"remote-ses-1\",\"capabilities\":{\"supportsSteer\":true,\"supportsResume\":true}}}");

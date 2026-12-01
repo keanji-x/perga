@@ -1,0 +1,135 @@
+@layer ui {
+  .composer, .inputSlot, .header, .field { min-inline-size: 0; }
+
+  .surface {
+    display: grid;
+    gap: var(--space-2);
+    position: relative;
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-rail);
+  }
+
+  @media (width >= 60rem) {
+    .surface {
+      --nc-composer-inset: var(--space-2);
+      padding: var(--nc-composer-inset);
+      border-radius: calc(var(--radius-highlight) + var(--nc-composer-inset));
+    }
+  }
+
+  .surface:has(.editor[contenteditable="true"]:focus-visible) {
+    box-shadow: 0 0 0 var(--rule-hairline) var(--accent-soft);
+  }
+
+  .header, .footer, .footerActions, .sendActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .footer { flex-wrap: wrap; align-items: flex-end; }
+  .footerActions { flex: 1 1 auto; flex-wrap: wrap; }
+  .sendActions { justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: auto; }
+  .sendButtonSlot { display: inline-flex; }
+  .sendButtonSlot > button { border-radius: var(--radius-pill); }
+
+  .field { position: relative; }
+
+  .editor {
+    box-sizing: border-box;
+    min-block-size: var(--control-h-lg);
+    max-block-size: max(var(--control-h-lg), calc(1lh * var(--nc-composer-max-rows)));
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font: var(--type-ui);
+    color: var(--text);
+    border-radius: var(--radius-sm);
+    outline: none;
+  }
+
+  .editor:focus-visible { outline: none; }
+
+  .placeholder {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    color: var(--text-3);
+    font: var(--type-ui);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+
+  .token {
+    display: inline-flex;
+    align-items: center;
+    block-size: 1lh;
+    max-inline-size: 100%;
+    vertical-align: top;
+  }
+
+  .tokenLabel {
+    max-inline-size: 100%;
+    overflow: hidden;
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--surface-chip);
+    color: var(--text-2);
+    font: var(--type-metadata);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  button.tokenLabel { cursor: pointer; }
+  .pastePreview { padding: var(--space-3); text-align: end; }
+  .pasteText {
+    max-block-size: min(var(--available-height, 100dvb), calc(var(--space-8) * 5));
+    max-inline-size: min(var(--measure-form), var(--available-width, 100vi));
+    margin: 0 0 var(--space-2);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--text-2);
+    font: var(--type-code);
+    text-align: start;
+  }
+
+  .suggestions {
+    inline-size: var(--anchor-width, var(--measure-form));
+    padding: var(--space-1);
+  }
+
+  .listbox {
+    position: relative;
+    max-block-size: min(var(--available-height, 100dvb), calc(var(--space-8) * 5));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .option {
+    display: flex;
+    inline-size: 100%;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .option[data-nc-highlighted] { background: var(--overlay-hover); }
+  .optionHeading { padding: var(--space-1) var(--space-2); font: var(--type-metadata); color: var(--text-3); }
+
+  .drawer {
+    background: var(--surface-chip);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    margin-block-end: var(--space-2);
+    color: var(--text-2);
+    font: var(--type-metadata);
+  }
+
+  .drawerLabel { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .drawerCount { font: var(--type-mono-meta); }
+}

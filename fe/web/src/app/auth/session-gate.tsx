@@ -8,7 +8,7 @@ import { resolveSessionProbe, type SessionProbeState } from '../../../../core/ap
 import type { AuthChanges } from './auth-changes.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { PENDING_TRACK_INITIAL_SENDS_KEY, TRACK_CREATE_DRAFTS_KEY } from '../../../../core/keys/storage.ts';
+import { TRACK_CREATE_DRAFTS_KEY } from '../../../../core/keys/storage.ts';
 import type { SyncCursorPort } from '../../systems/events/cursor-port.ts';
 import { useState } from '../../ui/state/public.ts';
 import type { ProviderRuntime } from '../providers/public.tsx';
@@ -30,7 +30,6 @@ export function clearSessionArtifacts(
   try {
     const storage = runtime.submittedStorage?.();
     if (storage !== undefined) {
-      storage.removeItem(PENDING_TRACK_INITIAL_SENDS_KEY);
       for (let index = storage.length - 1; index >= 0; index--) {
         const key = storage.key(index);
         if (key?.startsWith(`${TRACK_CREATE_DRAFTS_KEY}:`)) storage.removeItem(key);

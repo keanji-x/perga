@@ -22,11 +22,14 @@ export function resolveCodeLanguage(source: CodeSource): LanguageDescription | n
   return extra === undefined ? null : LanguageDescription.matchLanguageName(languages, extra, false);
 }
 
+export type CodeHighlightLimits = Readonly<{ characters: number; lines: number; lineLength: number }>;
+
 export const CODE_HIGHLIGHT_LIMITS = Object.freeze({ characters: 262144, lines: 5000, lineLength: 16384 });
+export const MARKDOWN_CODE_HIGHLIGHT_LIMITS = Object.freeze({ characters: 65536, lines: 1500, lineLength: 4096 });
 
 /** Bound parsing work without truncating the document or copied source. */
-export function exceedsCodeHighlightLimits(text: string): boolean {
-  if (text.length > CODE_HIGHLIGHT_LIMITS.characters) return true;
+export function exceedsCodeHighlightLimits(text: string, limits: CodeHighlightLimits = CODE_HIGHLIGHT_LIMITS): boolean {
+  if (text.length > limits.characters) return true;
   let lines = 1;
   let lineLength = 0;
   for (let index = 0; index < text.length; index += 1) {
@@ -36,7 +39,7 @@ export function exceedsCodeHighlightLimits(text: string): boolean {
       lineLength = 0;
       if (character === '\r' && text[index + 1] === '\n') index += 1;
     } else lineLength += 1;
-    if (lines > CODE_HIGHLIGHT_LIMITS.lines || lineLength > CODE_HIGHLIGHT_LIMITS.lineLength) return true;
+    if (lines > limits.lines || lineLength > limits.lineLength) return true;
   }
   return false;
 }

@@ -1,8 +1,9 @@
+import { List, ListItem } from '../list/public.tsx';
 import { EmptyState, type EmptyStateSchema } from '../empty-state/public.tsx';
-import { List as AstryxList, ListItem as AstryxListItem } from '@astryxdesign/core/List';
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 import { MobileHeader } from '../mobile-header/public.tsx';
+import { VisuallyHidden } from '../visually-hidden/public.tsx';
 import styles from './mobile-list.module.css';
 
 /* Each projection marker channel is its own opt-in prop: a rest-prop spread reaches only the outermost element, and unconditional marking would put row markers in trees whose view model has none. The attribute names are literals because `ui/**` may not import `core/view/panel.ts`. */
@@ -45,7 +46,7 @@ export function MobileList({ title, children, className }: Readonly<{ title?: st
   return (
     <section className={styles.section}>
       {title !== undefined && <h3>{title}</h3>}
-      <AstryxList className={[styles.list, className].filter(Boolean).join(' ')} density="balanced">{children}</AstryxList>
+      <List className={[styles.list, className].filter(Boolean).join(' ')} density="balanced">{children}</List>
     </section>
   );
 }
@@ -66,11 +67,10 @@ export function MobileListItem({
   nested?: boolean;
   /** Document titles use the report's editorial typography; utility rows stay sans. */
   titleVariant?: 'interface' | 'document';
-  /** Optional, and its absence is a shape: Astryx's `Item` computes `isInteractive = onClick != null`, so a `() => onSelect?.()` wrapper would still generate a control that does nothing. */
   onSelect?: () => void;
-  /** The pointer tooltip, forwarded as `title` on the root `<li>`; not the visible `title` prop, which is the row's name (WCAG 2.5.3). */
+  /** A pointer tooltip for the row. */
   hint?: string;
-  /** Text a screen-reader user gets on top of the row's name. Set imperatively: Astryx hands the generated `<button>` no props, so an `aria-describedby` on the `<li>` never reaches the focused control. The id comes from `useId`, not `crypto.randomUUID`, which is absent on plain-http LAN. */
+  /** Describes the action when present and the list item otherwise. */
   accessibleDescription?: string;
   /** The value of `data-nc-row` on the root `<li>`. */
   rowMarker?: string;
@@ -83,45 +83,13 @@ export function MobileListItem({
   | { titleContent: ReactNode; titleFieldMarker?: never }
 )>) {
   const metaLabel = typeof meta === 'string' || typeof meta === 'number' ? String(meta) : null;
-  /* `title` is not in Astryx's `BaseProps`, so it travels as a spread onto the root `<li>`. */
-  const hintAttribute: Readonly<Record<string, string>> = hint === undefined ? {} : { title: hint };
-
-  const rootRef = useRef<HTMLLIElement | null>(null);
-  const descriptionId = `${useId()}mobile-row-description`;
-  const interactive = onSelect !== undefined;
-  /* A layout effect: the carrier span is committed declaratively and the IDREF written here, and a passive effect could leave a paintable window where the two disagree. */
-  useLayoutEffect(() => {
-    if (accessibleDescription === undefined) return undefined;
-    const root = rootRef.current;
-    if (root === null) return undefined;
-    /* Direct-child controls are counted rather than taking the first: a second one would go silently undescribed. Development throws; production logs and falls back, since a throw from a layout effect reaches the router's global `CatchBoundary` and replaces the whole match. */
-    const controls = root.querySelectorAll(':scope > button, :scope > a');
-    const expected = interactive ? 1 : 0;
-    if (controls.length !== expected) {
-      const message =
-        `MobileListItem: ${interactive ? 'an interactive' : 'a non-interactive'} row expects `
-        + `${expected} control as a direct child of its <li>, but the list primitive rendered `
-        + `${controls.length}. This counts only direct-child <button>/<a> on a row that was `
-        + 'given an accessibleDescription, so it says nothing about controls nested deeper, '
-        + 'about other focusable elements, or about ones that appear later; the row\'s '
-        + 'accessible description has no single host to attach to. This component has to be '
-        + 'updated for the new markup.';
-      if (import.meta.env.DEV) throw new Error(message);
-      console.error(message);
-    }
-    const host = controls[0] ?? root;
-    host.setAttribute('aria-describedby', descriptionId);
-    return () => { host.removeAttribute('aria-describedby'); };
-  }, [accessibleDescription, descriptionId, interactive]);
-
-  const metaSlot = meta === undefined ? null : <span className={styles.meta}>{meta}</span>;
+  const descriptionId = `${useId()}-mobile-row-description`;
   const descriptionSlot = accessibleDescription === undefined
     ? null
-    : <span className={styles.srOnly} id={descriptionId}>{accessibleDescription}</span>;
+    : <VisuallyHidden id={descriptionId}>{accessibleDescription}</VisuallyHidden>;
 
   return (
-    <AstryxListItem
-      ref={rootRef}
+    <ListItem
       className={`${styles.item} ${onSelect === undefined ? styles.itemStatic : ''}` +
         `${nested ? ` ${styles.itemNested}` : ''}`}
       label={(
@@ -133,14 +101,16 @@ export function MobileListItem({
         </span>
       )}
       startContent={startContent}
-      {...(onSelect === undefined ? {} : { onClick: () => onSelect() })}
+      onClick={onSelect}
       aria-label={ariaLabel ?? (metaLabel === null ? undefined : `${title}, ${metaLabel}`)}
-      endContent={metaSlot === null && descriptionSlot === null
-        ? undefined
-        : <>{metaSlot}{descriptionSlot}</>}
+      aria-describedby={descriptionSlot === null ? undefined : descriptionId}
+      endContent={meta === undefined && descriptionSlot === null ? undefined : <>
+        {meta !== undefined && <span className={styles.meta}>{meta}</span>}
+        {descriptionSlot}
+      </>}
       {...(rowMarker === undefined ? {} : { 'data-nc-row': rowMarker })}
       {...(rowActionMarker === undefined ? {} : { 'data-nc-row-action': rowActionMarker })}
-      {...hintAttribute}
+      title={hint}
     />
   );
 }

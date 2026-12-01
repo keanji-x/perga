@@ -8,9 +8,8 @@ afterEach(cleanup);
 
 const names: readonly IconName[] = [
   'chevron-left', 'chevron-right', 'panel-left', 'arrow-left', 'arrow-up', 'plus', 'close', 'delete',
-  'agent', 'claude', 'codex', 'terminal', 'settings', 'tools', 'tasks', 'pin', 'star',
-  'status-waiting', 'status-running', 'status-failed', 'status-done', 'status-exited',
-  'chat', 'notification', 'folder', 'file', 'calendar', 'share', 'link', 'copy', 'check', 'check-all', 'fullscreen',
+  'agent', 'claude', 'codex', 'terminal', 'settings', 'tools', 'tasks', 'pin', 'edit', 'undo', 'return', 'refresh',
+  'chat', 'folder', 'file', 'calendar', 'share', 'link', 'copy', 'check', 'check-all', 'fullscreen',
 ];
 
 describe('Icon', () => {
@@ -18,15 +17,7 @@ describe('Icon', () => {
     const { container } = render(<Icon name={name} />);
     const svg = container.querySelector('svg');
     expect(svg).toBeTruthy();
-    expect(svg?.getAttribute('stroke-width')).toBe('2');
-  });
-
-  it('renders running as a complete unfilled circle without a play triangle or loading gap', () => {
-    const { container } = render(<Icon name="status-running" />);
-    const svg = container.querySelector('svg')!;
-    expect(svg.getAttribute('fill')).toBe('none');
-    expect(svg.querySelectorAll('circle')).toHaveLength(1);
-    expect(svg.querySelector('path, polygon, polyline')).toBeNull();
+    expect(svg?.getAttribute('stroke-width')).toBe('1.5');
   });
 
   it('uses distinct CSS classes for the default md and sm sizes', () => {

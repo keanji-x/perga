@@ -2,21 +2,9 @@ import { act,cleanup,fireEvent,screen,waitFor,within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach,expect,it,vi } from 'vitest';
 import { queryKeys } from '../providers/query-keys.ts';
-import { openTerminalCommand,setupWorkbench,terminalCard,terminalCommandInput } from './terminal-workbench-fixture.tsx';
+import { openTerminalCommand,setupWorkbench,terminal,terminalCommandInput } from './terminal-workbench-fixture.tsx';
 
-const { mountedHost } = vi.hoisted(() => ({ mountedHost: vi.fn() }));
-vi.mock('../../systems/cards/public.js', async (load) => {
-  const actual = await load<typeof import('../../systems/cards/public.js')>();
-  return { ...actual, createCardHost: (...args: Parameters<typeof actual.createCardHost>) => {
-    const host = actual.createCardHost(...args);
-    return { ...host, mount: (...mountArgs: Parameters<typeof host.mount>) => {
-      mountedHost();
-      return host.mount(...mountArgs);
-    } };
-  } };
-});
-
-afterEach(() => { mountedHost.mockClear(); cleanup(); document.getElementById('root')?.remove(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); document.getElementById('root')?.remove(); vi.restoreAllMocks(); });
 
 it.each(['main', 'draft'] as const)('dispatches /terminal from the %s pane to the latest committed card list and pending intent', async pane => {
   const fixture = setupWorkbench({ defer: true, failure: 'definite' });
@@ -24,6 +12,8 @@ it.each(['main', 'draft'] as const)('dispatches /terminal from the %s pane to th
   const command = async (input: HTMLElement, text: string) => {
     await waitFor(() => expect(input.getAttribute('contenteditable')).toBe('true'));
     input.textContent = text; fireEvent.input(input);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })
+      .matches(':disabled, [aria-disabled="true"]')).toBe(false));
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
   };
   const input = await screen.findByRole('combobox', { name: 'Message' });
@@ -35,17 +25,17 @@ it.each(['main', 'draft'] as const)('dispatches /terminal from the %s pane to th
   }
   // The composer was already committed with an empty card list. A new list
   // must change the event implementation without freezing that initial intent.
-  fixture.cards.push(terminalCard('arrived', { source: 'manual', inWorkbench: true }));
+  fixture.terminals.push(terminal('arrived'));
   await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.trackTools('workbench') }); });
   // Query invalidation resolves before its observer notification commits.
   // Wait for the real inventory projection, independently of composer typing.
   await screen.findByRole('button', { name: /^arrived/ });
   await command(input, '/terminal');
   await screen.findByRole('button', { name: 'Hide terminal' });
-  expect(document.querySelector('[data-nc-card-dock]:not([hidden])')?.getAttribute('data-nc-card-id')).toBe('arrived');
+  expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('arrived');
   expect(fixture.posts()).toHaveLength(0);
   await userEvent.click(screen.getByRole('button', { name: 'Hide terminal' }));
-  fixture.cards.length = 0;
+  fixture.terminals.length = 0;
   await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.trackTools('workbench') }); });
   await waitFor(() => expect(screen.queryByRole('button', { name: /^arrived/ })).toBeNull());
   await command(input, '/terminal'); await command(input, '/terminal');
@@ -61,28 +51,21 @@ it.each(['main', 'draft'] as const)('dispatches /terminal from the %s pane to th
 
 it('deduplicates pending commands and retains the host when hidden', async () => {
   const fixture = setupWorkbench({ defer: true });
-  const mount = mountedHost;
   const entry = await terminalCommandInput();
-  expect(screen.getByRole('button', { name: 'Workbench' }).getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button', { name: 'Terminals' }).getAttribute('aria-expanded')).toBe('false');
   expect(screen.getByRole('region', { name: 'Conversations' }).contains(entry)).toBe(false);
   await openTerminalCommand(); await openTerminalCommand();
   await waitFor(() => expect(fixture.posts()).toHaveLength(1));
   await act(async () => { fixture.releases[0]?.(); await Promise.resolve(); });
   await screen.findByText('Connecting…');
-  expect(mount).toHaveBeenCalledTimes(1);
   const hide = screen.getByRole('button', { name: 'Hide terminal' });
   expect(hide.textContent).toBe('');
   expect(hide.querySelector('svg')?.classList.contains('lucide-panel-right')).toBe(true);
-  const dock = document.querySelector('[data-nc-card-dock]');
-  const resource = document.querySelector('[data-nc-terminal-card]');
+  const dock = document.querySelector('[data-nc-terminal-pane]');
   await userEvent.click(screen.getByRole('button', { name: 'Hide terminal' }));
-  expect(document.querySelector('[data-nc-card-dock]')).toBe(dock);
-  expect(document.querySelector('[data-nc-terminal-card]')).toBe(resource);
-  expect(mount).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('[data-nc-terminal-pane]')).toBe(dock);
   await openTerminalCommand();
-  expect(document.querySelector('[data-nc-card-dock]')).toBe(dock);
-  expect(document.querySelector('[data-nc-terminal-card]')).toBe(resource);
-  expect(mount).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('[data-nc-terminal-pane]')).toBe(dock);
   expect(fixture.posts()).toHaveLength(1);
   expect(fixture.requests.some(request => request.method === 'DELETE')).toBe(false);
 });
@@ -103,7 +86,7 @@ it('retries an unknown response with the original key and first body despite a t
 });
 
 it('accepts /terminal in an empty draft and refuses arguments without sending', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('existing', { source: 'manual', inWorkbench: true })] });
+  const fixture = setupWorkbench({ terminals: [terminal('existing')] });
   await userEvent.click(await screen.findByRole('button', { name: /^New conversation$/u }));
   const input = await screen.findByRole('combobox', { name: 'Message' });
   // Astryx uses a contenteditable editor, so use its native input boundary.
@@ -114,20 +97,17 @@ it('accepts /terminal in an empty draft and refuses arguments without sending', 
   input.textContent = '/terminal'; fireEvent.input(input); fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
   await screen.findByRole('button', { name: 'Hide terminal' });
   expect(fixture.posts()).toHaveLength(0);
-  expect(document.querySelector('[data-nc-card-dock]:not([hidden])')?.getAttribute('data-nc-card-id')).toBe('existing');
+  expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('existing');
 });
 
-it('switches existing ordinary terminals without a board double mount or implicit replacement', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('first', { source: 'manual', inWorkbench: true }), terminalCard('second', { source: 'manual', inWorkbench: true })] });
-  const mount = mountedHost;
+it('switches between retained terminals without creating a replacement', async () => {
+  const fixture = setupWorkbench({ terminals: [terminal('first'), terminal('second')] });
   await openTerminalCommand();
-  await userEvent.click(within(screen.getByRole('region', { name: 'Workbench' })).getByRole('button', { name: /^second/ }));
-  expect(mount).toHaveBeenCalledTimes(2);
-  expect(document.querySelectorAll('[data-nc-card-dock]')).toHaveLength(2);
-  expect(document.querySelector('[data-nc-card-cell][data-nc-card-id="second"]')).toBeNull();
-  await userEvent.click(within(document.querySelector('[data-nc-card-dock]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete card / }));
+  await userEvent.click(within(screen.getByRole('region', { name: 'Terminals' })).getByRole('button', { name: /^second/ }));
+  expect(document.querySelectorAll('[data-nc-terminal-pane]')).toHaveLength(2);
+  await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete terminal / }));
   expect(fixture.requests.filter(request => request.method === 'DELETE')).toHaveLength(0);
-  expect(screen.getByRole('dialog', { name: 'Delete this card?' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Delete this terminal?' })).toBeTruthy();
   expect(fixture.posts()).toHaveLength(0);
 });
 
@@ -174,40 +154,38 @@ it('leaves a different Track view and its focus untouched when creation complete
   expect(fixture.posts().map(post => post.path)).toEqual(['/api/v1/tracks/workbench/terminals', '/api/v1/tracks/other/terminals']);
 });
 
-it('routes an ordinary card URL into the same dock and keeps it out of the board', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('first', { source: 'manual', inWorkbench: true }), terminalCard('second', { source: 'manual', inWorkbench: true })] });
+it('opens a desktop terminal bookmark in the companion', async () => {
+  const fixture = setupWorkbench({ terminals: [terminal('first'), terminal('second')] });
   await terminalCommandInput();
   await act(async () => { await fixture.router.navigate({ to: '/track/$trackId', params: { trackId: 'workbench' }, search: { card: 'second' } }); });
   await screen.findByRole('button', { name: 'Hide terminal' });
-  expect(document.querySelector('[data-nc-card-dock]:not([hidden])')?.getAttribute('data-nc-card-id')).toBe('second');
-  expect(document.querySelector('[data-nc-card-cell][data-nc-card-id="second"]')).toBeNull();
+  expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('second');
   expect(fixture.posts()).toHaveLength(0);
   expect(fixture.router.state.location.search).toHaveProperty('card', 'second');
 });
 
 it('creates an extra terminal only on explicit New, and never overrides a newer selection', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('first', { source: 'manual', inWorkbench: true })], defer: true });
+  const fixture = setupWorkbench({ terminals: [terminal('first')], defer: true });
   await openTerminalCommand();
-  await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'terminal' }));
+  await userEvent.click(screen.getByRole('button', { name: 'New terminal' }));
   await waitFor(() => expect(fixture.posts()).toHaveLength(1));
-  await userEvent.click(within(screen.getByRole('region', { name: 'Workbench' })).getByRole('button', { name: /^first/ }));
+  await userEvent.click(within(screen.getByRole('region', { name: 'Terminals' })).getByRole('button', { name: /^first/ }));
   await act(async () => { fixture.releases[0]?.(); await Promise.resolve(); });
-  expect(document.querySelector('[data-nc-card-dock]:not([hidden])')?.getAttribute('data-nc-card-id')).toBe('first');
-  expect(fixture.cards).toHaveLength(2);
+  expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('first');
+  expect(fixture.terminals).toHaveLength(2);
   expect(fixture.posts()).toHaveLength(1);
 });
 
 it('deletes only after confirmation, removes the inventory row and selects an existing survivor', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('first', { source: 'manual', inWorkbench: true }), terminalCard('second', { source: 'manual', inWorkbench: true })] });
+  const fixture = setupWorkbench({ terminals: [terminal('first'), terminal('second')] });
   await openTerminalCommand();
-  await userEvent.click(within(screen.getByRole('region', { name: 'Workbench' })).getByRole('button', { name: /^second/ }));
-  await userEvent.click(within(document.querySelector('[data-nc-card-dock]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete card / }));
-  const dialog = screen.getByRole('dialog', { name: 'Delete this card?' });
-  await userEvent.click((await import('@testing-library/react')).within(dialog).getByRole('button', { name: 'Delete card' }));
-  await waitFor(() => expect(within(screen.getByRole('region', { name: 'Workbench' })).queryByRole('button', { name: /^second/ })).toBeNull());
+  await userEvent.click(within(screen.getByRole('region', { name: 'Terminals' })).getByRole('button', { name: /^second/ }));
+  await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete terminal / }));
+  const dialog = screen.getByRole('dialog', { name: 'Delete this terminal?' });
+  await userEvent.click((await import('@testing-library/react')).within(dialog).getByRole('button', { name: 'Delete terminal' }));
+  await waitFor(() => expect(within(screen.getByRole('region', { name: 'Terminals' })).queryByRole('button', { name: /^second/ })).toBeNull());
   expect(fixture.requests.filter(request => request.method === 'DELETE').map(request => request.path)).toEqual(['/api/v1/tracks/workbench/terminals/second']);
-  expect(document.querySelector('[data-nc-card-dock]:not([hidden])')?.getAttribute('data-nc-card-id')).toBe('first');
+  expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('first');
   expect(fixture.posts()).toHaveLength(0);
 });
 
@@ -251,7 +229,7 @@ it.each(['success', 'definite', 'unknown'] as const)('settles %s in a returned o
   entry.focus();
   await act(async () => { fixture.releases[0]?.(); await Promise.resolve(); });
   await waitFor(() => expect(screen.queryByText('Creating terminal…')).toBeNull());
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tools' }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New terminal' }).disabled).toBe(false);
   expect(document.activeElement).toBe(entry);
   expect(screen.queryByRole('button', { name: 'Hide terminal' })).toBeNull();
   expect(fixture.posts()).toHaveLength(1);
@@ -266,58 +244,48 @@ it.each(['success', 'definite', 'unknown'] as const)('settles %s in a returned o
     await act(async () => { fixture.releases[1]?.(); await Promise.resolve(); });
   }
   await waitFor(() => expect(screen.queryByText('Creating terminal…')).toBeNull());
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tools' }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New terminal' }).disabled).toBe(false);
 });
 
 it('retains each unvisited deletion fallback lazily through hide and repeated list changes', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('first', { source: 'manual', inWorkbench: true }), terminalCard('second', { source: 'manual', inWorkbench: true }), terminalCard('third', { source: 'manual', inWorkbench: true })] });
-  const mount = mountedHost;
+  const fixture = setupWorkbench({ terminals: [terminal('first'), terminal('second'), terminal('third')] });
   await terminalCommandInput();
-  expect(mount).toHaveBeenCalledTimes(0);
   await openTerminalCommand();
-  expect(mount).toHaveBeenCalledTimes(1);
-  for (const [deleted, survivor, count] of [['first', 'second', 2], ['second', 'third', 3]] as const) {
-    await userEvent.click(within(document.querySelector('[data-nc-card-dock]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete card / }));
-    await userEvent.click(within(screen.getByRole('dialog', { name: 'Delete this card?' })).getByRole('button', { name: 'Delete card' }));
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Workbench' })).queryByRole('button', { name: new RegExp(`^${deleted}`) })).toBeNull());
-    const findDock = () => [...document.querySelectorAll<HTMLElement>('[data-nc-card-dock]')].find(node => node.dataset.ncCardId === survivor) ?? null;
+  for (const [deleted, survivor] of [['first', 'second'], ['second', 'third']] as const) {
+    await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete terminal / }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Delete this terminal?' })).getByRole('button', { name: 'Delete terminal' }));
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Terminals' })).queryByRole('button', { name: new RegExp(`^${deleted}`) })).toBeNull());
+    const findDock = () => [...document.querySelectorAll<HTMLElement>('[data-nc-terminal-pane]')].find(node => node.dataset.ncTerminalPane === survivor) ?? null;
     const dock = findDock();
     expect(dock).not.toBeNull();
-    const host = fixture.runtime.host.resolve(survivor);
     await userEvent.click(screen.getByRole('button', { name: 'Hide terminal' }));
     expect(findDock()).toBe(dock);
-    expect(fixture.runtime.host.resolve(survivor)).toBe(host);
     await openTerminalCommand();
-    expect(mount).toHaveBeenCalledTimes(count);
   }
   expect(fixture.posts()).toHaveLength(0);
 });
 
 
 it('retains visible list-refresh fallbacks without attaching hidden unvisited terminals', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('first', { source: 'manual', inWorkbench: true }), terminalCard('second', { source: 'manual', inWorkbench: true }), terminalCard('third', { source: 'manual', inWorkbench: true })] });
-  const mount = mountedHost;
+  const fixture = setupWorkbench({ terminals: [terminal('first'), terminal('second'), terminal('third')] });
   await terminalCommandInput();
   await openTerminalCommand();
-  fixture.cards.splice(0, 1);
+  fixture.terminals.splice(0, 1);
   await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.trackTools('workbench') }); });
-  await waitFor(() => expect(document.querySelector('[data-nc-card-dock]:not([hidden])')?.getAttribute('data-nc-card-id')).toBe('second'));
-  const second = document.querySelector('[data-nc-card-dock][data-nc-card-id="second"]');
+  await waitFor(() => expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('second'));
+  const second = document.querySelector('[data-nc-terminal-pane="second"]');
   expect(second).not.toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Hide terminal' }));
-  expect(document.querySelector('[data-nc-card-dock][data-nc-card-id="second"]')).toBe(second);
-  expect(mount).toHaveBeenCalledTimes(2);
-  fixture.cards.splice(0, 1);
+  expect(document.querySelector('[data-nc-terminal-pane="second"]')).toBe(second);
+  fixture.terminals.splice(0, 1);
   await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.trackTools('workbench') }); });
-  await waitFor(() => expect(document.querySelector('[data-nc-card-dock][data-nc-card-id="second"]')).toBeNull());
-  expect(document.querySelector('[data-nc-card-dock][data-nc-card-id="third"]')).toBeNull();
-  expect(mount).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(document.querySelector('[data-nc-terminal-pane="second"]')).toBeNull());
+  expect(document.querySelector('[data-nc-terminal-pane="third"]')).toBeNull();
   await openTerminalCommand();
-  const third = document.querySelector('[data-nc-card-dock][data-nc-card-id="third"]');
+  const third = document.querySelector('[data-nc-terminal-pane="third"]');
   expect(third).not.toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Hide terminal' }));
-  expect(document.querySelector('[data-nc-card-dock][data-nc-card-id="third"]')).toBe(third);
-  expect(mount).toHaveBeenCalledTimes(3);
+  expect(document.querySelector('[data-nc-terminal-pane="third"]')).toBe(third);
   expect(fixture.posts()).toHaveLength(0);
 });
 
@@ -327,11 +295,13 @@ it('keeps the Track conversation final frame during desktop close', async () => 
   fireEvent.click(await screen.findByRole('button', { name: /^New conversation$/u }));
   const drawer = await screen.findByRole('complementary', { name: 'Untitled' });
   const heading = within(drawer).getByRole('heading', { name: 'Untitled' });
-  expect(drawer.textContent).toContain('Start a conversation');
+  const body = drawer.querySelector('[data-nc-drawer-scroll]');
+  expect(body?.textContent).toBe('');
   fireEvent.click(screen.getByRole('button', { name: /^Close conversation$/u }));
   expect(drawer.hasAttribute('data-nc-drawer')).toBe(true);
   expect(drawer.hidden).toBe(false);
-  expect(drawer.textContent).toContain('Start a conversation');
+  expect(drawer.querySelector('[data-nc-drawer-scroll]')).toBe(body);
+  expect(body?.textContent).toBe('');
   expect(drawer.contains(heading)).toBe(true);
   expect(heading.textContent).toBe('Untitled');
   expect(drawer.hasAttribute('inert')).toBe(true);
@@ -344,9 +314,7 @@ it('keeps the Track conversation final frame during desktop close', async () => 
 it.each(['running', 'exited'] as const)('cold-opens a %s terminal from its URL while secondary reads are held', async status => {
   let release!: () => void;
   const secondaryReads = new Promise<void>(resolve => { release = resolve; });
-  const fixture = setupWorkbench({ initialCard: 'cold', secondaryReads, cards: [{ ...terminalCard('cold', { source: 'manual', inWorkbench: true }),
-    presentation: { source: 'manual', inWorkbench: true }, terminal: { id: 'cold', trackId: 'workbench', title: '', cwd: '/tmp', createdAtMs: 1, status },
-  }] });
+  const fixture = setupWorkbench({ initialCard: 'cold', secondaryReads, terminals: [terminal('cold', { status })] });
   try {
     await screen.findByText(status === 'exited' ? 'Session exited.' : 'Connecting…');
     expect(fixture.router.state.location.search).toHaveProperty('card', 'cold');
@@ -355,12 +323,12 @@ it.each(['running', 'exited'] as const)('cold-opens a %s terminal from its URL w
     await waitFor(() => expect(fixture.router.state.location.search).not.toHaveProperty('card'));
     await act(async () => { release(); await Promise.resolve(); });
     expect(screen.queryByRole('button', { name: 'Hide terminal' })).toBeNull();
-    expect(document.querySelector('[data-nc-terminal-card]')).not.toBeNull();
+    expect(document.querySelector('[data-nc-terminal-pane]')).not.toBeNull();
   } finally { release(); }
 });
 
 it('paints one Chat-owned header without a toolbar or letter badge', async () => {
-  setupWorkbench({ cards: [terminalCard('shell', { source: 'manual', inWorkbench: true })] });
+  setupWorkbench({ terminals: [terminal('shell')] });
   await userEvent.click(await screen.findByRole('button', { name: 'Conversation Main discussion' }));
   await openTerminalCommand();
   const workbench = document.querySelector('[data-nc-terminal-workbench]')!;
@@ -372,40 +340,17 @@ it('paints one Chat-owned header without a toolbar or letter badge', async () =>
   expect(workbench.querySelector('select')).toBeNull();
   expect([...headers[0].children].map(child => child.tagName)).toEqual(['H2', 'SPAN', 'BUTTON', 'BUTTON']);
   expect(workbench.textContent).not.toContain('New terminal');
-  expect(workbench.textContent).not.toContain('Delete card');
-  expect(within(headers[0]).getByRole('button', { name: 'Delete card shell' })).toBeTruthy();
+  expect(workbench.textContent).not.toContain('Delete terminal');
+  expect(within(headers[0]).getByRole('button', { name: 'Delete terminal shell' })).toBeTruthy();
   expect(within(headers[0]).getByRole('button', { name: 'Hide terminal' })).toBeTruthy();
 });
 
 
-it('keeps Agent terminals temporary and creates a manual terminal for an unqualified command', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('agent-shell', { source: 'agent', inWorkbench: false })] });
-  await screen.findByRole('region', { name: 'Temporary terminals' });
-  expect(within(screen.getByRole('region', { name: 'Workbench' })).queryByText('agent-shell')).toBeNull();
-  const toggle = within(screen.getByRole('region', { name: 'Temporary terminals' })).getByRole('button', { name: 'Temporary terminals' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+it('includes agent-owned terminals in the inventory and reuses them for /terminal', async () => {
+  const fixture = setupWorkbench({ terminals: [terminal('agent-shell', { sessionId: 'ses_agent' })] });
+  const inventory = await screen.findByRole('region', { name: 'Terminals' });
+  expect(await within(inventory).findByRole('button', { name: /^agent-shell/ })).toBeTruthy();
   await openTerminalCommand();
-  await screen.findByRole('button', { name: 'Hide terminal' });
-  expect(fixture.posts()).toHaveLength(1);
-  await waitFor(() => expect(document.querySelector('[data-nc-card-dock]:not([hidden])')?.getAttribute('data-nc-card-id')).toBe('terminal-1'));
-  expect(fixture.cards.find(card => card.id === 'agent-shell')?.presentation)
-    .toEqual({ source: 'agent', inWorkbench: false });
-});
-
-it('keeps terminal membership in local preferences without changing immutable creation source', async () => {
-  const fixture = setupWorkbench({ cards: [terminalCard('agent-shell', { source: 'agent', inWorkbench: false })] });
-  const temporary = await screen.findByRole('region', { name: 'Temporary terminals' });
-  await userEvent.click(within(temporary).getByRole('button', { name: 'Temporary terminals' }));
-  await userEvent.click(within(temporary).getByRole('button', { name: 'Actions for agent-shell' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Add to Workbench' }));
-  await waitFor(() => expect(within(screen.getByRole('region', { name: 'Workbench' })).getByRole('button', { name: /^agent-shell/ })).toBeTruthy());
-  expect(fixture.cards[0].presentation).toEqual({ source: 'agent', inWorkbench: false });
-  expect(fixture.requests.filter(request => request.method === 'PATCH')).toEqual([]);
-  const workbench = screen.getByRole('region', { name: 'Workbench' });
-  await userEvent.click(within(workbench).getByRole('button', { name: 'Actions for agent-shell' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from Workbench' }));
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Temporary terminals' })).toBeTruthy());
-  expect(fixture.cards[0].presentation).toEqual({ source: 'agent', inWorkbench: false });
+  await screen.findByRole('heading', { name: 'agent-shell' });
   expect(fixture.posts()).toHaveLength(0);
-  expect(fixture.requests.some(request => request.method === 'DELETE')).toBe(false);
 });

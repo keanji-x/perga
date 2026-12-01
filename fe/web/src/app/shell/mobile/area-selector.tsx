@@ -1,6 +1,6 @@
+import { Button } from '../../../ui/button/public.tsx';
 import { useRef } from 'react';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
-import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { visibleAreas, type Area } from '../../../../../core/domain/area.ts';
 import { Menu } from '../../../ui/menu/public.tsx';

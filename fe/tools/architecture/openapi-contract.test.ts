@@ -144,6 +144,24 @@ describe('generated OpenAPI integrity', () => {
     validateDocument(document, wire);
   });
 
+  it('publishes the file watch stream, its change payload and status codes', () => {
+    const document = JSON.parse(readFileSync(new URL('../../core/api/generated/openapi.json', import.meta.url), 'utf8')) as JsonObject;
+    const wire = readFileSync(new URL('../../core/api/generated/wire.ts', import.meta.url), 'utf8');
+    expect(document.paths).toMatchObject({
+      '/api/v1/tracks/{trackId}/files/watch': {
+        get: { responses: {
+          200: { content: { 'text/event-stream': {
+            schema: { type: 'string' },
+            'x-sse-data-schema': { $ref: '#/components/schemas/WorkspaceFileChange' },
+          } } },
+          204: { description: 'HTTP 204' },
+          401: { description: 'HTTP 401' },
+        } },
+      },
+    });
+    expect(wire).toContain('export type WorkspaceFileChange');
+  });
+
   it('publishes flow snapshots and the optional inline JSON commit input', () => {
     const document = JSON.parse(readFileSync(new URL('../../core/api/generated/openapi.json', import.meta.url), 'utf8')) as JsonObject;
     expect(document.paths).toMatchObject({
@@ -358,7 +376,7 @@ it('preserves fractional Unix seconds in upgrade receipts', () => {
     notifyTrackId: null, finishedAt, changed: [] }).finishedAt).toBe(finishedAt);
 });
 
-it('matches the eight session primitives to the production Host routes and removes retired DTOs', () => {
+it('matches session primitives and search to the production Host routes and removes retired DTOs', () => {
   const host = readFileSync(new URL('../../../src/Perga.Host/Http/ApiV1Endpoints.cs', import.meta.url), 'utf8');
   const document = JSON.parse(readFileSync(new URL('../../core/api/generated/openapi.json', import.meta.url), 'utf8')) as {
     paths: Record<string, Record<string, unknown>>; components: { schemas: Record<string, unknown> };
@@ -368,7 +386,8 @@ it('matches the eight session primitives to the production Host routes and remov
     .map(match => `${match[1].toLowerCase()} /api/v1${match[2]}`).sort();
   const actual = Object.entries(document.paths).filter(([path]) => path.startsWith('/api/v1/sessions/') || path === '/api/v1/tracks/{trackId}/sessions')
     .flatMap(([path, operations]) => Object.keys(operations).filter(method => METHODS.has(method)).map(method => `${method} ${path}`)).sort();
-  expect(expected).toHaveLength(8);
+  expect(expected).toHaveLength(9);
+  expect(actual).toContain('get /api/v1/sessions/search');
   expect(actual).toEqual(expected);
   for (const name of ['WorkerActivityDto', 'WorkerSettings', 'WorkerDispatchReceipt', 'WorkerMessageReceipt', 'RecoverSessionRequest', 'UpdateSessionModelRequest', 'TaskAttemptDto', 'TaskAttemptView', 'TaskRecoveryView'])
     expect(document.components.schemas).not.toHaveProperty(name);

@@ -11,6 +11,64 @@ public sealed class UnifiedSessionTests
     private static readonly InteropPrincipal Human = new InteropPrincipal.Human();
 
     [Fact]
+    public async Task FlowWorkerIsListedUnderLeadAndOnlyWakesLeadOnTaskSettlement()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var leadId = snapshot.Track.LeadSessionId!;
+        var (worker, _) = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId, FlowFixture.Worker("review", "Review"));
+
+        Assert.Equal((leadId, 1, "none"), (worker.ParentSessionId, worker.SpawnDepth, worker.NotifyParent));
+        var children = await ctx.Kernel.ListSessionsAsync(trackId, new(ParentSessionId: leadId), Human, ct);
+        Assert.Equal(worker.Id, Assert.Single(children).Session.Id);
+
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        Assert.Equal("completed", Assert.Single(ctx.Store.GetTurnsForSession(worker.Id)).Status);
+        Assert.Empty(ctx.Store.GetTurnsForSession(leadId));
+        Assert.Empty(await ctx.Store.TrackWakes.ListAsync(trackId, ct));
+
+        await ctx.Kernel.CompleteTaskDoneAsync(trackId, worker.Id, ct: ct);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        var leadTurn = Assert.Single(ctx.Store.GetTurnsForSession(leadId));
+        var wake = Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, ct));
+        Assert.Equal(TrackWakeKinds.TaskSettled, wake.Kind);
+        Assert.Null(wake.TargetSessionId);
+        Assert.Equal(TrackWakeStates.Done, wake.State);
+        Assert.Equal(leadTurn.Id, wake.TurnId);
+    }
+
+    [Fact]
+    public async Task SettledFlowWorkerCanSpawnOnlyOneMoreLevel()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var (worker, _) = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId, FlowFixture.Worker("review", "Review"));
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        var boundWorker = await ctx.AuthorizeAsync(ctx.RuntimeCaller(worker.Id), ct);
+        var boundError = await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.CreateSessionAsync(trackId, new(), "bound-child", boundWorker, ct));
+        Assert.Equal(KernelErrorCode.Forbidden, boundError.Code);
+
+        await ctx.Kernel.CompleteTaskDoneAsync(trackId, worker.Id, ct: ct);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        var settledWorker = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(worker.Id, ct), ct);
+        var child = (await ctx.Kernel.CreateSessionAsync(trackId, new(), "child", settledWorker, ct)).Receipt.Session;
+        Assert.Equal((worker.Id, 2), (child.ParentSessionId, child.SpawnDepth));
+
+        var childCaller = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(child.Id, ct), ct);
+        var depthError = await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.CreateSessionAsync(trackId, new(), "grandchild", childCaller, ct));
+        Assert.Equal(KernelErrorCode.Forbidden, depthError.Code);
+        Assert.Contains("maximum session spawn depth", depthError.Message);
+    }
+
+    [Fact]
     public async Task InitialRunPersistenceFailureRetainsPersistedSessionReference()
     {
         await using var ctx = new KernelTestContext();

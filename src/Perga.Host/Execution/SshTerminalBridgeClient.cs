@@ -251,7 +251,7 @@ public sealed class SshTerminalBridgeClient : ITerminalBridgeClient, IHostTermin
         }
     }
 
-    private async Task<string> ResolveRemoteBridgeExecutableAsync(CancellationToken ct)
+    internal async Task<string> ResolveRemoteBridgeExecutableAsync(CancellationToken ct)
     {
         if (_resolvedRemoteBridgeBin is not null) return _resolvedRemoteBridgeBin;
         if (_config.TerminalBridgeExecutablePath is { } configured) return _resolvedRemoteBridgeBin = configured;

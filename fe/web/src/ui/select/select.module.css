@@ -1,0 +1,28 @@
+@layer ui {
+  .trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-block-size: max(var(--control-h), 1lh);
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--radius-highlight);
+    background: var(--surface-companion);
+    color: var(--text);
+    font: var(--type-ui);
+  }
+
+  .trigger:where(:hover, [data-popup-open]):not([aria-disabled='true']) { background: var(--overlay-hover); }
+  .trigger:focus-visible { outline: var(--rule-h) solid var(--accent); }
+  .trigger[aria-disabled='true'] { color: var(--text-3); }
+  .value { flex: 1; min-inline-size: 0; text-align: start; }
+  .popup {
+    min-inline-size: var(--anchor-width, var(--menu-w-min));
+    max-block-size: var(--available-height, 100dvb);
+    padding: var(--space-1);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .selected { color: var(--accent); }
+}

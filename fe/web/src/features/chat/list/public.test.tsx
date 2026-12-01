@@ -83,7 +83,7 @@ describe('conversation rows read activity.cards, not session state', () => {
 });
 
 
-it('distinguishes Lead and Assistant by their declared role even when their names are swapped', () => {
+it('distinguishes Primary and Assistant by their declared role even when their names are swapped', () => {
   const onOpen = vi.fn();
   const planner = conversation({ id: 'planner', title: 'Assistant', kind: 'agent', isLead: true });
   const assistant = conversation({ id: 'assistant', title: 'Planner', kind: 'agent' });
@@ -91,11 +91,13 @@ it('distinguishes Lead and Assistant by their declared role even when their name
   const plannerRow = screen.getByRole('button', { name: 'Conversation Assistant' });
   const assistantRow = screen.getByRole('button', { name: 'Conversation Planner' });
   const description = (row: HTMLElement) => document.getElementById(row.getAttribute('aria-describedby') ?? '')?.textContent;
-  expect(description(plannerRow)).toBe('Lead');
-  expect(plannerRow.title).toBe('Lead: Assistant');
+  expect(description(plannerRow)).toBe('Primary');
+  expect(plannerRow.title).toBe('Primary: Assistant');
   expect(assistantRow.title).toBe('Assistant: Planner');
   expect(description(assistantRow)).toBe('Assistant');
-  expect(plannerRow.querySelector('svg')?.innerHTML).not.toBe(assistantRow.querySelector('svg')?.innerHTML);
+  expect(plannerRow.textContent).toContain('Primary');
+  expect(plannerRow.querySelector('svg')?.classList.contains('lucide-compass')).toBe(true);
+  expect(assistantRow.querySelector('svg')?.classList.contains('lucide-message-square')).toBe(true);
   plannerRow.click(); assistantRow.click();
   expect(onOpen.mock.calls).toEqual([[planner], [assistant]]);
 });
@@ -126,4 +128,75 @@ it.each([false, true])('keeps archived history accessible and restores the origi
   fireEvent.click(screen.getByRole('button', { name: 'Actions for conversation: Assistant' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Restore conversation' }));
   await waitFor(() => expect(onArchive).toHaveBeenCalledWith('c1', false));
+});
+
+it.each([false, true])('keeps archive and restore available on a parent assistant (archived=%s)', async archived => {
+  const parent = conversation({ id: 'parent', title: 'Review', archivedAt: archived ? 5 : null });
+  const child = conversation({ id: 'child', parentSessionId: parent.id, archivedAt: parent.archivedAt });
+  const onArchive = vi.fn().mockResolvedValue(undefined);
+  render(<ChatList context cards={{}} onOpen={vi.fn()} onArchive={onArchive} conversations={[parent, child]} />);
+  if (archived) fireEvent.click(screen.getByRole('button', { name: 'Archived conversations' }));
+
+  expect(screen.getByRole('button', { name: 'Child conversations for Review' }).getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for conversation: Review' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: archived ? 'Restore conversation' : 'Archive conversation' }));
+  expect(onArchive).toHaveBeenCalledExactlyOnceWith(parent.id, !archived);
+});
+
+it.each([undefined, 'former-parent'])('pins Primary above a newer root (parent: %s)', parentSessionId => {
+  const primary = conversation({ id: 'primary', title: 'Lead', trackTitle: 'Release planning', isLead: true, parentSessionId });
+  const other = conversation({ id: 'former-parent', title: 'Recent discussion', updatedAt: 3 });
+  const child = conversation({ id: 'child', title: 'Worker', parentSessionId: primary.id });
+  render(<ChatList context cards={{}} onOpen={vi.fn()} conversations={[other, child, primary]} />);
+
+  expect(screen.getAllByRole('button', { name: /^Conversation / }).map(row => row.getAttribute('aria-label')))
+    .toEqual(['Conversation Release planning', 'Conversation Recent discussion']);
+  fireEvent.click(screen.getByRole('button', { name: 'Child conversations for Release planning' }));
+  expect(screen.getByRole('button', { name: 'Conversation Worker' })).toBeTruthy();
+});
+
+it('rolls up direct child activity and reopens a manually closed branch on new attention', () => {
+  const parent = conversation({ id: 'parent', title: 'Lead', trackTitle: 'Release planning', isLead: true });
+  const child = conversation({ id: 'kid', title: 'Review changes', parentSessionId: parent.id });
+  const grandchild = conversation({ id: 'grandkid', title: 'Check notes', parentSessionId: child.id });
+  const sibling = conversation({ id: 'sibling', title: 'Check tests', parentSessionId: parent.id });
+  const onOpen = vi.fn();
+  const draw = (activity: ChatListProps['cards']) => <ChatList context cards={activity} onOpen={onOpen}
+    conversations={[parent, child, grandchild, sibling]} />;
+  const { rerender } = render(draw({ kid: 'working' }));
+  const disclosure = screen.getByRole('button', { name: 'Child conversations for Release planning' });
+  const indicator = () => screen.getByRole('button', { name: /^Conversation Release planning/ }).querySelector('[data-nc-activity]');
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+  expect(indicator()).toBeNull();
+  expect(screen.getByRole('button', { name: 'Conversation Review changes, working' })).toBeTruthy();
+  fireEvent.click(disclosure);
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByText('Child active')).toBeTruthy();
+  expect(disclosure.getAttribute('title')).toBe('Active in child: Review changes');
+  expect(indicator()?.getAttribute('data-nc-activity')).toBe('working');
+  expect(screen.queryByRole('button', { name: 'Conversation Review changes, working' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Conversation Check notes' })).toBeTruthy();
+
+  rerender(draw({ kid: 'failed', sibling: 'input', parent: 'input' }));
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+  expect(indicator()?.getAttribute('data-nc-activity')).toBe('attention');
+  fireEvent.click(screen.getByRole('button', { name: 'Conversation Review changes' }));
+  expect(onOpen).toHaveBeenCalledWith(child);
+
+  fireEvent.click(disclosure);
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  expect(indicator()?.getAttribute('data-nc-activity')).toBe('failed');
+  rerender(draw({ sibling: 'input' }));
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  rerender(draw({ sibling: 'failed' }));
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  rerender(draw({ kid: 'failed', sibling: 'failed' }));
+  expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+
+  rerender(draw({ parent: 'input', kid: 'working' }));
+  fireEvent.click(disclosure);
+  expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('Child active')).toBeNull();
+  expect(screen.getByText('Primary · 2')).toBeTruthy();
+  expect(indicator()?.getAttribute('data-nc-activity')).toBe('attention');
 });

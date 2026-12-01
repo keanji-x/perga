@@ -30,7 +30,7 @@ export function DailyTodayRoute({ transport, unauthorized, selectedDate, onOpenT
   transport: ApiTransportPort; unauthorized: UnauthorizedChannel; selectedDate?: string;
   onOpenTrack: (trackId: string) => void;
   onSelectDate?: (date: string | undefined) => void;
-  renderTrack: (detail: TrackAggregateSnapshotDto, evidence: ReactNode, panelContent: ReactNode, intro: ReactNode, supervisor: ReactNode, center?: CenteredStagePresentation) => ReactNode;
+  renderTrack: (detail: TrackAggregateSnapshotDto, evidence: ReactNode, panelContent: ReactNode, intro: ReactNode, supervisor: ReactNode, center?: CenteredStagePresentation, snapshotReady?: boolean) => ReactNode;
 }>) {
   const [view, setView] = useState<DailyCenterView>('assistant');
   const previousView = useRef(view);
@@ -72,12 +72,16 @@ export function DailyTodayRoute({ transport, unauthorized, selectedDate, onOpenT
         throw error;
       }
     },
+    // The server resolves the default day at read time, so returning to Today needs a fresh lookup.
+    staleTime: 0,
     refetchInterval: 30_000,
   });
   const calendar = useQuery({
     queryKey: queryKeys.dailyCalendar(visibleRange.start, visibleRange.end),
     enabled: true,
     queryFn: () => runOperation(transport, todayCalendarOperation(visibleRange.start, visibleRange.end), unauthorized),
+    // Schedule events refresh Track views. The calendar refreshes by polling and on mount.
+    staleTime: 0,
     refetchInterval: 30_000,
   });
   const discoveredToday = calendar.data?.today ?? (isDefaultToday ? daily.data?.date : undefined);
@@ -146,7 +150,7 @@ export function DailyTodayRoute({ transport, unauthorized, selectedDate, onOpenT
       render: (assistant) => <TodayCenter view={view} backRef={backRef} onBack={() => { restoreGuide.current = true; setView('assistant'); }} assistant={assistant}
         changes={<DailyReportChanges key={date} standalone isToday date={shiftDailyDate(date, -1)} transport={transport} unauthorized={unauthorized} onOpenTrack={onOpenTrack} />}
         supervisor={showSupervisor ? supervisor : undefined} />,
-    } : undefined);
+    } : undefined, daily.fetchStatus === 'idle' && detail.isSuccess && detail.fetchStatus === 'idle');
 }
 
 /** View state is visit-local; keep the live conversation mounted so its draft and history survive. */

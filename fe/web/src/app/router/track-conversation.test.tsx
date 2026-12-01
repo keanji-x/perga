@@ -34,7 +34,6 @@ import { createUiPreferences, type UiPreferenceStorage } from '../providers/ui-p
 import { createReadReceiptsKernel, type ReadReceiptsKernel } from '../providers/read-receipts-fixture.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { RAIL_COLLAPSE_QUERY } from '../../styles/breakpoints.ts';
 
 /* A send's automatic retries wait no real time here; how long they back off is not under test. */
@@ -137,7 +136,7 @@ function setup(reply?: Reply, storage?: UiPreferenceStorage, receipts?: ReadRece
     },
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, structuralSharing: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, cards: bootTestCardRuntime(), uiPreferences: createUiPreferences(storage) });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client, uiPreferences: createUiPreferences(storage) });
   render(<QueryClientProvider client={client}><ThemeProvider storage={themeStorage}>
     <RouterProvider router={router} />
   </ThemeProvider></QueryClientProvider>);
@@ -199,7 +198,13 @@ async function typeInto(field: HTMLElement, text: string) {
 async function write(text: string) {
   const field = messageField();
   await typeInto(field, text);
+  await waitForSend();
   await submit();
+}
+
+async function waitForSend() {
+  await waitFor(() => expect(screen.getByRole('button', { name: /^(Send|Queue message)$/ })
+    .matches(':disabled, [aria-disabled="true"]')).toBe(false));
 }
 
 /** A bare command first completes the open menu; only the following Enter submits. */
@@ -207,6 +212,7 @@ async function completeAndSubmit(name: string) {
   await typeInto(messageField(), `/${name}`);
   await screen.findByRole('option', { name: new RegExp(`^${name}`) });
   await submit();
+  await waitForSend();
   await submit();
 }
 
@@ -348,7 +354,7 @@ it('keeps history failures out of the send channel and offers a retry', async ()
     expect((await screen.findByRole('alert')).textContent).toContain('Unable to load conversation history.');
     /* A 503's text is the server's: only the fixed sentence shows. */
     expect(screen.getByRole('alert').textContent).not.toContain('history unavailable');
-    expect(screen.queryByText(/Start a conversation/)).toBeNull();
+    expect(screen.getByRole('complementary', { name: 'Assistant' }).querySelector('[data-nc-thread]')).toBeNull();
     expect(messageField().getAttribute('contenteditable')).toBe('false');
     expect(requests.some((request) => request.path.endsWith('/messages'))).toBe(false);
 
@@ -685,7 +691,9 @@ it('model select: says the change is unconfirmed', async () => {
         return undefined;
       });
       await openAssistant();
-      fireEvent.click(within(drawerElement()).getByRole('button', { name: /^Model:/ }));
+      const model = within(drawerElement()).getByRole('button', { name: /^Model:/ });
+      await waitFor(() => expect(model.matches(':disabled, [aria-disabled="true"]')).toBe(false));
+      fireEvent.click(model);
       fireEvent.click(await screen.findByRole('radio', { name: /^gpt-5/ }));
       expect((await screen.findByRole('alert')).textContent).toContain('The model change is unconfirmed.');
       expect(chatText()).not.toMatch(CONNECTIVITY);
@@ -871,7 +879,8 @@ it('keeps an in-flight draft locked across a route remount', async () => {
     expect(screen.getByRole('group', { name: 'Message composer' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByText('Sending…')).toBeNull();
     expect(messageField().getAttribute('contenteditable')).toBe('false');
-    await write('edited while the first request is pending');
+    await typeInto(messageField(), 'edited while the first request is pending');
+    await submit();
     expect(creates(requests, CONVERSATIONS)).toHaveLength(1);
 
     const first = creates(requests, CONVERSATIONS)[0];
@@ -987,21 +996,22 @@ it('[G5] lets no stale request re-open a composer whose own message is still in 
     await act(async () => { await Promise.resolve(); });
 
     /* B's message is still unanswered, so this third message does not go out. */
-    await write('and a third the store must refuse');
+    await typeInto(messageField(), 'and a third the store must refuse');
+    await submit();
     await act(async () => { await Promise.resolve(); });
     expect(sends()).toHaveLength(1);
     /* Nor did A's failure surface under B's composer. */
     expect(screen.queryByText(/busy|Could not send/)).toBeNull();
   });
 
-it('does not paint the empty state while the first page is still loading', async () => {
+it('keeps the thread unmounted while the first page is still loading', async () => {
     setup((request) => isHistoryPath(request.path)
       ? new Promise(() => undefined)
       : undefined);
     fireEvent.click(await screen.findByRole('button', { name: 'Conversation Assistant' }));
     const drawer = await screen.findByRole('complementary', { name: 'Assistant' });
     expect(within(drawer).getByText('Loading conversation…', TRANSCRIPT_TEXT)).toBeTruthy();
-    expect(drawer.querySelector('[data-nc-thread-empty]')).toBeNull();
+    expect(drawer.querySelector('[data-nc-thread]')).toBeNull();
   });
 
 it('keeps the draft and reports the reason when the create is refused', async () => {
@@ -1130,7 +1140,7 @@ it('does not fetch a stored conversation absent from the current Track rows', as
 it('selects a model before the first conversation message and sends it atomically', async () => {
   const { requests } = setup(request => {
     if (request.path === '/api/v1/bootstrap') return ok(fixtureBootstrap());
-    if (request.path === '/api/v1/bootstrap?provider=codex') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
+    if (request.path === '/api/v1/bootstrap?scope=managed') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
     if (request.method === 'POST' && request.path === CONVERSATIONS) return created(derivedRow('w1', request), request);
     return undefined;
   });
@@ -1184,7 +1194,7 @@ it('keeps the first-message model fixed when a menu opened before sending is sel
   const pending = new Promise<ApiTransportResponse>(resolve => { settle = resolve; });
   const { requests } = setup(request => {
     if (request.path === '/api/v1/bootstrap') return ok(fixtureBootstrap());
-    if (request.path === '/api/v1/bootstrap?provider=codex') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
+    if (request.path === '/api/v1/bootstrap?scope=managed') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
     if (request.method === 'POST' && request.path === CONVERSATIONS) return pending;
     return undefined;
   });
@@ -1193,10 +1203,13 @@ it('keeps the first-message model fixed when a menu opened before sending is sel
   await waitFor(() => expect(modelPicker.hasAttribute('disabled') || modelPicker.getAttribute('aria-disabled') === 'true').toBe(false));
   fireEvent.click(modelPicker);
   fireEvent.click(await screen.findByRole('radio', { name: 'gpt-5' }));
+  fireEvent.click(modelPicker);
+  const lateOption = await screen.findByRole('radio', { name: /^Default/ });
   await write('Keep my choice');
   await waitFor(() => expect(creates(requests, CONVERSATIONS)).toHaveLength(1));
   try {
-    fireEvent.click(screen.getByRole('radio', { name: /^Default/, hidden: true }));
+    expect(screen.queryByRole('radio', { name: /^Default/, hidden: true })).toBeNull();
+    fireEvent.click(lateOption);
     expect(screen.getByRole('button', { name: /^Model:/ }).getAttribute('aria-label')).toMatch(/^Model: (?:codex|Codex) gpt-5$/);
   } finally {
     await act(async () => { settle(failure(500, 'internal', 'Try again')); await pending; });
@@ -1345,7 +1358,7 @@ it('shows the MCP error in the conversation header and footer without disabling 
     : undefined);
   await openAssistant();
   const drawer = within(drawerElement());
-  expect(drawer.getByText('Tools disconnected', { exact: true })).toBeTruthy();
+  expect(await drawer.findByText('Tools disconnected', { exact: true })).toBeTruthy();
   expect(within(drawer.getByRole('alert')).getByText('Perga tools are not connected — this conversation cannot access Track tools.')).toBeTruthy();
   expect(within(drawer.getByRole('alert')).getByText('Connection refused')).toBeTruthy();
   expect(messageField().getAttribute('contenteditable')).toBe('true');

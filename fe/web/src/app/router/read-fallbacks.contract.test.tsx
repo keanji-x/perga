@@ -12,7 +12,6 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { CONVERSATION_CREATE_TEXT } from '../../../../core/domain/conversation.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 import { withReadReceipts } from '../providers/read-receipts-fixture.tsx';
 
 const areas = [
@@ -30,7 +29,7 @@ function renderRoute(path: string, reply: (request: ApiRequest) => ApiTransportR
       ? ok({ tracks: [] }) : reply(request)),
   };
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0, retry: false } } });
-  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), unauthorized, client, cards: bootTestCardRuntime() });
+  const router = createAppRouter({ prepareReport: prepareReportDocument, transport: withReadReceipts(transport), unauthorized, client });
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   const view = render(<QueryClientProvider client={client}><ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
     <RouterProvider router={router} />

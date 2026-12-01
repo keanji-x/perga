@@ -19,6 +19,96 @@ public sealed class TrackCreationTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
     [Fact]
+    public async Task AtomicInitialPromptIsReadableBeforeWorkspaceSetupAndDispatchedOnce()
+    {
+        var runner = new GatedSetup();
+        await using var host = CreateHost(runner);
+        var areaId = await CreateAreaAsync(host);
+        const string path = "/api/v1/tracks";
+        const string prompt = "Start after workspace setup.";
+        var body = new { areaId, templateId = "gated-setup", prompt };
+        using var created = await PostAsync(host, path, "create-with-prompt", body);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var snapshot = await ReadAsync(created);
+        var lead = Assert.Single(snapshot.GetProperty("sessions").EnumerateArray());
+        Assert.Equal("queued", lead.GetProperty("status").GetString());
+        Assert.True(lead.GetProperty("hasItems").GetBoolean());
+        var track = snapshot.GetProperty("track");
+        var trackId = track.GetProperty("id").GetString()!;
+        var leadId = track.GetProperty("leadSessionId").GetString()!;
+
+        try
+        {
+            await runner.Entered.Task.WaitAsync(Deadline);
+            using var replay = await PostAsync(host, path, "create-with-prompt", body);
+            Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+            Assert.Equal(trackId, (await ReadAsync(replay)).GetProperty("track").GetProperty("id").GetString());
+
+            using var conflict = await PostAsync(host, path, "create-with-prompt", body with { prompt = "Different prompt" });
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+            var page = await ReadLeadPageAsync(host, leadId);
+            Assert.Equal("queued", page.Session.Status);
+            var input = Assert.Single(page.Items, item => item.Kind == "user");
+            Assert.Equal(prompt, input.Payload.GetProperty("content").GetString());
+            Assert.Empty(host.AgentRuntime.ExecutedTurns);
+        }
+        finally { runner.Release.TrySetResult(0); }
+
+        await host.Services.GetRequiredService<IPergaKernel>().WaitForTrackIdleAsync(trackId).WaitAsync(Deadline);
+        Assert.Single(host.AgentRuntime.ExecutedTurns);
+    }
+
+    [Fact]
+    public async Task RestartDuringRepeatableProvisionDispatchesPersistedInitialPrompt()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-track-initial-restart-");
+        try
+        {
+            const string key = "restart-track-with-input";
+            const string prompt = "Resume this initial input after restart.";
+            var provision = new GatedProvision();
+            string trackId;
+            string leadId;
+            string areaId;
+            long inputId;
+            await using (var first = new PergaHostTestCluster(directory.FullName, configureExtraServices: services =>
+                services.AddSingleton<IWorkspaceDriverRegistry>(new WorkspaceDriverRegistry([provision]))))
+            {
+                areaId = await CreateAreaAsync(first);
+                using var created = await PostAsync(first, "/api/v1/tracks", key,
+                    new { areaId, workspaceDriver = DirectWorkspaceDriver.Id, prompt });
+                var track = (await ReadAsync(created)).GetProperty("track");
+                trackId = track.GetProperty("id").GetString()!;
+                leadId = track.GetProperty("leadSessionId").GetString()!;
+                await provision.Entered.Task.WaitAsync(Deadline);
+                var page = await ReadLeadPageAsync(first, leadId);
+                Assert.Equal("queued", page.Session.Status);
+                inputId = Assert.Single(page.Items, item => item.Kind == "user").Id;
+                Assert.Empty(first.AgentRuntime.ExecutedTurns);
+            }
+
+            await using var restarted = new PergaHostTestCluster(directory.FullName);
+            var kernel = restarted.Services.GetRequiredService<IPergaKernel>();
+            await kernel.WaitForTrackIdleAsync(trackId).WaitAsync(Deadline);
+            Assert.Single(restarted.AgentRuntime.ExecutedTurns);
+            var input = Assert.Single((await ReadLeadPageAsync(restarted, leadId)).Items, item => item.Kind == "user");
+            Assert.Equal(inputId, input.Id);
+            Assert.Equal(prompt, input.Payload.GetProperty("content").GetString());
+            using var replay = await PostAsync(restarted, "/api/v1/tracks", key,
+                new { areaId, workspaceDriver = DirectWorkspaceDriver.Id, prompt });
+            Assert.Equal(trackId, (await ReadAsync(replay)).GetProperty("track").GetProperty("id").GetString());
+            await kernel.WaitForTrackIdleAsync(trackId).WaitAsync(Deadline);
+            Assert.Single(restarted.AgentRuntime.ExecutedTurns);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task<SessionItemsPageDto> ReadLeadPageAsync(PergaHostTestCluster host, string leadId) =>
+        (await host.AuthenticatedClient.GetFromJsonAsync<SessionItemsPageDto>(
+            $"/api/v1/sessions/{leadId}/items", PergaJsonDefaults.ApiOptions))!;
+
+    [Fact]
     public async Task ColdAcpModePersistsWithoutOpeningProvider()
     {
         await using var host = new PergaHostTestCluster();
@@ -669,6 +759,27 @@ public sealed class TrackCreationTests
         response.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return doc.RootElement.Clone();
+    }
+
+    private sealed class GatedProvision : IWorkspaceDriver
+    {
+        private readonly DirectWorkspaceDriver _driver = new();
+        public string DriverId => DirectWorkspaceDriver.Id;
+        public bool ProvisionIsRepeatable => true;
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<WorkspaceSpec> ProvisionTrackAsync(WorkspaceProvisionRequest req, CancellationToken ct = default)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return await _driver.ProvisionTrackAsync(req, ct);
+        }
+
+        public Task<MountedWorkspace> EnsureMountedAsync(WorkspaceSpec spec, CancellationToken ct = default) =>
+            _driver.EnsureMountedAsync(spec, ct);
+
+        public Task TeardownTrackAsync(WorkspaceSpec spec, CancellationToken ct = default) =>
+            _driver.TeardownTrackAsync(spec, ct);
     }
 
     private sealed class GatedSetup(bool failFirst = false) : IShellCommandRunner

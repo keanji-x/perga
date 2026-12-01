@@ -14,7 +14,8 @@ public sealed partial class TrackActor
     {
         private const int ToolPreviewLimit = 2048;
 
-        private sealed record TurnStart(ActiveTurnState Active, string EffectivePrompt, AgentSessionDto Session);
+        private sealed record TurnStart(ActiveTurnState Active, string EffectivePrompt, AgentSessionDto Session,
+            LeadReportState? ReportState);
 
         // What the provider stream established about the turn. Settlement can still mark it interrupted.
         private sealed class TurnOutcome
@@ -53,7 +54,7 @@ public sealed partial class TrackActor
                     return work.CreateUnstartedTurn();
 
                 var outcome = await StreamTurnAsync(work, start.Active, start.EffectivePrompt, start.Session, ct).ConfigureAwait(false);
-                var settled = await SettleTurnAsync(work, start.Active, prompt, outcome).ConfigureAwait(false);
+                var settled = await SettleTurnAsync(work, start, prompt, outcome).ConfigureAwait(false);
                 if (settled.ShouldAutoCompact)
                 {
                     var epoch = await TryAutoCompactAsync(work.SessionId).ConfigureAwait(false);
@@ -141,7 +142,7 @@ public sealed partial class TrackActor
                         throw KernelException.Conflict("The session changed during provider startup.");
                     if (work.FinalizePromptCore(prompt) is not { } finalPrompt) return null;
                     prompt = finalPrompt;
-                    var running = current with { Status = "running", UpdatedAtMs = actor.NowMs() };
+                    var running = current with { Status = "running", UpdatedAtMs = actor.NowMs(), HasItems = true };
                     var evt = actor.SessionUpdatedEvent(running);
                     await actor.FlushRuntimeOutputCoreAsync(current).ConfigureAwait(false);
                     var turn = await work.RecordTurnStartCoreAsync(claimed.Turn, prompt, running, ct).ConfigureAwait(false);
@@ -164,7 +165,10 @@ public sealed partial class TrackActor
                     await work.OnTurnActivatedCoreAsync(running, evt, running.UpdatedAtMs, ct).ConfigureAwait(false);
                     var effective = string.IsNullOrWhiteSpace(policyAdmission.Context) ? prompt :
                         $"<policy_context>\n{policyAdmission.Context}\n</policy_context>\n\n{prompt}";
-                    return new TurnStart(active, effective, running);
+                    var reportState = actor.CaptureLeadReportStateCore(running);
+                    if (reportState is { } state)
+                        effective = $"<report_state>{actor._reports.DescribeTurnState(state.UnchangedTurns)}</report_state>\n\n{effective}";
+                    return new TurnStart(active, effective, running, reportState);
                 }, actor._actorShutdownCts.Token).ConfigureAwait(false);
             }
             catch (Exception error)
@@ -439,9 +443,10 @@ public sealed partial class TrackActor
 
         // The work item decides when its turn is persisted by calling the settlement's SettleAsync.
         // Turn is null when the work item never settled.
-        private async Task<(SessionTurnDto? Turn, bool ShouldAutoCompact)> SettleTurnAsync(ITurnWorkItem work, ActiveTurnState active,
+        private async Task<(SessionTurnDto? Turn, bool ShouldAutoCompact)> SettleTurnAsync(ITurnWorkItem work, TurnStart start,
             string prompt, TurnOutcome outcome)
         {
+            var active = start.Active;
             var endNow = actor.NowMs();
             var items = BuildFinalItems(active, outcome, endNow);
             (SessionTurnDto? Turn, bool ShouldAutoCompact) settled = default;
@@ -462,7 +467,7 @@ public sealed partial class TrackActor
 
             async Task<SessionTurnDto> SettleAsync()
             {
-                var result = await actor.EnqueueAsync(_ => SettleCoreAsync(work, active, prompt, outcome, items, endNow),
+                var result = await actor.EnqueueAsync(_ => SettleCoreAsync(work, start, prompt, outcome, items, endNow),
                     CancellationToken.None).ConfigureAwait(false);
                 settled = result;
                 return result.Turn;
@@ -473,9 +478,10 @@ public sealed partial class TrackActor
             return settled;
         }
 
-        private async Task<(SessionTurnDto Turn, bool ShouldAutoCompact)> SettleCoreAsync(ITurnWorkItem work, ActiveTurnState active,
+        private async Task<(SessionTurnDto Turn, bool ShouldAutoCompact)> SettleCoreAsync(ITurnWorkItem work, TurnStart start,
             string prompt, TurnOutcome outcome, IReadOnlyList<SessionItemDto> items, long endNow)
         {
+            var active = start.Active;
             var sessionId = active.SessionId;
             var currentSession = actor.RequireSessionCore(sessionId);
             if (active.MatchesSessionConfiguration(currentSession))
@@ -509,6 +515,8 @@ public sealed partial class TrackActor
 
             await work.PersistSettlementCoreAsync(outcome.Delivered, outcome.RejectedBeforePrompt, completedTurn, items, updatedSession)
                 .ConfigureAwait(false);
+            if (completedTurn.Status == "completed" && start.ReportState is { } reportState)
+                actor.RecordCompletedLeadTurnCore(reportState);
 
             actor._runtimes.Get(sessionId).TouchUsed();
             if (updatedSession.Status == "unknown") actor.RevokeSessionRuntime(sessionId);

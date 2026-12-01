@@ -1,18 +1,23 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { BuiltinListView, BuiltinTableView, EditorialListItem } from '../../../templates/perga-template.js';
+import type { BuiltinListView, BuiltinMetricsView, BuiltinScaleView, BuiltinTableView, EditorialListItem } from '../../../templates/perga-template.js';
 import type { input, output } from 'zod';
-import { editorialItemSchema } from './report-editorial.js';
-import { builtinListViewSchema, builtinTableViewSchema } from './report-widget.js';
+import { builtinMetricsViewSchema, builtinScaleViewSchema, editorialItemSchema } from './report-editorial.js';
+import { builtinListViewSchema, builtinTableViewSchema, widgetBlockPayloadSchema } from './report-widget.js';
+import { readTrackReportPayload } from './report.js';
 import { parseBuiltinListView, parseBuiltinTableView } from './report-widget-compat.js';
 
 describe('built-in report view payloads', () => {
   const columns = [{ key: 'result', label: 'Result' }];
 
   it('matches the template authoring types before defaulting omitted fields', () => {
+    expectTypeOf<output<typeof builtinMetricsViewSchema>>().toEqualTypeOf<BuiltinMetricsView>();
+    expectTypeOf<output<typeof builtinScaleViewSchema>>().toEqualTypeOf<BuiltinScaleView>();
     expectTypeOf<output<typeof builtinTableViewSchema>>().toEqualTypeOf<BuiltinTableView>();
     expectTypeOf<BuiltinTableView>().toExtend<input<typeof builtinTableViewSchema>>();
     expectTypeOf<Omit<input<typeof builtinListViewSchema>, 'items'>>().toEqualTypeOf<Omit<BuiltinListView, 'items'>>();
-    expectTypeOf<Omit<input<typeof editorialItemSchema>, 'table'>>().toEqualTypeOf<Omit<EditorialListItem, 'table'>>();
+    expectTypeOf<Omit<input<typeof editorialItemSchema>, 'table' | 'checks'>>()
+      .toEqualTypeOf<Omit<EditorialListItem, 'table' | 'checks'>>();
+    expectTypeOf<output<typeof editorialItemSchema>['checks']>().toEqualTypeOf<EditorialListItem['checks']>();
     expectTypeOf<BuiltinListView>().toExtend<input<typeof builtinListViewSchema>>();
   });
 
@@ -28,6 +33,18 @@ describe('built-in report view payloads', () => {
     });
     expect(builtinListViewSchema.parse({ items: [{ id: 'item', title: 'Item', table: rawTable }] }).items[0]?.status)
       .toBe('pending');
+  });
+
+  it('preserves long cells in projected tables and nested list tables', () => {
+    const text = 'x'.repeat(2049);
+    const table = {
+      columns,
+      rows: [{ result: text }, { result: { text, code: text, tag: text } }],
+    };
+    const list = { items: [{ id: 'item', title: 'Item', status: 'done', table }] };
+
+    expect(parseBuiltinTableView(table)).toMatchObject({ success: true, data: table });
+    expect(parseBuiltinListView(list)).toMatchObject({ success: true, data: list });
   });
 
   it.each([
@@ -130,5 +147,86 @@ describe('built-in report view payloads', () => {
     }
     expect(parseBuiltinListView({ items: [{ id: 'bad', title: 'Broken', status: 'unknown' }] }).success).toBe(false);
     expect(parseBuiltinListView({ items: [{ id: 'bad', title: 'Broken', status: 'done', bogus: 1 }] }).success).toBe(false);
+  });
+});
+
+describe('widgetBlockPayloadSchema', () => {
+  it.each([
+    { use: 'builtin:list' },
+    { use: 'builtin:list', data: null },
+    { use: 'builtin:list', data: [] },
+    { use: 'builtin:list', data: { items: [] }, view: null },
+    { use: 'builtin:list', data: { items: [] }, view: 'results' },
+    { use: 'builtin:list', data: { items: [], extra: true } },
+    { use: 'builtin:list', data: { items: [], title: '\uD800' } },
+    { use: 'builtin:list', view: ' \u0085' },
+    { use: 'builtin:flow', view: 'other' },
+    { use: 'builtin:flow', view: 'flow', data: {} },
+    { use: './widgets/chart.html', data: {} },
+    { use: './widgets/chart.html', view: 'results', data: null },
+    { use: './widgets/../chart.html', view: 'results' },
+    { use: 'builtin:metrics', data: { items: [] } },
+    { use: 'builtin:metrics', data: { items: [{ label: 'Rate', value: '99%', sparkline: [1, Infinity] }] } },
+    { use: 'builtin:scale', data: { points: [{ value: 1 }, { value: 2, extra: 3 }] } },
+    { use: 'builtin:scale', data: { points: [{ value: 1 }, { value: 2 }], current: { label: 'Missing' } } },
+  ])('rejects invalid bindings and shapes for $use', (payload) => {
+    expect(widgetBlockPayloadSchema.safeParse(payload).success).toBe(false);
+  });
+
+  it('allows null meters in both bindings and in embedded tables', () => {
+    const data = { columns: [{ key: 'x', label: 'X' }], rows: [{ x: { text: 'None', meter: null } }] };
+    expect(builtinTableViewSchema.safeParse(data).success).toBe(true);
+    expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data }).success).toBe(true);
+    expect(widgetBlockPayloadSchema.safeParse({
+      use: 'builtin:list', data: { items: [{ id: 'x', title: 'X', table: data }] },
+    }).success).toBe(true);
+  });
+
+  it('rejects undeclared fields that Zod skips and allows ignored table row fields', () => {
+    const payloads = [
+      '{"use":"builtin:list","data":{"items":[]},"__proto__":1}',
+      '{"use":"builtin:list","data":{"items":[],"__proto__":1}}',
+      '{"use":"builtin:metrics","data":{"items":[{"label":"X","value":"1","__proto__":1}]}}',
+      '{"use":"builtin:table","data":{"columns":[{"key":"x","label":"X"}],"rows":[{"x":{"text":"1","__proto__":1}}]}}',
+    ];
+    for (const payload of payloads) {
+      expect(widgetBlockPayloadSchema.safeParse(JSON.parse(payload)).success).toBe(false);
+    }
+    const ignoredRow = '{"use":"builtin:table","data":{"columns":[{"key":"x","label":"X"}],"rows":[{"x":"1","__proto__":1}]}}';
+    expect(widgetBlockPayloadSchema.safeParse(JSON.parse(ignoredRow)).success).toBe(true);
+  });
+
+  it('returns narrowed inline data with defaults and declared table columns already projected', () => {
+    const table = { columns: [{ key: 'x', label: 'X' }], rows: [{ x: 'done', ignored: 1 }] };
+    const payload = widgetBlockPayloadSchema.parse({
+      use: 'builtin:list',
+      data: { items: [{ id: 'x', title: 'X', table }] },
+    });
+
+    if (payload.data === undefined || payload.use !== 'builtin:list') throw new Error('Expected an inline list');
+    expect(payload.data.items[0]).toEqual({
+      id: 'x', title: 'X', status: 'pending', table: { ...table, rows: [{ x: 'done' }] },
+    });
+  });
+
+  it('keeps persisted widget data renderable without a read-time byte budget', () => {
+    const data = {
+      columns: [{ key: 'x', label: 'X' }],
+      rows: Array.from({ length: 20 }, () => ({ x: 'x'.repeat(2048) })),
+    };
+    expect(JSON.stringify(data).length).toBeGreaterThan(32_768);
+    const report = readTrackReportPayload({
+      blocks: [{ id: 'table', kind: 'widget', payload: { use: 'builtin:table', data } }],
+    });
+    expect(report?.blocks).toEqual([{ id: 'table', kind: 'widget', payload: { use: 'builtin:table', data } }]);
+  });
+
+  it('counts metrics text in Unicode code points and accepts projected widget bindings', () => {
+    const metrics = (label: string) => ({ use: 'builtin:metrics', data: { items: [{ label, value: '1' }] } });
+    expect(widgetBlockPayloadSchema.safeParse(metrics('😀'.repeat(120))).success).toBe(true);
+    expect(widgetBlockPayloadSchema.safeParse(metrics('😀'.repeat(121))).success).toBe(false);
+    for (const use of ['builtin:metrics', 'builtin:scale', './widgets/results.HTML']) {
+      expect(widgetBlockPayloadSchema.safeParse({ use, view: 'result' }).success).toBe(true);
+    }
   });
 });

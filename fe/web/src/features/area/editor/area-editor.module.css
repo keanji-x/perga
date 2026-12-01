@@ -14,7 +14,7 @@
   .folderPill {
     min-inline-size: 0;
     max-inline-size: 13rem;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-highlight);
   }
 
   .actions { flex: none; }

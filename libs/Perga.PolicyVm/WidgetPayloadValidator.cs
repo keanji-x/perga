@@ -12,23 +12,43 @@ public static class WidgetPayloadValidator
     public const double MaxHeightPixels = 2400;
     public const int MaxTextRunes = 2048;
 
-    public static bool TryValidatePayload(JsonElement? payload, out string use, out string view, out string error)
+    private const int MaxInlineDataBytes = 32 * 1024;
+
+    public static bool TryValidatePayload(
+        JsonElement? payload, out string use, out string view, out string error)
+    {
+        try
+        {
+            return TryValidatePayloadCore(payload, out use, out view, out error);
+        }
+        catch (InvalidOperationException)
+        {
+            // JsonElement decodes string values and property names lazily.
+            use = view = string.Empty;
+            error = "Widget payload must contain valid JSON strings.";
+            return false;
+        }
+    }
+
+    private static bool TryValidatePayloadCore(
+        JsonElement? payload, out string use, out string view, out string error)
     {
         use = string.Empty;
         view = string.Empty;
-        error = "Expected a JSON object with non-empty 'use' and 'view' strings.";
-        if (payload is not { ValueKind: JsonValueKind.Object } obj ||
-            !TryReadIdentifier(obj, "use", out use) ||
-            !TryReadIdentifier(obj, "view", out view))
+        error = "Expected a JSON object with a non-empty 'use' string.";
+        if (payload is not { ValueKind: JsonValueKind.Object } obj || !TryReadIdentifier(obj, "use", out use))
         {
             return false;
         }
 
-        error = "Invalid 'use'. Use builtin:flow, builtin:list, builtin:table, or ./widgets/*.html.";
-        if (use is not ("builtin:flow" or "builtin:list" or "builtin:table") && !IsHtmlAssetPath(use))
+        error = "Invalid 'use'. Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, or ./widgets/*.html.";
+        if (use != "builtin:flow" && !SupportsInlineData(use) && !IsHtmlAssetPath(use))
         {
             return false;
         }
+
+        if (!TryValidateBinding(obj, use, out view, out error))
+            return false;
 
         error = $"'height' must be a number between {MinHeightPixels} and {MaxHeightPixels} pixels.";
         if (obj.TryGetProperty("height", out var height) && height.ValueKind != JsonValueKind.Null &&
@@ -53,9 +73,11 @@ public static class WidgetPayloadValidator
         }
 
         error = "Widget payload contains an unsupported field.";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in obj.EnumerateObject())
         {
-            if (property.Name is not ("use" or "view" or "height" or "chrome" or "title"))
+            if (property.Name is not ("use" or "view" or "data" or "height" or "chrome" or "title") ||
+                !seen.Add(property.Name))
             {
                 return false;
             }
@@ -71,6 +93,10 @@ public static class WidgetPayloadValidator
         IReadOnlyCollection<string>? declaredViews,
         IReadOnlySet<string>? widgetAssets)
     {
+        // A validated inline payload returns an empty view instead of a template identifier.
+        if (view.Length == 0 && SupportsInlineData(use))
+            return [];
+
         if (string.Equals(use, "builtin:flow", StringComparison.Ordinal))
         {
             return string.Equals(view, "flow", StringComparison.Ordinal)
@@ -91,6 +117,48 @@ public static class WidgetPayloadValidator
         }
 
         return issues;
+    }
+
+    private static bool SupportsInlineData(string use) =>
+        use is "builtin:metrics" or "builtin:scale" or "builtin:table" or "builtin:list";
+
+    private static bool TryValidateBinding(JsonElement obj, string use, out string view, out string error)
+    {
+        view = string.Empty;
+        if (!obj.TryGetProperty("data", out var data))
+        {
+            error = "Expected a non-empty 'view' string of at most 2048 characters.";
+            if (!TryReadIdentifier(obj, "view", out view))
+                return false;
+
+            error = "builtin:flow requires view 'flow'.";
+            return use != "builtin:flow" || view == "flow";
+        }
+
+        error = SupportsInlineData(use)
+            ? "Provide exactly one of 'view' or 'data'."
+            : $"'{use}' requires 'view' and does not support 'data'.";
+        if (!SupportsInlineData(use) || obj.TryGetProperty("view", out _))
+            return false;
+
+        error = $"'data' must be a JSON object of at most {MaxInlineDataBytes} UTF-8 bytes.";
+        if (data.ValueKind != JsonValueKind.Object)
+            return false;
+
+        try
+        {
+            // Measure a stable compact encoding across authoring and persisted reads.
+            if (JsonSerializer.SerializeToUtf8Bytes(data).Length > MaxInlineDataBytes)
+                return false;
+        }
+        catch (JsonException)
+        {
+            error = "'data' must be valid serializable JSON.";
+            return false;
+        }
+
+        error = $"Invalid 'data' for {use}. Call report_read(includeContract: true) for the schema.";
+        return InlineWidgetDataValidator.IsValid(use, data);
     }
 
     private static bool TryReadIdentifier(JsonElement obj, string key, out string value)

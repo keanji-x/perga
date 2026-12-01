@@ -24,7 +24,7 @@ it.each([
   document.documentElement.style.fontSize = `${font}px`;
   const turns = [completed(), ...(grouped ? [{ ...completed(), id: 'other', verb: 'Thought' }] : [])];
   const { container } = render(<div style={{ width }}>
-    <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+    <ChatThread canContinue={false} cards={{}} stalled={false}
       conversation={{ id: 'chat', provider: 'codex', trackId: 'track', title: null, kind: 'codex', state: 'idle', updatedAt: 1 }} turns={turns} />
   </div>);
   const group = container.querySelector<HTMLElement>('[data-nc-entry]')!;
@@ -87,13 +87,20 @@ it.each(['send', 'stop', 'image', 'edit'] as const)('keeps the %s action reachab
   const box = button.getBoundingClientRect();
   expect(box.left).toBeGreaterThanOrEqual(bounds.left - 1);
   expect(box.right).toBeLessThanOrEqual(bounds.right + 1);
+  if (mode !== 'image') {
+    expect([box.width, box.height]).toEqual([28, 28]);
+    expect(Number.parseFloat(getComputedStyle(button).borderTopLeftRadius)).toBeGreaterThanOrEqual(box.width / 2);
+    const ring = screen.getByRole('img', { name: '5k of 10k in context' }).getBoundingClientRect();
+    expect(box.left - ring.right).toBe(8);
+    expect(box.top + box.height / 2).toBe(ring.top + ring.height / 2);
+  }
   await userEvent.click(button); expect(run).toHaveBeenCalledTimes(1);
 });
 
 it.each([192, 280])('keeps long messages, code and tables inside a %ipx conversation column', (width) => {
   const word = 'long-path-segment-'.repeat(30);
   const reply = `A reply with https://example.invalid/${word}\n\n\`\`\`text\n${word}\n\`\`\`\n\n| File | Result |\n| --- | --- |\n| ${word} | Checked |`;
-  const { container } = render(<div style={{ width }}><ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false}
+  const { container } = render(<div style={{ width }}><ChatThread canContinue={false} cards={{}} stalled={false}
     conversation={{ id: 'chat', provider: 'codex', trackId: 'track', title: null, kind: 'codex', state: 'idle', updatedAt: 1 }}
     turns={[{ id: 'user', author: 'you', text: word, atMs: 1 }, { id: 'reply', author: 'agent', text: reply, atMs: 2 }]} /></div>);
   const thread = container.querySelector<HTMLElement>('[data-nc-thread]')!;

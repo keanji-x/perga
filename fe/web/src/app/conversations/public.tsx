@@ -3,13 +3,12 @@ import { EMPTY_COMPOSER, isComposerEmpty } from '../../../../core/domain/convers
 import { useState } from '../../ui/state/public.ts';
 import { createConversationOwner, NO_SENDS, NO_TURNS, type ConversationSnapshot } from './registry-owner.ts';
 
-
 export type { ConversationDraft, ConversationDraftId, ConversationRegistry, RememberedConversation } from './registry-model.ts';
 
 const ConversationContext = createContext<ReturnType<typeof createConversationOwner> | null>(null);
 
-export function ConversationProvider({ children, submittedStorage }: { children: ReactNode; submittedStorage?: () => Storage }) {
-  const [owner] = useState(() => createConversationOwner(submittedStorage));
+export function ConversationProvider({ children }: { children: ReactNode }) {
+  const [owner] = useState(() => createConversationOwner());
   useEffect(() => owner.retain(), [owner]);
   return <ConversationContext.Provider value={owner}>{children}</ConversationContext.Provider>;
 }
@@ -69,10 +68,6 @@ export function useRememberedConversations() {
 
 export function useConversationOpenRequest() {
   return useSnapshot(useCallback((state: ConversationSnapshot) => state.openRequest, []));
-}
-
-export function usePendingTrackInitialSend(trackId: string | null) {
-  return useSnapshot(useCallback((state: ConversationSnapshot) => trackId === null ? undefined : state.pendingTrackInitialSends[trackId], [trackId]), trackId !== null);
 }
 
 export function useConversationAttachmentError(cardId: string | null) {

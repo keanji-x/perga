@@ -19,8 +19,9 @@ it('gives the daily mobile page one header and opens its scoped conversation swi
   const headers = [...document.querySelectorAll('[data-nc-mobile-header]')].filter(header => header.getBoundingClientRect().width > 0);
   expect(headers).toHaveLength(1);
   await page.getByRole('button', { name: /^Switch conversation,/ }).click();
-  await expect.element(page.getByRole('heading', { name: 'Switch conversation', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^Lead/ }).click();
+  const switcher = page.getByRole('dialog', { name: 'Switch conversation', exact: true });
+  await expect.element(switcher.getByRole('heading', { name: 'Switch conversation', exact: true })).toBeVisible();
+  await switcher.getByRole('button', { name: /^Primary: Daily Planner conversation/ }).click();
   await expect.element(page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true })).toBeVisible();
 });
 
@@ -65,7 +66,8 @@ it.each([1000, 768, 600])('keeps the composer inside its conversation card with 
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
   const drawer = page.getByRole('complementary', { name: 'Daily Planner conversation' });
   await expect.element(drawer).toBeVisible();
-  await drawer.getByText('Reply 30.', { exact: false }).findElement();
+  const reply = await drawer.getByText('Reply 30.', { exact: true }).findElement();
+  expect(getComputedStyle(reply).fontSize).toBe('14.2px');
   const field = page.getByRole('combobox', { name: 'Message', exact: true });
   const send = page.getByRole('button', { name: 'Send', exact: true });
   await expect.element(field).toBeVisible();
@@ -111,7 +113,7 @@ it.each([1024, 1440])('aligns reading and chat headers independently of sidebar 
   };
   await expect.poll(() => Math.abs(center(chatTitle) - center(chatHeader))).toBeLessThanOrEqual(1);
   expect(Math.abs(center(today) - center(chatHeader))).toBeLessThanOrEqual(1);
-  withFontRoleProbe('--type-ui', chatHeader as HTMLElement, expected => {
+  withFontRoleProbe('--type-companion', chatHeader as HTMLElement, expected => {
     expect(getComputedStyle(chatTitle)).toMatchObject({ fontFamily: expected.fontFamily, fontSize: expected.fontSize });
   });
   await expect.poll(() => {
@@ -125,7 +127,7 @@ it('keeps a heading-only daily report empty beside the calendar', async () => {
   renderDailyFixture({ initial: '/?day=2026-10-04', reportBody: '# 概要\n\n# 今日计划' });
   await expect.element(page.getByRole('region', { name: 'Calendar', exact: true })).toBeVisible();
   expect(document.querySelector('[data-nc-report-empty]')).toBeNull();
-  expect(page.getByRole('button', { name: 'Start a conversation', exact: true }).elements()).toHaveLength(0);
+  expect(document.querySelector('[data-nc-drawer]')).toBeNull();
 });
 
 
@@ -140,6 +142,9 @@ it('interrupts the working Today conversation from the transcript with Escape', 
   await expect.element(assistant.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
   // The transcript, rather than its portalled footer, must own interruption too.
   const evidence = await assistant.getByRole('link', { name: 'Release evidence', exact: true }).findElement();
+  const reply = evidence.closest('p')!;
+  expect(getComputedStyle(reply).fontSize).toBe('15.5px');
+  expect(getComputedStyle(reply).lineHeight).toBe('28.52px');
   evidence.focus();
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => requests.filter(request => request.path.endsWith('/control')).length).toBe(1);
@@ -181,19 +186,22 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
     listDirectory: vi.fn(() => Promise.resolve({ path: '/', parent: null, entries: [] })), onSubmit: vi.fn() };
   const reference = render(<NewTrackForm area={{ id: 'work', name: 'Work' }} {...referenceProps} />);
   const referenceField = page.getByRole('textbox', { name: 'What this track should do', exact: true }).element() as HTMLElement;
-  const referenceBody = referenceField.closest('[data-density] > *')!;
+  const referenceBody = referenceField.closest('[data-nc-composer-surface]')!;
   referenceField.blur();
   const referenceStyle = getComputedStyle(referenceField);
   const referenceMin = referenceStyle.minBlockSize;
   const referenceBorder = getComputedStyle(referenceBody).borderWidth;
   const referencePadding = getComputedStyle(referenceBody).padding;
   const referenceShadow = getComputedStyle(referenceBody).boxShadow;
+  expect(referenceBorder).toBe('0px');
+  expect(getComputedStyle(referenceBody).outlineStyle).toBe('none');
+  expect(referenceShadow).not.toContain('0px 0px 0px 2px');
   const referenceWidth = reference.container.querySelector('[data-nc-new-track-message]')!.getBoundingClientRect().width;
   const referenceSendRadius = getComputedStyle(page.getByRole('button', { name: 'Create track', exact: true }).element()).borderRadius;
   referenceField.focus();
-  await expect.poll(() => getComputedStyle(referenceBody).boxShadow).toMatch(/^oklch.*0px 0px 0px 2px$/);
-  const referenceFocus = getComputedStyle(referenceBody).boxShadow;
-  expect(referenceFocus).not.toBe(referenceShadow);
+  const focusedShadow = getComputedStyle(referenceBody).boxShadow;
+  expect(getComputedStyle(referenceBody).borderWidth).toBe('0px');
+  expect(getComputedStyle(referenceBody).outlineStyle).toBe('none');
   reference.rerender(<NewTrackForm area={{ id: 'work', name: 'Work' }} {...referenceProps} submitting />);
   expect(referenceField.getAttribute('contenteditable')).toBe('false');
   await expect.poll(() => getComputedStyle(referenceBody).boxShadow).toBe(referenceShadow);
@@ -206,13 +214,11 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   const field = assistant.getByRole('combobox', { name: 'Message', exact: true });
   await expect.element(field).toBeVisible();
   await expect.poll(() => assistant.element().hasAttribute('data-nc-centered-footer')).toBe(true);
-  expect(assistant.getByText('Start a conversation', { exact: true }).query()).toBeNull();
-  expect(assistant.getByText('Describe a goal, type @ for templates or tracks, or / for commands.', { exact: true }).query()).toBeNull();
   const host = assistant.element();
   const footer = host.children[2]; // EmbeddedReadingHost's masthead and composer.
   const box = host.getBoundingClientRect();
   const footerBox = footer.getBoundingClientRect();
-  expect(host.querySelector('[data-nc-thread-empty]')).toBeNull();
+  expect(host.querySelector('[data-nc-thread]')).toBeNull();
   const hostStyle = getComputedStyle(host);
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const space6 = parseFloat(hostStyle.getPropertyValue('--space-6'));
@@ -221,22 +227,22 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   expect(opticalOffset).toBeGreaterThan(20);
   expect(Math.abs((footerBox.top + footerBox.bottom) / 2 - ((box.top + box.bottom) / 2 - opticalOffset))).toBeLessThan(2);
   const editable = field.element() as HTMLElement;
-  const body = editable.closest('[data-density] > *')!;
+  const body = editable.closest('[data-nc-composer-surface]')!;
   editable.blur();
   expect(getComputedStyle(body).borderWidth).toBe(referenceBorder);
   expect(getComputedStyle(body).padding).toBe(referencePadding);
   await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceShadow);
   expect(getComputedStyle(editable).minBlockSize).toBe(referenceMin);
-  expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeGreaterThanOrEqual(88);
   expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeCloseTo(4 * parseFloat(getComputedStyle(editable).lineHeight));
   expect(footerBox.width).toBeCloseTo(referenceWidth);
-  expect(footerBox.width).toBeCloseTo(parseFloat(getComputedStyle(host).getPropertyValue('--measure-doc')));
+  expect(footerBox.width).toBeCloseTo(parseFloat(getComputedStyle(host).getPropertyValue('--measure-reading')));
   expect(getComputedStyle(host).alignItems).toBe('safe center');
   expect(getComputedStyle(host).justifyContent).toBe('safe center');
   expect(getComputedStyle(assistant.getByRole('button', { name: 'Send', exact: true }).element()).borderRadius).toBe(referenceSendRadius);
   editable.focus();
-  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceFocus);
-  expect(referenceFocus).toContain('0px 0px 0px 2px');
+  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(focusedShadow);
+  expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
+  expect(getComputedStyle(body).borderWidth).toBe('0px');
   expect(getComputedStyle(body).outlineStyle).toBe('none');
   expect(Math.abs((footerBox.left + footerBox.right) / 2 - (box.left + box.right) / 2)).toBeLessThan(2);
   expect(assistant.getByText('Report changes').query()).toBeNull();
@@ -256,13 +262,23 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceShadow);
   expect(getComputedStyle(body).borderWidth).toBe('0px');
   expect(parseFloat(getComputedStyle(editable).minBlockSize)).toBeCloseTo(2 * parseFloat(getComputedStyle(editable).lineHeight));
-  expect(getComputedStyle(footer).paddingBlockEnd).toBe(getComputedStyle(body).paddingInlineEnd);
+  expect(getComputedStyle(footer).paddingBlockEnd).toBe(hostStyle.getPropertyValue('--space-4').trim());
   editable.focus();
-  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(referenceFocus);
-  const noteStyle = getComputedStyle(assistant.getByText('Plan the release', { exact: true }).element());
+  await expect.poll(() => getComputedStyle(body).boxShadow).toBe(focusedShadow);
+  expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
+  expect(getComputedStyle(body).borderWidth).toBe('0px');
+  expect(getComputedStyle(body).outlineStyle).toBe('none');
+  const note = assistant.getByText('Plan the release', { exact: true }).element();
+  const noteStyle = getComputedStyle(note);
   expect(noteStyle.maxInlineSize).toBe('78%');
   expect(noteStyle.borderBlockStartWidth).toBe('0px');
+  const surface = document.createElement('span');
+  surface.style.backgroundColor = 'var(--surface-rail)';
+  surface.hidden = true;
+  note.append(surface);
+  expect(noteStyle.backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
   expect(noteStyle.backgroundColor).toBe(getComputedStyle(body).backgroundColor);
+  surface.remove();
   expect(noteStyle.boxShadow).toBe('none');
   expect(assistant.getByText('Report changes').query()).toBeNull();
   expect(assistant.getByRole('heading', { name: 'What would you like to move forward today?' }).query()).toBeNull();
@@ -271,7 +287,7 @@ it.each([900, 600])('optically centers the empty perga Today composer and pins i
   expect(send.top).toBeGreaterThan(box.top + box.height / 2);
 });
 
-it('keeps embedded session warnings at full opacity and uses paper for dark message bubbles', async () => {
+it('keeps embedded session warnings at full opacity and uses the rail surface for dark message bubbles', async () => {
   await page.viewport(1440, 900);
   const session = fixtureSession('daily-planner', 'daily', { isLead: true });
   renderDailyFixture({
@@ -303,14 +319,14 @@ it('keeps embedded session warnings at full opacity and uses paper for dark mess
 
   expect(document.documentElement.dataset.theme).toBe('dark');
   const bubble = note.element();
-  const paper = document.createElement('span');
-  paper.style.backgroundColor = 'var(--paper)';
-  paper.hidden = true;
-  bubble.append(paper);
+  const surface = document.createElement('span');
+  surface.style.backgroundColor = 'var(--surface-rail)';
+  surface.hidden = true;
+  bubble.append(surface);
   try {
-    expect(getComputedStyle(bubble).backgroundColor).toBe(getComputedStyle(paper).backgroundColor);
+    expect(getComputedStyle(bubble).backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
   } finally {
-    paper.remove();
+    surface.remove();
   }
 });
 
@@ -325,13 +341,13 @@ it.each([900, 600])('shows the shared masthead above a clean perga composer and 
   expect(assistant.getByText('说说今天的重点，计划与进展会整理在右侧日报里。').query()).toBeNull();
   const field = assistant.getByRole('combobox', { name: 'Message', exact: true });
   await expect.element(field).toBeVisible();
-  const body = field.element().closest('[data-density] > *')!;
+  const body = field.element().closest('[data-nc-composer-surface]')!;
   expect(heading.element().getBoundingClientRect().bottom).toBeLessThan(body.getBoundingClientRect().top);
   expect(heading.element().getBoundingClientRect().left).toBeCloseTo(body.getBoundingClientRect().left);
   expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
   expect(parseFloat(getComputedStyle(field.element()).minBlockSize)).toBeCloseTo(4 * parseFloat(getComputedStyle(field.element()).lineHeight));
   expect(assistant.getByText('Report changes').query()).toBeNull();
-  expect(assistant.getByText('Start a conversation').query()).toBeNull();
+  expect(assistant.element().querySelector('[data-nc-thread]')).toBeNull();
   const calendar = page.getByRole('region', { name: 'Calendar', exact: true });
   await expect.element(calendar).toBeVisible();
   const card = calendar.element().closest('[data-nc-desktop-panel]')!;

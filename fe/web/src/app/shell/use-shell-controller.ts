@@ -26,7 +26,7 @@ import { useKeyedIntent, type KeyedRequest } from '../providers/idempotency-key.
 import { workspaceActivityErrorText, workspaceReadErrorText } from '../providers/query-read-feedback.ts';
 import { useReadReceipts } from '../providers/read-receipts.tsx';
 import { useTrackLifecycleMutations } from '../providers/track-lifecycle-mutations.ts';
-import { useUiPreferences } from '../providers/ui-preferences.tsx';
+import { useUiPreference, useUiPreferencesStore } from '../providers/ui-preferences.tsx';
 import { useWorkspace } from '../providers/workspace-queries.ts';
 import {
   isNewTrackPath, routeParamFromPath, useCurrentPath, useGo, useMobileFocusHomeLocation, useRouteCardId, useRouteFilePath, useRoutePanel,
@@ -101,9 +101,9 @@ export function useShellController({
     for (const area of workspace.areas) workspace.retryTracks(area.id);
   };
 
-  const preferences = useUiPreferences();
-  const manualRailCollapsed = preferences.railCollapsed();
-  const drawerWidth = useDrawerWidthHost(preferences);
+  const preferences = useUiPreferencesStore();
+  const manualRailCollapsed = useUiPreference(p => p.railCollapsed());
+  const drawerWidth = useDrawerWidthHost();
 
   const receipts = useReadReceipts();
   const readTrackUnread = receipts.isTrackUnread;
@@ -132,10 +132,10 @@ export function useShellController({
     go({ name: 'new-track', areaId });
   };
 
-  const requestCreateArea = (origin: DialogOrigin) => {
+  const requestCreateArea = useCallback((origin: DialogOrigin) => {
     setAreaEditorError(areaCreateRequest === null ? null : AREA_CREATE_TEXT.unknown);
     setAreaEditorTarget({ kind: 'create', origin });
-  };
+  }, [areaCreateRequest, setAreaEditorError, setAreaEditorTarget]);
 
   const requestEditArea = (area: Area, origin: DialogOrigin) => {
     setAreaEditorError(null);

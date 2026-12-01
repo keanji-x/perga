@@ -1,28 +1,25 @@
-import { Button as AstryxButton } from '@astryxdesign/core/Button';
-import { Divider as AstryxDivider } from '@astryxdesign/core/Divider';
-import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
-import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
-import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
-import { SideNav as AstryxSideNav, SideNavItem as AstryxSideNavItem } from '@astryxdesign/core/SideNav';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { VisuallyHidden } from '../../ui/visually-hidden/public.tsx';
+import { MetadataList, MetadataListItem } from '../../ui/list/public.tsx';
+import { Button, ButtonLink, IconButton } from '../../ui/button/public.tsx';
 import { useEffect, type ReactNode } from 'react';
 
+import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import { upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
 import { Icon } from '../../ui/icon/public.tsx';
 import { writeClipboardText as copyText } from '../../ui/operation-feedback/clipboard.ts';
 import { useState } from '../../ui/state/public.ts';
 import { bindSettingField, SettingFieldsList, type SegmentedSettingField } from './fields.tsx';
 import {
-  SETTINGS_SECTIONS, SettingsIndex, type SettingsPresentation, type SettingsSection, type SettingsSectionEntry,
+  SETTINGS_SECTIONS, SettingsIndex, type SettingsPresentation, type SettingsSection as SectionId, type SettingsSectionEntry,
 } from './navigation.tsx';
-import { SettingsPane, SettingStatus } from './pane.tsx';
+import { SettingRow, SettingsList, SettingsPane, SettingsSection, SettingStatus } from './pane.tsx';
 import styles from './settings.module.css';
 
 export type SettingsSurfaceProps = Readonly<{
   presentation: SettingsPresentation;
-  section: SettingsSection;
+  section: SectionId;
   sections?: readonly SettingsSectionEntry[];
-  onSelectSection: (section: SettingsSection) => void;
+  onSelectSection: (section: SectionId) => void;
   onClose?: () => void;
   children: ReactNode;
 }>;
@@ -32,15 +29,19 @@ export function SettingsSurface({ presentation, section, sections = SETTINGS_SEC
   return (
     <div className={`${styles.surface} ${presentation === 'desktop' ? '' : styles.mobileSurface} ${presentation === 'mobile-detail' ? styles.mobileDetail : ''}`}>
       {presentation === 'mobile-index' && <SettingsIndex sections={sections} onSelectSection={onSelectSection} />}
-      {presentation === 'desktop' && <AstryxSideNav aria-label="Settings sections" className={styles.sectionNav}>
-        {sections.map((entry) => (
-          <AstryxSideNavItem key={entry.id} label={entry.label} icon={<Icon name={entry.icon} size="sm" />}
-            isSelected={entry.id === section} aria-current={entry.id === section ? 'page' : undefined}
-            onClick={() => onSelectSection(entry.id)} />
-        ))}
-      </AstryxSideNav>}
+      {presentation === 'desktop' && <nav aria-label="Settings sections" className={styles.sectionNav}>
+        <ul className={styles.sectionList}>
+          {sections.map((entry) => <li key={entry.id}>
+            <button type="button" className={styles.sectionLink} data-nc-role="row"
+              aria-current={entry.id === section ? 'page' : undefined} onClick={() => onSelectSection(entry.id)}>
+              <Icon name={entry.icon} size="sm" />
+              {entry.label}
+            </button>
+          </li>)}
+        </ul>
+      </nav>}
       {presentation === 'desktop' && onClose !== undefined && (
-        <AstryxIconButton className={styles.close} icon={<Icon name="close" size="sm" />}
+        <IconButton className={styles.close} icon={<Icon name="close" size="sm" />}
           label="Close" variant="ghost" size="sm" onClick={onClose} />
       )}
       <div className={styles.pane} hidden={presentation === 'mobile-index'}>
@@ -70,12 +71,88 @@ export function AppearancePane({ themeMode, onThemeModeChange }: Readonly<{
 }>) {
   return (
     <SettingsPane category="appearance">
-      <SettingFieldsList fields={[bindSettingField(THEME_FIELD, { value: themeMode, onChange: onThemeModeChange })]} />
+      <SettingsSection title="Display">
+        <SettingFieldsList fields={[bindSettingField(THEME_FIELD, { value: themeMode, onChange: onThemeModeChange })]} />
+      </SettingsSection>
     </SettingsPane>
   );
 }
 
-export function AboutPane({ system }: Readonly<{ system?: SystemUpgradeState | null }> = {}) {
+type ReleaseUpdates = Readonly<{
+  checking: boolean;
+  applying: boolean;
+  result: SystemReleaseCheckResponse | null;
+  queued: Readonly<{ jobId: string; tag: string }> | null;
+  error: string | null;
+  onCheck: () => void;
+  onApply: (tag: string, restartTermBridge: boolean) => void;
+}>;
+
+function updateImpact({ restartHost, restartTermBridge }: SystemReleaseCheckResponse): string {
+  if (restartTermBridge === true) return 'The Host and terminal bridge will restart.';
+  if (restartTermBridge === null) return 'The Host and terminal bridge may restart.';
+  if (restartHost === true) return 'The Host will restart.';
+  return 'Hot reload without restarting the Host.';
+}
+
+function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: ReleaseUpdates; draining: boolean }>) {
+  const { result, checking, applying, queued, error, onCheck, onApply } = updates;
+  const [confirmTag, setConfirmTag] = useState<string | null>(null);
+  const available = result?.updateAvailable ? result : null;
+  const applicable = available?.canApply ? available : null;
+  const confirming = applicable !== null && confirmTag === applicable.latestTag;
+  const blocked = draining || applying;
+  const checkLabel = result === null ? 'Check for updates' : 'Check again';
+  const notes = result?.body?.trim();
+
+  let status = 'Checks GitHub Releases only when you click.';
+  if (queued !== null) status = `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
+  else if (confirming) status = applicable.restartTermBridge === true
+    ? `${applicable.latestTag} restarts the terminal bridge. Open terminal sessions will disconnect.`
+    : `${applicable.latestTag} may restart the terminal bridge. Open terminal sessions will disconnect if it restarts.`;
+  else if (available !== null) status = `${available.latestTag} is available. ${available.canApply
+    ? updateImpact(available) : available.cannotApplyReason ?? 'In-app updates are unavailable for this release.'}`;
+  else if (result !== null) status = `Up to date (${result.latestTag}).`;
+
+  const controls = queued === null ? <span className={styles.updateControls}>
+    {confirming ? <>
+      <Button label="Confirm update" variant="primary" size="sm" isDisabled={blocked}
+        onClick={() => {
+          setConfirmTag(null);
+          onApply(applicable.latestTag, true);
+        }} />
+      <Button label="Cancel" variant="secondary" size="sm" onClick={() => setConfirmTag(null)} />
+    </> : <>
+      <Button label={checkLabel} variant="secondary" size="sm" busy={checking} isDisabled={blocked} onClick={onCheck} />
+      {applicable !== null && <Button label="Pull & update" variant="primary" size="sm"
+        isDisabled={blocked || checking} busy={applying} onClick={() => {
+          if (applicable.restartTermBridge === false) onApply(applicable.latestTag, false);
+          else setConfirmTag(applicable.latestTag);
+        }} />}
+      {result !== null && !result.canApply && result.htmlUrl.startsWith('https://') &&
+        <ButtonLink variant="ghost" size="sm" href={result.htmlUrl} target="_blank" rel="noopener noreferrer">View on GitHub</ButtonLink>}
+    </>}
+  </span> : null;
+
+  return (
+    <SettingsSection title="Updates">
+      <SettingsList>
+        <SettingRow title="Release updates" description={<span className={styles.releaseStatus} role="status">{status}</span>}
+          control={controls} />
+      </SettingsList>
+      {error !== null && <p className={styles.error} role="alert">{error}</p>}
+      {notes && <details key={result?.latestTag} className={styles.releaseNotes}>
+        <summary>Release notes</summary>
+        <div>{notes}</div>
+      </details>}
+    </SettingsSection>
+  );
+}
+
+export function AboutPane({ system, updates }: Readonly<{
+  system?: SystemUpgradeState | null;
+  updates?: ReleaseUpdates;
+}> = {}) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (copyStatus !== 'copied') return;
@@ -119,28 +196,33 @@ export function AboutPane({ system }: Readonly<{ system?: SystemUpgradeState | n
           <span className={styles.brandName}>Perga</span>
           <span className={styles.brandVersion}>{__NC_VERSION__}</span>
         </div>
-        <AstryxButton className={styles.copyDiagnostics} label={copyLabel} variant="secondary" size="sm"
+        <Button className={styles.copyDiagnostics} label={copyLabel} variant="secondary" size="sm"
           icon={<Icon name={copyStatus === 'copied' ? 'check' : 'copy'} size="sm" />}
-          isLoading={copyStatus === 'copying'} onClick={() => { void copyDiagnostics(); }}>
+          busy={copyStatus === 'copying'} onClick={() => { void copyDiagnostics(); }}>
           {copyLabel}
-        </AstryxButton>
+        </Button>
         <VisuallyHidden role="status">{copyStatus === 'copied' ? 'Diagnostics copied.' : ''}</VisuallyHidden>
       </div>
       {copyStatus === 'failed' && <p className={styles.error} role="alert">Could not copy diagnostics.</p>}
-      <AstryxDivider />
-      <MetadataList columns="single" className={styles.metadata}
-        title={<AstryxHeading level={4} className={styles.eyebrow}>Build</AstryxHeading>}>
-        {build.map(([label, value]) => <MetadataListItem key={label} label={label}>{value}</MetadataListItem>)}
-      </MetadataList>
-      {system && (
-        <MetadataList columns="single" className={styles.metadata}
-          title={<AstryxHeading level={4} className={styles.eyebrow}>Runtime</AstryxHeading>}>
-          {runtime.map(([label, value, variant]) => (
-            <MetadataListItem key={label} label={label}>
-              {variant !== undefined ? <SettingStatus label={value} variant={variant} /> : value}
-            </MetadataListItem>
+      {updates && <ReleaseUpdatesSection updates={updates} draining={system?.draining ?? false} />}
+      <SettingsSection title="Build">
+        <MetadataList>
+          {build.map(([label, value]) => (
+            <MetadataListItem key={label} label={label}><span className={styles.machineValue}>{value}</span></MetadataListItem>
           ))}
         </MetadataList>
+      </SettingsSection>
+      {system && (
+        <SettingsSection title="Runtime">
+          <MetadataList>
+            {runtime.map(([label, value, variant]) => (
+              <MetadataListItem key={label} label={label}>
+                {variant !== undefined ? <SettingStatus label={value} variant={variant} />
+                  : <span className={styles.machineValue}>{value}</span>}
+              </MetadataListItem>
+            ))}
+          </MetadataList>
+        </SettingsSection>
       )}
     </SettingsPane>
   );

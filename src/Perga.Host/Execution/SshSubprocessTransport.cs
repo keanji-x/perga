@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using Perga.AgentKit;
+using Perga.TermClient;
 
 namespace Perga.Host.Execution;
 
@@ -9,15 +11,55 @@ public sealed class SshSubprocessTransport : ISubprocessTransport
 {
     private readonly SshTargetConfig _config;
     private readonly object _cacheLock = new();
+    private readonly Func<CancellationToken, Task<string>>? _resolveTerminalBridge;
+    private Task<string?>? _terminalBridge;
     private string? _resolvedNodePath;
     private string? _resolvedBridgeScriptPath;
 
-    public SshSubprocessTransport(SshTargetConfig config)
+    public SshSubprocessTransport(SshTargetConfig config, Func<CancellationToken, Task<string>>? resolveTerminalBridge = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _resolveTerminalBridge = resolveTerminalBridge;
     }
 
     public bool IsLocal => false;
+
+    public async ValueTask<ShellEnvironmentOptions?> GetShellEnvironmentAsync(
+        IReadOnlyCollection<string> preserveKeys, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Task<string?> resolution;
+        lock (_cacheLock)
+        {
+            if (_terminalBridge is { IsCompleted: true } previous &&
+                (!previous.IsCompletedSuccessfully || previous.Result is null))
+                _terminalBridge = null;
+            resolution = _terminalBridge ??= ResolveTerminalBridgeAsync();
+        }
+        var path = await resolution.WaitAsync(ct).ConfigureAwait(false);
+        if (path is null) return null;
+        var keys = preserveKeys.Concat(_config.ExtraEnv.Keys)
+            .Where(SshCommandBuilder.IsValidPosixEnvName)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        return new ShellEnvironmentOptions(path, keys);
+    }
+
+    private async Task<string?> ResolveTerminalBridgeAsync()
+    {
+        if (_config.TerminalBridgeExecutablePath is { } configured) return configured;
+        if (_resolveTerminalBridge is null) return null;
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            return await _resolveTerminalBridge(deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TerminalBridgeException or IOException or Win32Exception
+            or InvalidOperationException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
 
     public ISubprocessHandle StartInteractive(CommandInvocation invocation)
     {
@@ -38,7 +80,8 @@ public sealed class SshSubprocessTransport : ISubprocessTransport
             workingDirectory: invocation.WorkingDirectory,
             extraEnv: invocation.Environment?.Select(static kv => new KeyValuePair<string, string?>(kv.Key, kv.Value)),
             targetDefaultEnv: _config.ExtraEnv,
-            body: SshCommandBuilder.BuildTrackedCommand(_config, remotePidFile, cmd.ToString()));
+            body: SshCommandBuilder.BuildTrackedCommand(_config, remotePidFile, cmd.ToString()),
+            preserveOriginalPath: true);
 
         var sshArgs = SshCommandBuilder.BuildSshExecArguments(_config, remoteScript);
         var psi = SshCommandBuilder.CreateSshStartInfo(_config, sshArgs, redirectStdin: true);

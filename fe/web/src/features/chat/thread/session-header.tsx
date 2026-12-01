@@ -1,16 +1,20 @@
-import { Button } from '@astryxdesign/core/Button';
-import { Divider } from '@astryxdesign/core/Divider';
-import { DropdownMenu, DropdownMenuItem } from '@astryxdesign/core/DropdownMenu';
+import { ActivitySwitcher, type ActivitySwitcherProps } from './activity-switcher.tsx';
+import { Button } from '../../../ui/button/public.tsx';
+import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { Divider } from '../../../ui/divider/public.tsx';
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import type { AgentSessionDto, SessionItemsPageDto } from '../../../../../core/api/perga-v1.ts';
+import { conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
 import styles from './session-header.module.css';
 
 type StatusTone = 'live' | 'warning' | 'error' | 'muted';
 
-function SessionChip({ label, tone }: Readonly<{ label: string; tone: StatusTone }>) {
-  return <span className={`${styles.chip} ${styles[tone]}`}>
-    {(tone === 'live' || tone === 'warning' || tone === 'error') && <span className={styles.dot} aria-hidden="true" />}
-    <span className={styles.chipText}>{label}</span>
+function SessionNotice({ label, tone }: Readonly<{ label: string; tone: StatusTone }>) {
+  return <span className={styles.notice} data-nc-tone={tone}>
+    {tone === 'warning' && <ActivityIndicator state="attention" />}
+    {tone === 'error' && <ActivityIndicator state="failed" />}
+    <span className={styles.noticeText}>{label}</span>
   </span>;
 }
 
@@ -25,7 +29,7 @@ export function MemorySaveButton({ pending = false, disabled = false, tooltip = 
     isDisabled={pending || disabled} onClick={onSave} />;
 }
 
-export function ConversationSessionHeader({ session, state, taskId, readonlyReason, workerPaused, mcpHealth, compactEnabled, resetEnabled, onCompact, onReset, onArchive }: Readonly<{
+export function ConversationSessionHeader({ session, state, taskId, readonlyReason, workerPaused, mcpHealth, compactEnabled, resetEnabled, onCompact, onReset, onArchive, childSwitcher, activitySwitcher }: Readonly<{
   session: AgentSessionDto | null;
   taskId: string | null;
   state: SessionItemsPageDto['state'] | null;
@@ -37,8 +41,10 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
   onCompact: () => void;
   onReset: () => void;
   onArchive?: () => void;
+  activitySwitcher?: ActivitySwitcherProps;
+  childSwitcher?: Readonly<{ conversations: readonly Conversation[]; onSelect: (conversation: Conversation) => void }>;
 }>) {
-  const roleLabel = session === null ? null : taskId !== null ? 'Worker' : session.isLead ? 'Lead' : 'Assistant';
+  const roleLabel = session === null ? null : taskId !== null ? 'Worker' : session.isLead ? 'Primary' : 'Assistant';
   // Live execution phases and background task liveness belong to the bottom turn status bar.
   // Keep the header quiet unless a session-level condition or readonly lock needs attention.
   const sessionNotice: Readonly<{ label: string; tone: StatusTone }> | null = state === 'unknown'
@@ -58,10 +64,11 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
 
   return <div className={styles.header} data-nc-session-header="">
     <div className={styles.signals}>
-      {sessionNotice !== null && <SessionChip label={sessionNotice.label} tone={sessionNotice.tone} />}
-      {mcpHealth != null && <SessionChip label="Tools disconnected" tone="error" />}
-      {readonlyLabel !== null && <SessionChip label={readonlyLabel} tone="muted" />}
+      {sessionNotice !== null && <SessionNotice label={sessionNotice.label} tone={sessionNotice.tone} />}
+      {mcpHealth != null && <SessionNotice label="Tools disconnected" tone="error" />}
+      {readonlyLabel !== null && <SessionNotice label={readonlyLabel} tone="muted" />}
     </div>
+    {activitySwitcher !== undefined && <ActivitySwitcher {...activitySwitcher} />}
     <DropdownMenu placement="below" alignment="end" button={{ label: 'Session actions', icon: <Icon name="more" size="sm" />, isIconOnly: true, variant: 'ghost', size: 'sm', className: styles.menuButton }}>
       {roleLabel !== null && <>
         <div className={styles.menuMeta} role="note">
@@ -69,6 +76,10 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
         </div>
         <Divider />
       </>}
+      {childSwitcher !== undefined && <DropdownMenuSubMenu label="Child conversations">
+        {childSwitcher.conversations.map(child => <DropdownMenuItem key={child.id}
+          label={conversationDisplayTitle(child)} onClick={() => childSwitcher.onSelect(child)} />)}
+      </DropdownMenuSubMenu>}
       <DropdownMenuItem label="Compact context /compact" isDisabled={!compactEnabled} onClick={onCompact} />
       <DropdownMenuItem label="Reset context /reset" variant="destructive" isDisabled={!resetEnabled} onClick={onReset} />
       {onArchive !== undefined && <DropdownMenuItem label={readonlyReason === 'archived' ? 'Restore conversation' : 'Archive conversation'} onClick={onArchive} />}

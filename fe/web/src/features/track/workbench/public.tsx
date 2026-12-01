@@ -1,10 +1,10 @@
 import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
-import type { NewTerminalBody } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
-import { CardDockHost, type CardHostItem, type CardHost } from '../../../systems/cards/public.js';
+import { ApiError, classifyFailure, NotSentError } from '../../../../../core/domain/failure-class.ts';
+import { readKeyedCreateFailure, TERMINAL_CREATE_FAILURES, TERMINAL_CREATE_TEXT, type NewTerminalBody } from '../../../../../core/domain/track.ts';
+import { orderTerminals } from '../../../../../core/view/track-page.ts';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useState } from '../../../ui/state/public.ts';
-import { cardCreateEnded, cardCreateFailureText } from '../new-card/create.ts';
+import { TerminalPane } from './terminal-pane.tsx';
 import styles from './workbench.module.css';
 import { DrawerHeader } from '../../../ui/drawer/header.tsx';
 import { LoadingStatus } from '../../../ui/loading-status/public.tsx';
@@ -22,7 +22,7 @@ export type TerminalWorkbenchSession = {
   changed: () => void;
 };
 
-/** Signed-in, memory-only intents outlive route DOM; no global/canonical card identity. */
+/** Signed-in, memory-only terminal intents outlive the route DOM. */
 export function createTerminalWorkbenchSessions() {
   const tracks = new Map<string, TerminalWorkbenchSession>();
   return { forTrack: (trackId: string): TerminalWorkbenchSession => {
@@ -42,13 +42,11 @@ export function createTerminalWorkbenchSessions() {
 }
 
 /** Track owns selection and the held create intent; app injects transport and idempotency policy. */
-export function useTerminalWorkbench({ trackId, cards, create, request, session, defaultCardIds, ordinaryCardOpen, onHide }: {
+export function useTerminalWorkbench({ trackId, terminals, create, request, session, onHide }: {
   trackId: string;
-  ordinaryCardOpen: boolean;
   onHide: () => void;
   session: TerminalWorkbenchSession;
-  cards: readonly PanelItem[];
-  defaultCardIds: ReadonlySet<string>;
+  terminals: readonly TerminalDto[];
   create: (body: NewTerminalBody, key: string) => Promise<TerminalDto>;
   request: () => TerminalRequest;
 }) {
@@ -57,17 +55,12 @@ export function useTerminalWorkbench({ trackId, cards, create, request, session,
   const [visited, setVisited] = useState<readonly string[]>([]);
   const [focus, setFocus] = useState(false);
   const compact = useCompactViewport();
-  // Once the ordinary compact board has opened, it retains ownership until desktop.
-  const [ordinaryHost, setOrdinaryHost] = useState(false);
-  if (ordinaryHost && !compact) setOrdinaryHost(false);
-  if (!ordinaryHost && compact && ordinaryCardOpen) setOrdinaryHost(true);
   const compactRef = useRef(compact);
   compactRef.current = compact;
   useEffect(() => { if (compact) { session.epoch += 1; setFocus(false); } }, [compact, session]);
   const alive = useRef(true);
   const opener = useRef<HTMLElement | null>(null);
-  const terminals = cards.filter(card => card.kind === 'terminal');
-  const defaults = terminals.filter(card => defaultCardIds.has(card.id));
+  const orderedTerminals = useMemo(() => orderTerminals(terminals), [terminals]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, [trackId]);
   useEffect(() => {
     if (!open) return;
@@ -94,15 +87,19 @@ export function useTerminalWorkbench({ trackId, cards, create, request, session,
     const operation = create(intent.body, intent.key);
     session.pending = operation;
     session.changed();
-    void operation.then(card => {
+    void operation.then(terminal => {
       session.held = null;
-      if (epoch === session.epoch) session.selected = card.id;
+      if (epoch === session.epoch) session.selected = terminal.id;
       if (!alive.current) return;
       // Completion never opens a hidden view or steals a later focus owner's caret.
       setFocus(!compactRef.current && epoch === session.epoch && (document.activeElement === origin || (returnFocus !== null && document.activeElement === returnFocus)));
     }, (cause: unknown) => {
-      if (cardCreateEnded(cause, resent)) session.held = null;
-      session.error = cardCreateFailureText('terminal', resent)(cause);
+      const notSent = cause instanceof NotSentError;
+      const outcome = classifyFailure(cause instanceof ApiError ? cause.failure : null, TERMINAL_CREATE_FAILURES);
+      if (notSent ? !resent : outcome !== 'unknown') session.held = null;
+      session.error = notSent && resent
+        ? TERMINAL_CREATE_TEXT.unknown
+        : readKeyedCreateFailure(cause, TERMINAL_CREATE_FAILURES, TERMINAL_CREATE_TEXT).text;
     }).finally(() => {
       if (session.pending === operation) session.pending = null;
       session.changed();
@@ -115,37 +112,37 @@ export function useTerminalWorkbench({ trackId, cards, create, request, session,
     setOpen(true);
     // An explicit inventory choice supersedes a pending create's selection,
     // while the held request keeps its original key/body until it settles.
-    if (id !== undefined && terminals.some(card => card.id === id)) { select(id); return; }
-    // Unknown outcomes retain the first body/key even if a refresh has found cards meanwhile.
+    if (id !== undefined && terminals.some(terminal => terminal.id === id)) { select(id); return; }
+    // Unknown outcomes retain the first body/key even if a refresh has found terminals meanwhile.
     if (session.held !== null) { createOne(); return; }
-    const candidate = id ?? defaults.find(card => card.id === session.selected)?.id ?? defaults[0]?.id;
-    if (candidate !== undefined) select(candidate);
+    if (selectedId !== null) select(selectedId);
     else createOne();
   };
   const hide = () => { session.epoch += 1; setOpen(false); setFocus(false); onHide(); opener.current?.focus({ preventScroll: true }); };
   // Deletion chooses another existing option but never implicitly creates a replacement.
-  const selectedId = terminals.some(card => card.id === session.selected) ? session.selected : defaults[0]?.id ?? null;
+  const selectedId = terminals.some(terminal => terminal.id === session.selected) ? session.selected : orderedTerminals[0]?.id ?? null;
   // Every displayed selection, including list/deletion fallback, enters the retained set
-  // before its host mounts. Unvisited terminals remain unattached.
-  if (open && selectedId !== null && !visited.includes(selectedId)) setVisited([...visited, selectedId]);
-  return { open, ordinaryHost, selectedId, cardIds: new Set(terminals.map(card => card.id)), visited, pending: session.pending !== null, canRetry: session.held !== null, error: session.error, focus, reveal, hide, select,
+  // before its pane mounts. Unvisited terminals remain unattached.
+  if (open && !compact && selectedId !== null && !visited.includes(selectedId)) setVisited([...visited, selectedId]);
+  return { open, selectedId, visited, pending: session.pending !== null, canRetry: session.held !== null, error: session.error, focus, reveal, hide, select,
     suspend: () => { session.epoch += 1; setOpen(false); setFocus(false); onHide(); }, blur: () => setFocus(false), retry: () => { if (session.held !== null) createOne(); }, newSession: (returnFocus: HTMLElement | null) => { session.epoch += 1; opener.current = returnFocus; setOpen(true); createOne(returnFocus); } };
 }
 
 export type TerminalWorkbench = ReturnType<typeof useTerminalWorkbench>;
 
-export function TerminalWorkbenchView({ workbench, items, host, visible, onRemove }: {
+export function TerminalWorkbenchView({ workbench, terminals, visible, onRemove }: {
   workbench: TerminalWorkbench;
-  items: readonly CardHostItem[];
-  host: CardHost;
+  terminals: readonly TerminalDto[];
   visible: boolean;
   onRemove: (id: string) => void;
 }) {
   return <div className={styles.workbench} data-nc-terminal-workbench="" hidden={!visible} inert={!visible} aria-hidden={!visible || undefined}>
     {workbench.selectedId === null && <DrawerHeader title="Terminal" closeLabel="Hide terminal" onClose={workbench.hide} />}
-    {items.filter(item => workbench.visited.includes(item.card.id)).map(item => <CardDockHost
-      key={item.card.id} host={host} item={item} visible={visible && item.card.id === workbench.selectedId}
-      focused={workbench.focus} onRemove={() => onRemove(item.card.id)} header={{ onHide: workbench.hide, hideLabel: 'Hide terminal' }} />)}
+    {terminals.filter(terminal => workbench.visited.includes(terminal.id)).map(terminal => {
+      const selected = visible && terminal.id === workbench.selectedId;
+      return <TerminalPane key={terminal.id} terminal={terminal} visible={selected} focused={selected && workbench.focus}
+        onHide={workbench.hide} onRemove={() => onRemove(terminal.id)} />;
+    })}
     {workbench.pending && <LoadingStatus padded>Creating terminal…</LoadingStatus>}
     {workbench.error !== null && <p role="alert">{workbench.error} {workbench.canRetry && <button type="button" data-nc-action="tertiary" disabled={workbench.pending} onClick={workbench.retry}>Try again</button>}</p>}
   </div>;

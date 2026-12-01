@@ -63,16 +63,103 @@ describe('Dialog behavior', () => {
 
   it('restores exact inert state and skips a detached restore target', () => {
     const background = document.body.appendChild(document.createElement('main'));
-    background.setAttribute('inert', '');
+    background.setAttribute('inert', 'inert');
+    background.setAttribute('aria-hidden', 'false');
     const trigger = document.body.appendChild(document.createElement('button'));
     trigger.focus();
     const focus = vi.spyOn(trigger, 'focus');
     const result = render(<Dialog purpose="info" origin={{ kind: 'surface-center' }} open title="Test" onClose={vi.fn()}/>);
     trigger.remove();
     expect(() => result.unmount()).not.toThrow();
-    expect(background.hasAttribute('inert')).toBe(true);
+    expect(background.getAttribute('inert')).toBe('inert');
+    expect(background.getAttribute('aria-hidden')).toBe('false');
     expect(focus).not.toHaveBeenCalled();
     background.remove();
+  });
+
+  function StackedDialogs({ lower = true, upper = false, onLowerClose = () => {}, onUpperClose = () => {} }: {
+    lower?: boolean; upper?: boolean; onLowerClose?: () => void; onUpperClose?: () => void;
+  }) {
+    return <>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open={lower} title="Lower" onClose={onLowerClose} hideClose>
+        <button type="button">Lower control</button>
+      </Dialog>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open={upper} title="Upper" onClose={onUpperClose} hideClose>
+        <button type="button">Upper control</button>
+      </Dialog>
+    </>;
+  }
+
+  it('reactivates the lower dialog before restoring focus while the background stays inert', () => {
+    const trigger = document.body.appendChild(document.createElement('button'));
+    trigger.focus();
+    const view = render(<StackedDialogs />);
+    const lowerControl = screen.getByRole('button', { name: 'Lower control' });
+    const lowerPortal = lowerControl.closest('[data-nc-dialog-portal]');
+    const focus = lowerControl.focus.bind(lowerControl);
+    const restore = vi.spyOn(lowerControl, 'focus').mockImplementation(() => {
+      expect(lowerControl.closest('[inert]')).toBeNull();
+      expect(view.container.hasAttribute('inert')).toBe(true);
+      focus();
+    });
+    try {
+      view.rerender(<StackedDialogs upper />);
+      expect(screen.getByRole('dialog', { name: 'Upper' }).closest('[inert]')).toBeNull();
+      expect(lowerPortal?.hasAttribute('inert')).toBe(true);
+      expect(lowerPortal?.getAttribute('aria-hidden')).toBe('true');
+      expect(view.container.getAttribute('aria-hidden')).toBe('true');
+
+      view.rerender(<StackedDialogs />);
+      expect(restore).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(lowerControl);
+      expect(lowerPortal?.getAttribute('aria-hidden')).toBeNull();
+      view.rerender(<StackedDialogs lower={false} />);
+      expect(view.container.hasAttribute('inert')).toBe(false);
+      expect(view.container.getAttribute('aria-hidden')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      trigger.remove();
+    }
+  });
+
+  it('keeps the top dialog and scroll lock active when the lower dialog closes first', () => {
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'scroll';
+    const view = render(<StackedDialogs />);
+    try {
+      view.rerender(<StackedDialogs upper />);
+      const upperControl = screen.getByRole('button', { name: 'Upper control' });
+      expect(document.activeElement).toBe(upperControl);
+      view.rerender(<StackedDialogs lower={false} upper />);
+      expect(upperControl.closest('[inert]')).toBeNull();
+      expect(document.activeElement).toBe(upperControl);
+      expect(view.container.hasAttribute('inert')).toBe(true);
+      expect(view.container.getAttribute('aria-hidden')).toBe('true');
+      expect(document.body.style.overflow).toBe('hidden');
+
+      view.rerender(<StackedDialogs lower={false} />);
+      expect(view.container.hasAttribute('inert')).toBe(false);
+      expect(view.container.getAttribute('aria-hidden')).toBeNull();
+      expect(document.body.style.overflow).toBe('scroll');
+    } finally {
+      view.unmount();
+      document.body.style.overflow = originalOverflow;
+    }
+  });
+
+  it('offers Escape only to the top dialog', () => {
+    const lowerClose = vi.fn();
+    const upperClose = vi.fn();
+    const view = render(<StackedDialogs onLowerClose={lowerClose} />);
+    view.rerender(<StackedDialogs upper onLowerClose={lowerClose} onUpperClose={upperClose} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Upper control' }), { key: 'Escape' });
+    expect(upperClose).toHaveBeenCalledOnce();
+    expect(lowerClose).not.toHaveBeenCalled();
+
+    view.rerender(<StackedDialogs onLowerClose={lowerClose} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Lower control' }), { key: 'Escape' });
+    expect(lowerClose).toHaveBeenCalledOnce();
+    expect(upperClose).toHaveBeenCalledOnce();
   });
 
   /* The rest of this file runs `requestAnimationFrame` synchronously; holding the frame makes the open-focus ordering chosen rather than raced. */
@@ -385,5 +472,55 @@ describe('Dialog behavior', () => {
     result.unmount();
     expect(document.activeElement).toBe(pageTitle);
     pageTitle.remove();
+  });
+
+  it('falls back into the surviving lower dialog when a stacked dialog closes after its opener was removed', () => {
+    const pageTitle = document.body.appendChild(document.createElement('h1'));
+    pageTitle.tabIndex = -1; pageTitle.dataset.ncPageTitle = '';
+    const renderStack = (openA: boolean, openB: boolean, openC: boolean) => <>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open={openA} title="Dialog A" onClose={vi.fn()}>
+        <button type="button">Action A</button>
+      </Dialog>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open={openB} title="Dialog B" onClose={vi.fn()}>
+        <button type="button">Action B</button>
+      </Dialog>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open={openC} title="Dialog C" onClose={vi.fn()}>
+        <button type="button">Action C</button>
+      </Dialog>
+    </>;
+    const view = render(renderStack(true, false, false));
+    view.rerender(renderStack(true, true, false));
+    screen.getByRole('button', { name: 'Action B' }).focus();
+    view.rerender(renderStack(true, true, true));
+    // Unmount middle Dialog B while Dialog C is on top, then close Dialog C.
+    view.rerender(renderStack(true, false, true));
+    view.rerender(renderStack(true, false, false));
+    const dialogA = screen.getByRole('dialog', { name: 'Dialog A' });
+    expect(dialogA.closest('[inert]')).toBeNull();
+    expect(dialogA.contains(document.activeElement)).toBe(true);
+    expect(pageTitle.closest('[inert]')).not.toBeNull();
+    view.unmount();
+    pageTitle.remove();
+  });
+
+  it('falls back to the surviving dialog panel when its first candidate is disabled via ancestor fieldset', () => {
+    const renderStack = (openB: boolean, openC: boolean) => <>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open title="Dialog A" hideClose onClose={vi.fn()}>
+        <fieldset disabled><input aria-label="Inherited disabled" /></fieldset>
+      </Dialog>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open={openB} title="Dialog B" onClose={vi.fn()}>
+        <button type="button">Action B</button>
+      </Dialog>
+      <Dialog purpose="info" origin={{ kind: 'surface-center' }} open={openC} title="Dialog C" onClose={vi.fn()}>
+        <button type="button">Action C</button>
+      </Dialog>
+    </>;
+    const view = render(renderStack(true, false));
+    screen.getByRole('button', { name: 'Action B' }).focus();
+    view.rerender(renderStack(true, true));
+    view.rerender(renderStack(false, true));
+    view.rerender(renderStack(false, false));
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Dialog A' }));
+    view.unmount();
   });
 });

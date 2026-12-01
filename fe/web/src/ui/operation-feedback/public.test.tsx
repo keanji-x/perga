@@ -84,7 +84,7 @@ it('keeps a new delete target when the cancelled request settles', async () => {
   expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy();
 });
 
-/* #2175-17: the route-level alert is the Astryx error banner: the caller's way out beside the sentence, and Dismiss clears it. */
+/* #2175-17: the error message is announced. The actions sit beside it and Dismiss clears the error. */
 it('offers the caller’s action and a Dismiss that clears the failure', async () => {
   const onTryAgain = vi.fn();
   function ActionHarness() {
@@ -96,6 +96,7 @@ it('offers the caller’s action and a Dismiss that clears the failure', async (
   await userEvent.click(screen.getByRole('button', { name: 'Create' }));
   const alert = await screen.findByRole('alert');
   expect(within(alert).getByText('Not created.')).toBeTruthy();
+  expect(within(alert).queryByRole('button')).toBeNull();
   const banners = document.querySelectorAll<HTMLElement>('[data-nc-operation-feedback]');
   expect(banners).toHaveLength(1);
   const banner = banners[0];
@@ -103,6 +104,7 @@ it('offers the caller’s action and a Dismiss that clears the failure', async (
   expect(onTryAgain).toHaveBeenCalledOnce();
   await userEvent.click(within(banner).getByRole('button', { name: /^Dismiss/ }));
   expect(screen.queryByRole('alert')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Create' }));
   /* Cleared, not hidden: the next failure shows again. */
   await userEvent.click(screen.getByRole('button', { name: 'Create' }));
   expect(within(await screen.findByRole('alert')).getByText('Not created.')).toBeTruthy();

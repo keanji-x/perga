@@ -1,6 +1,6 @@
-import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { TextInput } from '../../ui/field/public.tsx';
+import { Button } from '../../ui/button/public.tsx';
+import { Banner } from '../../ui/banner/public.tsx';
 import { useEffect, useRef, useSyncExternalStore, type FormEvent } from 'react';
 
 import type { CreateExecutionTargetBody, ExecutionTargetDto } from '../../../../core/domain/area.ts';
@@ -137,7 +137,6 @@ function DirectoryPickerContent({
           placeholder="user@host or user@host:2222"
           value={sshTarget}
           onChange={setSshTarget}
-          width="100%"
           isDisabled={adding}
         />
         <TextInput
@@ -145,7 +144,6 @@ function DirectoryPickerContent({
           placeholder="e.g. jasper or gpu-box"
           value={sshLabel}
           onChange={setSshLabel}
-          width="100%"
           isDisabled={adding}
         />
         <TextInput
@@ -153,7 +151,6 @@ function DirectoryPickerContent({
           placeholder="e.g. ~/.ssh/id_ed25519"
           value={sshIdentityFile}
           onChange={setSshIdentityFile}
-          width="100%"
           isDisabled={adding}
         />
         <p className={styles.sshHint}>
@@ -171,9 +168,9 @@ function DirectoryPickerContent({
             type="submit"
             variant="primary"
             label={adding ? 'Connecting…' : 'Connect & add'}
-            isLoading={adding}
+            busy={adding}
             isDisabled={adding || sshTarget.trim() === ''}
-          />
+          >Connect &amp; add</Button>
         </div>
       </form>
     );

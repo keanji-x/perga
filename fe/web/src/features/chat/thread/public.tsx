@@ -1,31 +1,24 @@
-import { isImeKeyEvent } from '@astryxdesign/core/utils';
+import type { ChatDockRoleSlot } from '../dock/public.tsx';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
 import { useHistoryPrefetch, type HistoryPrefetch } from './history-prefetch.ts';
 import { PrependReading } from './prepend-reading.tsx';
 import { dispatchComposerCommand, executeComposerCommand, matchesCommandName } from './composer-command.ts';
 import type { ComposerCommand } from './composer-command.ts';
-import { withEmptyTrigger } from '../../../ui/empty-state/astryx-trigger.tsx';
-import { EmptyState, type EmptyStateSchema } from '../../../ui/empty-state/public.tsx';
+import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import { useThreadReadingView, type ThreadReadingView } from './reading-view.tsx';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
-import { floatingControlClassName, floatingControlMaterialClassName } from '../../../ui/floating-control/public.ts';
+import { floatingControlClassName } from '../../../ui/floating-control/public.ts';
 import mobileStyles from './mobile-composer.module.css';
 // The conversation itself: a transcript and the box you write into. The unit is the
 // exchange — one thing you said and everything that came back.
 
-import { Fragment, memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  ChatComposer as AstryxChatComposer,
-  ChatSendButton,
-  ChatLayoutScrollButton,
-  type ChatComposerInputHandle,
-  type ChatComposerTrigger,
-} from '@astryxdesign/core/Chat';
-import { ComposerInputField } from '../../../ui/composer-attachments/public.tsx';
-import { Button } from '@astryxdesign/core/Button';
-import { Divider } from '@astryxdesign/core/Divider';
-import { useIcon } from '@astryxdesign/core/Icon';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { Composer } from '../../../ui/composer/public.tsx';
+import { ComposerInput } from '../../../ui/composer/input.tsx';
+import type { ComposerTrigger } from '../../../ui/composer/trigger.ts';
+import { Divider } from '../../../ui/divider/public.tsx';
 
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { LoadingIndicator } from '../../../ui/activity-indicator/loading-indicator.tsx';
@@ -33,7 +26,7 @@ import { ExchangeNavigation } from './exchange-navigation.tsx';
 import { createScrollFollower } from '../../../ui/drawer/follow-scroll.ts';
 import { readingHostAround } from '../../../ui/drawer/reading-host.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
-import { triggerMenuKeyRoute } from '../../../ui/trigger-menu-keys/public.ts';
+import type { ProseDensity } from '../../../ui/prose/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 
 import { activityLabelOf, type CardActivity } from '../../../../../core/domain/activity.ts';
@@ -47,7 +40,6 @@ import { QuietSyncFold } from './quiet-sync.tsx';
 import type { ReplyImageFiles, ReplyLinkRenderer } from './reply.tsx';
 import { MessageEntry } from './message-entry.tsx';
 import styles from './thread.module.css';
-import composerLayoutStyles from './composer-layout.module.css';
 import { currentResponseMessage, lastResponseEntryIndex, latestUserMessage } from '../../../../../core/domain/conversation-actions.ts';
 import { activeBackgroundTaskCount, CurrentStatusNotice, HistoricalOutcomeNotice, HistoricalTurnStatusNotice } from './outcome-notice.tsx';
 import type { SessionTurnDto } from '../../../../../core/api/perga-v1.ts';
@@ -58,17 +50,8 @@ import { confirmedTurnStatus, type RunningTurnAnchor } from '../../../../../core
 import {
   toolCallGroupShowsRunning, untouchedToolCallGroup, useToolCallFocus,
 } from './activity-groups.tsx';
-import { ActivityRun, toolCallOf } from './activity-run.tsx';
+import { ActivityRun } from './activity-run.tsx';
 import { SystemDisclosure } from './system-disclosure.tsx';
-
-/** Shared by an unsent draft and a persisted conversation with no transcript. */
-export function ChatEmpty({ working = false, children }: Readonly<{ working?: boolean; children?: ReactNode }>) {
-  return <div className={styles.empty} data-nc-thread-empty=""><EmptyState variant="panel" align="center" {...emptyConversationContent(working)} />{children}</div>;
-}
-
-function emptyConversationContent(working: boolean): EmptyStateSchema {
-  return { icon: working ? <ActivityIndicator state="working" /> : <Icon name="chat" />, title: working ? 'Organizing your thoughts' : 'Start a conversation', description: working ? 'Replies will appear here.' : 'Describe a goal, type @ for templates or tracks, or / for commands.' };
-}
 
 export type ChatThreadProps = Readonly<{
   lastSessionTurn?: SessionTurnDto | null;
@@ -77,12 +60,11 @@ export type ChatThreadProps = Readonly<{
   readingView?: ThreadReadingView;
   historyPrefetch?: HistoryPrefetch;
   conversation: Conversation;
+  density?: ProseDensity;
   /** Messages and the actions between them, in the order they happened. */
   turns: readonly TranscriptEntry[];
   /** Waiting inputs follow the current status without interleaving with its reply. */
   pendingMessages?: ReactNode;
-  /** Current pending inputs or their retained exit content; the mounted node alone does not declare presence. */
-  hasPendingMessages: boolean;
   /** Current work confirmed by the run query while the activity overlay catches up. */
   pending?: boolean;
   /** Local dispatch is pending, independently of model execution and the displayed message. */
@@ -127,7 +109,7 @@ export type ChatThreadProps = Readonly<{
   renderMemoryMention?: import('./outgoing-message.tsx').MemoryMentionRenderer;
 }>;
 
-export const ChatThread = memo(function ChatThread({ conversation, turns, pendingMessages, hasPendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
+export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
   const compactViewport = useCompactViewport();
   // Observe the browser timezone on render; keep formatters stable for memoized rows.
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -197,14 +179,13 @@ export const ChatThread = memo(function ChatThread({ conversation, turns, pendin
     committedView.current = { owner: committedGroupKeys, id: conversation.id, view: projected };
     committedGroupKeys.current = projected.memory;
   }, [projected, committedGroupKeys, conversation.id]);
-  /* What the reader did to each run, by the run's carried key — held here because the vendor's element does not survive a page shift. A key is issued once and never reissued. */
+  // Retain each run’s reading state through history paging.
   const groupUi = reading.groups;
   const updateGroupUi = reading.updateGroup;
   const [untouchedGroupUi] = useState(untouchedToolCallGroup);
   /* Where focus goes when the element under it goes; held on the transcript's element, which outlives every run's. */
   const focus = useToolCallFocus(
     transcriptGroups.filter(({ entry }) => entry.author !== 'turn'),
-    (activities) => activities.map(activity => toolCallOf(activity)),
     (key) => groupUi.get(key) ?? untouchedGroupUi,
   );
   const tail = transcriptGroups[transcriptGroups.length - 1];
@@ -212,7 +193,7 @@ export const ChatThread = memo(function ChatThread({ conversation, turns, pendin
   const tailCarriesLiveMark = tail === undefined ? false
     : tailQuiet !== null ? tailQuiet.entries.some((entry) => entry === lastTurn)
     : tail.activities === null ? false
-    : toolCallGroupShowsRunning(tail.activities.map(activity => toolCallOf(activity)), groupUi.get(tail.key)?.expanded ?? false);
+    : toolCallGroupShowsRunning(tail.activities, groupUi.get(tail.key)?.expanded ?? false);
   // The host owns navigation and overlay geometry; the reader supplies content.
   // Portal nodes are read after the host's refs have committed.
   const [railSeam, setRailSeam] = useState<HTMLElement | null>(null);
@@ -284,7 +265,7 @@ export const ChatThread = memo(function ChatThread({ conversation, turns, pendin
     if (arrived) scrollFollower.followGrowth();
   }, [scrollFollower, newestId, newestLength, noticeKind]);
 
-  /* A run of calls, one or more, keyed by `key`: Astryx draws one call inline and two or more as a group. `runLive` is the live tail's alone — a run the conversation has moved past must not look like it resumed. */
+  // Only the tail run may claim live execution.
   const renderRun = (activities: readonly ConversationActivity[] | ConversationActivity, key: string, runLive: boolean, showMotion = runLive): ReactNode => (
     <ActivityRun
       /* Carried by membership, not read off any one call, so the run keeps its element as calls are appended, prepended or dropped. */
@@ -303,10 +284,10 @@ export const ChatThread = memo(function ChatThread({ conversation, turns, pendin
     const index = indexOf.get(turn) ?? -1;
     const last = index === turns.length - 1;
     if (turn.author === 'activity') return renderRun(turn, key, live && last, showLive && last);
-    if (turn.author === 'system' && turn.id.startsWith('system:epoch-')) return <Divider key={turn.id} label={turn.text} />;
+    if (turn.author === 'system' && !turn.quiet && turn.id.startsWith('system:epoch-')) return <Divider key={turn.id} label={turn.text} />;
     if (turn.author === 'system') {
       return (
-        <div key={turn.id} data-nc-entry={key}>
+        <div key={turn.id} data-nc-entry={key} data-nc-chronology="">
           {opensAfterGap(turns, index) && index > 0 && (
             <p className={styles.gap}>{clockTime(gapClock, turn.atMs)}</p>
           )}
@@ -321,11 +302,9 @@ export const ChatThread = memo(function ChatThread({ conversation, turns, pendin
         attachments={turn.attachments} deliveryError={turn.deliveryError} messageStatus={turn.messageStatus} opens={opensExchange(turns, index)}
         gapLabel={opensAfterGap(turns, index) && index > 0 ? clockTime(gapClock, turn.atMs) : null}
         queued={isQueuedConversationTurn(turn)} edited={edited.has(turn.id)} replacement={turn.id === replacement}
-        imageFiles={imageFiles} renderLink={renderLink} renderMemoryMention={renderMemoryMention} copyText={copyText} />
+        density={density} imageFiles={imageFiles} renderLink={renderLink} renderMemoryMention={renderMemoryMention} copyText={copyText} />
     );
   };
-
-  const empty = turns.length === 0 && noticeKind === null && !hasPendingMessages;
 
   const hasLiveRuntime = runtimeStatus?.kind === 'running' || activeBackgroundTaskCount(runtimeTasks) > 0;
   const currentMeta = <CurrentStatusNotice lastTurn={lastSessionTurn} runtimeStatus={runtimeStatus} runtimeTasks={runtimeTasks}
@@ -335,21 +314,21 @@ export const ChatThread = memo(function ChatThread({ conversation, turns, pendin
     copyAction={copyAction} regenerateAction={regenerateAction} messageActions={messageActions} />;
 
   const scrollControls = <div className={styles.scrollDockContent} data-nc-chat-scroll-dock="">
-    <ChatLayoutScrollButton isVisible className={styles.scrollButton} onClick={scrollFollower.followToEnd} />
+    <Button label="Scroll to bottom" variant="secondary" isIconOnly icon={<Icon name="chevron-down" />}
+      className={styles.scrollButton} onClick={scrollFollower.followToEnd} />
   </div>;
 
   return (
-    <PrependReading frame={frameRef} turns={turns}><div className={`${styles.threadFrame} ${empty ? styles.emptyFrame : ''}`} ref={frameRef}>
+    <PrependReading frame={frameRef} turns={turns}><div className={styles.threadFrame} ref={frameRef}>
       <ExchangeNavigation turns={turns} frameRef={frameRef} seam={railSeam} navigate={scrollFollower.navigate} />
-      <div className={`${styles.thread} ${empty ? styles.empty : ''} ${compactViewport ? mobileStyles.transcript : ''}`} data-nc-thread="" data-nc-link-reading="" data-nc-thread-empty={empty ? '' : undefined} ref={focus.ref} onFocus={focus.onFocus} onBlur={focus.onBlur}>
-        {empty && <EmptyState variant="panel" align="center" {...emptyConversationContent(live)} />}
+      <div className={`${styles.thread} ${compactViewport ? mobileStyles.transcript : ''}`} data-nc-thread="" data-nc-link-reading="" ref={focus.ref} onFocus={focus.onFocus} onBlur={focus.onBlur}>
         {transcriptGroups.map(({ entry: turn, activities, key, body, startsResponse }, groupIndex) => {
           const block = body.quiet;
           const historicalTurns = historicalTurnsByGroup.get(groupIndex);
           return <Fragment key={key}>
             {startsResponse && <Divider label="New reply" />}
             {block !== null ? (
-              <div data-nc-entry={key}>
+              <div data-nc-entry={key} data-nc-chronology="">
                 <QuietSyncFold expanded={reading.expanded.get(`quiet-${block.id}`) ?? false}
                   onExpandedChange={expanded => reading.setExpanded(`quiet-${block.id}`, expanded)} group={block} time={clockTime(gapClock, block.atMs)}
                   live={live && block.entries.some((entry) => entry === lastTurn)}>
@@ -391,7 +370,7 @@ const FOLLOW_BOTTOM_SLACK_PX = 64;
 
 
 
-/** Astryx's ChatComposer; we own the value and the send callback so the kernel path stays a string. */
+/** Compose a conversation message, queue entry, or edit using the same draft. */
 export type ComposerFocusHandle = Readonly<{ ownsFocus: () => boolean; focus: () => void }>;
 
 export function ChatComposer({
@@ -424,17 +403,17 @@ export function ChatComposer({
   focusRequest?: number;
   /** UI-only probe for a real owner handoff; cleanup never emits focus requests. */
   focusHandle?: Ref<ComposerFocusHandle>;
-  /** Per-conversation controls beside the field: a pass-through to Astryx's `footerActions` slot, because the controls need router state and `features/**` may not import `app/**`. */
+  /** Router-owned conversation controls beside the field. */
   footerActions?: ReactNode;
   /** Compact pill layout uses the same editor and send callbacks. */
   layout?: 'standard' | 'mobile';
   /** Whisper-quiet single row rendered directly above the mobile composer pill (Model · Effort + Attach). */
   mobileMetaBar?: ReactNode;
   /** Fixed-width left role switcher slot rendered inside the mobile composer pill. */
-  mobileRoleSlot?: Readonly<{ label: string; ariaLabel?: string; onOpen: () => void }>;
+  mobileRoleSlot?: ChatDockRoleSlot;
   /** Something to stand immediately before Send, in the `sendActions` slot; rendered before the send-door button, not instead of it. */
   sendAdornment?: ReactNode;
-  /** The composer's two vendor slots, passed as nodes: `features-no-cross-domain` forbids importing `features/planner`. */
+  /** The composer's two slots, passed as nodes: `features-no-cross-domain` forbids importing `features/planner`. */
   drawer?: ReactNode;
   headerActions?: ReactNode;
   /** Whether a send with no words is a real send (e.g., floating image attachments); a prop because the drawer is an opaque node. */
@@ -442,13 +421,15 @@ export function ChatComposer({
   /** Files dropped or pasted into the field; the caller owns validation and draft previews. */
   onFiles?: (files: File[]) => void;
   /** The `@` menu (`useMentionTrigger`), present only where a Planner reads what is sent; the caller keeps it stable. */
-  mentionTrigger?: ChatComposerTrigger;
+  mentionTrigger?: ComposerTrigger;
 }) {
+  const activityId = useId();
   const [localDraft, setLocalDraft] = useState('');
   const draft = controlledDraft?.text ?? localDraft;
-  const sendIcon = useIcon('arrowUp');
+  const sendIcon = <Icon name="arrow-up" size="sm" />;
   const setDraft = controlledDraft?.onChange ?? setLocalDraft;
   const stopShown = onStop != null;
+  const showStop = stopShown;
 
   const feedbackIdentity = useMemo(() => ({ commandScope }), [commandScope]);
   const currentFeedbackIdentity = useRef(feedbackIdentity);
@@ -471,7 +452,6 @@ export function ChatComposer({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const messageInputRef = useRef<HTMLDivElement>(null);
-  const inputHandle = useRef<ChatComposerInputHandle>(null);
   const [sendCount, setSendCount] = useState(0);
   const wantsFieldFocus = useRef(focusOnMount);
   /** The element this component last put focus on; `null` while no restore is in flight. */
@@ -490,7 +470,7 @@ export function ChatComposer({
     return active === message || (active === rootRef.current && wantsFieldFocus.current && parkedFocus.current === active);
   } }), []);
 
-  /* Put the caret back after a send, as a standing request: `disabled` goes true inside the very click that sends, Astryx turns the field `contenteditable="false"` (still focusable in 0.7 with `tabIndex={0}`) and disables Send (`aria-disabled="true"`). While the field cannot accept typing, focus is parked on the composer's own box, and the restore continues only while focus stays where it was parked. */
+  // Restore the caret after sending only if the composer still owns focus.
   useEffect(() => {
     if (answeredFocusRequest.current !== focusRequest) {
       answeredFocusRequest.current = focusRequest;
@@ -519,7 +499,7 @@ export function ChatComposer({
     parkedFocus.current = document.activeElement;
   }, [sendCount, disabled, focusRequest]);
 
-  // Only visible metadata controls vendor trigger lifetime. Commit comparison
+  // Only visible metadata controls trigger lifetime. Commit comparison
   // keeps callback-only rerenders from closing an open command menu.
   const [items, setItems] = useState(() => commandMenuItems(commands));
   useLayoutEffect(() => {
@@ -530,32 +510,24 @@ export function ChatComposer({
         && item.hint === candidate.hint && item.argumentShape === candidate.argumentShape;
     }) ? previous : next);
   }, [commands]);
-  const commandTrigger = useMemo<ChatComposerTrigger>(() => {
-    return withEmptyTrigger({
-      character: '/',
-      searchSource: {
-        search: query => items.filter(item => matchesCommandName(item.name, query, 'prefix')).map(item => ({ ...item, label: item.name })),
-        bootstrap: () => items.map(item => ({ ...item, label: item.name })),
-      },
-      menuLabel: 'Commands',
-      renderItem: (item) => {
-        const command = items.find(command => command.id === item.id)!;
-        return <span className={styles.commandItem}>
-          <Icon name={command.icon} size="sm" />
-          <span className={styles.commandName}>{command.name}</span>
-          <span className={styles.commandHint}>{command.hint}</span>
-        </span>;
-      },
-      onSelect: (item) => {
-        const command = items.find(command => command.id === item.id)!;
-        return `/${command.name}${command.argumentShape === 'optional' ? ' ' : ''}`;
-      },
-    }, { icon: <Icon name="search" />, title: 'No command by that name', description: 'Try another command name.' });
-  }, [items]);
+  const commandTrigger = useMemo<ComposerTrigger>(() => ({
+    character: '/',
+    menuLabel: 'Commands',
+    search: query => items.filter(item => matchesCommandName(item.name, query, 'prefix')).map(command => ({
+      id: command.id, label: command.name,
+      content: <span className={styles.commandItem}>
+        <Icon name={command.icon} size="sm" />
+        <span className={styles.commandName}>{command.name}</span>
+        <span className={styles.commandHint}>{command.hint}</span>
+      </span>,
+      replacement: { text: `/${command.name}${command.argumentShape === 'optional' ? ' ' : ''}` },
+    })),
+    empty: <EmptyState icon={<Icon name="search" />} title="No command by that name"
+      description="Try another command name." variant="compact" />,
+  }), [items]);
   // Discovery is only an aid: submit always parses the complete controlled draft.
   const hasCommands = editing === undefined && items.length > 0;
-  /* One array per combination: a new array per render would make `useTriggerMenu` drop an open menu. */
-  const triggers = useMemo<ChatComposerTrigger[]>(() => [
+  const triggers = useMemo<ComposerTrigger[]>(() => [
     ...(hasCommands ? [commandTrigger] : []),
     ...(mentionTrigger === undefined ? [] : [mentionTrigger]),
   ], [hasCommands, commandTrigger, mentionTrigger]);
@@ -570,10 +542,7 @@ export function ChatComposer({
     /* `allowEmptyText` is the caller saying the message carries an image. */
     if ((text === '' && !allowEmptyText) || disabled || sendDisabled || editing?.canSubmit === false) return;
     if (editing === undefined && dispatchComposerCommand(commands, text, (command, argument) => runCommand(command, argument, value))) return;
-    const taken = onSend(text);
-    setDraft('');
-    /* Astryx clears after calling `onSend`: put an untaken message back after that clear, into an empty field. */
-    if (taken === false) void Promise.resolve().then(() => setDraft((current) => current === '' ? text : current));
+    if (onSend(text) !== false) setDraft('');
     /* The caret goes back from the effect above: `onSend` may already have queued the `disabled` that takes the field away. */
     wantsFieldFocus.current = true;
     /* A fresh request: the effect's first run must not compare against an earlier perch. */
@@ -585,7 +554,6 @@ export function ChatComposer({
   const emptyText = draft.trim() === '';
   const imageOnly = allowEmptyText && emptyText;
   const mobile = layout === 'mobile';
-  const useMobileSend = mobile && !stopShown;
   const canQueue = stopShown && canQueueWhileRunning && !sendDisabled;
   const showImageAction = imageOnly && (mobile ? canQueue : !stopShown || canQueueWhileRunning);
   const showQueueMessage = canQueue && !emptyText;
@@ -606,7 +574,7 @@ export function ChatComposer({
   return (
     <div
       ref={rootRef}
-      className={`${styles.composer} ${layout === 'mobile' ? mobileStyles.composer : composerLayoutStyles.standard}`}
+      className={`${styles.composer} ${mobile ? mobileStyles.composer : ''}`}
       data-nc-composer=""
       /* Programmatic focus only: the perch the send effect parks on so focus taken off a disabling Send is not on `<body>`. */
       tabIndex={-1}
@@ -614,44 +582,6 @@ export function ChatComposer({
       role="group"
       aria-label="Message composer"
       aria-busy={sendWaiting || undefined}
-      onKeyDownCapture={(event) => {
-        /* Astryx clears its input after Enter even when its parent refuses
-           submission. Keep unsent words while disabled, and
-           let IME Enter accept its candidate without submitting. */
-        if (event.key !== 'Enter' && event.key !== 'Tab' && event.key !== 'Escape') return;
-        /* The drawer owns its inputs and keys; only the message input gets composer shortcuts. */
-        const field = event.target instanceof Element ? event.target.closest('[contenteditable="true"], textarea, input') : null;
-        if (field === null || !messageInputRef.current?.contains(field)) return;
-        if (event.key === 'Escape') {
-          /* Esc leaves edit mode, unless it is closing an open `/` or `@` menu; handled, so the drawer stays open. */
-          if (editing === undefined || field.getAttribute('aria-expanded') === 'true' || isImeKeyEvent(event.nativeEvent)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          editing.onCancel();
-          return;
-        }
-        const route = triggerMenuKeyRoute(event.nativeEvent, field);
-        if (route === 'composing' || route === 'swallow') {
-          if (route === 'swallow') event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        if (route === 'menu' || event.key !== 'Enter' || event.shiftKey) return;
-        if (disabled || sendDisabled || editing?.canSubmit === false) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        /* Astryx's own `handleSubmit` refuses an empty draft (`if (!value.trim()) return;`), so an image-only send bypasses Astryx's Enter handler and must close any open trigger menu first. */
-        if (allowEmptyText && draft.trim() === '') {
-          if (field.getAttribute('aria-expanded') === 'true') {
-            field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-          }
-          event.preventDefault();
-          event.stopPropagation();
-          submit();
-        }
-      }}
     >
       {layout === 'mobile' && mobileMetaBar !== undefined && (
         <div className={mobileStyles.metaBar} data-nc-mobile-composer-meta="">
@@ -659,40 +589,30 @@ export function ChatComposer({
         </div>
       )}
       <SizeMotion motionKey={editing !== undefined}>
-        <AstryxChatComposer
-          className={layout === 'mobile' ? `${mobileStyles.vendorComposer} ${mobileRoleSlot !== undefined ? mobileStyles.vendorComposerWithRole : ''} ${floatingControlMaterialClassName}` : composerLayoutStyles.vendor}
-          density="compact"
-          elevation="none"
-          value={draft}
-          onChange={setDraft}
-          placeholder={composerPlaceholder}
-          isDisabled={disabled}
-          isStopShown={stopShown}
-          footerActions={layout === 'mobile'
-            ? (mobileRoleSlot !== undefined ? (
+        <Composer
+          className={mobile ? mobileStyles.shell : undefined}
+          leading={!mobile ? undefined : mobileRoleSlot !== undefined ? (
               <button
                 type="button"
                 className={mobileStyles.roleSlot}
                 aria-label={mobileRoleSlot.ariaLabel ?? `Switch conversation, current: ${mobileRoleSlot.label}`}
+                aria-describedby={mobileRoleSlot.activityState === undefined ? undefined : activityId}
                 onClick={(event) => {
                   event.stopPropagation();
                   mobileRoleSlot.onOpen();
                 }}
               >
-                <span className={mobileStyles.roleLabel}>{mobileRoleSlot.label}</span>
-                <span className={mobileStyles.roleChevron} aria-hidden="true">
-                  <Icon name="chevron-down" size="sm" />
-                </span>
-              </button>
-            ) : mobileMetaBar === undefined && footerActions !== undefined ? <details className={mobileStyles.options}>
-              <summary className={floatingControlClassName} aria-label="Conversation options"><Icon name="plus" /></summary>
-              <div className={mobileStyles.optionsPanel}>{footerActions}</div>
-            </details> : undefined)
-            : footerActions}
-          /* Handed over whole — "one interrupt at a time" is the router's rule. */
-          onStop={onStop}
-          /* Astryx's own `handleSubmit` refuses only an empty draft and `isDisabled`, never `isStopShown`. */
-          onSubmit={submit}
+              {mobileRoleSlot.activityState !== undefined && <span id={activityId}>
+                <ActivityIndicator state={mobileRoleSlot.activityState} spoken={activityLabelOf(mobileRoleSlot.activityState)} />
+              </span>}
+              <span className={mobileStyles.roleLabel}>{mobileRoleSlot.label}</span>
+              <span className={mobileStyles.roleChevron} aria-hidden="true"><Icon name="chevron-down" size="sm" /></span>
+            </button>
+          ) : mobileMetaBar === undefined && footerActions !== undefined ? <details className={mobileStyles.options}>
+            <summary className={floatingControlClassName} aria-label="Conversation options"><Icon name="plus" /></summary>
+            <div className={mobileStyles.optionsPanel}>{footerActions}</div>
+          </details> : undefined}
+          footerActions={mobile ? undefined : footerActions}
           {...(drawer === undefined && commandError === null ? {} : { drawer: <>{commandError}{drawer}</> })}
           {...(editing === undefined && headerActions === undefined ? {} : { headerActions: editing === undefined ? headerActions : (
             <div className={styles.editBar} data-nc-edit-bar="">
@@ -706,41 +626,31 @@ export function ChatComposer({
             <>{sendAdornment}{sendDoor}</>
           )}
           input={(
-            <ComposerInputField
+            <ComposerInput
               wrapperRef={messageInputRef}
-              className={layout === 'mobile' ? mobileStyles.input : `${styles.input} ${composerLayoutStyles.input}`}
-              handleRef={inputHandle}
-              /* Longer drafts scroll inside the editor, leaving room for a shared pane's recovery strip and Send. */
+              className={mobile ? mobileStyles.input : undefined}
               maxRows={3}
+              value={draft} onChange={setDraft} onSubmit={submit} onEscape={editing?.onCancel}
               disabled={disabled}
               onFiles={onFiles}
               label="Message"
               placeholder={composerPlaceholder}
-              /* No triggers where there is neither a command nor a mention: otherwise the field becomes an `aria-expanded="false"` combobox that can never expand. */
-              triggers={triggers.length === 0 ? undefined : triggers}
-              /* The `@` source waits out keystrokes itself (`MENTION_SEARCH_DELAY_MS` says why Astryx's own delay must be off); the `/` source is synchronous and never delayed. */
-              debounceMs={0}
+              triggers={triggers}
             />
           )}
-          /* Mobile Send includes image-only drafts, which Astryx's text-only canSend would disable.
-             Keep the native Send/Stop control mounted. Its public icon slot gives
-             immediate decorative feedback while the composer group exposes aria-busy. */
-          sendButton={sendDisabled
-            ? <Button label="Send" variant="primary" isIconOnly icon={sendIcon} className={styles.sendOwn} isDisabled />
-            : editing === undefined ? <ChatSendButton
-              className={stopShown ? undefined : styles.sendFill}
-              isDisabled={useMobileSend ? disabled || sendWaiting || (emptyText && !allowEmptyText) : undefined}
-              onSend={useMobileSend ? submit : undefined}
-              sendIcon={
-                <span className={styles.sendGlyph} data-nc-waiting={sendWaiting && !stopShown} aria-hidden="true">
-                  <span className={styles.sendArrow}>{layout === 'mobile' ? <Icon name="arrow-up" /> : sendIcon}</span>
-                  <span className={styles.sendWait}><LoadingIndicator active={sendWaiting && !stopShown} /></span>
+          sendButton={editing !== undefined
+            ? <Button label={sendWaiting ? 'Sending…' : editing.submitLabel ?? 'Replace message'} variant="primary" size="md" isIconOnly icon={sendIcon}
+              busy={sendWaiting} isDisabled={disabled || editing.canSubmit === false || (emptyText && !allowEmptyText)}
+              onClick={submit} />
+            : <Button label={showStop ? 'Stop' : 'Send'} variant={showStop ? 'secondary' : 'primary'} size="md" isIconOnly
+              isDisabled={!stopShown && (sendDisabled || disabled || sendWaiting || (emptyText && (!mobile || !allowEmptyText)))}
+              icon={showStop ? <Icon name="stop" size="sm" /> : (
+                <span className={styles.sendGlyph} data-nc-waiting={sendWaiting} aria-hidden="true">
+                  <span className={styles.sendArrow}>{sendIcon}</span>
+                  <span className={styles.sendWait}><LoadingIndicator active={sendWaiting} /></span>
                 </span>
-              }
-            />
-            : <Button label={sendWaiting ? 'Sending…' : editing.submitLabel ?? 'Replace message'} variant="primary" isIconOnly icon={sendIcon} className={styles.sendOwn}
-              isLoading={sendWaiting} isDisabled={disabled || editing.canSubmit === false || (draft.trim() === '' && !allowEmptyText)}
-              onClick={() => { submit(); }} />}
+              )}
+              onClick={stopShown ? onStop : submit} />}
         />
       </SizeMotion>
     </div>

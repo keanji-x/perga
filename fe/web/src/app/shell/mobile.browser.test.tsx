@@ -118,8 +118,8 @@ describe('Track mobile presentation', () => {
     expect(panelBox.left).toBe(0);
     expect(panelBox.width).toBe(window.innerWidth);
     expect(document.querySelector('nav[aria-label="Primary"]')).toBeNull();
-    expect(page.getByRole('heading', { name: 'Tools' })).toBeTruthy();
-    const cardsHeader = await page.getByRole('heading', { name: 'Tools', exact: true }).findElement();
+    expect(page.getByRole('heading', { name: 'Terminals' })).toBeTruthy();
+    const cardsHeader = await page.getByRole('heading', { name: 'Terminals', exact: true }).findElement();
     withFontRoleProbe('--type-page-title', cardsHeader.closest('header')!, expected => {
       expect(getComputedStyle(cardsHeader)).toMatchObject(expected);
     });
@@ -205,7 +205,7 @@ describe('Track mobile presentation', () => {
     await expect.poll(() => document.querySelector('[data-nc-workspace-header]')).not.toBeNull();
     expect(document.querySelectorAll('[data-nc-workspace-header] button[aria-label="Back to Focus"]')).toHaveLength(1);
     await router.navigate({ to: '/track/w1', search: { panel: 'cards' } });
-    await expect.element(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Terminals', exact: true })).toBeVisible();
   });
 
   it('keeps Area selection and settings navigation clear at the narrow phone width', async () => {
@@ -416,7 +416,7 @@ describe('Track mobile presentation', () => {
     const router = setup('/area/c1/new');
     await page.getByRole('button', { name: 'Switch area, Product', exact: true }).findElement();
     expect(page.getByRole('button', { name: 'Track actions', exact: true }).query()).toBeNull();
-    expect(page.getByRole('menuitem', { name: 'Tools', exact: true }).query()).toBeNull();
+    expect(page.getByRole('menuitem', { name: 'Terminals', exact: true }).query()).toBeNull();
     expect(page.getByRole('menuitem', { name: 'Conversations', exact: true }).query()).toBeNull();
     expect(router.state.location.pathname).toBe('/area/c1/new');
     expect(document.querySelector('[data-nc-mobile-page]')).toBeNull();
@@ -552,8 +552,9 @@ describe('Track mobile presentation', () => {
     await page.getByRole('heading', { name: 'Conversations', exact: true }).findElement();
     const panel = document.querySelector<HTMLElement>('[data-nc-mobile-page="open"]')!;
     await Promise.all(panel.getAnimations().map((animation) => animation.finished));
-    const planner = await page.getByRole('button', { name: /Design review/ }).findElement();
-    await page.getByRole('button', { name: /Design review/ }).click();
+    const plannerRow = page.elementLocator(panel).getByRole('button', { name: /^Conversation Design review(?:,|$)/ });
+    const planner = await plannerRow.findElement();
+    await plannerRow.click();
     const drawer = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
     const sheetPanel = document.querySelector<HTMLElement>('[data-nc-mobile-chat-panel]')!;
     expect(getComputedStyle(panel).visibility).toBe('visible');

@@ -21,11 +21,9 @@ import { createStorageKey } from '../../../../core/keys/storage.ts';
 import { PLANNER_OPEN_STATE_KEY } from './navigation.ts';
 import { createMemoryStorage } from './share-reuse-fixture.ts';
 import { createAppRouter } from './public.tsx';
-import { bootTestCardRuntime } from './test-card-runtime.ts';
 
 const IDENTITY = { userId: 'track-create-owner', displayName: 'Owner', username: 'owner', expiresAtMs: 2000000000000, mode: 'owner', role: 'owner', sessionId: 'one' } as const;
 const DRAFT_KEY = createStorageKey('track-create-v1', IDENTITY.userId, 'c1');
-const FIRST_SEND_KEY = createStorageKey('pending-track-initial-sends-v1');
 
 /** The fixed unknown state of a create whose answer was lost (#2131): never the transport's text. */
 const UNCONFIRMED_TRACK = 'The track creation is unconfirmed. Try again to check the same track.';
@@ -62,11 +60,12 @@ const CONFLICT = {
   folder_id: 4, area_id: 'c1', conflict_path: '/srv/app', conflict_kind: 'descendant',
 };
 
+const CLAUDE_MODELS = ['opus[1m]', 'claude-fable-5-1[1m]', 'sonnet', 'haiku'];
+const CODEX_MODELS = ['gpt-5'];
 const CLAUDE_CATALOG = { version: 'test', providers: [
-  { provider: 'claude', available: true, models: ['opus[1m]', 'claude-fable-5-1[1m]', 'sonnet', 'haiku'] },
-  { provider: 'codex', available: true, models: ['gpt-5'] },
+  { provider: 'claude', available: true, models: CLAUDE_MODELS },
+  { provider: 'codex', available: true, models: CODEX_MODELS },
 ] };
-const NO_CATALOG = { version: 'test', providers: [{ provider: 'claude', available: false, models: [] }] };
 const CLAUDE_DEFAULT_TRIGGER = 'Model: Claude Default';
 
 /** Pick `item` from the `group` section of the open model menu. */
@@ -91,9 +90,9 @@ function harness(options: {
   /** Ordered create outcomes for retry/recovery paths that cross Area scope. */
   trackCreateSequence?: readonly ApiTransportResponse[];
   loseFirstCreateAck?: boolean;
-  /** Hold the `?provider=claude` catalog read open, to observe the picker before it lands. */
-  heldClaudeCatalog?: Promise<void>;
-  /** Claude is ready: `?provider=claude` answers the Claude CLI's list. */
+  /** Hold the managed registrations and catalogs to observe the picker while loading. */
+  heldManagedProviders?: Promise<void>;
+  /** Claude is registered with its CLI catalog when available. */
   claudePlanner?: boolean;
   /** `GET /api/agent-providers` says why a configured Claude Planner cannot run now (#1817); else it is ready. */
   claudeUnavailable?: string;
@@ -116,13 +115,17 @@ function harness(options: {
   path?: string;
   /** Recreate app providers on the current history entry, as a reload would. */
   reload?: boolean;
-  /** Rows the planner card's item read answers with; defaults to `[]`, what the kernel answers before the queue drains. */
+  /** Canonical rows for a Lead whose first input was persisted by Track creation. */
   plannerItems?: readonly SessionItemDto[];
   submittedStorage?: Storage;
   onCommit?: () => void;
   configureRouter?: (router: ReturnType<typeof createAppRouter>) => void;
 } = {}) {
   const sent: ApiRequest[] = [];
+  const planner = fixtureSession('card-planner', TRACK_ROW.id, {
+    title: 'Planner', isLead: true, provider: options.plannerProvider ?? 'codex',
+    status: options.plannerItems?.length ? 'queued' : 'idle',
+  });
   let trackCreateIndex = 0;
   let firstCreateAckLost = false;
   const transport: ApiTransportPort = {
@@ -152,30 +155,22 @@ function harness(options: {
         return options.heldCreate.then(() => ({
           status: 201,
           statusText: 'Created',
-          body: fixtureSnapshot({ ...TRACK_ROW, areaId: posted?.areaId ?? 'c1' }),
+          body: fixtureSnapshot({ ...TRACK_ROW, areaId: posted?.areaId ?? 'c1' }, [planner]),
         }));
-      }
-      if (options.submittedStorage !== undefined && request.method === 'POST' && request.path === '/api/v1/sessions/card-planner/messages') {
-        return Promise.resolve({ status: 202, statusText: 'Accepted',
-          body: { sessionId: 'card-planner', messageId: 'initial-message', turnId: 'turn-initial', delivery: 'accepted', replay: false } });
       }
       /* What `routes/agent_providers.rs` answers (#1817): Codex ready; Claude ready, unavailable with a
          reason, or `not_configured` on a server without the Claude Planner. */
       if (request.path === '/api/v1/bootstrap?scope=providers' || request.path === '/api/v1/bootstrap?scope=managed') {
-        return Promise.resolve({ status: 200, statusText: 'OK', body: {
+        const ready = request.path === '/api/v1/bootstrap?scope=managed' ? options.heldManagedProviders : undefined;
+        return Promise.resolve(ready).then(() => ({ status: 200, statusText: 'OK', body: {
           version: 'test', templates: [], areas: [], providers: [
             { provider: 'codex', available: options.codexUnavailable === undefined,
-              reason: options.codexUnavailable ?? null, version: 'test', models: [] },
+              reason: options.codexUnavailable ?? null, version: 'test', models: CODEX_MODELS },
             ...(options.claudePlanner === true ? [{ provider: 'claude', available: options.claudeUnavailable === undefined,
-              reason: options.claudeUnavailable ?? null, version: 'test', models: [] }] : []),
+              reason: options.claudeUnavailable ?? null, version: 'test',
+              models: options.claudeUnavailable === undefined ? CLAUDE_MODELS : [] }] : []),
           ],
-        } });
-      }
-      /* What `routes/models.rs` answers for a Claude Planner (#1822): the Claude CLI's list on a server
-         whose Claude is ready, `unavailable` with no catalog on one without Claude Planners. */
-      if (request.path === '/api/v1/bootstrap?provider=claude') {
-        return (options.heldClaudeCatalog ?? Promise.resolve()).then(() => ({ status: 200, statusText: 'OK',
-          body: options.claudePlanner === true && options.claudeUnavailable === undefined ? CLAUDE_CATALOG : NO_CATALOG }));
+        } }));
       }
       if (request.path === '/api/v1/bootstrap?card_id=card-planner' && options.plannerProvider === 'claude') {
         return Promise.resolve({ status: 200, statusText: 'OK', body: CLAUDE_CATALOG });
@@ -186,9 +181,9 @@ function harness(options: {
           id: 'card-planner', trackId: 'w-new', provider: options.plannerProvider ?? 'codex', model, createdAtMs: 1, updatedAtMs: 2,
         } });
       }
-      if (request.path === '/api/v1/bootstrap?provider=codex' || request.path === '/api/v1/bootstrap?card_id=card-planner') {
+      if (request.path === '/api/v1/bootstrap?card_id=card-planner') {
         return Promise.resolve({ status: 200, statusText: 'OK', body: {
-          version: 'test', providers: [{ provider: 'codex', available: options.codexUnavailable === undefined, models: ['gpt-5'] }],
+          version: 'test', providers: [{ provider: 'codex', available: options.codexUnavailable === undefined, models: CODEX_MODELS }],
         } });
       }
       /* Served rather than left to fall through to `[]`: a decode failure would look
@@ -198,7 +193,7 @@ function harness(options: {
         const detail = {
           status: 200,
           statusText: 'OK',
-          body: fixtureSnapshot({ ...TRACK_ROW }, [fixtureSession('card-planner', TRACK_ROW.id, { title: 'Planner', isLead: true, provider: options.plannerProvider ?? 'codex' })]),
+          body: fixtureSnapshot({ ...TRACK_ROW }, [planner]),
         } satisfies ApiTransportResponse;
         /* Held open on request, so a test can land the cards after the navigation. */
         return options.heldDetail
@@ -206,10 +201,12 @@ function harness(options: {
           : Promise.resolve(detail);
       }
       if (request.method === 'GET' && request.path === '/api/v1/sessions/card-planner/items?afterId=0&limit=1') {
-        return Promise.resolve({ status: 200, statusText: 'OK', body: sessionPage(fixtureSession('card-planner', TRACK_ROW.id, { provider: options.plannerProvider ?? 'codex' })) });
+        return Promise.resolve({ status: 200, statusText: 'OK', body: sessionPage(planner) });
       }
       if (request.method === 'GET' && request.path.includes('/items') && !request.path.includes('limit=1')) {
-        return Promise.resolve({ status: 200, statusText: 'OK', body: sessionPage(fixtureSession(conversationCardId(request.path), TRACK_ROW.id, { provider: options.plannerProvider ?? 'codex' }), [...(options.plannerItems ?? [])]) });
+        const id = conversationCardId(request.path);
+        return Promise.resolve({ status: 200, statusText: 'OK',
+          body: sessionPage(id === planner.id ? planner : fixtureSession(id, TRACK_ROW.id), [...(options.plannerItems ?? [])]) });
       }
       if (request.path === '/api/v1/areas' && options.areasFail) {
         return Promise.resolve({ status: 500, statusText: 'Server Error', body: { error: 'areas are unreadable' } });
@@ -222,7 +219,7 @@ function harness(options: {
       ]
         : request.path.startsWith('/api/v1/fs/listdir') ? LISTING
           : request.method === 'POST' && request.path === '/api/v1/tracks'
-            ? fixtureSnapshot({ ...TRACK_ROW, areaId: posted?.areaId ?? 'c1' })
+            ? fixtureSnapshot({ ...TRACK_ROW, areaId: posted?.areaId ?? 'c1' }, [planner])
             : [];
       return Promise.resolve({ status: 200, statusText: 'OK', body });
     },
@@ -230,7 +227,7 @@ function harness(options: {
   if (!options.reload) window.history.pushState({}, '', `${options.path ?? '/'}`);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
-    transport, unauthorized, client, cards: bootTestCardRuntime(),
+    transport, unauthorized, client,
     submittedStorage: options.submittedStorage === undefined ? undefined : () => options.submittedStorage!,
   });
   options.configureRouter?.(router);
@@ -268,8 +265,7 @@ describe('New track model selection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
     await screen.findByText(UNCONFIRMED_TRACK);
     const original = createdTrackRequests(sent)[0];
-    expect(original?.body).toMatchObject({ model: 'gpt-5' });
-    expect(original?.body).not.toHaveProperty('first_message');
+    expect(original?.body).toMatchObject({ model: 'gpt-5', prompt: 'Use these settings from the first turn' });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Model: gpt-5' }).getAttribute('aria-disabled')).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
     await waitFor(() => expect(createdTrackRequests(sent)).toHaveLength(2));
@@ -304,13 +300,18 @@ describe('New track model selection', () => {
     expect(screen.queryByRole('radio', { name: /^sonnet/ })).toBeNull();
   });
 
-  it('offers no Claude group before its catalog has answered', async () => {
-    harness({ claudePlanner: true, heldClaudeCatalog: new Promise<void>(() => undefined) });
+  it('loads provider groups and their models together from the managed bootstrap', async () => {
+    let release!: () => void;
+    const heldManagedProviders = new Promise<void>(resolve => { release = resolve; });
+    harness({ claudePlanner: true, heldManagedProviders });
     await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));
     await findComposer();
     await userEvent.click(await screen.findByRole('button', { name: 'Model: Default' }));
-    await screen.findByRole('radio', { name: 'gpt-5' });
     expect(screen.queryByRole('radio', { name: 'Claude' })).toBeNull();
+    release();
+    await screen.findByRole('radio', { name: 'gpt-5' });
+    await userEvent.click(await screen.findByRole('radio', { name: 'Claude' }));
+    await screen.findByRole('radio', { name: /^sonnet/ });
   });
 
   it('creates a fresh blank track with unavailable Claude and its server reason (#3037)', async () => {
@@ -333,7 +334,7 @@ describe('New track model selection', () => {
     await waitFor(() => expect(createdTrackRequests(sent)).toHaveLength(1));
     expect(createdTrackRequests(sent)[0]?.body).toMatchObject({ provider: 'claude' });
     expect(createdTrackRequests(sent)[0]?.body).not.toHaveProperty('model');
-    expect(createdTrackRequests(sent)[0]?.body).not.toHaveProperty('first_message');
+    expect(createdTrackRequests(sent)[0]?.body).toHaveProperty('prompt', 'Plan while Claude is down');
     expect(sent.some((request) => request.path === '/api/v1/bootstrap?scope=providers')).toBe(true);
   });
 
@@ -377,7 +378,7 @@ describe('New track model selection', () => {
     await waitFor(() => expect(createdTrackRequests(sent)).toHaveLength(1));
     const body = createdTrackRequests(sent)[0]?.body;
     expect(body).toMatchObject({ provider: 'claude', model: 'sonnet' });
-    expect(body).not.toHaveProperty('first_message');
+    expect(body).toHaveProperty('prompt', 'Plan with Claude');
     expect(body).not.toHaveProperty('reasoning_effort');
   });
 
@@ -430,7 +431,8 @@ describe('New track model selection', () => {
   });
 
   it('inside a Claude track lists only its provider models and stores a pick', async () => {
-    const { sent } = harness({ claudePlanner: true, plannerProvider: 'claude' });
+    const { sent } = harness({ claudePlanner: true, plannerProvider: 'claude',
+      plannerItems: [sessionItem('card-planner', 1, 'Plan with Claude', 'user')] });
     await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));
     await findComposer();
     await pick('Model: Codex Default', 'Claude', /^sonnet/);
@@ -464,7 +466,7 @@ describe('New track model selection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
     await waitFor(() => expect(createdTrackRequests(sent)).toHaveLength(1));
     expect(createdTrackRequests(sent)[0]?.body).toMatchObject({ provider: 'claude' });
-    expect(createdTrackRequests(sent)[0]?.body).not.toHaveProperty('first_message');
+    expect(createdTrackRequests(sent)[0]?.body).toHaveProperty('prompt', 'Start the Planner');
   });
 });
 
@@ -600,7 +602,7 @@ describe('Track creation drafts survive navigation', () => {
   });
 });
 
-it.each([false, true])('opens the confirmed draft after reload with initial message already delivered=%s', async (deliveredBeforeReload) => {
+it('opens a confirmed draft after reload while preserving the server-persisted prompt', async () => {
   let release!: () => void;
   const heldCreate = new Promise<void>((resolve) => { release = resolve; });
   const submittedStorage = createMemoryStorage();
@@ -614,194 +616,28 @@ it.each([false, true])('opens the confirmed draft after reload with initial mess
   release();
   await userEvent.click(screen.getByRole('button', { name: 'New track in Work' }));
   await screen.findByRole('button', { name: 'Open track' });
-
-  if (deliveredBeforeReload) {
-    await act(async () => {
-      await original.router.navigate({ to: '/track/w-new', state: { [PLANNER_OPEN_STATE_KEY]: true } });
-    });
-    await waitFor(() => expect(plannerInputTexts(original.sent)).toEqual([message]));
-    await waitFor(() => expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'New track in Work' }));
-    await screen.findByRole('button', { name: 'Open track' });
-  } else {
-    expect(plannerInputTexts(original.sent)).toEqual([]);
-    expect(submittedStorage.getItem(FIRST_SEND_KEY)).not.toBeNull();
-  }
+  expect(JSON.parse(submittedStorage.getItem(DRAFT_KEY) ?? 'null')).toMatchObject({
+    body: { prompt: message }, createdTrackId: 'w-new',
+  });
 
   original.unmount();
   original.client.clear();
-  const reopened = harness({ path: '/area/c1/new', submittedStorage });
+  const reopened = harness({ path: '/area/c1/new', submittedStorage,
+    plannerItems: [sessionItem('card-planner', 1, message, 'user')] });
   const openTrack = await screen.findByRole('button', { name: 'Open track' });
   expect(screen.queryByText(UNCONFIRMED_TRACK)).toBeNull();
   await userEvent.click(openTrack);
-  await waitFor(() => expect(window.location.pathname).toBe(`/track/w-new`));
-  await screen.findByRole('region', { name: 'Lead' });
+  await waitFor(() => expect(window.location.pathname).toBe('/track/w-new'));
+  const stage = await screen.findByRole('region', { name: 'Lead' });
+  await within(stage).findByText(message);
   expect(submittedStorage.getItem(DRAFT_KEY)).toBeNull();
-  await waitFor(() => expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBeNull());
-  expect(plannerInputTexts(reopened.sent)).toEqual(deliveredBeforeReload ? [] : [message]);
+  expect(plannerPosts(reopened.sent)).toEqual([]);
   expect(createdTrackRequests([...original.sent, ...reopened.sent])).toHaveLength(1);
   await userEvent.click(screen.getByRole('button', { name: 'New track in Work' }));
   await findComposer();
   expect(composerText()).toBe('');
   expect(screen.queryByRole('button', { name: 'Open track' })).toBeNull();
 });
-
-it.each([false, true])('recovers an unread first message after reload (still unreadable on first click: %s)', async (stillUnreadable) => {
-  const submittedStorage = createMemoryStorage();
-  const createKey = 'confirmed-create';
-  const message = 'Open after storage recovers';
-  const draft = JSON.stringify({ key: createKey, body: { areaId: 'c1', provider: 'codex' }, message, createdTrackId: 'w-new' });
-  const firstSend = JSON.stringify({ 'w-new': { text: message, key: `${createKey}:init` } });
-  submittedStorage.setItem(DRAFT_KEY, draft);
-  submittedStorage.setItem(FIRST_SEND_KEY, firstSend);
-  const getItem = submittedStorage.getItem.bind(submittedStorage);
-  let unreadable = true;
-  const read = vi.spyOn(submittedStorage, 'getItem').mockImplementation((key) => {
-    if (key === FIRST_SEND_KEY && unreadable) throw new DOMException('Storage unavailable', 'SecurityError');
-    return getItem(key);
-  });
-  const { sent } = harness({ path: '/area/c1/new', submittedStorage });
-  const openTrack = await screen.findByRole('button', { name: 'Open track' });
-  expect(read).toHaveBeenCalledWith(FIRST_SEND_KEY);
-
-  if (stillUnreadable) {
-    await userEvent.click(openTrack);
-    expect(await screen.findByText(/its saved first message is unavailable/)).toBeTruthy();
-    expect(window.location.pathname).toBe(`/area/c1/new`);
-    expect(getItem(DRAFT_KEY)).toBe(draft);
-    expect(getItem(FIRST_SEND_KEY)).toBe(firstSend);
-    expect(plannerInputTexts(sent)).toEqual([]);
-    expect(createdTrackRequests(sent)).toEqual([]);
-  }
-
-  unreadable = false;
-  await userEvent.click(screen.getByRole('button', { name: 'Open track' }));
-  await screen.findByRole('region', { name: 'Lead' });
-  expect(window.location.pathname).toBe(`/track/w-new`);
-  await waitFor(() => expect(plannerInputTexts(sent)).toEqual([message]));
-  await waitFor(() => expect(getItem(FIRST_SEND_KEY)).toBeNull());
-  const sends = sent.filter(({ method, path }) => method === 'POST' && path === '/api/v1/sessions/card-planner/messages');
-  expect(sends.map(({ headers }) => headers?.['Idempotency-Key'])).toEqual([`${createKey}:init`]);
-  expect(getItem(DRAFT_KEY)).toBeNull();
-  expect(createdTrackRequests(sent)).toEqual([]);
-});
-
-it('replays the create after reload when the first message could not be saved', async () => {
-  let confirm!: () => void;
-  const heldCreate = new Promise<void>((resolve) => { confirm = resolve; });
-  const submittedStorage = createMemoryStorage();
-  const setItem = submittedStorage.setItem.bind(submittedStorage);
-  let queueWriteFailed = false;
-  vi.spyOn(submittedStorage, 'setItem').mockImplementation((key, value) => {
-    if (key === FIRST_SEND_KEY && !queueWriteFailed) {
-      queueWriteFailed = true;
-      throw new DOMException('Storage quota reached', 'QuotaExceededError');
-    }
-    setItem(key, value);
-  });
-  const original = harness({ path: '/area/c1/new', heldCreate, submittedStorage });
-  const message = 'Send after recovery';
-  await userEvent.type(await findComposer(), message);
-  await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
-  await waitFor(() => expect(createdTrackRequests(original.sent)).toHaveLength(1));
-  const [first] = createdTrackRequests(original.sent);
-  const createKey = first?.headers?.['Idempotency-Key'];
-  expect(createKey).toBeTruthy();
-  const savedRequest = submittedStorage.getItem(DRAFT_KEY);
-  expect(savedRequest).not.toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Go to Today' }));
-  await waitFor(() => expect(screen.queryByLabelText(TASK_LABEL)).toBeNull());
-  confirm();
-  await userEvent.click(screen.getByRole('button', { name: 'New track in Work' }));
-  await screen.findByRole('button', { name: 'Open track' });
-  expect(queueWriteFailed).toBe(true);
-  expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBeNull();
-  expect(plannerInputTexts(original.sent)).toEqual([]);
-
-  original.unmount();
-  original.client.clear();
-  const reopened = harness({ path: '/area/c1/new', heldCreate, submittedStorage });
-  await screen.findByText(UNCONFIRMED_TRACK);
-  expect(submittedStorage.getItem(DRAFT_KEY)).toBe(savedRequest);
-  await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
-  await screen.findByRole('region', { name: 'Lead' });
-  expect(createdTrackRequests(reopened.sent)).toEqual([first]);
-  await waitFor(() => expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBeNull());
-  expect(plannerInputTexts(reopened.sent)).toEqual([message]);
-  const sends = reopened.sent.filter(({ method, path }) => method === 'POST' && path === '/api/v1/sessions/card-planner/messages');
-  expect(sends.map(({ headers }) => headers?.['Idempotency-Key'])).toEqual([`${createKey}:init`]);
-  expect(submittedStorage.getItem(DRAFT_KEY)).toBeNull();
-});
-
-it.each(['one-shot reload', 'persistent reload', 'persistent in tab'] as const)(
-  'keeps the first message recoverable when opening with a failed queue write (%s)',
-  async (scenario) => {
-    let confirm!: () => void;
-    let releaseDetail!: () => void;
-    const heldCreate = new Promise<void>((resolve) => { confirm = resolve; });
-    const heldDetail = new Promise<void>((resolve) => { releaseDetail = resolve; });
-    const submittedStorage = createMemoryStorage();
-    const setItem = submittedStorage.setItem.bind(submittedStorage);
-    let queueWrites = 0;
-    const persistentlyFailing = scenario !== 'one-shot reload';
-    const write = vi.spyOn(submittedStorage, 'setItem').mockImplementation((key, value) => {
-      if (key === FIRST_SEND_KEY && (++queueWrites === 1 || persistentlyFailing)) {
-        throw new DOMException('Storage quota reached', 'QuotaExceededError');
-      }
-      setItem(key, value);
-    });
-    const original = harness({ path: '/area/c1/new', heldCreate, heldDetail, submittedStorage });
-    const message = 'Keep the first message on open';
-    await userEvent.type(await findComposer(), message);
-    await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
-    await waitFor(() => expect(createdTrackRequests(original.sent)).toHaveLength(1));
-    const [first] = createdTrackRequests(original.sent);
-    const createKey = first?.headers?.['Idempotency-Key'];
-    expect(createKey).toBeTruthy();
-    const savedRequest = submittedStorage.getItem(DRAFT_KEY);
-    expect(savedRequest).not.toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Go to Today' }));
-    await waitFor(() => expect(screen.queryByLabelText(TASK_LABEL)).toBeNull());
-    confirm();
-    await userEvent.click(screen.getByRole('button', { name: 'New track in Work' }));
-    const openTrack = await screen.findByRole('button', { name: 'Open track' });
-    expect(queueWrites).toBe(1);
-    expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBeNull();
-
-    await userEvent.click(openTrack);
-    await waitFor(() => expect(window.location.pathname).toBe(`/track/w-new`));
-    await waitFor(() => expect(original.sent).toContainEqual(expect.objectContaining({ method: 'GET', path: '/api/v1/tracks/w-new' })));
-    expect(plannerInputTexts(original.sent)).toEqual([]);
-    expect(submittedStorage.getItem(DRAFT_KEY)).toBe(persistentlyFailing ? savedRequest : null);
-    expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBe(persistentlyFailing ? null
-      : JSON.stringify({ 'w-new': { text: message, key: `${createKey}:init` } }));
-
-    let delivery = original;
-    if (scenario === 'persistent in tab') {
-      releaseDetail();
-    } else {
-      original.unmount();
-      original.client.clear();
-      releaseDetail();
-      if (scenario === 'persistent reload') {
-        write.mockRestore();
-        delivery = harness({ path: '/area/c1/new', heldCreate, submittedStorage });
-        await screen.findByText(UNCONFIRMED_TRACK);
-        await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
-        expect(createdTrackRequests(delivery.sent)).toEqual([first]);
-      } else {
-        delivery = harness({ reload: true, submittedStorage });
-      }
-    }
-    await screen.findByRole('region', { name: 'Lead' });
-    await waitFor(() => expect(plannerInputTexts(delivery.sent)).toEqual([message]));
-    const sent = delivery === original ? original.sent : [...original.sent, ...delivery.sent];
-    const sends = sent.filter(({ method, path }) => method === 'POST' && path === '/api/v1/sessions/card-planner/messages');
-    expect(sends.map(({ headers }) => headers?.['Idempotency-Key'])).toEqual([`${createKey}:init`]);
-    expect(createdTrackRequests(sent)).toHaveLength(scenario === 'persistent reload' ? 2 : 1);
-    if (!persistentlyFailing) await waitFor(() => expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBeNull());
-  },
-);
 
 /* No click promises the next screen synchronously, so every role query waits on the field itself. */
 async function findComposer(): Promise<HTMLElement> {
@@ -820,10 +656,8 @@ function composerText(): string {
   return screen.getByLabelText(TASK_LABEL).textContent ?? '';
 }
 
-/** The text of every first message delivered to the planner card. */
-function plannerInputTexts(sent: readonly ApiRequest[]): unknown[] {
-  return sent.filter((request) => request.method === 'POST' && request.path.endsWith('/messages'))
-    .map((request) => (request.body as { content?: unknown } | undefined)?.content);
+function plannerPosts(sent: readonly ApiRequest[]) {
+  return sent.filter((request) => request.method === 'POST' && request.path.endsWith('/messages'));
 }
 
 function createdTrackBodies(sent: readonly ApiRequest[]): unknown[] {
@@ -945,7 +779,7 @@ describe('the new-track page is a route reached from Area groups', () => {
     expect(body).toMatchObject({ areaId: 'c2' });
     expect(body).not.toHaveProperty('theme');
     expect(body).not.toHaveProperty('title');
-    expect(body).not.toHaveProperty('first_message');
+    expect(body).toHaveProperty('prompt', 'Read it');
     // The managed-workspace branch is keyed on *absence*, not on a value:
     // `cwd: null` and `attach_folder: false` are both a different kernel path.
     expect(body).toHaveProperty('workspaceOptionId', 'direct');
@@ -974,7 +808,7 @@ describe('the new-track page is a route reached from Area groups', () => {
       areaId: 'c1',
       cwd: '/srv/ area ',
     });
-    expect(createdTrackBodies(sent)[0]).not.toHaveProperty('first_message');
+    expect(createdTrackBodies(sent)[0]).toHaveProperty('prompt', message);
     expect(createdTrackBodies(sent)[0]).not.toHaveProperty('template_id');
     expect(createdTrackBodies(sent)[0]).not.toHaveProperty('templateInputs');
     expect(createdTrackBodies(sent)[0]).not.toHaveProperty('recipe_id');
@@ -998,7 +832,7 @@ describe('the new-track page is a route reached from Area groups', () => {
     expect(body).not.toHaveProperty('attach_folder');
   });
 
-  /* The kernel forwards `first_message` untrimmed and hashes it untrimmed, so surrounding whitespace is content. */
+  /* The kernel persists `prompt` untrimmed and hashes it untrimmed, so surrounding whitespace is content. */
   it('posts the sentence exactly as typed, whitespace and all', async () => {
     const { sent } = harness({ });
     await userEvent.click(await screen.findByRole('button', { name: 'New track in Reading' }));
@@ -1008,7 +842,7 @@ describe('the new-track page is a route reached from Area groups', () => {
     await userEvent.type(screen.getByLabelText(TASK_LABEL), padded);
     await userEvent.click(await screen.findByRole('button', { name: 'Create track' }));
     await waitFor(() => expect(createdTrackBodies(sent)).toHaveLength(1));
-    expect(createdTrackBodies(sent)[0]).not.toHaveProperty('first_message');
+    expect(createdTrackBodies(sent)[0]).toHaveProperty('prompt', padded);
   });
 
   /* With `attach_folder` omitted the kernel refuses any path no area has already claimed. */
@@ -1047,7 +881,7 @@ describe('the new-track page is a route reached from Area groups', () => {
     expect(createdTrackBodies(sent)[0]).toMatchObject({
       areaId: 'c2',
     });
-    expect(createdTrackBodies(sent)[0]).not.toHaveProperty('first_message');
+    expect(createdTrackBodies(sent)[0]).toHaveProperty('prompt', 'Read it anyway');
     expect(createdTrackBodies(sent)[0]).not.toHaveProperty('title');
   });
 });
@@ -1143,8 +977,7 @@ it('focuses the composer when an open request is queued before the Track mounts'
   await act(async () => { await router.navigate({ to: '/track/w-new' }); });
   const drawer = await screen.findByRole('complementary', { name: 'Planner' });
   const composer = within(drawer).getByRole('combobox', { name: 'Message' });
-  await waitFor(() => expect(composer.getAttribute('contenteditable')).toBe('true'));
-  expect(document.activeElement).toBe(composer);
+  await waitFor(() => expect(document.activeElement).toBe(composer));
 });
 
 describe('the sentence is delivered by the create, and the track opens on it', () => {
@@ -1158,12 +991,13 @@ describe('the sentence is delivered by the create, and the track opens on it', (
 
     await waitFor(() => expect(createdTrackBodies(sent)).toHaveLength(1));
     await waitFor(() => expect(window.location.pathname).toBe(`/track/w-new`));
-    expect(createdTrackBodies(sent)[0]).not.toHaveProperty('first_message');
+    expect(createdTrackBodies(sent)[0]).toHaveProperty('prompt', 'Read it');
     expect(createdTrackRequests(sent)[0]?.headers?.['Idempotency-Key']).toBeDefined();
     /* The `waitFor` above returns the instant the first create is seen; the landing
            is the settle window, so the count is read after the track page mounts. */
-    await findTrackPage();
+    await screen.findByRole('region', { name: 'Lead' });
     expect(createdTrackBodies(sent)).toHaveLength(1);
+    expect(plannerPosts(sent)).toEqual([]);
   });
 
   it('opens the track\'s planner conversation on arrival', async () => {
@@ -1241,8 +1075,7 @@ describe('the sentence is delivered by the create, and the track opens on it', (
     }
   });
 
-  /* The kernel writes the sentence to the transcript when the queue drains it, so the
-       planner card's item read answers with it; nothing is minted on the client. */
+  /* The initial user item exists at creation, before workspace preparation finishes. */
   it('shows the persisted v1 input as the owner’s own message', async () => {
     const { sent } = harness({
 
@@ -1259,25 +1092,9 @@ describe('the sentence is delivered by the create, and the track opens on it', (
     await waitFor(() => expect(
       [...stage.querySelectorAll('[data-nc-entry="human:input-1"] [data-nc-turn="you"]')].map((turn) => turn.textContent),
     ).toEqual(['Read it']));
-    expect(stage.querySelector('[data-nc-thread-empty]')).toBeNull();
     const items = sent.filter((request) => request.path.includes('/items') && !request.path.includes('limit=1'));
     expect(items.length).toBeGreaterThan(0);
-    expect(plannerInputTexts(sent)).toEqual(['Read it']);
-  });
-
-  it('shows the sent first message optimistically while sending to the planner', async () => {
-    const { sent } = harness({ });
-    await userEvent.click(await screen.findByRole('button', { name: 'New track in Reading' }));
-    await findComposer();
-    await userEvent.click(screen.getByLabelText(TASK_LABEL));
-    await userEvent.type(screen.getByLabelText(TASK_LABEL), 'Read it');
-    await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
-
-    await waitFor(() => expect(window.location.pathname).toBe(`/track/w-new`));
-    const stage = await screen.findByRole('region', { name: 'Lead' });
-    await waitFor(() => expect(plannerInputTexts(sent)).toEqual(['Read it']));
-    await waitFor(() => expect(stage.querySelector('[data-nc-thread-empty]')).toBeNull());
-    expect(stage.querySelectorAll('[data-nc-turn="you"]')).toHaveLength(1);
+    expect(plannerPosts(sent)).toEqual([]);
   });
 
   it('navigates before the track detail lands, and shows the Lead stage when it does', async () => {
@@ -1357,7 +1174,7 @@ describe('the sentence is delivered by the create, and the track opens on it', (
     expect(window.location.pathname).toBe(`/area/c2/new`);
     expect(composerText()).toBe('Read it');
     expect(createdTrackBodies(sent)).toHaveLength(1);
-    expect(plannerInputTexts(sent)).toEqual([]);
+    expect(plannerPosts(sent)).toEqual([]);
 
     /* An explicit retry is the same draft and therefore the same key. */
     await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
@@ -1391,8 +1208,8 @@ describe('the sentence is delivered by the create, and the track opens on it', (
       expect.objectContaining({ areaId: 'c2' }),
       expect.objectContaining({ areaId: 'c2' }),
     ]);
-    expect(createdTrackBodies(sent)[0]).not.toHaveProperty('first_message');
-    expect(createdTrackBodies(sent)[1]).not.toHaveProperty('first_message');
+    expect(createdTrackBodies(sent)[0]).toHaveProperty('prompt', 'Read it');
+    expect(createdTrackBodies(sent)[1]).toHaveProperty('prompt', 'Read it');
   });
 
   /* The server answers `idempotency_key_reused` both for a different create under the key and for a
@@ -1478,8 +1295,9 @@ it.each([
   { executionTargetId: 'remote', workspaceOptionId: 'direct', provider: 'codex' },
   {},
 ])('replays a restored unknown creation with its original starting point %j', async startingPoint => {
-  const request = { key: 'native-unconfirmed-key', message: '  Native intent  ', body: {
+  const request = { key: 'native-unconfirmed-key', attachmentCount: 0, body: {
     areaId: 'c1',
+    prompt: '  Native intent  ',
     ...startingPoint,
   } };
   const submittedStorage = createMemoryStorage();
@@ -1516,7 +1334,7 @@ it.each([
   await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
   await waitFor(() => expect(createdTrackBodies(sent)).toHaveLength(1));
   const body = createdTrackBodies(sent)[0];
-  expect(body).not.toHaveProperty('first_message');
+  expect(body).toHaveProperty('prompt', message);
   expect(body).not.toHaveProperty('template_id');
 });
 
@@ -1528,7 +1346,7 @@ it('leaves a pasted template reference to the first message when no catalog was 
   await userEvent.paste('use @`template:deploy`');
   await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
   await waitFor(() => expect(createdTrackBodies(sent)).toHaveLength(1));
-  expect(createdTrackBodies(sent)[0]).not.toHaveProperty('first_message');
+  expect(createdTrackBodies(sent)[0]).toHaveProperty('prompt', 'use @`template:deploy`');
   expect(createdTrackBodies(sent)[0]).not.toHaveProperty('template_id');
   expect(sent.some(request => request.path === '/api/v1/templates')).toBe(false);
 });
@@ -1543,22 +1361,4 @@ it('keeps Perga creation implicit even when templates and an Area default exist'
   await userEvent.type(composer, 'Build feature cleanly');
   expect(screen.queryByLabelText('Template')).toBeNull();
   expect(sent.some(request => request.path === '/api/v1/templates')).toBe(false);
-});
-
-it('keeps an unconfirmed image-only creation retryable after reload without storing an empty text initial send', async () => {
-  const submittedStorage = createMemoryStorage();
-  submittedStorage.setItem(DRAFT_KEY, JSON.stringify({
-    key: 'image-only-unconfirmed-key',
-    body: { areaId: 'c1', provider: 'codex' },
-  }));
-  const { sent } = harness({ submittedStorage });
-  await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));
-  await findComposer();
-  await waitFor(() => expect(screen.getByLabelText(TASK_LABEL).getAttribute('contenteditable')).toBe('false'));
-  const submit = screen.getByRole('button', { name: 'Create track' });
-  expect(submit.getAttribute('aria-disabled')).toBeNull();
-  await userEvent.click(submit);
-  await waitFor(() => expect(createdTrackRequests(sent)).toHaveLength(1));
-  expect(createdTrackRequests(sent)[0]?.headers?.['Idempotency-Key']).toBe('image-only-unconfirmed-key');
-  expect(submittedStorage.getItem(FIRST_SEND_KEY)).toBeNull();
 });

@@ -407,6 +407,10 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         CancellationToken ct = default) =>
         _sessionRepository.ListSessionTurnsAsync(sessionId, ct);
 
+    public Task<IReadOnlyList<SessionSearchItemDto>> ReadSessionSearchItemsAsync(string? areaId, string? trackId,
+        (long UpdatedAtMs, string SessionId)? before, int? limit, CancellationToken ct) =>
+        _trackReadRepository.ReadSessionSearchItemsAsync(areaId, trackId, before, limit, ct);
+
     public Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(
         string sessionId,
         long afterId = 0,

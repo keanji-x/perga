@@ -20,6 +20,35 @@ public sealed class FlowSessionSettlementTests
     private static readonly InteropPrincipal.Human Human = new();
 
     [Fact]
+    public async Task FlowWorkerLineageSurvivesHostRestart()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var directory = Directory.CreateTempSubdirectory("perga-flow-worker-lineage-");
+        try
+        {
+            string trackId, leadId, workerId;
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+            {
+                (trackId, leadId) = await host.CreateTrackAsync();
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var (worker, _) = await FlowFixture.StartWorkerAsync(kernel, trackId, "review", "Review", ct);
+                workerId = worker.Id;
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+                await kernel.CompleteTaskDoneAsync(trackId, workerId, ct: ct);
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+            }
+
+            await using var reopened = new PergaHostTestCluster(directory.FullName);
+            var reopenedKernel = reopened.Services.GetRequiredService<IPergaKernel>();
+            var children = await reopenedKernel.ListSessionsAsync(trackId, new(ParentSessionId: leadId), Human, ct);
+            var restored = Assert.Single(children).Session;
+            Assert.Equal((workerId, leadId, 1, "none"), (restored.Id, restored.ParentSessionId, restored.SpawnDepth, restored.NotifyParent));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task WakeSettlementBeforeClaimPreservesThePromotedInput()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -69,14 +98,14 @@ public sealed class FlowSessionSettlementTests
             pause.OnPromoted = null;
             kernel.DispatchAdmission.SetDraining(false);
             await kernel.WaitForTrackIdleAsync(trackId).WaitAsync(ct);
-            var execution = Assert.Single(host.AgentRuntime.ExecutedTurns, turn => turn.Input.Prompt == "queued follow-up");
+            var execution = Assert.Single(host.AgentRuntime.ExecutedTurns, turn => turn.Input.Prompt.WithoutReportState() == "queued follow-up");
             Assert.Equal(receipt.TurnId, execution.Input.CorrelationId);
             Assert.Equal("completed", (await store.SessionInputs.FindByIdAsync(sessionId, receipt.InputId, ct))!.Receipt.TurnStatus);
             Assert.Equal(nativeThreadId, Assert.Single((await store.LoadTrackAggregateAsync(trackId, ct))!.Sessions).NativeThreadId);
 
             await kernel.SendSessionMessageAsync(sessionId, new(Content: "later input", RequestKey: "later"), Human, ct);
             await kernel.WaitForTrackIdleAsync(trackId).WaitAsync(ct);
-            Assert.Equal(["flow wake", "queued follow-up", "later input"], host.AgentRuntime.ExecutedTurns.Select(turn => turn.Input.Prompt));
+            Assert.Equal(["flow wake", "queued follow-up", "later input"], host.AgentRuntime.ExecutedTurns.Select(turn => turn.Input.Prompt.WithoutReportState()));
         }
         finally
         {
@@ -86,7 +115,7 @@ public sealed class FlowSessionSettlementTests
 
         async IAsyncEnumerable<UnifiedAgentEvent> RunTurn(TurnInput input, [EnumeratorCancellation] CancellationToken turnCt)
         {
-            if (input.Prompt == "flow wake")
+            if (input.Prompt.WithoutReportState() == "flow wake")
             {
                 yield return new UnifiedAgentEvent.TurnAccepted("wake-provider-turn");
                 wakeStarted.TrySetResult();
@@ -168,7 +197,7 @@ public sealed class FlowSessionSettlementTests
                 promoted.TrySetResult(input);
             };
         host.AgentRuntime.SetTurnHandler((spec, input, turnCt) => spec.StateKey == sessionId &&
-            (input.Prompt == "borrowed wake" || input.Prompt.Contains("Execute contract task", StringComparison.Ordinal))
+            (input.Prompt.WithoutReportState() == "borrowed wake" || input.Prompt.Contains("Execute contract task", StringComparison.Ordinal))
                 ? HoldTurnAsync(started, release.Task, turnCt) : CompletedTurnAsync());
 
         try
@@ -238,7 +267,7 @@ public sealed class FlowSessionSettlementTests
             var receipt = (await store.SessionInputs.FindByIdAsync(sessionId, sent.MessageId, ct))!.Receipt;
             Assert.Equal("completed", receipt.TurnStatus);
             Assert.Equal(receipt.TurnId, Assert.Single(host.AgentRuntime.ExecutedTurns,
-                turn => turn.Input.Prompt == "borrowed follow-up").Input.CorrelationId);
+                turn => turn.Input.Prompt.WithoutReportState() == "borrowed follow-up").Input.CorrelationId);
             var session = Assert.Single((await store.LoadTrackAggregateAsync(trackId, ct))!.Sessions, s => s.Id == sessionId);
             Assert.Null(session.ArchivedAtMs);
             Assert.Equal((original.NativeThreadId, original.Epoch, "idle"), (session.NativeThreadId, session.Epoch, session.Status));
@@ -253,7 +282,8 @@ public sealed class FlowSessionSettlementTests
             }
             await kernel.SendSessionMessageAsync(sessionId, new(Content: "after settlement", RequestKey: "after"), Human, ct);
             await kernel.WaitForTrackIdleAsync(trackId).WaitAsync(ct);
-            Assert.Single(host.AgentRuntime.ExecutedTurns, turn => turn.Spec.StateKey == sessionId && turn.Input.Prompt == "after settlement");
+            Assert.Single(host.AgentRuntime.ExecutedTurns, turn => turn.Spec.StateKey == sessionId &&
+                turn.Input.Prompt.WithoutReportState() == "after settlement");
         }
         finally
         {
@@ -299,7 +329,7 @@ public sealed class FlowSessionSettlementTests
             var receipt = (await store.SessionInputs.FindByIdAsync(sessionId, sent.MessageId, ct))!.Receipt;
             Assert.Equal("completed", receipt.TurnStatus);
             Assert.Equal(receipt.TurnId, Assert.Single(host.AgentRuntime.ExecutedTurns,
-                turn => turn.Input.Prompt == "queued during startup").Input.CorrelationId);
+                turn => turn.Input.Prompt.WithoutReportState() == "queued during startup").Input.CorrelationId);
         }
         finally { failOpen.TrySetResult(); }
     }
@@ -432,7 +462,7 @@ public sealed class FlowSessionSettlementTests
                 else
                 {
                     var execution = Assert.Single(executions);
-                    Assert.Equal(input.Content, execution.Input.Prompt);
+                    Assert.Equal(input.Content, kind == "wake" ? execution.Input.Prompt.WithoutReportState() : execution.Input.Prompt);
                     Assert.Equal(session.NativeThreadId, execution.Spec.ResumeNativeThreadId);
                 }
                 var items = await store.ListSessionItemsAsync(sessionId, ct: ct);

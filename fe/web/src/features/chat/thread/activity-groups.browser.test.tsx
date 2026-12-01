@@ -26,7 +26,7 @@ function running(id: string, target = `tool-${id}`): ConversationActivity {
   return activity(id, { state: 'running', verb: 'Running', target, durationMs: null });
 }
 
-/** The group's disclosure header — Astryx's `role="button"` with `aria-expanded`. */
+/** The group's disclosure header. */
 function groupButton(container: HTMLElement): HTMLElement {
   const button = container.querySelector<HTMLElement>('[data-nc-thread] [aria-expanded]');
   expect(button).not.toBeNull();
@@ -34,18 +34,15 @@ function groupButton(container: HTMLElement): HTMLElement {
 }
 
 const thread = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-nc-thread]')!;
-/* Vendor spinners are decorative (`role="progressbar"` in 0.7.17); status is announced separately.
- * Count visible paint rather than asking for an aria-hidden live region. */
-const spinners = () => [...document.querySelectorAll('[data-nc-thread] [role="progressbar"]')]
-  .filter((node) => node.closest('[data-nc-current-meta]') === null && node.checkVisibility({ visibilityProperty: true }));
-/* The thread's working marks are decorative by contract; counted by the marker, not by a label. */
-const workingMarks = () => document.querySelectorAll('[data-nc-activity="working"]');
+const spinners = () => [...document.querySelectorAll('[data-nc-live] [data-nc-activity="working"]')]
+  .filter(node => node.checkVisibility({ visibilityProperty: true }));
+const workingMarks = () => document.querySelectorAll('[data-nc-current-meta] [data-nc-activity="working"]');
 const visible = (element: Element) => element.checkVisibility({ visibilityProperty: true });
 
 describe('tool activity groups', () => {
   it('collapses consecutive calls by default and expands them with the keyboard', async () => {
     const turns = Array.from({ length: 12 }, (_, index) => activity(String(index)));
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={turns} />);
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={turns} />);
     const group = screen.getByRole('group', { name: '12 tool calls' });
     const button = groupButton(container);
     expect(group.contains(button)).toBe(true);
@@ -57,7 +54,7 @@ describe('tool activity groups', () => {
     await userEvent.keyboard('{Enter}');
     expect(button.getAttribute('aria-expanded')).toBe('true');
     await expect.poll(() => visible(screen.getByText('tool-0'))).toBe(true);
-    const names = [...group.querySelectorAll('span')]
+    const names = [...group.querySelectorAll('code')]
       .map((span) => span.textContent)
       .filter((text) => /^tool-\d+$/.test(text ?? ''));
     expect(names).toEqual(turns.map((turn) => turn.target));
@@ -68,7 +65,7 @@ describe('tool activity groups', () => {
 
   it('keeps a lone call on the transcript’s own line, with no group around it', () => {
     const { container } = render(
-      <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity('a'), { id: 'm', author: 'agent', text: 'Then', atMs: 2 }, activity('b')]} />,
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[activity('a'), { id: 'm', author: 'agent', text: 'Then', atMs: 2 }, activity('b')]} />,
     );
     const runs = [...thread(container).children].filter((child) => /tool-[ab]/.test(child.textContent ?? ''));
     expect(runs).toHaveLength(2);
@@ -84,7 +81,7 @@ describe('tool activity groups', () => {
       { id: 'm3', author: 'system', label: 'Report edited', text: 'Report changed', atMs: 4 },
     ];
     const turns = messages.flatMap((message, index) => [activity(`${index}-a`), activity(`${index}-b`), message]);
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={turns} />);
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={turns} />);
     expect(screen.getAllByRole('group', { name: '2 tool calls' })).toHaveLength(3);
     const children = [...thread(container).children];
     expect(children[1]?.textContent).toContain('First result');
@@ -97,11 +94,11 @@ describe('tool activity groups', () => {
   it('retains expansion when a new call arrives and exposes failed output on demand', async () => {
     const failed = activity('bad', { state: 'failed', verb: 'Ran', target: 'npm test', detail: 'error: no test specified' });
     const turns = [failed, activity('ok')];
-    const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={turns} />);
+    const { container, rerender } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={turns} />);
     const button = groupButton(container);
     expect(screen.queryByText('error: no test specified')).toBeNull();
     act(() => { fireEvent.click(button); });
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[...turns, activity('new')]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[...turns, activity('new')]} />);
     expect(groupButton(container)).toBe(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(button.textContent).toContain('3 tool calls');
@@ -123,7 +120,7 @@ describe('tool activity groups', () => {
   it('finishes a running call in place, keeping the group open and one live mark', () => {
     const before = [activity('a'), running('b')];
     const { container, rerender } = render(
-      <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={before} lastSessionTurn={RUNNING_TURN} />,
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={before} lastSessionTurn={RUNNING_TURN} />,
     );
     const button = groupButton(container);
     expect(button.textContent).toContain('Running');
@@ -135,7 +132,7 @@ describe('tool activity groups', () => {
     expect(screen.getByRole('group', { name: '2 tool calls' }).contains(spinners()[0])).toBe(true);
 
     const after = [activity('a'), activity('b', { verb: 'Called', durationMs: 2_000 })];
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={after} lastSessionTurn={RUNNING_TURN} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={after} lastSessionTurn={RUNNING_TURN} />);
     expect(groupButton(container)).toBe(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(button.textContent).toContain('2 tool calls');
@@ -148,16 +145,16 @@ describe('tool activity groups', () => {
     const turns = [activity('a'), running('b', 'cargo build')];
     /* Live is the kernel's verdict for this card, not the session state the row carries. */
     const { container, rerender } = render(
-      <ChatThread hasPendingMessages={false} canContinue={false} lastSessionTurn={RUNNING_TURN} cards={{ c1: 'working' }} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} />,
+      <ChatThread canContinue={false} lastSessionTurn={RUNNING_TURN} cards={{ c1: 'working' }} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} />,
     );
     expect(spinners()).toHaveLength(1);
 
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} />);
     const button = groupButton(container);
     expect(button.textContent).toContain('Running');
     expect(button.textContent).toContain('cargo build');
     expect(spinners()).toHaveLength(0);
-    expect(container.querySelector('[data-nc-thread] [role="progressbar"]')!.checkVisibility()).toBe(false);
+    expect(container.querySelector('[data-nc-live] [data-nc-activity="working"]')).toBeNull();
     expect(workingMarks()).toHaveLength(0);
     act(() => { fireEvent.click(button); });
     expect(spinners()).toHaveLength(0);
@@ -165,7 +162,7 @@ describe('tool activity groups', () => {
 
   it('does not revive an interrupted historical group when the next turn starts', () => {
     const stale = [activity('old-done', { verb: 'Ran', target: 'pwd' }), running('old-running', 'old-command')];
-    const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={stale} />);
+    const { container, rerender } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={stale} />);
     expect(spinners()).toHaveLength(0);
 
     const next: TranscriptEntry[] = [
@@ -173,7 +170,7 @@ describe('tool activity groups', () => {
       { id: 'next-user', author: 'you', text: 'Continue with a new task', atMs: 3 },
       running('new-running', 'new-command'),
     ];
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} lastSessionTurn={RUNNING_TURN} cards={{ c1: 'working' }} stalled={false} conversation={conversation({ state: 'running' })} turns={next} />);
+    rerender(<ChatThread canContinue={false} lastSessionTurn={RUNNING_TURN} cards={{ c1: 'working' }} stalled={false} conversation={conversation({ state: 'running' })} turns={next} />);
     /* The one mark is the new lone call's own, at the live tail; the historical group shows none. */
     const fresh = screen.getByText('new-command').closest<HTMLElement>('[data-nc-entry]')!;
     const onlyFreshSpins = () => {
@@ -182,7 +179,7 @@ describe('tool activity groups', () => {
       expect(workingMarks()).toHaveLength(0);
     };
     onlyFreshSpins();
-    expect(container.querySelector('[data-nc-thread] [role="progressbar"]')!.checkVisibility()).toBe(false);
+    expect(screen.getByRole('group', { name: '2 tool calls' }).querySelector('[data-nc-activity="working"]')).toBeNull();
     const button = groupButton(container);
     act(() => { fireEvent.click(button); });
     expect(button.getAttribute('aria-expanded')).toBe('true');
@@ -196,7 +193,7 @@ describe('tool activity groups', () => {
   it('shows one live mark for a tail group with an earlier call still running, open or closed', () => {
     const turns = [running('earlier', 'earlier call'), activity('later', { verb: 'Ran', target: 'later call', atMs: 2 })];
     const { container, rerender } = render(
-      <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} lastSessionTurn={RUNNING_TURN} />,
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} lastSessionTurn={RUNNING_TURN} />,
     );
     const button = groupButton(container);
     expect(spinners()).toHaveLength(0);
@@ -211,13 +208,13 @@ describe('tool activity groups', () => {
     expect(spinners()).toHaveLength(0);
     expect(workingMarks()).toHaveLength(1);
 
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[...turns, running('third', 'third call')]} lastSessionTurn={RUNNING_TURN} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[...turns, running('third', 'third call')]} lastSessionTurn={RUNNING_TURN} />);
     act(() => { fireEvent.click(button); });
     expect(spinners()).toHaveLength(2);
     expect(workingMarks()).toHaveLength(0);
 
     const finished = [activity('earlier', { verb: 'Ran', target: 'earlier call', durationMs: 3_000 }), turns[1], activity('third', { verb: 'Ran', target: 'third call' })];
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={finished} lastSessionTurn={RUNNING_TURN} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={finished} lastSessionTurn={RUNNING_TURN} />);
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(spinners()).toHaveLength(0);
     expect(workingMarks()).toHaveLength(1);
@@ -232,7 +229,7 @@ describe('tool activity groups', () => {
       { id: 'next-user', author: 'you', text: 'Again', atMs: 3 },
       activity('new-done'), running('new-running', 'new-command'),
     ];
-    render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} lastSessionTurn={RUNNING_TURN} />);
+    render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={turns} lastSessionTurn={RUNNING_TURN} />);
     const [stale, current] = screen.getAllByRole('group', { name: '2 tool calls' });
     const currentSpins = () => {
       expect(spinners()).toHaveLength(1);
@@ -253,13 +250,13 @@ describe('tool activity groups', () => {
   it('keeps a partial first-page group, and the failure detail opened in it, as earlier calls load', () => {
     const failed = activity('recent-1', { state: 'failed', verb: 'Ran', target: 'npm test', detail: 'test failed', atMs: 3 });
     const done = activity('recent-2', { verb: 'Ran', target: 'pwd', atMs: 4 });
-    const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed, done]} />);
+    const { container, rerender } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed, done]} />);
     const button = groupButton(container);
     act(() => { fireEvent.click(button); });
     act(() => { fireEvent.click(screen.getByRole('button', { name: /Ran npm test/ })); });
     const detail = screen.getByText('test failed');
     expect(visible(detail)).toBe(true);
-    const targets = (group: HTMLElement) => [...group.querySelectorAll('span')]
+    const targets = (group: HTMLElement) => [...group.querySelectorAll('code')]
       .map((span) => span.textContent)
       .filter((text) => /command|npm test|pwd|cargo/.test(text ?? ''));
 
@@ -267,7 +264,7 @@ describe('tool activity groups', () => {
       activity('earlier-1', { verb: 'Ran', target: 'old command 1', atMs: 1 }),
       activity('earlier-2', { verb: 'Ran', target: 'old command 2', atMs: 2 }),
     ];
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[...earlier, failed, done]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[...earlier, failed, done]} />);
     const group = screen.getByRole('group', { name: '4 tool calls' });
     expect(group.contains(button)).toBe(true);
     expect(button.getAttribute('aria-expanded')).toBe('true');
@@ -277,7 +274,7 @@ describe('tool activity groups', () => {
 
     const earliest = activity('earliest', { verb: 'Ran', target: 'old command 0', atMs: 0 });
     const resumed = running('next', 'cargo build');
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[earliest, ...earlier, failed, done, resumed]} lastSessionTurn={RUNNING_TURN} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[earliest, ...earlier, failed, done, resumed]} lastSessionTurn={RUNNING_TURN} />);
     expect(screen.getByRole('group', { name: '6 tool calls' })).toBe(group);
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('test failed')).toBe(detail);
@@ -287,7 +284,7 @@ describe('tool activity groups', () => {
     expect(group.contains(spinners()[0])).toBe(true);
 
     const finished = activity('next', { verb: 'Ran', target: 'cargo build', durationMs: 2_000 });
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[earliest, ...earlier, failed, done, finished]} lastSessionTurn={RUNNING_TURN} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[earliest, ...earlier, failed, done, finished]} lastSessionTurn={RUNNING_TURN} />);
     expect(screen.getByRole('group', { name: '6 tool calls' })).toBe(group);
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('test failed')).toBe(detail);
@@ -299,18 +296,18 @@ describe('tool activity groups', () => {
   it('keeps an open group and its opened failure detail through shrinking to one call and back', async () => {
     const failed = activity('f', { state: 'failed', verb: 'Ran', target: 'npm test', detail: 'test failed', atMs: 2 });
     const done = activity('d', { verb: 'Ran', target: 'pwd', atMs: 1 });
-    const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
+    const { container, rerender } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
     act(() => { fireEvent.click(groupButton(container)); });
     act(() => { fireEvent.click(screen.getByRole('button', { name: /Ran npm test/ })); });
     expect(visible(screen.getByText('test failed'))).toBe(true);
 
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />);
     /* A run of one is the vendor's single-call row, and the opened detail is replayed onto it. */
     expect(screen.queryByRole('group')).toBeNull();
     expect(screen.getByRole('button', { name: /Ran npm test/ }).getAttribute('aria-expanded')).toBe('true');
     expect(visible(screen.getByText('test failed'))).toBe(true);
 
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
     const group = screen.getByRole('group', { name: '2 tool calls' });
     const button = groupButton(container);
     expect(button.getAttribute('aria-expanded')).toBe('true');
@@ -319,26 +316,26 @@ describe('tool activity groups', () => {
     expect(detail.tagName).toBe('CODE');
     await expect.poll(() => visible(detail)).toBe(true);
     expect(group.contains(detail)).toBe(true);
-    const targets = [...group.querySelectorAll('span')]
+    const targets = [...group.querySelectorAll('code')]
       .map((span) => span.textContent)
       .filter((text) => /^(npm test|pwd)$/.test(text ?? ''));
     expect(targets).toEqual(['pwd', 'npm test']);
     act(() => { fireEvent.click(screen.getByRole('button', { name: /Ran npm test/ })); });
     expect(screen.queryByText('test failed')).toBeNull();
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />);
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
     expect(groupButton(container).getAttribute('aria-expanded')).toBe('true');
     expect(screen.queryByText('test failed')).toBeNull();
     act(() => { fireEvent.click(groupButton(container)); });
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />);
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done, failed]} />);
     expect(groupButton(container).getAttribute('aria-expanded')).toBe('false');
   });
 
   it('restores a failure detail the reader opened with the keyboard, and keeps it reachable', async () => {
     const failed = activity('f', { state: 'failed', verb: 'Ran', target: 'npm test', detail: 'test failed', atMs: 1 });
     const done = activity('d', { verb: 'Ran', target: 'pwd', atMs: 2 });
-    const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed, done]} />);
+    const { container, rerender } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed, done]} />);
     const button = groupButton(container);
     button.focus();
     await userEvent.keyboard('{Enter}');
@@ -347,9 +344,9 @@ describe('tool activity groups', () => {
     await userEvent.keyboard(' ');
     expect(visible(screen.getByText('test failed'))).toBe(true);
 
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[done]} />);
     expect(screen.queryByRole('group')).toBeNull();
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed, done]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed, done]} />);
     const restored = groupButton(container);
     expect(restored.getAttribute('aria-expanded')).toBe('true');
     await expect.poll(() => visible(screen.getByText('test failed'))).toBe(true);
@@ -362,17 +359,17 @@ describe('tool activity groups', () => {
 
   it('brings a closed group back closed, and gives nothing to a stranger that appears after it', () => {
     const run = [activity('a'), activity('b', { state: 'failed', detail: 'nope' })];
-    const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run} />);
+    const { container, rerender } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run} />);
     expect(groupButton(container).getAttribute('aria-expanded')).toBe('false');
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run.slice(1)} />);
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run.slice(1)} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run} />);
     expect(groupButton(container).getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText('nope')).toBeNull();
     act(() => { fireEvent.click(groupButton(container)); });
     act(() => { fireEvent.click(screen.getByRole('button', { name: /Called tool-b/ })); });
     expect(visible(screen.getByText('nope'))).toBe(true);
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[{ id: 'm', author: 'agent', text: 'Then', atMs: 5 }]} />);
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[{ id: 'm', author: 'agent', text: 'Then', atMs: 5 }]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[
       { id: 'm', author: 'agent', text: 'Then', atMs: 5 },
       activity('s1'), activity('s2', { state: 'failed', detail: 'also nope' }),
     ]} />);
@@ -382,14 +379,14 @@ describe('tool activity groups', () => {
 
   it('keeps a group whose head a refetch dropped, and never hands its state to a stranger', () => {
     const run = [activity('e1'), activity('e2'), activity('r1'), activity('r2')];
-    const { container, rerender } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run} />);
+    const { container, rerender } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run} />);
     const button = groupButton(container);
     act(() => { fireEvent.click(button); });
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run.slice(1)} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={run.slice(1)} />);
     const group = screen.getByRole('group', { name: '3 tool calls' });
     expect(group.contains(button)).toBe(true);
     expect(button.getAttribute('aria-expanded')).toBe('true');
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[
       { id: 'm', author: 'agent', text: 'Then', atMs: 5 }, activity('s1'), activity('s2'),
     ]} />);
     const stranger = screen.getByRole('group', { name: '2 tool calls' });
@@ -405,7 +402,7 @@ describe('tool activity groups', () => {
     const live = running('live', 'a-very-long-command-'.repeat(8));
     const { container } = render(
       <div style={{ width: 280 }}>
-        <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[activity('old'), failed, live]} lastSessionTurn={RUNNING_TURN} />
+        <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[activity('old'), failed, live]} lastSessionTurn={RUNNING_TURN} />
       </div>,
     );
     const button = groupButton(container);
@@ -428,7 +425,7 @@ describe('tool activity groups', () => {
     const { container } = render(
       <div className={drawerStyles.scroll} data-nc-drawer-scroll="" style={{ width: 280 }}>
         <div className={drawerStyles.bodyInner}>
-          <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />
+          <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[failed]} />
         </div>
       </div>,
     );
@@ -455,7 +452,7 @@ describe('tool activity groups', () => {
     ];
     const { container, rerender } = render(
       <div data-nc-drawer-scroll="" style={{ height, overflow: 'auto' }}>
-        <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={recent} />
+        <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={recent} />
       </div>,
     );
     const button = groupButton(container);
@@ -484,7 +481,7 @@ describe('tool activity groups', () => {
 
     rerender(
       <div data-nc-drawer-scroll="" style={{ height, overflow: 'auto' }}>
-        <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[...earlier, ...recent]} />
+        <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[...earlier, ...recent]} />
       </div>,
     );
     const groups = screen.getAllByRole('group');
@@ -515,14 +512,14 @@ describe('tool activity groups', () => {
   });
 });
 
-/* Astryx 0.6.3 announces each call's status and error in its accessible name. */
+/* Errors remain available in the disclosure's accessible name. */
 describe('what a failed call says to assistive technology', () => {
   const failed = activity('bad', { state: 'failed', verb: 'Ran', target: 'npm test', detail: 'one suite failed' });
   const ok = activity('ok', { verb: 'Ran', target: 'pwd' });
   const said = { name: /^Error: one suite failed Ran npm test/ };
 
   it('names the closed header as failed while it draws a failed latest call', () => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[ok, failed]} />);
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[ok, failed]} />);
     const header = screen.getByRole('button', said);
     expect(header).toBe(groupButton(container));
     expect(header.getAttribute('aria-expanded')).toBe('false');
@@ -531,7 +528,7 @@ describe('what a failed call says to assistive technology', () => {
   });
 
   it('names the failed row as failed once the group is open, and the header no longer', async () => {
-    const { container } = render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[ok, failed]} />);
+    const { container } = render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[ok, failed]} />);
     const header = groupButton(container);
     header.focus();
     await userEvent.keyboard('{Enter}');
@@ -547,7 +544,7 @@ describe('what a failed call says to assistive technology', () => {
 
   it('says failed of nothing that did not fail', async () => {
     const { container } = render(
-      <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[failed, ok, running('live', 'cargo build')]} lastSessionTurn={RUNNING_TURN} />,
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[failed, ok, running('live', 'cargo build')]} lastSessionTurn={RUNNING_TURN} />,
     );
     const header = groupButton(container);
     expect(screen.queryByRole('button', { name: /failed/i })).toBeNull();
@@ -555,18 +552,18 @@ describe('what a failed call says to assistive technology', () => {
     header.focus();
     await userEvent.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: /^Error: one suite failed Ran npm test$/ })).not.toBe(header);
-    expect(screen.getByRole('group', { name: '3 tool calls' }).textContent?.match(/failed/gi)).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /failed/i })).toHaveLength(1);
     expect(screen.queryByRole('button', { description: /failed/i })).toBeNull();
   });
 
   it('follows the latest call as it finishes in place, and as the group opens and closes', async () => {
     const live = running('live', 'npm test');
     const { container, rerender } = render(
-      <ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[ok, live]} lastSessionTurn={RUNNING_TURN} />,
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation({ state: 'running' })} turns={[ok, live]} lastSessionTurn={RUNNING_TURN} />,
     );
     const header = groupButton(container);
     expect(screen.queryByRole('button', { description: /failed/i })).toBeNull();
-    rerender(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[ok, { ...failed, id: 'live' }]} />);
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation()} turns={[ok, { ...failed, id: 'live' }]} />);
     expect(screen.getByRole('button', said)).toBe(header);
     header.focus();
     await userEvent.keyboard('{Enter}');
@@ -587,21 +584,21 @@ it('reads Perga thoughts and tool details as live items update and a reply follo
     durationMs: null, detail: null, content: 'Checking the inventory', atMs: 1 };
   const tool = row(2, 'tool_call', { callId: 'call', name: 'Read inventory', args: { path: 'inventory.csv' } });
   const updated = row(1, 'thinking', { text: 'Checking the inventory and shop counts' });
-  const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false,
+  const props = { canContinue: false, cards: {}, stalled: false,
     pending: true, conversation: conversation({ provider: 'opencode' }) };
-  const { container, rerender } = render(<ChatThread {...props} turns={[thought]} />);
+  const { container, rerender } = render(<ChatThread {...props} turns={[thought]} lastSessionTurn={RUNNING_TURN} />);
   await userEvent.click(screen.getByRole('button', { name: /Thinking/ }));
   expect(screen.getByText('Checking the inventory')).toBeTruthy();
-  rerender(<ChatThread {...props} turns={read([updated, tool])} />);
+  rerender(<ChatThread {...props} turns={read([updated, tool])} lastSessionTurn={RUNNING_TURN} />);
   await userEvent.click(groupButton(container));
   expect(screen.getByText('Checking the inventory and shop counts')).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: /Calling.*Read inventory/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Running Calling.*Read inventory/ }));
   const inputDetail = screen.getByText(/inventory.csv/);
   expect(getComputedStyle(inputDetail).whiteSpace).toBe('pre-wrap');
   expect(inputDetail.textContent).toContain('Input\n{\n  "path": "inventory.csv"\n}');
   const completed = row(3, 'tool_result', { callId: 'call', output: { content: [{ type: 'text', text: '<script>plain tool output</script>' }] } });
   rerender(<ChatThread {...props} pending={false} turns={read([updated, tool, completed, row(4, 'assistant_text', { text: 'Inventory checked.' })])} />);
-  expect(screen.getByRole('button', { name: /Called.*Read inventory/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Completed Called.*Read inventory/ })).toBeTruthy();
   expect(screen.getByText(/<script>plain tool output<\/script>/)).toBeTruthy();
   expect(container.querySelector('[data-nc-detail] script')).toBeNull();
   expect(screen.getByText('Checking the inventory and shop counts')).toBeTruthy();

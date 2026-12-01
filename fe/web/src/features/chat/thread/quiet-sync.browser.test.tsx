@@ -1,4 +1,4 @@
-/* The quiet-sync fold in a real engine: `<details>` visibility is layout, and jsdom has none. */
+/* Check the chronology fold’s keyboard behavior and actual panel visibility. */
 import { cleanup, act, render } from '@testing-library/react';
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -50,15 +50,14 @@ describe('the quiet-sync fold in a real engine', () => {
     const usage: ConversationSystemEntry = { id: 'usage', author: 'system', atMs: NOW, quiet: true,
       label: SYSTEM_PRESENTATION_LABELS.system_planner_context_usage,
       text: '[Trusted Planner context usage]\nContext usage is unknown (no reading yet).' };
-    render(<ChatThread hasPendingMessages={false} canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[budget, usage, wake, read, reply, notify]} />);
+    render(<ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation} turns={[budget, usage, wake, read, reply, notify]} />);
     await frame();
 
-    const fold = document.querySelector<HTMLDetailsElement>('[data-nc-turn="quiet-sync"]')!;
-    const summary = fold.querySelector<HTMLElement>('summary')!;
-    expect(summary.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-    expect(getComputedStyle(summary).justifyContent).toBe('flex-start');
+    const fold = document.querySelector<HTMLElement>('[data-nc-turn="quiet-sync"]')!;
+    const summary = fold.querySelector<HTMLElement>('button')!;
+    expect(summary.getBoundingClientRect().height).toBeGreaterThanOrEqual(20);
+    expect(getComputedStyle(summary).textAlign).toBe('start');
 
-    /* A closed `<details>` skips its contents; `checkVisibility` is the engine's own word for it. */
     const folded = fold.querySelector<HTMLElement>('[data-nc-turn="agent"]')!;
     expect(folded.checkVisibility()).toBe(false);
     const bubbles = [...document.querySelectorAll<HTMLElement>('[data-nc-turn="agent"]')];
@@ -69,22 +68,22 @@ describe('the quiet-sync fold in a real engine', () => {
 
     summary.focus();
     await userEvent.keyboard('{Enter}');
-    expect(fold.open).toBe(true);
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
     const usageNote = [...fold.querySelectorAll<HTMLElement>('[data-nc-turn="system"]')].find(node => node.textContent?.includes('Planner context usage'))!;
     expect(usageNote.checkVisibility()).toBe(true);
     expect(usageNote.getAttribute('title')).toBe(usage.text);
     expect(folded.checkVisibility()).toBe(true);
     expect(folded.getBoundingClientRect().height).toBeGreaterThan(0);
-    const disclosure = summary.querySelector<HTMLElement>('[aria-hidden="true"]')!;
-    expect(getComputedStyle(disclosure).transform).not.toBe('none');
+    const disclosure = summary.querySelector<HTMLElement>('[data-nc-spring-rotation]')!;
+    await expect.poll(() => getComputedStyle(disclosure).rotate).toBe('90deg');
   });
 });
 
 
 it('names syncing as ongoing until a confirmed completion, and keeps the fold as indicator owner', () => {
-  const props = { hasPendingMessages: false, canContinue: false, cards: {}, stalled: false, conversation };
+  const props = { canContinue: false, cards: {}, stalled: false, conversation };
   const { container, rerender } = render(<ChatThread {...props} turns={[wake, { ...read, state: 'running' }]} lastSessionTurn={RUNNING_TURN} />);
-  const summary = container.querySelector('summary')!;
+  const summary = container.querySelector('button')!;
   expect(summary.textContent).toMatch(/Syncing ·/);
   expect(container.querySelector('[data-nc-turn="quiet-sync"]')!.textContent).not.toContain('Completion unconfirmed');
   expect(summary.querySelector('[data-nc-activity="working"]')!.checkVisibility()).toBe(true);

@@ -37,7 +37,6 @@ validateTrackSearch,type TrackSearch
 import { NewTrackDraftProvider } from './new-track-drafts.tsx';
 import { NewTrackRoute } from './new-track-route.tsx';
 
-import type { CardRuntime } from './card-runtime.ts';
 import { TrackRouteBody } from './track-route-body.tsx';
 import { TrackRoute } from './track-route.tsx';
 export const APP_BASEPATH = '/';
@@ -48,7 +47,6 @@ export type AppRouterDeps = Readonly<{
   unauthorized: UnauthorizedChannel;
   client: QueryClient;
 
-  cards: CardRuntime;
   prepareReport: ReportPreparationPort;
   recentFiles?: RecentFileHistory;
   uiPreferences?: UiPreferences;
@@ -60,16 +58,16 @@ export type AppRouterDeps = Readonly<{
 function renderNothing(): null { return null; }
 
 export function createRouteTree(deps: AppRouterDeps): AnyRoute {
-  const { transport, unauthorized, client, cards, prepareReport } = deps;
+  const { transport, unauthorized, client, prepareReport } = deps;
   const shareScope = deps.shareScope ?? null;
   const recentFiles = deps.recentFiles ?? createRecentFileHistory();
   const preferences = deps.uiPreferences ?? createUiPreferences();
-  const renderMemoryTrack = (snapshot: TrackAggregateSnapshotDto, areaId: string | null) =>
-    <TrackRouteBody key={snapshot.track.id} snapshot={snapshot} memoryAreaId={areaId}
+  const renderMemoryTrack = (snapshot: TrackAggregateSnapshotDto, areaId: string | null, snapshotReady: boolean) =>
+    <TrackRouteBody key={snapshot.track.id} snapshot={snapshot} snapshotReady={snapshotReady} memoryAreaId={areaId}
       trackPath={pathFor(areaId === null ? { name: 'memory' } : { name: 'area-memory', areaId })}
       showWorkspaceIsolation={false} workspaceWaiting={snapshot.workspacePreparation != null}
       prepareReport={prepareReport} transport={transport} unauthorized={unauthorized}
-      cardRuntime={cards} recentFiles={recentFiles} />;
+      recentFiles={recentFiles} />;
   const rootRoute = createRootRouteWithContext<DraftBackContext>()({ component: () => (
     <UiPreferencesProvider preferences={preferences}><ReadReceiptsProvider transport={transport} unauthorized={unauthorized}>
       <TrackViewProvider><DraftBackLifecycle><AppHistoryProvider><ShellRoute submittedStorage={deps.submittedStorage} transport={transport} unauthorized={unauthorized} shareScope={shareScope} onOwnerSetupComplete={deps.onOwnerSetupComplete} /></AppHistoryProvider></DraftBackLifecycle></TrackViewProvider>
@@ -97,8 +95,8 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
       return <DailyTodayRoute transport={transport} unauthorized={unauthorized} selectedDate={day}
         onOpenTrack={(trackId) => go({ name: 'track', trackId })}
         onSelectDate={(nextDay) => go(nextDay === undefined && compact ? { name: 'today', view: 'today' } : { name: 'today', day: nextDay })}
-        renderTrack={(detail, evidence, panelContent, intro, supervisor, center) => <TrackRouteBody memoryAreaId={shareScope === null ? null : false} showWorkspaceIsolation={false} center={center} reportHeader={supervisor} reportEmpty={null} mobileReportIntro={intro} panelContent={panelContent} reportEvidence={evidence} key={detail.track.id} prepareReport={prepareReport} transport={transport} unauthorized={unauthorized}
-          snapshot={detail} cardRuntime={cards} recentFiles={recentFiles} />} />;
+        renderTrack={(detail, evidence, panelContent, intro, supervisor, center, snapshotReady) => <TrackRouteBody memoryAreaId={shareScope === null ? null : false} showWorkspaceIsolation={false} center={center} reportHeader={supervisor} reportEmpty={null} mobileReportIntro={intro} panelContent={panelContent} reportEvidence={evidence} key={detail.track.id} prepareReport={prepareReport} transport={transport} unauthorized={unauthorized}
+          snapshot={detail} snapshotReady={snapshotReady} recentFiles={recentFiles} />} />;
     },
   });
 
@@ -146,7 +144,6 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
       prepareReport={prepareReport}
       transport={transport}
       unauthorized={unauthorized}
-      cardRuntime={cards}
       recentFiles={recentFiles}
     />,
   });
@@ -213,7 +210,7 @@ function ShellRoute({ transport, unauthorized, submittedStorage, shareScope, onO
   const signOut = useSignOut();
   const local = currentUser?.mode === 'local';
   return (
-    <ConversationProvider submittedStorage={submittedStorage}><NewTrackDraftProvider submittedStorage={submittedStorage}>
+    <ConversationProvider><NewTrackDraftProvider submittedStorage={submittedStorage}>
       <AppShell
         shareScope={shareScope}
         transport={transport}

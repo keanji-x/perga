@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { awaitTurnEnd, eventsOf, initialStatus, reduceStatus, type StatusState } from "@botiverse/oar/observe";
 import {
   type Event,
@@ -31,6 +32,7 @@ import {
 import { preparePromptImages } from "./prompt-images.ts";
 import { prepareMcpServers, type RawMcpServerInput } from "./mcp-proxy.ts";
 import { buildExecutableEnv, loadOarRuntime, normalizeRuntimeId } from "./runtime-loader.ts";
+import { captureShellEnvironment } from "./shell-environment.ts";
 
 export type RuntimeLoader = (runtimeId: string) => Promise<Runtime>;
 
@@ -72,6 +74,7 @@ export class OarBridgeServer {
 
   private _runtimeId: string | null = null;
   private _session: Session | null = null;
+  private _openingSession = false;
   private _closeMcpProxy: (() => Promise<void>) | null = null;
   private _unsubEvents: (() => void) | null = null;
   private _unsubRaw: (() => void) | null = null;
@@ -85,6 +88,7 @@ export class OarBridgeServer {
   private _availableCommandsObserved = false;
   private _commandsWaiters: Array<() => void> = [];
   private _disposed = false;
+  private _shellEnvironment = new AbortController();
 
   constructor(transport: BridgeTransport, loadRuntime: RuntimeLoader = loadOarRuntime) {
     this._transport = transport;
@@ -119,11 +123,16 @@ export class OarBridgeServer {
     }
   }
 
+  public cancelShellEnvironment(): void {
+    this._shellEnvironment.abort();
+  }
+
   public async dispose(): Promise<void> {
     if (this._disposed) {
       return;
     }
     this._disposed = true;
+    this.cancelShellEnvironment();
     await this.closeSessionInternal();
   }
 
@@ -143,7 +152,15 @@ export class OarBridgeServer {
       case "probe":
         return await this.handleProbe(params);
       case "session/open":
-        return await this.handleSessionOpen(params);
+        if (this._openingSession || this._session !== null) {
+          throw new Error("A session is already opening or open in this bridge process.");
+        }
+        this._openingSession = true;
+        try {
+          return await this.handleSessionOpen(params);
+        } finally {
+          this._openingSession = false;
+        }
       case "session/prompt":
         return await this.handleSessionPrompt(params);
       case "session/steer":
@@ -155,6 +172,8 @@ export class OarBridgeServer {
       case "session/compact":
         return await this.handleSessionCompact(params);
       case "session/close":
+        this.cancelShellEnvironment();
+        this._shellEnvironment = new AbortController();
         await this.closeSessionInternal();
         return { closed: true };
       default:
@@ -173,6 +192,7 @@ export class OarBridgeServer {
   }
 
   private async handleProbe(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const signal = this._shellEnvironment.signal;
     const rawRuntime = asString(params.runtime);
     if (!rawRuntime) {
       throw new Error("probe requires 'runtime'.");
@@ -182,7 +202,8 @@ export class OarBridgeServer {
     const executable = asString(params.executable);
     const cwd = asString(params.cwd) ?? process.cwd();
     const timeoutMs = asNumber(params.timeoutMs) ?? DEFAULT_PROBE_TIMEOUT_MS;
-    const env = buildExecutableEnv(runtimeId, executable);
+    const captured = await captureShellEnvironment(params.shellEnv, homedir(), signal);
+    const env = buildExecutableEnv(runtimeId, executable, captured);
 
     const installation = await this.resolveInstallation(runtime, env);
     if (installation.kind !== "available") {
@@ -209,12 +230,13 @@ export class OarBridgeServer {
       timeoutMs,
       env,
     );
+    const available = runtimeId !== "dsh" || enabledModels.length > 0;
 
     return {
       runtime: runtimeId,
-      available: true,
+      available,
       version: installationVersion(installation),
-      reason: probeReason,
+      reason: probeReason ?? (available ? null : "DSH did not report any enabled models. Check the execution target's DSH configuration."),
       supportsNativeSteer: caps?.steer === true,
       supportsImages: caps?.images ?? null,
       supportsManualCompaction,
@@ -230,10 +252,7 @@ export class OarBridgeServer {
   }
 
   private async handleSessionOpen(params: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (this._session !== null) {
-      throw new Error("A session is already open in this bridge process.");
-    }
-
+    const signal = this._shellEnvironment.signal;
     const rawRuntime = asString(params.runtime);
     const cwd = asString(params.cwd);
     if (!rawRuntime || !cwd) {
@@ -244,7 +263,8 @@ export class OarBridgeServer {
     const runtime = await this._loadRuntime(runtimeId);
     const executable = asString(params.executable);
     const rawEnv = asRecord(params.env) as Record<string, string | null> | null;
-    const env = buildExecutableEnv(runtimeId, executable, rawEnv ?? undefined);
+    const captured = await captureShellEnvironment(params.shellEnv, cwd, signal);
+    const env = buildExecutableEnv(runtimeId, executable, { ...captured, ...rawEnv });
 
     const installation = await this.resolveInstallation(runtime, env);
     if (installation.kind !== "available") {
@@ -291,11 +311,12 @@ export class OarBridgeServer {
     const stripCodexSandboxFromChild =
       runtimeId === "codex" && rawEnv !== null && Object.prototype.hasOwnProperty.call(rawEnv, "OAR_CODEX_SANDBOX");
     const childEnv = withLoopbackNoProxy(env && stripCodexSandboxFromChild
-      ? Object.fromEntries(Object.entries(env).filter(([key]) => key !== "OAR_CODEX_SANDBOX"))
+      ? { ...env, OAR_CODEX_SANDBOX: null }
       : env, preparedMcp.servers, process.env);
 
     const sessionOptions: SessionOptions = {
       cwd,
+      ...(runtimeId === "dsh" ? { sessionLogUpload: "off" } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(resume ? { resume } : {}),
@@ -308,6 +329,7 @@ export class OarBridgeServer {
 
     let session: Session;
     try {
+      signal.throwIfAborted();
       session = await withCodexSandboxEnv(rawEnv, runtimeId, () => runtime.session(installation, sessionOptions));
     } catch (err) {
       await preparedMcp.close();

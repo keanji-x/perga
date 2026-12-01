@@ -1,7 +1,7 @@
 import '../../styles/entry.css';
 import { fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 import emptyStyles from '../../ui/empty-state/empty-state.module.css';
-import { noop, ok, area, navigationActions, mount, EmptySearchComposer, mountEmptyFileViewer, mountEmptyDirectoryBrowser, mountReportComponentStates, mountMissingReportSources, mountEmptyReportReference } from './normal-empty-fixtures.tsx';
+import { noop, ok, area, navigationActions, mount, EmptySearchComposer, mountEmptyDirectoryBrowser, mountReportComponentStates, mountMissingReportSources, mountEmptyReportReference } from './normal-empty-fixtures.tsx';
 import { assertNormalEmptySurface } from './normal-empty-assertions.ts';
 import { captureEmptySurface, waitForEmptySurfaceRendering } from './normal-empty-capture.ts';
 import { cleanup } from '@testing-library/react';
@@ -11,7 +11,6 @@ import { createUiPreferences } from '../providers/ui-preferences.tsx';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { AreaLevelTwo } from '../shell/mobile/area-level-two.tsx';
 import { WorkspaceLevelOne } from '../shell/mobile/workspace-level-one.tsx';
-import { ChatEmpty } from '../../features/chat/thread/public.tsx';
 import { ReportDocument } from '../../features/report/document/public.tsx';
 it('catalog historical day without Track', async () => {
   await page.viewport(1440,900);
@@ -50,16 +49,18 @@ it.each([1440, 390])('catalog Today and conversation %i', async width => {
   await page.viewport(width, 900);
   renderDailyFixture({ initial: width >= 960 ? '/' : '/?day=2026-10-04', reportBody: '', emptyWorkspace: true });
   if (width >= 960) {
-    await expect.element(page.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
-    expect(page.getByRole('heading', { name: 'Start a conversation' }).query()).toBeNull();
+    const assistant = page.getByRole('region', { name: 'Today Assistant', exact: true });
+    await expect.element(assistant.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
+    await expect.element(assistant).toHaveAttribute('data-nc-centered-footer');
   } else await expect.element(page.getByRole('heading', { name: 'Focus for this day' })).toBeVisible();
   await shot('02-today-' + width, []);
   if (width !== 1440) {
     await page.getByRole('textbox', { name: 'Chat message', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true });
+    await expect.poll(() => dialog.element().querySelector('[data-nc-thread]')?.textContent).toBe('');
   }
-  if (width === 1440) await expect.element(page.getByRole('region', { name: 'Today Assistant', exact: true }).getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
-  else await expect.element(page.getByRole('heading', { name: 'Start a conversation' })).toBeVisible();
-  await shot('03-conversation-' + width, width === 1440 ? [] : ['Start a conversation']);
+  await expect.element(page.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
+  await shot('03-conversation-' + width, []);
 });
 it('catalog heading-only report mobile', async () => {
   await page.viewport(390,844);
@@ -79,13 +80,6 @@ it.each(['areas','tracks'] as const)('catalog mobile navigation %s', async view 
     : <AreaLevelTwo {...props} areaId={area.id} onOpenAreaMemory={noop} />);
   await expect.element(page.getByText(view === 'areas' ? 'No areas yet' : 'No tracks in this area')).toBeVisible();
   await shot(view === 'areas' ? '07-mobile-no-areas' : '08-mobile-no-tracks', [view === 'areas' ? 'No areas yet' : 'No tracks in this area']);
-});
-it.each(['code','diff'] as const)('catalog file viewer %s', async tab => {
-  await page.viewport(1000,650);
-  mountEmptyFileViewer(tab);
-  await expect.element(page.getByText(tab === 'code' ? 'Select a file to view' : 'No uncommitted changes')).toBeVisible();
-  await expect.element(page.getByRole('heading', { name: 'This folder is empty', exact: true })).toBeVisible();
-  await shot(tab === 'code' ? '17-files-empty-folder-and-unselected' : '18-files-no-changes', tab === 'code' ? ['This folder is empty','Select a file to view'] : ['No uncommitted changes','Select a changed file']);
 });
 it.each([false,true])('catalog directory browser filtered %s', async filtered => {
   await page.viewport(900,650);
@@ -115,12 +109,6 @@ it('catalog report data and history component states', async () => {
   mountReportComponentStates();
   await shot('23-report-component-states', ["No data yet"]);
 });
-it('catalog waiting conversation', async () => {
-  await page.viewport(650,500);
-  mount(<div style={{display:'flex',height:420,background:'var(--paper)',borderRadius:12}}><ChatEmpty working /></div>,true);
-  await expect.element(page.getByRole('heading',{name:'Organizing your thoughts'})).toBeVisible();
-  await shot('24-conversation-working', []);
-});
 it('catalog report reference without document', async () => {
   await page.viewport(800,400);
   mountEmptyReportReference(false);
@@ -145,7 +133,8 @@ it('catalog confirmed empty desktop shortcut groups', async () => {
   }
   renderDailyFixture({emptyWorkspace:true,reportBody:'',uiPreferences:preferences});
   await expect.element(page.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
-  expect(page.getByRole('heading', { name: 'Start a conversation', exact: true }).query()).toBeNull();
+  const assistant = page.getByRole('region', { name: 'Today Assistant', exact: true });
+  expect(assistant.element().querySelector('[data-nc-thread]')).toBeNull();
   expect(page.getByRole('group',{name:'Focus',exact:true}).query()).toBeNull();
   expect(page.getByRole('group',{name:'Pinned',exact:true}).query()).toBeNull();
   await shot('34-desktop-empty-shortcuts', []);

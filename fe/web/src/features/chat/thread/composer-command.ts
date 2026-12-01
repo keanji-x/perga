@@ -21,29 +21,29 @@ export type CommandBinding = Pick<ComposerCommand, 'execute' | 'unavailableReaso
 // The sole display order, shared by every surface. Bindings supply policy and effects, never ordering.
 function commandDefinitions(): readonly Omit<ComposerCommand, 'execute'>[] {
   return [
-    { id: 'track-stop', name: 'stop', icon: 'status-exited', hint: 'Stop the current response', arguments: 'none' },
-    { id: 'reconnect-conversation', name: 'reconnect', icon: 'chat', hint: 'Reconnect session and keep context', arguments: 'none' },
-    { id: 'reset-conversation', name: 'reset', icon: 'chat', hint: 'Reset context while keeping chat history', arguments: 'none' },
+    { id: 'track-stop', name: 'stop', icon: 'stop', hint: 'Stop the current response', arguments: 'none' },
+    { id: 'reconnect-conversation', name: 'reconnect', icon: 'refresh', hint: 'Reconnect session and keep context', arguments: 'none' },
+    { id: 'reset-conversation', name: 'reset', icon: 'reset', hint: 'Reset context while keeping chat history', arguments: 'none' },
     { id: 'new-conversation', name: 'new', icon: 'plus', hint: 'Start a new conversation and keep this one', arguments: 'none' },
     { id: 'side-conversation', name: 'side', icon: 'chat', hint: 'Discuss a snapshot in a side conversation', arguments: 'optional' },
-    { id: 'planner-switch', name: 'planner', icon: 'chat', hint: 'Promote this Assistant to Planner', arguments: 'none', argumentError: PLANNER_SWITCH_ARGUMENTS },
+    { id: 'planner-switch', name: 'primary', icon: 'primary', hint: 'Make this the Primary conversation', arguments: 'none', argumentError: PLANNER_SWITCH_ARGUMENTS },
     { id: 'compact-conversation', name: 'compact', icon: 'compact', hint: 'Compact conversation context', arguments: 'none' },
     { id: 'save-to-memory', name: 'mem', icon: 'notebook-pen', hint: 'Save takeaways to memory', arguments: 'optional' },
     { id: 'terminal-workbench', name: 'terminal', icon: 'terminal', hint: 'Open the track terminal workbench', arguments: 'none', argumentError: TERMINAL_ARGUMENTS_MESSAGE },
     { id: 'file-open', name: 'open', icon: 'file', hint: 'Open a file', arguments: 'optional' },
-    { id: 'track-close', name: 'close', icon: 'status-done', hint: 'Close this Track', arguments: 'none' },
-    { id: 'track-reopen', name: 'reopen', icon: 'status-running', hint: 'Reopen this Track', arguments: 'none' },
+    { id: 'track-close', name: 'close', icon: 'archive', hint: 'Close this Track', arguments: 'none' },
+    { id: 'track-reopen', name: 'reopen', icon: 'refresh', hint: 'Reopen this Track', arguments: 'none' },
   ];
 }
 
-export type CommandName = 'stop' | 'reconnect' | 'reset' | 'new' | 'side' | 'planner' | 'compact' | 'mem' | 'terminal' | 'close' | 'reopen' | 'open';
+export type CommandName = 'stop' | 'reconnect' | 'reset' | 'new' | 'side' | 'primary' | 'compact' | 'mem' | 'terminal' | 'close' | 'reopen' | 'open';
 export type CommandBindings = Readonly<Partial<Record<CommandName, CommandBinding>>>;
 
 export function composerCommands(bindings: CommandBindings): readonly ComposerCommand[] {
   return commandDefinitions().flatMap(command => {
     const binding = bindings[command.name as CommandName];
-    return binding === undefined ? command.name === 'planner'
-      ? [{ ...command, hidden: true, unavailableReason: 'Planner switching is not available in this conversation.', execute: () => false }] : []
+    return binding === undefined ? command.name === 'primary'
+      ? [{ ...command, hidden: true, unavailableReason: 'Primary switching is not available in this conversation.', execute: () => false }] : []
       : [{ ...command, ...binding }];
   });
 }

@@ -16,11 +16,6 @@
        gutter that does most of the work of separating rail from main. */
     padding-inline: var(--space-3);
 
-    /* No hairline. The surface step alone is the boundary — §6.5's ladder
-       stops at its first satisfied rung, and step ③ (a different functional
-       region) is satisfied here, so step ② is a second statement of the same
-       fact. The rail and ground are one 1.25 contrast-ratio ladder step apart
-       in both themes, which is the unit the ladder is defined in. */
     background: var(--surface-rail);
     overflow: auto;
     scrollbar-width: none;
@@ -68,39 +63,44 @@
   .brand {
     display: inline-flex;
     align-items: center;
+    gap: var(--space-2);
     min-inline-size: 0;
-    /* A full line box keeps clipped labels' ascenders and descenders visible. */
+    min-block-size: var(--control-h);
+    padding-inline: 0;
+    border-radius: var(--radius-highlight);
     color: var(--text);
     cursor: pointer;
-    font: var(--type-page-title);
-    letter-spacing: var(--type-page-title-tracking);
+    font: var(--type-wordmark);
+    font-family: var(--font-wordmark);
+    letter-spacing: var(--type-wordmark-tracking);
   }
 
-  /*
-   * The source SVG remains a transparent, standalone brand asset. Here it is
-   * a mask so the rail owns the ink: `--text-2` in the expanded wordmark and
-   * `--text-3` in the collapsed control both adapt to the active theme without
-   * baking a second dark-mode SVG into the bundle.
-   */
-  .brandMark {
-    display: block;
-    flex: 0 0 auto;
-    inline-size: var(--glyph);
-    block-size: var(--glyph);
-    background: currentcolor;
-    -webkit-mask: url('../../../ui/brand/perga-mark.svg') center / contain no-repeat;
-    mask: url('../../../ui/brand/perga-mark.svg') center / contain no-repeat;
+  .brandBadge {
+    inline-size: var(--control-h);
+    block-size: var(--control-h);
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-highlight);
+    background: var(--surface-card);
+    color: var(--text);
+    box-shadow: var(--shadow-sheet);
+  }
+
+  .brandBadge .brandMark {
+    inline-size: calc(var(--glyph-lg) + var(--space-px));
+    block-size: calc(var(--glyph-lg) + var(--space-px));
   }
 
   .brandText {
     min-inline-size: 0;
+    line-height: 1;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
-  .brand:hover,
-  .brand:focus-visible { color: var(--text); }
+  .brand:hover .brandBadge { background: var(--navigation-active-hover-bg); }
 
   .iconButton {
     line-height: 1;
@@ -143,7 +143,7 @@
 
   .primaryNavIcon {
     line-height: 1;
-    color: var(--text-3);
+    color: var(--text-2);
     pointer-events: none;
   }
 
@@ -152,8 +152,8 @@
 
   /* Sibling headings share the primary navigation cadence; macro spacing separates navigation tiers. */
   .sidebarSections {
-    --sidebar-section-padding: var(--space-3);
-    --sidebar-section-gap: var(--space-4);
+    --sidebar-section-padding: var(--workspace-group-gap);
+    --sidebar-section-gap: var(--workspace-group-gap);
     --sidebar-area-min: calc(var(--navigation-entry-height) + var(--space-2) + var(--space-px));
     flex: 1;
     min-block-size: calc(var(--navigation-entry-height) + var(--sidebar-section-padding));
@@ -164,13 +164,11 @@
   }
 
   .sidebarSections:has(.areaGroups) {
-    --sidebar-section-padding: var(--space-4);
     min-block-size: calc(var(--sidebar-area-min) + var(--sidebar-section-padding));
   }
 
   /* Keep both scrollports clear of the account row even in a short rail. */
   .sidebarSections:has(.shortcuts):has(.areaGroups) {
-    --sidebar-section-padding: var(--space-3);
     min-block-size: calc(var(--navigation-entry-height) + var(--sidebar-area-min) + var(--sidebar-section-gap) + var(--sidebar-section-padding));
   }
 
@@ -182,7 +180,7 @@
     min-block-size: var(--navigation-entry-height);
     display: flex;
     flex-direction: column;
-    gap: var(--space-half);
+    gap: var(--workspace-group-gap);
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -193,18 +191,17 @@
     flex-shrink: 0;
   }
 
-  .section,
   .areaGroup {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: var(--space-half);
   }
 
   .trackList {
     --navigation-guide-color: color-mix(in srgb, var(--hairline-strong) 48%, transparent);
     display: flex;
     flex-direction: column;
-    gap: 0;
+    gap: var(--space-half);
   }
 
   .areaGroups {
@@ -218,7 +215,7 @@
     scrollbar-width: none;
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--workspace-group-gap);
   }
 
   .areasHeader {
@@ -226,12 +223,13 @@
     align-items: center;
     justify-content: space-between;
     min-block-size: var(--row-h-sm);
-    padding-inline: var(--space-2) var(--navigation-label-inset);
+    padding-inline-end: var(--navigation-label-inset);
     margin-block-end: var(--space-half);
   }
 
-  .areasHeading {
-    color: var(--text-3);
+  .areasHeader,
+  .sectionDisclosure {
+    padding-inline-start: var(--space-2);
   }
 
   .newAreaButton {
@@ -255,9 +253,9 @@
   .areaRowWrap { position: relative; display: grid; }
 
   /* Navigation-row owns icon/text/action columns; the shell owns appearance. */
-  .areaRow {
+  .areaRow,
+  .searchTrigger {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
     align-items: center;
     min-block-size: var(--navigation-entry-height);
     padding-block: 0;
@@ -268,40 +266,67 @@
       color var(--motion-quick) var(--ease-feedback);
   }
 
+  .areaRow { grid-template-columns: minmax(0, 1fr); }
+
+  .areaRow:has(.groupActivity) {
+    grid-template-columns: minmax(0, 1fr) var(--glyph-sm);
+    gap: var(--space-1);
+  }
+
+  .groupActivity { display: grid; place-items: center; }
+
+  .searchTriggerWrap { margin-block-end: var(--space-1); }
+
+  .searchTrigger {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-1);
+    border: 0;
+    background-color: var(--surface-companion);
+    color: var(--text-3);
+  }
+
+  .searchTrigger:is(:hover, :focus-visible) {
+    background-image: linear-gradient(var(--overlay-hover), var(--overlay-hover));
+    color: var(--text);
+  }
+
+  .searchTriggerLabel {
+    font: var(--type-ui);
+    font-weight: var(--weight-normal);
+    letter-spacing: var(--type-ui-tracking);
+  }
+
+  .searchShortcut {
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+
+  .searchTrigger:is(:hover, :focus-visible) .searchShortcut { color: var(--text-2); }
+
   .groupHeading,
   .newAreaAnchor { display: grid; min-inline-size: 0; margin: 0; }
 
-  .folderIcon { line-height: 1; color: var(--text-3); pointer-events: none; }
-
-  .folderRow:hover .folderIcon,
-  .folderRow:focus-visible .folderIcon { color: var(--text); }
-
-  .folderTitleWrap {
-    display: inline-flex;
-    align-items: center;
+  .sectionDisclosure {
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: start;
     gap: var(--space-half);
-    min-inline-size: 0;
-    max-inline-size: 100%;
   }
 
-  .inlineChevron {
+  .sectionDisclosure:has(.groupActivity) {
+    grid-template-columns: minmax(0, max-content) auto var(--glyph-sm);
+  }
+
+  .disclosureChevron {
     display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
     color: var(--text-3);
-    opacity: 0.72;
-    scale: 0.8;
     pointer-events: none;
-    transition: none;
   }
-
-  .folderRow:hover .inlineChevron,
-  .folderRow:focus-visible .inlineChevron { color: var(--text-2); opacity: 1; }
 
   .areaRow:hover { background: var(--overlay-hover); }
-  .areaRow:focus-visible { outline-offset: -2px; }
+  .areaRow:focus-visible,
+  .searchTrigger:focus-visible { outline-offset: -2px; }
 
   .primaryNavActive {
     background: var(--navigation-active-bg);
@@ -314,18 +339,24 @@
   }
 
   /* Category captions stay quiet; actual Area names retain the group text role. */
-  .areaName {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
+  .areaName,
+  .eyebrow,
+  .searchTriggerLabel {
+    display: block;
     min-inline-size: 0;
     overflow: hidden;
     white-space: nowrap;
-    text-overflow: clip;
+    text-overflow: ellipsis;
   }
 
-  .primaryNavRow .areaName,
-  .folderRow .areaName { color: var(--text-2); }
+  .eyebrow {
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+
+  .areaRow .areaName { color: var(--text-2); }
   .primaryNavActive .areaName,
   .areaRow:hover .areaName,
   .areaRow:focus-visible .areaName { color: var(--text); }
@@ -447,8 +478,7 @@
     block-size: var(--control-h-sm);
     border-radius: var(--radius-pill);
     background: var(--surface-card);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hairline) 85%, transparent),
-      0 1px 2px oklch(0% 0 0 / 0.04);
+    box-shadow: var(--shadow-sheet);
     color: var(--text);
     cursor: pointer;
   }
@@ -496,6 +526,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .areaRow,
+    .searchTrigger,
     .areaActions,
     .areaNew,
     .iconButton {
@@ -508,7 +539,7 @@
     .railFooter,
     .userRow,
     .brandRow {
-      background: color-mix(in srgb, var(--surface-rail) 52%, var(--bg));
+      background: var(--surface-rail);
     }
 
     .rail {
@@ -547,27 +578,5 @@
     .railCollapsed {
       position: fixed;
     }
-
-    .brand {
-      min-block-size: var(--control-h);
-      font: var(--type-ui);
-      font-weight: var(--weight-semibold);
-      letter-spacing: var(--type-ui-tracking);
-      color: var(--text);
-    }
-
-    .brand .brandMark {
-      inline-size: var(--glyph);
-      block-size: var(--glyph);
-    }
-  }
-
-  .sourceButton {
-    display: grid;
-    place-items: center;
-    inline-size: 100%;
-    block-size: 100%;
-    border-radius: inherit;
-    color: inherit;
   }
 }

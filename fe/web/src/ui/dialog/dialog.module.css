@@ -20,6 +20,10 @@
     max-block-size: inherit;
   }
 
+  .overlays {
+    position: absolute;
+  }
+
   .topOverlay {
     align-items: start;
     grid-template-rows: minmax(0, 1fr);
@@ -86,7 +90,7 @@
     box-shadow: none;
   }
 
-  .fullscreenPanel.fullscreenPanel:focus {
+  .fullscreenFrame.fullscreenFrame:focus {
     outline: none;
   }
 

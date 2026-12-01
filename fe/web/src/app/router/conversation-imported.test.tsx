@@ -10,7 +10,7 @@ it.each(['failed','interrupted','completed'])('u2_imported_outcome_is_history_wi
   const items=importedItems().filter(item=>item.source.kind !== 'entry' || item.source.entry.author !== 'turn'
     || item.source.entry.turnId === `old-${status}`);
   render(<ChatThread conversation={{id:'daily-planner',trackId:'daily',provider:'codex',kind:'codex',title:null,state:'idle',updatedAt:1}}
-    turns={buildConversationTranscript(items,'jian')} cards={{}} hasPendingMessages={false} stalled={false} canContinue
+    turns={buildConversationTranscript(items,'jian')} cards={{}} stalled={false} canContinue
     regenerateMessage={()=>Promise.reject(new Error('historical action'))} editMessage={()=>{throw new Error('historical action');}} />);
   expect(screen.getByText(`Imported history · ${status[0].toUpperCase()+status.slice(1)}`,{exact:true})).toBeTruthy();
   expect(screen.queryByLabelText('Current response status')).toBeNull();

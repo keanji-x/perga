@@ -24,6 +24,8 @@ export type ConversationState =
 export type Conversation = Readonly<{
   id: string;
   isLead?: boolean;
+  /** Direct parent reported by the session lifecycle. */
+  parentSessionId?: string;
   trackId: string;
   /** Assistant archive metadata; other conversation kinds have no archive lifecycle. */
   archivedAt?: number | null;
@@ -40,6 +42,8 @@ export type Conversation = Readonly<{
   provider: AgentProvider;
   /** The live session's state, or `null` when there is no live session to read — a fact, not a gap. */
   state: ConversationState | null;
+  /** Whether the session has persisted history items. */
+  hasItems?: boolean;
   /** Last turn, or the session's own update time when it has no turns yet. */
   updatedAt: number;
   /**
@@ -72,11 +76,21 @@ export const CONVERSATION_KIND_LABEL: Readonly<Record<ConversationKind, string>>
 });
 
 /** The one name a conversation shows, wherever it is shown. */
-export function conversationName(conversation: Conversation): string {
+export function conversationName(conversation: Pick<Conversation, 'title' | 'kind'>): string {
   return conversation.title ?? CONVERSATION_KIND_LABEL[conversation.kind];
 }
 
-/** A name taken from the first line said; roughly what `--panel-w` fits at `--text-base`. */
+/** Prefer the Track’s title when the kernel only supplies the default primary role name. */
+export function conversationDisplayTitle(
+  conversation: Pick<Conversation, 'title' | 'kind' | 'isLead' | 'trackTitle'>,
+  trackTitle = conversation.trackTitle,
+): string {
+  return conversation.isLead === true && (conversation.title === null || conversation.title === 'Lead')
+    ? trackTitle ?? conversationName(conversation)
+    : conversationName(conversation);
+}
+
+/** A short name taken from the first line of the message. */
 export const CONVERSATION_NAME_MAX = 48;
 
 export function conversationNameFrom(text: string): string | null {
@@ -90,6 +104,10 @@ export function conversationNameFrom(text: string): string | null {
 /** Newest first. Sorting is a display rule, but "which is newest" is not. */
 export function byRecency(left: Conversation, right: Conversation): number {
   return right.updatedAt - left.updatedAt;
+}
+
+export function byPrimaryThenRecency(left: Conversation, right: Conversation): number {
+  return Number(right.isLead === true) - Number(left.isLead === true) || byRecency(left, right);
 }
 
 /** Who wrote a turn. Tool calls, shell runs and the like are not speech; they arrive as `ConversationActivity`. */
@@ -247,6 +265,15 @@ const conversationStateSchema = z.enum([
 /** The longest first message the server accepts, checked before it is sent. */
 export const CONVERSATION_TEXT_MAX = 32768;
 
+export function renameConversationOperation(sessionId: string, title: string): ApiOperation<AgentSessionDto> {
+  return {
+    method: 'PATCH',
+    path: `/api/v1/sessions/${encodeURIComponent(sessionId)}`,
+    body: { title },
+    responseSchema: agentSessionDtoSchema,
+  };
+}
+
 /** Idempotent assignment: a retry cannot toggle a conversation back. */
 export function setConversationArchiveOperation(
   _trackId: string, cardId: string, archived: boolean,
@@ -269,9 +296,11 @@ export function agentSessionDtoToConversation(dto: AgentSessionDto): Conversatio
     title: dto.title ?? null,
     kind: 'agent',
     isLead: dto.isLead,
+    ...(dto.parentSessionId == null ? {} : { parentSessionId: dto.parentSessionId }),
     ...(dto.sourceSessionId == null ? {} : { sourceCardId: dto.sourceSessionId }),
     provider,
     state: stateParsed.success ? stateParsed.data : 'idle',
+    ...(dto.hasItems === undefined ? {} : { hasItems: dto.hasItems }),
     updatedAt: dto.updatedAtMs,
     lastTurnCompletedAt: dto.lastNotifiableTurnAtMs ?? null,
   };

@@ -8,10 +8,8 @@ import { ErrorBox } from './public.tsx';
 afterEach(cleanup);
 
 describe('ErrorBox', () => {
-  it('renders its decorative dot and readable message', () => {
-    const { container } = render(<ErrorBox message="Could not load transcript" onRetry={vi.fn()} />);
-    const dot = container.querySelector('span[aria-hidden="true"][class]:not([class=""])');
-    expect(dot).toBeTruthy();
+  it('renders its message as an alert', () => {
+    render(<ErrorBox message="Could not load transcript" onRetry={vi.fn()} />);
     expect(screen.getByRole('alert').textContent).toContain('Could not load transcript');
   });
 });

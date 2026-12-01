@@ -57,7 +57,7 @@ it.each([320, 390])('aligns the full-width bottom dock with fixed role slot and 
   expect(bounds.height).toBeGreaterThan(844 * 0.75);
   expect(bounds.height).toBeLessThan(844 * 0.9);
   await expect.poll(() => document.activeElement === message).toBe(true);
-  const expandedBar = message.closest('[class*="vendorComposer"]')?.firstElementChild;
+  const expandedBar = message.closest('[data-nc-composer-surface]');
   expect(expandedBar).toBeTruthy();
   expect(Math.round(expandedBar!.getBoundingClientRect().left)).toBe(Math.round(closedRowLeft));
   const expandedRoleBox = history.querySelector<HTMLButtonElement>('button[aria-label^="Switch conversation,"]')!.getBoundingClientRect();

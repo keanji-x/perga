@@ -39,7 +39,6 @@
     overflow: clip;
   }
 
-  .shellTrackOnly { grid-template-columns: minmax(0, 1fr); }
 
   /* The manual collapse: hide the sidebar rail completely and float only the single expand icon. */
   .shellCollapsed {
@@ -59,6 +58,7 @@
      */
     position: relative;
     container-type: inline-size;
+    --report-surface: var(--bg);
     --nc-panel-open: 0;
     --panel-rest-span: max(15rem, 25cqi);
     --panel-span: calc(var(--panel-rest-span) + (var(--conversation-span) - var(--panel-rest-span)) * var(--nc-panel-open));
@@ -162,10 +162,43 @@
       --workspace-header-bottom: calc(var(--workspace-header-inset) + var(--workspace-header-row-height));
       --workspace-sidebar-brand-height: var(--workspace-header-bottom);
       --nc-card-header-height: var(--workspace-header-row-height);
+      background: var(--surface-rail);
     }
 
-    .shellCollapsed .main :is([data-nc-header-rows], [data-nc-headerless-route]) {
-      padding-inline-start: max(calc(var(--space-5) + var(--document-start, 0px)), calc(var(--space-3) + var(--control-h) + var(--space-3)));
+    .main {
+      --report-surface: var(--paper);
+      --workspace-header-inset: 0px;
+      --workspace-drawer-inset: 0px;
+      --workspace-sheet-start: var(--sheet-gap);
+      --workspace-sheet-end: calc(var(--sheet-gap) + (var(--conversation-span) + var(--space-5)) * clamp(0, var(--nc-panel-open), 1));
+      margin-block: var(--space-3);
+    }
+
+    .main::before {
+      position: absolute;
+      inset: 0;
+      inset-inline: var(--workspace-sheet-start) var(--workspace-sheet-end);
+      border-radius: var(--radius-lg);
+      background: var(--report-surface);
+      box-shadow: var(--shadow-sheet);
+      pointer-events: none;
+      content: '';
+    }
+
+    .stage { position: relative; }
+
+    .main:has([data-nc-drawer-open]) [data-nc-panel] {
+      block-size: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .shellCollapsed .main [data-nc-header-rows] {
+      padding-inline-start: max(calc(var(--space-5) + var(--document-start, 0px)), calc(var(--space-3) * 2 + var(--control-h) - var(--workspace-sheet-start)));
+    }
+
+    .shellCollapsed .main [data-nc-headerless-route] {
+      padding-inline-start: calc(var(--space-3) * 2 + var(--control-h));
     }
   }
 }

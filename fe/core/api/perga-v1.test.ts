@@ -1,4 +1,3 @@
-import { terminalPanelItem } from '../domain/panel-item.js';
 import { workspaceForTrack } from '../domain/track.js';
 import { describe,expect,it } from 'vitest';
 import { z } from 'zod';
@@ -33,7 +32,6 @@ import {
 listDirectoryOperation,
 listTrackWorkspaceDirectoryOperation,
 readTrackWorkspaceFileOperation,
-trackVcsDiffOperation,
 trackWorkspaceRawFileUrl,
 } from '../domain/fs.js';
 import { selectedReadyTemplateId } from '../domain/mentions.js';
@@ -543,7 +541,6 @@ describe('Perga /api/v1 protocol contracts', () => {
     expect(readTrackWorkspaceFileOperation('trk_1', 'src/index.ts').path)
       .toBe('/api/v1/tracks/trk_1/files?path=src%2Findex.ts');
     expect(listTrackWorkspaceDirectoryOperation('trk_1').path).toBe('/api/v1/tracks/trk_1/files');
-    expect(trackVcsDiffOperation('trk_1').path).toBe('/api/v1/tracks/trk_1/vcs-diff');
 
     const delta = decodePergaEventEnvelope({
       eventId: null,
@@ -689,23 +686,6 @@ describe('Perga /api/v1 protocol contracts', () => {
       expect(reduced.state.cursor).toBe(5);
       expect(reduced.effects).toEqual([{ type: 'refresh-snapshot', tipId: 99 }]);
     }
-
-    // CARD-01, CARD-02, CARD-03, CARD-04, CARD-05 & SHELL-03
-    const termCard = terminalPanelItem({
-      id: 'term_1',
-      trackId: 'trk_1',
-      sessionId: null,
-      title: 'Shell',
-      cwd: '/repo',
-      program: '/bin/bash',
-      status: 'running',
-      exitCode: null,
-      createdAtMs: 1000,
-      exitedAtMs: null,
-    });
-    expect(termCard).toMatchObject({
-      presentation: { source: 'unrecorded', inWorkbench: true },
-    });
 
     const hostListOp = listDirectoryOperation('/srv');
     expect(hostListOp.path).toBe('/api/v1/fs/listdir?path=%2Fsrv');

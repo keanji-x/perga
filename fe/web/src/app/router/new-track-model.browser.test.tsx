@@ -258,9 +258,15 @@ it('keeps standard secondary button affordances on the visible model and overflo
   try {
     const more = await screen.findByRole('button', { name: 'Track options' });
     const model = screen.getByRole('button', { name: 'Model: Default' });
-    expect(more.getAttribute('data-variant')).toBe('secondary');
-    expect(model.getAttribute('data-variant')).toBe('secondary');
-    expect(getComputedStyle(model).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    const probe = document.createElement('span');
+    probe.style.backgroundColor = 'var(--surface-companion)';
+    view.container.append(probe);
+    const secondaryFill = getComputedStyle(probe).backgroundColor;
+    for (const button of [more, model]) {
+      const style = getComputedStyle(button);
+      expect(style.backgroundColor).toBe(secondaryFill);
+      expect(style.borderRadius).toBe(style.getPropertyValue('--radius-highlight').trim());
+    }
     expect(parseFloat(getComputedStyle(model).paddingInlineStart)).toBeGreaterThan(0);
   } finally {
     view.unmount();
@@ -297,30 +303,34 @@ it('restores a focused overflow trigger into inline preferences without moving u
 });
 
 
-it('uses the card radius for the composer while retaining full pill and send contours', async () => {
+it('uses a circular submit button and the shared preference trigger radius', async () => {
   await page.viewport(320, 844);
   const view = render(<ModelForm />);
   try {
     const input = screen.getByRole('textbox', { name: 'What this track should do' });
-    const body = input.closest('[data-density]')!.firstElementChild!;
-    expect(getComputedStyle(body).borderRadius).toBe('16px');
+    const body = input.closest('[data-nc-composer-surface]')!;
+    expect(getComputedStyle(body).borderRadius).toBe('12px');
     input.blur();
-    const restingShadow = getComputedStyle(body).boxShadow;
-    expect(restingShadow).not.toBe('none');
+    expect(getComputedStyle(body).boxShadow).toBe('none');
     await page.elementLocator(body).hover();
-    expect(getComputedStyle(body).boxShadow).toBe(restingShadow);
+    expect(getComputedStyle(body).boxShadow).toBe('none');
     await page.getByRole('textbox', { name: 'What this track should do' }).click();
-    await expect.poll(() => getComputedStyle(body).boxShadow).toContain('0px 0px 0px 2px');
-    expect(getComputedStyle(body).borderRadius).toBe('16px');
+    await expect.poll(() => getComputedStyle(body).boxShadow).not.toBe('none');
+    expect(getComputedStyle(body).boxShadow).not.toContain('0px 0px 0px 2px');
+    expect(getComputedStyle(body).borderRadius).toBe('12px');
 
-    for (const name of ['Default folder', 'Model: Default', 'Create track']) {
-      expect(getComputedStyle(await screen.findByRole('button', { name })).borderRadius).toBe('999px');
+    for (const name of ['Default folder', 'Model: Default']) {
+      const trigger = getComputedStyle(await screen.findByRole('button', { name }));
+      expect(trigger.borderRadius).toBe(trigger.getPropertyValue('--radius-highlight').trim());
     }
 
+    const submitStyle = getComputedStyle(screen.getByRole('button', { name: 'Create track' }));
+    expect(submitStyle.borderRadius).toBe(submitStyle.getPropertyValue('--radius-pill').trim());
     await page.getByRole('button', { name: 'Model: Default', exact: true }).click();
     const modelMenu = await page.getByRole('dialog').findElement();
-    expect(getComputedStyle(modelMenu).borderRadius).toBe('16px');
-    expect(getComputedStyle(modelMenu).paddingTop).toBe('4px');
+    const menuStyle = getComputedStyle(modelMenu);
+    expect(menuStyle.borderRadius).toBe(menuStyle.getPropertyValue('--radius-md').trim());
+    expect(menuStyle.paddingTop).toBe(menuStyle.getPropertyValue('--space-1').trim());
     expect(getComputedStyle(await page.getByRole('radio', { name: 'Test model', exact: true }).findElement()).borderRadius).toBe('4px');
     expect(getComputedStyle(document.documentElement).getPropertyValue('-webkit-tap-highlight-color')).toBe('rgba(0, 0, 0, 0)');
   } finally {

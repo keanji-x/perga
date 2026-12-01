@@ -36,6 +36,10 @@ Start any track with a single sentence — no upfront template required. Attach 
 - **Node.js 24 or later** for the bundled OAR agent bridge.
 - At least one configured provider CLI you already use, such as `claude`, `codex`, Antigravity (`agy` standalone CLI `>= 1.5.0` via `curl -fsSL https://antigravity.google/cli/install.sh | bash`, not just the IDE app), `opencode`, `kimi`, `qwen`, `devin`, or `grok`.
 
+To use **DeepSeek Harness (DSH)**, install `dsh` 0.2.1-rc.5 or later and configure its model credentials on the Perga Host. Perga discovers `dsh` on the local `PATH` and marks it available when DSH reports an enabled model. Set `Perga:ProviderExecutables:dsh` to use a different executable path. DSH sessions use OAR's full-access default and run with the execution account's filesystem permissions. Perga disables DSH's optional session event-log upload when opening or resuming a session.
+
+If DSH is your default provider, choose a different default in **Settings › Planners** before downgrading to a build that supports planner settings but predates built-in DSH discovery.
+
 ### One-line install (macOS Apple Silicon & Linux x64)
 
 ```sh
@@ -153,12 +157,17 @@ export PERGA_DATA_DIR="${PERGA_DATA_DIR:-$HOME/.local/share/perga}"
 | Feature | Platform behavior |
 | --- | --- |
 | Track workspaces | The OverlayFS driver shares prewarmed snapshots on a Linux Host with the mount helper. On macOS, the workspace picker offers Git worktrees, Jujutsu workspaces, directory copies, or direct access according to the source and installed tools. |
-| Local terminals | macOS uses its native pseudo-terminal (PTY). The optional `Perga__EnableTerminalLinuxUnshare` setting uses Linux user and PID namespaces when available and defaults to off. |
-| Terminals over SSH | Perga can copy its bridge automatically between Linux machines with matching x86-64 or arm64 CPUs. With a macOS Host, install a bridge built for the target on its `PATH`, or set the target's `TerminalBridgeExecutablePath` to that executable. |
+| Local terminals | A new terminal defaults to the execution account's configured shell. macOS uses its native pseudo-terminal (PTY). The optional `Perga__EnableTerminalLinuxUnshare` setting uses Linux user and PID namespaces when available and defaults to off. |
+| Terminals over SSH | A new terminal defaults to the remote account's configured shell. Perga can copy its bridge automatically between Linux machines with matching x86-64 or arm64 CPUs. With a macOS Host, install a bridge built for the target on its `PATH`, or set the target's `TerminalBridgeExecutablePath` to that executable. |
+| Agent environment | On Linux and macOS, Agents inherit the execution account's interactive shell environment in the Agent's actual workspace directory. This includes project hooks such as direnv when configured in the shell. Provider probes capture the shell environment in the execution account's home directory. The OAR bridge uses its own Node environment. If shell initialization or the terminal bridge is unavailable, the Agent starts with the existing environment. SSH targets use the remote account and need a compatible terminal bridge. |
 | Workspace files | Linux can read an opened file's path and list an opened directory through `/proc/self/fd`. macOS checks local files with `fgetattrlist` and lists directories by their resolved path. Over SSH, the extra check on an opened file depends on the **target** exposing `/proc/self/fd`. |
 | Remote command cancellation | On an SSH target with the `setsid` utility, Perga starts remote shell commands and agent subprocesses in their own process group. Without it, cancellation can stop the tracked process while leaving its children running. |
 
+Separately installed terminal bridges keep using Bash as the default until they are upgraded to a version that supports account shell selection.
+
 When a **Mac is the SSH target**, its stock `chmod` rejects the argument order used by Perga's remote shell and agent launchers. A job can fail before its command starts. For a statically configured Mac target, set `WorkspacesRoot` to a directory under the remote user's home. Targets added through the API already discover the remote home. If Homebrew's Node is outside the SSH session's `PATH`, set the target's `OarNodeExecutablePath`.
+
+For Agent environment capture, Perga starts Bash on Linux as an interactive non-login shell, including on SSH targets. Bash reads `~/.bashrc` in this mode. If Agent settings live in `~/.bash_profile` or `~/.profile`, make them available from `~/.bashrc` as well. On macOS and with other Linux shells such as zsh or fish, Perga starts an interactive login shell.
 
 On macOS, use the physical path for workspaces under the system temporary directory. File and template lookups can fail when `/var/` and `/private/var/` refer to the same workspace. Run migrations against the same database one at a time to avoid a file-sharing error.
 

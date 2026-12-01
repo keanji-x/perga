@@ -61,13 +61,6 @@ export function createUiPreferences(storage?: UiPreferenceStorage) {
     setAreaTrackPinned(areaId: string, trackId: string, pinned: boolean): void {
       if (database !== null) write(`browser:area-pin:${database}:${areaId}:${trackId}`, pinned, true);
     },
-    terminalWorkbench(trackId: string, terminalId: string): boolean | null {
-      const value = read(`browser:terminal-workbench:${database ?? ''}:${trackId}:${terminalId}`);
-      return typeof value === 'boolean' ? value : null;
-    },
-    setTerminalWorkbench(trackId: string, terminalId: string, visible: boolean): void {
-      write(`browser:terminal-workbench:${database ?? ''}:${trackId}:${terminalId}`, visible, true);
-    },
     // Mounted views subscribe to live preferences. Conversation selection is restored on route entry
     // and owned by React while open, so saving it does not publish a change.
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -144,10 +137,21 @@ export function UiPreferencesProvider({ preferences, children }: { preferences: 
   return <UiPreferencesContext.Provider value={preferences}>{children}</UiPreferencesContext.Provider>;
 }
 
-export function useUiPreferences(): UiPreferences {
+export function useUiPreferencesStore(): UiPreferences {
   const context = useContext(UiPreferencesContext);
   const [local] = useState(() => createUiPreferences());
-  const preferences = context ?? local;
+  return context ?? local;
+}
+
+/** Select a primitive or referentially stable value from the preferences store. */
+export function useUiPreference<T>(selector: (preferences: UiPreferences) => T): T {
+  const preferences = useUiPreferencesStore();
+  const snapshot = () => selector(preferences);
+  return useSyncExternalStore(preferences.subscribe, snapshot, snapshot);
+}
+
+export function useUiPreferences(): UiPreferences {
+  const preferences = useUiPreferencesStore();
   useSyncExternalStore(preferences.subscribe, preferences.getSnapshot, preferences.getSnapshot);
   return preferences;
 }
@@ -157,7 +161,7 @@ type OpenTarget = Readonly<{ kind: 'row'; id: string } | { kind: 'draft' }>;
 /** Only existing conversation IDs are persisted. Drafts keep their existing
  * provider lifecycle, and restoration must still resolve through live rows. */
 export function useConversationViewTarget(scopeId: string, initialRowId: string | null = null) {
-  const preferences = useUiPreferences();
+  const preferences = useUiPreferencesStore();
   const restore = (): OpenTarget | null => {
     const id = initialRowId ?? preferences.conversation(scopeId);
     return id === null ? null : { kind: 'row', id };

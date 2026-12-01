@@ -53,7 +53,12 @@ public sealed record CreateTrackRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReasoningEffort = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkspaceOptionId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PermissionMode = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExecutionTargetId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExecutionTargetId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Prompt = null)
+{
+    [JsonIgnore]
+    public IReadOnlyList<byte[]>? Images { get; init; }
+}
 
 public sealed record TrackWorkspaceOptionDto(string Id, string Label, string Description);
 
@@ -93,7 +98,7 @@ public sealed record ReportSnapshot(
     IReadOnlyDictionary<string, JsonElement>? TemplateViews);
 
 public sealed record ReportCommitRequest(
-    ReadAnchor Anchor,
+    ReadAnchor? Anchor,
     IReadOnlyList<BlockOp> Ops,
     string? Summary = null,
     string? CommitMessage = null);

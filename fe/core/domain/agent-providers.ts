@@ -5,24 +5,31 @@ import { z } from 'zod';
 import { bootstrapDtoSchema, permissionModeOptionDtoSchema, providerStatusDtoSchema, type PermissionModeOptionDto, type ProviderStatusDto } from '../api/perga-v1.js';
 import { agentProviderSchema,normalizeWireAgentProvider,type AgentProvider } from "../api/schemas.js";
 import type { ApiOperation } from '../api/types.js';
+import { modelCatalogSchema, providerStatusesToModelCatalog } from './conversation-models.js';
 import { NotSentError,writeClassOf,writeFailureOf,type FailureTable,type WriteClass,type WriteText } from './failure-class.js';
 import type { ProbeText } from './read-failure.js';
 
-const checkedAtSchema = z.number();
 const authenticationNoticeSchema = z.object({
   kind: z.enum(['sign_in_required', 'refresh_error_reported', 'state_unavailable', 'retry_requested']),
   text: z.string(),
   revision: z.string(),
 }).nullable();
+const availabilityBaseSchema = z.object({
+  provider: agentProviderSchema,
+  checked_at_ms: z.number(),
+  version: z.string().nullable(),
+  authentication_method: z.string().nullable(),
+  authentication_notice: authenticationNoticeSchema,
+});
 
 /**
  * One provider's answer. `reason` is the server's own sentence with its fix, present exactly when the
  * provider is not `ready`; `not_configured` is a backend this server was not started with.
  */
 export const providerAvailabilitySchema = z.discriminatedUnion('status', [
-  z.object({ provider: agentProviderSchema, status: z.literal('ready'), reason: z.null(), checked_at_ms: checkedAtSchema, authentication_method: z.string().nullable(), authentication_notice: authenticationNoticeSchema }),
-  z.object({ provider: agentProviderSchema, status: z.literal('unavailable'), reason: z.string(), checked_at_ms: checkedAtSchema, authentication_method: z.string().nullable(), authentication_notice: authenticationNoticeSchema }),
-  z.object({ provider: agentProviderSchema, status: z.literal('not_configured'), reason: z.string(), checked_at_ms: checkedAtSchema, authentication_method: z.string().nullable(), authentication_notice: authenticationNoticeSchema }),
+  availabilityBaseSchema.extend({ status: z.literal('ready'), reason: z.null() }),
+  availabilityBaseSchema.extend({ status: z.literal('unavailable'), reason: z.string() }),
+  availabilityBaseSchema.extend({ status: z.literal('not_configured'), reason: z.string() }),
 ]);
 
 export type ProviderAvailability = z.infer<typeof providerAvailabilitySchema>;
@@ -32,24 +39,15 @@ export const agentProvidersSchema = z.array(providerAvailabilitySchema);
 export function providerStatusToAvailability(dto: ProviderStatusDto): ProviderAvailability | null {
   const provider = normalizeWireAgentProvider(dto.provider);
   if (provider === null) return null;
-  if (dto.available) {
-    return {
-      provider,
-      status: 'ready',
-      reason: null,
-      checked_at_ms: Date.now(),
-      authentication_method: dto.version ?? 'cli',
-      authentication_notice: null,
-    };
-  }
-  return {
+  const availability = {
     provider,
-    status: 'unavailable',
-    reason: dto.reason ?? `${provider} is unavailable.`,
     checked_at_ms: Date.now(),
+    version: dto.version ?? null,
     authentication_method: null,
     authentication_notice: null,
   };
+  return dto.available ? { ...availability, status: 'ready', reason: null }
+    : { ...availability, status: 'unavailable', reason: dto.reason ?? `${provider} is unavailable.` };
 }
 
 function mapProvidersToAvailability(providers: readonly ProviderStatusDto[]): ProviderAvailability[] {
@@ -117,6 +115,7 @@ export function authenticationRetryFailureText(error: unknown): string {
 export const managedProviderAvailabilitySchema = z.object({
   accepts_unavailable_blank_track: z.boolean(),
   availability: providerAvailabilitySchema,
+  catalog: modelCatalogSchema.optional(),
   permission_modes: z.array(permissionModeOptionDtoSchema).optional(),
   capabilities: z.object({
     managed_conversation: z.boolean(),
@@ -136,6 +135,7 @@ function mapProvidersToManaged(providers: readonly ProviderStatusDto[]): Managed
     return [{
       accepts_unavailable_blank_track: true,
       availability,
+      catalog: providerStatusesToModelCatalog(providers, provider.provider),
       permission_modes: provider.permissionModes,
       capabilities: {
         managed_conversation: true,

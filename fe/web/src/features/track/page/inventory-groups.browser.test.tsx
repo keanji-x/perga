@@ -4,11 +4,11 @@ import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { NEUTRAL_ACTIVITY } from '../../../../../core/domain/track.ts';
-import type { PanelItem } from '../../../../../core/domain/panel-item.ts';
+import type { TerminalDto } from '../../../../../core/api/perga-v1.ts';
 import { deriveTrackPageView } from '../../../../../core/view/track-page.ts';
 import { PanelCard } from '../../../ui/panel-card/public.tsx';
 import { makeDesktopPainter, paintDesktopPanel, type DesktopPainterDeps } from './desktop-painter.tsx';
-import { manualCard as card, openableCardsOf, renderPage } from './test-fixtures.tsx';
+import { terminalFixture, renderPage } from './test-fixtures.tsx';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); });
 const task = (blockId: string, status: string, kind: NonNullable<ReportTaskRow['kind']>): ReportTaskRow => ({
@@ -16,16 +16,16 @@ const task = (blockId: string, status: string, kind: NonNullable<ReportTaskRow['
   kind, workerCardId: `card-${blockId}`, pendingReason: null,
 });
 /** These cases are about layout, so every worker the fixture names is drawable and each task row keeps its kind control. */
-const derive = (input: { cards: readonly PanelItem[]; tasks: readonly ReportTaskRow[] }) =>
-  deriveTrackPageView({ existingCardIds: new Set(input.cards.map(card => card.id)), ...input, activity: NEUTRAL_ACTIVITY, openableCards: openableCardsOf(input.cards, input.tasks) });
+const derive = (input: { terminals: readonly TerminalDto[]; tasks: readonly ReportTaskRow[] }) =>
+  deriveTrackPageView({ existingSessionIds: new Set(input.terminals.map(card => card.id)), ...input, activity: NEUTRAL_ACTIVITY });
 
 it('lists tool names and their real statuses without type subgroups', async () => {
   await page.viewport(1200, 900);
   const onOpenCard = vi.fn();
-  const view = derive({ cards: [
-    card({ id: 'running-terminal', title: 'Preview', terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } }),
-    card({ id: 'exited-terminal', title: 'Tests', terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'exited' } }),
-    card({ id: 'exited-agent', kind: 'codex', title: 'Review', terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'exited' } }),
+  const view = derive({ terminals: [
+    terminalFixture({ id: 'running-terminal', title: 'Preview', status: 'running' }),
+    terminalFixture({ id: 'exited-terminal', title: 'Tests', status: 'exited' }),
+    terminalFixture({ id: 'exited-agent', title: 'Review', status: 'exited' }),
   ], tasks: [] });
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onOpenCard }), view)}</PanelCard></div>);
   expect(document.querySelectorAll('[data-nc-module="cards"] details')).toHaveLength(0);
@@ -39,7 +39,7 @@ it('lists tool names and their real statuses without type subgroups', async () =
 it('keeps failed tool status visible in the expanded Workbench', async () => {
   await page.viewport(1200, 900);
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({}), derive({
-    cards: [card({ id: 'failed-terminal', title: 'Build', terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'failed' } })], tasks: [],
+    terminals: [terminalFixture({ id: 'failed-terminal', title: 'Build', status: 'failed' })], tasks: [],
   }))}</PanelCard></div>);
   expect(document.querySelectorAll('[data-nc-module="cards"] details')).toHaveLength(0);
   expect(document.querySelector<HTMLElement>('[data-nc-row="failed-terminal"] [data-nc-status]')?.textContent).toBe('failed');
@@ -48,8 +48,8 @@ it('keeps failed tool status visible in the expanded Workbench', async () => {
 it('keeps task metadata hidden while tool status remains visible', async () => {
   await page.viewport(1200, 900);
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({}),
-    derive({ cards: [card({ id: 'pending-card', title: 'Long card title', kind: 'codex',
-      terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } })],
+    derive({ terminals: [terminalFixture({ id: 'pending-card', title: 'Long card title',
+      status: 'running' })],
       tasks: [{ ...task('Long task title', 'awaiting_projection', 'codex'), workerCardId: 'pending-card' }] }))}</PanelCard></div>);
   for (const summary of document.querySelectorAll<HTMLElement>('details:not([open]) > summary')) await userEvent.click(summary);
   const statuses = document.querySelectorAll<HTMLElement>('[data-nc-status]');
@@ -65,7 +65,7 @@ it('keeps task metadata hidden while tool status remains visible', async () => {
 it('aligns text-only headings with row icons and preserves secondary columns', async () => {
   await page.viewport(1200, 900);
   const view = derive({
-    cards: [card({ title: 'Review workspace', terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } })],
+    terminals: [terminalFixture({ title: 'Review workspace', status: 'running' })],
     tasks: [task('Check layout', 'running', 'codex'), task('A longer task name', 'verifying', 'terminal'), task('Finished review', 'done', 'claude')],
   });
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ taskSummary: '12' }), view)}</PanelCard></div>);
@@ -100,7 +100,7 @@ it('aligns text-only headings with row icons and preserves secondary columns', a
 it('keeps completed work folded until requested and preserves its click destination', async () => {
   const openTask = vi.fn();
   render(<div style={{ inlineSize: 260 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onOpenTask: openTask }),
-    derive({ cards: [], tasks: [task('A long completed task name', 'done', 'codex')] }))}</PanelCard></div>);
+    derive({ terminals: [], tasks: [task('A long completed task name', 'done', 'codex')] }))}</PanelCard></div>);
   const marker = document.querySelector<HTMLElement>('[data-nc-inventory-group] > summary > span:last-child')!;
   expect(marker.hasAttribute('data-nc-spring-rotation')).toBe(true);
   expect(getComputedStyle(marker).transitionProperty).toBe('none');
@@ -116,7 +116,7 @@ it('bounds a long expanded group and scrolls its rows without pushing the next m
   await page.viewport(1200, 800);
   const openTask = vi.fn();
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onOpenTask: openTask }),
-    derive({ cards: [], tasks: Array.from({ length: 40 }, (_, index) => task(`Task ${index + 1}`, 'running', 'codex')) }))}
+    derive({ terminals: [], tasks: Array.from({ length: 40 }, (_, index) => task(`Task ${index + 1}`, 'running', 'codex')) }))}
     <div data-testid="next-module">Conversations</div></PanelCard></div>);
   const group = document.querySelector<HTMLElement>('[data-nc-inventory-group="working"]')!;
   const scrollport = group.querySelector<HTMLElement>('summary + div')!;
@@ -131,7 +131,7 @@ it('bounds a long expanded group and scrolls its rows without pushing the next m
 it('shares the module height across several expanded groups', async () => {
   await page.viewport(1200, 800);
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({}),
-    derive({ cards: [], tasks: ['running', 'failed', 'done'].flatMap(status =>
+    derive({ terminals: [], tasks: ['running', 'failed', 'done'].flatMap(status =>
       Array.from({ length: 30 }, (_, index) => task(`${status} ${index}`, status, 'codex'))) }))}
     <div data-testid="next-module">Conversations</div></PanelCard></div>);
   for (const summary of document.querySelectorAll<HTMLElement>('[data-nc-module="tasks"] details:not([open]) > summary')) await userEvent.click(summary);
@@ -149,7 +149,7 @@ it('shares the module height across several expanded groups', async () => {
 it('keeps the heading stationary and uses 4px content spacing with an 8px group footer', async () => {
   await page.viewport(1200, 800);
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({}),
-    derive({ cards: [], tasks: [task('Waiting task', 'pending', 'codex'), task('Completed task', 'done', 'codex')] }))}</PanelCard></div>);
+    derive({ terminals: [], tasks: [task('Waiting task', 'pending', 'codex'), task('Completed task', 'done', 'codex')] }))}</PanelCard></div>);
   const waiting = document.querySelector<HTMLElement>('[data-nc-inventory-group="waiting"] summary')!;
   const completed = document.querySelector<HTMLElement>('[data-nc-inventory-group="done"] summary')!;
   expect(completed.getBoundingClientRect().top - waiting.getBoundingClientRect().top).toBeCloseTo(28, 0);
@@ -172,21 +172,21 @@ it('keeps the heading stationary and uses 4px content spacing with an 8px group 
 
 it.each([false, true])('left-aligns type icons beside names with removable=%s', async (removable) => {
   await page.viewport(1200, 900);
-  const worker = card({ id: 'worker', title: 'A longer worker title', kind: 'codex', removable,
-    terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } });
-  const view = deriveTrackPageView({ existingCardIds: new Set([worker.id, "execution-worker"]), cards: [worker, card({ id: 'execution-worker', title: 'Execution', kind: 'codex' })],
+  const worker = terminalFixture({ id: 'worker', title: 'A longer worker title',
+    status: 'running' });
+  const view = deriveTrackPageView({ existingSessionIds: new Set(['execution-worker']), terminals: [worker],
     tasks: [{ ...task('work', 'running', 'codex'), workerCardId: 'execution-worker' }],
-    activity: { cards: { worker: 'working', 'execution-worker': 'working' } }, openableCards: new Set(['worker', 'execution-worker']) });
+    activity: { cards: { worker: 'working', 'execution-worker': 'working' } } });
   const onDeleteCard = vi.fn<NonNullable<DesktopPainterDeps['onDeleteCard']>>();
   const onOpenCard = vi.fn();
-  render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onDeleteCard, onOpenCard }), view.desktop)}</PanelCard></div>);
+  render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onDeleteCard: removable ? onDeleteCard : undefined, onOpenCard }), view.desktop)}</PanelCard></div>);
   for (const summary of document.querySelectorAll<HTMLElement>('[data-nc-module="work"] button[aria-expanded="false"][aria-controls]:not([aria-haspopup])')) await userEvent.click(summary);
   const cardRow = document.querySelector<HTMLElement>('[data-nc-row="tool:worker"]')!;
   const taskRow = document.querySelector<HTMLElement>('[data-nc-row="task:work"]')!;
   const cardKind = cardRow.querySelector<HTMLElement>('[data-nc-field="kind"]')!;
   const taskKind = taskRow.querySelector<HTMLElement>('[data-nc-field="kind"]')!;
   const cardIcon = cardRow.querySelector('svg')!.getBoundingClientRect();
-  expect(cardKind.textContent).toBe('codex');
+  expect(cardKind.textContent).toBe('terminal');
   expect(cardKind.getBoundingClientRect().width).toBeLessThanOrEqual(1);
   expect(taskKind.getBoundingClientRect().width).toBeLessThanOrEqual(1);
   const taskIcon = taskRow.querySelector('svg')!.getBoundingClientRect();
@@ -206,7 +206,7 @@ it.each([false, true])('left-aligns type icons beside names with removable=%s', 
     const menu = cardRow.querySelector<HTMLElement>('button[aria-haspopup="menu"]')!;
     expect(menu.getBoundingClientRect().right).toBeCloseTo(cardRow.getBoundingClientRect().right - 4, 0);
     await userEvent.click(menu);
-    await page.getByRole('menuitem', { name: 'Delete card A longer worker title' }).click();
+    await page.getByRole('menuitem', { name: 'Delete terminal A longer worker title' }).click();
     expect(onDeleteCard).toHaveBeenCalledWith('worker', expect.objectContaining({ kind: 'anchor' }));
     const origin = onDeleteCard.mock.calls[0][1];
     if (origin.kind !== 'anchor') throw new Error('Expected the owned context row source');
@@ -218,11 +218,11 @@ it.each([false, true])('left-aligns type icons beside names with removable=%s', 
 
 it('keeps inventory activity metadata nonvisual and free of animation', async () => {
   await page.viewport(1200, 900);
-  const worker = card({ id: 'worker', title: 'Worker', kind: 'codex',
-    terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } });
-  const view = deriveTrackPageView({ existingCardIds: new Set([worker.id]), cards: [worker],
+  const worker = terminalFixture({ id: 'worker', title: 'Worker',
+    status: 'running' });
+  const view = deriveTrackPageView({ existingSessionIds: new Set([worker.id]), terminals: [worker],
     tasks: [{ ...task('work', 'running', 'codex'), workerCardId: 'worker' }],
-    activity: { cards: { worker: 'working' } }, openableCards: new Set(['worker']) });
+    activity: { cards: { worker: 'working' } } });
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({}), view)}</PanelCard></div>);
   const running = document.querySelectorAll<HTMLElement>('[data-nc-status="running"]');
   expect(running).toHaveLength(2);
@@ -240,7 +240,7 @@ it('keeps a visible task anchored when rows above it are inserted and removed', 
   await page.viewport(1200, 800);
   const tasks = Array.from({ length: 60 }, (_, index) => task(`Task ${String(index).padStart(2, '0')}`, 'running', 'codex'));
   const content = (rows: readonly ReportTaskRow[]) => <div style={{ inlineSize: 300 }}><PanelCard>
-    {paintDesktopPanel(makeDesktopPainter({}), derive({ cards: [], tasks: rows }))}
+    {paintDesktopPanel(makeDesktopPainter({}), derive({ terminals: [], tasks: rows }))}
   </PanelCard></div>;
   const view = render(content(tasks));
   const group = document.querySelector<HTMLElement>('[data-nc-inventory-group="working"]')!;
@@ -263,9 +263,9 @@ it('keeps a visible task anchored when rows above it are inserted and removed', 
 
 it('lists tools directly while keeping kernel attention visible', async () => {
   await page.viewport(1200, 900);
-  const worker = card({ id: 'attention-worker', title: 'Needs a reply', kind: 'codex' });
-  const view = deriveTrackPageView({ existingCardIds: new Set([worker.id]), cards: [worker], tasks: [],
-    activity: { cards: { 'attention-worker': 'input' } }, openableCards: new Set([worker.id]) });
+  const worker = terminalFixture({ id: 'attention-worker', title: 'Needs a reply' });
+  const view = deriveTrackPageView({ existingSessionIds: new Set([worker.id]), terminals: [worker], tasks: [],
+    activity: { cards: { 'attention-worker': 'input' } } });
   const onOpenCard = vi.fn();
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onOpenCard }), view)}</PanelCard></div>);
   const inventory = document.querySelector<HTMLElement>('[data-nc-module="cards"]')!;
@@ -280,7 +280,7 @@ it('reveals module actions on hover and keyboard focus', async () => {
   await page.viewport(1200, 900);
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({
     cardsAction: <button type="button" aria-label="Add a tool">+</button>,
-  }), derive({ cards: [card()], tasks: [] }))}</PanelCard></div>);
+  }), derive({ terminals: [terminalFixture()], tasks: [] }))}</PanelCard></div>);
   const action = document.querySelector<HTMLElement>('[aria-label="Add a tool"]')!;
   await page.elementLocator(document.body).hover();
   expect(getComputedStyle(action.parentElement!).opacity).toBe('0');
@@ -295,9 +295,9 @@ it('reveals module actions on hover and keyboard focus', async () => {
 it('bounds the flat tool list and keeps the last tool reachable', async () => {
   await page.viewport(1200, 800);
   const onOpenCard = vi.fn();
-  const cards = Array.from({ length: 40 }, (_, index) => card({ id: `tool-${index}`, title: `Tool ${index + 1}` }));
+  const cards = Array.from({ length: 40 }, (_, index) => terminalFixture({ id: `tool-${index}`, title: `Tool ${index + 1}` }));
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onOpenCard }),
-    derive({ cards, tasks: [] }))}<div data-testid="after-tools">Conversations</div></PanelCard></div>);
+    derive({ terminals: cards, tasks: [] }))}<div data-testid="after-tools">Conversations</div></PanelCard></div>);
   const list = document.querySelector<HTMLElement>('[data-nc-module="cards"] ul')!;
   expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
   expect(list.clientHeight).toBeLessThan(300);
@@ -312,13 +312,13 @@ it('groups work and conversation entries in the real page without duplicating st
   const openConversation = vi.fn();
   const newConversation = vi.fn();
   renderPage({
-    cards: [card({ title: 'Development server' })], tasks: [task('Review layout', 'running', 'codex')],
-    existingCardIds: new Set(['card-1', 'card-Review layout']),
+    terminals: [terminalFixture({ title: 'Development server' })], tasks: [task('Review layout', 'running', 'codex')],
+    existingSessionIds: new Set(['card-1', 'card-Review layout']),
     conversationList: <button type="button" onClick={openConversation}>Planner conversation</button>,
     cardsAction: <button type="button" onClick={newConversation}>New</button>,
   });
   const desktop = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
-  expect([...desktop.querySelectorAll('h2')].map(title => title.textContent)).toEqual(['Conversations', 'Progress', 'Progress', 'Workbench', 'Workbench']);
+  expect([...desktop.querySelectorAll('h2')].map(title => title.textContent)).toEqual(['Conversations', 'Progress', 'Progress', 'Terminals', 'Terminals']);
   const entries = desktop;
   const conversation = [...entries.querySelectorAll('button')].find(button => button.textContent === 'Planner conversation')!;
   await userEvent.click(conversation);
@@ -332,9 +332,9 @@ it('groups work and conversation entries in the real page without duplicating st
 
 it.each(['input', 'failed'] as const)('keeps kernel %s visible alongside a running tool session', async (activity) => {
   await page.viewport(1200, 900);
-  const worker = card({ id: 'busy-worker', title: 'Preview', terminal: { id: 'terminal-test', trackId: 'w1', title: '', cwd: '/tmp', createdAtMs: 1, status: 'running' } });
-  const view = deriveTrackPageView({ existingCardIds: new Set([worker.id]), cards: [worker], tasks: [],
-    activity: { cards: { [worker.id]: activity } }, openableCards: new Set([worker.id]) });
+  const worker = terminalFixture({ id: 'busy-worker', title: 'Preview', status: 'running' });
+  const view = deriveTrackPageView({ existingSessionIds: new Set([worker.id]), terminals: [worker], tasks: [],
+    activity: { cards: { [worker.id]: activity } } });
   render(<PanelCard>{paintDesktopPanel(makeDesktopPainter({}), view)}</PanelCard>);
   const name = document.querySelector('[data-nc-row="busy-worker"]')!;
   const expected = activity === 'input' ? 'Needs input' : 'Needs repair';
@@ -352,12 +352,12 @@ it('defers folded Workbench rows while keeping header actions and reopen destina
   const content = {
     cardsAction: <button type="button" onClick={onAdd}>Add tool</button>,
     onOpenCard,
-    cards: [card({ id: 'server', title: 'Development server' })],
+    terminals: [terminalFixture({ id: 'server', title: 'Development server' })],
     tasks: [task('Check layout', 'running', 'codex')],
   };
   renderPage(content);
   const group = document.querySelector<HTMLElement>('[data-nc-desktop-panel] [data-nc-module="cards"]')!;
-  const disclosure = group.querySelector<HTMLButtonElement>('button[aria-labelledby]')!;
+  const disclosure = group.querySelector<HTMLButtonElement>('button[aria-expanded][aria-controls]')!;
   expect(disclosure).not.toBeNull();
   expect(disclosure.getAttribute('aria-expanded')).toBe('true');
   const tool = group.querySelector<HTMLButtonElement>('[data-nc-row="tool:server"] button')!;

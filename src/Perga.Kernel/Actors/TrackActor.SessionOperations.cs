@@ -175,7 +175,7 @@ public sealed partial class TrackActor
                 NotifyQueueChangedCore(sessionId);
                 return Task.FromResult(MessageReceipt(message));
             }
-            session = session with { Status = "queued", UpdatedAtMs = NowMs() };
+            session = session with { Status = "queued", UpdatedAtMs = NowMs(), HasItems = true };
             var evt = SessionUpdatedEvent(session);
             await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
             var accepted = await _store.SessionInputs.AcceptAsync(session,
@@ -462,6 +462,8 @@ public sealed partial class TrackActor
         }
 
         var systemPrompt = overrideSystemPrompt ?? BuildDefaultSystemPromptCore(session);
+        if (session.NativeThreadId is null && overrideSystemPrompt is null)
+            _reports.ObserveRead(session.Id, _reports.CreateReadAnchor());
         if (session.SystemPrompt is { } customPrompt) systemPrompt += "\n\n" + customPrompt;
         if (session.IsLead && _memoryBinding is { } memoryBinding)
             systemPrompt += "\n\n" + MemoryPlannerPrompt(memoryBinding.AreaId);

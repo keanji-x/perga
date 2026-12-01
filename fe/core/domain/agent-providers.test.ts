@@ -17,8 +17,8 @@ it('reads only v1 bootstrap and preserves every registered runtime provider iden
   expect(operation.path).toBe('/api/v1/bootstrap?scope=managed&refresh=true');
   const answers = operation.responseSchema.parse(bootstrap);
   expect(answers.map(({ availability }) => availability.provider)).toEqual(['claude', 'codex', 'acp:opencode', 'unregistered']);
-  expect(answers[0].availability).toMatchObject({ status: 'ready', authentication_method: '1.0', authentication_notice: null });
-  expect(answers[1].availability).toMatchObject({ status: 'unavailable', reason: 'Sign in first' });
+  expect(answers[0].availability).toMatchObject({ status: 'ready', version: '1.0', authentication_method: null, authentication_notice: null });
+  expect(answers[1].availability).toMatchObject({ status: 'unavailable', version: null, reason: 'Sign in first' });
   expect(managedProviderProblem(answers, 'codex')).toBeNull();
   expect(managedProviderProblem(answers, 'grok')).toMatch(/unavailable/);
   expect(managedProviderProblem(undefined, 'codex')).toMatch(/unavailable/);

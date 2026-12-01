@@ -21,7 +21,7 @@ public sealed class KernelMcpReportTests
         var tools = KernelMcpCatalog.GetAllTools().ToDictionary(t => t.Name, StringComparer.Ordinal);
 
         var commitTool = tools[KernelMcpToolNames.ReportCommit];
-        Assert.Equal(["anchor", "ops"], commitTool.InputSchema.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
+        Assert.Equal(["ops"], commitTool.InputSchema.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
         var commitProps = commitTool.InputSchema.GetProperty("properties");
         var anchor = commitProps.GetProperty("anchor");
         Assert.Equal("ReadAnchor from report_read or report_commit. Compact receipts keep whole-document scope only when the caller anchor was current.",
@@ -43,7 +43,7 @@ public sealed class KernelMcpReportTests
         Assert.Equal("New section body. Omit with newSectionH1 to rename while keeping blocks; pass blank markdown alone to delete an existing section.",
             section.GetProperty("properties").GetProperty("markdown").GetProperty("description").GetString());
         var edit = opSchemas["edit_block"];
-        Assert.Equal(["op", "id", "target", "replacement"], RequiredFields(edit));
+        Assert.Equal(["op", "target", "replacement"], RequiredFields(edit));
         var editProps = edit.GetProperty("properties");
         Assert.Equal(1, editProps.GetProperty("target").GetProperty("minLength").GetInt32());
         Assert.Equal("string", editProps.GetProperty("replacement").GetProperty("type").GetString());
@@ -93,18 +93,79 @@ public sealed class KernelMcpReportTests
         var tool = Assert.Single(KernelMcpCatalog.GetAllTools(), tool => tool.Name == KernelMcpToolNames.ReportCommit);
 
         Assert.Contains("Cheatsheet:", tool.Description, StringComparison.Ordinal);
-        Assert.Contains("anchor: { docRev, knownBlockRevs, wholeDocumentRead }", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("anchor is optional.", tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "replace_section", sectionH1, markdown?, newSectionH1?, beforeBlockId?, afterBlockId? }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("Omit markdown with newSectionH1 to rename while keeping blocks; pass blank markdown alone to delete. Use at most one placement ID outside the section.",
             tool.Description, StringComparison.Ordinal);
-        Assert.Contains("""{ op: "edit_block", id, target, replacement }""", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("""{ op: "edit_block", id?, target, replacement }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "upsert", id?, blockKind?: "prose"|"widget", markdown?, payload?, position?, sectionH1? }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("Omit position to append on insert or section move, or keep position on in-section update; omit blockKind, markdown and payload on update to preserve them.",
             tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "delete", id }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "move", id, toIndex }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("summary, commitMessage, includeDocument", tool.Description, StringComparison.Ordinal);
-        Assert.Contains("report_read(includeContract: true)", tool.Description, StringComparison.Ordinal);
+        var inlineHint = Assert.Single(tool.Description.Split('\n'),
+            line => line.StartsWith("- Inline editorial widgets", StringComparison.Ordinal));
+        Assert.Contains("""upsert(blockKind:"widget", payload:{use,data})""", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("builtin:metrics ({items:[{label,value,", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("builtin:scale ({current?,points:[{value,", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("builtin:table ({columns,rows}), builtin:list ({items})", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("report_read(includeContract:true)", inlineHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InlineEditorialWidgetsAreAuthorableByDefaultAndInvalidCommitsLeaveReportIntact()
+    {
+        await using var ctx = new KernelTestContext();
+        var (area, track) = await ctx.CreateDefaultTrackAsync();
+        var caller = await ctx.OpenMcpCallerAsync(track.Track.LeadSessionId!);
+        var peer = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id));
+        var local = await Read(new { includeContract = true });
+        var remote = await Read(new { trackId = peer.Track.Id, includeContract = true });
+        var contract = local.GetProperty("blockContract");
+        Assert.Equal(contract.GetRawText(), remote.GetProperty("blockContract").GetRawText());
+        var builtins = contract.GetProperty("kinds").GetProperty("widget").GetProperty("builtins");
+        var metrics = builtins.GetProperty("builtin:metrics");
+        var scale = builtins.GetProperty("builtin:scale");
+        Assert.Contains("meter", builtins.GetProperty("builtin:table").GetProperty("notes").GetString(), StringComparison.Ordinal);
+
+        const string inlineList = """{"use":"builtin:list","data":{"items":[]}}""";
+        const string invalidScale = """{"use":"builtin:scale","data":{"points":[{"value":0},{"value":1,"emphasis":"yes"}]}}""";
+        var rejected = await Assert.ThrowsAsync<KernelException>(() => Commit(invalidScale));
+        Assert.Equal(KernelErrorCode.InvalidArgument, rejected.Code);
+        Assert.Equal(0, (await Read(new { })).GetProperty("docRev").GetInt32());
+
+        var commit = await Commit(metrics.GetProperty("example").GetRawText(), scale.GetProperty("example").GetRawText(), inlineList);
+        Assert.Equal(1, commit.GetProperty("docRev").GetInt32());
+        Assert.Empty(commit.GetProperty("diagnostics").EnumerateArray());
+        await Assert.ThrowsAsync<KernelException>(() => Commit(invalidScale));
+
+        var cell = string.Concat(Enumerable.Repeat("😀", 1500));
+        var oversizedTable = JsonSerializer.Serialize(new
+        {
+            use = "builtin:table",
+            data = new
+            {
+                columns = new[] { new { key = "x", label = "X" } },
+                rows = new[] { new { x = cell }, new { x = cell } }
+            }
+        });
+        var budgetError = await Assert.ThrowsAsync<KernelException>(() => Commit(oversizedTable));
+        Assert.Equal(KernelErrorCode.InvalidArgument, budgetError.Code);
+        Assert.Contains("32768 UTF-8 bytes", budgetError.Message, StringComparison.Ordinal);
+
+        var persisted = await Read(new { format = "blocks" });
+        Assert.Equal(1, persisted.GetProperty("docRev").GetInt32());
+        Assert.Equal(3, persisted.GetProperty("blocks").EnumerateArray().Count(block =>
+            block.GetProperty("kind").GetString() == "widget"));
+        Assert.Empty(persisted.GetProperty("diagnostics").EnumerateArray());
+
+        Task<JsonElement> Read(object args) => Call(ctx, caller, KernelMcpToolNames.ReportRead, args);
+        Task<JsonElement> Commit(params string[] payloads) => Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
+        {
+            ops = new[] { new { op = "replace_section", sectionH1 = "Editorial", markdown = string.Join("\n\n",
+                payloads.Select(payload => $"```perga-block widget\n{payload}\n```")) } }
+        });
     }
 
     private static string DeclaredOpName(JsonElement schema)
@@ -419,7 +480,8 @@ public sealed class KernelMcpReportTests
         Assert.Equal(["prose", "widget"], contract.GetProperty("kinds").EnumerateObject().Select(property => property.Name));
         var widget = contract.GetProperty("kinds").GetProperty("widget");
         var builtins = widget.GetProperty("builtins");
-        Assert.Equal(["builtin:flow", "builtin:table", "builtin:list"], builtins.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(["builtin:flow", "builtin:metrics", "builtin:scale", "builtin:table", "builtin:list"],
+            builtins.EnumerateObject().Select(property => property.Name));
         var table = builtins.GetProperty("builtin:table").GetProperty("viewResult");
         Assert.Equal("cost", Assert.Single(table.GetProperty("columns").EnumerateArray()).GetProperty("key").GetString());
         Assert.Equal("$24", Assert.Single(table.GetProperty("rows").EnumerateArray()).GetProperty("cost").GetProperty("text").GetString());
@@ -911,12 +973,41 @@ public sealed class KernelMcpReportTests
     }
 
     [Theory]
+    [InlineData("""{"op":"edit_block","target":"Unique text.","replacement":"Updated."}""")]
+    [InlineData("""{"op":"edit_block","id":null,"target":"Unique text.","replacement":"Updated."}""")]
+    public async Task ReportCommitAcceptsOmittedOrNullEditBlockId(string op)
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snap) = await ctx.CreateDefaultTrackAsync();
+        var caller = await ctx.OpenMcpCallerAsync(snap.Track.LeadSessionId!);
+        await Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
+        {
+            ops = new[]
+            {
+                new { op = "replace_section", sectionH1 = "Overview", markdown = "Keep this." },
+                new { op = "replace_section", sectionH1 = "Notes", markdown = "Unique text." }
+            }
+        });
+
+        var edited = await Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
+        {
+            ops = new[] { TestJson.Parse(op) },
+            includeDocument = true
+        });
+        var blocks = edited.GetProperty("blocks");
+        Assert.Equal("Keep this.", blocks[0].GetProperty("markdown").GetString());
+        Assert.Equal("Updated.", blocks[1].GetProperty("markdown").GetString());
+    }
+
+    [Theory]
     [InlineData("""{"op":"edit_block","id":"notes","target":"old"}""", "replacement")]
     [InlineData("""{"op":"edit_block","id":"notes","target":"old","replacement":null}""", "replacement")]
     [InlineData("""{"op":"edit_block","id":"notes","target":"old","replacement":2}""", "replacement")]
     [InlineData("""{"op":"edit_block","id":"notes","replacement":""}""", "target")]
     [InlineData("""{"op":"edit_block","id":"notes","target":"","replacement":""}""", "target")]
     [InlineData("""{"op":"edit_block","id":" ","target":"old","replacement":""}""", "id")]
+    [InlineData("""{"op":"edit_block","id":"","target":"old","replacement":""}""", "id")]
+    [InlineData("""{"op":"edit_block","id":42,"target":"old","replacement":""}""", "id")]
     [InlineData("""{"op":"replace_section","sectionH1":"Notes","markdown":false}""", "markdown")]
     [InlineData("""{"op":"replace_section","sectionH1":"Notes","newSectionH1":" "}""", "newSectionH1")]
     [InlineData("""{"op":"replace_section","sectionH1":"Notes","markdown":"","beforeBlockId":0}""", "beforeBlockId")]

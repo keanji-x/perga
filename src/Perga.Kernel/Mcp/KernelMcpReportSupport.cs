@@ -9,7 +9,7 @@ namespace Perga.Kernel.Mcp;
 internal static class KernelMcpReportSupport
 {
     private static readonly ReportDocEngine ScopedRenderer = new();
-    private static readonly JsonElement CachedBlockContract = BuildBlockContract();
+    private static readonly JsonElement CachedBlockContract = JsonHelpers.ParseClone(BlockContractJson);
 
     internal const string ReportReadSchemaJson = """
         {
@@ -47,10 +47,10 @@ internal static class KernelMcpReportSupport
     internal const string ReportCommitSchemaJson = """
         {
           "type": "object",
-          "required": ["anchor", "ops"],
+          "required": ["ops"],
           "properties": {
             "anchor": {
-              "type": "object",
+              "type": ["object", "null"],
               "required": ["docRev", "knownBlockRevs", "wholeDocumentRead"],
               "properties": {
                 "docRev": { "type": "integer", "minimum": 0 },
@@ -82,11 +82,11 @@ internal static class KernelMcpReportSupport
                   },
                   {
                     "type": "object",
-                    "required": ["op", "id", "target", "replacement"],
+                    "required": ["op", "target", "replacement"],
                     "properties": {
                       "op": { "type": "string", "const": "edit_block" },
-                      "id": { "type": "string", "minLength": 1 },
-                      "target": { "type": "string", "minLength": 1, "description": "Text that occurs exactly once in the prose block." },
+                      "id": { "type": ["string", "null"], "minLength": 1, "description": "Optional prose block ID. Omit to match unique prose text across the report." },
+                      "target": { "type": "string", "minLength": 1, "description": "Exact text that occurs once in the specified block or, without an ID, once across all prose blocks." },
                       "replacement": { "type": "string", "description": "Replacement text. Use an empty string to delete the match." }
                     }
                   },
@@ -198,15 +198,17 @@ internal static class KernelMcpReportSupport
     internal static JsonElement FormatReportReadResponse(
         ReportReadResult res,
         ReportReadOptions options,
-        Perga.PolicyVm.TemplateViewsProjection? templateViews = null)
+        Perga.PolicyVm.TemplateViewsProjection? templateViews,
+        out ReadAnchor anchor)
     {
         var blocks = ReportBlockSelection.FilterBlocks(res.Blocks, options.SectionH1, options.BlockIds);
+        anchor = ProjectReadAnchor(res.Anchor, options, blocks);
         var markdown = options.IsScoped && options.Format is "full" or "markdown"
             ? ScopedRenderer.RenderMarkdown(new ReportDocument(res.DocRev, res.Summary, string.Empty, blocks), withMarkers: true)
             : res.RenderedMarkdown;
         var report = new McpReportReadResponse(
             DocRev: res.DocRev, Summary: res.Summary, Sections: null, RenderedMarkdown: markdown,
-            Blocks: blocks, OutlineBlocks: null, Tasks: SummarizeTasks(res.Tasks), Anchor: res.Anchor,
+            Blocks: blocks, OutlineBlocks: null, Tasks: SummarizeTasks(res.Tasks), Anchor: anchor,
             Diagnostics: res.Diagnostics, BlockContract: null,
             TemplateViews: templateViews is { Views.Count: > 0 } ? templateViews.Views : null,
             DataRev: templateViews?.DataRev ?? res.DataRev);
@@ -232,15 +234,6 @@ internal static class KernelMcpReportSupport
     {
         var format = options.Format;
         var blocks = report.Blocks!;
-        var anchor = report.Anchor;
-        if (anchor is not null && (format == "outline" || options.IsScoped))
-        {
-            var knownRevs = format == "outline"
-                ? new Dictionary<string, int>(StringComparer.Ordinal)
-                : blocks.ToDictionary(b => b.Id, b => b.Rev, StringComparer.Ordinal);
-            anchor = new ReadAnchor(report.DocRev, knownRevs, WholeDocumentRead: false);
-        }
-
         return JsonHelpers.ToElement(report with
         {
             Sections = format == "outline" ? ReportBlockSelection.CollectOrderedSections(blocks) : null,
@@ -249,10 +242,21 @@ internal static class KernelMcpReportSupport
             OutlineBlocks = format == "outline"
                 ? blocks.Select(b => new ReportOutlineBlock(b.Id, b.Rev, b.Kind, b.SectionH1)).ToArray()
                 : null,
-            Anchor = anchor,
             BlockContract = options.IncludeContract ? CachedBlockContract : null,
             TemplateViews = format == "outline" ? null : report.TemplateViews
         });
+    }
+
+    private static ReadAnchor ProjectReadAnchor(
+        ReadAnchor wholeAnchor, ReportReadOptions options, IReadOnlyList<ReportBlock> selected)
+    {
+        if (options.Format == "outline")
+            return new ReadAnchor(wholeAnchor.DocRev, new Dictionary<string, int>(StringComparer.Ordinal), WholeDocumentRead: false);
+        if (!options.IsScoped)
+            return wholeAnchor;
+
+        return new ReadAnchor(wholeAnchor.DocRev,
+            selected.ToDictionary(b => b.Id, b => b.Rev, StringComparer.Ordinal), WholeDocumentRead: false);
     }
 
     private static void RequireLocalReportCommit(JsonElement args, string trackId)
@@ -269,17 +273,7 @@ internal static class KernelMcpReportSupport
     internal static ReportCommitRequest ParseReportCommitArgs(JsonElement args, string trackId)
     {
         RequireLocalReportCommit(args, trackId);
-
-        if (!JsonHelpers.TryGetPropertyIgnoreCase(args, ["anchor"], out var anchorElem) ||
-            anchorElem.ValueKind != JsonValueKind.Object)
-        {
-            throw KernelException.InvalidArgument(
-                "Missing 'anchor' object. Pass the ReadAnchor returned by report_read, e.g. {\"docRev\":0,\"knownBlockRevs\":{\"b_1234\":1},\"wholeDocumentRead\":true}.");
-        }
-
-        var anchor = JsonHelpers.Deserialize<ReadAnchor>(anchorElem)
-                     ?? throw KernelException.InvalidArgument(
-                         "Invalid 'anchor' object. Expected {\"docRev\":0,\"knownBlockRevs\":{\"b_1234\":1},\"wholeDocumentRead\":true}.");
+        var anchor = ParseCommitAnchor(args);
 
         if (!JsonHelpers.TryGetPropertyIgnoreCase(args, ["ops"], out var opsElem) ||
             opsElem.ValueKind != JsonValueKind.Array)
@@ -303,6 +297,34 @@ internal static class KernelMcpReportSupport
                 : null;
     }
 
+    internal static bool UsesImplicitCommitAnchor(JsonElement args) =>
+        !JsonHelpers.TryGetPropertyIgnoreCase(args, ["anchor"], out var anchor) || anchor.ValueKind == JsonValueKind.Null;
+
+    private static ReadAnchor? ParseCommitAnchor(JsonElement args)
+    {
+        if (!JsonHelpers.TryGetPropertyIgnoreCase(args, ["anchor"], out var element) || element.ValueKind == JsonValueKind.Null)
+            return null;
+
+        const string invalid = "Invalid 'anchor' object. Expected {\"docRev\":0,\"knownBlockRevs\":{\"b_1234\":1},\"wholeDocumentRead\":true}.";
+        if (element.ValueKind != JsonValueKind.Object)
+            throw KernelException.InvalidArgument(invalid);
+
+        // A supplied object must carry all three fields, even when default values would deserialize.
+        try
+        {
+            if (JsonHelpers.TryGetPropertyIgnoreCase(element, ["docRev"], out _) &&
+                JsonHelpers.TryGetPropertyIgnoreCase(element, ["wholeDocumentRead"], out _) &&
+                JsonHelpers.Deserialize<ReadAnchor>(element) is { DocRev: >= 0, KnownBlockRevs: not null } anchor &&
+                anchor.KnownBlockRevs.Values.All(rev => rev >= 0))
+                return anchor;
+        }
+        catch (JsonException)
+        {
+            throw KernelException.InvalidArgument(invalid);
+        }
+        throw KernelException.InvalidArgument(invalid);
+    }
+
     private static BlockOp ParseBlockOp(JsonElement opElem)
     {
         var type = ReadBlockOpString(opElem, ["op", "type", "kind"], required: true)!;
@@ -320,7 +342,7 @@ internal static class KernelMcpReportSupport
 
             case "editblock" or "editblockop":
             {
-                var id = ReadBlockOpString(opElem, ["id", "blockId", "block_id"], required: true)!;
+                var id = ReadBlockOpString(opElem, ["id", "blockId", "block_id"], required: false);
                 var target = ReadBlockOpString(opElem, ["target"], required: true, allowBlank: true)!;
                 if (target.Length == 0)
                 {
@@ -389,7 +411,7 @@ internal static class KernelMcpReportSupport
 
             default:
                 throw KernelException.InvalidArgument(
-                    $"Unsupported BlockOp type '{type}'. Supported ops: replace_section ({{op,sectionH1,markdown?,newSectionH1?,beforeBlockId?,afterBlockId?}}), edit_block ({{op,id,target,replacement}}), upsert ({{op,id?,blockKind?,markdown?,payload?,position?,sectionH1?}}), delete ({{op,id}}), move ({{op,id,toIndex}}).");
+                    $"Unsupported BlockOp type '{type}'. Supported ops: replace_section ({{op,sectionH1,markdown?,newSectionH1?,beforeBlockId?,afterBlockId?}}), edit_block ({{op,id?,target,replacement}}), upsert ({{op,id?,blockKind?,markdown?,payload?,position?,sectionH1?}}), delete ({{op,id}}), move ({{op,id,toIndex}}).");
         }
     }
 
@@ -420,23 +442,24 @@ internal static class KernelMcpReportSupport
     internal static bool ParseIncludeDocumentArg(JsonElement args) =>
         ParseOptionalBool(args, ["includeDocument", "include_document"]);
 
-    internal static JsonElement FormatReportCommitResponse(ReportReadResult res, ReadAnchor callerAnchor, bool includeDocument)
+    internal static JsonElement FormatReportCommitResponse(ReportReadResult res, bool includeDocument)
     {
-        var changes = res.Changes ?? [];
-        var anchor = includeDocument || (callerAnchor.WholeDocumentRead && callerAnchor.DocRev == res.DocRev - 1)
-            ? res.Anchor
-            : BuildScopedCommitAnchor(res, callerAnchor, changes);
         var receipt = new McpReportCommitReceipt(
             DocRev: res.DocRev,
             Summary: res.Summary,
-            Anchor: anchor,
-            Changes: changes,
+            Anchor: res.Anchor,
+            Changes: res.Changes ?? [],
             Tasks: SummarizeTasks(res.Tasks),
             Diagnostics: res.Diagnostics,
             RenderedMarkdown: includeDocument ? res.RenderedMarkdown : null,
             Blocks: includeDocument ? res.Blocks : null);
         return JsonHelpers.ToElement(receipt);
     }
+
+    internal static ReadAnchor ProjectCommitAnchor(ReportReadResult res, ReadAnchor callerAnchor, bool includeDocument) =>
+        includeDocument || (callerAnchor.WholeDocumentRead && callerAnchor.DocRev == res.DocRev - 1)
+            ? res.Anchor
+            : BuildScopedCommitAnchor(res, callerAnchor, res.Changes ?? []);
 
     private static ReadAnchor BuildScopedCommitAnchor(
         ReportReadResult res, ReadAnchor callerAnchor, IReadOnlyList<BlockChangeRecord> changes)
@@ -455,13 +478,22 @@ internal static class KernelMcpReportSupport
 
         foreach (var change in changes)
         {
-            if (change.CurrentRev is { } currentRev)
+            if (change.CurrentRev is not { } currentRev)
+            {
+                scopedRevs.Remove(change.Id);
+            }
+            else if (change.PreviousRev is not { } previousRev)
             {
                 scopedRevs[change.Id] = currentRev;
             }
-            else
+            else if (scopedRevs.TryGetValue(change.Id, out var observedRev))
             {
-                scopedRevs.Remove(change.Id);
+                // A substring match does not reveal the rest of the block.
+                if (observedRev == previousRev)
+                    scopedRevs[change.Id] = currentRev;
+                // A higher revision may belong to a deleted block with the same ID.
+                else if (observedRev > previousRev)
+                    scopedRevs.Remove(change.Id);
             }
         }
 
@@ -576,12 +608,12 @@ internal static class KernelMcpReportSupport
         return elem.GetBoolean();
     }
 
-    private static JsonElement BuildBlockContract() => JsonHelpers.ParseClone("""
+    private const string BlockContractJson = """
         {
           "fenceSyntax": "```perga-block widget\n<json>\n```",
           "ops": {
             "replaceSection": { "op": "replace_section", "sectionH1": "Progress", "newSectionH1": "Results", "markdown": "The checks passed.", "beforeBlockId": "b_5678" },
-            "editBlock": { "op": "edit_block", "id": "b_1234", "target": "Draft: ", "replacement": "" },
+            "editBlock": { "op": "edit_block", "target": "Draft: ", "replacement": "" },
             "upsert": { "op": "upsert", "id": "b_1234", "sectionH1": "Results", "position": 0 },
             "delete": { "op": "delete", "id": "b_1234" },
             "move": { "op": "move", "id": "b_1234", "toIndex": 0 }
@@ -591,19 +623,27 @@ internal static class KernelMcpReportSupport
               "notes": "Write standard Markdown, including native tables, code fences and links."
             },
             "widget": {
-              "required": ["use", "view"],
-              "notes": "Use builtin:flow, builtin:list, builtin:table, or a package-relative ./widgets/*.html path. Set view to flow for builtin:flow and to the template view name for other widgets. Optional fields include height, chrome (seamless or framed), and title.",
+              "required": ["use"],
+              "notes": "Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, or a package-relative ./widgets/*.html path. Flow requires view 'flow'. HTML widgets require a declared template view. Other built-ins require exactly one of view (declared template view) or data (inline strict JSON object, up to 32,768 bytes when serialized as compact UTF-8 JSON with the default .NET encoder). Flow and HTML widgets reject data. View names must be non-empty and at most 2048 Unicode code points. Optional fields include height, chrome (seamless or framed), and title.",
               "example": { "use": "./widgets/range-axis.html", "view": "valuationAxis", "height": 210, "chrome": "seamless" },
               "flowExample": { "use": "builtin:flow", "view": "flow" },
               "builtins": {
                 "builtin:flow": { "view": "flow", "notes": "Displays the committed Track Flow and its execution state." },
+                "builtin:metrics": {
+                  "example": { "use": "builtin:metrics", "data": { "items": [{ "label": "Latency", "value": "42 ms", "delta": "−8 ms", "tone": "good", "note": "p95", "sparkline": [50, 42] }] } },
+                  "notes": "Data or view result requires items (1–6 strict objects). Each item requires label (1–120 code points) and value (1–64). Optional nullable fields are delta (string up to 64), tone (neutral, good, warn, bad, accent), note (string up to 160), and sparkline (2–24 finite numbers). Data also accepts optional nullable title and summary (strings up to 2048 code points)."
+                },
+                "builtin:scale": {
+                  "example": { "use": "builtin:scale", "data": { "unit": "ms", "current": { "value": 42, "label": "Baseline", "display": "42 ms" }, "points": [{ "value": 35 }, { "value": 50, "label": "SLO", "display": "50 ms", "emphasis": true, "tone": "warn", "note": "Upper bound" }] } },
+                  "notes": "Data or view result requires points (2–8 strict objects). Each point requires a finite value. Optional nullable fields are label and display (strings up to 64 code points), emphasis (boolean), tone (neutral, good, warn, bad, accent), and note (string up to 512). Optional nullable current is a strict object with finite value and optional nullable label and display (strings up to 64). Optional nullable unit, title, and summary are strings up to 32, 2048, and 2048 code points respectively."
+                },
                 "builtin:table": {
-                  "viewResult": { "columns": [{ "key": "cost", "label": "Cost", "align": "right" }], "rows": [{ "cost": { "text": "$24", "tone": "good", "check": true } }] },
-                  "notes": "Required columns (1–12) and rows (0–100), optional nullable title and summary (strings up to 2048 Unicode code points). Columns have a unique key (1–64 characters), label (1–2048 Unicode code points), and optional align (left, right, center). Rows map keys to strings, null, or strict cells with required text and optional tone, code, tag, check, markdown. Tone is neutral, good, warn, bad, or accent. Code and tag are strings. Check and markdown are booleans. Missing and null cells display as an em dash. Undeclared row keys are ignored."
+                  "viewResult": { "columns": [{ "key": "cost", "label": "Cost", "align": "right" }], "rows": [{ "cost": { "text": "$24", "tone": "good", "check": true, "meter": 0.75 } }] },
+                  "notes": "Required columns (1–12) and rows (0–100), optional nullable title and summary (strings up to 2048 Unicode code points). Columns have a unique key (1–64 characters, excluding __proto__), label (1–2048 Unicode code points), and optional align (left, right, center). Rows map keys to strings, null, or strict cells with required text and optional tone, code, tag, check, markdown, meter. In inline data, cell strings, text, code, and tag are limited to 2048 Unicode code points. Tone is neutral, good, warn, bad, or accent. Check and markdown are booleans. Meter is null or a finite number from 0 to 1. Missing and null cells display as an em dash. Undeclared row keys are ignored. Inline data uses the viewResult shape."
                 },
                 "builtin:list": {
                   "viewResult": { "items": [{ "id": "review", "title": "Review the change", "badge": "Ready", "tone": "good" }] },
-                  "notes": "Required items (0–100), optional nullable title, summary, and groups (up to 100 strings). Item id (1–120 characters) and title (1–2048 Unicode code points) are required. Session and task IDs are 1–160 characters. Other strings are limited to 2048 Unicode code points. Status is done, running, pending, or blocked and defaults to pending. Optional nullable item fields are date, subtitle, badge, tone, meta, sessionId, taskKey, group, summary, bullets, note, table, checks. Tone uses the table cell values. Bullets are up to 12 strings. Table uses builtin:table's view result. Checks are up to 16 objects with label, status (pass, running, fail, pending), and optional nullable detail, command, output."
+                  "notes": "Required items (0–100), optional nullable title, summary, and groups (up to 100 strings). Item id (1–120 characters) and title (1–2048 Unicode code points) are required. Session and task IDs are 1–160 characters. Other strings are limited to 2048 Unicode code points. Status is done, running, pending, or blocked and defaults to pending. Optional nullable item fields are date, subtitle, badge, tone, meta, sessionId, taskKey, group, summary, bullets, note, table, checks. Tone uses the table cell values. Bullets are up to 12 strings. Table uses the builtin:table shape. Checks are up to 16 objects with label, status (pass, running, fail, pending), and optional nullable detail, command, output. Inline data uses the viewResult shape."
                 }
               },
               "iframePostMessage": {
@@ -623,7 +663,7 @@ internal static class KernelMcpReportSupport
             }
           }
         }
-        """);
+        """;
 
     private sealed record ReportOutlineBlock(
         string Id,

@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
-import { Button } from '@astryxdesign/core';
+import { Button } from '../button/public.tsx';
 import { createPortal } from 'react-dom';
 import { DepthFeedback } from './depth-feedback.tsx';
-import { pressDepthFrame, presenceDepthFrame, TAP_VELOCITY } from './depth.ts';
+import { liftProjection, pressDepthFrame, TAP_VELOCITY } from './depth.ts';
 import { springTrajectory } from './spring.ts';
 import { Drawer, drawerSeamAround } from '../drawer/public.tsx';
 import { ConfirmDialog } from '../dialog/public.tsx';
@@ -19,10 +19,10 @@ const down = (element: HTMLElement) => fireEvent.pointerDown(element, { pointerI
 const up = (element: HTMLElement) => fireEvent.pointerUp(element, { pointerId: 1 });
 const frames = (animation: Animation) => (animation.effect as KeyframeEffect).getKeyframes();
 
-it('presses the complete native, Astryx and portal control without replacing layout transforms', () => {
+it('presses the complete native, Perga and portal control without replacing layout transforms', () => {
   render(<><DepthFeedback /><button style={{ transform: 'translateX(17px)', translate: '3px 0' }}><span>Native</span></button>
-    <Button label="Astryx">Astryx</Button>{createPortal(<button>Portal</button>, document.body)}</>);
-  for (const name of ['Native', 'Astryx', 'Portal']) {
+    <Button label="Perga" />{createPortal(<button>Portal</button>, document.body)}</>);
+  for (const name of ['Native', 'Perga', 'Portal']) {
     const button = screen.getByRole('button', { name });
     down(button.querySelector('span') ?? button);
     expect(button.getAnimations()).toHaveLength(1);
@@ -38,8 +38,7 @@ it('presses the complete native, Astryx and portal control without replacing lay
       expect(getComputedStyle(button).translate).toBe('3px');
     }
     up(button);
-    // Astryx Button also runs a CSS press-alpha fade animation on release; DepthFeedback owns only the WAAPI transform spring.
-    expect(button.getAnimations().filter((animation) => !(animation instanceof CSSAnimation))).toHaveLength(1);
+    expect(button.getAnimations()).toHaveLength(1);
   }
 });
 
@@ -138,9 +137,9 @@ it('cancels keyboard press on focus loss, reduced motion changes and unmount', a
 it('uses the same restrained depth direction for real confirmation portals with immediate actions', async () => {
   const cancel = vi.fn();
   render(<><DepthFeedback /><ConfirmDialog origin={{ kind: 'surface-center' }} open title="Depth confirm" onConfirm={() => {}} onCancel={cancel} /></>);
-  const dialog = screen.getByRole('dialog');
-  expect(new DOMMatrix(frames(dialog.getAnimations()[0])[0].transform as string).a)
-    .toBeCloseTo(new DOMMatrix(presenceDepthFrame(0).transform as string).a, 5);
+  const panel = screen.getByRole('dialog').firstElementChild!;
+  expect(new DOMMatrix(frames(panel.getAnimations()[0])[0].transform as string).a)
+    .toBeCloseTo(liftProjection(0).scale, 5);
   const button = screen.getByRole('button', { name: 'Cancel' });
   down(button); expect(button.getAnimations()).toHaveLength(1);
   await userEvent.click(button); expect(cancel).toHaveBeenCalledOnce();

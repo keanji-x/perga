@@ -1,3 +1,4 @@
+import type { ActivityState } from '../../../../core/domain/activity.ts';
 import type { ComponentProps } from 'react';
 import type { PermissionModeOptionDto } from '../../../../core/api/perga-v1.ts';
 import { conversationName, type Conversation, type ModelSelection } from '../../../../core/domain/conversation.ts';
@@ -13,7 +14,7 @@ export function mobileConversationSubtitle(
   scopeTitle: string | undefined,
 ): string | undefined {
   if (open === null) return draftOpen ? 'New conversation' : undefined;
-  if (open.isLead === true) return 'Lead';
+  if (open.isLead === true) return 'Primary';
   return scopeTitle !== undefined ? `Collaborator · ${scopeTitle}` : 'Collaborator';
 }
 
@@ -21,12 +22,14 @@ export function mobileConversationRoleSlot(
   enabled: boolean,
   activeRow: Conversation | null,
   onOpen: () => void,
+  activityState?: ActivityState,
 ): ChatDockRoleSlot | undefined {
   if (!enabled) return undefined;
-  const label = activeRow === null || activeRow.isLead === true ? 'Lead' : conversationName(activeRow);
+  const label = activeRow === null || activeRow.isLead === true ? 'Primary' : conversationName(activeRow);
   return {
     label,
     ariaLabel: `Switch conversation, current: ${label}`,
+    activityState: activityState === 'quiet' ? undefined : activityState,
     onOpen,
   };
 }

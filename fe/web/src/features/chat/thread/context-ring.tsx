@@ -3,7 +3,7 @@
 
 import { useRef } from 'react';
 import { useSpringTarget } from '../../../ui/motion/target.ts';
-import { Tooltip } from '@astryxdesign/core/Tooltip';
+import { Tooltip } from '../../../ui/tooltip/public.tsx';
 
 import type { PlannerRunTokenUsage } from '../../../../../core/domain/conversation.ts';
 import styles from './context-ring.module.css';
@@ -38,10 +38,9 @@ export function contextRingState(usage: PlannerRunTokenUsage | null): ContextRin
   return { kind: 'none' };
 }
 
-/* 18 not 16: at icon size beside a 32px send button the ring read as a speck. */
-const SIZE = 18;
-const STROKE = 2.5;
-const RADIUS = (SIZE - STROKE) / 2;
+// SVG coordinates. The CSS glyph token controls the rendered dimensions.
+const CENTER = 8;
+const RADIUS = 6.25;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /** The meter. `aria-hidden`; the accessible text lives on the tooltip's trigger. */
@@ -64,11 +63,11 @@ export function ContextRing({ usage }: { usage: PlannerRunTokenUsage | null }) {
         role="img"
         aria-label={label}
       >
-        <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true" focusable="false">
+        <svg viewBox={`0 0 ${CENTER * 2} ${CENTER * 2}`} aria-hidden="true" focusable="false">
           <circle
             className={styles.track}
-            cx={SIZE / 2} cy={SIZE / 2} r={RADIUS}
-            fill="none" strokeWidth={STROKE}
+            cx={CENTER} cy={CENTER} r={RADIUS}
+            fill="none"
           />
           {/* `strokeLinecap: round` paints a dot at a dash length of zero, so a zero-percent arc must be no element. */}
           {percent > 0 && (
@@ -85,13 +84,12 @@ function ContextArc({ percent }: Readonly<{ percent: number }>) {
   useSpringTarget(ref, null, percent, percent, true, true, () => {}, value => ({
     strokeDasharray: `${CIRCUMFERENCE * Math.max(0, Math.min(100, value)) / 100} ${CIRCUMFERENCE}`,
   }));
-  return <circle ref={ref} className={styles.fill} cx={SIZE / 2} cy={SIZE / 2} r={RADIUS}
-    fill="none" strokeWidth={STROKE} strokeLinecap="round"
+  return <circle ref={ref} className={styles.fill} cx={CENTER} cy={CENTER} r={RADIUS}
+    fill="none" strokeLinecap="round"
     strokeDasharray={`${CIRCUMFERENCE * percent / 100} ${CIRCUMFERENCE}`}
-    transform={`rotate(-90 ${SIZE / 2} ${SIZE / 2})`} />;
+    transform={`rotate(-90 ${CENTER} ${CENTER})`} />;
 }
 
-/** Plain spans that inherit colour, not `Text`: Astryx's tooltip is an inverted surface and `Text` re-asserts `--color-text-primary`, which rendered black on black. */
 /** The readout as one sentence, for anything that cannot hover. */
 function ringLabel(state: ContextRingState): string {
   if (state.kind === 'over') {

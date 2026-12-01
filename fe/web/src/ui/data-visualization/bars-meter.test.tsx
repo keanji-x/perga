@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { BarChart, MeterChart, MetricGroup, signedBarLayout } from './public.tsx';
+import { BarChart, MeterChart, signedBarLayout } from './public.tsx';
 
 afterEach(cleanup);
 it('draws signed geometry independently of publisher tones', () => {
@@ -39,11 +39,4 @@ it('retains a real zero meter value and precise small bar observations', () => {
     <BarChart label="Changes" unit="GB" emptyText="No observations" points={[{ label: 'Measured', value: 0.0001, tone: 'neutral' }]} /></>);
   expect(screen.getByRole('meter').getAttribute('value')).toBe('0');
   expect(screen.getByRole('img').getAttribute('aria-label')).toContain('0.0001');
-});
-
-it('renders publisher text metrics literally, without executable markup', () => {
-  render(<MetricGroup items={[{ id: 'state', label: 'Collection', value: { state: 'text', text: '<script>ready</script>' },
-    detail: 'Publisher wording', tone: 'neutral', emphasis: 'normal' }]} />);
-  expect(screen.getByText('<script>ready</script>')).toBeTruthy();
-  expect(document.querySelector('script')).toBeNull();
 });

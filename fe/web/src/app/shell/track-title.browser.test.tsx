@@ -134,8 +134,11 @@ describe('a failed inline rename', () => {
     await failRename(vi.fn<(title: string) => Promise<void>>().mockRejectedValue(new Error('socket hang up')));
     await userEvent.tab();
     await expect.element(page.getByRole('button', { name: /^Dismiss The rename is unconfirmed/ })).toHaveFocus();
+    const tooltip = page.getByRole('tooltip', { name: 'Dismiss' });
+    await expect.element(tooltip).toBeVisible();
     await userEvent.keyboard('{Escape}');
     await expect.element(page.getByRole('textbox', { name: 'Track title' })).not.toBeInTheDocument();
+    await expect.element(tooltip).not.toBeInTheDocument();
     await expect.element(page.getByRole('button', { name: 'Rename track' })).toHaveFocus();
     /* Past the Enter commit's click guard (300 ms), which would swallow an immediate reopen. */
     await new Promise((done) => { setTimeout(done, 350); });

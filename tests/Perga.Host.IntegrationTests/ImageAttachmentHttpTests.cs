@@ -21,6 +21,152 @@ namespace Perga.Host.IntegrationTests;
 
 public sealed class ImageAttachmentHttpTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Use this image.")]
+    public async Task TrackInitialImagesCommitAndReplayAtomically(string? prompt)
+    {
+        await using var host = ImageHost();
+        const string path = "/api/v1/tracks";
+        const string key = "track-with-image";
+        var areaId = await CreateTrackAreaAsync(host);
+        var image = Png(1);
+        byte[]? dispatched = null;
+        host.AgentRuntime.BeforeTurn = async (input, ct) =>
+            dispatched = await ReadImageAsync(Assert.Single(input.Attachments!), ct);
+        var body = prompt is null ? (object)new { areaId } : new { areaId, prompt };
+        var requests = Enumerable.Range(0, 2)
+            .Select(_ => PostImagesAsync(host.AuthenticatedClient, path, key, body, image)).ToArray();
+        await Task.WhenAll(requests);
+        using var created = await requests[0];
+        using var replay = await requests[1];
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        var track = (await created.Content.ReadFromJsonAsync<TrackAggregateSnapshot>(PergaJsonDefaults.ApiOptions))!.Track;
+        Assert.Equal(track.Id, (await replay.Content.ReadFromJsonAsync<TrackAggregateSnapshot>(PergaJsonDefaults.ApiOptions))!.Track.Id);
+        if (prompt is null)
+        {
+            using var explicitEmpty = await PostImagesAsync(host.AuthenticatedClient, path, key, new { areaId, prompt = "" }, image);
+            Assert.Equal(HttpStatusCode.Created, explicitEmpty.StatusCode);
+            Assert.Equal(track.Id, (await explicitEmpty.Content.ReadFromJsonAsync<TrackAggregateSnapshot>(PergaJsonDefaults.ApiOptions))!.Track.Id);
+        }
+
+        using var conflict = await PostImagesAsync(host.AuthenticatedClient, path, key, body, Png(2));
+        await AssertErrorAsync(conflict, HttpStatusCode.Conflict, "idempotency_key_reused");
+        var stored = Assert.Single((await PageAsync(host, track.LeadSessionId!, default)).Items, item => item.Kind == "user");
+        Assert.Equal(prompt ?? "", stored.Payload.GetProperty("content").GetString());
+        var attachment = stored.Payload.GetProperty("attachments")[0].Deserialize<MessageAttachmentDto>(PergaJsonDefaults.ApiOptions);
+        Assert.Equal(new MessageAttachmentDto(Id(image), "image/png", image.Length, MediaUrl(track.Id, image)), attachment);
+        using var media = await host.AuthenticatedClient.GetAsync(attachment!.Url);
+        Assert.Equal(image, await media.Content.ReadAsByteArrayAsync());
+        Assert.Equal(MediaPath(host, track.Id, image),
+            Assert.Single(Directory.EnumerateFiles(Path.Combine(host.DataDir, "media"), "*", SearchOption.AllDirectories)));
+        await host.Services.GetRequiredService<IPergaKernel>().WaitForTrackIdleAsync(track.Id).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Single(host.AgentRuntime.ExecutedTurns);
+        Assert.Equal(image, dispatched);
+    }
+
+    [Fact]
+    public async Task InvalidTrackInputLeavesNoTrackOrMedia()
+    {
+        await using var host = new PergaHostTestCluster();
+        const string path = "/api/v1/tracks";
+        var areaId = await CreateTrackAreaAsync(host);
+        using var blank = await PostAsync(host.AuthenticatedClient, path, "blank-prompt",
+            JsonContent.Create(new { areaId, prompt = "  " }));
+        await AssertErrorAsync(blank, HttpStatusCode.BadRequest, "invalid_argument");
+        using var unsupported = await PostImagesAsync(host.AuthenticatedClient, path, "unsupported-image", new { areaId }, Png(1));
+        await AssertErrorAsync(unsupported, HttpStatusCode.Conflict, "attachments_unsupported");
+        using var invalid = await PostImagesAsync(host.AuthenticatedClient, path, "invalid-image", new { areaId }, [1, 2, 3]);
+        await AssertErrorAsync(invalid, HttpStatusCode.BadRequest, "invalid_argument");
+        Assert.False(Directory.Exists(Path.Combine(host.DataDir, "media")));
+        Assert.Empty((await host.AuthenticatedClient.GetFromJsonAsync<TrackDto[]>($"/api/v1/areas/{areaId}/tracks"))!);
+    }
+
+    [Theory]
+    [InlineData("acp:does-not-exist", false)]
+    [InlineData("acp:antigravity", true)]
+    [InlineData("agy", true)]
+    public async Task TrackInitialImageRequiresAKnownAcpProvider(string provider, bool known)
+    {
+        await using var host = new PergaHostTestCluster(configureAgentRuntime: runtime =>
+            runtime.ProviderStatuses = [new("acp:antigravity", true, null, null, [], SupportsImages: null)]);
+        var areaId = await CreateTrackAreaAsync(host);
+        using var response = await PostImagesAsync(host.AuthenticatedClient, "/api/v1/tracks",
+            "initial-acp-image", new { areaId, provider }, Png(1));
+        if (known)
+        {
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return;
+        }
+
+        await AssertErrorAsync(response, HttpStatusCode.BadRequest, "invalid_argument");
+        await using var db = await OpenDbAsync(host);
+        await AssertNoTrackCreationAsync(db);
+        Assert.False(Directory.Exists(Path.Combine(host.DataDir, "media")));
+    }
+
+    [Fact]
+    public async Task FailedTrackMediaWriteRollsBackCreationAndLeavesKeyUnspent()
+    {
+        await using var host = ImageHost();
+        const string path = "/api/v1/tracks";
+        var areaId = await CreateTrackAreaAsync(host);
+        var mediaRoot = Path.Combine(host.DataDir, "media");
+        await File.WriteAllTextAsync(mediaRoot, "Block media directory creation.");
+        using var failed = await PostImagesAsync(host.AuthenticatedClient, path, "media-failure", new { areaId }, Png(1));
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        await using var db = await OpenDbAsync(host);
+        foreach (var table in new[] { "tracks", "agent_sessions", "session_items", "track_media_refs" })
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM {table}"));
+
+        File.Delete(mediaRoot);
+        using var retry = await PostImagesAsync(host.AuthenticatedClient, path, "media-failure", new { areaId }, Png(2));
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+    }
+
+    [Fact]
+    public async Task FailedTrackCommitRemovesTheAlreadyWrittenInitialImage()
+    {
+        await using var host = ImageHost();
+        var areaId = await CreateTrackAreaAsync(host);
+        await using var db = await OpenDbAsync(host);
+        // The deferred constraint fails at commit, after WriteWithMediaAsync has saved the file.
+        await db.ExecuteAsync("""
+            CREATE TABLE test_track_commit_fault (
+                track_id TEXT REFERENCES tracks(id) DEFERRABLE INITIALLY DEFERRED
+            );
+            CREATE TRIGGER test_fail_track_commit AFTER INSERT ON creation_receipts
+                WHEN NEW.operation = 'track'
+            BEGIN
+                INSERT INTO test_track_commit_fault VALUES ('missing-track');
+            END;
+            """);
+
+        using var failed = await PostImagesAsync(host.AuthenticatedClient, "/api/v1/tracks",
+            "commit-failure", new { areaId }, Png(1));
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        await AssertNoTrackCreationAsync(db);
+        var mediaRoot = Path.Combine(host.DataDir, "media");
+        Assert.True(Directory.Exists(mediaRoot));
+        Assert.Empty(Directory.EnumerateFiles(mediaRoot, "*", SearchOption.AllDirectories));
+    }
+
+    private static async Task AssertNoTrackCreationAsync(SqliteConnection db)
+    {
+        foreach (var table in new[] { "tracks", "reports", "agent_sessions", "session_turns", "session_messages", "session_items", "track_media_refs" })
+            Assert.Equal(0, await db.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM {table}"));
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM creation_receipts WHERE operation = 'track'"));
+    }
+
+    private static async Task<string> CreateTrackAreaAsync(PergaHostTestCluster host)
+    {
+        using var created = await host.AuthenticatedClient.PostAsJsonAsync("/api/v1/areas",
+            new { name = "Initial Track images", defaultCwd = host.DataDir });
+        created.EnsureSuccessStatusCode();
+        return (await created.Content.ReadFromJsonAsync<AreaDto>(PergaJsonDefaults.ApiOptions))!.Id;
+    }
+
     [Fact]
     public async Task ImageOnlyMessageAndFirstPromptReplayAndRemainReadableAfterRestart()
     {
@@ -312,7 +458,7 @@ public sealed class ImageAttachmentHttpTests
             [EnumeratorCancellation] CancellationToken token)
         {
             yield return new UnifiedAgentEvent.TurnAccepted("provider-turn");
-            if (input.Prompt == "running")
+            if (input.Prompt.WithoutReportState() == "running")
             {
                 started.TrySetResult();
                 await release.Task.WaitAsync(token);
@@ -355,7 +501,7 @@ public sealed class ImageAttachmentHttpTests
 
         await host.Services.GetRequiredService<IPergaKernel>().WaitForTrackIdleAsync(trackId, ct);
         var inputs = host.AgentRuntime.ExecutedTurns.Select(turn => turn.Input).ToArray();
-        Assert.Equal(["running", "image prompt", "text prompt"], inputs.Select(input => input.Prompt));
+        Assert.Equal(["running", "image prompt", "text prompt"], inputs.Select(input => input.Prompt.WithoutReportState()));
         Assert.Null(inputs[2].Attachments);
         var store = host.Services.GetRequiredService<ITrackStore>();
         var turns = await store.ListSessionTurnsAsync(sessionId, ct);
@@ -379,7 +525,7 @@ public sealed class ImageAttachmentHttpTests
                 yield break;
             }
             yield return new UnifiedAgentEvent.TurnAccepted("provider-turn");
-            if (input.Prompt == "running")
+            if (input.Prompt.WithoutReportState() == "running")
             {
                 started.TrySetResult();
                 await release.Task.WaitAsync(token);

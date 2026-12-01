@@ -1,9 +1,3 @@
-/* The directory browser's visual layer (#1228). Everything a control already
-   owns — the field, the buttons, their states — is astryx's and is deliberately
-   absent here. What is left is the surface those controls sit on: the header's
-   two columns, the scrolling option list, and the rows, which are local markup
-   because a `role="listbox"` driven by `aria-activedescendant` is the one shape
-   astryx has no component for. */
 @layer ui {
   .browser {
     display: flex;
@@ -19,15 +13,10 @@
     align-items: center;
   }
 
-  /* `className` lands on astryx's input wrapper, so the input itself is a
-     descendant. The `ui` layer sorts after `astryx` in entry.css, which is why
-     one declaration wins over the component's own `--font-family-body` without
-     a specificity fight. Mono is not decoration here: a path is read by its
-     separators, and a proportional font puts every `/` at a different offset
-     down a list of them. */
-  .path input {
-    font-family: var(--font-mono);
-    font-size: var(--font-step-3-size);
+  /* Paths use a fixed column width for each separator. */
+  .path {
+    font: var(--type-code-detail);
+    letter-spacing: var(--type-code-detail-tracking);
   }
 
   /* The list is a bounded window, not a growing column: the dialog it lives in

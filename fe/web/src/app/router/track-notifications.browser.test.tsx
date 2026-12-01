@@ -15,7 +15,7 @@ it.each([1200, 390])('acknowledges a conversation update through the status entr
   const track = fixtureTrack('project', { areaId: 'project-area', leadSessionId: 'project-planner' });
   const planner = fixtureSession('project-planner', track.id, { isLead: true, title: 'Project conversation', lastNotifiableTurnAtMs: 20 });
   const mount = () => renderDailyFixture({ initial: '/track/project', receipts, reply: request => {
-    if (request.path === '/api/v1/tracks/project') return { status: 200, statusText: 'OK', body: fixtureSnapshot(track, [planner]) };
+    if (request.path === '/api/v1/tracks/project') return { status: 200, statusText: 'OK', body: fixtureSnapshot(track, [planner], fixtureReport('# Project report')) };
     if (request.path.includes('/project-planner/items?')) return { status: 200, statusText: 'OK', body: sessionPage(planner) };
     return undefined;
   } });

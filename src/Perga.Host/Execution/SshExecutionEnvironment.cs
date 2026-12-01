@@ -25,7 +25,8 @@ public sealed class SshExecutionEnvironment : IExecutionEnvironment
             Destination: config.Port == 22 ? config.Destination : $"{config.Destination}:{config.Port}",
             Removable: config.Removable);
 
-        var transport = new SshSubprocessTransport(config);
+        _terminals = new SshTerminalBridgeClient(config);
+        var transport = new SshSubprocessTransport(config, _terminals.ResolveRemoteBridgeExecutableAsync);
         AgentRuntime = new AgentRuntime(new AgentRuntimeOptions
         {
             NodeExecutablePath = config.OarNodeExecutablePath,
@@ -50,7 +51,6 @@ public sealed class SshExecutionEnvironment : IExecutionEnvironment
 
         Shell = new SshShellCommandRunner(config);
         Files = new SshExecutionFileSystem(config);
-        _terminals = new SshTerminalBridgeClient(config);
         _mcpTunnel = new SshMcpTunnel(config);
     }
 

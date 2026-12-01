@@ -1,3 +1,4 @@
+import { Banner } from '../../ui/banner/public.tsx';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
 
 import { useMutation,useQuery } from '@tanstack/react-query';
@@ -5,7 +6,6 @@ import { useEffect,useMemo } from 'react';
 import type { ReportPreparationPort } from '../../features/report/document/preparation.ts';
 import { TrackPending } from '../../features/track/page/pending.tsx';
 
-import { Banner } from '@astryxdesign/core/Banner';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import {
@@ -28,13 +28,11 @@ useRouteParam
 } from './navigation.ts';
 import { PendingRoute } from './pending-route.tsx';
 
-import type { CardRuntime } from './card-runtime.ts';
 import { TrackRouteBody } from './track-route-body.tsx';
-export function TrackRoute({ transport, unauthorized, cardRuntime, recentFiles, prepareReport, memoryEnabled = true }: {
+export function TrackRoute({ transport, unauthorized, recentFiles, prepareReport, memoryEnabled = true }: {
   prepareReport: ReportPreparationPort;
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
-  cardRuntime: CardRuntime;
   recentFiles: RecentFileHistory;
   memoryEnabled?: boolean;
 
@@ -84,6 +82,7 @@ export function TrackRoute({ transport, unauthorized, cardRuntime, recentFiles, 
       transport={transport}
       unauthorized={unauthorized}
       snapshot={detail.data}
+      snapshotReady={detail.isSuccess && detail.fetchStatus === 'idle'}
       memoryAreaId={memoryEnabled ? memoryAreaId : false}
       showWorkspaceIsolation={!isMemoryTrack}
       mobileReportTitleOnScroll={!isMemoryTrack}
@@ -101,7 +100,6 @@ export function TrackRoute({ transport, unauthorized, cardRuntime, recentFiles, 
         : detail.data.workspacePreparation === 'pending'
         ? <LoadingStatus>Preparing the workspace.</LoadingStatus>
         : undefined}
-      cardRuntime={cardRuntime}
       recentFiles={recentFiles}
     />
   );

@@ -47,18 +47,11 @@
   }
 
   /* Anchored Popover surface for Scheme A floating card above the composer meta bar. */
-  .popoverSurface {
-    border-radius: calc(var(--radius-lg) + var(--space-1));
-    background: var(--bg);
-    box-shadow: var(--shadow-float);
-    overflow: hidden;
-  }
-
   .floatingCard {
     max-block-size: min(58dvh, 26rem);
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    background: var(--paper);
     color: var(--text);
     overflow: hidden;
   }
@@ -150,6 +143,10 @@
     background: var(--selection-bg);
   }
 
+  .groupItemSelected:has(> :is(.modelRow, .permissionRow):is(:hover, :focus-visible)) {
+    background: var(--selection-hover-bg);
+  }
+
   .modelRow {
     display: flex;
     align-items: center;
@@ -162,11 +159,6 @@
     color: var(--text);
     text-align: start;
     cursor: pointer;
-  }
-
-  .modelRow:hover,
-  .modelRow:focus-visible {
-    background: var(--overlay-hover);
   }
 
   .modelIcon {
@@ -234,8 +226,7 @@
     cursor: pointer;
   }
 
-  .permissionRow:hover,
-  .permissionRow:focus-visible {
+  .groupItem:not(.groupItemSelected) > :is(.modelRow, .permissionRow):is(:hover, :focus-visible) {
     background: var(--overlay-hover);
   }
 

@@ -1,15 +1,13 @@
-import { Heading as AstryxHeading } from '@astryxdesign/core/Heading';
-import { List as AstryxList, ListItem as AstryxListItem } from '@astryxdesign/core/List';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
-import { Text as AstryxText } from '@astryxdesign/core/Text';
-import type { ReactNode } from 'react';
+import { List, ListItem } from '../../ui/list/public.tsx';
+import { StatusDot } from '../../ui/activity-indicator/public.tsx';
+import { useId, type ReactNode } from 'react';
 
-import { settingsSection, type SettingsSection } from './navigation.tsx';
+import { settingsSection, type SettingsSection as SectionId } from './navigation.tsx';
 import styles from './settings.module.css';
 
 /** A pane: its heading, one sentence saying what the group is for, and its rows. */
 export function SettingsPane({ category, lede: ledeOverride, children }: Readonly<{
-  category: SettingsSection;
+  category: SectionId;
   lede?: string;
   children: ReactNode;
 }>) {
@@ -19,31 +17,48 @@ export function SettingsPane({ category, lede: ledeOverride, children }: Readonl
   return (
     <section className={styles.group} aria-labelledby={headingId}>
       <header className={styles.paneHeader}>
-        <AstryxHeading level={3} id={headingId} className={styles.categoryHeading}>{label}</AstryxHeading>
-        {lede !== undefined && <AstryxText as="p" color="secondary">{lede}</AstryxText>}
+        <h3 id={headingId} className={styles.categoryHeading}>{label}</h3>
+        {lede !== undefined && <p className={styles.lede}>{lede}</p>}
       </header>
       {children}
     </section>
   );
 }
 
-/** The rows of a pane. Hairlines between them and nothing else. */
-export function SettingsList({ children, density = 'balanced', className }: Readonly<{
+export function SettingsSection({ title, headingAction, meta, busy, children }: Readonly<{
+  title: string;
+  headingAction?: ReactNode;
+  meta?: ReactNode;
+  busy?: boolean;
   children: ReactNode;
-  density?: 'compact' | 'balanced';
-  className?: string;
 }>) {
-  return <AstryxList hasDividers density={density} className={className === undefined ? styles.list : `${styles.list} ${className}`}>{children}</AstryxList>;
+  const headingId = useId();
+  return (
+    <section className={styles.settingsSection} aria-labelledby={headingId} aria-busy={busy || undefined}>
+      <header className={styles.sectionHeader}>
+        <div className={styles.sectionHeading}>
+          <h4 id={headingId} className={styles.eyebrow}>{title}</h4>
+          {headingAction}
+        </div>
+        {meta}
+      </header>
+      {children}
+    </section>
+  );
 }
 
-/** Inline status mark with an official StatusDot shared across Planners and About. */
+export function SettingsList({ children }: Readonly<{ children: ReactNode }>) {
+  return <List hasDividers>{children}</List>;
+}
+
+/** Inline status mark with a dot shared across Planners and About. */
 export function SettingStatus({ label, variant }: Readonly<{
   label: string;
   variant: 'success' | 'warning' | 'neutral';
 }>) {
   return (
     <span className={styles.statusIndicator} data-nc-status-tone={variant}>
-      <StatusDot className={styles.statusDot} variant={variant} label={label} aria-hidden="true" />
+      <StatusDot tone={variant === 'warning' ? 'attention' : variant} />
       <span>{label}</span>
     </span>
   );
@@ -61,9 +76,9 @@ export function SettingRow({
   stackControlOnMobile?: boolean;
 }>) {
   return (
-    <AstryxListItem
+    <ListItem
       className={`${styles.row} ${stackControlOnMobile ? styles.controlRow : ''}`}
-      label={title}
+      label={<span className={styles.rowTitle}>{title}</span>}
       description={description}
       startContent={startContent}
       endContent={control}
