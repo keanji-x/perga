@@ -7,14 +7,14 @@ public enum TermActionKind { Text, Keys, Paste, Submit }
 
 public sealed record TermEnsureRequest(
     string TerminalId,
-    string Program,
+    string? Program,
     IReadOnlyList<string> Args,
     string Cwd,
     IReadOnlyDictionary<string, string> Env,
     ushort Cols = 120,
     ushort Rows = 40);
 
-public sealed record TermEnsureResult(string TerminalId, int Pid, bool Created);
+public sealed record TermEnsureResult(string TerminalId, int Pid, bool Created, string? Program = null);
 
 public sealed record TerminalCursor(uint Column, uint Row, bool Visible);
 

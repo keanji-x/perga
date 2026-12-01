@@ -329,6 +329,7 @@ struct SessionState {
 
 pub struct ManagedTerminal {
     terminal_id: String,
+    program: String,
     pid: i32,
     state: Mutex<SessionState>,
     writer: AsyncMutex<Option<Box<dyn Write + Send>>>,
@@ -341,7 +342,7 @@ pub struct ManagedTerminal {
 #[derive(Clone, Debug)]
 pub struct EnsureSpec {
     pub terminal_id: String,
-    pub program: String,
+    pub program: Option<String>,
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub env: BTreeMap<String, String>,
@@ -352,6 +353,7 @@ pub struct EnsureSpec {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnsureOutcome {
     pub terminal_id: String,
+    pub program: String,
     pub pid: i32,
     pub created: bool,
 }
@@ -371,7 +373,13 @@ pub struct KillOutcome {
 }
 
 impl ManagedTerminal {
-    fn start(terminal_id: String, cols: u16, rows: u16, spawned: SpawnedPty) -> Result<Arc<Self>> {
+    fn start(terminal_id: String, spec: PtySpawnSpec, spawned: SpawnedPty) -> Result<Arc<Self>> {
+        let PtySpawnSpec {
+            program,
+            cols,
+            rows,
+            ..
+        } = spec;
         let view = TerminalView::new(cols, rows, [220, 220, 220], [15, 20, 24])?;
         let pid = spawned.pid.and_then(|p| i32::try_from(p).ok()).unwrap_or(0);
         let (revisions_tx, _) = watch::channel(0u64);
@@ -380,6 +388,7 @@ impl ManagedTerminal {
 
         let session = Arc::new(Self {
             terminal_id,
+            program,
             pid,
             state: Mutex::new(SessionState {
                 view,
@@ -441,6 +450,15 @@ impl ManagedTerminal {
 
     pub fn pid(&self) -> i32 {
         self.pid
+    }
+
+    fn ensure_outcome(&self, created: bool) -> EnsureOutcome {
+        EnsureOutcome {
+            terminal_id: self.terminal_id.clone(),
+            program: self.program.clone(),
+            pid: self.pid,
+            created,
+        }
     }
 
     fn ingest_pty_output(&self, chunk: &[u8]) {
@@ -752,6 +770,50 @@ impl Default for SessionManager {
     }
 }
 
+async fn account_shell() -> Result<String> {
+    #[cfg(all(target_os = "linux", target_env = "musl"))]
+    if let Some(shell) = system_account_shell().await {
+        return Ok(shell);
+    }
+    // Account lookup can call a directory service. Keep it off the async executor.
+    tokio::task::spawn_blocking(|| {
+        use nix::unistd::{User, getuid};
+        User::from_uid(getuid())
+            .ok()
+            .flatten()
+            .and_then(|account| executable_shell(&account.shell).map(str::to_owned))
+            .unwrap_or_else(|| "/bin/sh".into())
+    })
+    .await
+    .context("account shell lookup failed")
+}
+
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+async fn system_account_shell() -> Option<String> {
+    // The static release cannot load the host's NSS modules. Let the system tool query them.
+    let mut getent = tokio::process::Command::new("/usr/bin/getent");
+    getent
+        .args(["passwd", &rustix::process::getuid().as_raw().to_string()])
+        .env_clear()
+        .kill_on_drop(true);
+    let result = tokio::time::timeout(Duration::from_secs(2), getent.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    let record = String::from_utf8(result.stdout).ok()?;
+    let shell = record.lines().next()?.split(':').nth(6)?;
+    executable_shell(Path::new(shell)).map(str::to_owned)
+}
+
+fn executable_shell(path: &Path) -> Option<&str> {
+    let shell = path.to_str()?;
+    (path.is_absolute() && rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok())
+        .then_some(shell)
+}
+
 impl SessionManager {
     pub fn new(backend: Arc<dyn PtyBackend>) -> Self {
         Self {
@@ -766,13 +828,8 @@ impl SessionManager {
     }
 
     pub async fn ensure(&self, spec: EnsureSpec) -> Result<EnsureOutcome> {
-        let mut guard = self.sessions.lock().await;
-        if let Some(existing) = guard.get(&spec.terminal_id) {
-            return Ok(EnsureOutcome {
-                terminal_id: spec.terminal_id,
-                pid: existing.pid(),
-                created: false,
-            });
+        if let Some(existing) = self.get(&spec.terminal_id).await {
+            return Ok(existing.ensure_outcome(false));
         }
 
         ensure!(
@@ -780,7 +837,9 @@ impl SessionManager {
             "terminal_id is required"
         );
         ensure!(
-            !spec.program.trim().is_empty() && !spec.program.contains('\0'),
+            spec.program
+                .as_ref()
+                .is_none_or(|program| { !program.trim().is_empty() && !program.contains('\0') }),
             "program must be a non-empty string without NUL bytes"
         );
         ensure!(
@@ -806,24 +865,33 @@ impl SessionManager {
             );
         }
 
+        let mut env = spec.env;
+        let program = match spec.program {
+            Some(program) => program,
+            None => {
+                let shell = account_shell().await?;
+                env.entry("SHELL".into()).or_insert_with(|| shell.clone());
+                shell
+            }
+        };
         let spawn_spec = PtySpawnSpec {
-            program: spec.program,
+            program,
             args: spec.args,
             cwd: spec.cwd,
-            env: spec.env,
+            env,
             cols: spec.cols,
             rows: spec.rows,
         };
+        let mut guard = self.sessions.lock().await;
+        // Another request may have created this terminal while the account lookup ran.
+        if let Some(existing) = guard.get(&spec.terminal_id) {
+            return Ok(existing.ensure_outcome(false));
+        }
         let spawned = self.backend.spawn(&spawn_spec)?;
-        let managed =
-            ManagedTerminal::start(spec.terminal_id.clone(), spec.cols, spec.rows, spawned)?;
-        let pid = managed.pid();
-        guard.insert(spec.terminal_id.clone(), managed);
-        Ok(EnsureOutcome {
-            terminal_id: spec.terminal_id,
-            pid,
-            created: true,
-        })
+        let managed = ManagedTerminal::start(spec.terminal_id.clone(), spawn_spec, spawned)?;
+        let outcome = managed.ensure_outcome(true);
+        guard.insert(spec.terminal_id, managed);
+        Ok(outcome)
     }
 }
 

@@ -45,6 +45,7 @@ public sealed class TerminalBridgeE2ETests
 
             var created = await udsClient.EnsureAsync(ensureReq, ct);
             Assert.Equal("t_e2e_1", created.TerminalId);
+            Assert.Equal("/bin/sh", created.Program);
             Assert.True(created.Created);
             Assert.True(created.Pid > 0);
 
@@ -52,6 +53,16 @@ public sealed class TerminalBridgeE2ETests
             Assert.Equal("t_e2e_1", duplicate.TerminalId);
             Assert.False(duplicate.Created);
             Assert.Equal(created.Pid, duplicate.Pid);
+            Assert.Equal(created.Program, duplicate.Program);
+
+            var defaultShell = await udsClient.EnsureAsync(ensureReq with
+            {
+                TerminalId = "t_default_shell",
+                Program = null,
+                Args = ["-c", "echo shell_ready"]
+            }, ct);
+            Assert.True(defaultShell.Created);
+            Assert.True(Path.IsPathRooted(Assert.IsType<string>(defaultShell.Program)));
 
             // 2. Submit command and ObserveAsync with TermWaitMode.Text.
             var submitAck = await udsClient.SendActionAsync(

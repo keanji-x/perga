@@ -91,7 +91,7 @@ public sealed partial class TrackActor
                 }
 
                 var terminalId = $"trm_{Guid.NewGuid():N}";
-                var program = string.IsNullOrWhiteSpace(req.Program) ? "/bin/bash" : req.Program!;
+                var program = string.IsNullOrWhiteSpace(req.Program) ? null : req.Program;
                 var ensureReq = new TermEnsureRequest(
                     TerminalId: terminalId,
                     Program: program,
@@ -101,7 +101,7 @@ public sealed partial class TrackActor
                     Cols: req.Cols,
                     Rows: req.Rows);
 
-                await actor.EffectiveTerminalClient.EnsureAsync(ensureReq, ct).ConfigureAwait(false);
+                var ensured = await actor.EffectiveTerminalClient.EnsureAsync(ensureReq, ct).ConfigureAwait(false);
 
                 var now = actor.NowMs();
                 var terminal = new TerminalDto(
@@ -110,7 +110,7 @@ public sealed partial class TrackActor
                     SessionId: callerSessionId,
                     IdempotencyKey: req.IdempotencyKey,
                     Title: string.IsNullOrWhiteSpace(req.Title) ? "Terminal" : req.Title!,
-                    Program: program,
+                    Program: ensured.Program ?? program,
                     Cwd: effectiveCwd,
                     Status: TerminalStatus.Running,
                     ExitCode: null,

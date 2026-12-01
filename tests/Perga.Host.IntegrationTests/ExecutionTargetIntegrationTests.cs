@@ -850,6 +850,7 @@ public sealed class ExecutionTargetIntegrationTests
                 Assert.Equal(HttpStatusCode.Created, termResp.StatusCode);
                 var termDto = await termResp.Content.ReadFromJsonAsync<TerminalDto>(PergaJsonDefaults.ApiOptions);
                 Assert.NotNull(termDto);
+                Assert.Equal("/usr/bin/fish", termDto.Program);
                 Assert.Equal(1, jasperTerminals.EnsureCalls);
                 var resolvedTermClient = await kernel.ResolveTerminalClientAsync(termDto!.Id);
                 Assert.Same(jasperTerminals, resolvedTermClient);
@@ -1191,7 +1192,7 @@ public sealed class ExecutionTargetIntegrationTests
         public Task<TermEnsureResult> EnsureAsync(TermEnsureRequest req, CancellationToken ct)
         {
             EnsureCalls++;
-            return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 9001, Created: true));
+            return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 9001, Created: true, Program: req.Program ?? "/usr/bin/fish"));
         }
 
         public Task<TermObserveResult> ObserveAsync(TermObserveRequest req, CancellationToken ct) =>

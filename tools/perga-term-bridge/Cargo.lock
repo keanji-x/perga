@@ -742,6 +742,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "nix",
  "portable-pty",
  "rmux-core",
  "rmux-proto",

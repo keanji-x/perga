@@ -109,17 +109,20 @@ public sealed class TerminalBridgeClient : ITerminalBridgeClient
 
         var wireParams = new EnsureParamsWire(
             req.TerminalId,
-            req.Program,
+            // Older bridges ignore use_account_shell and still need their original default.
+            req.Program ?? "/bin/bash",
             req.Args,
             req.Cwd,
             req.Env,
             req.Cols,
-            req.Rows);
+            req.Rows,
+            UseAccountShell: req.Program is null ? true : null);
 
         var wireResult = await InvokeRpcAsync<EnsureParamsWire, EnsureResultWire>("term.ensure", wireParams, ct)
             .ConfigureAwait(false);
 
-        return new TermEnsureResult(wireResult.TerminalId, wireResult.Pid, wireResult.Created);
+        var program = wireResult.Program ?? (wireResult.Created ? wireParams.Program : null);
+        return new TermEnsureResult(wireResult.TerminalId, wireResult.Pid, wireResult.Created, program);
     }
 
     public async Task<TermObserveResult> ObserveAsync(TermObserveRequest req, CancellationToken ct)
@@ -459,9 +462,10 @@ public sealed class TerminalBridgeClient : ITerminalBridgeClient
         string Cwd,
         IReadOnlyDictionary<string, string> Env,
         ushort Cols,
-        ushort Rows);
+        ushort Rows,
+        bool? UseAccountShell);
 
-    private sealed record EnsureResultWire(string TerminalId, int Pid, bool Created);
+    private sealed record EnsureResultWire(string TerminalId, int Pid, bool Created, string? Program);
 
     private sealed record ObserveParamsWire(
         string TerminalId,
