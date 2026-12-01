@@ -61,12 +61,15 @@ export function ComposerInput({
   const dismissed = useRef<DismissedWord | null>(null);
   const [pastes, setPastes] = useState<readonly Paste[]>([]);
   const [query, setQuery] = useState<Query | null>(null);
-  const [answer, setAnswer] = useState<{ query: Query; trigger: ComposerTrigger; options: readonly ComposerOption[] } | null>(null);
+  const [answer, setAnswer] = useState<{
+    query: Query; trigger: ComposerTrigger; options: readonly ComposerOption[]; failed: boolean;
+  } | null>(null);
   const [highlighted, setHighlighted] = useState(0);
   const trigger = disabled ? undefined : triggers.find(candidate => candidate.character === query?.character);
   const open = query !== null && trigger !== undefined;
-  const options = open && answer?.query === query && answer.trigger === trigger ? answer.options : undefined;
-  const loading = open && options === undefined;
+  const currentAnswer = open && answer?.query === query && answer.trigger === trigger ? answer : undefined;
+  const options = currentAnswer?.options;
+  const loading = open && currentAnswer === undefined;
 
   useLayoutEffect(() => {
     const field = editor.current!;
@@ -83,14 +86,14 @@ export function ComposerInput({
   useEffect(() => {
     if (query === null || trigger === undefined) return;
     let current = true;
-    const publishAnswer = (items: readonly ComposerOption[]) => {
+    const publishAnswer = (items: readonly ComposerOption[], failed = false) => {
       if (current) {
-        setAnswer({ query, trigger, options: [...groupOptions(items, option => option.group).values()].flat() });
+        setAnswer({ query, trigger, options: [...groupOptions(items, option => option.group).values()].flat(), failed });
         setHighlighted(0);
       }
     };
     const result = trigger.search(query.text);
-    if (result instanceof Promise) void result.then(publishAnswer, () => publishAnswer([]));
+    if (result instanceof Promise) void result.then(publishAnswer, () => publishAnswer([], true));
     else publishAnswer(result);
     return () => {
       current = false;
@@ -306,7 +309,9 @@ export function ComposerInput({
     {open && <ComposerSuggestions side={suggestionSide} editor={editor} id={menuId} label={trigger.menuLabel}
       options={options ?? []} highlighted={highlighted} onHighlight={setHighlighted} onPick={pick} onDismiss={() => setQuery(null)}>
       {loading ? <div className={styles.optionHeading} role="status">Searching…</div>
-        : options?.length === 0 ? <div data-nc-empty-state="">{trigger.empty ?? <div className={styles.optionHeading}>No results</div>}</div> : null}
+        : options?.length === 0 ? <div data-nc-empty-state="">
+          {(currentAnswer?.failed ? trigger.error : undefined) ?? trigger.empty ?? <div className={styles.optionHeading}>No results</div>}
+        </div> : null}
     </ComposerSuggestions>}
   </div>;
 }

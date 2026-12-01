@@ -21,7 +21,9 @@ import { useFileOpenRequests } from '../providers/connection-status.tsx';
 import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
 import { runOperation } from '../providers/query-operation.ts';
 import type { RecentFileHistory } from '../providers/recent-files.ts';
-import { trackFileIndexQueryOptions, trackFileLookupStaleTime, trackFileSupplementQueryOptions } from '../providers/track-file-search.ts';
+import {
+  trackFileLookupStaleTime, trackWorkspaceFileSearch, workspaceFileIndexQueryOptions, workspaceFileSupplementQueryOptions,
+} from '../providers/track-file-search.ts';
 import { useRouteFileBackPath, useRouteFileLine, useRouteFilePath, useTrackFileNavigation, type TrackRouteAlias } from './navigation.ts';
 import { modalIsOpen, useCommandShortcut } from './search-interaction.ts';
 import { useTrackFileView } from './track-view-state.tsx';
@@ -40,10 +42,11 @@ function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery
   const directory = mode.kind === 'directory' ? mode.directory : null;
   const term = mode.kind === 'search' ? mode.query : '';
   const deferredTerm = useDeferredValue(term);
-  const index = useQuery(trackFileIndexQueryOptions(transport, unauthorized, trackId));
+  const search = trackWorkspaceFileSearch(trackId);
+  const index = useQuery(workspaceFileIndexQueryOptions(transport, unauthorized, search));
   const needsSupplement = index.data?.truncated === true && deferredTerm !== '';
   const supplement = useQuery({
-    ...trackFileSupplementQueryOptions(transport, unauthorized, trackId, needsSupplement ? deferredTerm : ''),
+    ...workspaceFileSupplementQueryOptions(transport, unauthorized, search, needsSupplement ? deferredTerm : ''),
     enabled: needsSupplement,
     placeholderData: keepPreviousData,
   });

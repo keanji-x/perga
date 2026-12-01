@@ -21,6 +21,8 @@ export type MentionSuggestion = Readonly<{
   chip: string;
   /** The exact text the message carries for this pick, from its candidate producer. */
   insert: string;
+  /** A directory pick replaces the editable query and opens its children. */
+  continueQuery?: true;
 }>;
 
 /** The `@` source's port: the ranked suggestions for the text typed after `@`, type prefix included, abandoned when `signal` aborts. */
@@ -48,12 +50,25 @@ function prefixKind(char: string): MentionKind | null {
 }
 
 export function mentionQueryOf(typed: string): MentionQuery {
-  const file = /^file[:：]/i.exec(typed);
+  const file = fileMentionPrefix.exec(typed);
   if (file !== null) return { kind: 'file', text: typed.slice(file[0].length) };
   const memory = /^(?:memory|mem)(?:[:：](.*)|$)/i.exec(typed);
   if (memory !== null) return { kind: 'memory', text: memory[1] ?? '' };
   const kind = prefixKind(typed.charAt(0));
   return kind === null ? { kind, text: typed } : { kind, text: typed.slice(1) };
+}
+
+const fileMentionPrefix = /^file[:：]/i;
+
+/** File-only queries own the rest of their line, including spaces in names. */
+export function fileMentionQueryStart(prefix: string): number {
+  const lineStart = Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) + 1;
+  const line = prefix.slice(lineStart);
+  for (const match of line.matchAll(/(?:^|\s)@/g)) {
+    const start = match.index + match[0].length - 1;
+    if (fileMentionPrefix.test(line.slice(start + 1))) return lineStart + start;
+  }
+  return -1;
 }
 
 /** A persisted message keeps the server address, not the composer's transient chip metadata. */

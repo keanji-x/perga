@@ -266,6 +266,26 @@ it('finds paths beyond a truncated workspace index when filtering mentions to fi
   ]);
 });
 
+it('lists a Track-relative directory without reading files and inserts its canonical absolute path in chat', async () => {
+  await page.viewport(1280, 800);
+  const { requests } = fileFixture({ reply(request) {
+    const url = new URL(request.path, 'https://fixture.invalid');
+    if (!url.pathname.endsWith('/files') || url.searchParams.get('path') !== 'logs/..'
+      || url.searchParams.get('directoryOnly') !== 'true') return undefined;
+    return { status: 200, statusText: 'OK', body: {
+      relativePath: 'actual', absolutePath: '/tmp/actual', isDirectory: true,
+      entries: [{ name: 'server.log', relativePath: 'actual/server.log', isDirectory: false }],
+    } };
+  } });
+  await openComposer();
+  await userEvent.type(composer(), 'Inspect @file:logs/../server');
+  await page.getByRole('listbox', { name: 'Mention' }).getByRole('option', { name: /server\.log/ }).click({ timeout: 5000 });
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => requests.find(request => request.path.endsWith('/messages'))?.body)
+    .toMatchObject({ content: 'Inspect `/tmp/actual/server.log`' });
+  expect(requests.some(request => request.path.includes('/files/raw'))).toBe(false);
+});
+
 it('settles mentions offline and lets Quick Open recover on reconnect', async () => {
   await page.viewport(1280, 800);
   fileFixture({ reply(request) {

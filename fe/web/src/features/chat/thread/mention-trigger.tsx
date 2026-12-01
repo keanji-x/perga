@@ -7,7 +7,7 @@ import { Icon } from '../../../ui/icon/public.tsx';
 
 import { useMemo, useRef } from 'react';
 
-import type { MentionKind, MentionSearch, MentionSuggestion } from '../../../../../core/domain/mentions.ts';
+import { fileMentionQueryStart, mentionQueryOf, type MentionKind, type MentionSearch, type MentionSuggestion } from '../../../../../core/domain/mentions.ts';
 import styles from './mention-trigger.module.css';
 
 /** Group headings follow the order of the returned suggestions. */
@@ -47,7 +47,7 @@ type MentionSource = Readonly<{
 function categoryItems(suggestions: readonly MentionSuggestion[], memoryEnabled: boolean, filesEnabled: boolean): MentionItem[] {
   return ([
     { kind: 'template', label: 'Templates', detail: 'Track starting point', prefix: '@:' },
-    { kind: 'file', label: 'Files', detail: 'Workspace paths', prefix: '@file:' },
+    { kind: 'file', label: 'Files', detail: 'Search or browse paths', prefix: '@file:' },
     { kind: 'plugin', label: 'Plugins', detail: 'Plugin guides', prefix: '@+' },
     { kind: 'tag', label: 'Tags', detail: 'Group of tracks', prefix: '@#' },
     { kind: 'track', label: 'Tracks', detail: 'Full report', prefix: '@/' },
@@ -99,7 +99,7 @@ export function createMentionSource(search: MentionSearch, delayMs: number, memo
       cancel();
       const attempt: Attempt = { timer: null, controller: new AbortController() };
       current = attempt;
-      return new Promise<MentionItem[]>((resolve) => {
+      return new Promise<MentionItem[]>((resolve, reject) => {
         const answer = (items: MentionItem[]) => {
           if (current === attempt) resolve(items);
         };
@@ -107,7 +107,13 @@ export function createMentionSource(search: MentionSearch, delayMs: number, memo
           attempt.timer = null;
           search(query, attempt.controller.signal).then(
             (suggestions) => { answer(query === '' ? categoryItems(suggestions, memoryEnabled, filesEnabled) : suggestions.map((suggestion) => itemOf(suggestion))); },
-            () => { answer(query === '' ? categoryItems([], memoryEnabled, filesEnabled) : []); },
+            (error: unknown) => {
+              if (current !== attempt) return;
+              if (filesEnabled && mentionQueryOf(query).kind === 'file') {
+                reject(error instanceof Error ? error : new Error('File lookup failed.', { cause: error }));
+              }
+              else answer(query === '' ? categoryItems([], memoryEnabled, filesEnabled) : []);
+            },
           );
         }, delayMs);
       });
@@ -121,7 +127,10 @@ function MentionRow({ suggestion, preview }: { suggestion: MentionSuggestion; pr
       {preview && <span className={styles.itemMarker} aria-hidden="true">
         {ITEM_MARKER[suggestion.kind]}
       </span>}
-      <span className={styles.label}>{preview && suggestion.kind === 'tag' ? suggestion.label.slice(1) : suggestion.label}</span>
+      {suggestion.continueQuery === true && <Icon name="folder" size="xs" />}
+      <span className={styles.label}>{preview && suggestion.kind === 'tag' ? suggestion.label.slice(1) : suggestion.label}
+        {suggestion.continueQuery === true ? '/' : null}
+      </span>
       {suggestion.detail !== null && <span className={styles.detail}>{suggestion.detail}</span>}
     </span>
   );
@@ -143,31 +152,37 @@ function MoreRow({ category }: { category: MentionCategory }) {
   </span>;
 }
 
-export function mentionTrigger(source: MentionSource): ComposerTrigger {
+export function mentionTrigger(source: MentionSource, filesEnabled = false): ComposerTrigger {
   return {
     character: '@',
     menuLabel: 'Mention',
+    queryStart: filesEnabled ? fileMentionQueryStart : undefined,
     cancel: source.cancel,
     async search(query) {
       return (await source.search(query)).map(({ id, label, auxiliaryData: data }) => 'category' in data
         ? { id, label, content: data.more ? <MoreRow category={data.category} /> : <CategoryRow category={data.category} />,
           replacement: { text: data.category.prefix, continueQuery: true } }
         : { id, label, group: data.group, content: <MentionRow suggestion={data.suggestion} preview={data.preview} />,
-          replacement: mentionToken(data.suggestion) });
+          replacement: data.suggestion.continueQuery === true
+            ? { text: data.suggestion.insert, continueQuery: true }
+            : mentionToken(data.suggestion) });
     },
     empty: <EmptyState icon={<Icon name="search" />} title="No matches"
       description="Try another keyword or reference type." variant="compact" />,
+    error: filesEnabled ? <EmptyState icon={<Icon name="folder" />} title="Files unavailable"
+      description="Check the directory and try again." variant="compact" /> : undefined,
   };
 }
 
 /** Each new query sees the current scope. Changing workspaces also discards a menu already on screen. */
-export function useMentionTrigger(search: MentionSearch | null, memoryEnabled = true, fileTrackId: string | null = null): ComposerTrigger | undefined {
+export function useMentionTrigger(search: MentionSearch | null, memoryEnabled = true, fileSearch?: MentionSearch): ComposerTrigger | undefined {
   const searchRef = useRef(search);
   searchRef.current = search;
   const enabled = search !== null;
   return useMemo(() => {
     if (!enabled) return undefined;
     const latest: MentionSearch = (query, signal) => searchRef.current?.(query, signal) ?? Promise.resolve([]);
-    return mentionTrigger(createMentionSource(latest, MENTION_SEARCH_DELAY_MS, memoryEnabled, fileTrackId !== null));
-  }, [enabled, memoryEnabled, fileTrackId]);
+    const filesEnabled = fileSearch !== undefined;
+    return mentionTrigger(createMentionSource(latest, MENTION_SEARCH_DELAY_MS, memoryEnabled, filesEnabled), filesEnabled);
+  }, [enabled, memoryEnabled, fileSearch]);
 }

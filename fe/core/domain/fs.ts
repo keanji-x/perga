@@ -26,7 +26,7 @@ export type DirectoryListingWire = z.infer<typeof directoryListingWireSchema>;
 /** `path` omitted starts the walk at the server's `$HOME`; the query key is left off rather than sent empty. */
 export function listDirectoryOperation(
   path?: string,
-  options?: Readonly<{ targetId?: string }>,
+  options?: Readonly<{ targetId?: string; literal?: boolean }>,
 ): ApiOperation<DirectoryListingWire> {
   const base = '/api/v1/fs/listdir';
   const params: string[] = [];
@@ -36,6 +36,7 @@ export function listDirectoryOperation(
   if (options?.targetId !== undefined && options.targetId !== '' && options.targetId !== 'local') {
     params.push(`targetId=${encodeURIComponent(options.targetId)}`);
   }
+  if (options?.literal === true) params.push('literal=true');
   const query = params.length === 0 ? '' : `?${params.join('&')}`;
   return {
     method: 'GET',
@@ -97,23 +98,40 @@ export function searchTrackWorkspaceFilesOperation(
   };
 }
 
+/** Search the workspace the new Track would create for this form selection. */
+export function searchDraftWorkspaceFilesOperation(
+  selection: Readonly<{ areaId: string; cwd: string; targetId: string; workspaceOptionId: string }>,
+  term: string, signal: ApiAbortSignal, limit: number,
+): ApiOperation<WorkspaceFileSearchResultDto> {
+  const { areaId, cwd, targetId, workspaceOptionId } = selection;
+  return {
+    method: 'GET',
+    path: `/api/v1/areas/${encodeURIComponent(areaId)}/workspace-files/search?cwd=${encodeURIComponent(cwd)}&targetId=${encodeURIComponent(targetId)}&workspaceOptionId=${encodeURIComponent(workspaceOptionId)}&q=${encodeURIComponent(term)}&limit=${limit}`,
+    responseSchema: workspaceFileSearchSchema,
+    signal,
+  };
+}
+
 export function listTrackWorkspaceDirectoryOperation(
   trackId: string,
   path?: string,
+  directoryOnly = false,
 ): ApiOperation<DirectoryListingWire> {
-  const query = path === undefined || path === '' ? '' : `?path=${encodeURIComponent(path)}`;
+  const params = path === undefined || path === '' ? [] : [`path=${encodeURIComponent(path)}`];
+  if (directoryOnly) params.push('directoryOnly=true');
+  const query = params.length === 0 ? '' : `?${params.join('&')}`;
+  const workspaceDirectorySchema = workspaceFileResultDtoSchema.extend({ absolutePath: z.string().optional() });
   return {
     method: 'GET',
     path: `/api/v1/tracks/${encodeURIComponent(trackId)}/files${query}`,
     responseSchema: z.union([
-      workspaceFileResultDtoSchema.refine(dto => dto.isDirectory, 'Path is not a directory.').transform((dto) => ({
-        path: dto.relativePath,
-        parent: fileParentDirectory(dto.relativePath),
-        entries: (dto.entries ?? []).map((entry) => ({
+      workspaceDirectorySchema.refine(dto => dto.isDirectory, 'Path is not a directory.').transform((dto) => {
+        const directory = directoryOnly ? dto.absolutePath ?? dto.relativePath : dto.relativePath;
+        return { path: directory, parent: fileParentDirectory(directory), entries: (dto.entries ?? []).map(entry => ({
           name: entry.name,
           is_dir: entry.isDirectory,
-        })),
-      })),
+        })) };
+      }),
       directoryListingWireSchema,
     ]),
   };

@@ -1,12 +1,31 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import type { ApiAbortSignal, ApiTransportPort } from '../../../../core/api/types.ts';
+import type { WorkspaceFileSearchResultDto } from '../../../../core/api/generated/wire.ts';
+import type { ApiAbortSignal, ApiOperation, ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { searchTrackWorkspaceFilesOperation } from '../../../../core/domain/fs.ts';
+import { searchDraftWorkspaceFilesOperation, searchTrackWorkspaceFilesOperation } from '../../../../core/domain/fs.ts';
 import { createQuickOpenFileIndex } from '../../../../core/domain/quick-open.ts';
 import { runOperation } from './query-operation.ts';
 
 export const trackFileLookupStaleTime = 15_000;
+
+type WorkspaceFileSearch = Readonly<{
+  key: readonly string[];
+  operation: (term: string, signal: ApiAbortSignal, limit: number) => ApiOperation<WorkspaceFileSearchResultDto>;
+}>;
+
+type DraftWorkspaceSelection = Parameters<typeof searchDraftWorkspaceFilesOperation>[0];
+
+export function trackWorkspaceFileSearch(trackId: string): WorkspaceFileSearch {
+  return { key: ['track', trackId], operation: (term, signal, limit) =>
+    searchTrackWorkspaceFilesOperation(trackId, term, signal, limit) };
+}
+
+export function draftWorkspaceFileSearch(selection: DraftWorkspaceSelection): WorkspaceFileSearch {
+  const { areaId, targetId, cwd, workspaceOptionId } = selection;
+  return { key: ['draft', areaId, targetId, cwd, workspaceOptionId], operation: (term, signal, limit) =>
+    searchDraftWorkspaceFilesOperation(selection, term, signal, limit) };
+}
 
 export function waitForFileSearchPause(signal: ApiAbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -23,12 +42,14 @@ export function waitForFileSearchPause(signal: ApiAbortSignal): Promise<void> {
   });
 }
 
-export function trackFileIndexQueryOptions(transport: ApiTransportPort, unauthorized: UnauthorizedChannel, trackId: string) {
+export function workspaceFileIndexQueryOptions(
+  transport: ApiTransportPort, unauthorized: UnauthorizedChannel, search: WorkspaceFileSearch,
+) {
   return queryOptions({
-    queryKey: ['track-file-index', trackId],
+    queryKey: ['workspace-file-index', ...search.key],
     queryFn: async ({ signal }) => {
       const { paths, truncated } = await runOperation(transport,
-        searchTrackWorkspaceFilesOperation(trackId, '', signal, 20_000), unauthorized);
+        search.operation('', signal, 20_000), unauthorized);
       return { files: createQuickOpenFileIndex(paths), truncated };
     },
     // Try the transport while offline so mentions settle, then refetch Quick Open on reconnect.
@@ -39,15 +60,15 @@ export function trackFileIndexQueryOptions(transport: ApiTransportPort, unauthor
   });
 }
 
-export function trackFileSupplementQueryOptions(
-  transport: ApiTransportPort, unauthorized: UnauthorizedChannel, trackId: string, term: string, debounce = true,
+export function workspaceFileSupplementQueryOptions(
+  transport: ApiTransportPort, unauthorized: UnauthorizedChannel, search: WorkspaceFileSearch, term: string, debounce = true,
 ) {
   return queryOptions({
-    queryKey: ['track-file-search', trackId, term],
+    queryKey: ['workspace-file-search', ...search.key, term],
     queryFn: async ({ signal }) => {
       if (debounce) await waitForFileSearchPause(signal);
       const { paths } = await runOperation(transport,
-        searchTrackWorkspaceFilesOperation(trackId, term, signal, 200), unauthorized);
+        search.operation(term, signal, 200), unauthorized);
       return createQuickOpenFileIndex(paths);
     },
     networkMode: 'offlineFirst',

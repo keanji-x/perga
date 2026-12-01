@@ -418,6 +418,14 @@ export function retryTrackWorkspaceOperation(trackId: string): ApiOperation<unkn
 
 export type TrackWorkspaceOptions = TrackWorkspaceOptionsDto;
 
+/** The create form and its file preview must use the same workspace option. */
+export function selectTrackWorkspaceOption(
+  options: TrackWorkspaceOptions | null | undefined, cwd: string, choice?: Readonly<{ id: string; cwd: string }> | null,
+): string | undefined {
+  if (choice == null) return options?.defaultId ?? undefined;
+  return choice.cwd === cwd ? options?.options.find(option => option.id === choice.id)?.id : undefined;
+}
+
 export function trackWorkspaceOptionsOperation(
   areaId: string,
   cwd?: string,

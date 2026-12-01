@@ -8,7 +8,7 @@ import { prepareReportDocument } from '../../features/report/document/preparatio
 // track's assistant conversation, without an Area candidate context, offers no Report picks.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ApiRequest, ApiTransportPort, ApiTransportResponse } from '../../../../core/api/types.ts';
@@ -31,11 +31,18 @@ const CANDIDATES: MentionCandidates = {
   blocks: [{ label: 'Rollback', block_id: 'b_1a2b', track_title: 'Deploy notes', track_id: 'w9', insert: BLOCK_INSERT }],
 };
 
-function mount(path: string, storedText: string | null = null, pluginDescription = 'Develop issues and publish changes.', running = false, templates: readonly TrackTemplate[] = []) {
+function mount(path: string, storedText: string | null = null, pluginDescription = 'Develop issues and publish changes.', running = false,
+  templates: readonly TrackTemplate[] = [], workspace?: Readonly<{
+    defaultCwd?: string;
+    reply: (request: ApiRequest) => ApiTransportResponse | Promise<ApiTransportResponse> | undefined;
+  }>,
+) {
   const requests: ApiRequest[] = [];
   const ok = (body: unknown): ApiTransportResponse => ({ status: 200, statusText: 'OK', body });
   const transport: ApiTransportPort = { send(request) {
     requests.push(request);
+    const reply = workspace?.reply(request);
+    if (reply !== undefined) return Promise.resolve(reply);
     if (request.path.startsWith('/api/areas/c1/mentions?q=bob')) return Promise.resolve(ok({ tags: [], tracks: [], blocks: [] }));
     if (request.path.startsWith('/api/areas/c1/mentions?')) return Promise.resolve(ok(CANDIDATES));
     if (request.path.includes('/workspace-options')) return Promise.resolve({ status: 200, statusText: 'OK', body: { defaultId: 'direct', options: [{ id: 'direct', label: 'Direct folder', description: 'Use this folder' }] } });
@@ -47,7 +54,7 @@ function mount(path: string, storedText: string | null = null, pluginDescription
     }]));
     if (request.path === '/api/v1/templates') return Promise.resolve(ok(templates.map(template => ({ id: template.id, title: template.title, description: template.description }))));
     if (request.path.startsWith('/api/v1/bootstrap')) return Promise.resolve(ok({ version: 'mentions', providers: [{ provider: 'codex', available: true, models: [] }], areas: [], templates: templates.map(template => ({ id: template.id, title: template.title, description: template.description })) }));
-    if (request.path === '/api/v1/areas') return Promise.resolve(ok([AREA]));
+    if (request.path === '/api/v1/areas') return Promise.resolve(ok([{ ...AREA, defaultCwd: workspace?.defaultCwd }]));
     if (request.path === '/api/v1/areas/c1/tracks?includeClosed=true') return Promise.resolve(ok([TRACK, fixtureTrack('w9', { areaId: 'c1', title: 'Deploy notes' })]));
     if (request.path === '/api/v1/tracks/w1') return Promise.resolve(ok(fixtureSnapshot(TRACK, [PLANNER_CARD, ASSISTANT_ROW])));
     if (request.path === '/api/v1/tracks/w1/sessions') return Promise.resolve(ok([ASSISTANT_ROW]));
@@ -180,4 +187,113 @@ it('loads v1 template documentation after @ and preserves its chip in the first 
     provider: 'codex',
   });
   expect(requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')!.body).toHaveProperty('prompt', 'Use @`template:small-change`\u00a0');
+});
+
+it('finds files in the default workspace before creation and sends the selected relative path', async () => {
+  await page.viewport(1440, 900);
+  const { requests } = mount('/area/c1/new', null, '', false, [], {
+    defaultCwd: '/work/repo',
+    reply(request) {
+      const url = new URL(request.path, 'https://fixture.invalid');
+      if (url.pathname !== '/api/v1/areas/c1/workspace-files/search') return undefined;
+      expect(url.searchParams.get('cwd')).toBe('/work/repo');
+      expect(url.searchParams.get('workspaceOptionId')).toBe('direct');
+      return { status: 200, statusText: 'OK', body: { paths: ['docs/Release Notes.md'], truncated: false } };
+    },
+  });
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  await field.click();
+  await userEvent.keyboard('Review @relnot');
+  await menu().getByRole('option', { name: /Release Notes\.md/ }).click({ timeout: 5000 });
+  expect(field.element().querySelector('[data-nc-composer-token]')?.textContent).toBe('Release Notes.md');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')?.body)
+    .toMatchObject({ cwd: '/work/repo', workspaceOptionId: 'direct', prompt: 'Review `docs/Release Notes.md`\u00a0' });
+});
+
+it('drills into a directory with spaces and selects an absolute file with a line range before creation', async () => {
+  await page.viewport(1440, 900);
+  const { requests } = mount('/area/c1/new', null, '', false, [], {
+    reply(request) {
+      const url = new URL(request.path, 'https://fixture.invalid');
+      if (url.pathname !== '/api/v1/fs/listdir' || url.searchParams.get('literal') !== 'true') return undefined;
+      const path = url.searchParams.get('path');
+      if (path === '/logs') return { status: 200, statusText: 'OK', body: {
+        path: '/logs', parent: '/', entries: [{ name: 'Project notes', isDir: true, isSymlink: false }],
+      } };
+      if (path === '/logs/Project notes') return { status: 200, statusText: 'OK', body: {
+        path: '/logs/Project notes', parent: '/logs', entries: [{ name: 'Release Notes.md', isDir: false, isSymlink: false }],
+      } };
+      return undefined;
+    },
+  });
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  await field.click();
+  await userEvent.keyboard('Review @');
+  await menu().getByRole('option', { name: /^Files\b/ }).click({ timeout: 5000 });
+  await userEvent.keyboard('/logs/pro');
+  await expect.element(menu().getByRole('option', { name: /Project notes/ }), { timeout: 5000 }).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(field).toHaveTextContent('Review @file:/logs/Project notes/');
+  await userEvent.keyboard('Release No:4-7');
+  await expect.element(menu().getByRole('option', { name: /Release Notes\.md/ }), { timeout: 5000 }).toBeVisible();
+  await userEvent.keyboard('{Tab}');
+  expect(field.element().querySelector('[data-nc-composer-token]')?.textContent).toBe('Release Notes.md');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')?.body)
+    .toMatchObject({ prompt: 'Review `/logs/Project notes/Release Notes.md`:4-7\u00a0' });
+});
+
+it('keeps late file candidates from the previous workspace option out of the new-track picker', async () => {
+  await page.viewport(1440, 900);
+  let resolveOlder!: (response: ApiTransportResponse) => void;
+  const older = new Promise<ApiTransportResponse>(resolve => { resolveOlder = resolve; });
+  const { requests } = mount('/area/c1/new', null, '', false, [], {
+    defaultCwd: '/work/repo',
+    reply(request) {
+      const url = new URL(request.path, 'https://fixture.invalid');
+      if (url.pathname.endsWith('/workspace-options')) return { status: 200, statusText: 'OK', body: {
+        defaultId: 'git', options: [{ id: 'git', label: 'Git worktree', description: 'Use the committed tree' },
+          { id: 'direct', label: 'Direct folder', description: 'Use this folder' }],
+      } };
+      if (!url.pathname.endsWith('/workspace-files/search')) return undefined;
+      if (url.searchParams.get('workspaceOptionId') === 'git') return older;
+      return { status: 200, statusText: 'OK', body: { paths: ['docs/Current notes.md'], truncated: false } };
+    },
+  });
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  await field.click();
+  await userEvent.keyboard('Review @file:notes');
+  await expect.poll(() => requests.some(request => request.path.includes('/workspace-files/search?')
+    && request.path.includes('workspaceOptionId=git'))).toBe(true);
+
+  await page.getByRole('button', { name: /^Repo: repo/ }).click();
+  await page.getByRole('menuitem', { name: /^Direct folder/ }).click();
+  await field.fill('Review @file:notes');
+  const current = menu().getByRole('option', { name: /Current notes/ });
+  await expect.element(current).toBeVisible();
+  await act(async () => {
+    resolveOlder({ status: 200, statusText: 'OK', body: { paths: ['docs/Old notes.md'], truncated: false } });
+    await older;
+  });
+  await expect.element(menu().getByRole('option', { name: /Old notes/ })).not.toBeInTheDocument();
+  await current.click();
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks')?.body)
+    .toMatchObject({ workspaceOptionId: 'direct', prompt: 'Review `docs/Current notes.md`\u00a0' });
+});
+
+it('reports an unavailable directory in file mode and can still find Track citations', async () => {
+  await page.viewport(1440, 900);
+  mount('/area/c1/new', null, '', false, [], {
+    reply: request => request.path.startsWith('/api/v1/fs/listdir?')
+      ? { status: 403, statusText: 'Forbidden', body: { code: 'forbidden', message: 'Access denied' } }
+      : undefined,
+  });
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  await field.click();
+  await userEvent.keyboard('@file:/unavailable/notes');
+  await expect.element(menu().getByText('Files unavailable'), { timeout: 5000 }).toBeVisible();
+  await field.fill('@/Deploy');
+  await expect.element(menu().getByRole('option', { name: /Deploy notes/ })).toBeVisible();
 });
