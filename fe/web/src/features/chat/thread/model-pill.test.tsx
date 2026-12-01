@@ -524,15 +524,15 @@ describe('ModelPill', () => {
     expect(within(openMenu()).getByText(/No models available on this account/)).toBeTruthy();
   });
 
-  it('says why an unavailable catalog is empty in the words of its provider', () => {
+  it.each([
+    ['codex', 'codex is not running'],
+    ['claude', CLAUDE_UNAVAILABLE],
+  ] as const)('explains an unavailable %s catalog in the open picker', (provider, message) => {
     const unavailableCatalog = catalog({ models: [], source: 'unavailable', default_source: 'unknown' });
-    const { unmount } = render(<ModelPill provider="codex" groups={[{ provider: 'codex', availability: null, catalog: unavailableCatalog }]} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={vi.fn()} />);
-    /* The menu cannot open while unavailable, but its rows are rendered; the text is what a Codex reader is told. */
-    expect(document.body.textContent).toContain('codex is not running');
-    unmount();
-    render(<ModelPill provider="claude" groups={[{ provider: 'claude', availability: null, catalog: unavailableCatalog }]} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={vi.fn()} />);
-    expect(document.body.textContent).toContain(CLAUDE_UNAVAILABLE);
-    expect(document.body.textContent).not.toContain('codex is not running');
+    render(<ModelPill provider={provider} groups={[
+      { provider, availability: null, catalog: unavailableCatalog, acceptsUnavailableBlankTrack: true },
+    ]} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={vi.fn()} />);
+    expect(within(openMenu()).getByText(message, { exact: false })).toBeTruthy();
   });
 
   it('does not invent a provider compaction warning', () => {

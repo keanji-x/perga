@@ -1,13 +1,13 @@
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { useRender } from '@base-ui/react/use-render';
-import { cloneElement, useId, type AriaAttributes, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, useEffect, useEffectEvent, useId, type AriaAttributes, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 import { overlaySide, type Alignment, type Placement } from '../overlay/placement.ts';
 import { overlayStyles as overlay, useOverlay, useOverlayLift } from '../overlay/surface.ts';
 import { useState } from '../state/public.ts';
 import styles from './tooltip.module.css';
 
 /** Decorates the existing trigger, retaining its ref, events and accessible name. */
-export function Tooltip({ content, children, placement = 'above', alignment = 'center', delay = 200, describe = true, disabled = false }: {
+export function Tooltip({ content, children, placement = 'above', alignment = 'center', delay = 200, describe = true, disabled = false, canOpen }: {
   content: ReactNode;
   children: ReactElement<AriaAttributes>;
   placement?: Placement;
@@ -15,6 +15,7 @@ export function Tooltip({ content, children, placement = 'above', alignment = 'c
   delay?: number;
   describe?: boolean;
   disabled?: boolean;
+  canOpen?: () => boolean;
 }) {
   const [mode, setMode] = useState<'closed' | 'transient' | 'touch'>('closed');
   const id = useId();
@@ -24,6 +25,21 @@ export function Tooltip({ content, children, placement = 'above', alignment = 'c
   const explainOnTap = ariaDisabled === true || ariaDisabled === 'true';
   const surface = useOverlay(showing);
   useOverlayLift(showing, surface);
+  const { trigger } = surface;
+  const hasOpenCheck = canOpen !== undefined;
+  const recheckOpen = useEffectEvent(() => {
+    if (canOpen?.() === false) setMode('closed');
+  });
+  useEffect(() => {
+    if (showing && hasOpenCheck) recheckOpen();
+  }, [showing, hasOpenCheck, content]);
+  useEffect(() => {
+    if (!showing || !hasOpenCheck || trigger === null) return;
+    const observer = new ResizeObserver(() => { recheckOpen(); });
+    observer.observe(trigger);
+    return () => { observer.disconnect(); };
+  }, [showing, hasOpenCheck, trigger]);
+
   return <BaseTooltip.Root open={showing} onOpenChange={(next, details) => {
     // Touch can emit compatibility hover events after the press. The tooltip
     // opened by a tap stays up until the next tap or a normal dismissal.
@@ -32,6 +48,10 @@ export function Tooltip({ content, children, placement = 'above', alignment = 'c
       return;
     }
     if (!surface.canDismiss(details)) return;
+    if (next && canOpen?.() === false) {
+      details.cancel();
+      return;
+    }
     // Let the trigger's owner handle Escape while the tooltip dismisses.
     if (details.reason === 'escape-key') details.allowPropagation();
     setMode(next ? 'transient' : 'closed');
@@ -41,7 +61,8 @@ export function Tooltip({ content, children, placement = 'above', alignment = 'c
         // The disabled control still blocks the action in its ordinary click handler.
         const native = event.nativeEvent;
         if (!disabled && explainOnTap && native instanceof PointerEvent && native.pointerType === 'touch') {
-          setMode(previous => previous === 'touch' ? 'closed' : 'touch');
+          if (mode === 'touch') setMode('closed');
+          else if (canOpen?.() !== false) setMode('touch');
         }
       }}
       render={props => <TooltipAnchor element={children} trigger={props} descriptionId={describe && showing ? id : undefined} />} />
