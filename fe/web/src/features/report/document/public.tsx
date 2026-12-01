@@ -90,11 +90,6 @@ function resolveAutoFlow(
   return hasExplicitFlowWidget ? null : flow;
 }
 
-function isTargetSectionProse(slot: PreparedReportBlock | undefined): boolean {
-  if (slot === undefined || slot.block.kind !== 'prose') return false;
-  return /^\s*#\s+(?:target|目标)(?=$|\s)/im.test(slot.block.payload.markdown);
-}
-
 /** Agent-authored destinations become admitted preview controls. Navigation stays behind typed callbacks or explicit external activation. */
 export function ReportDocument({
   report, preparation, empty, outlineEmpty, rail, byline, sourceInsertion, backlinkCounts, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
@@ -140,30 +135,26 @@ export function ReportDocument({
       {outlineOnly && <div className={styles.mobileEmpty}><EmptyState icon={<Icon name="file" />} title="Progress will be compiled here" description="Describe what you want to accomplish; the plan and findings will take shape as you converse." /></div>}
       {rail}
       {byline !== undefined && <div className={styles.byline}>{byline}</div>}
-      {prepared.kind === 'empty' ? autoFlowNode : prepared.kind === 'legacy'
+      {autoFlowNode}
+      {prepared.kind === 'legacy'
         ? (
-          <>
-            {autoFlowNode}
-            <div className={styles.row}>
-              <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="" data-nc-report-source-block="">
-                <PreparedProseBlock
-                  prepared={prepared.prose}
-                  sourceInsertion={sourceInsertion}
-                  highlightLines={highlightLines}
-                  referenceRepository={referenceRepository} onOpenLink={onOpenLink}
-                  onOpenFileLink={onOpenFileLink}
-                  onOpenSourceLink={onOpenSourceLink}
-                  fileRoot={fileRoot}
-                  fileBasePath={fileBasePath}
-                  linkPreview={linkPreview}
-                />
-              </div>
+          <div className={styles.row}>
+            <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="" data-nc-report-source-block="">
+              <PreparedProseBlock
+                prepared={prepared.prose}
+                sourceInsertion={sourceInsertion}
+                highlightLines={highlightLines}
+                referenceRepository={referenceRepository} onOpenLink={onOpenLink}
+                onOpenFileLink={onOpenFileLink}
+                onOpenSourceLink={onOpenSourceLink}
+                fileRoot={fileRoot}
+                fileBasePath={fileBasePath}
+                linkPreview={linkPreview}
+              />
             </div>
-          </>
+          </div>
         )
-        : (() => {
-          const documentBlocks = prepared.blocks;
-          const insertFlowAfterFirst = autoFlowNode !== null && isTargetSectionProse(documentBlocks[0]);
+        : prepared.kind === 'blocks' && (() => {
           const renderSlot = (slot: PreparedReportBlock) => (
             <BlockSlot
               key={slot.block.id}
@@ -185,14 +176,7 @@ export function ReportDocument({
           );
           return (
             <>
-              {autoFlowNode !== null && !insertFlowAfterFirst && autoFlowNode}
-              {insertFlowAfterFirst ? (
-                <>
-                  {renderSlot(documentBlocks[0])}
-                  {autoFlowNode}
-                  {documentBlocks.slice(1).map(renderSlot)}
-                </>
-              ) : documentBlocks.map(renderSlot)}
+              {prepared.blocks.map(renderSlot)}
               {sourceInsertion !== undefined && !prepared.blocks.some(({ block }) => block.id === sourceInsertion.position?.blockId)
                 && <div className={styles.block}>{sourceInsertion.content}</div>}
             </>

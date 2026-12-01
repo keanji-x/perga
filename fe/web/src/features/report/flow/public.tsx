@@ -267,6 +267,7 @@ export function ReportFlowBlock({
     setActiveGateKey(null);
   };
 
+  const archiveOnly = flow.nodes.length === 0 && flow.archived.length > 0;
   const headingLabel = title != null && title.trim() !== '' ? title : 'Flow';
   const railRef = useRef<HTMLElement | null>(null);
   const isScrollableRail = layout.layers.length > 4;
@@ -276,38 +277,40 @@ export function ReportFlowBlock({
   };
 
   return (
-    <section className={styles.root} aria-label={headingLabel}>
-      <header className={styles.header}>
-        <h2 className={styles.heading}>{headingLabel}</h2>
-        <div className={styles.headerMeta}>
-          {isScrollableRail && (
-            <div className={styles.railControls} aria-label="Flow layer navigation">
-              <span className={styles.layerCountHint}>{layout.layers.length} layers</span>
-              <button
-                type="button"
-                className={styles.railStepButton}
-                aria-label="Scroll flow left"
-                onClick={() => { scrollRailBy(-260); }}
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                className={styles.railStepButton}
-                aria-label="Scroll flow right"
-                onClick={() => { scrollRailBy(260); }}
-              >
-                ›
-              </button>
-            </div>
-          )}
-          {layout.hasCycle && (
-            <span className={styles.cycleNotice} role="status">
-              Dependency cycle detected; shown in fallback layers
-            </span>
-          )}
-        </div>
-      </header>
+    <section className={archiveOnly ? `${styles.root} ${styles.archiveOnly}` : styles.root} aria-label={headingLabel}>
+      {!archiveOnly && (
+        <header className={styles.header}>
+          <h2 className={styles.heading}>{headingLabel}</h2>
+          <div className={styles.headerMeta}>
+            {isScrollableRail && (
+              <div className={styles.railControls} aria-label="Flow layer navigation">
+                <span className={styles.layerCountHint}>{layout.layers.length} layers</span>
+                <button
+                  type="button"
+                  className={styles.railStepButton}
+                  aria-label="Scroll flow left"
+                  onClick={() => { scrollRailBy(-260); }}
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  className={styles.railStepButton}
+                  aria-label="Scroll flow right"
+                  onClick={() => { scrollRailBy(260); }}
+                >
+                  ›
+                </button>
+              </div>
+            )}
+            {layout.hasCycle && (
+              <span className={styles.cycleNotice} role="status">
+                Dependency cycle detected; shown in fallback layers
+              </span>
+            )}
+          </div>
+        </header>
+      )}
 
       {/* 1. Topologically layered DAG canvas */}
       {layout.layers.length > 0 && (

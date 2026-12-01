@@ -7,6 +7,11 @@
     min-inline-size: 0;
   }
 
+  .archiveOnly {
+    padding-block: 0;
+    border-block: 0;
+  }
+
   .header {
     display: flex;
     align-items: baseline;
@@ -423,6 +428,11 @@
     border-block-start: var(--rule-hairline) solid var(--hairline);
   }
 
+  .archiveOnly .archiveSection {
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+
   .archiveToggle {
     appearance: none;
     border: 0;
@@ -436,6 +446,11 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+  }
+
+  .archiveOnly .archiveToggle {
+    padding-block: var(--space-1);
+    font: var(--type-mono-meta);
   }
 
   .archiveToggle:hover {
