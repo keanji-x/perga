@@ -119,7 +119,8 @@ public static class KernelMcpCatalog
 
     public static IReadOnlyList<McpToolDescriptor> GetAllTools() => AllDescriptors;
 
-    public static IReadOnlyList<McpToolDescriptor> GetToolsForSession(string? boundTaskId, bool isLead = false)
+    public static IReadOnlyList<McpToolDescriptor> GetToolsForSession(
+        string? boundTaskId, bool isLead = false)
     {
         var isBound = boundTaskId is not null;
         return AllDescriptors
@@ -204,7 +205,7 @@ public static class KernelMcpCatalog
                   - { op: "delete", id }
                   - { op: "move", id, toIndex }
                 - Optional: summary, commitMessage, includeDocument. Set includeDocument=true to add renderedMarkdown and blocks to the receipt.
-                - For widget schemas, call report_read(includeContract: true).
+                - Inline editorial widgets (no template needed): upsert(blockKind:"widget", payload:{use,data}) for builtin:metrics ({items:[{label,value,delta?,tone?,note?,sparkline?}]}), builtin:scale ({current?,points:[{value,label?,display?,emphasis?,tone?,note?}]}), builtin:table ({columns,rows}), builtin:list ({items}). Use sparingly when structured metrics/scales/tables genuinely sharpen readability; call report_read(includeContract:true) for full schema.
                 """,
                 Schema(KernelMcpReportSupport.ReportCommitSchemaJson), localWrite),
             new(KernelMcpToolNames.DataPatch, "Patch the track's structured template data (validated Fail-Closed against template data.schema and stamped with _meta.updatedAt/source).",

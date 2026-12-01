@@ -9,7 +9,7 @@ namespace Perga.Kernel.Mcp;
 internal static class KernelMcpReportSupport
 {
     private static readonly ReportDocEngine ScopedRenderer = new();
-    private static readonly JsonElement CachedBlockContract = BuildBlockContract();
+    private static readonly JsonElement CachedBlockContract = JsonHelpers.ParseClone(BlockContractJson);
 
     internal const string ReportReadSchemaJson = """
         {
@@ -599,7 +599,7 @@ internal static class KernelMcpReportSupport
         return elem.GetBoolean();
     }
 
-    private static JsonElement BuildBlockContract() => JsonHelpers.ParseClone("""
+    private const string BlockContractJson = """
         {
           "fenceSyntax": "```perga-block widget\n<json>\n```",
           "ops": {
@@ -614,19 +614,27 @@ internal static class KernelMcpReportSupport
               "notes": "Write standard Markdown, including native tables, code fences and links."
             },
             "widget": {
-              "required": ["use", "view"],
-              "notes": "Use builtin:flow, builtin:list, builtin:table, or a package-relative ./widgets/*.html path. Set view to flow for builtin:flow and to the template view name for other widgets. Optional fields include height, chrome (seamless or framed), and title.",
+              "required": ["use"],
+              "notes": "Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, or a package-relative ./widgets/*.html path. Flow requires view 'flow'. HTML widgets require a declared template view. Other built-ins require exactly one of view (declared template view) or data (inline strict JSON object, up to 32,768 bytes when serialized as compact UTF-8 JSON with the default .NET encoder). Flow and HTML widgets reject data. View names must be non-empty and at most 2048 Unicode code points. Optional fields include height, chrome (seamless or framed), and title.",
               "example": { "use": "./widgets/range-axis.html", "view": "valuationAxis", "height": 210, "chrome": "seamless" },
               "flowExample": { "use": "builtin:flow", "view": "flow" },
               "builtins": {
                 "builtin:flow": { "view": "flow", "notes": "Displays the committed Track Flow and its execution state." },
+                "builtin:metrics": {
+                  "example": { "use": "builtin:metrics", "data": { "items": [{ "label": "Latency", "value": "42 ms", "delta": "−8 ms", "tone": "good", "note": "p95", "sparkline": [50, 42] }] } },
+                  "notes": "Data or view result requires items (1–6 strict objects). Each item requires label (1–120 code points) and value (1–64). Optional nullable fields are delta (string up to 64), tone (neutral, good, warn, bad, accent), note (string up to 160), and sparkline (2–24 finite numbers). Data also accepts optional nullable title and summary (strings up to 2048 code points)."
+                },
+                "builtin:scale": {
+                  "example": { "use": "builtin:scale", "data": { "unit": "ms", "current": { "value": 42, "label": "Baseline", "display": "42 ms" }, "points": [{ "value": 35 }, { "value": 50, "label": "SLO", "display": "50 ms", "emphasis": true, "tone": "warn", "note": "Upper bound" }] } },
+                  "notes": "Data or view result requires points (2–8 strict objects). Each point requires a finite value. Optional nullable fields are label and display (strings up to 64 code points), emphasis (boolean), tone (neutral, good, warn, bad, accent), and note (string up to 512). Optional nullable current is a strict object with finite value and optional nullable label and display (strings up to 64). Optional nullable unit, title, and summary are strings up to 32, 2048, and 2048 code points respectively."
+                },
                 "builtin:table": {
-                  "viewResult": { "columns": [{ "key": "cost", "label": "Cost", "align": "right" }], "rows": [{ "cost": { "text": "$24", "tone": "good", "check": true } }] },
-                  "notes": "Required columns (1–12) and rows (0–100), optional nullable title and summary (strings up to 2048 Unicode code points). Columns have a unique key (1–64 characters), label (1–2048 Unicode code points), and optional align (left, right, center). Rows map keys to strings, null, or strict cells with required text and optional tone, code, tag, check, markdown. Tone is neutral, good, warn, bad, or accent. Code and tag are strings. Check and markdown are booleans. Missing and null cells display as an em dash. Undeclared row keys are ignored."
+                  "viewResult": { "columns": [{ "key": "cost", "label": "Cost", "align": "right" }], "rows": [{ "cost": { "text": "$24", "tone": "good", "check": true, "meter": 0.75 } }] },
+                  "notes": "Required columns (1–12) and rows (0–100), optional nullable title and summary (strings up to 2048 Unicode code points). Columns have a unique key (1–64 characters, excluding __proto__), label (1–2048 Unicode code points), and optional align (left, right, center). Rows map keys to strings, null, or strict cells with required text and optional tone, code, tag, check, markdown, meter. In inline data, cell strings, text, code, and tag are limited to 2048 Unicode code points. Tone is neutral, good, warn, bad, or accent. Check and markdown are booleans. Meter is null or a finite number from 0 to 1. Missing and null cells display as an em dash. Undeclared row keys are ignored. Inline data uses the viewResult shape."
                 },
                 "builtin:list": {
                   "viewResult": { "items": [{ "id": "review", "title": "Review the change", "badge": "Ready", "tone": "good" }] },
-                  "notes": "Required items (0–100), optional nullable title, summary, and groups (up to 100 strings). Item id (1–120 characters) and title (1–2048 Unicode code points) are required. Session and task IDs are 1–160 characters. Other strings are limited to 2048 Unicode code points. Status is done, running, pending, or blocked and defaults to pending. Optional nullable item fields are date, subtitle, badge, tone, meta, sessionId, taskKey, group, summary, bullets, note, table, checks. Tone uses the table cell values. Bullets are up to 12 strings. Table uses builtin:table's view result. Checks are up to 16 objects with label, status (pass, running, fail, pending), and optional nullable detail, command, output."
+                  "notes": "Required items (0–100), optional nullable title, summary, and groups (up to 100 strings). Item id (1–120 characters) and title (1–2048 Unicode code points) are required. Session and task IDs are 1–160 characters. Other strings are limited to 2048 Unicode code points. Status is done, running, pending, or blocked and defaults to pending. Optional nullable item fields are date, subtitle, badge, tone, meta, sessionId, taskKey, group, summary, bullets, note, table, checks. Tone uses the table cell values. Bullets are up to 12 strings. Table uses the builtin:table shape. Checks are up to 16 objects with label, status (pass, running, fail, pending), and optional nullable detail, command, output. Inline data uses the viewResult shape."
                 }
               },
               "iframePostMessage": {
@@ -646,7 +654,7 @@ internal static class KernelMcpReportSupport
             }
           }
         }
-        """);
+        """;
 
     private sealed record ReportOutlineBlock(
         string Id,

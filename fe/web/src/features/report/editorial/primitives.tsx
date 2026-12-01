@@ -10,6 +10,14 @@ import { Prose, proseClasses } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import styles from './editorial.module.css';
 
+export function scaleFraction(value: number, min: number, max: number): number {
+  if (min === max) return 0.5;
+  const range = max - min;
+  return Number.isFinite(range)
+    ? (value - min) / range
+    : (value / 2 - min / 2) / (max / 2 - min / 2);
+}
+
 export function defaultStatusLabel(status: Exclude<EditorialListStatus, 'running'>): string {
   switch (status) {
     case 'done': return 'Done';

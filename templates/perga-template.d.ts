@@ -56,6 +56,53 @@ export interface EditorialCheck {
 
 export type EditorialTone = "neutral" | "good" | "warn" | "bad" | "accent";
 
+export interface EditorialMetric {
+  /** 1–120 Unicode code points. */
+  label: string;
+  /** 1–64 Unicode code points. */
+  value: string;
+  delta?: string | null;
+  tone?: EditorialTone | null;
+  note?: string | null;
+  /** 2–24 finite numbers. */
+  sparkline?: number[] | null;
+}
+
+/** View result for `builtin:metrics`. */
+export interface BuiltinMetricsView {
+  /** 1–6 metrics in display order. */
+  items: EditorialMetric[];
+  title?: string | null;
+  summary?: string | null;
+}
+
+export interface EditorialScaleCurrent {
+  /** A finite number on the same scale as the points. */
+  value: number;
+  label?: string | null;
+  display?: string | null;
+}
+
+export interface EditorialScalePoint {
+  /** A finite number. */
+  value: number;
+  label?: string | null;
+  display?: string | null;
+  emphasis?: boolean | null;
+  tone?: EditorialTone | null;
+  note?: string | null;
+}
+
+/** View result for `builtin:scale`. */
+export interface BuiltinScaleView {
+  /** 2–8 points. */
+  points: EditorialScalePoint[];
+  title?: string | null;
+  summary?: string | null;
+  unit?: string | null;
+  current?: EditorialScaleCurrent | null;
+}
+
 export interface TableColumn {
   /** Unique within the table, 1–64 characters. */
   key: string;
@@ -71,6 +118,8 @@ export interface TableCellContent {
   tag?: string;
   check?: boolean;
   markdown?: boolean;
+  /** Optional fraction from 0 to 1 rendered as a progress mark. */
+  meter?: number | null;
 }
 
 export type TableCell = string | TableCellContent;

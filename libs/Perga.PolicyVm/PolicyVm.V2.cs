@@ -328,7 +328,7 @@ public sealed partial class PolicyVm
         JsValue tHelper,
         bool skipCrossFileChecks = false)
     {
-        // 1. Verify every `perga-block widget` in report.md references a declared view & existing widget asset.
+        // 1. Validate widget payloads in the initial report and check any template references.
         if (!skipCrossFileChecks)
         {
             var viewSet = new HashSet<string>(viewNames, StringComparer.Ordinal);

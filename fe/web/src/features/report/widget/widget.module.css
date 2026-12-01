@@ -23,11 +23,21 @@
 
   .diagnostic {
     padding: var(--space-3) var(--space-4);
-    border: 1px dashed var(--hairline);
-    border-radius: var(--radius-sm);
+    border-inline-start: 2px solid var(--error);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--surface-companion);
     font-family: var(--font-sans);
     font-size: var(--font-step-1-size);
     color: var(--text-2);
+  }
+
+  .diagnostic:is([role="note"], [role="status"]) {
+    border-inline-start-color: var(--hairline-strong);
+  }
+
+  .emptyNote {
+    color: var(--text-3);
+    font: var(--type-companion);
   }
 
   .diagnosticTitle {

@@ -1,6 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TemplateViewsProjection } from '../../../../../core/domain/report-widget.ts';
+import {
+  widgetBlockPayloadSchema,
+  type TemplateViewsProjection,
+} from '../../../../../core/domain/report-widget.ts';
 import type { TrackReport } from '../../../../../core/domain/report.ts';
 import { ReportDocument } from '../document/public.tsx';
 import { ReportWidgetBlock } from './public.tsx';
@@ -8,7 +11,139 @@ import { ReportWidgetBlock } from './public.tsx';
 afterEach(() => { cleanup(); });
 
 describe('ReportWidgetBlock', () => {
+  it('renders inline metrics before a pending or failed template projection', () => {
+    const payload = widgetBlockPayloadSchema.parse({
+      use: 'builtin:metrics',
+      data: {
+        title: 'Service health',
+        summary: '**Release** health',
+        items: [
+          { label: 'Latency', value: '42 ms', delta: '−8 ms', tone: 'good', note: 'Past 24 hours', sparkline: [50, 44, 42] },
+          { label: 'Failed jobs', value: '6', delta: '+3', tone: 'bad' },
+        ],
+      },
+    });
+    const { rerender } = render(
+      <ReportWidgetBlock
+        payload={payload}
+        projection={undefined}
+        renderText={(text) => text}
+        renderMarkdown={(text) => <div data-markdown>{text}</div>}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Service health' })).toBeTruthy();
+    expect(screen.getByText('**Release** health').hasAttribute('data-markdown')).toBe(true);
+    expect(screen.getByText('42 ms')).toBeTruthy();
+    expect(screen.getByText('−8 ms').dataset.ncTone).toBe('good');
+    expect(screen.getByText('+3').dataset.ncTone).toBe('bad');
+    expect(screen.getByText('Past 24 hours')).toBeTruthy();
+    const sparkline = screen.getByRole('region').querySelector('svg');
+    expect(sparkline?.getAttribute('aria-hidden')).toBe('true');
+    expect(sparkline?.querySelector('polyline')?.getAttribute('points')).toBe('1.00,1.00 36.00,13.00 71.00,17.00');
+
+    for (const projection of [{ status: 'loading' }, { status: 'error', message: 'offline' }] as const) {
+      rerender(<ReportWidgetBlock payload={payload} projection={projection} renderText={(text) => text} />);
+      expect(screen.getByText('42 ms')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByRole('status')).toBeNull();
+    }
+  });
+
+  it('selects coincident scale ticks on click or focus with an independent current pin', () => {
+    const payload = widgetBlockPayloadSchema.parse({
+      use: 'builtin:scale',
+      data: {
+        title: 'Latency targets',
+        unit: 'ms',
+        current: { value: 50, label: 'Measured', display: 'Now 50 ms' },
+        points: [
+          { value: 50, label: 'Budget', display: 'Budget 50 ms', note: 'Tight headroom' },
+          { value: 50, label: 'SLO', display: 'SLO 50 ms', note: 'Production target', emphasis: true, tone: 'warn' },
+        ],
+      },
+    });
+    render(<ReportWidgetBlock payload={payload} renderText={(text) => text} />);
+
+    const scale = screen.getByRole('region', { name: 'Latency targets' });
+    const annotation = scale.querySelector('[aria-live="polite"]');
+    const budget = within(scale).getByRole('button', { name: 'Budget · Budget 50 ms' });
+    const slo = within(scale).getByRole('button', { name: 'SLO · SLO 50 ms' });
+    expect(within(scale).getByText('Now 50 ms')).toBeTruthy();
+    expect(within(scale).getByText('Measured')).toBeTruthy();
+    expect(within(scale).getByText('Budget 50 ms')).toBeTruthy();
+    expect(within(scale).getAllByText('SLO 50 ms')).toHaveLength(2);
+    expect(slo.getAttribute('aria-pressed')).toBe('true');
+    expect(slo.dataset.ncTone).toBe('warn');
+    expect(annotation?.textContent).toBe('SLO · SLO 50 ms · Production target');
+
+    fireEvent.click(budget);
+    expect(budget.getAttribute('aria-pressed')).toBe('true');
+    expect(slo.getAttribute('aria-pressed')).toBe('false');
+    expect(annotation?.textContent).toBe('Budget · Budget 50 ms · Tight headroom');
+    fireEvent.focus(slo);
+    expect(slo.getAttribute('aria-pressed')).toBe('true');
+    expect(annotation?.textContent).toContain('Production target');
+  });
+
+  it('renders inline tables with meters and inline lists without a template', () => {
+    const table = widgetBlockPayloadSchema.parse({
+      use: 'builtin:table',
+      data: {
+        title: 'CI progress',
+        columns: [{ key: 'coverage', label: 'Coverage' }],
+        rows: [{ coverage: { text: '83.4%', meter: 0.834, tone: 'accent' } }, { coverage: { text: '0%', meter: 0 } }],
+      },
+    });
+    const list = widgetBlockPayloadSchema.parse({
+      use: 'builtin:list',
+      data: { items: [{ id: 'build', title: 'Build complete', status: 'done' }] },
+    });
+    render(
+      <>
+        <ReportWidgetBlock payload={table} renderText={(text) => text} />
+        <ReportWidgetBlock payload={list} renderText={(text) => text} />
+      </>,
+    );
+    const cells = within(screen.getByRole('table', { name: 'CI progress' })).getAllByRole('cell');
+    expect(cells.map((cell) => cell.querySelector<HTMLElement>('[aria-hidden="true"] > span')?.style.inlineSize))
+      .toEqual(['83%', '0%']);
+    expect(screen.getByText('Build complete')).toBeTruthy();
+  });
+
+  it('renders both new primitives from template projections and reports invalid data', () => {
+    const projection: TemplateViewsProjection = {
+      templateId: 'demo',
+      views: {
+        metrics: { items: [{ label: 'Success', value: '99%' }] },
+        scale: { points: [{ value: 30 }, { value: 50, label: 'Limit', note: 'SLO' }] },
+      },
+      widgets: {},
+      diagnostics: [],
+      dataRev: 1,
+      flowRev: 0,
+    };
+    const { rerender } = render(
+      <>
+        <ReportWidgetBlock payload={{ use: 'builtin:metrics', view: 'metrics' }} projection={projection} renderText={(text) => text} />
+        <ReportWidgetBlock payload={{ use: 'builtin:scale', view: 'scale' }} projection={projection} renderText={(text) => text} />
+      </>,
+    );
+    expect(screen.getByText('99%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Limit · 50' }).getAttribute('aria-pressed')).toBe('true');
+
+    rerender(
+      <ReportWidgetBlock
+        payload={{ use: 'builtin:scale', view: 'scale' }}
+        projection={{ ...projection, views: { scale: { points: [] } } }}
+        renderText={(text) => text}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('Widget contract validation failed: builtin:scale (scale)');
+    expect(screen.getByRole('alert').textContent).toContain('points');
+  });
+
   it('renders builtin:list and builtin:table natively from projected views', () => {
+    const evidence = 'x'.repeat(2049);
     const projection: TemplateViewsProjection = {
       templateId: 'demo',
       views: {
@@ -21,7 +156,7 @@ describe('ReportWidgetBlock', () => {
               id: 'impl', title: '实现', group: '进行中', status: 'running', summary: '正在编码',
               subtitle: '本周交付', badge: '复核中', tone: 'accent', meta: 'Reviewer', sessionId: 'ses_review',
               note: '等候验收', checks: [{ label: 'Build', status: 'pass' }],
-              table: { title: 'Review evidence', columns: [{ key: 'result', label: 'Result' }], rows: [{ result: 'Passed' }] },
+              table: { title: 'Review evidence', columns: [{ key: 'result', label: 'Result' }], rows: [{ result: evidence }] },
             },
           ],
         },
@@ -64,7 +199,7 @@ describe('ReportWidgetBlock', () => {
     expect(screen.getByText('复核中').dataset.ncTone).toBe('accent');
     expect(screen.getByText('等候验收')).toBeTruthy();
     expect(screen.getByText('Build')).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Review evidence' })).getByText('Passed')).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Review evidence' })).getByText(evidence)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reviewer' }));
     expect(onOpenWorker).toHaveBeenCalledWith('ses_review');
 

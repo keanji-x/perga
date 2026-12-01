@@ -104,7 +104,68 @@ public sealed class KernelMcpReportTests
         Assert.Contains("""{ op: "delete", id }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "move", id, toIndex }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("summary, commitMessage, includeDocument", tool.Description, StringComparison.Ordinal);
-        Assert.Contains("report_read(includeContract: true)", tool.Description, StringComparison.Ordinal);
+        var inlineHint = Assert.Single(tool.Description.Split('\n'),
+            line => line.StartsWith("- Inline editorial widgets", StringComparison.Ordinal));
+        Assert.Contains("""upsert(blockKind:"widget", payload:{use,data})""", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("builtin:metrics ({items:[{label,value,", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("builtin:scale ({current?,points:[{value,", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("builtin:table ({columns,rows}), builtin:list ({items})", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("report_read(includeContract:true)", inlineHint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InlineEditorialWidgetsAreAuthorableByDefaultAndInvalidCommitsLeaveReportIntact()
+    {
+        await using var ctx = new KernelTestContext();
+        var (area, track) = await ctx.CreateDefaultTrackAsync();
+        var caller = await ctx.OpenMcpCallerAsync(track.Track.LeadSessionId!);
+        var peer = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id));
+        var local = await Read(new { includeContract = true });
+        var remote = await Read(new { trackId = peer.Track.Id, includeContract = true });
+        var contract = local.GetProperty("blockContract");
+        Assert.Equal(contract.GetRawText(), remote.GetProperty("blockContract").GetRawText());
+        var builtins = contract.GetProperty("kinds").GetProperty("widget").GetProperty("builtins");
+        var metrics = builtins.GetProperty("builtin:metrics");
+        var scale = builtins.GetProperty("builtin:scale");
+        Assert.Contains("meter", builtins.GetProperty("builtin:table").GetProperty("notes").GetString(), StringComparison.Ordinal);
+
+        const string inlineList = """{"use":"builtin:list","data":{"items":[]}}""";
+        const string invalidScale = """{"use":"builtin:scale","data":{"points":[{"value":0},{"value":1,"emphasis":"yes"}]}}""";
+        var rejected = await Assert.ThrowsAsync<KernelException>(() => Commit(invalidScale));
+        Assert.Equal(KernelErrorCode.InvalidArgument, rejected.Code);
+        Assert.Equal(0, (await Read(new { })).GetProperty("docRev").GetInt32());
+
+        var commit = await Commit(metrics.GetProperty("example").GetRawText(), scale.GetProperty("example").GetRawText(), inlineList);
+        Assert.Equal(1, commit.GetProperty("docRev").GetInt32());
+        Assert.Empty(commit.GetProperty("diagnostics").EnumerateArray());
+        await Assert.ThrowsAsync<KernelException>(() => Commit(invalidScale));
+
+        var cell = string.Concat(Enumerable.Repeat("😀", 1500));
+        var oversizedTable = JsonSerializer.Serialize(new
+        {
+            use = "builtin:table",
+            data = new
+            {
+                columns = new[] { new { key = "x", label = "X" } },
+                rows = new[] { new { x = cell }, new { x = cell } }
+            }
+        });
+        var budgetError = await Assert.ThrowsAsync<KernelException>(() => Commit(oversizedTable));
+        Assert.Equal(KernelErrorCode.InvalidArgument, budgetError.Code);
+        Assert.Contains("32768 UTF-8 bytes", budgetError.Message, StringComparison.Ordinal);
+
+        var persisted = await Read(new { format = "blocks" });
+        Assert.Equal(1, persisted.GetProperty("docRev").GetInt32());
+        Assert.Equal(3, persisted.GetProperty("blocks").EnumerateArray().Count(block =>
+            block.GetProperty("kind").GetString() == "widget"));
+        Assert.Empty(persisted.GetProperty("diagnostics").EnumerateArray());
+
+        Task<JsonElement> Read(object args) => Call(ctx, caller, KernelMcpToolNames.ReportRead, args);
+        Task<JsonElement> Commit(params string[] payloads) => Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
+        {
+            ops = new[] { new { op = "replace_section", sectionH1 = "Editorial", markdown = string.Join("\n\n",
+                payloads.Select(payload => $"```perga-block widget\n{payload}\n```")) } }
+        });
     }
 
     private static string DeclaredOpName(JsonElement schema)
@@ -419,7 +480,8 @@ public sealed class KernelMcpReportTests
         Assert.Equal(["prose", "widget"], contract.GetProperty("kinds").EnumerateObject().Select(property => property.Name));
         var widget = contract.GetProperty("kinds").GetProperty("widget");
         var builtins = widget.GetProperty("builtins");
-        Assert.Equal(["builtin:flow", "builtin:table", "builtin:list"], builtins.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(["builtin:flow", "builtin:metrics", "builtin:scale", "builtin:table", "builtin:list"],
+            builtins.EnumerateObject().Select(property => property.Name));
         var table = builtins.GetProperty("builtin:table").GetProperty("viewResult");
         Assert.Equal("cost", Assert.Single(table.GetProperty("columns").EnumerateArray()).GetProperty("key").GetString());
         Assert.Equal("$24", Assert.Single(table.GetProperty("rows").EnumerateArray()).GetProperty("cost").GetProperty("text").GetString());

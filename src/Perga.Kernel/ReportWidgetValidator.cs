@@ -31,7 +31,7 @@ internal static class ReportWidgetValidator
                 continue;
             }
 
-            if (policy is not null && !viewsResolved)
+            if (policy is not null && !viewsResolved && view.Length != 0)
             {
                 declaredViews = ResolveEffectiveViews(policy, vm, inputs);
                 viewsResolved = true;
