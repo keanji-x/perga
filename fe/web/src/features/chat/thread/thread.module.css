@@ -168,6 +168,27 @@
     outline: none;
   }
 
+  @media (width >= 60rem) {
+    .message,
+    [data-nc-drawer] [data-nc-drawer-scroll] {
+      /* Keep outgoing percentage widths relative to the full column. */
+      --thread-reading-gutter: max(0px, (100% - var(--measure-reading)) / 2);
+    }
+
+    [data-nc-embedded-reading] :is(.message, [data-nc-drawer-scroll]),
+    [data-nc-pending-queue] {
+      --thread-reading-gutter: 0px;
+    }
+
+    .message > [data-nc-turn="agent"] {
+      margin-inline: var(--thread-reading-gutter);
+    }
+
+    .message > .queuedNote {
+      margin-inline-end: var(--thread-reading-gutter);
+    }
+  }
+
   /*
    * Keep the leading gutter on narrow columns and bound the line length when
    * the conversation drawer becomes wider than the reading column.
@@ -181,6 +202,7 @@
     max-inline-size: min(84%, var(--measure-reading));
     min-inline-size: 0;
     margin-inline-start: auto;
+    margin-inline-end: var(--thread-reading-gutter, 0px);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
     background: var(--surface-rail);
@@ -563,7 +585,8 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
-    margin: var(--space-1) 0 0;
+    margin-block-start: var(--space-1);
+    margin-inline-end: var(--thread-reading-gutter, 0px);
     padding: 0;
     list-style: none;
   }
