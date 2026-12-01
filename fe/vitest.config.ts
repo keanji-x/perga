@@ -78,17 +78,6 @@ export default defineConfig({
             instances: [{ browser: 'chromium' }],
             /* `prefers-reduced-motion` is a media feature only the driver can emulate, so it is exposed as a command. */
             commands: {
-              copySelectedText: async ({ page }) => {
-                const context = page.context();
-                await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-                try {
-                  await page.evaluate(() => navigator.clipboard.writeText(''));
-                  await page.keyboard.press('ControlOrMeta+c');
-                  return await page.evaluate(() => navigator.clipboard.readText());
-                } finally {
-                  await context.clearPermissions();
-                }
-              },
               readReportWidgetBackground: ({ iframe }, title: string, selector: string) =>
                 iframe.frameLocator(`iframe[title="${title}"]`).locator(selector)
                   .evaluate(element => getComputedStyle(element).backgroundColor),

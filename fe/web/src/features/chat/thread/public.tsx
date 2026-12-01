@@ -26,7 +26,6 @@ import { ExchangeNavigation } from './exchange-navigation.tsx';
 import { createScrollFollower } from '../../../ui/drawer/follow-scroll.ts';
 import { readingHostAround } from '../../../ui/drawer/reading-host.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
-import { copySelectedMath } from '../../../ui/markdown/copy-math.ts';
 import type { ProseDensity } from '../../../ui/prose/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 
@@ -322,7 +321,7 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
   return (
     <PrependReading frame={frameRef} turns={turns}><div className={styles.threadFrame} ref={frameRef}>
       <ExchangeNavigation turns={turns} frameRef={frameRef} seam={railSeam} navigate={scrollFollower.navigate} />
-      <div className={`${styles.thread} ${compactViewport ? mobileStyles.transcript : ''}`} data-nc-thread="" data-nc-link-reading="" ref={focus.ref} onFocus={focus.onFocus} onBlur={focus.onBlur} onCopy={copySelectedMath}>
+      <div className={`${styles.thread} ${compactViewport ? mobileStyles.transcript : ''}`} data-nc-thread="" data-nc-link-reading="" ref={focus.ref} onFocus={focus.onFocus} onBlur={focus.onBlur}>
         {transcriptGroups.map(({ entry: turn, activities, key, body, startsResponse }, groupIndex) => {
           const block = body.quiet;
           const historicalTurns = historicalTurnsByGroup.get(groupIndex);
