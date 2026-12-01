@@ -23,13 +23,9 @@
   }
 
   .stepBadge {
-    display: inline-flex;
-    align-items: center;
-    padding-block: 1px;
-    padding-inline: var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--surface-chip);
-    color: var(--text-2);
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
+    color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
 
@@ -85,25 +81,25 @@
     block-size: auto;
     height: auto;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--hairline);
+    border: 0;
     border-radius: var(--radius-highlight);
-    background: var(--surface-card);
+    background: transparent;
+    color: var(--text-2);
     box-shadow: none;
     justify-content: start;
     text-align: start;
     transition: background-color var(--motion-quick) var(--ease-feedback),
-      border-color var(--motion-quick) var(--ease-feedback);
+      color var(--motion-quick) var(--ease-feedback);
   }
 
   .option:hover {
     background: var(--overlay-hover);
-    border-color: var(--hairline-strong);
+    color: var(--text);
   }
 
   .optionSelected {
     font-weight: var(--weight-medium);
     background: var(--selection-bg);
-    border-color: var(--hairline-strong);
     color: var(--text);
   }
 

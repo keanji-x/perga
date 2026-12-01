@@ -228,6 +228,14 @@ describe('styles/tokens themed color contracts', () => {
       expect(root.get(name)).toMatch(/^oklch\([^)]*\)$/);
       expect(dark.get(name)).toMatch(/^oklch\([^)]*\)$/);
     });
+
+    it.each([
+      ['--selection-bg', 'oklch(0% 0 0 / 0.075)', 'oklch(100% 0 0 / 0.09)'],
+      ['--selection-hover-bg', 'oklch(0% 0 0 / 0.095)', 'oklch(100% 0 0 / 0.11)'],
+    ])('%s keeps its neutral alpha values in both themes', (name, lightValue, darkValue) => {
+      expect(root.get(name)).toBe(lightValue);
+      expect(dark.get(name)).toBe(darkValue);
+    });
   });
 
   it('--paper declares the same oklch value as --surface-card in both themes', () => {

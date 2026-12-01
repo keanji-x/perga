@@ -139,6 +139,10 @@
     background: var(--selection-bg);
   }
 
+  .groupItemSelected:has(> .rowButton:is(:hover, :focus-visible)) {
+    background: var(--selection-hover-bg);
+  }
+
   .rowButton {
     display: flex;
     align-items: center;
@@ -153,8 +157,7 @@
     cursor: pointer;
   }
 
-  .rowButton:hover,
-  .rowButton:focus-visible {
+  .groupItem:not(.groupItemSelected) > .rowButton:is(:hover, :focus-visible) {
     background: var(--overlay-hover);
   }
 
