@@ -1,54 +1,65 @@
-# Perga Evals（可插拔真实模型 A/B 评测骨架）
+# Perga Evals
 
-`evals/` 是独立的零第三方依赖 Node ESM 评测框架，用于量化对比 **Prompt 规矩、MCP Tool-Call 契约、Template 模板与多模型适配** 对 Perga 协作体验与成本的影响。不进入 `dotnet test`，按需运行；离线框架单测通过 `node --test evals/test/*.test.mjs` 执行。
+`evals/` is a standalone, zero-dependency Node ESM evaluation harness for measuring how **prompt rules, MCP tool contracts, template packages, and model choices** affect Perga's real-model collaboration quality and token economics.
 
-## 三个核心契约（加 Metric / 评估法 / Hook 均不改核心）
+It does not run as part of `dotnet test`; run it on demand, and verify the harness itself offline with `node --test evals/test/*.test.mjs`.
 
-1. **不可变事实脊椎：`trace.json`** — `run` 忠实录制双臂完整原始快照与遥测；后续新增任意指标，只需 `report <trace.json>` 离线 0-Token 重算。
-2. **Evaluator 插槽（同步 / 异步纯函数）**：在 `evals/evaluators/` 新增一个 `.mjs` 文件，导出 `{ id, evaluate(trial, ctx) }` 即可，经 `--evaluator` 挂载：
+## Three Core Contracts
+
+Adding new metrics, evaluation methods, or lifecycle integrations does not require modifying the core driver:
+
+1. **Immutable Fact Spine (`trace.json`)** — `run` records full per-turn Report/Track/Flow/Session snapshots (including Lead and Worker sessions) over Perga's official `/api/v1/*` endpoints. Re-evaluating a saved trace with `report <trace.json>` costs 0 tokens.
+2. **Pluggable Evaluators (sync or async)** — drop a `.mjs` module in `evals/evaluators/` exporting `{ id, evaluate(trial, ctx) }` and attach it with `--evaluator`:
    ```js
    export default {
      id: "my-metric",
      async evaluate(trial, { baselineTrial, helpers }) {
        return {
-         pass: true, // 可选门禁
+         pass: true, // optional gate
          metrics: { myScore: 1 },
          findings: [{ severity: "info", turnIndex: 0, message: "..." }],
        };
      },
    };
    ```
-3. **5 个轻量 Lifecycle Hooks**：通过 `--hook path/to/hook.mjs` 挂载 `beforeRun` / `beforeTrial` / `afterTurn` / `afterTrial` / `afterReport`（例如自定义起跑线、可选截图、或将 `verdict.json` 回写 Perga `Track.Data`）。
+3. **Five Lightweight Lifecycle Hooks** — attach `--hook path/to/hook.mjs` implementing any of `beforeRun`, `beforeTrial`, `afterTurn`, `afterTrial`, or `afterReport` (e.g., custom workspace setup, optional screenshots, or writing `verdict.json` back to a Perga Track).
 
-## 运行前提（真模型 A/B）
+## Prerequisites (Live Model A/B)
 
-- 已构建 `Perga.Host`（或通过 `--host-bin` / `--host-bin-a` / `--host-bin-b` 指定可执行文件，或 `--url-a` / `--url-b` 直连已有实例）。
-- 已构建 `tools/perga-oar-bridge/dist/perga-oar-bridge.mjs`（或在环境中设置 `PERGA_OAR_BRIDGE_SCRIPT`），否则前置检查会跳过不可用 Provider。
-- 本地启动的隔离 `Perga.Host` 会自动交换临时 `dataDir/runtime/local-launch-token` 获取会话 Cookie；连接外部认证实例可通过 `PERGA_EVAL_AUTH_COOKIE` 传入。
+- A built `Perga.Host` binary (auto-discovered under `src/Perga.Host/bin/{Debug,Release}/net11.0/Perga.Host`, passed explicitly via `--host-bin` / `--host-bin-a` / `--host-bin-b`, or bypassed by connecting to running instances via `--url-a` / `--url-b`).
+- A built `tools/perga-oar-bridge/dist/perga-oar-bridge.mjs` (or `PERGA_OAR_BRIDGE_SCRIPT` set in the environment); otherwise provider preflight marks unavailable providers as skipped.
+- Locally spawned isolated `Perga.Host` arms automatically exchange their temporary `dataDir/runtime/local-launch-token` for a session cookie. For external authenticated hosts, pass `PERGA_EVAL_AUTH_COOKIE`.
+- Outbound proxy variables are stripped by default for isolation; pass `--pass-env HTTP_PROXY --pass-env HTTPS_PROXY` when provider CLIs need a proxy to reach upstream APIs.
 
-## 常用命令
+## Common Commands
 
 ```bash
-# 1. 运行框架自身离线单测（毫秒级，不调真模型）
+# 1. Run offline harness unit tests (no live model calls)
 node --test evals/test/*.test.mjs
 
-# 2. 同构建双 Env A/B 对照（如测单变量开关）
+# 2. Paired env-flag A/B on the same Perga.Host build
 node evals/lib/cli.mjs run evals/suites/starter.json \
   --env-a PERGA_EXP_E2=0 --env-b PERGA_EXP_E2=1
 
-# 3. 模板目录秒级对照（复用当前 Host 构建，免重编译 .NET）
+# 3. Compare two Perga.Host builds (e.g., baseline vs feature branch)
+node evals/lib/cli.mjs run evals/suites/starter.json \
+  --host-bin-a /path/to/baseline/Perga.Host \
+  --host-bin-b /path/to/candidate/Perga.Host \
+  --models codex/gpt-5.6-sol
+
+# 4. Compare two template directories without rebuilding .NET
 node evals/lib/cli.mjs run evals/suites/starter.json \
   --templates-a ./templates --templates-b ../templates-exp
 
-# 4. 挂载自定义 Evaluator 与 Hook
+# 5. Attach custom evaluators and lifecycle hooks
 node evals/lib/cli.mjs run evals/suites/starter.json \
   --url-a http://127.0.0.1:4101 --url-b http://127.0.0.1:4102 \
   --evaluator evals/evaluators/core-metrics.mjs \
   --evaluator ./my-custom-evaluator.mjs \
   --hook ./my-hook.mjs
 
-# 5. 离线重算已有 trace.json（0 Token 成本）
+# 6. Re-evaluate a saved trace.json offline (0 tokens)
 node evals/lib/cli.mjs report evals/runs/<run-id>/trace.json
 ```
 
-退出码契约：`0 = PASS`、`2 = CAUTION`、`1 = FAIL / ERROR`。
+Exit codes: `0 = PASS`, `2 = CAUTION`, `1 = FAIL / ERROR`.
