@@ -23,8 +23,8 @@ function Formula({ value, display }: Readonly<{ value: string; display: boolean;
   } catch {
     return display ? <pre className={styles.invalid}>{value}</pre> : <InlineCode>{value}</InlineCode>;
   }
-  const content = <span dangerouslySetInnerHTML={{ __html: html }} />;
-  return display ? <div className={styles.display} data-nc-math-display="">{content}</div> : content;
+  const content = <span data-nc-math={display ? undefined : ''} dangerouslySetInnerHTML={{ __html: html }} />;
+  return display ? <div className={styles.display} data-nc-math="" data-nc-math-display="">{content}</div> : content;
 }
 
 export function markdownInlineText(nodes: readonly SafeInline[], breakText = ' '): string {

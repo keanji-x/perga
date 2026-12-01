@@ -107,3 +107,19 @@ it.each([192, 280])('keeps long messages, code and tables inside a %ipx conversa
   expect(thread.scrollWidth).toBeLessThanOrEqual(thread.clientWidth + 1);
   expect(screen.getByText('Checked').checkVisibility()).toBe(true);
 });
+
+it('limits the width of a long prompt in a wide conversation column', () => {
+  const text = 'Review the example, compare the results, and summarize what changed. '.repeat(16).trimEnd();
+  const { container } = render(<div style={{ width: 1120 }}><ChatThread canContinue={false} cards={{}} stalled={false}
+    conversation={{ id: 'chat', provider: 'codex', trackId: 'track', title: null, kind: 'codex', state: 'idle', updatedAt: 1 }}
+    turns={[{ id: 'short', author: 'you', text: 'Review this.', atMs: 1 }, { id: 'long', author: 'you', text, atMs: 2 }]} /></div>);
+  const short = screen.getByText('Review this.').getBoundingClientRect();
+  const bubble = screen.getByText(text);
+  const long = bubble.getBoundingClientRect();
+  const measure = parseFloat(getComputedStyle(bubble).getPropertyValue('--measure-reading'));
+  const thread = container.querySelector<HTMLElement>('[data-nc-thread]')!;
+  expect(long.width).toBeCloseTo(measure);
+  expect(long.right).toBeCloseTo(thread.getBoundingClientRect().right);
+  expect(short.right).toBeCloseTo(long.right);
+  expect(short.width).toBeLessThan(long.width);
+});

@@ -169,10 +169,8 @@
   }
 
   /*
-   * The 88% ceiling is what keeps the side readable: a turn allowed the full
-   * width would start at the inline-start edge too, and then both turns begin
-   * on the same vertical and the only thing distinguishing them is where they
-   * happen to *stop*.
+   * Keep the leading gutter on narrow columns and bound the line length when
+   * the conversation drawer becomes wider than the reading column.
    */
   .said {
     font-size: var(--font-step-2-size);
@@ -180,7 +178,7 @@
     line-height: var(--font-step-2-line);
     transition: color var(--motion-quick) var(--ease-feedback), outline-color var(--motion-quick) var(--ease-feedback);
     inline-size: fit-content;
-    max-inline-size: 84%;
+    max-inline-size: min(84%, var(--measure-reading));
     min-inline-size: 0;
     margin-inline-start: auto;
     padding: var(--space-2) var(--space-3);

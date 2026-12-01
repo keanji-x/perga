@@ -27,6 +27,7 @@ export const OPTIMIZED_DEPENDENCIES = Object.freeze([
   'micromark-extension-math',
   'decode-named-character-reference',
   'katex',
+  'katex/contrib/copy-tex/katex2tex.ts',
   'react',
   'react-dom',
   'react/jsx-dev-runtime',
