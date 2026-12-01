@@ -35,6 +35,18 @@ describe('built-in report view payloads', () => {
       .toBe('pending');
   });
 
+  it('preserves long cells in projected tables and nested list tables', () => {
+    const text = 'x'.repeat(2049);
+    const table = {
+      columns,
+      rows: [{ result: text }, { result: { text, code: text, tag: text } }],
+    };
+    const list = { items: [{ id: 'item', title: 'Item', status: 'done', table }] };
+
+    expect(parseBuiltinTableView(table)).toMatchObject({ success: true, data: table });
+    expect(parseBuiltinListView(list)).toMatchObject({ success: true, data: list });
+  });
+
   it.each([
     { columns: [], rows: [] },
     { columns: [...columns, ...columns], rows: [] },
@@ -207,18 +219,6 @@ describe('widgetBlockPayloadSchema', () => {
       blocks: [{ id: 'table', kind: 'widget', payload: { use: 'builtin:table', data } }],
     });
     expect(report?.blocks).toEqual([{ id: 'table', kind: 'widget', payload: { use: 'builtin:table', data } }]);
-  });
-
-  it.each(['text', 'code', 'tag'])('checks the %s cell field by code points in both bindings', (field) => {
-    const table = (count: number) => ({
-      columns: [{ key: 'x', label: 'X' }],
-      rows: [{ x: { text: 'Ready', [field]: '😀'.repeat(count) } }],
-    });
-    for (const [count, valid] of [[2048, true], [2049, false]] as const) {
-      const data = table(count);
-      expect(builtinTableViewSchema.safeParse(data).success).toBe(valid);
-      expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:table', data }).success).toBe(valid);
-    }
   });
 
   it('counts metrics text in Unicode code points and accepts projected widget bindings', () => {

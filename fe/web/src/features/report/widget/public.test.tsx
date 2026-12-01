@@ -143,6 +143,7 @@ describe('ReportWidgetBlock', () => {
   });
 
   it('renders builtin:list and builtin:table natively from projected views', () => {
+    const evidence = 'x'.repeat(2049);
     const projection: TemplateViewsProjection = {
       templateId: 'demo',
       views: {
@@ -155,7 +156,7 @@ describe('ReportWidgetBlock', () => {
               id: 'impl', title: '实现', group: '进行中', status: 'running', summary: '正在编码',
               subtitle: '本周交付', badge: '复核中', tone: 'accent', meta: 'Reviewer', sessionId: 'ses_review',
               note: '等候验收', checks: [{ label: 'Build', status: 'pass' }],
-              table: { title: 'Review evidence', columns: [{ key: 'result', label: 'Result' }], rows: [{ result: 'Passed' }] },
+              table: { title: 'Review evidence', columns: [{ key: 'result', label: 'Result' }], rows: [{ result: evidence }] },
             },
           ],
         },
@@ -198,7 +199,7 @@ describe('ReportWidgetBlock', () => {
     expect(screen.getByText('复核中').dataset.ncTone).toBe('accent');
     expect(screen.getByText('等候验收')).toBeTruthy();
     expect(screen.getByText('Build')).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Review evidence' })).getByText('Passed')).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Review evidence' })).getByText(evidence)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Reviewer' }));
     expect(onOpenWorker).toHaveBeenCalledWith('ses_review');
 

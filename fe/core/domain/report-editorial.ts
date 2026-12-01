@@ -35,18 +35,19 @@ export const tableColumnSchema = z.strictObject({
   align: z.enum(['left', 'right', 'center']).optional(),
 });
 
+// Existing template projections can contain long cells. The backend limits inline writes.
 export const tableCellContentSchema = z.strictObject({
-  text: max2048CodePoints(z.string()),
+  text: z.string(),
   tone: z.enum(EDITORIAL_TONES).optional(),
-  code: max2048CodePoints(z.string()).optional(),
-  tag: max2048CodePoints(z.string()).optional(),
+  code: z.string().optional(),
+  tag: z.string().optional(),
   check: z.boolean().optional(),
   markdown: z.boolean().optional(),
   meter: z.number().finite().min(0).max(1).nullish(),
 });
 
 export const tableCellSchema = z.union([
-  max2048CodePoints(z.string()),
+  z.string(),
   z.preprocess(rejectPrototypeField, tableCellContentSchema),
 ]);
 export type TableCell = z.infer<typeof tableCellSchema>;
