@@ -21,8 +21,8 @@ it.each([1280, 390])('selects a dynamically registered backend through the keybo
   await model.click();
   const selected = page.getByRole('radio', width < 600 ? { name: /^selected(?:\s|$)/ } : { name: 'selected', exact: true });
   await expect.element(selected).toBeVisible();
-  expect(fixture.requests.some(request => request.path === '/api/v1/bootstrap?provider=claude')).toBe(true);
-  expect(fixture.requests.some(request => request.path === '/api/v1/bootstrap?provider=codex')).toBe(false);
+  expect(fixture.requests.filter(request => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(1);
+  expect(fixture.requests.filter(request => request.path.includes('?provider='))).toHaveLength(0);
   if (width < 600) {
     selected.element().focus();
     await userEvent.keyboard(' ');

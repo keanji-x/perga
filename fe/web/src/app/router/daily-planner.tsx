@@ -72,12 +72,16 @@ export function DailyTodayRoute({ transport, unauthorized, selectedDate, onOpenT
         throw error;
       }
     },
+    // The server resolves the default day at read time, so returning to Today needs a fresh lookup.
+    staleTime: 0,
     refetchInterval: 30_000,
   });
   const calendar = useQuery({
     queryKey: queryKeys.dailyCalendar(visibleRange.start, visibleRange.end),
     enabled: true,
     queryFn: () => runOperation(transport, todayCalendarOperation(visibleRange.start, visibleRange.end), unauthorized),
+    // Schedule events refresh Track views. The calendar refreshes by polling and on mount.
+    staleTime: 0,
     refetchInterval: 30_000,
   });
   const discoveredToday = calendar.data?.today ?? (isDefaultToday ? daily.data?.date : undefined);

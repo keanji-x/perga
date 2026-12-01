@@ -2,7 +2,7 @@ import type { BootstrapDto } from '../../../../core/api/perga-v1.ts';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 // @vitest-environment jsdom
 // Settings › Planners through the real router and query layer (#1817): the pane reads
-// shared availability and managed capabilities; Recheck refreshes only availability.
+// shared availability and managed capabilities; Recheck refreshes both snapshots.
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider,createMemoryHistory } from '@tanstack/react-router';
 import { act,cleanup,render,screen,waitFor,within } from '@testing-library/react';
@@ -12,7 +12,7 @@ import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import type { ApiRequest,ApiTransportPort,ApiTransportResponse } from '../../../../core/api/types.ts';
 import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { RECHECK_TEXT,unavailableCreationNote } from '../../../../core/domain/agent-providers.ts';
+import { RECHECK_TEXT,unavailableCreationNote,type ManagedProviderAvailability } from '../../../../core/domain/agent-providers.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { createAppRouter } from '../router/public.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
@@ -166,6 +166,34 @@ it('lists each provider with its status and reason, and Recheck replaces the ans
   expect(client.getQueryState(claudeCatalog)?.isInvalidated).toBe(true);
   expect(sent.filter((request) => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(readsBeforeRecheck + 1);
   expect(client.getQueryData(queryKeys.agentProviders())).toMatchObject([{ provider: 'codex', status: 'ready' }, { provider: 'claude', status: 'ready' }]);
+});
+
+it('reads the managed catalogs after the planner probe updates the server snapshot', async () => {
+  let finishProbe!: () => void;
+  const probe = new Promise<void>(resolve => { finishProbe = resolve; });
+  let model = 'old-model';
+  const snapshot = () => {
+    const bootstrap = answer({ status: 'ready', reason: null });
+    bootstrap.providers[0].models = [model];
+    return { status: 200, statusText: 'OK', body: bootstrap };
+  };
+  const { client, sent } = renderPlanners(undefined, undefined, request => {
+    if (request.path.endsWith('&refresh=true')) return probe.then(() => { model = 'new-model'; return snapshot(); });
+    return Promise.resolve(snapshot());
+  });
+  const managedReads = () => sent.filter(request => request.path === '/api/v1/bootstrap?scope=managed');
+  await screen.findByRole('button', { name: 'Recheck planners' });
+  const codexModels = () => client.getQueryData<ManagedProviderAvailability[]>(queryKeys.managedProviders())
+    ?.find(entry => entry.availability.provider === 'codex')?.catalog?.models.map(entry => entry.id);
+  await waitFor(() => expect(codexModels()).toEqual(['old-model']));
+  const initialReads = managedReads().length;
+
+  await userEvent.click(screen.getByRole('button', { name: 'Recheck planners' }));
+  expect(managedReads()).toHaveLength(initialReads);
+  act(() => { finishProbe(); });
+
+  await waitFor(() => expect(codexModels()).toEqual(['new-model']));
+  expect(managedReads()).toHaveLength(initialReads + 1);
 });
 
 /* #2131 S7: Recheck is a probe; a lost answer shows a fixed sentence, never transport text, and the answer stays. */

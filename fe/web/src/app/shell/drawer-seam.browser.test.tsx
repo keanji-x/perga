@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from 'react';
 /*
  * The drawer's claims only a rendering engine can answer: jsdom parses CSS and
  * declines to compute it. `focus()` on a `visibility: hidden` element is a silent
@@ -23,7 +22,7 @@ import { TrackPage } from '../../features/track/page/public.tsx';
 import { track } from '../../features/track/page/test-fixtures.tsx';
 import { Drawer } from '../../ui/drawer/public.tsx';
 import { useState } from '../../ui/state/public.ts';
-import { createUiPreferences, UiPreferencesProvider, useUiPreferences, type UiPreferences } from '../providers/ui-preferences.tsx';
+import { createUiPreferences, UiPreferencesProvider, useUiPreference, type UiPreferences } from '../providers/ui-preferences.tsx';
 import { useDrawerWidthHost } from './drawer-width.tsx';
 import { DrawerResizeProvider, useConversationDrawerResize } from './public.tsx';
 import shell from './shell.module.css';
@@ -91,8 +90,7 @@ async function untilFocused(target: () => Element | null, expected: string) {
 /** A page shaped like the real ones: `.main` with a trailing `[data-nc-panel]` column, a page title to fall back to, and the drawer overlaying it. */
 function Page({ onClose, motion = false }: { onClose?: () => void; motion?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [preferences] = useState(() => createUiPreferences());
-  const host = useDrawerWidthHost(preferences);
+  const host = useDrawerWidthHost();
   return (
     <div className={shell.shell}>
       {/* The shell's navigation owns column one; keep that track occupied so `.main`
@@ -476,7 +474,7 @@ describe('dragged conversation width', () => {
   function WidthPage({ onClose, initiallyOpen = false, title = 'Chat', source = false, stacked = false, reportHeight }: {
     onClose?: () => void; initiallyOpen?: boolean; title?: string; source?: boolean; stacked?: boolean; reportHeight?: number;
   }) {
-    const host = useDrawerWidthHost(useUiPreferences());
+    const host = useDrawerWidthHost();
     const [open, setOpen] = useState(initiallyOpen);
     const openConversation = () => { setOpen(true); };
     return (
@@ -636,15 +634,14 @@ describe('dragged conversation width', () => {
 
   /** Neither the page nor the drawer's pane scrolls sideways; the code block and the table each scroll in their own box. */
   async function expectNoSidewaysPage() {
-    await waitFor(() => {
-      expect(drawer().querySelector('[role="textbox"][aria-label="Code"]')).not.toBeNull();
-    }, { timeout: 10000 });
+    const code = await page.elementLocator(drawer()).getByLabelText('Code', { exact: true }).findElement();
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
     expect(scroller().scrollWidth).toBeLessThanOrEqual(scroller().clientWidth);
-    for (const [name, element] of [['code block', drawer().querySelector('[role="textbox"][aria-label="Code"]')!], ['table', drawer().querySelector('table')!]] as const) {
+    for (const [name, element] of [['code block', code], ['table', drawer().querySelector('table')!]] as const) {
+      element.scrollIntoView({ block: 'nearest' });
       const own = sidewaysScroller(element);
       expect(own, name).not.toBeNull();
-      expect(own!.scrollWidth, name).toBeGreaterThan(own!.clientWidth);
+      await waitFor(() => expect(own!.scrollWidth, name).toBeGreaterThan(own!.clientWidth));
       own!.scrollLeft = 20;
       expect(own!.scrollLeft, name).toBe(20);
       expect(scroller().scrollLeft).toBe(0);
@@ -1053,17 +1050,23 @@ it('settles the panel allocation immediately when reduced motion is enabled duri
 });
 
 // Exercise the real Drawer → ResizeEdge → shell width/preferences contract.
-function RetainedHarness({ mainOpen, visible = true, resizable = true }: { mainOpen: boolean; visible?: boolean; resizable?: boolean }) {
+type RetainedHarnessProps = { mainOpen: boolean; visible?: boolean; resizable?: boolean };
+
+function RetainedHarness(props: RetainedHarnessProps) {
   const [preferences] = useState(() => createUiPreferences());
-  useSyncExternalStore(preferences.subscribe, preferences.getSnapshot, preferences.getSnapshot);
-  const host = useDrawerWidthHost(preferences);
+  return <UiPreferencesProvider preferences={preferences}><RetainedPage {...props} /></UiPreferencesProvider>;
+}
+
+function RetainedPage({ mainOpen, visible = true, resizable = true }: RetainedHarnessProps) {
+  const width = useUiPreference(p => p.drawerWidth());
+  const host = useDrawerWidthHost();
   return <div className={shell.shell}><div /><main ref={host.mainRef} className={shell.main} style={host.style}>
     <Drawer open={mainOpen} title="Primary" onClose={() => {}} retainCompanion companionVisible={visible}
       resize={resizable ? host.resize : undefined}
       companion={group => <Drawer inline open={visible} resizeGroup={group} resize={host.resize} title="Independent" onClose={() => {}}><p>Retained content</p></Drawer>}>
       <p>Primary content</p>
     </Drawer>
-    <output data-testid="saved-width">{preferences.drawerWidth()}</output>
+    <output data-testid="saved-width">{width}</output>
   </main></div>;
 }
 

@@ -42,6 +42,7 @@ export function useAgentProvidersRecheck(transport: ApiTransportPort, unauthoriz
     setState({ rechecking: true, error: null });
     runOperation(transport, agentProvidersOperation(true), unauthorized).then((answers) => {
       client.setQueryData(queryKeys.agentProviders(), answers);
+      void client.invalidateQueries({ queryKey: queryKeys.managedProviders(), exact: true });
       void client.invalidateQueries({ queryKey: queryKeys.modelCatalogPrefix() }).catch(() => undefined);
       setState({ rechecking: false, error: null });
     }, (failure: unknown) => {

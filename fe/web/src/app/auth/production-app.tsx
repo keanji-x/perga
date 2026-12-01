@@ -83,7 +83,7 @@ export function mountProductionApp(root: HTMLElement, browserInput: Readonly<{
   const authChanges = createAuthChanges(window, storage);
   const unauthorized = createUnauthorizedChannel({ enqueue: (task) => queueMicrotask(task) }, { report: console.error });
   const transport = createFetchTransport();
-  const client = new QueryClient();
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
   const cursorStore = createBrowserCursorStore(storage);
   const createSessionStream = () => createBrowserEventComposition({
     storage, transport, cursorStore, unauthorizedChannel: unauthorized,

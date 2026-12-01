@@ -39,8 +39,7 @@ function renderApp(managed = false, createdTitle: string | null = null) {
   const transport: ApiTransportPort = {
     send(request) {
       requests.push(request);
-      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return Promise.resolve(ok({ version: 'test', providers: [{ provider: managed ? 'claude' : 'codex', available: true, version: null, reason: null, models: [] }], templates: [], areas: [] }));
-      if (managed && request.path === '/api/v1/bootstrap?provider=claude') return Promise.resolve(ok({ version: 'test', providers: [{ provider: 'claude', available: true, models: ['sonnet'] }], templates: [], areas: [] }));
+      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return Promise.resolve(ok({ version: 'test', providers: [{ provider: managed ? 'claude' : 'codex', available: true, version: null, reason: null, models: managed ? ['sonnet'] : [] }], templates: [], areas: [] }));
       const conversations = /^\/api\/v1\/tracks\/(\w+)\/sessions$/.exec(request.path);
       if (conversations !== null) {
         const trackId = conversations[1];

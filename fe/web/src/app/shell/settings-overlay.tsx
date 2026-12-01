@@ -199,7 +199,7 @@ function PergaPlannersPaneHost({ transport, unauthorized }: SettingsOverlayProps
       loadError={loadError !== null ? readErrorText(loadError, 'Planners are unavailable.')
         : missing === undefined ? null : `Planner capabilities are unavailable for ${missing.provider}.`}
       onRetryLoad={() => { void availability.refetch(); void providers.refetch(); }}
-      onRecheck={() => { recheck.recheck(); void providers.refetch(); }}
+      onRecheck={recheck.recheck}
       rechecking={recheck.rechecking}
       recheckError={recheck.error}
     />

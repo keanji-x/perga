@@ -60,11 +60,12 @@ const CONFLICT = {
   folder_id: 4, area_id: 'c1', conflict_path: '/srv/app', conflict_kind: 'descendant',
 };
 
+const CLAUDE_MODELS = ['opus[1m]', 'claude-fable-5-1[1m]', 'sonnet', 'haiku'];
+const CODEX_MODELS = ['gpt-5'];
 const CLAUDE_CATALOG = { version: 'test', providers: [
-  { provider: 'claude', available: true, models: ['opus[1m]', 'claude-fable-5-1[1m]', 'sonnet', 'haiku'] },
-  { provider: 'codex', available: true, models: ['gpt-5'] },
+  { provider: 'claude', available: true, models: CLAUDE_MODELS },
+  { provider: 'codex', available: true, models: CODEX_MODELS },
 ] };
-const NO_CATALOG = { version: 'test', providers: [{ provider: 'claude', available: false, models: [] }] };
 const CLAUDE_DEFAULT_TRIGGER = 'Model: Claude Default';
 
 /** Pick `item` from the `group` section of the open model menu. */
@@ -89,9 +90,9 @@ function harness(options: {
   /** Ordered create outcomes for retry/recovery paths that cross Area scope. */
   trackCreateSequence?: readonly ApiTransportResponse[];
   loseFirstCreateAck?: boolean;
-  /** Hold the `?provider=claude` catalog read open, to observe the picker before it lands. */
-  heldClaudeCatalog?: Promise<void>;
-  /** Claude is ready: `?provider=claude` answers the Claude CLI's list. */
+  /** Hold the managed registrations and catalogs to observe the picker while loading. */
+  heldManagedProviders?: Promise<void>;
+  /** Claude is registered with its CLI catalog when available. */
   claudePlanner?: boolean;
   /** `GET /api/agent-providers` says why a configured Claude Planner cannot run now (#1817); else it is ready. */
   claudeUnavailable?: string;
@@ -160,20 +161,16 @@ function harness(options: {
       /* What `routes/agent_providers.rs` answers (#1817): Codex ready; Claude ready, unavailable with a
          reason, or `not_configured` on a server without the Claude Planner. */
       if (request.path === '/api/v1/bootstrap?scope=providers' || request.path === '/api/v1/bootstrap?scope=managed') {
-        return Promise.resolve({ status: 200, statusText: 'OK', body: {
+        const ready = request.path === '/api/v1/bootstrap?scope=managed' ? options.heldManagedProviders : undefined;
+        return Promise.resolve(ready).then(() => ({ status: 200, statusText: 'OK', body: {
           version: 'test', templates: [], areas: [], providers: [
             { provider: 'codex', available: options.codexUnavailable === undefined,
-              reason: options.codexUnavailable ?? null, version: 'test', models: [] },
+              reason: options.codexUnavailable ?? null, version: 'test', models: CODEX_MODELS },
             ...(options.claudePlanner === true ? [{ provider: 'claude', available: options.claudeUnavailable === undefined,
-              reason: options.claudeUnavailable ?? null, version: 'test', models: [] }] : []),
+              reason: options.claudeUnavailable ?? null, version: 'test',
+              models: options.claudeUnavailable === undefined ? CLAUDE_MODELS : [] }] : []),
           ],
-        } });
-      }
-      /* What `routes/models.rs` answers for a Claude Planner (#1822): the Claude CLI's list on a server
-         whose Claude is ready, `unavailable` with no catalog on one without Claude Planners. */
-      if (request.path === '/api/v1/bootstrap?provider=claude') {
-        return (options.heldClaudeCatalog ?? Promise.resolve()).then(() => ({ status: 200, statusText: 'OK',
-          body: options.claudePlanner === true && options.claudeUnavailable === undefined ? CLAUDE_CATALOG : NO_CATALOG }));
+        } }));
       }
       if (request.path === '/api/v1/bootstrap?card_id=card-planner' && options.plannerProvider === 'claude') {
         return Promise.resolve({ status: 200, statusText: 'OK', body: CLAUDE_CATALOG });
@@ -184,9 +181,9 @@ function harness(options: {
           id: 'card-planner', trackId: 'w-new', provider: options.plannerProvider ?? 'codex', model, createdAtMs: 1, updatedAtMs: 2,
         } });
       }
-      if (request.path === '/api/v1/bootstrap?provider=codex' || request.path === '/api/v1/bootstrap?card_id=card-planner') {
+      if (request.path === '/api/v1/bootstrap?card_id=card-planner') {
         return Promise.resolve({ status: 200, statusText: 'OK', body: {
-          version: 'test', providers: [{ provider: 'codex', available: options.codexUnavailable === undefined, models: ['gpt-5'] }],
+          version: 'test', providers: [{ provider: 'codex', available: options.codexUnavailable === undefined, models: CODEX_MODELS }],
         } });
       }
       /* Served rather than left to fall through to `[]`: a decode failure would look
@@ -303,13 +300,18 @@ describe('New track model selection', () => {
     expect(screen.queryByRole('radio', { name: /^sonnet/ })).toBeNull();
   });
 
-  it('offers no Claude group before its catalog has answered', async () => {
-    harness({ claudePlanner: true, heldClaudeCatalog: new Promise<void>(() => undefined) });
+  it('loads provider groups and their models together from the managed bootstrap', async () => {
+    let release!: () => void;
+    const heldManagedProviders = new Promise<void>(resolve => { release = resolve; });
+    harness({ claudePlanner: true, heldManagedProviders });
     await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));
     await findComposer();
     await userEvent.click(await screen.findByRole('button', { name: 'Model: Default' }));
-    await screen.findByRole('radio', { name: 'gpt-5' });
     expect(screen.queryByRole('radio', { name: 'Claude' })).toBeNull();
+    release();
+    await screen.findByRole('radio', { name: 'gpt-5' });
+    await userEvent.click(await screen.findByRole('radio', { name: 'Claude' }));
+    await screen.findByRole('radio', { name: /^sonnet/ });
   });
 
   it('creates a fresh blank track with unavailable Claude and its server reason (#3037)', async () => {
