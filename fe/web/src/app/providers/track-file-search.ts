@@ -11,19 +11,20 @@ export const trackFileLookupStaleTime = 15_000;
 
 type WorkspaceFileSearch = Readonly<{
   key: readonly string[];
+  sharedWithQuickOpen: boolean;
   operation: (term: string, signal: ApiAbortSignal, limit: number) => ApiOperation<WorkspaceFileSearchResultDto>;
 }>;
 
 type DraftWorkspaceSelection = Parameters<typeof searchDraftWorkspaceFilesOperation>[0];
 
 export function trackWorkspaceFileSearch(trackId: string): WorkspaceFileSearch {
-  return { key: ['track', trackId], operation: (term, signal, limit) =>
+  return { key: ['track', trackId], sharedWithQuickOpen: true, operation: (term, signal, limit) =>
     searchTrackWorkspaceFilesOperation(trackId, term, signal, limit) };
 }
 
 export function draftWorkspaceFileSearch(selection: DraftWorkspaceSelection): WorkspaceFileSearch {
   const { areaId, targetId, cwd, workspaceOptionId } = selection;
-  return { key: ['draft', areaId, targetId, cwd, workspaceOptionId], operation: (term, signal, limit) =>
+  return { key: ['draft', areaId, targetId, cwd, workspaceOptionId], sharedWithQuickOpen: false, operation: (term, signal, limit) =>
     searchDraftWorkspaceFilesOperation(selection, term, signal, limit) };
 }
 

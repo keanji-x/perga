@@ -58,6 +58,7 @@ export function ComposerInput({
   const menuId = useId();
   const composing = useRef(false);
   const pasteSequence = useRef(0);
+  const continuedNode = useRef<Text | null>(null);
   const dismissed = useRef<DismissedWord | null>(null);
   const [pastes, setPastes] = useState<readonly Paste[]>([]);
   const [query, setQuery] = useState<Query | null>(null);
@@ -75,6 +76,7 @@ export function ComposerInput({
     const field = editor.current!;
     if (readDraft(field) === value) return;
     dismissed.current = null;
+    continuedNode.current = null;
     field.textContent = value;
     if (field.ownerDocument.activeElement === field) placeCaret(field, atEnd(field));
     setPastes(previous => previous.length === 0 ? previous : []);
@@ -110,8 +112,10 @@ export function ComposerInput({
     return false;
   };
 
+  const readQuery = (field: HTMLDivElement) => queryAtCaret(field, triggers, continuedNode.current);
+
   const updateQuery = (field: HTMLDivElement) => {
-    const next = queryAtCaret(field, triggers);
+    const next = readQuery(field);
     if (isDismissed(next)) return;
     const character = next?.trigger.character;
     if (character === query?.character && next?.text === query?.text) return;
@@ -121,27 +125,32 @@ export function ComposerInput({
 
   const followCaret = (field: HTMLDivElement) => {
     if (open) updateQuery(field);
-    else if (dismissed.current !== null) isDismissed(queryAtCaret(field, triggers));
+    else if (dismissed.current !== null) isDismissed(readQuery(field));
   };
 
   const publish = (field: HTMLDivElement, search: boolean) => {
     setPastes(previous => previous.every(paste => field.contains(paste.host)) ? previous : previous.filter(paste => field.contains(paste.host)));
     onChange(readDraft(field));
     if (search) updateQuery(field);
-    else setQuery(null);
+    else {
+      continuedNode.current = null;
+      setQuery(null);
+    }
   };
 
   const pick = (option: ComposerOption) => {
     const field = editor.current!;
     if (!open) return;
-    const current = queryAtCaret(field, triggers);
+    const current = readQuery(field);
     if (current?.trigger !== trigger || current?.text !== query.text) {
       setQuery(null);
       return;
     }
     const replacement = option.replacement;
     if ('text' in replacement) {
-      replaceSelection(field, current.range, field.ownerDocument.createTextNode(replacement.text));
+      const replacementNode = field.ownerDocument.createTextNode(replacement.text);
+      replaceSelection(field, current.range, replacementNode);
+      continuedNode.current = replacement.continueQuery === true ? replacementNode : null;
       publish(field, replacement.continueQuery === true);
     } else {
       const chip = makeToken(field.ownerDocument, replacement);
@@ -188,10 +197,11 @@ export function ComposerInput({
       event.preventDefault();
       event.stopPropagation();
       if (open) {
-        const word = queryAtCaret(field, triggers);
+        const word = readQuery(field);
         if (word !== null) {
           dismissed.current = { character: word.trigger.character, node: word.range.startContainer, offset: word.range.startOffset };
         }
+        continuedNode.current = null;
         setQuery(null);
       } else onEscape?.();
       return;
@@ -223,7 +233,7 @@ export function ComposerInput({
     } else if (event.key === 'Enter' && (!event.shiftKey || disabled)) {
       event.preventDefault();
       event.stopPropagation();
-      if (disabled) return;
+      if (disabled || (open && trigger.requiresSelection?.(query.text) === true)) return;
       setQuery(null);
       onSubmit();
     }
@@ -253,9 +263,9 @@ export function ComposerInput({
         if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') followCaret(event.currentTarget);
       }}
       onSelect={event => {
-        if (dismissed.current !== null) isDismissed(queryAtCaret(event.currentTarget, triggers));
+        if (dismissed.current !== null) isDismissed(readQuery(event.currentTarget));
       }}
-      onBlur={() => { dismissed.current = null; setQuery(null); }}
+      onBlur={() => { dismissed.current = null; continuedNode.current = null; setQuery(null); }}
       onKeyDown={handleKey}
       onPaste={event => {
         event.preventDefault();

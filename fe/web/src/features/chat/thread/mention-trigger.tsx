@@ -157,6 +157,7 @@ export function mentionTrigger(source: MentionSource, filesEnabled = false): Com
     character: '@',
     menuLabel: 'Mention',
     queryStart: filesEnabled ? fileMentionQueryStart : undefined,
+    requiresSelection: filesEnabled ? query => mentionQueryOf(query).kind === 'file' : undefined,
     cancel: source.cancel,
     async search(query) {
       return (await source.search(query)).map(({ id, label, auxiliaryData: data }) => 'category' in data

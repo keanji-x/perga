@@ -264,11 +264,13 @@ it('keeps late file candidates from the previous workspace option out of the new
   const field = page.getByRole('combobox', { name: 'What this track should do' });
   await field.click();
   await userEvent.keyboard('Review @file:notes');
-  await expect.poll(() => requests.some(request => request.path.includes('/workspace-files/search?')
-    && request.path.includes('workspaceOptionId=git'))).toBe(true);
+  const olderRequest = () => requests.find(request => request.path.includes('/workspace-files/search?')
+    && request.path.includes('workspaceOptionId=git'));
+  await expect.poll(() => olderRequest()?.signal?.aborted).toBe(false);
 
   await page.getByRole('button', { name: /^Repo: repo/ }).click();
   await page.getByRole('menuitem', { name: /^Direct folder/ }).click();
+  await expect.poll(() => olderRequest()?.signal?.aborted, { timeout: 2500 }).toBe(true);
   await field.fill('Review @file:notes');
   const current = menu().getByRole('option', { name: /Current notes/ });
   await expect.element(current).toBeVisible();
@@ -283,9 +285,9 @@ it('keeps late file candidates from the previous workspace option out of the new
     .toMatchObject({ workspaceOptionId: 'direct', prompt: 'Review `docs/Current notes.md`\u00a0' });
 });
 
-it('reports an unavailable directory in file mode and can still find Track citations', async () => {
+it('keeps an unresolved file query in the draft without breaking Track citations', async () => {
   await page.viewport(1440, 900);
-  mount('/area/c1/new', null, '', false, [], {
+  const { requests } = mount('/area/c1/new', null, '', false, [], {
     reply: request => request.path.startsWith('/api/v1/fs/listdir?')
       ? { status: 403, statusText: 'Forbidden', body: { code: 'forbidden', message: 'Access denied' } }
       : undefined,
@@ -294,6 +296,55 @@ it('reports an unavailable directory in file mode and can still find Track citat
   await field.click();
   await userEvent.keyboard('@file:/unavailable/notes');
   await expect.element(menu().getByText('Files unavailable'), { timeout: 5000 }).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  expect(requests.some(request => request.method === 'POST' && request.path === '/api/v1/tracks')).toBe(false);
+  await userEvent.keyboard('{Escape}');
   await field.fill('@/Deploy');
   await expect.element(menu().getByRole('option', { name: /Deploy notes/ })).toBeVisible();
+});
+
+it('cancels a superseded directory request even when the updated prefix uses the same directory', async () => {
+  await page.viewport(1440, 900);
+  const folder = (body: unknown): ApiTransportResponse => ({ status: 200, statusText: 'OK', body });
+  let lookups = 0;
+  const { requests } = mount('/area/c1/new', null, '', false, [], {
+    reply(request) {
+      if (!request.path.startsWith('/api/v1/fs/listdir?')) return undefined;
+      ++lookups;
+      if (lookups === 1) return new Promise<ApiTransportResponse>(() => undefined);
+      return folder({ path: '/logs', parent: '/', entries: [{ name: 'Report.md', isDir: false, isSymlink: false }] });
+    },
+  });
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  await field.click();
+  await userEvent.keyboard('@file:/logs/re');
+  await expect.poll(() => lookups).toBe(1);
+  await userEvent.keyboard('p');
+  await expect.element(menu().getByRole('option', { name: /Report\.md/ }), { timeout: 2500 }).toBeVisible();
+  const lookupsMade = requests.filter(request => request.path.startsWith('/api/v1/fs/listdir?'));
+  expect(lookupsMade).toHaveLength(2);
+  expect(lookupsMade[0]?.signal?.aborted).toBe(true);
+});
+
+it('drills down into a directory candidate whose name contains a literal CR and LF', async () => {
+  await page.viewport(1440, 900);
+  const directory = 'first\r\nsecond';
+  const folder = (body: unknown): ApiTransportResponse => ({ status: 200, statusText: 'OK', body });
+  mount('/area/c1/new', null, '', false, [], {
+    reply(request) {
+      const url = new URL(request.path, 'https://fixture.invalid');
+      if (url.pathname !== '/api/v1/fs/listdir') return undefined;
+      const path = url.searchParams.get('path');
+      if (path === '/logs') return folder({ path, parent: '/', entries: [{ name: directory, isDir: true, isSymlink: false }] });
+      if (path === '/logs/' + directory) return folder({
+        path, parent: '/logs', entries: [{ name: 'Report.md', isDir: false, isSymlink: false }],
+      });
+      return undefined;
+    },
+  });
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  await field.click();
+  await userEvent.keyboard('@file:/logs/first');
+  await menu().getByRole('option', { name: /first second/ }).click();
+  await expect.element(menu().getByRole('option', { name: /Report\.md/ }), { timeout: 2500 }).toBeVisible();
 });

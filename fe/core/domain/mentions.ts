@@ -60,9 +60,9 @@ export function mentionQueryOf(typed: string): MentionQuery {
 
 const fileMentionPrefix = /^file[:：]/i;
 
-/** File-only queries own the rest of their line, including spaces in names. */
-export function fileMentionQueryStart(prefix: string): number {
-  const lineStart = Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) + 1;
+/** Find a file-only query on this line, or through literal line breaks in a picked path. */
+export function fileMentionQueryStart(prefix: string, continued: boolean): number {
+  const lineStart = continued ? 0 : Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) + 1;
   const line = prefix.slice(lineStart);
   for (const match of line.matchAll(/(?:^|\s)@/g)) {
     const start = match.index + match[0].length - 1;

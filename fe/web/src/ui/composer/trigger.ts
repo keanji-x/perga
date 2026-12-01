@@ -15,7 +15,9 @@ export type ComposerTrigger = Readonly<{
   character: string;
   menuLabel: string;
   /** Start of a query spanning multiple words, or -1 to use the ordinary word rule. */
-  queryStart?: (prefix: string) => number;
+  queryStart?: (prefix: string, continued: boolean) => number;
+  /** Keep Enter inside an active query until it matches a choice or the menu is dismissed. */
+  requiresSelection?: (query: string) => boolean;
   search: (query: string) => readonly ComposerOption[] | Promise<readonly ComposerOption[]>;
   cancel?: () => void;
   empty?: ReactNode;
@@ -35,7 +37,7 @@ export function groupOptions<T>(options: readonly T[], groupOf: (option: T) => s
 
 export type TriggerQuery = Readonly<{ trigger: ComposerTrigger; text: string; range: Range }>;
 
-export function queryAtCaret(editor: HTMLElement, triggers: readonly ComposerTrigger[]): TriggerQuery | null {
+export function queryAtCaret(editor: HTMLElement, triggers: readonly ComposerTrigger[], continuedNode?: Text | null): TriggerQuery | null {
   const caret = editorSelection(editor);
   if (caret === null || !caret.collapsed || caret.startContainer.nodeType !== Node.TEXT_NODE) return null;
   const node = caret.startContainer;
@@ -45,7 +47,7 @@ export function queryAtCaret(editor: HTMLElement, triggers: readonly ComposerTri
   let start = prefix.search(/\S*$/);
   let trigger = triggers.find(candidate => prefix.startsWith(candidate.character, start));
   for (const candidate of triggers) {
-    const extended = candidate.queryStart?.(prefix) ?? -1;
+    const extended = candidate.queryStart?.(prefix, node === continuedNode) ?? -1;
     if (extended < 0) continue;
     start = extended;
     trigger = candidate;
