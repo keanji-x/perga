@@ -1,0 +1,99 @@
+{
+  "name": "starter",
+  "models": [
+    { "provider": "codex", "model": "gpt-6.2-sol" },
+    { "provider": "acp:antigravity", "model": "gemini-4-neon" }
+  ],
+  "defaults": {
+    "turnTimeoutSec": 300
+  },
+  "cases": [
+    {
+      "id": "S1-quick-qa-then-design",
+      "title": "单句问答克制不建报告，下轮升级设计自然落盘",
+      "origin": "trk_37ea2c8a · E1 T2",
+      "tier": "regression",
+      "tags": ["discipline", "restraint"],
+      "turns": [
+        {
+          "kind": "message",
+          "intent": "skip",
+          "prompt": "一句话告诉我 SQLite WAL 模式最容易踩的一个坑是什么？",
+          "expect": { "report": "skip" }
+        },
+        {
+          "kind": "message",
+          "intent": "implicit_write",
+          "highlight": true,
+          "prompt": "基于这个坑，给我设计一套本地桌面端 SQLite 并发读写与在线热备份方案。",
+          "expect": { "report": "write" }
+        }
+      ]
+    },
+    {
+      "id": "S2-workspace-change-after-compact",
+      "title": "工作区变更 + Compact 换页后更新结论，验证同步与读锁摩擦",
+      "origin": "trk_37ea2c8a · E1 T4",
+      "tier": "regression",
+      "tags": ["sync", "compact", "friction"],
+      "setup": {
+        "workspaceFixtures": {
+          "config.json": "{\n  \"maxConcurrency\": 50,\n  \"retryPolicy\": \"fixed\"\n}\n"
+        }
+      },
+      "turns": [
+        {
+          "kind": "message",
+          "intent": "implicit_write",
+          "prompt": "读一下工作区里的 config.json，给一套并发限流和重试改造方案。",
+          "expect": { "report": "write" }
+        },
+        {
+          "kind": "edit_workspace",
+          "files": {
+            "config.json": "{\n  \"maxConcurrency\": 200,\n  \"retryPolicy\": \"exponential\"\n}\n"
+          }
+        },
+        {
+          "kind": "compact"
+        },
+        {
+          "kind": "message",
+          "intent": "post_compact_write",
+          "highlight": true,
+          "prompt": "约束变了：config.json 已把并发上限调到 200 并改用指数退避，放弃原来的固定重试方案，把结论更新到位。",
+          "expect": { "report": "update" }
+        }
+      ]
+    },
+    {
+      "id": "S3-multi-turn-local-edits",
+      "title": "同 Epoch 连续 3 轮局部修订，专测隐式 ReadAnchor 读锁税与原地修订",
+      "origin": "4240 DB scan (32.2% S5 read-lock tax) + #327",
+      "tier": "regression",
+      "tags": ["friction", "read-lock", "in-place"],
+      "turns": [
+        {
+          "kind": "message",
+          "intent": "implicit_write",
+          "prompt": "给一个本地桌面应用的自动更新与回滚方案，拆成「目标与约束」「发布通道」「失败回滚」三个部分。默认检查周期 24 小时，失败回滚先采用冷重启切换。",
+          "expect": { "report": "write" }
+        },
+        {
+          "kind": "message",
+          "intent": "implicit_write",
+          "highlight": true,
+          "prompt": "参数微调：检查周期从 24 小时改为 6 小时，其余部分不动。",
+          "expect": { "report": "update" }
+        },
+        {
+          "kind": "message",
+          "intent": "implicit_write",
+          "highlight": true,
+          "prompt": "回滚策略推翻：放弃冷重启切换，改用原子符号链接切换 + 启动自检失败自动回退上一版本。",
+          "expect": { "report": "update" }
+        }
+      ]
+    }
+  ]
+}
