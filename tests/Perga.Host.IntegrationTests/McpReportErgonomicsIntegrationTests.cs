@@ -393,7 +393,7 @@ public sealed class McpReportErgonomicsIntegrationTests
 
         var updated = await Commit(originalAnchor,
         [
-            new { op = "edit_block", id = "notes", target = "typo", replacement = "ready" },
+            new { op = "edit_block", target = "typo", replacement = "ready" },
             new { op = "edit_block", id = "notes", target = "Draft: ", replacement = "" },
             new { op = "replace_section", sectionH1 = "Progress", newSectionH1 = "Results", afterBlockId = "tail" },
             new { op = "replace_section", sectionH1 = "Insert", markdown = "Inserted body.", beforeBlockId = "tail" }
@@ -410,18 +410,24 @@ public sealed class McpReportErgonomicsIntegrationTests
             cluster, "/mcp/kernel", token, KernelMcpToolNames.ReportCommit, new
             {
                 anchor = originalAnchor,
-                ops = new[] { new { op = "edit_block", id = "notes", target = "ready", replacement = "stale" } }
+                ops = new[] { new { op = "edit_block", id = "notes", target = "typo", replacement = "stale" } }
             }, ct);
         Assert.True(isError, conflict);
         using var conflictDoc = JsonDocument.Parse(conflict);
         Assert.Equal("stale_block_rev", conflictDoc.RootElement.GetProperty("code").GetString());
 
-        var moved = await Commit(updated.GetProperty("anchor"),
+        var merged = await Commit(originalAnchor,
+        [
+            new { op = "edit_block", id = "notes", target = "Keep this.", replacement = "Keep both edits." }
+        ]);
+        Assert.Contains("ready. Keep both edits.", merged.GetProperty("renderedMarkdown").GetString());
+
+        var moved = await Commit(merged.GetProperty("anchor"),
         [
             new { op = "upsert", id = "notes", sectionH1 = "Summary" },
             new { op = "upsert", id = "widget", sectionH1 = "Flow", position = 0 }
         ]);
-        Assert.Equal(3, moved.GetProperty("docRev").GetInt32());
+        Assert.Equal(4, moved.GetProperty("docRev").GetInt32());
         var persisted = await cluster.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{trackId}/report", ct);
         Assert.Equal(moved.GetProperty("renderedMarkdown").GetString(), persisted.GetProperty("renderedMarkdown").GetString());
         var persistedBlocks = persisted.GetProperty("blocks");
@@ -431,7 +437,7 @@ public sealed class McpReportErgonomicsIntegrationTests
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(widgetPayload), widget.GetProperty("payload")));
         var notes = Assert.Single(persistedBlocks.EnumerateArray(), block => block.GetProperty("id").GetString() == "notes");
         Assert.Equal("Summary", notes.GetProperty("sectionH1").GetString());
-        Assert.Equal("ready. Keep this.", notes.GetProperty("markdown").GetString());
+        Assert.Equal("ready. Keep both edits.", notes.GetProperty("markdown").GetString());
 
         async Task<JsonElement> Commit(JsonElement anchor, object[] ops)
         {

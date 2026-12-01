@@ -150,35 +150,74 @@ public sealed partial class ReportDocEngine
 
     private static void ApplyEditBlock(CommitState state, BlockOp.EditBlockOp op)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(op.Id);
         ArgumentException.ThrowIfNullOrEmpty(op.Target);
         ArgumentNullException.ThrowIfNull(op.Replacement);
         var target = NormalizeLineEndings(op.Target);
 
-        var index = state.GetBlockIndex(op.Id);
-        var existing = state.Blocks[index];
-        state.AuthorizeOriginalBlock(existing.Id);
-        if (existing.Kind != ReportBlockKind.Prose)
+        var startIndex = 0;
+        var endIndex = state.Blocks.Count;
+        if (op.Id is { } id)
         {
-            throw new ArgumentException($"Block '{existing.Id}' has kind '{existing.Kind}'. edit_block requires a prose block.", OperationsParameterName);
+            ArgumentException.ThrowIfNullOrWhiteSpace(id, nameof(op.Id));
+            startIndex = state.GetBlockIndex(id);
+            endIndex = startIndex + 1;
+            var block = state.Blocks[startIndex];
+            if (block.Kind != ReportBlockKind.Prose)
+            {
+                throw new ArgumentException($"Block '{id}' has kind '{block.Kind}'. edit_block requires a prose block.", OperationsParameterName);
+            }
         }
 
-        var markdown = NormalizeLineEndings(existing.Markdown ?? string.Empty);
-        var firstIdx = markdown.IndexOf(target, StringComparison.Ordinal);
-        if (firstIdx < 0)
+        (int BlockIndex, string Markdown, int Offset)? match = null;
+        for (var index = startIndex; index < endIndex; index++)
         {
-            throw new ArgumentException($"Target text was not found in block '{existing.Id}'.", OperationsParameterName);
-        }
-        if (markdown.IndexOf(target, firstIdx + 1, StringComparison.Ordinal) >= 0)
-        {
-            throw new ArgumentException($"Target text matched multiple locations in block '{existing.Id}'; provide a more specific target.", OperationsParameterName);
+            var block = state.Blocks[index];
+            if (block.Kind != ReportBlockKind.Prose)
+                continue;
+
+            var markdown = NormalizeLineEndings(block.Markdown ?? string.Empty);
+            var offset = markdown.IndexOf(target, StringComparison.Ordinal);
+            if (offset < 0)
+                continue;
+
+            if (match is not null || markdown.IndexOf(target, offset + 1, StringComparison.Ordinal) >= 0)
+            {
+                throw new ArgumentException(op.Id is null
+                    ? "Target text matched multiple locations in the report; provide a more specific target or specify 'id'."
+                    : $"Target text matched multiple locations in block '{op.Id}'; provide a more specific target.", OperationsParameterName);
+            }
+            match = (index, markdown, offset);
         }
 
-        var nextMarkdown = string.Concat(
-            markdown.AsSpan(0, firstIdx),
-            NormalizeLineEndings(op.Replacement),
-            markdown.AsSpan(firstIdx + target.Length));
-        state.Blocks[index] = existing with { Markdown = NormalizeBlockText(nextMarkdown), Rev = existing.Rev + 1 };
+        if (match is { } found)
+        {
+            var existing = state.Blocks[found.BlockIndex];
+            var nextMarkdown = string.Concat(
+                found.Markdown.AsSpan(0, found.Offset),
+                NormalizeLineEndings(op.Replacement),
+                found.Markdown.AsSpan(found.Offset + target.Length));
+            state.Blocks[found.BlockIndex] = existing with { Markdown = NormalizeBlockText(nextMarkdown), Rev = existing.Rev + 1 };
+            return;
+        }
+
+        if (op.Id is { } blockId && state.OriginalById.TryGetValue(blockId, out var original) &&
+            state.Anchor.KnownBlockRevs?.TryGetValue(blockId, out var knownRev) == true && knownRev != original.Rev)
+        {
+            throw StaleBlockConflict(state.Current, original, knownRev);
+        }
+
+        var missing = op.Id is null
+            ? "Target text was not found in any prose block."
+            : $"Target text was not found in block '{op.Id}'.";
+        if (state.Anchor.WholeDocumentRead && state.Anchor.DocRev != state.Current.DocRev)
+        {
+            throw new ReportConflictException(
+                "stale_doc_rev",
+                $"{missing} Caller anchor is at docRev {state.Anchor.DocRev}, but current docRev is {state.Current.DocRev}.",
+                "Call report_read to fetch the latest report revision before retrying.");
+        }
+
+        throw new ArgumentException(missing, OperationsParameterName);
     }
 
     private static void ApplyUpsert(CommitState state, BlockOp.UpsertBlockOp op)
@@ -340,10 +379,7 @@ public sealed partial class ReportDocEngine
                 return;
             }
 
-            throw new ReportConflictException(
-                "stale_block_rev",
-                $"Conflict on block '{targetBlock.Id}': caller read rev {knownRev}, but current block rev is {targetBlock.Rev} (docRev {current.DocRev}).",
-                $"Call report_read to inspect block '{targetBlock.Id}' at rev {targetBlock.Rev} before retrying.");
+            throw StaleBlockConflict(current, targetBlock, knownRev);
         }
 
         if (callerAnchor.WholeDocumentRead && callerAnchor.DocRev != current.DocRev)
@@ -359,6 +395,11 @@ public sealed partial class ReportDocEngine
             $"Cannot modify or delete block '{targetBlock.Id}' (rev {targetBlock.Rev}) without reading it first.",
             $"Call report_read to obtain a valid ReadAnchor covering block '{targetBlock.Id}'.");
     }
+
+    private static ReportConflictException StaleBlockConflict(ReportDocument current, ReportBlock block, int knownRev) =>
+        new("stale_block_rev",
+            $"Conflict on block '{block.Id}': caller read rev {knownRev}, but current block rev is {block.Rev} (docRev {current.DocRev}).",
+            $"Call report_read to inspect block '{block.Id}' at rev {block.Rev} before retrying.");
 
     private static void EnsureMissingBlockConflictOrNotFound(ReportDocument current, ReadAnchor callerAnchor, string blockId)
     {

@@ -255,8 +255,8 @@ public sealed partial class TrackActor : IAsyncDisposable
 
     internal Task<ReportReadResult> CommitMcpReportAsync(
         string callerSessionId, ReportCommitRequest request, bool includeDocument,
-        CancellationToken ct, InteropPrincipal.Session authorization)
-        => _reports.CommitReportBySessionAsync(callerSessionId, request, ct, authorization, includeDocument);
+        CancellationToken ct, InteropPrincipal.Session authorization, int? approvedReportRevision)
+        => _reports.CommitReportBySessionAsync(callerSessionId, request, ct, authorization, includeDocument, approvedReportRevision);
 
     public Task<ReportReadResult> CommitReportBySessionAsync(
         string callerSessionId,

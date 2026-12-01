@@ -432,12 +432,13 @@ public sealed partial class TrackActor
         (await GuardMcpToolCallCoreAsync(principal, mcpServer, toolName, arguments, ct, write, isPlugin)
             .ConfigureAwait(false)).PolicyGeneration;
 
-    internal Task<(string PolicyGeneration, ReadAnchor? Anchor)> GuardImplicitReportCommitAsync(
+    internal Task<(string PolicyGeneration, ReadAnchor? Anchor, int? ApprovedReportRevision)> GuardReportCommitAsync(
         McpSessionPrincipal principal, JsonElement arguments, CancellationToken ct) =>
         GuardMcpToolCallCoreAsync(principal, "perga", KernelMcpToolNames.ReportCommit,
-            arguments, ct, write: true, isPlugin: false, pinImplicitReportAnchor: true);
+            arguments, ct, write: true, isPlugin: false,
+            pinImplicitReportAnchor: KernelMcpReportSupport.UsesImplicitCommitAnchor(arguments));
 
-    private async Task<(string PolicyGeneration, ReadAnchor? Anchor)> GuardMcpToolCallCoreAsync(
+    private async Task<(string PolicyGeneration, ReadAnchor? Anchor, int? ApprovedReportRevision)> GuardMcpToolCallCoreAsync(
         McpSessionPrincipal principal, string mcpServer, string toolName, JsonElement arguments,
         CancellationToken ct, bool write, bool isPlugin, bool pinImplicitReportAnchor = false)
     {
@@ -449,6 +450,7 @@ public sealed partial class TrackActor
         {
             string authorizedPolicyGeneration = null!;
             ReadAnchor? reportAnchor = null;
+            int? approvedReportRevision = null;
             var askSuspension = await EnqueueAsync<PolicyApproval?>(async _ =>
             {
                 await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
@@ -490,6 +492,10 @@ public sealed partial class TrackActor
 
                 if (eval is GuardDecision.Allow) return null;
                 if (eval is GuardDecision.Deny deny) throw KernelException.PolicyDenied(deny.Reason);
+
+                // Exact edits can match a different block after the report changes.
+                if (kernelTool && toolName == KernelMcpToolNames.ReportCommit)
+                    approvedReportRevision = _reports.Document.DocRev;
                 open ??= RequireRuntimeBindingCore(identity, authorized: false);
                 var approvalTurn = _scheduler.TryGetActive(sessionId, out var active) ? active : null;
                 return ApplyGuardDecisionCore(eval, caller.Id, open.RuntimeControl, ct, toolName, arguments, approvalTurn);
@@ -506,7 +512,7 @@ public sealed partial class TrackActor
                 }, ct).ConfigureAwait(false);
             }
 
-            return (authorizedPolicyGeneration, reportAnchor);
+            return (authorizedPolicyGeneration, reportAnchor, approvedReportRevision);
         }
         finally
         {

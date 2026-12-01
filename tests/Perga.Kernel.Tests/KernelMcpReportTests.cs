@@ -43,7 +43,7 @@ public sealed class KernelMcpReportTests
         Assert.Equal("New section body. Omit with newSectionH1 to rename while keeping blocks; pass blank markdown alone to delete an existing section.",
             section.GetProperty("properties").GetProperty("markdown").GetProperty("description").GetString());
         var edit = opSchemas["edit_block"];
-        Assert.Equal(["op", "id", "target", "replacement"], RequiredFields(edit));
+        Assert.Equal(["op", "target", "replacement"], RequiredFields(edit));
         var editProps = edit.GetProperty("properties");
         Assert.Equal(1, editProps.GetProperty("target").GetProperty("minLength").GetInt32());
         Assert.Equal("string", editProps.GetProperty("replacement").GetProperty("type").GetString());
@@ -97,7 +97,7 @@ public sealed class KernelMcpReportTests
         Assert.Contains("""{ op: "replace_section", sectionH1, markdown?, newSectionH1?, beforeBlockId?, afterBlockId? }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("Omit markdown with newSectionH1 to rename while keeping blocks; pass blank markdown alone to delete. Use at most one placement ID outside the section.",
             tool.Description, StringComparison.Ordinal);
-        Assert.Contains("""{ op: "edit_block", id, target, replacement }""", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("""{ op: "edit_block", id?, target, replacement }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "upsert", id?, blockKind?: "prose"|"widget", markdown?, payload?, position?, sectionH1? }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("Omit position to append on insert or section move, or keep position on in-section update; omit blockKind, markdown and payload on update to preserve them.",
             tool.Description, StringComparison.Ordinal);
@@ -973,12 +973,41 @@ public sealed class KernelMcpReportTests
     }
 
     [Theory]
+    [InlineData("""{"op":"edit_block","target":"Unique text.","replacement":"Updated."}""")]
+    [InlineData("""{"op":"edit_block","id":null,"target":"Unique text.","replacement":"Updated."}""")]
+    public async Task ReportCommitAcceptsOmittedOrNullEditBlockId(string op)
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snap) = await ctx.CreateDefaultTrackAsync();
+        var caller = await ctx.OpenMcpCallerAsync(snap.Track.LeadSessionId!);
+        await Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
+        {
+            ops = new[]
+            {
+                new { op = "replace_section", sectionH1 = "Overview", markdown = "Keep this." },
+                new { op = "replace_section", sectionH1 = "Notes", markdown = "Unique text." }
+            }
+        });
+
+        var edited = await Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
+        {
+            ops = new[] { TestJson.Parse(op) },
+            includeDocument = true
+        });
+        var blocks = edited.GetProperty("blocks");
+        Assert.Equal("Keep this.", blocks[0].GetProperty("markdown").GetString());
+        Assert.Equal("Updated.", blocks[1].GetProperty("markdown").GetString());
+    }
+
+    [Theory]
     [InlineData("""{"op":"edit_block","id":"notes","target":"old"}""", "replacement")]
     [InlineData("""{"op":"edit_block","id":"notes","target":"old","replacement":null}""", "replacement")]
     [InlineData("""{"op":"edit_block","id":"notes","target":"old","replacement":2}""", "replacement")]
     [InlineData("""{"op":"edit_block","id":"notes","replacement":""}""", "target")]
     [InlineData("""{"op":"edit_block","id":"notes","target":"","replacement":""}""", "target")]
     [InlineData("""{"op":"edit_block","id":" ","target":"old","replacement":""}""", "id")]
+    [InlineData("""{"op":"edit_block","id":"","target":"old","replacement":""}""", "id")]
+    [InlineData("""{"op":"edit_block","id":42,"target":"old","replacement":""}""", "id")]
     [InlineData("""{"op":"replace_section","sectionH1":"Notes","markdown":false}""", "markdown")]
     [InlineData("""{"op":"replace_section","sectionH1":"Notes","newSectionH1":" "}""", "newSectionH1")]
     [InlineData("""{"op":"replace_section","sectionH1":"Notes","markdown":"","beforeBlockId":0}""", "beforeBlockId")]
