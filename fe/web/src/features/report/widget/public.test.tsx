@@ -583,7 +583,7 @@ describe('ReportWidgetBlock', () => {
     expect(screen.getByRole('note').textContent).toContain('No active or archived flow steps yet.');
   });
 
-  it('auto-renders flow in ReportDocument for template-less tracks without duplicating explicit builtin:flow', () => {
+  it.each(['Target', '目标', 'Executive summary'])('renders auto-flow before the first block titled %s and respects an authored Flow position', (heading) => {
     const projection: TemplateViewsProjection = {
       templateId: '',
       views: {},
@@ -619,7 +619,7 @@ describe('ReportWidgetBlock', () => {
       summary: '',
       body: '',
       blocks: [
-        { id: 'b_target', kind: 'prose', payload: { markdown: '# Target\n\nShip Unified Track Flow.' } },
+        { id: 'b_target', kind: 'prose', payload: { markdown: `# ${heading}\n\nShip Unified Track Flow.` } },
         { id: 'b_notes', kind: 'prose', payload: { markdown: '# Notes\n\nDetails below.' } },
       ],
     };
@@ -632,23 +632,18 @@ describe('ReportWidgetBlock', () => {
       />,
     );
 
-    // Auto-rendered right after `# Target` and before `# Notes`
-    const rows = [...container.querySelectorAll('[data-nc-report] > div')];
-    const targetIdx = rows.findIndex((el) => el.textContent?.includes('Ship Unified Track Flow.'));
-    const flowIdx = rows.findIndex((el) => el.hasAttribute('data-nc-auto-flow'));
-    const notesIdx = rows.findIndex((el) => el.textContent?.includes('Details below.'));
-    expect(targetIdx).toBeGreaterThanOrEqual(0);
-    expect(flowIdx).toBe(targetIdx + 1);
-    expect(notesIdx).toBeGreaterThan(flowIdx);
-    expect(screen.getAllByRole('region', { name: 'Flow' })).toHaveLength(1);
+    const autoFlow = screen.getByRole('region', { name: 'Flow' });
+    const topSlot = container.querySelector('[data-nc-report] > [data-nc-auto-flow]');
+    expect(topSlot?.contains(autoFlow)).toBe(true);
+    expect(topSlot?.nextElementSibling?.contains(screen.getByRole('heading', { name: heading }))).toBe(true);
 
-    // When an explicit `builtin:flow` widget block exists, do NOT duplicate auto-flow
     const explicitFlowReport: TrackReport = {
       summary: '',
       body: '',
       blocks: [
         { id: 'b_target', kind: 'prose', payload: { markdown: '# Target\n\nExplicit flow.' } },
         { id: 'b_flow', kind: 'widget', payload: { use: 'builtin:flow', view: 'flow', title: '显式流程' } },
+        { id: 'b_notes', kind: 'prose', payload: { markdown: '# Notes\n\nDetails below.' } },
       ],
     };
 
@@ -661,6 +656,10 @@ describe('ReportWidgetBlock', () => {
     );
 
     expect(container.querySelector('[data-nc-auto-flow]')).toBeNull();
-    expect(screen.getAllByRole('region', { name: '显式流程' })).toHaveLength(1);
+    const explicitFlow = screen.getByRole('region', { name: '显式流程' });
+    expect(screen.getByRole('heading', { name: 'Target' }).compareDocumentPosition(explicitFlow))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(explicitFlow.compareDocumentPosition(screen.getByRole('heading', { name: 'Notes' })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });

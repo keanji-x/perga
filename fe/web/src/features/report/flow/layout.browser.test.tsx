@@ -24,7 +24,7 @@ it('folds four Flow layers at the report stage width left by a drawer at 1440px'
 
   const templateViews = templateViewsProjectionSchema.parse({ flow });
   const report: TrackReport = { summary: '', body: '', blocks: [
-    { id: 'target', kind: 'prose', payload: { markdown: '# Target\n\nReview the Flow below.' } },
+    { id: 'target', kind: 'prose', payload: { markdown: '# Target\n\nReview the Flow.' } },
     { id: 'findings', kind: 'prose', payload: { markdown: '# Findings\n\nReview the output.' } },
   ] };
   const stage = (inlineSize: number) => <div style={{ inlineSize }}>
@@ -70,4 +70,28 @@ it('folds four Flow layers at the report stage width left by a drawer at 1440px'
 
   view.rerender(stage(800));
   expect(rowCount()).toBe(1);
+});
+
+it('keeps archive-only Flow borderless and opens its runs below the trigger', async () => {
+  const templateViews = templateViewsProjectionSchema.parse({ flow: {
+    nodes: [],
+    archived: [{ id: 'review', title: 'Review', status: 'done', outcome: 'ok', archivedAtMs: 1_760_000_000_000 }],
+  } });
+  render(<ReportDocument report={null} templateViews={templateViews} empty={null} />);
+
+  const flow = page.getByRole('region', { name: 'Flow', exact: true });
+  const region = await flow.findElement();
+  const toggle = flow.getByRole('button', { name: 'Archived (1)', expanded: false });
+  const button = await toggle.findElement();
+  expect(getComputedStyle(region).borderBlockStartWidth).toBe('0px');
+  expect(getComputedStyle(region).borderBlockEndWidth).toBe('0px');
+  expect(getComputedStyle(button.parentElement!).borderBlockStartWidth).toBe('0px');
+  expect(getComputedStyle(button).borderBlockStartWidth).toBe('0px');
+  await expect.element(flow.getByRole('heading')).not.toBeInTheDocument();
+
+  await toggle.click();
+  await expect.element(flow.getByRole('button', { name: 'Archived (1)', expanded: true })).toBeVisible();
+  const table = flow.getByRole('table', { name: 'Archived flow steps' });
+  await expect.element(table.getByText('Review')).toBeVisible();
+  expect((await table.findElement()).getBoundingClientRect().top).toBeGreaterThan(button.getBoundingClientRect().bottom);
 });

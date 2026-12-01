@@ -81,6 +81,34 @@ describe('buildFlowLayout', () => {
 });
 
 describe('ReportFlowBlock (builtin:flow)', () => {
+  it('shows archive-only Flow as a compact disclosure with an accessible region name', () => {
+    const flow: FlowProjection = {
+      rev: 1,
+      nodes: [],
+      archived: [{ id: 'review', title: 'Review', doKind: 'run', status: 'done', outcome: 'ok',
+        runCount: 1, archivedAtMs: 1_760_000_000_000 }],
+    };
+    const { rerender } = render(<ReportFlowBlock flow={flow} />);
+    const region = within(screen.getByRole('region', { name: 'Flow' }));
+    expect(region.queryByRole('heading')).toBeNull();
+    expect(region.queryByRole('navigation', { name: 'Flow graph' })).toBeNull();
+
+    const toggle = region.getByRole('button', { name: 'Archived (1)' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(region.queryByRole('table')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(within(region.getByRole('table', { name: 'Archived flow steps' })).getByText('Review')).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(region.queryByRole('table')).toBeNull();
+
+    rerender(<ReportFlowBlock flow={flow} title="Run history" />);
+    expect(screen.getByRole('region', { name: 'Run history' })).toBeTruthy();
+  });
+
   it('opens the child Track from active and archived steps once it has an ID', () => {
     const onOpenTrack = vi.fn();
     render(<ReportFlowBlock onOpenTrack={onOpenTrack} flow={{
@@ -204,6 +232,10 @@ describe('ReportFlowBlock (builtin:flow)', () => {
         renderMarkdown={(md) => <div data-testid="flow-md">{md}</div>}
       />,
     );
+
+    const region = within(screen.getByRole('region', { name: 'Flow' }));
+    expect(region.getByRole('heading', { name: 'Flow' })).toBeTruthy();
+    expect(region.getByRole('navigation', { name: 'Flow graph' })).toBeTruthy();
 
     // 1. Topological layers: fix-r2 (0) -> wait-ci (1) -> [recheck-a, fix-ci] (2)
     expect(container.querySelectorAll('[data-nc-flow-layer]')).toHaveLength(3);
