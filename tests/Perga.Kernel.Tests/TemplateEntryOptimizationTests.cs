@@ -47,10 +47,10 @@ public sealed class TemplateEntryOptimizationTests
             - Follow each tool's schema for exact parameters and receipts.
 
             ## Current Report
-            The Report is empty. Commit directly with ReadAnchor `{"docRev":0,"knownBlockRevs":{},"wholeDocumentRead":true}` (no `report_read` needed), or apply a fitting template with `track_set` first and use its `reportAnchor`.
+            The Report is empty.
             """, leadPrompt);
         Assert.Equal("""
-            <report_state>Report empty (docRev 0). Ready anchor: {"docRev":0,"knownBlockRevs":{},"wholeDocumentRead":true}. Write substantive work to the Report and keep chat brief.</report_state>
+            <report_state>Report empty (docRev 0).</report_state>
 
             帮我做小米投研
             """, Assert.Single(session.RecordedInputs).Prompt);
@@ -66,7 +66,6 @@ public sealed class TemplateEntryOptimizationTests
         var (_, snap) = await ctx.CreateDefaultTrackAsync(templateId: "e1");
         var trackId = snap.Track.Id;
         var leadId = snap.Track.LeadSessionId!;
-        const string readyAnchor = """{"docRev":0,"knownBlockRevs":{},"wholeDocumentRead":true}""";
         ctx.AgentRuntime.TurnScript = (_, input, ct) => RunTurnAsync(input, ct);
 
         async IAsyncEnumerable<UnifiedAgentEvent> RunTurnAsync(TurnInput input, [EnumeratorCancellation] CancellationToken ct)
@@ -76,7 +75,6 @@ public sealed class TemplateEntryOptimizationTests
                 await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, ctx.RuntimeCaller(leadId),
                     KernelMcpToolNames.ReportCommit, TestJson.FromObject(new
                     {
-                        anchor = TestJson.Parse(readyAnchor),
                         ops = new[]
                         {
                             new { op = "replace_section", sectionH1 = "Result", markdown = "Initial conclusion." },
@@ -99,8 +97,7 @@ public sealed class TemplateEntryOptimizationTests
         }
 
         var blank = await SendAsync("Write the report", "write");
-        Assert.Contains($"<report_state>Report empty (docRev 0). Ready anchor: {readyAnchor}.", blank, StringComparison.Ordinal);
-        Assert.Contains("Write substantive work to the Report and keep chat brief.</report_state>", blank, StringComparison.Ordinal);
+        Assert.Contains("<report_state>Report empty (docRev 0).</report_state>", blank, StringComparison.Ordinal);
 
         const string outline = """<report_state>Report docRev 1; H1: ["Result","Evidence"]""";
         Assert.Contains(outline + ".</report_state>", await SendAsync("Review it", "review"), StringComparison.Ordinal);
@@ -153,7 +150,7 @@ public sealed class TemplateEntryOptimizationTests
         Assert.Contains("**Active template**", leadPrompt, StringComparison.Ordinal);
         Assert.DoesNotContain("check `template_list`", leadPrompt, StringComparison.Ordinal);
         Assert.DoesNotContain("apply a fitting template with `track_set` first", leadPrompt, StringComparison.Ordinal);
-        Assert.Contains("""{"docRev":0,"knownBlockRevs":{},"wholeDocumentRead":true}""", leadPrompt, StringComparison.Ordinal);
+        Assert.Contains("The Report is empty.", leadPrompt, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -178,7 +175,7 @@ public sealed class TemplateEntryOptimizationTests
         var prompt = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SystemPrompt;
         if (emptyAfterDeletion)
         {
-            Assert.Contains("""{"docRev":2,"knownBlockRevs":{},"wholeDocumentRead":true}""", prompt, StringComparison.Ordinal);
+            Assert.Contains("The Report is empty.", prompt, StringComparison.Ordinal);
         }
         else
         {

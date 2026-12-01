@@ -98,7 +98,7 @@ public sealed record ReportSnapshot(
     IReadOnlyDictionary<string, JsonElement>? TemplateViews);
 
 public sealed record ReportCommitRequest(
-    ReadAnchor Anchor,
+    ReadAnchor? Anchor,
     IReadOnlyList<BlockOp> Ops,
     string? Summary = null,
     string? CommitMessage = null);

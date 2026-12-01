@@ -462,6 +462,8 @@ public sealed partial class TrackActor
         }
 
         var systemPrompt = overrideSystemPrompt ?? BuildDefaultSystemPromptCore(session);
+        if (session.NativeThreadId is null && overrideSystemPrompt is null)
+            _reports.ObserveRead(session.Id, _reports.CreateReadAnchor());
         if (session.SystemPrompt is { } customPrompt) systemPrompt += "\n\n" + customPrompt;
         if (session.IsLead && _memoryBinding is { } memoryBinding)
             systemPrompt += "\n\n" + MemoryPlannerPrompt(memoryBinding.AreaId);
