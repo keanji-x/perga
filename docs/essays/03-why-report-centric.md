@@ -6,7 +6,7 @@ I want a proper boss morning: flipping through crisp briefs and charts prepared 
 
 So I built [Perga](https://github.com/keanji-x/perga)—a report-centric rather than chat-centric agent harness.
 
-![A Perga living report (custom valuation range widget, structured expectation table, and side-pane Lead chat) alongside the mobile Focus inbox](../assets/hero.png)
+![19-second walkthrough: start with one plain sentence, watch Perga promote chat into a living report with a custom valuation axis, read-only Codex margin audit, zero-token schedules, and mobile Focus sync](../assets/walkthrough.mp4)
 
 ## Why report-centric
 

@@ -12,7 +12,7 @@ import {
   MEMORY_TOPICS_DATA,
 } from './showcaseData.ts';
 
-type TrackTab = 'delivery' | 'invest';
+type TrackTab = 'walkthrough' | 'delivery' | 'invest';
 
 const INSTALL_COMMAND = 'curl -fsSL https://keanji-x.github.io/perga/install.sh | bash';
 
@@ -25,6 +25,15 @@ const TRACK_TABS: ReadonlyArray<Readonly<{
   sourceUrl: string;
   sourceLabel: string;
 }>> = [
+  {
+    id: 'walkthrough',
+    label: '19s Walkthrough',
+    capability: 'DESKTOP + MOBILE PWA',
+    trackName: 'From one sentence to a living report',
+    meta: 'Conversation first · Living report & Codex audit · Zero-token flow · Mobile Focus',
+    sourceUrl: './essays/why-report-centric.html',
+    sourceLabel: 'Why report-centric',
+  },
   {
     id: 'delivery',
     label: 'Engineering',
@@ -46,7 +55,7 @@ const TRACK_TABS: ReadonlyArray<Readonly<{
 ];
 
 export function App() {
-  const [trackTab, setTrackTab] = useState<TrackTab>('delivery');
+  const [trackTab, setTrackTab] = useState<TrackTab>('walkthrough');
   const [showFlowJson, setShowFlowJson] = useState(false);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -175,13 +184,19 @@ export function App() {
               </div>
               <div className="site-showcase-meta">
                 <span>{currentTrack.meta}</span>
-                <a href={currentTrack.sourceUrl} target="_blank" rel="noreferrer">
-                  {currentTrack.sourceLabel} ↗
-                </a>
+                {/^https?:\/\//i.test(currentTrack.sourceUrl) ? (
+                  <a href={currentTrack.sourceUrl} target="_blank" rel="noreferrer">
+                    {currentTrack.sourceLabel} ↗
+                  </a>
+                ) : (
+                  <a href={currentTrack.sourceUrl}>
+                    {currentTrack.sourceLabel} →
+                  </a>
+                )}
               </div>
             </div>
 
-            <div className="site-sheet">
+            <div className={`site-sheet${trackTab === 'walkthrough' ? ' site-sheet-media' : ''}`}>
               <div className="site-sheet-bar">
                 <span className="site-sheet-title">{currentTrack.trackName}</span>
                 <div className="site-sheet-right">
@@ -197,6 +212,23 @@ export function App() {
                   <span className="site-sheet-badge">{currentTrack.capability}</span>
                 </div>
               </div>
+
+              {trackTab === 'walkthrough' && (
+                <div data-panel="walkthrough" className="site-walkthrough">
+                  <video
+                    className="site-walkthrough-video"
+                    src="./assets/walkthrough.mp4"
+                    poster="./assets/hero.png"
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    controls
+                    preload="metadata"
+                    aria-label="19-second Perga desktop and mobile PWA walkthrough"
+                  />
+                </div>
+              )}
 
               {trackTab === 'delivery' && (
                 <div data-panel="delivery">
