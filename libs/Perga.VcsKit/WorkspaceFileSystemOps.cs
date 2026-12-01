@@ -11,7 +11,7 @@ public interface IWorkspaceFileSystemOps
     bool IsLocal { get; }
 
     (string RootPath, bool HasJj, bool HasGit)? FindNearestVcsRoot(
-        string startDirectory, bool searchAncestors = true, bool ignoreAmbientRoots = true)
+        string startDirectory, bool searchAncestors = true, bool ignoreAmbientRoots = true, CancellationToken ct = default)
     {
         var fs = this;
         var current = NormalizeDirectoryPath(startDirectory);
@@ -19,6 +19,7 @@ public interface IWorkspaceFileSystemOps
 
         while (!string.IsNullOrEmpty(current))
         {
+            ct.ThrowIfCancellationRequested();
             var parent = Path.GetDirectoryName(current);
             var isFilesystemRoot = string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal);
 
@@ -81,14 +82,14 @@ public interface IWorkspaceFileSystemOps
 
     string TempRootPath => IsLocal ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())) : "/tmp";
 
-    bool DirectoryExists(string path);
+    bool DirectoryExists(string path, CancellationToken ct = default);
     bool FileExists(string path);
     string? ReadFirstLine(string path);
     byte[]? ReadContainedFileBytes(string workspaceRoot, string path, int maxBytes);
     void CreateDirectory(string path);
     void CopyDirectory(string sourceDir, string targetDir, CancellationToken ct);
     void DeleteDirectoryIfExists(string path);
-    string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null);
+    string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null, CancellationToken ct = default);
 }
 
 public sealed class LocalWorkspaceFileSystemOps : IWorkspaceFileSystemOps
@@ -97,7 +98,11 @@ public sealed class LocalWorkspaceFileSystemOps : IWorkspaceFileSystemOps
 
     public bool IsLocal => true;
 
-    public bool DirectoryExists(string path) => Directory.Exists(path);
+    public bool DirectoryExists(string path, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Directory.Exists(path);
+    }
 
     public bool FileExists(string path) => File.Exists(path);
 
@@ -214,8 +219,9 @@ public sealed class LocalWorkspaceFileSystemOps : IWorkspaceFileSystemOps
         Directory.Delete(path, recursive: true);
     }
 
-    public string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null)
+    public string? ResolveExecutable(string executableName, string? pathEnvironmentOverride = null, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(executableName))
         {
             return null;

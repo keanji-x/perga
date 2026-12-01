@@ -45,7 +45,7 @@ public sealed partial class PergaKernelService
             ?? _options.DefaultWorkspaceDriver;
 
     private async Task<ResolvedWorkspaceChoices> ResolveWorkspaceChoicesAsync(
-        IExecutionEnvironment env, string? source, string? templateDriver, CancellationToken ct)
+        IExecutionEnvironment env, string? source, string? templateDriver, CancellationToken ct, bool readOnlyPreview = false)
     {
         var normalizedTemplateDriver = NormalizeWorkspaceDriver(templateDriver);
         if (source is null)
@@ -88,10 +88,17 @@ public sealed partial class PergaKernelService
             choices.Add(new(new("direct", "Use source folder", "Work directly in the selected directory."), DirectWorkspaceDriver.Id));
         if (plainCopyChoice is not null)
             choices.Add(plainCopyChoice);
-        if (registered.Contains(OverlayWorkspaceDriver.Id) &&
-            await env.WorkspaceDrivers.GetRequired(OverlayWorkspaceDriver.Id).IsAvailableAsync(source, ct).ConfigureAwait(false))
-            choices.Add(new(new(OverlayWorkspaceDriver.Id, "OverlayFS workspace",
-                "Share a source snapshot and keep this Track's changes in a separate writable layer."), OverlayWorkspaceDriver.Id));
+        if (registered.Contains(OverlayWorkspaceDriver.Id))
+        {
+            var overlay = env.WorkspaceDrivers.GetRequired(OverlayWorkspaceDriver.Id);
+            // The directory picker owns the mount capability probe. A search only checks the source.
+            var available = readOnlyPreview
+                ? overlay is OverlayWorkspaceDriver driver && driver.CanPreviewSource(source)
+                : await overlay.IsAvailableAsync(source, ct).ConfigureAwait(false);
+            if (available)
+                choices.Add(new(new(OverlayWorkspaceDriver.Id, "OverlayFS workspace",
+                    "Share a source snapshot and keep this Track's changes in a separate writable layer."), OverlayWorkspaceDriver.Id));
+        }
         if (choices.Count == 0)
             throw KernelException.InvalidArgument("No workspace options are available for this folder.");
 

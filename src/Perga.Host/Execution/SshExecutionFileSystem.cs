@@ -33,7 +33,11 @@ public sealed partial class SshExecutionFileSystem : IExecutionFileSystem
             else:
                 target = raw
             try:
-                full = os.path.realpath(target, strict=True) if literal else os.path.abspath(target)
+                if literal:
+                    os.stat(target)
+                    full = os.path.realpath(target)
+                else:
+                    full = os.path.abspath(target)
                 names = os.listdir(full)
             except FileNotFoundError:
                 print(json.dumps({"error": "not_found", "message": f"Directory '{target}' not found."}))

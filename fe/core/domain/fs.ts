@@ -120,12 +120,11 @@ export function listTrackWorkspaceDirectoryOperation(
   const params = path === undefined || path === '' ? [] : [`path=${encodeURIComponent(path)}`];
   if (directoryOnly) params.push('directoryOnly=true');
   const query = params.length === 0 ? '' : `?${params.join('&')}`;
-  const workspaceDirectorySchema = workspaceFileResultDtoSchema.extend({ absolutePath: z.string().optional() });
   return {
     method: 'GET',
     path: `/api/v1/tracks/${encodeURIComponent(trackId)}/files${query}`,
     responseSchema: z.union([
-      workspaceDirectorySchema.refine(dto => dto.isDirectory, 'Path is not a directory.').transform((dto) => {
+      workspaceFileResultDtoSchema.refine(dto => dto.isDirectory, 'Path is not a directory.').transform((dto) => {
         const directory = directoryOnly ? dto.absolutePath ?? dto.relativePath : dto.relativePath;
         return { path: directory, parent: fileParentDirectory(directory), entries: (dto.entries ?? []).map(entry => ({
           name: entry.name,

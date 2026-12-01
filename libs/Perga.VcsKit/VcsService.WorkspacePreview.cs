@@ -6,7 +6,9 @@ public sealed partial class VcsService
         string sourcePath, VcsBackendKind? backend, int scanLimit, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var root = _fs.FindNearestVcsRoot(sourcePath, ignoreAmbientRoots: backend is not null);
+        // The overlay driver resolves directory aliases before taking a Git snapshot.
+        var source = backend is null ? WorkspaceFileReader.ResolveCanonicalPath(sourcePath) : sourcePath;
+        var root = _fs.FindNearestVcsRoot(source, ignoreAmbientRoots: backend is not null, ct: ct);
         if (backend is null && root is not { HasGit: true })
             return null;
         if (root is null)
@@ -14,11 +16,12 @@ public sealed partial class VcsService
 
         if (backend == VcsBackendKind.JjColocated)
         {
-            var jj = RequireJjExecutable();
+            var jj = ResolveJjExecutable(ct: ct)
+                ?? throw new WorkspaceUnavailableException("Jujutsu is unavailable on the selected target.");
             var readOnly = new[] { "--at-operation", "@", "--ignore-working-copy" };
             var sparse = await RunJjCheckedAsync(jj, root.Value.RootPath, [..readOnly, "sparse", "list"], ct)
                 .ConfigureAwait(false);
-            if (sparse.StandardOutput.Trim() != ".")
+            if (sparse.StandardOutput is not (".\n" or ".\r\n"))
                 throw new WorkspaceUnavailableException("The source has a sparse Jujutsu workspace.");
 
             // Jujutsu workspace add starts at the current working copy's parents.
@@ -54,6 +57,7 @@ public sealed partial class VcsService
             new Dictionary<string, string?>
             {
                 ["GIT_OPTIONAL_LOCKS"] = "0",
+                ["GIT_NO_LAZY_FETCH"] = "1",
                 ["GIT_DIR"] = null,
                 ["GIT_WORK_TREE"] = null,
                 ["GIT_COMMON_DIR"] = null,
