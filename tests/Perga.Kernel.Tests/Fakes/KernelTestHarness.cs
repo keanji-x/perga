@@ -1716,7 +1716,7 @@ internal sealed class FakeTerminalBridgeClient : ITerminalBridgeClient
     public Task<TermEnsureResult> EnsureAsync(TermEnsureRequest req, CancellationToken ct)
     {
         EnsureCalls.Enqueue(req);
-        return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 4242, Created: true));
+        return Task.FromResult(new TermEnsureResult(req.TerminalId, Pid: 4242, Created: true, Program: req.Program ?? "/usr/bin/zsh"));
     }
 
     public Task<TermObserveResult> ObserveAsync(TermObserveRequest req, CancellationToken ct)

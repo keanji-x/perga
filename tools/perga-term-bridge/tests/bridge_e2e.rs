@@ -121,6 +121,84 @@ async fn standalone_bridge_strips_host_settings_and_preserves_developer_env() ->
     Ok(())
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn default_terminal_starts_the_account_shell() -> Result<()> {
+    let mut account = portable_pty::CommandBuilder::new_default_prog();
+    account.env_remove("SHELL");
+    let expected = account.get_shell();
+    #[cfg(all(target_os = "linux", target_env = "musl"))]
+    let expected = if let Ok(output) = Command::new("/usr/bin/getent")
+        .args(["passwd", &rustix::process::getuid().as_raw().to_string()])
+        .output()
+        && output.status.success()
+    {
+        String::from_utf8(output.stdout)?
+            .trim_end()
+            .split(':')
+            .nth(6)
+            .filter(|shell| std::path::Path::new(shell).is_file())
+            .map_or(expected, str::to_owned)
+    } else {
+        expected
+    };
+    let bridge = BridgeProcess::spawn_dual_with_env(&[("SHELL", "/bin/echo")])?;
+    let zsh = std::path::Path::new(&expected)
+        .file_name()
+        .is_some_and(|name| name == "zsh");
+    if zsh {
+        std::fs::write(
+            bridge._dir.path().join(".zshrc"),
+            "echo ZSH_STARTUP_LOADED\n",
+        )?;
+    }
+    let request = json!({
+        "terminal_id": "default_shell",
+        "program": "/bin/bash",
+        "use_account_shell": true,
+        "cwd": bridge._dir.path(),
+        "env": { "HOME": bridge._dir.path(), "ZDOTDIR": bridge._dir.path() }
+    });
+    let (first, second) = tokio::try_join!(
+        rpc_tcp(&bridge.tcp_url, "term.ensure", request.clone()),
+        rpc_tcp(&bridge.tcp_url, "term.ensure", request)
+    )?;
+    assert_ne!(first["created"], second["created"]);
+    assert_eq!(first["pid"], second["pid"]);
+    assert_eq!(first["program"], expected);
+    assert_eq!(second["program"], expected);
+    rpc_tcp(
+        &bridge.tcp_url,
+        "term.action",
+        json!({
+            "terminal_id": "default_shell",
+            "kind": "submit",
+            "payload": { "text": "printenv SHELL" }
+        }),
+    )
+    .await?;
+    let observed = rpc_tcp(
+        &bridge.tcp_url,
+        "term.observe",
+        json!({ "terminal_id": "default_shell", "wait_for": "text", "wait_text": [expected] }),
+    )
+    .await?;
+    let lines = observed["frame"]["text"].to_string();
+    assert!(lines.contains(&expected), "{observed}");
+    if zsh {
+        assert!(lines.contains("ZSH_STARTUP_LOADED"), "{observed}");
+    }
+    let duplicate = rpc_tcp(
+        &bridge.tcp_url,
+        "term.ensure",
+        json!({ "terminal_id": "default_shell", "program": "/bin/echo", "cwd": bridge._dir.path() }),
+    )
+    .await?;
+    assert_eq!(duplicate["created"], false);
+    assert_eq!(duplicate["program"], expected);
+    Ok(())
+}
+
 async fn rpc_tcp(base_url: &str, method: &str, params: Value) -> Result<Value> {
     let client = Client::builder(TokioExecutor::new()).build_http::<Full<Bytes>>();
     let uri: hyper::Uri = format!("{base_url}/rpc").parse()?;

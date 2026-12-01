@@ -86,6 +86,8 @@ struct EnsureParams {
     terminal_id: String,
     program: String,
     #[serde(default)]
+    use_account_shell: bool,
+    #[serde(default)]
     args: Vec<String>,
     cwd: String,
     #[serde(default)]
@@ -230,7 +232,7 @@ pub async fn dispatch_one(manager: &SessionManager, raw: Value) -> JsonRpcRespon
             };
             let spec = EnsureSpec {
                 terminal_id: params.terminal_id,
-                program: params.program,
+                program: (!params.use_account_shell).then_some(params.program),
                 args: params.args,
                 cwd: PathBuf::from(params.cwd),
                 env: params.env,
@@ -243,7 +245,8 @@ pub async fn dispatch_one(manager: &SessionManager, raw: Value) -> JsonRpcRespon
                     json!({
                         "terminal_id": outcome.terminal_id,
                         "pid": outcome.pid,
-                        "created": outcome.created
+                        "created": outcome.created,
+                        "program": outcome.program
                     }),
                 ),
                 Err(err) => {
