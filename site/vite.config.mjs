@@ -68,14 +68,32 @@ function renderVisionMarkdown(markdown, assetPrefix = './') {
       i++;
       continue;
     }
+    const resolveAssetHref = (rawSrc) => {
+      const trimmed = rawSrc.trim();
+      if (trimmed.startsWith('../assets/')) return `${assetPrefix}assets/${trimmed.slice('../assets/'.length)}`;
+      if (trimmed.startsWith('docs/assets/')) return `${assetPrefix}assets/${trimmed.slice('docs/assets/'.length)}`;
+      return trimmed;
+    };
+    const linkedVideoMatch = line.match(/^\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+\.(?:mp4|webm)(?:\?[^)]*)?)\)$/i);
+    if (linkedVideoMatch) {
+      const alt = escapeHtml(linkedVideoMatch[1]);
+      const poster = resolveAssetHref(linkedVideoMatch[2]);
+      const src = resolveAssetHref(linkedVideoMatch[3]);
+      const caption = alt ? `<figcaption>${alt}</figcaption>` : '';
+      blocks.push(`<figure class="editorial-figure"><video src="${escapeHtml(src)}" poster="${escapeHtml(poster)}" autoplay muted loop playsinline controls preload="metadata" aria-label="${alt}"></video>${caption}</figure>`);
+      i++;
+      continue;
+    }
     const imageMatch = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imageMatch) {
       const alt = escapeHtml(imageMatch[1]);
-      let src = imageMatch[2].trim();
-      if (src.startsWith('../assets/')) src = `${assetPrefix}assets/${src.slice('../assets/'.length)}`;
-      else if (src.startsWith('docs/assets/')) src = `${assetPrefix}assets/${src.slice('docs/assets/'.length)}`;
+      const src = resolveAssetHref(imageMatch[2]);
       const caption = alt ? `<figcaption>${alt}</figcaption>` : '';
-      blocks.push(`<figure class="editorial-figure"><img src="${escapeHtml(src)}" alt="${alt}" loading="lazy" />${caption}</figure>`);
+      if (/\.(mp4|webm)(\?.*)?$/i.test(src)) {
+        blocks.push(`<figure class="editorial-figure"><video src="${escapeHtml(src)}" autoplay muted loop playsinline controls preload="metadata" aria-label="${alt}"></video>${caption}</figure>`);
+      } else {
+        blocks.push(`<figure class="editorial-figure"><img src="${escapeHtml(src)}" alt="${alt}" loading="lazy" />${caption}</figure>`);
+      }
       i++;
       continue;
     }
@@ -283,12 +301,14 @@ function buildEditorialPageHtml(markdown, markSvg, {
     .editorial-figure {
       margin: 26px 0 28px;
     }
-    .editorial-figure img {
+    .editorial-figure img,
+    .editorial-figure video {
       display: block;
       width: 100%;
       height: auto;
       border-radius: 6px;
       border: 1px solid var(--hairline);
+      background: #eae5db;
     }
     .editorial-figure figcaption {
       margin-top: 10px;
@@ -360,6 +380,7 @@ function copyCanonicalAssetsAndBuildEditorialPages() {
     ['templates/equity-research/widgets/range-axis.html', 'widgets/range-axis.html'],
     ['src/Perga.Kernel/Templates/Memory/widgets/entries.html', 'widgets/entries.html'],
     ['docs/assets/hero.png', 'assets/hero.png'],
+    ['docs/assets/walkthrough.mp4', 'assets/walkthrough.mp4'],
     ['fe/web/src/ui/brand/perga-app.svg', 'favicon.svg'],
     ['fe/web/public/icons/perga-maskable-192.png', 'icon-192.png'],
   ];
