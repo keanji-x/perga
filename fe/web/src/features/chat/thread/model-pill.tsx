@@ -23,8 +23,9 @@ import {
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
-  modelIdentifierHint,
+  modelRouteHint,
   providerLabel,
+  routedModelLabel,
   scoreModelSearch,
   shortProviderLabel,
   visibleModelGroups,
@@ -107,9 +108,10 @@ export function ModelPill<Provider extends string = AgentProvider>({
   const defaultEntry = defaultName === null
     ? undefined
     : models.find((model) => model.model === defaultName || model.resolved_model === defaultName);
-  const named = activeSelection.model === null
+  const name = activeSelection.model === null
     ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
     : (chosen?.display_name ?? activeSelection.model);
+  const named = routedModelLabel(name, activeSelection.model ?? defaultEntry?.model ?? defaultName) ?? name;
 
   const { efforts, effortDefault } = effortsFor(activeGroup, activeSelection.model);
   const activeReason = activeGroup ? catalogReason(activeGroup) : { reason: null, refused: false, blocked: null };
@@ -937,20 +939,23 @@ function modelSearchScore<Provider extends string>(
 
 function defaultRowLabel<Provider extends string>(group: ModelGroup<Provider>): ReactNode {
   const defaultName = defaultNameOf(group.catalog);
+  const defaultEntry = defaultName === null ? undefined
+    : group.catalog?.models.find((entry) => entry.model === defaultName || entry.resolved_model === defaultName);
+  const resolved = routedModelLabel(defaultEntry?.display_name, defaultEntry?.model ?? defaultName) ?? defaultName;
   if (group.catalog?.default_source === 'acp_session') {
-    return <ResolvedLabel name="Session settings" resolved={defaultName ?? 'current'} />;
+    return <ResolvedLabel name="Session settings" resolved={resolved ?? 'current'} />;
   }
-  return defaultName === null
+  return resolved === null
     ? FOLLOW_DEFAULT_LABEL
-    : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={defaultName} />;
+    : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={resolved} />;
 }
 
 function modelRowLabel(model: CatalogEntry, models: readonly CatalogEntry[]): ReactNode {
-  const identifier = modelIdentifierHint(model, models);
-  const detail = identifier ?? model.resolved_model;
+  const route = modelRouteHint(model, models);
+  const detail = route ?? model.resolved_model;
   return detail === null
     ? model.display_name
-    : <ResolvedLabel name={model.display_name} resolved={detail} stacked={identifier !== null} />;
+    : <ResolvedLabel name={model.display_name} resolved={detail} stacked={route === model.model} />;
 }
 
 function ModelRow({

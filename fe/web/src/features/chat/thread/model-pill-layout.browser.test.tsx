@@ -20,7 +20,7 @@ const levels = [
   { reasoning_effort: 'high', description: null },
 ];
 
-function entry(value: string, resolved: string, name: string): ModelCatalog['models'][number] {
+function entry(value: string, resolved: string | null, name: string): ModelCatalog['models'][number] {
   return { id: value, model: value, resolved_model: resolved, display_name: name, description: '', is_default: false,
     supported_reasoning_efforts: levels, default_reasoning_effort: null };
 }
@@ -100,4 +100,41 @@ it('adjusts reasoning effort immediately from the Level 1 slider without adding 
     coords: { clientX: track.left + 3, clientY: track.top + track.height / 2 },
   });
   expect(onChange).toHaveBeenLastCalledWith({ model: null, reasoning_effort: 'low' }, 'claude');
+});
+
+it('shows the OpenCode model source in the list, search results, and selected model', async () => {
+  const onChange = vi.fn();
+  const provider = 'acp:opencode';
+  const groups = [{ provider, availability: null, catalog: {
+    ...CATALOG,
+    models: [
+      entry('0g/kimi-k3', null, 'Kimi K3'),
+      entry('pojia/kimi-k3', null, 'Kimi K3'),
+      entry('tokenhub/opencode-go/kimi-k3', null, 'Kimi K3'),
+      entry('pojia/kimi-k3.1-pro', null, 'Kimi K3.1 Pro'),
+      ...['beam-free', 'big-pickle', 'flint-40b-free'].map((model) => entry(`opencode/${model}`, null, model)),
+    ],
+    default: { model: '0g/kimi-k3', reasoning_effort: null, supported_reasoning_efforts: levels },
+    default_source: 'config_read' as const,
+  } }];
+  const { rerender } = render(<ModelPill provider={provider} groups={groups} onChange={onChange}
+    selection={{ model: '0g/kimi-k3', reasoning_effort: null }} />);
+  await userEvent.click(screen.getByRole('button', { name: /^Model:.*Kimi K3 · 0g/ }));
+  const menu = within(await screen.findByRole('dialog'));
+  await userEvent.click(menu.getByRole('button', { name: /^Change model:/ }));
+  expect(menu.getByRole('radio', { name: 'Default Kimi K3 · 0g' })).toBeTruthy();
+  expect(menu.getByRole('radio', { name: /^Kimi K3 0g/ }).getAttribute('aria-checked')).toBe('true');
+  expect(menu.getByRole('radio', { name: 'Kimi K3 tokenhub/opencode-go/kimi-k3' })).toBeTruthy();
+  expect(menu.getByRole('radio', { name: 'Kimi K3.1 Pro pojia' })).toBeTruthy();
+
+  const search = menu.getByRole('searchbox');
+  await userEvent.type(search, 'k3');
+  expect(menu.getAllByRole('radio', { name: /^Kimi K3 / })).toHaveLength(3);
+  await userEvent.type(search, ' pojia');
+  expect(menu.getAllByRole('radio')).toHaveLength(2);
+  await userEvent.click(menu.getByRole('radio', { name: 'Kimi K3 pojia/kimi-k3' }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ model: 'pojia/kimi-k3', reasoning_effort: null }, provider);
+  rerender(<ModelPill provider={provider} groups={groups} onChange={onChange}
+    selection={{ model: 'pojia/kimi-k3', reasoning_effort: null }} />);
+  expect(screen.getByRole('button', { name: /^Model:.*Kimi K3 · pojia/ })).toBeTruthy();
 });
