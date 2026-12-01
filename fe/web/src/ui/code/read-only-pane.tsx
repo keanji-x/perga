@@ -20,27 +20,24 @@ export function ReadOnlyPane({ text, source, theme, highlightLines, highlightReq
   const [highlights] = useState(() => new Compartment());
   const startLine = highlightLines?.start;
   const endLine = highlightLines?.end;
-  const { description, support, status } = useCodeLanguage(source, text);
-  const label = status === 'ready' ? description?.name
-    : status === 'loading' ? `Loading ${description?.name}…`
-      : status === 'limited' ? 'Plain text · large file'
-        : status === 'unavailable' ? 'Plain text · highlighting unavailable' : 'Plain text';
+  const { support, status, label } = useCodeLanguage(source, text);
+  const paneTheme = useMemo(() => Prec.highest(EditorView.theme({
+    '&': { fontSize: 'inherit', backgroundColor: 'transparent', color: 'var(--text)' },
+    '.cm-scroller': { overflow: 'auto', maxHeight: 'var(--read-only-code-max-height, 24rem)', fontFamily: 'var(--font-code)' },
+    '.cm-nc-highlight-line': { backgroundColor: 'var(--accent-soft)' },
+    '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--text-3)', border: 'none' },
+    '.cm-content': { padding: 'var(--space-3) 0' },
+    '&.cm-focused': { outline: '2px solid var(--accent)', outlineOffset: '-2px' },
+  })), []);
   const extensions = useMemo(() => [
     EditorState.readOnly.of(true),
     EditorView.contentAttributes.of({ 'aria-label': 'Code', 'aria-readonly': 'true', tabindex: '0' }),
     lineNumbers(), keymap.of(standardKeymap),
     theme === 'light' ? githubLight : githubDark,
-    Prec.highest(EditorView.theme({
-      '&': { fontSize: 'inherit', backgroundColor: 'transparent', color: 'var(--text)' },
-      '.cm-scroller': { overflow: 'auto', maxHeight: 'var(--read-only-code-max-height, 24rem)', fontFamily: 'var(--font-code)' },
-      '.cm-nc-highlight-line': { backgroundColor: 'var(--accent-soft)' },
-      '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--text-3)', border: 'none' },
-      '.cm-content': { padding: 'var(--space-3) 0' },
-      '&.cm-focused': { outline: '2px solid var(--accent)', outlineOffset: '-2px' },
-    })),
+    paneTheme,
     ...(wrapLines ? [EditorView.lineWrapping] : []),
     ...(support === null ? [] : [support]),
-  ], [support, theme, wrapLines]);
+  ], [paneTheme, support, theme, wrapLines]);
   const initialExtensionsRef = useRef(extensions);
   const appliedExtensionsRef = useRef<typeof extensions | null>(null);
   useEffect(() => {

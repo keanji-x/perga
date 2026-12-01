@@ -1,4 +1,7 @@
-import { useEffect, useSyncExternalStore, type ComponentType } from 'react';
+import { useEffect, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { classHighlighter, highlightTree } from '@lezer/highlight';
+import { MARKDOWN_CODE_HIGHLIGHT_LIMITS } from './language.ts';
+import { limitedHighlightLabel, useCodeLanguage } from './use-language.ts';
 import { useState } from '../state/public.ts';
 import { CopyCodeButton } from './copy-button.tsx';
 import type { CodeTheme, ReadOnlyCodeProps } from './types.ts';
@@ -46,7 +49,37 @@ export function ReadOnlyCode({ theme, ...props }: ReadOnlyCodeProps) {
   </div>;
 }
 
+const MARKDOWN_TOKEN_SPAN_LIMIT = 12000;
+
 /** Renders a Markdown code fence with its optional language label. */
 export function MarkdownCode({ code, language }: Readonly<{ code: string; language?: string }>) {
-  return <ReadOnlyCode text={code} source={{ kind: 'language', value: language ?? '' }} />;
+  const { support, status, label } = useCodeLanguage({ kind: 'language', value: language ?? '' }, code, MARKDOWN_CODE_HIGHLIGHT_LIMITS);
+  const content = useMemo(() => {
+    if (support === null) return code;
+    const tokens: [from: number, to: number, classes: string][] = [];
+    highlightTree(support.language.parser.parse(code), classHighlighter, (from, to, classes) => {
+      if (tokens.length <= MARKDOWN_TOKEN_SPAN_LIMIT) tokens.push([from, to, classes]);
+    });
+    // Reject dense fences before allocating any React elements.
+    if (tokens.length > MARKDOWN_TOKEN_SPAN_LIMIT) return null;
+    const nodes: ReactNode[] = [];
+    let end = 0;
+    for (const [from, to, classes] of tokens) {
+      if (from > end) nodes.push(code.slice(end, from));
+      nodes.push(<span key={from} className={classes}>{code.slice(from, to)}</span>);
+      end = to;
+    }
+    if (end < code.length) nodes.push(code.slice(end));
+    return nodes;
+  }, [code, support]);
+  return <div className={styles.code} data-nc-code-status={content === null ? 'limited' : status}
+    data-nc-code-language={content === null ? '' : support?.language.name ?? ''}>
+    <div className={styles.toolbar}>
+      <span>{content === null ? limitedHighlightLabel : label}</span>
+      <CopyCodeButton text={code} />
+    </div>
+    <pre className={styles.markdownCode} aria-label="Code"
+      /* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard readers need a tab stop to scroll long or wide code blocks. */
+      tabIndex={0}><code>{content ?? code}</code></pre>
+  </div>;
 }

@@ -7,6 +7,7 @@ import { EditorState } from '@codemirror/state';
 import { language } from '@codemirror/language';
 import '../../styles/entry.css';
 import { ReadOnlyCode, MarkdownCode, resolveCodeLanguage, CODE_HIGHLIGHT_LIMITS } from './public.tsx';
+import { MARKDOWN_CODE_HIGHLIGHT_LIMITS } from './language.ts';
 
 afterEach(() => {
   cleanup();
@@ -27,10 +28,11 @@ it('keeps unknown code as explicitly labelled plain text and copies the original
   const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   const text = '<script>danger()</script>\r\n  raw\ttext\n';
   const { container } = render(<MarkdownCode code={text} language="unknown-language" />);
-  const view = await codeView();
-  expect(view.state.facet(language)).toBeNull();
+  const source = container.querySelector('pre > code')!;
+  expect(source.textContent).toBe(text);
+  expect(source.closest('[data-nc-code-status]')?.getAttribute('data-nc-code-status')).toBe('unknown');
   expect(screen.getByText('Plain text')).toBeTruthy();
-  expect(container.querySelector('script')).toBeNull();
+  expect(container.querySelector('[contenteditable], script')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
   expect(write.mock.calls).toEqual([[text]]);
   expect(screen.getByRole('status').textContent).toBe('Copied');
@@ -103,33 +105,46 @@ it('bounds large-file parsing, keeps all source, and virtualizes the visible lin
   await waitFor(() => { expect(view.viewport.to).toBeLessThan(text.length); });
 });
 
+it('renders a cached grammar immediately without reloading it', async () => {
+  const rust = resolveCodeLanguage({ kind: 'language', value: 'rust' });
+  if (rust === null) throw new Error('Rust metadata missing');
+  await rust.load();
+  const load = vi.spyOn(rust, 'load');
+  const { container } = render(<MarkdownCode code="fn main() {}" language="rust" />);
+  expect(container.querySelector('[data-nc-code-status="ready"][data-nc-code-language="rust"]')).not.toBeNull();
+  expect(screen.getByText('fn').classList.contains('tok-keyword')).toBe(true);
+  expect(load).not.toHaveBeenCalled();
+});
+
 it('reports a failed grammar load as plain text while preserving the source', async () => {
-  const description = resolveCodeLanguage({ kind: 'language', value: 'rust' });
-  if (description === null) throw new Error('Rust metadata missing');
+  const description = resolveCodeLanguage({ kind: 'language', value: 'go' });
+  if (description === null) throw new Error('Go metadata missing');
   vi.spyOn(description, 'load').mockRejectedValueOnce(new Error('Chunk load failed'));
-  render(<MarkdownCode code="fn main() {}" language="rust" />);
+  render(<MarkdownCode code="func main() {}" language="go" />);
   await screen.findByText('Plain text · highlighting unavailable');
-  const view = await codeView();
-  expect(view.state.facet(language)).toBeNull();
-  expect(view.state.doc.toString()).toBe('fn main() {}');
+  const source = screen.getByText('func main() {}');
+  expect(source.closest('[data-nc-code-status="unavailable"][data-nc-code-language=""]')).not.toBeNull();
+  expect(source.querySelector('span')).toBeNull();
 });
 
 it('ignores a previous grammar load after the source changes', async () => {
-  const rust = resolveCodeLanguage({ kind: 'language', value: 'rust' });
-  if (rust === null) throw new Error('Rust metadata missing');
-  const support = await rust.load();
-  let finish: (value: typeof support) => void = () => { throw new Error('Load not started'); };
-  vi.spyOn(rust, 'load').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const { rerender } = render(<MarkdownCode code="fn main() {}" language="rust" />);
-  await screen.findByText('Loading Rust…');
-  const view = await codeView();
+  const swift = resolveCodeLanguage({ kind: 'language', value: 'swift' });
+  if (swift === null) throw new Error('Swift metadata missing');
+  const load = swift.load.bind(swift);
+  let finish: (value: Awaited<ReturnType<typeof load>>) => void = () => { throw new Error('Load not started'); };
+  vi.spyOn(swift, 'load').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { container, rerender } = render(<MarkdownCode code="func main() {}" language="swift" />);
+  await screen.findByText('Loading Swift…');
+  const source = container.querySelector('pre > code')!;
+  expect(source.textContent).toBe('func main() {}');
+  expect(source.querySelector('span')).toBeNull();
   rerender(<MarkdownCode code="def main(): pass" language="python" />);
-  await waitFor(() => { expect(view.state.facet(language)?.name).toBe('python'); });
-  finish(support);
-  await new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
-  expect(await codeView()).toBe(view);
-  expect(view.state.facet(language)?.name).toBe('python');
-  expect(view.state.doc.toString()).toBe('def main(): pass');
+  await screen.findByText('Python');
+  finish(await load());
+  await frame();
+  expect(container.querySelector('[data-nc-code-status="ready"][data-nc-code-language="python"] pre > code')).toBe(source);
+  expect(source.textContent).toBe('def main(): pass');
+  expect(screen.getByText('def').classList.contains('tok-keyword')).toBe(true);
 });
 
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
@@ -142,29 +157,21 @@ function measureReady(view: EditorView) {
   });
 }
 
-it.each([true, false])('preserves the settled reading position as a fenced source grows (focus=%s)', async focus => {
+it.each([true, false])('preserves native scroll and focus as a fenced source grows (focus=%s)', async focus => {
   await page.viewport(900, 700);
   const text = 'const value = 1;\n'.repeat(100);
-  const { rerender } = render(<MarkdownCode code={text} language="js" />);
-  const view = await codeView();
-  await waitFor(() => { expect(view.state.facet(language)?.name).toBe('javascript'); });
-  await measureReady(view);
-  if (focus) view.focus();
-  view.dispatch({ selection: { anchor: 20 } });
-  view.scrollDOM.scrollTop = 100;
-  await frame();
-  await frame();
-  expect(view.scrollDOM.scrollTop).toBe(100);
+  const { container, rerender } = render(<MarkdownCode code={text} language="js" />);
+  await screen.findByText('JavaScript');
+  const pre = container.querySelector('pre')!;
+  if (focus) pre.focus();
+  pre.scrollTop = 100;
+  expect(pre.scrollTop).toBe(100);
   rerender(<MarkdownCode code={text + 'export default value;'} language="js" />);
-  expect(await codeView()).toBe(view);
-  expect(view.state.selection.main.head).toBe(20);
-  expect(view.scrollDOM.scrollTop).toBe(100);
-  expect(view.state.doc.toString()).toBe(text + 'export default value;');
   await frame();
-  await frame();
-  expect(view.hasFocus).toBe(focus);
-  expect(view.state.selection.main.head).toBe(20);
-  expect(view.scrollDOM.scrollTop).toBe(100);
+  expect(container.querySelector('pre')).toBe(pre);
+  expect(pre.textContent).toBe(text + 'export default value;');
+  expect(pre.scrollTop).toBe(100);
+  expect(document.activeElement === pre).toBe(focus);
 });
 
 it('preserves both axes through replacements and rapid updates, and resets new sources', async () => {
@@ -263,46 +270,47 @@ it.each([true, false])('resets a changed source kind with changed text=%s', asyn
   expect(view.scrollDOM.scrollTop).toBe(0);
 });
 
-it('clamps a reading selection to the normalized document when CRLF source shrinks', async () => {
-  const { rerender } = render(<MarkdownCode code={'x'.repeat(100)} language="text" />);
-  const view = await codeView();
-  view.dispatch({ selection: { anchor: 80 } });
-  rerender(<MarkdownCode code={'x\r\n'.repeat(30)} language="text" />);
-  expect(view.state.doc.toString()).toBe('x\n'.repeat(30));
-  expect(view.state.selection.main.head).toBe(view.state.doc.length);
-  await frame();
-  await frame();
-  expect(view.state.selection.main.head).toBe(view.state.doc.length);
+it('highlights source as text, preserves exact bytes, and follows the host palette', async () => {
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  const text = 'const html = "<img src=x onerror=alert(1)>";\r\n  // raw\tcomment\n';
+  const { container } = render(<MarkdownCode code={text} language="js" />);
+  await screen.findByText('JavaScript');
+  const source = container.querySelector('[data-nc-code-status="ready"][data-nc-code-language="javascript"] pre > code')!;
+  const keyword = screen.getByText('const');
+  expect(keyword.classList.contains('tok-keyword')).toBe(true);
+  expect(screen.getByText('"<img src=x onerror=alert(1)>"').classList.contains('tok-string')).toBe(true);
+  expect(container.querySelector('img, [contenteditable]')).toBeNull();
+  expect(source.textContent).toBe(text);
+  expect(getComputedStyle(keyword).color).toBe('rgb(255, 123, 114)');
+  document.documentElement.dataset.theme = 'light';
+  expect(getComputedStyle(keyword).color).toBe('rgb(215, 58, 73)');
+  await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+  expect(write.mock.calls).toEqual([[text]]);
 });
 
-it('retains the focused selection when a fence grammar replaces text nodes', async () => {
-  const description = resolveCodeLanguage({ kind: 'language', value: 'rust' });
-  if (description === null) throw new Error('Rust metadata missing');
-  const support = await description.load();
-  let finish: (value: typeof support) => void = () => { throw new Error('Load not started'); };
-  vi.spyOn(description, 'load').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const text = "// unchanged context\nfn main() {}\n".repeat(100);
-  const { rerender } = render(<MarkdownCode code={text} language="rust" />);
-  const view = await codeView();
-  await measureReady(view);
-  view.focus();
-  view.dispatch({ selection: { anchor: 20 } });
-  expect(view.state.selection.main.head).toBe(20);
-  view.scrollDOM.scrollTop = 100;
-  await frame();
-  await frame();
-  expect(view.scrollDOM.scrollTop).toBe(100);
-  rerender(<MarkdownCode code={text + "// appended"} language="rust" />);
-  finish(support);
-  await waitFor(() => { expect(view.state.facet(language)?.name).toBe('rust'); });
-  await new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
-  expect(await codeView()).toBe(view);
-  expect(view.hasFocus).toBe(true);
-  expect(view.state.selection.main.head).toBe(20);
-  await frame();
-  expect(view.scrollDOM.scrollTop).toBe(100);
+it('keeps oversized fences as unparsed static text', () => {
+  const text = 'line\n'.repeat(MARKDOWN_CODE_HIGHLIGHT_LIMITS.lines);
+  const { container } = render(<MarkdownCode code={text} language="rust" />);
+  expect(screen.getByText('Plain text · large file')).toBeTruthy();
+  const source = container.querySelector('[data-nc-code-status="limited"][data-nc-code-language=""] pre > code')!;
+  expect(source.textContent).toBe(text);
+  expect(source.querySelector('span')).toBeNull();
 });
 
+it('keeps dense fences within the token-span budget with exact copying', async () => {
+  const js = resolveCodeLanguage({ kind: 'language', value: 'js' })!;
+  await js.load();
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  // Under the static source limits, with more than 12,000 highlighted ranges.
+  const text = ('x=1;'.repeat(200) + '\r\n').repeat(25);
+  const { container } = render(<MarkdownCode code={text} language="js" />);
+  expect(screen.getByText('Plain text · large file')).toBeTruthy();
+  const source = container.querySelector('[data-nc-code-status="limited"][data-nc-code-language=""] pre > code')!;
+  expect(source.textContent).toBe(text);
+  expect(source.querySelector('span')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+  expect(write).toHaveBeenCalledExactlyOnceWith(text);
+});
 
 it.each(['light', 'dark'] as const)('%s code uses one host background with transparent editor and gutters', async (theme) => {
   document.documentElement.dataset.theme = theme;

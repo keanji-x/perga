@@ -2,7 +2,7 @@ import { createElement, Fragment, type ReactNode } from 'react';
 import katex from 'katex';
 import type { MarkdownDepth, SafeBlock, SafeInline } from '../../../../core/markdown/public.ts';
 import { InlineCode } from '../code/inline.tsx';
-import { ReadOnlyCode } from '../code/public.tsx';
+import { MarkdownCode } from '../code/public.tsx';
 import styles from './markdown.module.css';
 import { flushTableEdgesClassName } from './table-edges.ts';
 
@@ -85,7 +85,7 @@ function renderBlock(
         ?? createElement(`h${block.depth}`, null, children);
     }
     case 'paragraph': return <p className={classes?.paragraph}><Inlines nodes={block.children} presentation={presentation} /></p>;
-    case 'code': return <ReadOnlyCode text={block.value} source={{ kind: 'language', value: block.language ?? '' }} />;
+    case 'code': return <MarkdownCode code={block.value} language={block.language ?? undefined} />;
     case 'math': return <Formula value={block.value} display />;
     case 'blockquote': return <blockquote className={classes?.quote}><MarkdownBlocks blocks={block.children} presentation={presentation} /></blockquote>;
     case 'list': {

@@ -1,6 +1,7 @@
 import { EditorState } from '@codemirror/state';
 import { expect, it } from 'vitest';
 import { resolveCodeLanguage, exceedsCodeHighlightLimits, CODE_HIGHLIGHT_LIMITS } from './public.tsx';
+import { MARKDOWN_CODE_HIGHLIGHT_LIMITS } from './language.ts';
 
 it.each([
   ['main.rs', 'Rust'], ['main.js', 'JavaScript'], ['main.cjs', 'JavaScript'], ['main.mjs', 'JavaScript'],
@@ -34,15 +35,15 @@ it('keeps filename extensions and strict language labels in separate namespaces'
   expect(resolveCodeLanguage({ kind: 'filename', value: 'unknown.xyz123' })).toBeNull();
 });
 
-it('bounds characters, lines and individual line length without truncation', () => {
-  expect(exceedsCodeHighlightLimits('fn main() {}')).toBe(false);
-  expect(exceedsCodeHighlightLimits('x'.repeat(CODE_HIGHLIGHT_LIMITS.lineLength))).toBe(false);
-  expect(exceedsCodeHighlightLimits('x'.repeat(CODE_HIGHLIGHT_LIMITS.lineLength + 1))).toBe(true);
-  expect(exceedsCodeHighlightLimits('\n'.repeat(CODE_HIGHLIGHT_LIMITS.lines - 1))).toBe(false);
-  expect(exceedsCodeHighlightLimits('\n'.repeat(CODE_HIGHLIGHT_LIMITS.lines))).toBe(true);
+it.each([CODE_HIGHLIGHT_LIMITS, MARKDOWN_CODE_HIGHLIGHT_LIMITS])('bounds source with limits %j', limits => {
+  expect(exceedsCodeHighlightLimits('fn main() {}', limits)).toBe(false);
+  expect(exceedsCodeHighlightLimits('x'.repeat(limits.lineLength), limits)).toBe(false);
+  expect(exceedsCodeHighlightLimits('x'.repeat(limits.lineLength + 1), limits)).toBe(true);
+  expect(exceedsCodeHighlightLimits('\n'.repeat(limits.lines - 1), limits)).toBe(false);
+  expect(exceedsCodeHighlightLimits('\n'.repeat(limits.lines), limits)).toBe(true);
   const line = 'x'.repeat(1023) + '\n';
-  expect(exceedsCodeHighlightLimits(line.repeat(CODE_HIGHLIGHT_LIMITS.characters / 1024))).toBe(false);
-  expect(exceedsCodeHighlightLimits(line.repeat(CODE_HIGHLIGHT_LIMITS.characters / 1024) + 'x')).toBe(true);
+  expect(exceedsCodeHighlightLimits(line.repeat(limits.characters / 1024), limits)).toBe(false);
+  expect(exceedsCodeHighlightLimits(line.repeat(limits.characters / 1024) + 'x', limits)).toBe(true);
 });
 
 it('uses the editor CR, LF and CRLF boundaries for the line budget', () => {
