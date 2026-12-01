@@ -1,7 +1,5 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Perga.Contracts;
 using Perga.Host.IntegrationTests.Fixtures;
@@ -15,16 +13,10 @@ namespace Perga.Host.IntegrationTests;
 
 public sealed class McpReportErgonomicsIntegrationTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ReportWidgetExperimentControlsMcpDiscoveryAndAuthoring(bool enabled)
+    [Fact]
+    public async Task McpDiscoversAndAuthorsInlineEditorialWidgetsByDefault()
     {
-        await using var cluster = new PergaHostTestCluster(configureHost: builder =>
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["PERGA_EXP_E3_INLINE_PRIMITIVES"] = enabled ? "1" : "0"
-            })));
+        await using var cluster = new PergaHostTestCluster();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var (_, leadId) = await cluster.CreateTrackAsync();
         var kernel = cluster.Services.GetRequiredService<IPergaKernel>();
@@ -36,11 +28,9 @@ public sealed class McpReportErgonomicsIntegrationTests
         var commitTool = Assert.Single(list.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray(),
             tool => tool.GetProperty("name").GetString() == KernelMcpToolNames.ReportCommit);
         var description = commitTool.GetProperty("description").GetString()!;
-        var baseline = Assert.Single(KernelMcpCatalog.GetAllTools(), t => t.Name == KernelMcpToolNames.ReportCommit).Description;
-        Assert.Equal(enabled, description.Contains("builtin:metrics", StringComparison.Ordinal));
-        Assert.Equal(enabled ? 1 : 0, description.Split('\n').Length - baseline.Split('\n').Length);
-        if (!enabled)
-            Assert.Equal(baseline, description);
+        var catalogDescription = Assert.Single(KernelMcpCatalog.GetAllTools(), t => t.Name == KernelMcpToolNames.ReportCommit).Description;
+        Assert.Contains("Inline editorial widgets (no template needed)", description, StringComparison.Ordinal);
+        Assert.Equal(catalogDescription, description);
 
         var (readText, readError) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
             cluster, "/mcp/kernel", token, KernelMcpToolNames.ReportRead,
@@ -49,23 +39,26 @@ public sealed class McpReportErgonomicsIntegrationTests
         using var read = JsonDocument.Parse(readText);
         var builtins = read.RootElement.GetProperty("blockContract").GetProperty("kinds")
             .GetProperty("widget").GetProperty("builtins");
-        Assert.Equal(enabled, builtins.TryGetProperty("builtin:metrics", out _));
+        Assert.True(builtins.TryGetProperty("builtin:metrics", out _));
+        Assert.True(builtins.TryGetProperty("builtin:scale", out _));
 
         var (commitText, commitError) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
             cluster, "/mcp/kernel", token, KernelMcpToolNames.ReportCommit, new
             {
-                ops = new[] { new { op = "replace_section", sectionH1 = "Progress", markdown = """
-                    ```perga-block widget
-                    {"use":"builtin:table","data":{"columns":[{"key":"ci","label":"CI"}],"rows":[{"ci":{"text":"80%","meter":0.8}}]}}
-                    ```
-                    """ } }
+                ops = new[] { new { op = "upsert", blockKind = "widget", payload = new
+                {
+                    use = "builtin:table",
+                    data = new
+                    {
+                        columns = new[] { new { key = "ci", label = "CI" } },
+                        rows = new[] { new { ci = new { text = "80%", meter = 0.8 } } }
+                    }
+                } } }
             }, deadline.Token);
-        Assert.True(commitError == !enabled, commitText);
-        if (enabled)
-        {
-            using var commit = JsonDocument.Parse(commitText);
-            Assert.Empty(commit.RootElement.GetProperty("diagnostics").EnumerateArray());
-        }
+        Assert.False(commitError, commitText);
+        using var commit = JsonDocument.Parse(commitText);
+        Assert.Equal(1, commit.RootElement.GetProperty("docRev").GetInt32());
+        Assert.Empty(commit.RootElement.GetProperty("diagnostics").EnumerateArray());
     }
 
     [Theory]
@@ -339,7 +332,7 @@ public sealed class McpReportErgonomicsIntegrationTests
         Assert.False(outlineDoc.RootElement.TryGetProperty("renderedMarkdown", out _));
         Assert.Equal("active-task", Assert.Single(outlineDoc.RootElement.GetProperty("tasks").EnumerateArray()).GetProperty("id").GetString());
         var widgetContract = outlineDoc.RootElement.GetProperty("blockContract").GetProperty("kinds").GetProperty("widget");
-        Assert.Equal(new[] { "use", "view" }, widgetContract.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
+        Assert.Equal("use", Assert.Single(widgetContract.GetProperty("required").EnumerateArray()).GetString());
         var flowExample = widgetContract.GetProperty("flowExample");
         Assert.Equal("builtin:flow", flowExample.GetProperty("use").GetString());
         Assert.Equal("flow", flowExample.GetProperty("view").GetString());

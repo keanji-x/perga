@@ -251,7 +251,6 @@ public static class PergaHostServiceCollectionExtensions
                 DefaultModel = opts.DefaultModel,
                 DefaultWorkspaceDriver = opts.DefaultWorkspaceDriver,
                 McpBaseUri = baseUri,
-                ExpInlinePrimitives = opts.ExpInlinePrimitives,
                 DispatchWakesInBackground = opts.DispatchWakesInBackground,
                 SessionStartupTimeout = opts.SessionStartupTimeout,
                 SessionIdleTimeout = opts.SessionIdleTimeout,

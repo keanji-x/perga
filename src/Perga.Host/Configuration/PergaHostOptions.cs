@@ -96,7 +96,6 @@ public sealed class PergaHostOptions
     public string? OarNodeExecutablePath { get; set; }
     public string? OarBridgeScriptPath { get; set; }
     public string DefaultWorkspaceDriver { get; set; } = "direct";
-    public bool ExpInlinePrimitives { get; set; }
 
     public bool DispatchWakesInBackground { get; set; } = true;
 
@@ -148,13 +147,6 @@ public sealed class PergaHostOptions
             opts.AuthPublicOrigin = configuration["PERGA_AUTH_PUBLIC_ORIGIN"];
         if (section[nameof(TrustForwardedHeaders)] is null && configuration["PERGA_TRUST_FORWARDED_HEADERS"] is { } forwarded)
             opts.TrustForwardedHeaders = bool.Parse(forwarded);
-        if (section[nameof(ExpInlinePrimitives)] is null && configuration["PERGA_EXP_E3_INLINE_PRIMITIVES"] is { } inlinePrimitives)
-            opts.ExpInlinePrimitives = inlinePrimitives.Trim() switch
-            {
-                "1" => true,
-                "0" => false,
-                var value => bool.Parse(value)
-            };
 
         if (string.IsNullOrWhiteSpace(opts.DataDir))
         {
