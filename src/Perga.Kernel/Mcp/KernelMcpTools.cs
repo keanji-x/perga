@@ -196,7 +196,7 @@ public static class KernelMcpCatalog
                 """
                 Atomically apply block operations to the Track Report. Returns a compact commit receipt by default.
                 Cheatsheet:
-                - anchor: { docRev, knownBlockRevs, wholeDocumentRead } from report_read, the previous report_commit receipt, or the initial anchor in the empty Report prompt.
+                - anchor is optional. The kernel uses this session's latest observed Report revision when omitted. Call report_read to inspect text or resolve a conflict.
                 - ops (non-empty array):
                   - { op: "replace_section", sectionH1, markdown?, newSectionH1?, beforeBlockId?, afterBlockId? } creates, replaces, renames, or deletes an H1 section. Omit markdown with newSectionH1 to rename while keeping blocks; pass blank markdown alone to delete. Use at most one placement ID outside the section.
                   - { op: "edit_block", id, target, replacement } replaces a unique, exact match in a prose block. Use "" as replacement to delete the match.
@@ -380,17 +380,29 @@ public static class KernelMcpDispatcher
                 toolName == KernelMcpToolNames.SystemUpgradeCheck ? "check" : toolName == KernelMcpToolNames.SystemUpgradeApply ? "apply" : "rollback", args, ct).ConfigureAwait(false);
         }
         var write = !KernelMcpCatalog.IsReadOnlyTool(toolName);
-        var expectedPolicyGeneration = await kernel.GuardMcpToolCallAsync(caller, "perga", toolName, args, ct, write)
-            .ConfigureAwait(false);
+        ReadAnchor? implicitReportAnchor = null;
+        string expectedPolicyGeneration;
+        if (toolName == KernelMcpToolNames.ReportCommit &&
+            KernelMcpReportSupport.UsesImplicitCommitAnchor(args))
+        {
+            (expectedPolicyGeneration, implicitReportAnchor) = await kernel.Actors.GetOrActivate(caller.TrackId)
+                .GuardImplicitReportCommitAsync(caller, args, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            expectedPolicyGeneration = await kernel.GuardMcpToolCallAsync(caller, "perga", toolName, args, ct, write)
+                .ConfigureAwait(false);
+        }
         var origin = KernelMcpCatalog.IsCompletionOnly(toolName)
             ? await kernel.Actors.GetOrActivate(caller.TrackId).CaptureWorkerCompletionOriginAsync(caller, expectedPolicyGeneration, ct).ConfigureAwait(false)
             : null;
 
-        return await ExecuteAuthorizedAsync(kernel, caller, toolName, args, expectedPolicyGeneration, origin, ct).ConfigureAwait(false);
+        return await ExecuteAuthorizedAsync(kernel, caller, toolName, args, expectedPolicyGeneration, origin, implicitReportAnchor, ct).ConfigureAwait(false);
     }
 
     private static async Task<JsonElement> ExecuteAuthorizedAsync(IPergaKernel kernel, McpSessionPrincipal caller,
-        string toolName, JsonElement args, string expectedPolicyGeneration, WorkerCompletionOrigin? origin, CancellationToken ct)
+        string toolName, JsonElement args, string expectedPolicyGeneration, WorkerCompletionOrigin? origin,
+        ReadAnchor? implicitReportAnchor, CancellationToken ct)
     {
         var authorization = new InteropPrincipal.Session(caller.TrackId, caller.SessionId, caller.IsLead, caller.BoundTaskId,
             0, caller.Token, caller.RuntimeBindingId) { AuthorizedPolicyGeneration = expectedPolicyGeneration };
@@ -435,23 +447,18 @@ public static class KernelMcpDispatcher
                     return KernelMcpReportSupport.FormatReportSnapshotResponse(trackId, snapshot, options);
                 }
 
-                var res = await kernel.ReadReportAsync(caller.TrackId, caller.SessionId, ct).ConfigureAwait(false);
-                Perga.PolicyVm.TemplateViewsProjection? templateViews = null;
-                if (res.Blocks.Any(b => b.Kind == ReportBlockKind.Widget))
-                {
-                    templateViews = await kernel.GetTrackViewsAsync(caller.TrackId, ct).ConfigureAwait(false);
-                }
-
-                return KernelMcpReportSupport.FormatReportReadResponse(res, options, templateViews);
+                return await kernel.Actors.GetOrActivate(caller.TrackId)
+                    .ReadMcpReportAsync(authorization, options, ct).ConfigureAwait(false);
             }
 
             case KernelMcpToolNames.ReportCommit:
             {
                 var commitReq = KernelMcpReportSupport.ParseReportCommitArgs(args, caller.TrackId);
                 var includeDocument = KernelMcpReportSupport.ParseIncludeDocumentArg(args);
-                var res = await kernel.CommitReportAsync(caller.TrackId, caller.SessionId, commitReq, ct, authorization)
-                    .ConfigureAwait(false);
-                return KernelMcpReportSupport.FormatReportCommitResponse(res, commitReq.Anchor, includeDocument);
+                var res = await kernel.Actors.GetOrActivate(caller.TrackId)
+                    .CommitMcpReportAsync(caller.SessionId, commitReq with { Anchor = commitReq.Anchor ?? implicitReportAnchor },
+                        includeDocument, ct, authorization).ConfigureAwait(false);
+                return KernelMcpReportSupport.FormatReportCommitResponse(res, includeDocument);
             }
 
             case KernelMcpToolNames.DataPatch:

@@ -47,10 +47,10 @@ internal static class KernelMcpReportSupport
     internal const string ReportCommitSchemaJson = """
         {
           "type": "object",
-          "required": ["anchor", "ops"],
+          "required": ["ops"],
           "properties": {
             "anchor": {
-              "type": "object",
+              "type": ["object", "null"],
               "required": ["docRev", "knownBlockRevs", "wholeDocumentRead"],
               "properties": {
                 "docRev": { "type": "integer", "minimum": 0 },
@@ -198,15 +198,17 @@ internal static class KernelMcpReportSupport
     internal static JsonElement FormatReportReadResponse(
         ReportReadResult res,
         ReportReadOptions options,
-        Perga.PolicyVm.TemplateViewsProjection? templateViews = null)
+        Perga.PolicyVm.TemplateViewsProjection? templateViews,
+        out ReadAnchor anchor)
     {
         var blocks = ReportBlockSelection.FilterBlocks(res.Blocks, options.SectionH1, options.BlockIds);
+        anchor = ProjectReadAnchor(res.Anchor, options, blocks);
         var markdown = options.IsScoped && options.Format is "full" or "markdown"
             ? ScopedRenderer.RenderMarkdown(new ReportDocument(res.DocRev, res.Summary, string.Empty, blocks), withMarkers: true)
             : res.RenderedMarkdown;
         var report = new McpReportReadResponse(
             DocRev: res.DocRev, Summary: res.Summary, Sections: null, RenderedMarkdown: markdown,
-            Blocks: blocks, OutlineBlocks: null, Tasks: SummarizeTasks(res.Tasks), Anchor: res.Anchor,
+            Blocks: blocks, OutlineBlocks: null, Tasks: SummarizeTasks(res.Tasks), Anchor: anchor,
             Diagnostics: res.Diagnostics, BlockContract: null,
             TemplateViews: templateViews is { Views.Count: > 0 } ? templateViews.Views : null,
             DataRev: templateViews?.DataRev ?? res.DataRev);
@@ -232,15 +234,6 @@ internal static class KernelMcpReportSupport
     {
         var format = options.Format;
         var blocks = report.Blocks!;
-        var anchor = report.Anchor;
-        if (anchor is not null && (format == "outline" || options.IsScoped))
-        {
-            var knownRevs = format == "outline"
-                ? new Dictionary<string, int>(StringComparer.Ordinal)
-                : blocks.ToDictionary(b => b.Id, b => b.Rev, StringComparer.Ordinal);
-            anchor = new ReadAnchor(report.DocRev, knownRevs, WholeDocumentRead: false);
-        }
-
         return JsonHelpers.ToElement(report with
         {
             Sections = format == "outline" ? ReportBlockSelection.CollectOrderedSections(blocks) : null,
@@ -249,10 +242,21 @@ internal static class KernelMcpReportSupport
             OutlineBlocks = format == "outline"
                 ? blocks.Select(b => new ReportOutlineBlock(b.Id, b.Rev, b.Kind, b.SectionH1)).ToArray()
                 : null,
-            Anchor = anchor,
             BlockContract = options.IncludeContract ? CachedBlockContract : null,
             TemplateViews = format == "outline" ? null : report.TemplateViews
         });
+    }
+
+    private static ReadAnchor ProjectReadAnchor(
+        ReadAnchor wholeAnchor, ReportReadOptions options, IReadOnlyList<ReportBlock> selected)
+    {
+        if (options.Format == "outline")
+            return new ReadAnchor(wholeAnchor.DocRev, new Dictionary<string, int>(StringComparer.Ordinal), WholeDocumentRead: false);
+        if (!options.IsScoped)
+            return wholeAnchor;
+
+        return new ReadAnchor(wholeAnchor.DocRev,
+            selected.ToDictionary(b => b.Id, b => b.Rev, StringComparer.Ordinal), WholeDocumentRead: false);
     }
 
     private static void RequireLocalReportCommit(JsonElement args, string trackId)
@@ -269,17 +273,7 @@ internal static class KernelMcpReportSupport
     internal static ReportCommitRequest ParseReportCommitArgs(JsonElement args, string trackId)
     {
         RequireLocalReportCommit(args, trackId);
-
-        if (!JsonHelpers.TryGetPropertyIgnoreCase(args, ["anchor"], out var anchorElem) ||
-            anchorElem.ValueKind != JsonValueKind.Object)
-        {
-            throw KernelException.InvalidArgument(
-                "Missing 'anchor' object. Pass the ReadAnchor returned by report_read, e.g. {\"docRev\":0,\"knownBlockRevs\":{\"b_1234\":1},\"wholeDocumentRead\":true}.");
-        }
-
-        var anchor = JsonHelpers.Deserialize<ReadAnchor>(anchorElem)
-                     ?? throw KernelException.InvalidArgument(
-                         "Invalid 'anchor' object. Expected {\"docRev\":0,\"knownBlockRevs\":{\"b_1234\":1},\"wholeDocumentRead\":true}.");
+        var anchor = ParseCommitAnchor(args);
 
         if (!JsonHelpers.TryGetPropertyIgnoreCase(args, ["ops"], out var opsElem) ||
             opsElem.ValueKind != JsonValueKind.Array)
@@ -301,6 +295,34 @@ internal static class KernelMcpReportSupport
             JsonHelpers.TryGetPropertyIgnoreCase(args, keys, out var value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString()
                 : null;
+    }
+
+    internal static bool UsesImplicitCommitAnchor(JsonElement args) =>
+        !JsonHelpers.TryGetPropertyIgnoreCase(args, ["anchor"], out var anchor) || anchor.ValueKind == JsonValueKind.Null;
+
+    private static ReadAnchor? ParseCommitAnchor(JsonElement args)
+    {
+        if (!JsonHelpers.TryGetPropertyIgnoreCase(args, ["anchor"], out var element) || element.ValueKind == JsonValueKind.Null)
+            return null;
+
+        const string invalid = "Invalid 'anchor' object. Expected {\"docRev\":0,\"knownBlockRevs\":{\"b_1234\":1},\"wholeDocumentRead\":true}.";
+        if (element.ValueKind != JsonValueKind.Object)
+            throw KernelException.InvalidArgument(invalid);
+
+        // A supplied object must carry all three fields, even when default values would deserialize.
+        try
+        {
+            if (JsonHelpers.TryGetPropertyIgnoreCase(element, ["docRev"], out _) &&
+                JsonHelpers.TryGetPropertyIgnoreCase(element, ["wholeDocumentRead"], out _) &&
+                JsonHelpers.Deserialize<ReadAnchor>(element) is { DocRev: >= 0, KnownBlockRevs: not null } anchor &&
+                anchor.KnownBlockRevs.Values.All(rev => rev >= 0))
+                return anchor;
+        }
+        catch (JsonException)
+        {
+            throw KernelException.InvalidArgument(invalid);
+        }
+        throw KernelException.InvalidArgument(invalid);
     }
 
     private static BlockOp ParseBlockOp(JsonElement opElem)
@@ -420,23 +442,24 @@ internal static class KernelMcpReportSupport
     internal static bool ParseIncludeDocumentArg(JsonElement args) =>
         ParseOptionalBool(args, ["includeDocument", "include_document"]);
 
-    internal static JsonElement FormatReportCommitResponse(ReportReadResult res, ReadAnchor callerAnchor, bool includeDocument)
+    internal static JsonElement FormatReportCommitResponse(ReportReadResult res, bool includeDocument)
     {
-        var changes = res.Changes ?? [];
-        var anchor = includeDocument || (callerAnchor.WholeDocumentRead && callerAnchor.DocRev == res.DocRev - 1)
-            ? res.Anchor
-            : BuildScopedCommitAnchor(res, callerAnchor, changes);
         var receipt = new McpReportCommitReceipt(
             DocRev: res.DocRev,
             Summary: res.Summary,
-            Anchor: anchor,
-            Changes: changes,
+            Anchor: res.Anchor,
+            Changes: res.Changes ?? [],
             Tasks: SummarizeTasks(res.Tasks),
             Diagnostics: res.Diagnostics,
             RenderedMarkdown: includeDocument ? res.RenderedMarkdown : null,
             Blocks: includeDocument ? res.Blocks : null);
         return JsonHelpers.ToElement(receipt);
     }
+
+    internal static ReadAnchor ProjectCommitAnchor(ReportReadResult res, ReadAnchor callerAnchor, bool includeDocument) =>
+        includeDocument || (callerAnchor.WholeDocumentRead && callerAnchor.DocRev == res.DocRev - 1)
+            ? res.Anchor
+            : BuildScopedCommitAnchor(res, callerAnchor, res.Changes ?? []);
 
     private static ReadAnchor BuildScopedCommitAnchor(
         ReportReadResult res, ReadAnchor callerAnchor, IReadOnlyList<BlockChangeRecord> changes)

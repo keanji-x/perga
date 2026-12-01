@@ -428,7 +428,18 @@ public sealed partial class TrackActor
         JsonElement arguments,
         CancellationToken ct = default,
         bool write = true,
-        bool isPlugin = false)
+        bool isPlugin = false) =>
+        (await GuardMcpToolCallCoreAsync(principal, mcpServer, toolName, arguments, ct, write, isPlugin)
+            .ConfigureAwait(false)).PolicyGeneration;
+
+    internal Task<(string PolicyGeneration, ReadAnchor? Anchor)> GuardImplicitReportCommitAsync(
+        McpSessionPrincipal principal, JsonElement arguments, CancellationToken ct) =>
+        GuardMcpToolCallCoreAsync(principal, "perga", KernelMcpToolNames.ReportCommit,
+            arguments, ct, write: true, isPlugin: false, pinImplicitReportAnchor: true);
+
+    private async Task<(string PolicyGeneration, ReadAnchor? Anchor)> GuardMcpToolCallCoreAsync(
+        McpSessionPrincipal principal, string mcpServer, string toolName, JsonElement arguments,
+        CancellationToken ct, bool write, bool isPlugin, bool pinImplicitReportAnchor = false)
     {
         var identity = new InteropPrincipal.Session(principal.TrackId, principal.SessionId, principal.IsLead,
             principal.BoundTaskId, 0, principal.Token, principal.RuntimeBindingId);
@@ -437,6 +448,7 @@ public sealed partial class TrackActor
         try
         {
             string authorizedPolicyGeneration = null!;
+            ReadAnchor? reportAnchor = null;
             var askSuspension = await EnqueueAsync<PolicyApproval?>(async _ =>
             {
                 await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
@@ -461,6 +473,9 @@ public sealed partial class TrackActor
                     dryRunOnly = dryRun.ValueKind == JsonValueKind.True;
                 if (!trackSet)
                     RequirePolicyAvailableCore();
+                // Capture after runtime access checks. Defer a missing-anchor error until policy admission succeeds.
+                if (pinImplicitReportAnchor)
+                    reportAnchor = _reports.TryResolveImplicitCommitAnchor(sessionId);
                 if (_policy is null)
                     return null;
 
@@ -483,15 +498,15 @@ public sealed partial class TrackActor
             if (askSuspension is not null)
             {
                 await RequirePolicyApprovalAsync(askSuspension, ct).ConfigureAwait(false);
-                return await EnqueueAsync(_ =>
+                await EnqueueAsync(_ =>
                 {
                     RequireMcpToolAccessCore(sessionId, mcpServer, toolName, isPlugin);
                     RequireRuntimeBindingCore(identity with { AuthorizedPolicyGeneration = authorizedPolicyGeneration });
-                    return Task.FromResult(authorizedPolicyGeneration);
+                    return Task.CompletedTask;
                 }, ct).ConfigureAwait(false);
             }
 
-            return authorizedPolicyGeneration;
+            return (authorizedPolicyGeneration, reportAnchor);
         }
         finally
         {

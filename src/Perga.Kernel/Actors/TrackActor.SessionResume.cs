@@ -429,6 +429,7 @@ public sealed partial class TrackActor
 
                     var latestReportMarkdown = _reportEngine.RenderMarkdown(_reports.Document, withMarkers: true);
                     var seedPrompt = BuildEpochSeedSystemPrompt(compacted, latestReportMarkdown, handoverSummary);
+                    _reports.ObserveRead(sessionId, _reports.CreateReadAnchor());
 
                     return (Session: compacted, SeedPrompt: seedPrompt);
                 }, ct).ConfigureAwait(false);

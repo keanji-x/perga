@@ -139,12 +139,7 @@ public sealed partial class TrackActor
             }
 
             if (TemplateReport.IsBlank(report))
-            {
-                var anchor = JsonSerializer.Serialize(_reports.CreateReadAnchor(), JsonHelpers.SerializerOptions);
-                reportMd = _policy is null
-                    ? $"The Report is empty. Commit directly with ReadAnchor `{anchor}` (no `report_read` needed), or apply a fitting template with `track_set` first and use its `reportAnchor`."
-                    : $"The Report is empty. Commit directly with ReadAnchor `{anchor}` (no `report_read` needed).";
-            }
+                reportMd = "The Report is empty.";
 
             return $"""
                     You are the Lead Session for Perga Track `{TrackId}` (title: `{_track.Title}`).{BuildTrackOriginNote()}

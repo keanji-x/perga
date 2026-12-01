@@ -10,36 +10,38 @@ namespace Perga.Kernel.Actors;
 public sealed partial class TrackActor
 {
     public Task<TemplateViewsProjection> GetTemplateViewsAsync(CancellationToken ct = default) =>
-        EnqueueAsync(async _ =>
-        {
-            await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
-            var flowProjection = await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false);
-            var flowElement = JsonHelpers.ToElement(flowProjection);
-            if (_policy is null)
-            {
-                return new TemplateViewsProjection(
-                    TemplateId: _track.TemplateId ?? string.Empty,
-                    Views: new Dictionary<string, JsonElement>(StringComparer.Ordinal),
-                    Widgets: new Dictionary<string, string>(StringComparer.Ordinal),
-                    Diagnostics: [],
-                    DataRev: _track.DataRev,
-                    FlowRev: _track.FlowRev,
-                    Flow: flowElement);
-            }
+        EnqueueAsync(_ => GetTemplateViewsCoreAsync(ct), ct);
 
-            var kernelSnapshot = KernelFactsSnapshot.BuildKernelFactsSnapshot(TrackId, _taskCoordinator.Snapshot(), _sessions, flowProjection);
-            var track = await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false);
-            return _policyVm.ProjectViews(
-                _policy,
-                track.TemplateInputs,
-                track.Data,
-                kernelSnapshot) with
-            {
-                DataRev = _track.DataRev,
-                FlowRev = _track.FlowRev,
-                Flow = flowElement
-            };
-        }, ct);
+    private async Task<TemplateViewsProjection> GetTemplateViewsCoreAsync(CancellationToken ct)
+    {
+        await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+        var flowProjection = await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false);
+        var flowElement = JsonHelpers.ToElement(flowProjection);
+        if (_policy is null)
+        {
+            return new TemplateViewsProjection(
+                TemplateId: _track.TemplateId ?? string.Empty,
+                Views: new Dictionary<string, JsonElement>(StringComparer.Ordinal),
+                Widgets: new Dictionary<string, string>(StringComparer.Ordinal),
+                Diagnostics: [],
+                DataRev: _track.DataRev,
+                FlowRev: _track.FlowRev,
+                Flow: flowElement);
+        }
+
+        var kernelSnapshot = KernelFactsSnapshot.BuildKernelFactsSnapshot(TrackId, _taskCoordinator.Snapshot(), _sessions, flowProjection);
+        var track = await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false);
+        return _policyVm.ProjectViews(
+            _policy,
+            track.TemplateInputs,
+            track.Data,
+            kernelSnapshot) with
+        {
+            DataRev = _track.DataRev,
+            FlowRev = _track.FlowRev,
+            Flow = flowElement
+        };
+    }
 
     public Task<TrackDataPatchResult> PatchTemplateDataAsync(
         JsonElement patch,

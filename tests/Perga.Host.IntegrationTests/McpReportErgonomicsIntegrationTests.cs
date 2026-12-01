@@ -222,7 +222,7 @@ public sealed class McpReportErgonomicsIntegrationTests
 
         var commitTool = toolsByName[KernelMcpToolNames.ReportCommit];
         var commitSchema = commitTool.GetProperty("inputSchema");
-        Assert.Equal(["anchor", "ops"], commitSchema.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
+        Assert.Equal(["ops"], commitSchema.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
         var commitProperties = commitSchema.GetProperty("properties");
         Assert.Equal(5, commitProperties.GetProperty("ops").GetProperty("items").GetProperty("oneOf").GetArrayLength());
         Assert.Contains("active tasks", commitProperties.GetProperty("includeDocument").GetProperty("description").GetString());
@@ -237,7 +237,7 @@ public sealed class McpReportErgonomicsIntegrationTests
                 .GetProperty("inputSchema").GetProperty("properties")
                 .TryGetProperty("includeContract", out _));
 
-        // 2. Commit two sections directly with the initial anchor and verify the compact receipt
+        // 2. Commit two sections without an explicit anchor and verify the compact receipt
         var anchor = new { docRev = 0, knownBlockRevs = new Dictionary<string, int>(), wholeDocumentRead = true };
 
         var (commitText, commitErr) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
@@ -247,7 +247,6 @@ public sealed class McpReportErgonomicsIntegrationTests
             KernelMcpToolNames.ReportCommit,
             new
             {
-                anchor,
                 summary = "Two sections",
                 ops = new object[]
                 {

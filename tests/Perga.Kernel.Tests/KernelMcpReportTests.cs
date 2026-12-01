@@ -21,7 +21,7 @@ public sealed class KernelMcpReportTests
         var tools = KernelMcpCatalog.GetAllTools().ToDictionary(t => t.Name, StringComparer.Ordinal);
 
         var commitTool = tools[KernelMcpToolNames.ReportCommit];
-        Assert.Equal(["anchor", "ops"], commitTool.InputSchema.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
+        Assert.Equal(["ops"], commitTool.InputSchema.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
         var commitProps = commitTool.InputSchema.GetProperty("properties");
         var anchor = commitProps.GetProperty("anchor");
         Assert.Equal("ReadAnchor from report_read or report_commit. Compact receipts keep whole-document scope only when the caller anchor was current.",
@@ -93,7 +93,7 @@ public sealed class KernelMcpReportTests
         var tool = Assert.Single(KernelMcpCatalog.GetAllTools(), tool => tool.Name == KernelMcpToolNames.ReportCommit);
 
         Assert.Contains("Cheatsheet:", tool.Description, StringComparison.Ordinal);
-        Assert.Contains("anchor: { docRev, knownBlockRevs, wholeDocumentRead }", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("anchor is optional.", tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "replace_section", sectionH1, markdown?, newSectionH1?, beforeBlockId?, afterBlockId? }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("Omit markdown with newSectionH1 to rename while keeping blocks; pass blank markdown alone to delete. Use at most one placement ID outside the section.",
             tool.Description, StringComparison.Ordinal);
