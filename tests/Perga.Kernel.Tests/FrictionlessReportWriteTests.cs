@@ -75,7 +75,7 @@ public sealed class FrictionlessReportWriteTests
         var session = Assert.Single(ctx.AgentRuntime.OpenedSessions);
         Assert.Contains("The Report is empty.", session.LaunchSpec.SystemPrompt);
         Assert.DoesNotContain("ReadAnchor", session.LaunchSpec.SystemPrompt);
-        Assert.StartsWith("<report_state>Report empty (docRev 0).</report_state>",
+        Assert.StartsWith("<report_state>empty</report_state>",
             session.RecordedInputs.First().Prompt);
         Assert.Contains("Final", (await ctx.Kernel.ReadReportAsync(snapshot.Track.Id)).RenderedMarkdown);
     }
