@@ -6,7 +6,7 @@ import { Popover } from '../../../ui/popover/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
-import { RepoPill } from './repo-pill.tsx';
+import { repoLabelParts, RepoPill } from './repo-pill.tsx';
 import styles from './composer-preferences.module.css';
 
 type Props = Readonly<{
@@ -34,7 +34,8 @@ export function ComposerPreferences({ folder, browsing }: Props) {
   const repoButtonRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const requiredWidth = useRef(0);
-  const measuredLabels = useRef('');
+  const measuredLabel = useRef('');
+  const { visibleLabel } = repoLabelParts(folder);
   const restoreFocus = useRef(false);
   const wasBrowsing = useRef(browsing);
 
@@ -72,24 +73,23 @@ export function ComposerPreferences({ folder, browsing }: Props) {
   useLayoutEffect(() => {
     const host = hostRef.current;
     // While the popover is hidden, use the last measured control width.
-    const items = itemsRef.current;
     // ChatComposer exposes footer slots, but not a ref for their shared row.
     const row = host?.parentElement?.parentElement;
     const actions = row?.lastElementChild;
     if (host === null || !(row instanceof HTMLElement) || !(actions instanceof HTMLElement)) return;
     const measure = () => {
+      const items = itemsRef.current;
       const button = repoButtonRef.current;
-      const label = button === null ? '' : (button.getAttribute('aria-label') ?? button.textContent ?? '');
       if (items !== null && items.getBoundingClientRect().width > 0 && button !== null) {
         requiredWidth.current = fullButtonWidth(button);
-        measuredLabels.current = label;
-      } else if (items !== null && label !== measuredLabels.current) {
+        measuredLabel.current = visibleLabel;
+      } else if (collapsed && visibleLabel !== measuredLabel.current) {
         // A selection may change while its directory dialog hides the popover.
         // Measure the single live trigger inline before the next paint, then fold
         // it again if necessary. Width never depends on the overflow trigger.
         // A workspace-option read can change the label after focus returned.
         // Carry that ownership through the temporary inline measurement.
-        if (collapsed) restoreFocus.current = items.contains(document.activeElement) || moreRef.current === document.activeElement;
+        restoreFocus.current = (items?.contains(document.activeElement) ?? false) || moreRef.current === document.activeElement;
         setCollapsed(false);
         return;
       }
@@ -119,7 +119,7 @@ export function ComposerPreferences({ folder, browsing }: Props) {
     observer.observe(row);
     observer.observe(actions);
     if (host.parentElement !== null) observer.observe(host.parentElement);
-    if (items !== null) observer.observe(items);
+    if (itemsRef.current !== null) observer.observe(itemsRef.current);
     return () => observer.disconnect();
   });
 

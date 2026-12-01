@@ -32,7 +32,7 @@ export function Popover({ label, content, children, placement = 'below', alignme
   }}>
     <BasePopover.Trigger ref={surface.setTrigger} disabled={!isEnabled} render={children} />
     <LayerDepthProvider>
-      <BasePopover.Portal container={surface.container} keepMounted>
+      <BasePopover.Portal container={surface.container}>
         <BasePopover.Positioner ref={surface.positioner} inert={!open} aria-hidden={!open || undefined} positionMethod="fixed" className={overlay.positioner}
           side={overlaySide(placement)} align={alignment}>
           <BasePopover.Popup ref={surface.setPopup} aria-label={label}

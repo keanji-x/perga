@@ -41,6 +41,19 @@ export type RepoPillProps = Readonly<{
   onClear: () => void;
 }>;
 
+export function repoLabelParts({ value, targetLabel, isolation, workspaceOptions, workspaceOptionId }: Pick<
+  RepoPillProps, 'value' | 'targetLabel' | 'isolation' | 'workspaceOptions' | 'workspaceOptionId'
+>) {
+  const modeLabel = workspaceOptions?.options.find((option) => option.id === workspaceOptionId)?.label
+    ?? (workspaceOptions === undefined && isolation === 'none' ? 'Direct' : undefined);
+  return folderLabelParts({
+    value,
+    controlLabel: 'Repo',
+    showLabel: true,
+    modeSuffix: value !== '' ? [targetLabel, modeLabel].filter(Boolean).join(' · ') : targetLabel,
+  });
+}
+
 export function RepoPill({
   buttonId,
   buttonRef,
@@ -72,14 +85,7 @@ export function RepoPill({
     className: styles.trigger,
   };
   const folderBound = value !== '';
-  const modeLabel = workspaceOptions?.options.find((option) => option.id === workspaceOptionId)?.label
-    ?? (workspaceOptions === undefined && isolation === 'none' ? 'Direct' : undefined);
-  const { visibleLabel, accessibleName } = folderLabelParts({
-    value,
-    controlLabel: 'Repo',
-    showLabel: true,
-    modeSuffix: folderBound ? [targetLabel, modeLabel].filter(Boolean).join(' · ') : targetLabel,
-  });
+  const { visibleLabel, accessibleName } = repoLabelParts({ value, targetLabel, isolation, workspaceOptions, workspaceOptionId });
 
   const selectedMark = (
     <>

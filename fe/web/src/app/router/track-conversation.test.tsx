@@ -1203,10 +1203,13 @@ it('keeps the first-message model fixed when a menu opened before sending is sel
   await waitFor(() => expect(modelPicker.hasAttribute('disabled') || modelPicker.getAttribute('aria-disabled') === 'true').toBe(false));
   fireEvent.click(modelPicker);
   fireEvent.click(await screen.findByRole('radio', { name: 'gpt-5' }));
+  fireEvent.click(modelPicker);
+  const lateOption = await screen.findByRole('radio', { name: /^Default/ });
   await write('Keep my choice');
   await waitFor(() => expect(creates(requests, CONVERSATIONS)).toHaveLength(1));
   try {
-    fireEvent.click(screen.getByRole('radio', { name: /^Default/, hidden: true }));
+    expect(screen.queryByRole('radio', { name: /^Default/, hidden: true })).toBeNull();
+    fireEvent.click(lateOption);
     expect(screen.getByRole('button', { name: /^Model:/ }).getAttribute('aria-label')).toMatch(/^Model: (?:codex|Codex) gpt-5$/);
   } finally {
     await act(async () => { settle(failure(500, 'internal', 'Try again')); await pending; });

@@ -33,7 +33,7 @@ export function useOverlay(open: boolean) {
   // Keep popups inside the modal's accessibility boundary and outside its clipped, animated panel.
   const owner = trigger?.closest<HTMLElement>('dialog, [popover]:popover-open, [data-nc-dialog-portal] > [role="dialog"]');
   const container = owner?.querySelector<HTMLElement>(':scope > [data-nc-dialog-overlays]') ?? owner ?? undefined;
-  return { setTrigger, popup, setPopup, mounted: popupElement !== null, positioner, canDismiss, container };
+  return { trigger, setTrigger, popup, setPopup, mounted: popupElement !== null, positioner, canDismiss, container };
 }
 
 export function useOverlayLift(open: boolean, { positioner, popup, mounted }: ReturnType<typeof useOverlay>) {

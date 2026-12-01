@@ -1,6 +1,5 @@
 import { Tooltip } from '../tooltip/public.tsx';
-import { useLayoutEffect, useRef, type HTMLAttributes } from 'react';
-import { useState } from '../state/public.ts';
+import { useRef, type HTMLAttributes } from 'react';
 import styles from './typography.module.css';
 
 export function SupportingText({ inheritColor = false, ...props }: Readonly<HTMLAttributes<HTMLSpanElement> & {
@@ -14,16 +13,9 @@ export function EllipsizedText({ children, className, tooltip = true, ...props }
   Omit<HTMLAttributes<HTMLSpanElement>, 'children'> & { children: string; tooltip?: boolean }
 >) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [overflowing, setOverflowing] = useState(false);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!tooltip || element === null) return;
-    const measure = () => setOverflowing(element.scrollWidth > element.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [children, setOverflowing, tooltip]);
   const text = <span {...props} ref={ref} className={[styles.ellipsis, className].filter(Boolean).join(' ')}>{children}</span>;
-  return tooltip ? <Tooltip content={children} placement="below" disabled={!overflowing}>{text}</Tooltip> : text;
+  return tooltip ? <Tooltip content={children} placement="below" canOpen={() => {
+    const element = ref.current;
+    return element !== null && element.scrollWidth > element.clientWidth;
+  }}>{text}</Tooltip> : text;
 }
