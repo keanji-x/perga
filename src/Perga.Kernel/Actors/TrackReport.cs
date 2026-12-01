@@ -31,6 +31,31 @@ public sealed partial class TrackActor
             _report.Blocks.ToDictionary(block => block.Id, block => block.Rev, StringComparer.Ordinal),
             WholeDocumentRead: true);
 
+        public string DescribeTurnState(int unchangedTurns)
+        {
+            const int maxSections = 8;
+            const int maxTitleLength = 60;
+            if (TemplateReport.IsBlank(_report))
+            {
+                var anchor = JsonSerializer.Serialize(CreateReadAnchor(), JsonHelpers.SerializerOptions);
+                return $"Report empty (docRev {_report.DocRev}). Ready anchor: {anchor}. Write substantive work to the Report and keep chat brief.";
+            }
+
+            var sections = ReportBlockSelection.CollectOrderedSections(_report.Blocks);
+            var outline = string.Empty;
+            if (sections.Count > 0)
+            {
+                var titles = sections.Take(maxSections).Select(title =>
+                    title.Length <= maxTitleLength ? title : TruncatePreview(title, maxTitleLength - 1));
+                outline = $"; H1: {JsonSerializer.Serialize(titles, JsonHelpers.SerializerOptions)}";
+                if (sections.Count > maxSections)
+                    outline += $" (+{sections.Count - maxSections} more)";
+            }
+            var unchanged = unchangedTurns == 0 ? string.Empty :
+                $"; unchanged for {unchangedTurns} lead turn{(unchangedTurns == 1 ? "" : "s")}";
+            return $"Report docRev {_report.DocRev}{outline}{unchanged}.";
+        }
+
         private sealed record ReportPolicyInputs(
             string EditorRole, string PrevMarkdown, string NextMarkdown, PolicySessionContext Session);
 

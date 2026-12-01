@@ -72,7 +72,7 @@ public sealed class SessionStreamingAndCompactionTests
         finally { release.TrySetResult(); }
         await ctx.Kernel.WaitForTrackIdleAsync(snap.Track.Id).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Single(ctx.AgentRuntime.OpenedSessions);
-        Assert.Equal("hold", Assert.Single(original.RecordedInputs).Prompt);
+        Assert.Equal("hold", Assert.Single(original.RecordedInputs).Prompt.WithoutReportState());
         Assert.True(original.Disposed);
         var failed = ctx.Store.GetTurnsForSession(id).Last();
         Assert.Equal("failed", failed.Status);
@@ -422,7 +422,7 @@ public sealed class SessionStreamingAndCompactionTests
 
         // Update report with distinctive content so we can verify fresh Epoch session receives latest Report markdown!
         var r0 = await ctx.Kernel.ReadReportAsync(trackId, leadId);
-        await ctx.Kernel.CommitReportAsync(trackId, leadId, new ReportCommitRequest(
+        var committed = await ctx.Kernel.CommitReportAsync(trackId, leadId, new ReportCommitRequest(
             r0.Anchor,
             [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Prose, "# Architecture\n\nDISTILLATION_MARKER_V1", null)]));
 
@@ -456,6 +456,20 @@ public sealed class SessionStreamingAndCompactionTests
         Assert.Null(epoch2Session.LaunchSpec.ResumeNativeThreadId);
         Assert.Contains("DISTILLATION_MARKER_V1", epoch2Session.LaunchSpec.SystemPrompt);
         Assert.Contains("HANDOVER_SUMMARY_EPOCH_1", epoch2Session.LaunchSpec.SystemPrompt);
+        var initial = epoch1Session.LaunchSpec.SystemPrompt!;
+        var rules = initial[initial.IndexOf("## Workspace & Collaboration Model", StringComparison.Ordinal)
+            ..initial.IndexOf("## Current Report", StringComparison.Ordinal)];
+        Assert.Contains("## How to Work\n- **Report-first by default**", rules, StringComparison.Ordinal);
+        Assert.Contains("## Boundaries", rules, StringComparison.Ordinal);
+        Assert.Equal($"""
+            You are resuming Perga Track '{snap.Track.Title}' ({trackId}) as Lead Session in Epoch 2.
+
+            {rules}## Latest Track Report
+            {committed.RenderedMarkdown}
+
+            ## Epoch 1 Handover Summary
+            HANDOVER_SUMMARY_EPOCH_1: Verified parser & storage.
+            """, epoch2Session.LaunchSpec.SystemPrompt);
 
         // Now test MANUAL CompactSessionAsync from Epoch 2 -> Epoch 3!
         var manuallyCompacted = await ctx.Kernel.ControlSessionAsync(leadId, new("compact"), new InteropPrincipal.Human(), default);
@@ -468,8 +482,18 @@ public sealed class SessionStreamingAndCompactionTests
         Assert.Equal(3, allOpened.Length);
         var epoch3Session = allOpened[2];
         Assert.Null(epoch3Session.LaunchSpec.ResumeNativeThreadId);
+        Assert.Contains(rules, epoch3Session.LaunchSpec.SystemPrompt, StringComparison.Ordinal);
         Assert.Contains("DISTILLATION_MARKER_V1", epoch3Session.LaunchSpec.SystemPrompt);
         Assert.Contains("HANDOVER_SUMMARY_EPOCH_2", epoch3Session.LaunchSpec.SystemPrompt);
+
+        var continued = await ctx.SendAndWaitForTurnAsync(leadId, new("Revisit the plan", "after-compaction"));
+        Assert.Equal(3, continued.Epoch);
+        var continuedPrompt = Assert.Single(epoch3Session.RecordedInputs).Prompt;
+        Assert.Equal("""
+            <report_state>Report docRev 1; H1: ["Architecture"]; unchanged for 1 lead turn.</report_state>
+
+            Revisit the plan
+            """, continuedPrompt);
     }
 
     [Theory]
