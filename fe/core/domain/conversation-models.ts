@@ -55,7 +55,7 @@ export type ModelCatalogScope =
   | Readonly<{ kind: 'card'; cardId: string; provider: AgentProvider }>
   | Readonly<{ kind: 'provider'; provider: AgentProvider; targetId?: string }>;
 
-function providerStatusesToModelCatalog(
+export function providerStatusesToModelCatalog(
   providers: readonly z.infer<typeof bootstrapDtoSchema>['providers'][number][],
   provider: AgentProvider,
 ): ModelCatalog {

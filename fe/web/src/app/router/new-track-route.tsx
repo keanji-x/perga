@@ -230,7 +230,7 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
       <ModelPill
         groups={(providers.data ?? []).map((entry, index) => ({
           provider: entry.availability.provider,
-          catalog: catalogs[index].data ?? null,
+          catalog: catalogs[index],
           availability: availabilityOf(availability.data, entry.availability.provider),
           acceptsUnavailableBlankTrack: entry.accepts_unavailable_blank_track,
         }))}

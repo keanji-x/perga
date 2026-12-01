@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { bootstrapDtoSchema, permissionModeOptionDtoSchema, providerStatusDtoSchema, type PermissionModeOptionDto, type ProviderStatusDto } from '../api/perga-v1.js';
 import { agentProviderSchema,normalizeWireAgentProvider,type AgentProvider } from "../api/schemas.js";
 import type { ApiOperation } from '../api/types.js';
+import { modelCatalogSchema, providerStatusesToModelCatalog } from './conversation-models.js';
 import { NotSentError,writeClassOf,writeFailureOf,type FailureTable,type WriteClass,type WriteText } from './failure-class.js';
 import type { ProbeText } from './read-failure.js';
 
@@ -114,6 +115,7 @@ export function authenticationRetryFailureText(error: unknown): string {
 export const managedProviderAvailabilitySchema = z.object({
   accepts_unavailable_blank_track: z.boolean(),
   availability: providerAvailabilitySchema,
+  catalog: modelCatalogSchema.optional(),
   permission_modes: z.array(permissionModeOptionDtoSchema).optional(),
   capabilities: z.object({
     managed_conversation: z.boolean(),
@@ -133,6 +135,7 @@ function mapProvidersToManaged(providers: readonly ProviderStatusDto[]): Managed
     return [{
       accepts_unavailable_blank_track: true,
       availability,
+      catalog: providerStatusesToModelCatalog(providers, provider.provider),
       permission_modes: provider.permissionModes,
       capabilities: {
         managed_conversation: true,

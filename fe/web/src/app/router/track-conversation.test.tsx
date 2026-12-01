@@ -1140,7 +1140,7 @@ it('does not fetch a stored conversation absent from the current Track rows', as
 it('selects a model before the first conversation message and sends it atomically', async () => {
   const { requests } = setup(request => {
     if (request.path === '/api/v1/bootstrap') return ok(fixtureBootstrap());
-    if (request.path === '/api/v1/bootstrap?provider=codex') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
+    if (request.path === '/api/v1/bootstrap?scope=managed') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
     if (request.method === 'POST' && request.path === CONVERSATIONS) return created(derivedRow('w1', request), request);
     return undefined;
   });
@@ -1194,7 +1194,7 @@ it('keeps the first-message model fixed when a menu opened before sending is sel
   const pending = new Promise<ApiTransportResponse>(resolve => { settle = resolve; });
   const { requests } = setup(request => {
     if (request.path === '/api/v1/bootstrap') return ok(fixtureBootstrap());
-    if (request.path === '/api/v1/bootstrap?provider=codex') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
+    if (request.path === '/api/v1/bootstrap?scope=managed') return ok(fixtureBootstrap(['codex'], ['gpt-5']));
     if (request.method === 'POST' && request.path === CONVERSATIONS) return pending;
     return undefined;
   });

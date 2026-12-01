@@ -121,8 +121,10 @@ export function ReadReceiptsProvider({ transport, unauthorized, children }: Read
 export function readReceiptsQueryOptions(transport: ApiTransportPort, unauthorized: UnauthorizedChannel) {
   return {
     queryKey: queryKeys.readReceipts(),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    // Writes and reconnects invalidate receipts. Focus always syncs other devices, while new Track
+    // observers share fresh receipts instead of refetching on mount.
+    staleTime: 30_000,
+    refetchOnWindowFocus: 'always' as const,
     queryFn: async (): Promise<ReadState> => toReadState(await runOperation(transport, readReceiptsOperation(), unauthorized)),
   };
 }

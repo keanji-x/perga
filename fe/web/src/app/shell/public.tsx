@@ -3,7 +3,7 @@
 
 import { Outlet } from '@tanstack/react-router';
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, type CSSProperties,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, type CSSProperties,
 } from 'react';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -100,6 +100,9 @@ export function AppShell({
   const openSearch = useCallback(() => setSearchOpen(true), [setSearchOpen]);
   const closeSearch = useCallback(() => setSearchOpen(false), [setSearchOpen]);
   const requestSearch = shareScope === null ? openSearch : undefined;
+  const workspaceRoutes = useMemo<WorkspaceRoutes>(() => ({
+    controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs, onSearchConversations: requestSearch,
+  }), [controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs, requestSearch]);
   useCommandShortcut('k', requestSearch, { allowOverSingleModal: controller.settingsOpen && !searchOpen });
   useEffect(() => { setSearchOpen(false); }, [controller.currentPath, setSearchOpen]);
   const searchTrack = controller.settingsOpen ? null : activeSearchTrack;
@@ -172,7 +175,7 @@ export function AppShell({
           <CreateAreaContext.Provider value={controller.requestCreateArea}>
             <MobileHeaderActionsContext.Provider value={narrowRail && !mobileFullBleedRoute ? mobileHeaderActionsHost : null}>
               <MobileHeaderTitleContext.Provider value={narrowRail && !mobileFullBleedRoute ? mobileHeaderTitleHost : undefined}>
-                <WorkspaceRoutesContext.Provider value={{ controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs, onSearchConversations: requestSearch }}>
+                <WorkspaceRoutesContext.Provider value={workspaceRoutes}>
                   <ActiveSearchTrackContext.Provider value={shareScope === null ? registerSearchTrack : null}>
                     <DrawerResizeProvider value={controller.drawerWidth.resize}><Outlet /></DrawerResizeProvider>
                   </ActiveSearchTrackContext.Provider>

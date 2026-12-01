@@ -77,8 +77,8 @@ it('offers only providers declared by bootstrap', async () => {
   await openModelMenu('Model: Default');
   await expect.element(page.getByRole('radio', { name: 'codex-model' })).toBeVisible();
   expect(page.getByRole('group', { name: 'Providers' }).getByRole('radio', { name: 'Claude' }).query()).toBeNull();
-  expect(requests.filter(request => request.path.includes('?provider=')).map(request => request.path))
-    .toEqual(['/api/v1/bootstrap?provider=codex']);
+  expect(requests.filter(request => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(1);
+  expect(requests.filter(request => request.path.includes('?provider='))).toHaveLength(0);
 });
 
 it('distinguishes identically named DSH models and creates a track with the selected route', async () => {
@@ -113,7 +113,8 @@ it('loads newly registered providers after the managed list refreshes', async ()
   await openModelMenu('Model: Codex Default');
   await page.getByRole('group', { name: 'Providers' }).getByRole('radio', { name: 'Grok', exact: true }).click();
   await expect.element(page.getByRole('radio', { name: 'grok-model', exact: true })).toBeVisible();
-  expect(requests.some(request => request.path === '/api/v1/bootstrap?provider=grok')).toBe(true);
+  expect(requests.filter(request => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(2);
+  expect(requests.filter(request => request.path.includes('?provider='))).toHaveLength(0);
 });
 
 function mountRichCatalog() {

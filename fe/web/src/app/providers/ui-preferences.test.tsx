@@ -1,10 +1,50 @@
-import { cleanup } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DATABASE_ID_KEY, DB_INSTANCE_ID_KEY } from '../../../../core/keys/storage.ts';
-import { createUiPreferences } from './ui-preferences.tsx';
+import { createUiPreferences, UiPreferencesProvider, useConversationViewTarget, useUiPreference } from './ui-preferences.tsx';
 
 afterEach(cleanup);
+
+it('renders each preference subscriber only when its selected value changes', () => {
+  const preferences = createUiPreferences();
+  const wrapper = ({ children }: { children: ReactNode }) => <UiPreferencesProvider preferences={preferences}>{children}</UiPreferencesProvider>;
+  const railRender = vi.fn();
+  const widthRender = vi.fn();
+  const rail = renderHook(() => { railRender(); return useUiPreference(p => p.railCollapsed()); }, { wrapper });
+  const width = renderHook(() => { widthRender(); return useUiPreference(p => p.drawerWidth()); }, { wrapper });
+
+  act(() => preferences.setAreaExpanded('work', false));
+  expect(railRender).toHaveBeenCalledTimes(1);
+  expect(widthRender).toHaveBeenCalledTimes(1);
+
+  act(() => preferences.setRailCollapsed(true));
+  expect(rail.result.current).toBe(true);
+  expect(railRender).toHaveBeenCalledTimes(2);
+  expect(widthRender).toHaveBeenCalledTimes(1);
+
+  act(() => preferences.setDrawerWidth(42));
+  expect(width.result.current).toBe(42);
+  expect(widthRender).toHaveBeenCalledTimes(2);
+  expect(railRender).toHaveBeenCalledTimes(2);
+});
+
+it('restores conversation selection without rendering on unrelated preference writes', () => {
+  const preferences = createUiPreferences();
+  preferences.setConversation('track', 'chat');
+  const wrapper = ({ children }: { children: ReactNode }) => <UiPreferencesProvider preferences={preferences}>{children}</UiPreferencesProvider>;
+  const rendered = vi.fn();
+  const { result } = renderHook(() => { rendered(); return useConversationViewTarget('track'); }, { wrapper });
+  expect(result.current[0]).toEqual({ kind: 'row', id: 'chat' });
+
+  act(() => preferences.setAreaExpanded('work', false));
+  act(() => preferences.setRailCollapsed(true));
+  expect(rendered).toHaveBeenCalledTimes(1);
+
+  act(() => result.current[1]({ kind: 'row', id: 'next-chat' }));
+  expect(preferences.conversation('track')).toBe('next-chat');
+});
 
 function memoryStorage() {
   const values = new Map<string, string>();

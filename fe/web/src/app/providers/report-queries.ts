@@ -16,7 +16,7 @@ export function trackViewsQueryOptions(
     queryKey: queryKeys.trackViews(trackId),
     queryFn: ({ signal }: { signal: AbortSignal }): Promise<TemplateViewsProjection> =>
       runOperation(transport, { ...readTrackViewsOperation(trackId), signal }, unauthorized),
-    staleTime: 5_000,
+    staleTime: 30_000,
     placeholderData: keepPreviousData,
     ...(options?.enabled !== undefined ? { enabled: options.enabled } : {}),
   };
