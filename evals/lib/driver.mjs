@@ -61,45 +61,54 @@ async function executeTrial({ arm, client, areaId, evalCase, modelSpec, repeatIn
   writeFixtures(fixtureDir, evalCase.setup?.workspaceFixtures ?? evalCase.workspaceFixtures ?? {});
 
   const trialCtx = { arm, client, areaId, evalCase, modelSpec, repeatIndex, fixtureDir, metadata: {} };
-  await runHooks(hooks, "beforeTrial", trialCtx);
-
-  const createReq = {
-    areaId,
-    title: evalCase.setup?.initialTitle ?? evalCase.title ?? evalCase.id,
-    cwd: fixtureDir,
-    workspaceDriver: "direct",
-    provider: modelSpec.provider,
-    model: modelSpec.model,
-  };
-  if (evalCase.setup?.template?.id) {
-    createReq.templateId = evalCase.setup.template.id;
-    if (evalCase.setup.template.inputs) createReq.templateInputs = evalCase.setup.template.inputs;
-  } else if (typeof evalCase.template === "string") {
-    createReq.templateId = evalCase.template;
-  }
-  const permissionMode = evalCase.permissionMode ?? defaults.permissionMode;
-  if (permissionMode) createReq.permissionMode = permissionMode;
-  if (modelSpec.reasoningEffort) createReq.reasoningEffort = modelSpec.reasoningEffort;
-
-  const created = await client.createTrack(createReq);
-  const track = created?.track ?? created;
-  const trackId = track.id;
-  const leadSessionId = track.leadSessionId;
-
-  if (evalCase.setup?.initialData) {
-    await client.patchTrackData(trackId, { patch: evalCase.setup.initialData });
-  }
-  if (evalCase.setup?.initialFlow) {
-    await client.commitFlow(trackId, { content: JSON.stringify(evalCase.setup.initialFlow) });
-  }
-
-  const initialSnapshot = await captureTrackSnapshot(client, trackId);
   const steps = [];
   const timeoutMs = (evalCase.turnTimeoutSec ?? defaults.turnTimeoutSec ?? 300) * 1000;
+  let trackId = null;
+  let leadSessionId = null;
+  let initialSnapshot = null;
   let aborted = false;
-
   let trialError = null;
-  for (let i = 0; i < (evalCase.turns ?? []).length; i++) {
+
+  try {
+    await runHooks(hooks, "beforeTrial", trialCtx);
+
+    const createReq = {
+      areaId,
+      title: evalCase.setup?.initialTitle ?? evalCase.title ?? evalCase.id,
+      cwd: fixtureDir,
+      workspaceDriver: "direct",
+      provider: modelSpec.provider,
+      model: modelSpec.model,
+    };
+    if (evalCase.setup?.template?.id) {
+      createReq.templateId = evalCase.setup.template.id;
+      if (evalCase.setup.template.inputs) createReq.templateInputs = evalCase.setup.template.inputs;
+    } else if (typeof evalCase.template === "string") {
+      createReq.templateId = evalCase.template;
+    }
+    const permissionMode = evalCase.permissionMode ?? defaults.permissionMode;
+    if (permissionMode) createReq.permissionMode = permissionMode;
+    if (modelSpec.reasoningEffort) createReq.reasoningEffort = modelSpec.reasoningEffort;
+
+    const created = await client.createTrack(createReq);
+    const track = created?.track ?? created;
+    trackId = track.id;
+    leadSessionId = track.leadSessionId;
+
+    if (evalCase.setup?.initialData) {
+      await client.patchTrackData(trackId, { patch: evalCase.setup.initialData });
+    }
+    if (evalCase.setup?.initialFlow) {
+      await client.commitFlow(trackId, { content: JSON.stringify(evalCase.setup.initialFlow) });
+    }
+
+    initialSnapshot = await captureTrackSnapshot(client, trackId);
+  } catch (err) {
+    aborted = true;
+    trialError = err?.message || String(err);
+  }
+
+  for (let i = 0; !aborted && i < (evalCase.turns ?? []).length; i++) {
     const turnDef = evalCase.turns[i];
     const stepStartMs = Date.now();
     const before = i === 0 ? initialSnapshot : steps[i - 1].after;
@@ -201,7 +210,7 @@ async function executeTrial({ arm, client, areaId, evalCase, modelSpec, repeatIn
 
   // Collect full Track session history (Lead + all Workers/Subagents)
   const finalSnap = steps.length > 0 ? steps[steps.length - 1].after : initialSnapshot;
-  const sessionIds = new Set([leadSessionId, ...(finalSnap.sessionIds ?? [])]);
+  const sessionIds = new Set([...(leadSessionId ? [leadSessionId] : []), ...(finalSnap?.sessionIds ?? [])]);
   const allSessions = [];
   for (const sid of sessionIds) {
     try {

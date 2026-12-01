@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import coreMetrics from "../evaluators/core-metrics.mjs";
 import { runSuite } from "../lib/driver.mjs";
 import { computeTurnTokenDeltas, evaluateTrace, extractToolCalls, formatToolTrace, normalizeToolName, unifiedDiff } from "../lib/eval.mjs";
-import { buildIsolatedEnv, parseListeningUrl, startArmHost } from "../lib/host.mjs";
+import { buildIsolatedEnv, parseListeningUrl, resolveHostCommand, startArmHost } from "../lib/host.mjs";
 import { buildVerdict, renderSummaryMarkdown } from "../lib/report.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -469,10 +469,12 @@ test("epoch change resets token deltas, empty trace fails cleanly, and restraint
   const evalRes = await evaluateTrace(fakeTrace, [coreMetrics]);
   const verdict = buildVerdict(evalRes);
   assert.equal(evalRes.trials[1].metrics.restraintRate, null);
+  assert.equal(evalRes.trials[1].metrics.cacheHitPct, null);
   assert.equal(evalRes.trials[1].metrics.reportReadCalls, 1);
   assert.equal(evalRes.trials[1].metrics.pergaWriteCalls, 1);
   assert.equal(verdict.byArm.a.metrics.restraintRate, 0);
   assert.equal(verdict.byArm.a.metrics.reportWriteRate, 100);
+  assert.equal(verdict.byArm.a.metrics.cacheHitPct, null);
 
   // 4. Bad hostBin rejects cleanly on spawn ENOENT and removes temp dataDir
   const badDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "perga-eval-enoent-"));
@@ -481,4 +483,59 @@ test("epoch change resets token deltas, empty trace fails cleanly, and restraint
     /failed to spawn/i,
   );
   assert.equal(fs.existsSync(badDataDir), false);
+
+  // 5. Missing built Perga.Host throws an actionable build error instead of dotnet run fallback
+  const emptyRepo = fs.mkdtempSync(path.join(os.tmpdir(), "perga-eval-empty-repo-"));
+  try {
+    assert.throws(() => resolveHostCommand(emptyRepo), /dotnet build/i);
+  } finally {
+    fs.rmSync(emptyRepo, { recursive: true, force: true });
+  }
+
+  // 6. Malformed --env-a without '=' fails fast in CLI
+  assert.throws(
+    () => execFileSync(process.execPath, [CLI_PATH, "run", "dummy.json", "--env-a", "MISSING_EQUALS"], { stdio: "pipe" }),
+    /KEY=VALUE/,
+  );
+
+  // 7. Pre-turn setup exception is isolated per trial and surfaces in findings
+  const server = await createMockPergaServer({
+    armName: "setup-iso",
+    behavior: () => ({
+      chatText: "OK",
+      newReport: "# Report\nOK",
+      toolCalls: [{ name: "mcp_perga_report_commit", isError: false }],
+      usage: { inputTokens: 1000, cachedInputTokens: 500, outputTokens: 100 },
+    }),
+  });
+  try {
+    const trace = await runSuite({
+      suite: {
+        name: "setup-isolation",
+        cases: [
+          { id: "C-setup-fail", turns: [{ kind: "message", prompt: "hi", expect: { report: "write" } }] },
+          { id: "C-setup-ok", turns: [{ kind: "message", prompt: "hi", expect: { report: "write" } }] },
+        ],
+      },
+      arms: { a: { url: server.url } },
+      models: [{ provider: "codex", model: "gpt-6.2-sol" }],
+      repeat: 1,
+      concurrency: 1,
+      hooks: [{
+        beforeTrial({ evalCase }) {
+          if (evalCase.id === "C-setup-fail") throw new Error("boom in setup");
+        },
+      }],
+    });
+    const isoEval = await evaluateTrace(trace, [coreMetrics]);
+    const failedTrial = isoEval.trials.find((t) => t.caseId === "C-setup-fail");
+    const okTrial = isoEval.trials.find((t) => t.caseId === "C-setup-ok");
+    assert.equal(failedTrial.pass, false);
+    assert.equal(failedTrial.metrics.cacheHitPct, null);
+    assert.ok(failedTrial.findings.some((f) => /Trial setup failed: boom in setup/.test(f.message)));
+    assert.equal(okTrial.pass, true);
+    assert.equal(okTrial.metrics.cacheHitPct, 50);
+  } finally {
+    await server.close();
+  }
 });

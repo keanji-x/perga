@@ -14,6 +14,9 @@ export default {
   evaluate(trial, { helpers }) {
     const findings = [];
     let pass = !trial.aborted;
+    if (trial.aborted && trial.error && !(trial.steps?.length)) {
+      findings.push({ severity: "error", turnIndex: 0, message: `Trial setup failed: ${String(trial.error).slice(0, 140)}` });
+    }
 
     let chatChars = 0;
     let shouldWriteTurns = 0;
@@ -99,7 +102,7 @@ export default {
 
     const finalSnap = trial.steps?.length ? trial.steps[trial.steps.length - 1].after : trial.initialSnapshot;
     const reportChars = (finalSnap?.renderedMarkdown ?? "").length;
-    const cacheHitPct = inputTokens > 0 ? (cachedInputTokens / inputTokens) * 100 : 0;
+    const cacheHitPct = inputTokens > 0 ? (cachedInputTokens / inputTokens) * 100 : null;
     const durationSec = ((trial.completedAtMs ?? 0) - (trial.startedAtMs ?? 0)) / 1000;
 
     return {

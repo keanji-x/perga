@@ -26,10 +26,16 @@ function parseArgs(argv) {
       if (!Number.isInteger(v) || v < 1) throw new Error(`Flag ${a} requires a positive integer`);
       return v;
     };
+    const nextEnvPair = () => {
+      const raw = next();
+      const idx = raw.indexOf("=");
+      if (idx <= 0) throw new Error(`Flag ${a} requires KEY=VALUE (got "${raw}")`);
+      return [raw.slice(0, idx), raw.slice(idx + 1)];
+    };
     if (!a.startsWith("--")) { pos.push(a); continue; }
     switch (a) {
-      case "--env-a": { const [k, ...rest] = next().split("="); opts.envA[k] = rest.join("="); break; }
-      case "--env-b": { const [k, ...rest] = next().split("="); opts.envB[k] = rest.join("="); break; }
+      case "--env-a": { const [k, v] = nextEnvPair(); opts.envA[k] = v; break; }
+      case "--env-b": { const [k, v] = nextEnvPair(); opts.envB[k] = v; break; }
       case "--templates-a": opts.templatesA = next(); break;
       case "--templates-b": opts.templatesB = next(); break;
       case "--url-a": opts.urlA = next(); break;

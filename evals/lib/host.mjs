@@ -49,7 +49,7 @@ export function buildIsolatedEnv(baseEnv, opts = {}) {
   return env;
 }
 
-/** Discover built Perga.Host binary or fall back to dotnet run. */
+/** Discover built Perga.Host binary or fail with an actionable build hint. */
 export function resolveHostCommand(repoRoot, explicitBin) {
   if (explicitBin) {
     return { command: path.resolve(explicitBin), args: ["--urls", "http://127.0.0.1:0"] };
@@ -63,12 +63,10 @@ export function resolveHostCommand(repoRoot, explicitBin) {
       return { command: bin, args: ["--urls", "http://127.0.0.1:0"] };
     }
   }
-  const homeDotnet = path.join(os.homedir(), ".dotnet", "dotnet");
-  const dotnetCmd = fs.existsSync(homeDotnet) ? homeDotnet : "dotnet";
-  return {
-    command: dotnetCmd,
-    args: ["run", "--project", path.join(repoRoot, "src/Perga.Host/Perga.Host.csproj"), "--no-build", "--", "--urls", "http://127.0.0.1:0"],
-  };
+  throw new Error(
+    `Perga.Host binary not found under ${path.join(repoRoot, "src/Perga.Host/bin/{Debug,Release}/net11.0/Perga.Host")}. ` +
+      "Build it with `dotnet build src/Perga.Host/Perga.Host.csproj`, or pass --host-bin / --url-a.",
+  );
 }
 
 export function discoverOarBridge(repoRoot) {
