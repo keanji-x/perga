@@ -490,7 +490,7 @@ public sealed class SessionStreamingAndCompactionTests
         Assert.Equal(3, continued.Epoch);
         var continuedPrompt = Assert.Single(epoch3Session.RecordedInputs).Prompt;
         Assert.Equal("""
-            <report_state>Report docRev 1; H1: ["Architecture"]; unchanged for 1 lead turn.</report_state>
+            <report_state>rev 1, unchanged 1 turn</report_state>
 
             Revisit the plan
             """, continuedPrompt);

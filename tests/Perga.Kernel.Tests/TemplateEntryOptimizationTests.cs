@@ -50,7 +50,7 @@ public sealed class TemplateEntryOptimizationTests
             The Report is empty.
             """, leadPrompt);
         Assert.Equal("""
-            <report_state>Report empty (docRev 0).</report_state>
+            <report_state>empty</report_state>
 
             帮我做小米投研
             """, Assert.Single(session.RecordedInputs).Prompt);
@@ -97,42 +97,43 @@ public sealed class TemplateEntryOptimizationTests
         }
 
         var blank = await SendAsync("Write the report", "write");
-        Assert.Contains("<report_state>Report empty (docRev 0).</report_state>", blank, StringComparison.Ordinal);
+        Assert.Contains("<report_state>empty</report_state>", blank, StringComparison.Ordinal);
 
-        const string outline = """<report_state>Report docRev 1; H1: ["Result","Evidence"]""";
-        Assert.Contains(outline + ".</report_state>", await SendAsync("Review it", "review"), StringComparison.Ordinal);
-        Assert.Contains(outline + "; unchanged for 1 lead turn.</report_state>", await SendAsync("Check it", "check"), StringComparison.Ordinal);
-        Assert.Contains(outline + "; unchanged for 2 lead turns.</report_state>", await SendAsync("Update the data", "data"), StringComparison.Ordinal);
-        Assert.Contains(outline + ".</report_state>", await SendAsync("Review again", "after-data"), StringComparison.Ordinal);
+        Assert.StartsWith("<report_state>rev 1</report_state>", await SendAsync("Review it", "review"));
+        Assert.StartsWith("<report_state>rev 1, unchanged 1 turn</report_state>",
+            await SendAsync("Check it", "check"));
+        Assert.StartsWith("<report_state>rev 1, unchanged 2 turns</report_state>",
+            await SendAsync("Update the data", "data"));
+        Assert.StartsWith("<report_state>rev 1</report_state>", await SendAsync("Review again", "after-data"));
+        Assert.StartsWith("<report_state>rev 1, unchanged 1 turn</report_state>",
+            await SendAsync("Check again", "before-report"));
 
         var report = await ctx.Kernel.ReadReportAsync(trackId);
         await ctx.Kernel.CommitReportAsync(trackId, leadId,
             new(report.Anchor, [new BlockOp.ReplaceSectionOp("Result", "Updated conclusion.")]));
-        Assert.Contains(outline.Replace("docRev 1", "docRev 2") + ".</report_state>",
-            await SendAsync("Read the updated result", "after-report"), StringComparison.Ordinal);
+        Assert.StartsWith("<report_state>rev 2</report_state>",
+            await SendAsync("Read the updated result", "after-report"));
     }
 
     [Fact]
-    public async Task LeadTurnState_BoundsReportOutlineAndPreservesValidTitleText()
+    public async Task LeadTurnState_OmitsAllHeadingsFromReportWithManyLongTitles()
     {
         await using var ctx = new KernelTestContext();
         var (_, snap) = await ctx.CreateDefaultTrackAsync();
         var trackId = snap.Track.Id;
         var leadId = snap.Track.LeadSessionId!;
-        var exactTitle = new string('a', 60);
-        var longTitle = new string('b', 63);
-        var emojiPrefix = new string('c', 58);
-        var emojiTitle = emojiPrefix + "😀 and more";
-        string[] titles = [exactTitle, longTitle, emojiTitle, "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+        var ops = Enumerable.Range(1, 10).Select(index =>
+            (BlockOp)new BlockOp.ReplaceSectionOp($"Section {index} {new string('a', 100)}", "Content.")).ToArray();
         var report = await ctx.Kernel.ReadReportAsync(trackId);
-        await ctx.Kernel.CommitReportAsync(trackId, leadId,
-            new(report.Anchor, titles.Select(title => (BlockOp)new BlockOp.ReplaceSectionOp(title, "Content.")).ToArray()));
+        await ctx.Kernel.CommitReportAsync(trackId, leadId, new(report.Anchor, ops));
 
-        await ctx.SendAndWaitForTurnAsync(leadId, new("Review the report", "review-long-outline"));
+        await ctx.SendAndWaitForTurnAsync(leadId, new("Review the report", "review-long-headings"));
 
         var prompt = Assert.Single(Assert.Single(ctx.AgentRuntime.OpenedSessions).RecordedInputs).Prompt;
-        Assert.StartsWith($"""
-            <report_state>Report docRev 1; H1: ["{exactTitle}","{longTitle[..59]}…","{emojiPrefix}…","Four","Five","Six","Seven","Eight"] (+2 more).</report_state>
+        Assert.Equal("""
+            <report_state>rev 1</report_state>
+
+            Review the report
             """, prompt);
     }
 
@@ -172,10 +173,12 @@ public sealed class TemplateEntryOptimizationTests
 
         await ctx.SendAndWaitForTurnAsync(leadId, new("Review the plan", "lead-current-report"));
 
-        var prompt = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SystemPrompt;
+        var session = Assert.Single(ctx.AgentRuntime.OpenedSessions);
+        var prompt = session.LaunchSpec.SystemPrompt;
         if (emptyAfterDeletion)
         {
             Assert.Contains("The Report is empty.", prompt, StringComparison.Ordinal);
+            Assert.StartsWith("<report_state>rev 2, empty</report_state>", Assert.Single(session.RecordedInputs).Prompt);
         }
         else
         {

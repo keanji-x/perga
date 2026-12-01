@@ -54,24 +54,11 @@ public sealed partial class TrackActor
 
         public string DescribeTurnState(int unchangedTurns)
         {
-            const int maxSections = 8;
-            const int maxTitleLength = 60;
             if (TemplateReport.IsBlank(_report))
-                return $"Report empty (docRev {_report.DocRev}).";
-
-            var sections = ReportBlockSelection.CollectOrderedSections(_report.Blocks);
-            var outline = string.Empty;
-            if (sections.Count > 0)
-            {
-                var titles = sections.Take(maxSections).Select(title =>
-                    title.Length <= maxTitleLength ? title : TruncatePreview(title, maxTitleLength - 1));
-                outline = $"; H1: {JsonSerializer.Serialize(titles, JsonHelpers.SerializerOptions)}";
-                if (sections.Count > maxSections)
-                    outline += $" (+{sections.Count - maxSections} more)";
-            }
-            var unchanged = unchangedTurns == 0 ? string.Empty :
-                $"; unchanged for {unchangedTurns} lead turn{(unchangedTurns == 1 ? "" : "s")}";
-            return $"Report docRev {_report.DocRev}{outline}{unchanged}.";
+                return _report.DocRev == 0 ? "empty" : $"rev {_report.DocRev}, empty";
+            return unchangedTurns == 0
+                ? $"rev {_report.DocRev}"
+                : $"rev {_report.DocRev}, unchanged {unchangedTurns} {(unchangedTurns == 1 ? "turn" : "turns")}";
         }
 
         private sealed record ReportPolicyInputs(
