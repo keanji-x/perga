@@ -104,6 +104,9 @@ public sealed class KernelMcpReportTests
         Assert.Contains("""{ op: "delete", id }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("""{ op: "move", id, toIndex }""", tool.Description, StringComparison.Ordinal);
         Assert.Contains("summary, commitMessage, includeDocument", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("[Spec](docs/spec.md#L12-L20)", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("[README](README.md)", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("Track working directory", tool.Description, StringComparison.Ordinal);
         var inlineHint = Assert.Single(tool.Description.Split('\n'),
             line => line.StartsWith("- Inline editorial widgets", StringComparison.Ordinal));
         Assert.Contains("""upsert(blockKind:"widget", payload:{use,data})""", inlineHint, StringComparison.Ordinal);
