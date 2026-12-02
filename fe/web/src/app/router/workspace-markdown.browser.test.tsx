@@ -164,20 +164,46 @@ it('briefly highlights every cited block and list item on each explicit jump', a
 
   rerender(view(2));
   for (const target of targets) expect(target.getAnimations()).toHaveLength(1);
+  const replay = animations();
+  rerender(view(3));
+  for (const [index, target] of targets.entries()) {
+    expect(target.getAnimations()).toHaveLength(1);
+    expect(target.getAnimations()[0]).not.toBe(replay[index]);
+  }
   await Promise.all(animations().map(animation => animation.finished));
   expectReadingStyle();
 
-  rerender(view(3, true));
+  rerender(view(4, true));
   expect(animations()).toHaveLength(0);
   expectReadingStyle();
   await commands.emulateReducedMotion(true);
   try {
-    rerender(view(4));
+    rerender(view(5));
     expect(animations()).toHaveLength(0);
     expectReadingStyle();
   } finally {
     await commands.emulateReducedMotion(false);
   }
+  expect(animations()).toHaveLength(0);
+});
+
+it('keeps a refreshed Markdown file quiet after the reader has arrived', async () => {
+  let text = 'Cited paragraph.';
+  let refresh = () => {};
+  const port: WorkspaceFilePort = {
+    readFile: async path => ({ path, text, size: text.length, truncated: false }),
+    rawUrl: path => path,
+    watch: (_, changed) => { refresh = changed; return () => {}; },
+  };
+  render(<WorkspaceFileOverlay path="guide.md" files={port} wide line={1} onClose={vi.fn()}
+    renderMarkdown={args => <WorkspaceMarkdownDocument {...args} fileRoot="/repo" />} />);
+  const cited = await screen.findByText('Cited paragraph.');
+  await Promise.all(cited.getAnimations().map(animation => animation.finished));
+
+  text += '\n\nA new note.';
+  refresh();
+  await screen.findByText('A new note.');
+  expect(screen.getByText('Cited paragraph.').getAnimations()).toHaveLength(0);
 });
 
 it.each([false, true])('keeps reading position across parent renders and accepts new line requests (restored=%s)', async restored => {

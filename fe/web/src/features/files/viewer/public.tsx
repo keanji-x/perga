@@ -67,10 +67,26 @@ function MarkdownScrollTarget({ layerRef, text, highlightLines, openRequest, res
     const targetRect = target.getBoundingClientRect();
     const offset = targetRect.height < container.clientHeight ? (container.clientHeight - targetRect.height) / 2 : 24;
     container.scrollTop = Math.max(0, container.scrollTop + targetRect.top - containerRect.top - offset);
-    // Measuring the target between requests lets the same range play its arrival again.
-    container.setAttribute('data-nc-markdown-arrival', '');
-    return () => container.removeAttribute('data-nc-markdown-arrival');
   }, [layerRef, highlightLines, openRequest, text, restoreScroll]);
+
+  // File watches can update the text while reading. Only a navigation starts a new cue.
+  useLayoutEffect(() => {
+    const container = layerRef.current;
+    if (container === null || restoreScroll || highlightLines === undefined) return;
+    const target = container.querySelector<HTMLElement>('[data-nc-markdown-highlight]');
+    if (target === null) return;
+    container.setAttribute('data-nc-markdown-arrival', '');
+    const clear = () => container.removeAttribute('data-nc-markdown-arrival');
+    const cue = target.getAnimations?.()[0];
+    if (cue === undefined) { clear(); return; }
+    cue.onfinish = clear;
+    cue.oncancel = clear;
+    return () => {
+      cue.onfinish = null;
+      cue.oncancel = null;
+      clear();
+    };
+  }, [layerRef, highlightLines, openRequest, restoreScroll]);
 
   return children;
 }
