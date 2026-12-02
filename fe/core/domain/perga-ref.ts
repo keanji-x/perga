@@ -20,7 +20,7 @@ export type FilePergaRef = Readonly<{
 
 export type SourcePergaRef = Readonly<{
   kind: 'source';
-  sourceId: string;
+  sourceId: string | null;
   quoteId?: string;
   destination: string;
   label?: string;
@@ -89,7 +89,7 @@ export function parsePergaRef(destination: string): PergaRef | null {
   }
 
   const source = parseReportSourceLink(destination);
-  if (source !== null && source.sourceId !== null) {
+  if (source !== null) {
     return source.quoteId === null
       ? { kind: 'source', sourceId: source.sourceId, destination: source.destination }
       : { kind: 'source', sourceId: source.sourceId, quoteId: source.quoteId, destination: source.destination };
@@ -173,7 +173,7 @@ export function describePergaRef(ref: PergaRef): PergaRefSummary {
       return { id, tone: 'file', label, meta, quote: ref.quote ? compactRefQuote(ref.quote) : undefined };
     }
     case 'source': {
-      const label = ref.label?.trim() || ref.sourceId;
+      const label = ref.label?.trim() || ref.sourceId || ref.destination;
       const meta = ref.quoteId !== undefined ? `#${ref.quoteId}` : 'Source';
       return { id, tone: 'source', label, meta };
     }
@@ -253,7 +253,7 @@ export function parseMessageWithRefs(text: string): ParsedMessageRefs {
     const destination = match[2] ?? '';
     const rawQuote = match[3];
     const parsed = parsePergaRef(destination);
-    if (parsed === null) break;
+    if (parsed === null || (parsed.kind === 'source' && parsed.sourceId === null)) break;
     // Avoid hijacking ordinary user blockquotes whose link destination is a bare word like `(notes)`.
     if (
       parsed.kind === 'file'

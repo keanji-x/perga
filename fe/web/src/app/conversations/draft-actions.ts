@@ -3,7 +3,7 @@ import { managedProviderProblem } from '../../../../core/domain/agent-providers.
 import { onlineManager } from '@tanstack/react-query';
 import { CONVERSATION_CREATE_TEXT, conversationCreateFailure, CONVERSATION_TEXT_MAX, FOLLOW_INSTALLATION_DEFAULT, type CreatedConversation, type SubmittedConversationInput } from '../../../../core/domain/conversation.ts';
 import { ApiError, NotSentError } from '../../../../core/domain/failure-class.ts';
-import { parseMessageWithRefs } from '../../../../core/domain/perga-ref.ts';
+import { composerContentFromSentMessage } from '../../../../core/domain/conversation-composer.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 import type { ConversationDraft, ConversationDraftId, ConversationRegistry } from './public.tsx';
 import type { ConversationCreationSource } from './contracts.ts';
@@ -197,16 +197,16 @@ export function createConversationDraftActions({ registry, draft, creating, sour
         if (previouslySubmitted !== null) {
           amendDraft(attempt, { error: CONVERSATION_CREATE_TEXT.unknown, remedy: 'retry' });
         } else if (registry.draftOf(attempt.scopeId)?.key === attempt.key) {
-          const parsed = parseMessageWithRefs(attempt.text ?? '');
+          const restored = composerContentFromSentMessage(attempt.text ?? '');
           withDraft(attempt, current => ({
             ...current,
             text: null,
-            ...(parsed.refs.length > 0 ? { refs: parsed.refs } : {}),
+            ...(restored.refs !== undefined && restored.refs.length > 0 ? { refs: restored.refs } : {}),
             submitted: null,
             error: message,
             remedy: null,
           }));
-          registry.editNewConversationComposer(attempt.scopeId, current => current === '' ? parsed.body : current);
+          registry.editNewConversationComposer(attempt.scopeId, current => current === '' ? restored.text : current);
         }
         return attempt;
       case 'exists':

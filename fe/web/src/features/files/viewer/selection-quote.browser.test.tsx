@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -68,7 +69,9 @@ it('quotes exact repeated CodeMirror line numbers, ignores toolbar text, and Esc
     selection?.removeAllRanges();
     selection?.addRange(range);
     document.dispatchEvent(new Event('selectionchange'));
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await waitFor(() => {
+      expect(EditorView.findFromDOM(editor)?.state.selection.main.empty).toBe(false);
+    });
     fireEvent.mouseUp(line6El);
   };
 

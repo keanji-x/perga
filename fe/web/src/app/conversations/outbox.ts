@@ -15,7 +15,7 @@ import {
   type SendOp,
 } from '../../../../core/domain/conversation-outbox.ts';
 import { ApiError, classifyFailure, NotSentError } from '../../../../core/domain/failure-class.ts';
-import { parseMessageWithRefs } from '../../../../core/domain/perga-ref.ts';
+import { composerContentFromSentMessage } from '../../../../core/domain/conversation-composer.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 
 import { useConversationCommands, useConversationSendOps } from './public.tsx';
@@ -151,12 +151,7 @@ export function useConversationOutbox({
     discardFailedSend: (key: string) => {
       const failed = view.failed;
       if (failed?.key === key && !wasUnknown(failed)) {
-        const parsed = parseMessageWithRefs(failed.echo.text);
-        removeSend(cardId, key, {
-          text: parsed.body,
-          attachments: failed.echo.attachments ?? [],
-          ...(parsed.refs.length > 0 ? { refs: parsed.refs } : {}),
-        });
+        removeSend(cardId, key, composerContentFromSentMessage(failed.echo.text, failed.echo.attachments ?? []));
       }
     },
     dismissFailedSend: (key: string) => {

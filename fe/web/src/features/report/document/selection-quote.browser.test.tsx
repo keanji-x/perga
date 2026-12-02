@@ -144,7 +144,7 @@ it('renders distinct typed inline references for report shorthand, files, entiti
         payload: {
           markdown: [
             '参见 [核心章节](perga://report/b_target)、',
-            '[assumptions.json](assumptions.json#L12-L18)、',
+            '[`assumptions.json`](assumptions.json#L12-L18)、',
             '[FY27E 毛利率](perga://entity/nvda.gm) 和 ',
             '[官网](https://example.com)。',
           ].join(''),
@@ -185,6 +185,12 @@ it('renders distinct typed inline references for report shorthand, files, entiti
   expect(fileBtn.getAttribute('data-nc-ref-kind')).toBe('file');
   expect(webBtn.getAttribute('data-nc-ref-kind')).toBe('web');
   expect(entitySpan.getAttribute('data-nc-ref-kind')).toBe('entity');
+
+  // Inline code inside a file ref chip must not double-shrink or paint a nested background.
+  const nestedCode = fileBtn.querySelector('code');
+  expect(nestedCode).toBeTruthy();
+  expect(getComputedStyle(nestedCode!).fontSize).toBe(getComputedStyle(fileBtn).fontSize);
+  expect(getComputedStyle(nestedCode!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
 
   await userEvent.click(reportBtn);
   expect(onOpenLink).toHaveBeenCalledWith({ trackId: 'trk_demo', blockId: 'b_target' });

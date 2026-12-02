@@ -2,7 +2,7 @@ import type { TranscriptEntry, Conversation, ConversationAttachment } from '../.
 import { DEPLOYMENT_OWNER_USER_ID } from '../../../../core/api/auth.ts';
 import { isOptimisticConversationTurn } from '../../../../core/domain/conversation.ts';
 import { beginSendOp, type ConversationOutboxOp } from '../../../../core/domain/conversation-outbox.ts';
-import { EMPTY_COMPOSER, withRefill, type ComposerContent } from '../../../../core/domain/conversation-composer.ts';
+import { composerContentFromSentMessage, EMPTY_COMPOSER, withRefill, type ComposerContent } from '../../../../core/domain/conversation-composer.ts';
 import {
   moveDraft, slotHolds,
   type ConversationOpenRequest,
@@ -240,7 +240,9 @@ export function createConversationOwner() {
       sendGenerations.set(id, (sendGenerations.get(id) ?? 0) + 1);
       let next = state;
       for (const op of state.outboxes[id] ?? []) {
-        if (op.phase !== 'accepted' && op.fromComposer) next = withRefilledComposer(next, id, { text: op.echo.text, attachments: op.echo.attachments ?? [] });
+        if (op.phase !== 'accepted' && op.fromComposer) {
+          next = withRefilledComposer(next, id, composerContentFromSentMessage(op.echo.text, op.echo.attachments ?? []));
+        }
       }
       commit({ ...withOutbox(next, id, NO_SENDS), acceptedTurns: put(next.acceptedTurns, id, undefined) });
     },

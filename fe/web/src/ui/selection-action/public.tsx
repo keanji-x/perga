@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from '../icon/public.tsx';
 import { useLayer, useLayerDismissal } from '../layer/public.tsx';
 import { useState } from '../state/public.ts';
+import { useCoarsePointer } from '../viewport/public.ts';
 import styles from './selection-action.module.css';
 
 export type SelectionAnchorRect = Readonly<{
@@ -12,7 +13,6 @@ export type SelectionAnchorRect = Readonly<{
   bottom: number;
 }>;
 
-const COARSE_POINTER_QUERY = '(pointer: coarse)';
 const EDGE_MARGIN = 12;
 const VERTICAL_GAP = 10;
 const ESTIMATED_PILL_HEIGHT = 34;
@@ -27,22 +27,6 @@ const SELECTION_KEYS: readonly string[] = Object.freeze([
   'PageUp',
   'PageDown',
 ]);
-
-/** Subscribes to `(pointer: coarse)` changes so desktop-only selection affordances stay quiet on touch devices. */
-export function useCoarsePointer(): boolean {
-  const [coarse, setCoarse] = useState(
-    () => globalThis.matchMedia?.(COARSE_POINTER_QUERY).matches ?? false,
-  );
-  useEffect(() => {
-    const media = globalThis.matchMedia?.(COARSE_POINTER_QUERY);
-    if (media === undefined) return;
-    const sync = () => setCoarse(media.matches);
-    sync();
-    media.addEventListener?.('change', sync);
-    return () => media.removeEventListener?.('change', sync);
-  }, [setCoarse]);
-  return coarse;
-}
 
 export function isSelectionModifyingKey(event: KeyboardEvent): boolean {
   if (event.key === 'Escape') return false;

@@ -1,7 +1,7 @@
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_TOTAL_ATTACHMENT_BYTES } from '../api/perga-v1.js';
 import { isUserConversationTurn, isPlannerTurnContext, type ConversationAttachment, type ConversationTurn, type TranscriptEntry } from './conversation.js';
 import { TOO_MANY_IMAGES, TOO_MANY_IMAGE_BYTES } from './conversation-commands.js';
-import { pergaRefKey, type PergaRef } from './perga-ref.js';
+import { parseMessageWithRefs, pergaRefKey, type PergaRef } from './perga-ref.js';
 
 const NO_COMPOSER_REFS: readonly PergaRef[] = Object.freeze([]);
 
@@ -119,5 +119,18 @@ export function withRefill(content: ComposerContent, refill: ComposerContent): C
     attachments: attachments.length === content.attachments.length ? content.attachments : attachments,
     ...(mergedRefs.length > 0 ? { refs: mergedRefs } : {}),
     ...(attachmentError === undefined ? {} : { attachmentError }),
+  };
+}
+
+/** Rehydrates a serialized outgoing message back into editable composer text, refs, and attachments. */
+export function composerContentFromSentMessage(
+  text: string,
+  attachments: readonly ConversationAttachment[] = [],
+): ComposerContent {
+  const parsed = parseMessageWithRefs(text);
+  return {
+    text: parsed.body,
+    attachments,
+    ...(parsed.refs.length > 0 ? { refs: parsed.refs } : {}),
   };
 }

@@ -1,10 +1,10 @@
 import { cloneElement, isValidElement, useMemo, type ReactNode } from 'react';
 import { prepareProse, preparePreviewProse, type PreparedProse, type PreviewReferenceContext } from './preparation.ts';
 import { selectMarkdownBlocksForLineRange, type LineRange } from '../../../../../core/domain/markdown-line-target.ts';
-import { parseReportLink, type ReportLinkTarget } from '../../../../../core/domain/report.ts';
-import { parseEntityLink, parseReportShorthandLink } from '../../../../../core/domain/perga-ref.ts';
+import { type ReportLinkTarget } from '../../../../../core/domain/report.ts';
+import { parsePergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { parseReportFileLink, reportFileNavigationPath, type ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
-import { parseReportSourceLink, type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
+import { type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { reportTextReferences, qualifiedReportFileReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import { isImagePath, useFileResource } from '../../../systems/fs-viewers/public.tsx';
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
@@ -199,34 +199,38 @@ function Destination({ destination, label, body, image = false, context }: {
     <ReportLinkPreview destination={destination} resources={linkPreview} label={label}
       trigger={trigger} onOpen={onOpen} renderMarkdown={(text, basePath) => renderMarkdown(destination, text, basePath)} />
   );
-  const shorthandTarget = image ? null : parseReportShorthandLink(destination);
-  const resolvedTrackId = linkPreview?.trackId;
-  const target: ReportLinkTarget | null = image
-    ? null
-    : shorthandTarget !== null && resolvedTrackId !== undefined
-      ? { trackId: resolvedTrackId, blockId: shorthandTarget.blockId }
-      : parseReportLink(destination);
-  if (target !== null && (onOpenLink !== undefined || linkPreview !== undefined)) {
-    const open = onOpenLink === undefined ? undefined : () => onOpenLink(target);
-    return wrap({ kind: 'reference', destination, target },
-      (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind="report" onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
-  }
-  const sourceTarget = image ? null : parseReportSourceLink(destination);
-  if (sourceTarget !== null) {
-    return <ReportSourceLinkPreview target={sourceTarget} label={label} resources={linkPreview}
-      onOpen={onOpenSourceLink}>{body}</ReportSourceLinkPreview>;
-  }
-  const entityTarget = image ? null : parseEntityLink(destination);
-  if (entityTarget !== null) {
-    return <span className={styles.entityRef} data-nc-ref-kind="entity" data-nc-entity-id={entityTarget.id} title={entityTarget.id}>{body}</span>;
-  }
-  const fileTarget = parseReportFileLink(destination);
-  const path = fileTarget !== null && fileRoot !== undefined
-    ? reportFileNavigationPath(fileRoot, fileTarget.path, fileBasePath) : null;
-  if (path !== null && fileTarget !== null && (onOpenFileLink !== undefined || linkPreview !== undefined)) {
-    const open = onOpenFileLink === undefined ? undefined : () => onOpenFileLink({ ...fileTarget, path });
-    return wrap({ kind: 'file', path },
-      (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind={image ? undefined : 'file'} title={path} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+  const ref = parsePergaRef(destination);
+  if (ref !== null) {
+    if (ref.kind === 'report' && !image) {
+      const trackId = ref.trackId ?? linkPreview?.trackId;
+      if (trackId !== undefined && (onOpenLink !== undefined || linkPreview !== undefined)) {
+        const target: ReportLinkTarget = { trackId, blockId: ref.blockId ?? null };
+        const open = onOpenLink === undefined ? undefined : () => onOpenLink(target);
+        return wrap({ kind: 'reference', destination, target },
+          (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind="report" onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+      }
+    } else if (ref.kind === 'source' && !image) {
+      const sourceTarget: ReportSourceLinkTarget = {
+        destination: ref.destination,
+        sourceId: ref.sourceId,
+        quoteId: ref.quoteId ?? null,
+      };
+      return <ReportSourceLinkPreview target={sourceTarget} label={label} resources={linkPreview}
+        onOpen={onOpenSourceLink}>{body}</ReportSourceLinkPreview>;
+    } else if (ref.kind === 'entity' && !image) {
+      return <span className={styles.entityRef} data-nc-ref-kind="entity" data-nc-entity-id={ref.id} title={ref.id}>{body}</span>;
+    } else if (ref.kind === 'file') {
+      const path = fileRoot !== undefined ? reportFileNavigationPath(fileRoot, ref.path, fileBasePath) : null;
+      if (path !== null && (onOpenFileLink !== undefined || linkPreview !== undefined)) {
+        const open = onOpenFileLink === undefined ? undefined : () => onOpenFileLink({
+          path,
+          ...(ref.line !== undefined ? { line: ref.line } : {}),
+          ...(ref.endLine !== undefined ? { endLine: ref.endLine } : {}),
+        });
+        return wrap({ kind: 'file', path },
+          (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind={image ? undefined : 'file'} title={path} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+      }
+    }
   }
   const url = externalPreviewUrl(destination);
   if (url !== null) {
