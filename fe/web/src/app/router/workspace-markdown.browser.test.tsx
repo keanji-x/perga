@@ -191,7 +191,7 @@ it('keeps a refreshed Markdown file quiet after the reader has arrived', async (
   let text = 'Cited paragraph.';
   let refresh = () => {};
   const port: WorkspaceFilePort = {
-    readFile: async path => ({ path, text, size: text.length, truncated: false }),
+    readFile: path => Promise.resolve({ path, text, size: text.length, truncated: false }),
     rawUrl: path => path,
     watch: (_, changed) => { refresh = changed; return () => {}; },
   };
