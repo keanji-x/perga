@@ -1,6 +1,5 @@
 import { markdownRuntimeAliases } from './tools/architecture/markdown-runtime-resolution.ts';
-import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
@@ -25,15 +24,17 @@ function presentOwnOriginAsTarget(proxyReq: ClientRequest, req: IncomingMessage)
   }
 }
 
-// Version and build are build-time facts, not API fields: `wire.ts` has
-// no such columns, so Settings' ABOUT section reads these two defines.
-const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
-const version = manifest.version;
-let build = 'dev';
+let webCommit: string | null = null;
 try {
-  build = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim() || 'dev';
+  const [prefix, commit] = execFileSync('git', ['rev-parse', '--show-prefix', 'HEAD'], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trimEnd().split(/\r?\n/);
+  // A source archive may be inside a different Git worktree.
+  if (prefix === '') webCommit = commit ?? null;
 } catch {
-  // Not a git checkout (a tarball build); 'dev' is the documented fallback.
+  // Builds from source archives may lack Git metadata.
 }
 
 // This repository builds the web client.
@@ -43,7 +44,6 @@ interface PlatformDelivery {
   readonly publicDir: string | false;
   readonly plugins: () => PluginOption[];
   readonly target: string | undefined;
-  readonly version: () => string;
 }
 const entryCssPath = fileURLToPath(new URL('./web/src/styles/entry.css', import.meta.url));
 const PLATFORMS: Readonly<Record<Platform, PlatformDelivery>> = Object.freeze({
@@ -51,7 +51,6 @@ const PLATFORMS: Readonly<Record<Platform, PlatformDelivery>> = Object.freeze({
     publicDir: 'public',
     plugins: () => [react(), pwaManifestLink(), cascadeLayerOrderPlugin(entryCssPath)],
     target: undefined,
-    version: () => version,
   }),
 });
 
@@ -92,8 +91,7 @@ export default defineConfig(({ mode }) => {
       include: [...OPTIMIZED_DEPENDENCIES],
     },
     define: {
-      __NC_VERSION__: JSON.stringify(platform.version()),
-      __NC_BUILD__: JSON.stringify(build),
+      __NC_WEB_COMMIT__: JSON.stringify(webCommit),
     },
     server: {
       host: devHost,
