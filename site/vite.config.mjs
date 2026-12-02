@@ -375,6 +375,17 @@ ${itemsXml}
 `;
 }
 
+function buildSitemapXml(urls) {
+  const entries = urls
+    .map((url) => `  <url>\n    <loc>${escapeHtml(url)}</loc>\n  </url>`)
+    .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${entries}
+</urlset>
+`;
+}
+
 function copyCanonicalAssetsAndBuildEditorialPages() {
   const assetCopies = [
     ['templates/equity-research/widgets/range-axis.html', 'widgets/range-axis.html'],
@@ -481,6 +492,16 @@ function copyCanonicalAssetsAndBuildEditorialPages() {
       }
 
       writeFileSync(resolve(outDir, 'feed.xml'), buildRssFeedXml(essays), 'utf8');
+      const sitemapUrls = [
+        `${SITE_BASE_URL}/`,
+        ...editorialPages.map((page) => page.canonicalUrl).filter(Boolean),
+      ];
+      writeFileSync(resolve(outDir, 'sitemap.xml'), buildSitemapXml(sitemapUrls), 'utf8');
+      writeFileSync(
+        resolve(outDir, 'robots.txt'),
+        `User-agent: *\nAllow: /\nSitemap: ${SITE_BASE_URL}/sitemap.xml\n`,
+        'utf8',
+      );
     },
   };
 }
