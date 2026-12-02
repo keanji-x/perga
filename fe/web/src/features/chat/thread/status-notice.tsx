@@ -82,29 +82,29 @@ export function ThreadStatusNotice({ historical = false, ariaLabel, messageActio
   const timestamp = clock.timestamp;
   const formattedTime = timestamp === null ? null : formatTurnTimestamp(timestamp.atMs);
   const timePrefix = timestamp?.kind === 'paused' ? 'Paused' : 'Ended';
-  const colophon = outcome === 'completed' && heading == null;
+  const hasHeadingText = heading != null;
+  const colophon = outcome === 'completed' && !hasHeadingText;
   const inlineReason = outcome === 'failed' || outcome === 'interrupted';
-  const hasHeading = leading != null || heading != null;
   const resolvedTime = formattedTime !== null && timestamp !== null
     ? <time dateTime={new Date(timestamp.atMs).toISOString()}
         aria-label={`${timePrefix} at ${formattedTime}`}>{colophon ? formattedTime.slice(11, 16) : `${timePrefix} ${formattedTime}`}</time>
     : null;
   const title = <span className={styles.summary}>
     {spoken !== undefined && <VisuallyHidden>{spoken}</VisuallyHidden>}
-    {hasHeading && <span className={styles.heading}>
+    {(leading != null || hasHeadingText) && <span className={styles.heading}>
       {leading != null && <span className={styles.leading}>{leading}</span>}
-      {heading != null && <span className={styles.label}>{heading}</span>}
+      {hasHeadingText && <span className={styles.label}>{heading}</span>}
     </span>}
-    {clock.elapsedMs !== null && <span className={styles.clock} data-nc-meta-duration="">{hasHeading && '· '}{elapsedText(clock.elapsedMs)}</span>}
+    {clock.elapsedMs !== null && <span className={styles.clock} data-nc-meta-duration="">{hasHeadingText && '· '}{elapsedText(clock.elapsedMs)}</span>}
     {resolvedTime !== null && <span className={styles.timestamp} data-nc-meta-timestamp="">
-      {(hasHeading || clock.elapsedMs !== null) && <><span className={styles.detailSep} aria-hidden="true">·</span>{' '}</>}
+      {(hasHeadingText || clock.elapsedMs !== null) && <><span className={styles.detailSep} aria-hidden="true">·</span>{' '}</>}
       {colophon ? <Tooltip content={`${timePrefix} ${formattedTime}`} describe={false}>
         <button type="button" className={styles.clockDetail} aria-label={`${timePrefix} at ${formattedTime}`}>{resolvedTime}</button>
       </Tooltip> : resolvedTime}
     </span>}
     {details?.map((detail, index) => (
       <Fragment key={detail}>
-        {(hasHeading || clock.elapsedMs !== null || formattedTime !== null || index > 0)
+        {(hasHeadingText || clock.elapsedMs !== null || formattedTime !== null || index > 0)
           && <span className={styles.detailSep} aria-hidden="true">·</span>}
         <span className={styles.detailItem}>{detail}</span>
       </Fragment>

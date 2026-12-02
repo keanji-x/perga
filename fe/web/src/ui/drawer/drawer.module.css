@@ -208,6 +208,20 @@
       var(--space-3);
   }
 
+  .footer {
+    flex: none;
+    min-inline-size: 0;
+  }
+
+  @media (width >= 60rem) {
+    .bodyInner,
+    .footer {
+      inline-size: 100%;
+      max-inline-size: calc(var(--measure-reading) + var(--nc-card-inset, var(--space-2)) * 2);
+      margin-inline: auto;
+    }
+  }
+
   /* Card and seam share the UI-owned camera depth and spring. Native exit
      effects override this resting state until completion. Keep both parts
      transparent after cancellation, before React removes the retained DOM;

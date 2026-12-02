@@ -90,6 +90,7 @@
   }
 
   .footerContent {
+    --nc-card-inset: var(--space-4);
     pointer-events: none;
   }
 

@@ -4,7 +4,8 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { ConversationSurface } from './mobile-conversation-surface.tsx';
-import { ChatComposer, ChatThread } from '../../features/chat/thread/public.tsx';
+import { CrossSessionAttention } from '../../features/chat/thread/activity-switcher.tsx';
+import { ChatComposer, ChatFooterNotice, ChatThread } from '../../features/chat/thread/public.tsx';
 import type { TranscriptEntry } from '../../../../core/domain/conversation.ts';
 
 afterEach(async () => { cleanup(); await page.viewport(1280, 800); });
@@ -236,4 +237,27 @@ it('restores the same real footer editor immediately on native reopen and ignore
     await expect.poll(() => dialog.open).toBe(false);
     await expect.poll(() => document.activeElement).toBe(opener);
   } finally { view.unmount(); opener.remove(); }
+});
+
+it('aligns footer notices and cross-session attention with the mobile Sheet composer', async () => {
+  await page.viewport(390, 844);
+  render(<ConversationSurface mobileSheet open title="Mobile footer alignment" onClose={() => {}}
+    footer={<>
+      <CrossSessionAttention onReveal={vi.fn()} sources={[{
+        id: 'ask', kind: 'ask', state: 'attention', label: 'Side conversation',
+        reason: 'Waiting for input', target: { kind: 'conversation', sessionId: 'side' },
+      }]} />
+      <ChatFooterNotice>Mobile notice</ChatFooterNotice>
+      <ChatComposer layout="mobile" onSend={vi.fn()} />
+    </>}>
+    <p>Messages</p>
+  </ConversationSurface>);
+  await expect.element(page.getByRole('dialog', { name: 'Mobile footer alignment' })).toBeVisible();
+  const composer = document.querySelector<HTMLElement>('[data-nc-composer-surface]')!.getBoundingClientRect();
+  const attention = document.querySelector<HTMLElement>('[data-nc-cross-session-attention]')!.getBoundingClientRect();
+  const notice = document.querySelector<HTMLElement>('[data-nc-chat-footer] [role="alert"]')!.getBoundingClientRect();
+  expect(attention.left).toBeCloseTo(composer.left, 1);
+  expect(attention.right).toBeCloseTo(composer.right, 1);
+  expect(notice.left).toBeCloseTo(composer.left, 1);
+  expect(notice.right).toBeCloseTo(composer.right, 1);
 });
