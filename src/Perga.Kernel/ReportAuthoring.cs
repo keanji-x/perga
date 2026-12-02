@@ -7,8 +7,9 @@ internal static class ReportAuthoring
     internal const string FileLinkGuidance =
         "Prefer Markdown links such as `[Spec](docs/spec.md#L12-L20)` or `[README](README.md)`. " +
         "Resolve relative paths from the Track working directory and encode spaces in link destinations as `%20`. " +
-        "To display a path directly, use a slash and a file extension, as in `docs/spec.md:12-20` or `./README.md`. " +
-        "For a path such as 交付/报告.md, wrap the entire path in backticks or use a Markdown link.";
+        "For automatic links in plain text, use simple ASCII paths with a slash and a file extension, as in `docs/spec.md:12-20` or `./README.md`. " +
+        "Use an explicit Markdown link for paths with spaces or punctuation such as `+`. " +
+        "For Unicode paths such as `交付/报告.md`, use a Markdown link or put backticks around the full path.";
 
     public static void Validate(ReportDocument document, ReportDocument? previousDocument = null)
     {
