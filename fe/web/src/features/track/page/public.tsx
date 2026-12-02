@@ -684,8 +684,8 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
               {!compactViewport && panelContent !== undefined && <div className={inventoryStyles.panelContext}>{panelContent}</div>}
               {paintDesktopPanel(desktopPainter, panelView.desktop)}
               {!compactViewport && shareLinks}
-              {recentFiles !== undefined && <ContextGroup title="Related" collapsible>
-                <div className={inventoryStyles.relatedContent}>{recentFiles}</div>
+              {recentFiles !== undefined && <ContextGroup title="Related" collapsible companion="section">
+                {recentFiles}
               </ContextGroup>}
             </ContextFrame>
           </PanelCard>

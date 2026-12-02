@@ -66,12 +66,10 @@ it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side p
   };
   expect(getComputedStyle(name).fontFamily).toBe(getComputedStyle(primary[0]).fontFamily);
   expect(getComputedStyle(name).fontSize).toBe(fontRoleSnapshot('--type-companion', document.documentElement).fontSize);
-  for (const node of primary) assertRole(node, '--type-content');
+  for (const node of primary) assertRole(node, '--type-companion');
   const group = element(document.querySelector<HTMLElement>('[title="Work"]'));
   assertRole(group, '--type-content');
   assertRole(element(document.querySelector<HTMLElement>('[title="Today"]')), '--type-content');
-  const inventoryGroup = element(document.querySelector<HTMLElement>('[data-nc-work-inventory] h2'));
-  assertRole(inventoryGroup, '--type-metadata');
   const chat = element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"] > span > span'));
   assertRole(chat, '--type-ui');
   const quietInk = render(<span style={{ color: 'var(--text-3)' }} />).container.firstElementChild!;
@@ -81,7 +79,7 @@ it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side p
   expect(workbenchTitle.textContent).toBe('Terminals');
   expect(progressTitle.textContent).toBe('Progress');
   assertRole(element(workbenchTitle.querySelector('button')), '--type-companion');
-  assertRole(progressTitle, '--type-metadata');
+  assertRole(progressTitle, '--type-eyebrow');
 
 });
 
@@ -97,7 +95,7 @@ it('uses configured sidebar density and uses compact single-line contextual tool
     element(document.querySelector<HTMLElement>('[aria-label="Conversation Chat first"]')),
     element(document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')),
   ];
-  for (const [index, row] of rows.entries()) expect(row.getBoundingClientRect().height).toBeCloseTo(index === 0 ? 30 : 28, 0);
+  expect(rows.map(row => row.getBoundingClientRect().height)).toEqual([30, 27, 27, 28, 24]);
   expect(today.getBoundingClientRect().height).toBeCloseTo(30, 0);
   expect(recipes.getBoundingClientRect().height).toBeCloseTo(30, 0);
   expect(area.getBoundingClientRect().height).toBeCloseTo(30, 0);

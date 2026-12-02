@@ -41,7 +41,7 @@ export function ChatList({
 
   const listClassName = variant === 'mobile-page' ? `${styles.list} ${styles.mobilePageList}` : styles.list;
   return (
-    <ConversationGroups variant={variant} enabled={onArchive !== undefined || conversations.some(row => row.archivedAt != null)} conversations={conversations} emptyActive={context ? null : <EmptyState variant="compact" icon={<Icon name="chat" />} title="No active conversations" description="Active conversations appear here." />}>
+    <ConversationGroups context={context} variant={variant} enabled={onArchive !== undefined || conversations.some(row => row.archivedAt != null)} conversations={conversations} emptyActive={context ? null : <EmptyState variant="compact" icon={<Icon name="chat" />} title="No active conversations" description="Active conversations appear here." />}>
       {shown => {
         const rows = deriveConversationList({ conversations: shown, cards, unreadIds, awaitingInputIds });
         if (context) return <CompanionList rows={rows} activeId={activeId} onOpen={onOpen} onArchive={onArchive} onRequestRename={onRequestRename} descriptionPrefix={descriptionPrefix} />;

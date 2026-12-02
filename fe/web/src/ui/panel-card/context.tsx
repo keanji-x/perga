@@ -11,6 +11,11 @@ import styles from './context.module.css';
 
 type GroupContent = ReactNode | ((open: boolean) => ReactNode);
 
+/** Companion grid slots for controls whose content is owned by a feature. */
+export function companionLayout(slot: 'row' | 'heading' | 'eyebrow' | 'icon' | 'label' | 'name' | 'suffix' | 'status' | 'action'): string {
+  return grid[slot];
+}
+
 /** One line and one optional overflow menu. Callers own content, actions and metadata. */
 export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu, menuLabel, selected = false, unread = false, companion }: Readonly<{
   icon: IconName | ReactElement;
@@ -30,7 +35,8 @@ export function ContextItem({ icon, label, metadata, trailing, buttonProps, menu
   }} alignment="end" menuWidth="max-content">{menu}</DropdownMenu>;
   const glyph = typeof icon === 'string' ? <Icon name={icon} size="sm" /> : icon;
   if (companion !== undefined) return <div className={`${grid.row} ${companion.child ? grid.child : ''} ${selected ? styles.selected : ''}`}>
-    <button {...buttonProps} type="button" className={grid.open} data-nc-companion-activity={companion.activity}>
+    <button {...buttonProps} type="button" className={grid.open} data-nc-companion-activity={companion.activity}
+      data-nc-companion-emphasized={selected || unread || undefined}>
       <span className={companion.child ? grid.rail : grid.icon} aria-hidden="true">{companion.child ? null : glyph}</span>
       <span className={grid.label}>
         <span className={grid.name}>{label}</span>
@@ -70,7 +76,7 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
   collapsedIndicator?: ReactNode;
   secondaryActionVisibility?: 'intent' | 'always';
   actionVisibility?: 'intent' | 'always';
-  companion?: 'conversations' | 'workbench';
+  companion?: 'conversations' | 'section' | 'workbench';
 }>) {
   if (companion === 'conversations') return <section aria-label={title}>
     <div className={`${grid.row} ${grid.heading}`}>
@@ -88,7 +94,7 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
     {action === undefined ? null : <span className={`${styles.action} ${actionVisibility === 'always' ? styles.alwaysAction : ''}`}>{action}</span>}
   </span>;
   if (collapsible) return <GroupDisclosure title={title} heading={heading} actions={actions} collapsedIndicator={collapsedIndicator} open={open} onOpenChange={onOpenChange}
-    workspace={companion === 'workbench'}>{children}</GroupDisclosure>;
+    companion={companion}>{children}</GroupDisclosure>;
   return <section className={styles.group} aria-label={title}>
     <div className={styles.head}>{heading}{actions}</div>
     {typeof children === 'function' ? children(true) : children}
@@ -96,7 +102,7 @@ export function ContextGroup({ title, children, collapsible = false, open, onOpe
 }
 
 /** Collapsible groups retain ordinary children; callback children own their mounting policy. */
-function GroupDisclosure({ title, heading, actions, collapsedIndicator, children, open, onOpenChange, workspace }: Readonly<{
+function GroupDisclosure({ title, heading, actions, collapsedIndicator, children, open, onOpenChange, companion }: Readonly<{
   title: string;
   heading: ReactNode;
   actions: ReactNode;
@@ -104,7 +110,7 @@ function GroupDisclosure({ title, heading, actions, collapsedIndicator, children
   children: GroupContent;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  workspace: boolean;
+  companion?: 'section' | 'workbench';
 }>) {
   const headingId = useId();
   const indicatorId = useId();
@@ -117,11 +123,26 @@ function GroupDisclosure({ title, heading, actions, collapsedIndicator, children
   const content = <div id={contentId} hidden={!disclosure.isOpen}>
     {typeof children === 'function' ? children(disclosure.isOpen) : children}
   </div>;
-  if (workspace) return <section className={`${styles.group} ${grid.workspace}`} aria-label={title}>
+  if (companion === 'section') {
+    const showIndicator = !disclosure.isOpen && collapsedIndicator != null;
+    return <section className={grid.workspace} aria-label={title}>
+      <div className={`${grid.row} ${grid.heading}`}>
+        <h2 id={headingId} className={grid.eyebrow}>{title}</h2>
+        {showIndicator && <span id={indicatorId} className={`${grid.status} ${grid.collapsedIndicator}`}>{collapsedIndicator}</span>}
+        <button type="button" className={`${grid.open} ${grid.fullToggle}`} aria-labelledby={headingId}
+          aria-describedby={showIndicator ? indicatorId : undefined}
+          aria-expanded={disclosure.isOpen} aria-controls={contentId} onClick={disclosure.toggle}>
+          <SpringRotation className={grid.action} angle={disclosure.isOpen ? 90 : 0}><Icon name="chevron-right" size="sm" /></SpringRotation>
+        </button>
+      </div>
+      {content}
+    </section>;
+  }
+  if (companion === 'workbench') return <section className={`${styles.group} ${grid.workspace}`} aria-label={title}>
     <div className={`${grid.row} ${grid.heading}`}><p className={grid.eyebrow}>Workspace</p></div>
     <div className={grid.row}>
       <h2 className={grid.workbenchHeading}>
-        <button type="button" className={`${grid.open} ${grid.workbenchToggle}`} aria-expanded={disclosure.isOpen}
+        <button type="button" className={`${grid.open} ${grid.fullToggle}`} aria-expanded={disclosure.isOpen}
           aria-controls={contentId} onClick={disclosure.toggle}>
           <span className={grid.icon}><Icon name="terminal" size="sm" /></span>
           <span className={grid.name}>{title}</span>
@@ -184,6 +205,6 @@ export function ContextMoreRow({ label, onClick }: { label: string; onClick: () 
 }
 
 /** Shared eight-row scroll bound. Headers and their actions stay outside the list. */
-export function ContextList({ className, ...props }: Readonly<HTMLAttributes<HTMLUListElement>>) {
-  return <ul {...props} className={[styles.list, className].filter(Boolean).join(' ')} />;
+export function ContextList({ className, companion = false, ...props }: Readonly<HTMLAttributes<HTMLUListElement> & { companion?: boolean }>) {
+  return <ul {...props} className={[styles.list, companion && grid.list, className].filter(Boolean).join(' ')} />;
 }

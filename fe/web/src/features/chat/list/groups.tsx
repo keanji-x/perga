@@ -4,51 +4,58 @@ import type { Conversation } from '../../../../../core/domain/conversation.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { SpringRotation } from '../../../ui/motion/rotation.tsx';
+import { companionLayout } from '../../../ui/panel-card/context.tsx';
 import styles from './groups.module.css';
 
 /** Shared archive membership and independent disclosures for every conversation history surface. */
-export function ConversationGroups({ conversations, children, emptyActive, enabled = true, variant = 'panel' }: Readonly<{
+export function ConversationGroups({ conversations, children, emptyActive, enabled = true, context = false, variant = 'panel' }: Readonly<{
   conversations: readonly Conversation[];
   children: (rows: readonly Conversation[]) => ReactNode;
   emptyActive: ReactNode;
   enabled?: boolean;
+  context?: boolean;
   variant?: 'panel' | 'mobile-page';
 }>) {
   if (!enabled) return children(conversations);
   const active = conversations.filter(row => row.archivedAt == null);
   const archived = conversations.filter(row => row.archivedAt != null);
-  /* Only introduce Active/Archived group headers once archived rows actually exist. */
-  if (archived.length === 0) {
-    return active.length === 0 ? emptyActive : children(active);
-  }
+  const activeList = active.length === 0 ? emptyActive : children(active);
+  if (archived.length === 0) return activeList;
   return <>
-    <ConversationGroup title="Active" label="Active conversations" rows={active} defaultIsOpen variant={variant}>
-      {active.length === 0 ? emptyActive : children(active)}
-    </ConversationGroup>
-    <ConversationGroup title="Archived" label="Archived conversations" rows={archived} defaultIsOpen={false} variant={variant}>
+    {context ? activeList : <ConversationGroup title="Active" label="Active conversations" rows={active} defaultIsOpen variant={variant}>
+      {activeList}
+    </ConversationGroup>}
+    <ConversationGroup title="Archived" label="Archived conversations" rows={archived} defaultIsOpen={false} variant={variant} context={context}>
       {children(archived)}
     </ConversationGroup>
   </>;
 }
 
-function ConversationGroup({ title, label, rows, defaultIsOpen, variant, children }: Readonly<{
+function ConversationGroup({ title, label, rows, defaultIsOpen, variant, context = false, children }: Readonly<{
   title: string;
   label: string;
   rows: readonly Conversation[];
   defaultIsOpen: boolean;
+  context?: boolean;
   variant: 'panel' | 'mobile-page';
   children: ReactNode;
 }>) {
   const contentId = useId();
   const disclosure = useCollapsible({ isCollapsible: { defaultIsOpen } });
-  return <section className={styles.group} aria-label={label}>
-    <button type="button" className={`${styles.heading} ${variant === 'mobile-page' ? styles.mobileHeading : ''}`} aria-label={label}
+  const chevron = <SpringRotation className={context ? companionLayout('action') : styles.chevron} angle={disclosure.isOpen ? 90 : 0}>
+    <Icon name="chevron-right" size="sm" />
+  </SpringRotation>;
+  const headingClass = context
+    ? `${companionLayout('row')} ${companionLayout('heading')} ${styles.archivedHeading}`
+    : `${styles.heading} ${variant === 'mobile-page' ? styles.mobileHeading : ''}`;
+  return <section className={context ? styles.archived : styles.group} aria-label={label}>
+    <button type="button" className={headingClass} aria-label={label}
       aria-expanded={disclosure.isOpen} aria-controls={contentId} onClick={disclosure.toggle}>
-      <SpringRotation className={styles.chevron} angle={disclosure.isOpen ? 90 : 0}>
-        <Icon name="chevron-right" size="sm" />
-      </SpringRotation>
-      <ListText tone="section">{title}</ListText>
-      <ListText tone="count">{rows.length}</ListText>
+      {chevron}
+      {context ? <span className={companionLayout('eyebrow')}>{title} · {rows.length}</span> : <>
+        <ListText tone="section">{title}</ListText>
+        <ListText tone="count">{rows.length}</ListText>
+      </>}
     </button>
     <div id={contentId} hidden={!disclosure.isOpen}>{disclosure.isOpen && children}</div>
   </section>;

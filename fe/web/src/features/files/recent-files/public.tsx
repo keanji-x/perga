@@ -1,4 +1,3 @@
-import { ListText } from '../../../ui/list-typography/public.tsx';
 import { ContextItem } from '../../../ui/panel-card/context.tsx';
 import { PanelModule } from '../../../ui/panel-card/public.tsx';
 import styles from './recent-files.module.css';
@@ -17,7 +16,7 @@ export function RecentFiles({ paths, onOpen, inline = false }: Readonly<{
       <ul className={`${styles.list} ${inline ? styles.context : ''}`} data-nc-recent-files="" aria-label={inline ? "Recently opened files" : undefined}>
         {paths.map((path) => (
           <li key={path} className={styles.item}>
-            {inline ? <ContextItem icon="file" label={basename(path)} trailing={<ListText tone="secondary">Recent</ListText>} buttonProps={{ 'aria-label': `Open ${path}`,
+            {inline ? <ContextItem icon="file" label={basename(path)} companion={{ suffix: 'Recent' }} buttonProps={{ 'aria-label': `Open ${path}`,
               title: `Recently opened: ${path}`, onClick: () => onOpen(path) }} /> : <button
               type="button"
               className={styles.row}

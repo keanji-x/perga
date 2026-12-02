@@ -375,6 +375,17 @@
     .menuButton { opacity: 1; pointer-events: auto; }
   }
 
+  @media (pointer: coarse) {
+    /* Keep the button's full touch target inboard of the outer status slot. */
+    .wrapperRail .menuSlot {
+      inset-inline-end: calc(var(--navigation-inner-inset) + (var(--control-h-touch) - var(--navigation-slot)) / 2);
+    }
+
+    .variantRail.hasMenu {
+      padding-inline-end: calc(var(--navigation-inner-inset) + var(--control-h-touch) + var(--navigation-gap));
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .menuButton,
     .wrapper:hover .menuButton,

@@ -258,9 +258,9 @@ describe('mobile and desktop paint the same data-nc-activity set', () => {
   const VOCABULARY = /^(Working|Needs input|Needs repair|Unread updates|Execution failed|Execution awaiting input)$/;
   const activityByRow = (root: Element): Record<string, [string | null, string | null]> => Object.fromEntries(
     [...root.querySelectorAll('[data-nc-row]')].map((row): [string, [string | null, string | null]] => {
-      const state = row.querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity') ?? null;
-      const words = within(row as HTMLElement).queryAllByText(VOCABULARY).filter(element => element.closest('[aria-hidden="true"]') === null || element.getAttribute('data-nc-field') === null);
       const metadata = row.querySelector('[data-nc-inventory-metadata]');
+      const state = (metadata ?? row).querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity') ?? null;
+      const words = within(row as HTMLElement).queryAllByText(VOCABULARY).filter(element => element.closest('[aria-hidden="true"]') === null || element.getAttribute('data-nc-field') === null);
       const metadataWord = metadata === null ? null : within(metadata as HTMLElement).queryByText(VOCABULARY);
       const spoken = metadataWord?.textContent ?? words[0]?.textContent ?? null;
       return [row.getAttribute('data-nc-row') ?? '', [state, spoken]];

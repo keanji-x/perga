@@ -22,7 +22,6 @@ import type {
 import { executionActivityLabelOf, progressStatusLabel } from '../../../../../core/view/track-page.ts';
 import { activityLabelOf, activityOrder, type ActivityState, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
-import { ActivityLocatorRow } from './activity-locator.tsx';
 import { PanelModule } from '../../../ui/panel-card/public.tsx';
 import { InventoryIcon, InventoryKind } from './inventory-kind.tsx';
 
@@ -130,8 +129,22 @@ function taskRow(row: PanelRow, deps: DesktopPainterDeps): ReactNode {
   );
 }
 
+function progressActivity(row: PanelRow): ActivityState {
+  if (row.activity === 'failed' || row.activity === 'attention') return row.activity;
+  const group = panelRowGroup(row, 'work');
+  switch (group) {
+    case 'failed': case 'attention': case 'working': return group;
+    default: return row.activity ?? 'quiet';
+  }
+}
+
+function progressSuffix(label: string | null, activity: ActivityState): string | null {
+  if (label === 'Finished' || (activity === 'working' && (label === 'Working' || label === 'Running' || label === 'Running task'))) return null;
+  return label;
+}
+
 /** A Progress or Terminals row. */
-function ContextRow({ row, deps }: { row: PanelRow; deps: DesktopPainterDeps }) {
+function ContextRow({ row, rowActivity, deps }: { row: PanelRow; rowActivity: ActivityState; deps: DesktopPainterDeps }) {
   const sourceRef = useRef<HTMLLIElement | null>(null);
   const reveal = control(row, 'reveal-block');
   const open = control(row, 'open-card');
@@ -139,15 +152,14 @@ function ContextRow({ row, deps }: { row: PanelRow; deps: DesktopPainterDeps }) 
   const isTask = reveal !== null;
   const remove = control(row, 'delete-card');
   const icon = row.kind === null ? (isTask ? 'tasks' : 'file') : <InventoryIcon kind={row.kind} />;
-  const statusLabel = progressStatusLabel(row);
-  const attention = !isTask && (row.activity === 'attention' || row.activity === 'failed') ? activityLabelOf(row.activity) : null;
+  const phase = row.status?.token === 'verifying' ? 'Verifying' : progressStatusLabel(row);
+  const suffix = progressSuffix(phase, rowActivity);
   const detail = [row.title, row.kind === null ? null : providerPresentation(row.kind).label, row.status?.phrase, executionActivityLabelOf(row.activity)].filter(Boolean).join(' · ');
   return <li ref={sourceRef} key={row.id} title={detail} {...mark(MARKER.row, row.id)}>
     <ContextItem icon={icon} label={<span className={row.badges.some(badge => badge.struck) ? inventoryStyles.taskWithdrawn : undefined}
         {...mark(MARKER.field, FIELD.title)}>{row.title}</span>}
-      trailing={statusLabel === null && attention === null ? undefined : <ListText tone="secondary">
-        {statusLabel}{statusLabel !== null && attention !== null ? ' · ' : null}{attention !== null && <span>{attention}</span>}
-      </ListText>}
+      companion={{ activity: rowActivity, suffix: suffix === null ? undefined : <span aria-hidden="true">{suffix}</span> }}
+      trailing={rowActivity === 'quiet' ? undefined : <ActivityIndicator state={rowActivity} />}
       metadata={<>
         {row.kind !== null && <VisuallyHidden aria-hidden="true" {...mark(MARKER.field, FIELD.kind)}>{row.kind}</VisuallyHidden>}
         {rowMetadata(row, isTask ? 'tasks' : 'cards', executionActivityLabelOf(row.activity))}
@@ -177,14 +189,17 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
       'delete-card': deleteSupport,
     },
 
-    row: (row) => ({
-      slot: 'row',
-      activity: row.activity === 'failed' || row.activity === 'attention' ? row.activity
-        : row.status?.token === 'running' || row.status?.token === 'verifying' ? 'working' : row.activity ?? 'quiet',
-      needsAttention: key => inventoryNeedsAttention(row, key),
-      group: (key) => panelRowGroup(row, key),
-      paint: (moduleKey) => moduleKey === 'tasks' ? taskRow(row, deps) : <ContextRow key={row.id} row={row} deps={deps} />,
-    }),
+    row: (row) => {
+      const activity = progressActivity(row);
+      return {
+        slot: 'row',
+        activity,
+        needsAttention: key => inventoryNeedsAttention(row, key),
+        group: key => panelRowGroup(row, key),
+        paint: moduleKey => moduleKey === 'tasks' ? taskRow(row, deps) : <ContextRow key={row.id} row={row}
+          rowActivity={moduleKey === 'work' ? activity : row.activity ?? 'quiet'} deps={deps} />,
+      };
+    },
 
     empty: (text) => ({
       slot: 'empty',
@@ -202,20 +217,25 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
       const hasProgress = rows || extraProgress.length > 0;
       const progressState = parts.children.reduce<ActivityState>((top, leaf) =>
         leaf.slot === 'row' && activityOrder[leaf.activity] < activityOrder[top] ? leaf.activity : top,
-      extraProgress.length > 0 ? 'working' : 'quiet');
+      extraProgress.reduce<ActivityState>((top, source) =>
+        activityOrder[source.state] < activityOrder[top] ? source.state : top, 'quiet'));
       const module = parts.key === 'work' ? <PanelModule key={parts.key} title={parts.title} bare
         moduleMarker={parts.key} titleFieldMarker={FIELD.moduleTitle}>
         <div data-nc-work-inventory="">
           {!hasProgress
             ? (deps.suppressEmpty ? <VisuallyHidden>{children()}</VisuallyHidden> : children())
-            : <ContextGroup title={parts.title} collapsible
+            : <ContextGroup title={parts.title} collapsible companion="section"
               collapsedIndicator={activityOrder[progressState] <= activityOrder.working
                 ? <ActivityIndicator state={progressState} spoken={activityLabelOf(progressState)} /> : undefined}
               {...deps.progressDisclosure}>
-              {open => open ? <ContextList aria-label="Execution progress">
+              {open => open ? <ContextList companion aria-label="Execution progress">
                 {rows && children()}
                 {revealActivity !== undefined && extraProgress.map(source => <li key={source.id}>
-                  <ActivityLocatorRow source={source} onReveal={revealActivity} />
+                  <ContextItem icon="tasks" label={source.label}
+                    companion={{ activity: source.state, suffix: progressSuffix(source.reason, source.state) ?? undefined }}
+                    trailing={<ActivityIndicator state={source.state} />}
+                    buttonProps={{ 'aria-label': `${source.label} ${source.reason}`, title: `${source.label} · ${source.reason}`,
+                      onClick: () => revealActivity(source) }} />
                 </li>)}
               </ContextList> : null}
             </ContextGroup>}
@@ -225,7 +245,7 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
         <ContextGroup title={parts.title} collapsible="controls" companion="workbench" open={deps.workbenchDisclosure?.open ?? rows}
           onOpenChange={deps.workbenchDisclosure?.onOpenChange} secondaryAction={deps.cardsAction} actionVisibility="always">
           {open => open ?
-            <div data-nc-terminal-inventory="">{rows ? <ContextList aria-label="Terminals">{children()}</ContextList> : children()}</div>
+            <div data-nc-terminal-inventory="">{rows ? <ContextList companion aria-label="Terminals">{children()}</ContextList> : children()}</div>
             : null}
         </ContextGroup>
       </PanelModule> : (

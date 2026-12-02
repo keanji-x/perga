@@ -3,7 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatList } from '../../features/chat/list/public.tsx';
-import { terminalFixture, renderPage } from '../../features/track/page/test-fixtures.tsx';
+import { terminalFixture, renderPage, track } from '../../features/track/page/test-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -13,6 +13,7 @@ it('keeps both statuses and persistent actions visible in distinct columns on to
   expect(matchMedia('(pointer: coarse)').matches).toBe(true);
   const openTerminal = vi.fn();
   renderPage({ onStartConversation: vi.fn(), onMarkAllConversationsRead: vi.fn(), onOpenCard: openTerminal, onDeleteCard: vi.fn(),
+    track: track({ cards: { shell: 'working' } }),
     terminals: [terminalFixture({ id: 'shell', title: 'Shell' })],
     tasks: [
       { blockId: 'has-menu', key: 'Has menu', status: 'running', statusDetail: null, kind: 'codex', workerCardId: 'worker', state: 'ready', declaration: null, pendingReason: null },
@@ -28,13 +29,17 @@ it('keeps both statuses and persistent actions visible in distinct columns on to
   const active = document.querySelector('[data-nc-row="task:has-menu"] button')!.lastElementChild!;
   const other = document.querySelector('[data-nc-row="task:no-menu"] button')!.lastElementChild!;
   const menu = page.getByRole('button', { name: 'Actions for Shell', exact: true }).element();
-  expect(status.checkVisibility({ checkOpacity: true })).toBe(true);
+  expect(status.querySelector('svg[data-nc-activity="working"]')?.checkVisibility({ checkOpacity: true })).toBe(true);
   expect(menu.checkVisibility({ checkOpacity: true })).toBe(true);
   expect(status.getBoundingClientRect().right).toBeLessThan(menu.getBoundingClientRect().left);
   expect(other.getBoundingClientRect().right).toBeCloseTo(active.getBoundingClientRect().right, 2);
   const marker = page.getByRole('button', { name: 'Conversation Chat, working', exact: true }).element().querySelector('[data-nc-activity]')!;
   const slot = marker.parentElement!.getBoundingClientRect();
   const markerBox = marker.getBoundingClientRect();
+  expect(active.getBoundingClientRect().left).toBeCloseTo(slot.left, 2);
+  expect(status.getBoundingClientRect().left).toBeCloseTo(slot.left, 2);
+  expect(active.closest('button')!.getBoundingClientRect().height).toBe(27);
+  expect(getComputedStyle(active.closest('button')!).fontSize).toBe('12.5px');
   // The shared slot defines alignment; the rotating ring's painted box can be fractional.
   const read = page.getByRole('button', { name: 'Mark all read', exact: true }).element().getBoundingClientRect();
   expect((slot.left + slot.right) / 2).toBeCloseTo((read.left + read.right) / 2, 2);
@@ -47,7 +52,7 @@ it('keeps both statuses and persistent actions visible in distinct columns on to
   await expect.element(page.getByRole('menuitem', { name: 'Archive conversation', exact: true })).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await page.getByRole('button', { name: 'Actions for Shell', exact: true }).click();
-  expect(status.checkVisibility({ checkOpacity: true })).toBe(true);
+  expect(status.querySelector('svg[data-nc-activity="working"]')?.checkVisibility({ checkOpacity: true })).toBe(true);
   await expect.element(page.getByRole('menuitem', { name: 'Delete terminal Shell', exact: true })).toBeVisible();
   await userEvent.keyboard('{Escape}');
   await page.getByRole('button', { name: /^Shell/ }).click();

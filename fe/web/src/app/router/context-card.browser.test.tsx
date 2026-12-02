@@ -49,7 +49,7 @@ it('keeps execution details and related entries in one card with single-line row
     .toEqual(['Conversations', 'Progress', 'Terminals', 'Related']);
   expect(root.querySelector('[data-nc-row="tool:worker"]')).toBeNull();
   const work = root.querySelector<HTMLElement>('[data-nc-row="task:Review layout"]')!;
-  expect(work.getBoundingClientRect().height).toBe(28);
+  expect(work.getBoundingClientRect().height).toBe(27);
   expect(work.querySelectorAll('[data-nc-status]')).toHaveLength(1);
   expect(work.querySelector<HTMLElement>('[data-nc-status]')!.closest<HTMLElement>('[data-nc-inventory-metadata]')!.getBoundingClientRect().width).toBeLessThanOrEqual(1);
   await userEvent.click(work.querySelector<HTMLButtonElement>('[data-nc-row-action="reveal-block"]')!);
@@ -70,7 +70,8 @@ it('keeps execution details and related entries in one card with single-line row
   await userEvent.click(related.querySelector('button[aria-expanded]')!);
   await page.getByRole('button', { name: 'Open docs/notes.md', exact: true }).click();
   expect(openFile).toHaveBeenCalledWith('docs/notes.md');
-  for (const row of related.querySelectorAll('button')) expect(row.getBoundingClientRect().height).toBe(28);
+  expect(related.querySelector('button[aria-expanded]')!.getBoundingClientRect().height).toBe(24);
+  expect(related.querySelector('li button')!.getBoundingClientRect().height).toBe(27);
   await page.getByRole('button', { name: 'Finished review', exact: true }).click();
   expect(openTask).toHaveBeenLastCalledWith('Finished review');
 });
@@ -89,6 +90,23 @@ it('retains finished-worker activity and standalone failure inside folded progre
   expect([...document.querySelectorAll('[data-nc-terminal-inventory] [data-nc-row]')].map(row => row.getAttribute('data-nc-row'))).toEqual(['tool:failed']);
   expect(attention.querySelectorAll('details')).toHaveLength(0);
   expect(page.getByRole('button', { name: 'Build log', exact: true }).element().getAttribute('aria-description')).toBe('session failed');
+});
+
+it.each([
+  ['needs_input', 'attention', 'Needs input'],
+  ['errored', 'failed', 'Needs repair'],
+] as const)('shows unanchored %s in folded and expanded Progress', async (phase, state, description) => {
+  await page.viewport(1400, 900);
+  renderPage({ tasks: [task('Unanchored work', phase, null)] });
+  const progress = page.getByRole('region', { name: 'Progress', exact: true });
+  const toggle = progress.getByRole('button', { name: 'Progress', exact: true });
+  await expect.element(toggle).toHaveAccessibleDescription(description);
+  const indicator = document.getElementById(toggle.element().getAttribute('aria-describedby')!)!;
+  expect(indicator.querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity')).toBe(state);
+  await toggle.click();
+  const row = progress.getByRole('button', { name: 'Unanchored work', exact: true });
+  await expect.element(row).toHaveAttribute('data-nc-companion-activity', state);
+  expect(row.element().querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity')).toBe(state);
 });
 
 it('bounds long work and context lists while keeping the last entry operable', async () => {
@@ -165,12 +183,19 @@ it('pins conversations first with a persistent creation action and does not repe
   expect(root.querySelector('[data-nc-work-inventory] button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('aligns the conversation and Workbench actions and keeps progress menus on their own axis', async () => {
+it('aligns the companion headings, labels, statuses, and actions on the shared grid', async () => {
   await page.viewport(1400, 900);
   renderPage({ onStartConversation: vi.fn(), onMarkAllConversationsRead: vi.fn(), onDeleteCard: vi.fn(),
     cardsAction: <IconButton label="New terminal" variant="ghost" size="sm" icon={<Icon name="plus" size="sm" />} />,
-    tasks: [task('Active', 'needs_input', null), task('Old', 'done', null)],
+    tasks: [task('Active', 'running', null), task('Old', 'done', null)],
     terminals: [terminalFixture({ id: 'server', title: 'Server' })],
+    track: track({ cards: { server: 'working' }, activitySources: [{ id: 'ask', state: 'attention', kind: 'ask', label: 'Reviewer',
+      reason: 'Waiting for input', target: { kind: 'conversation', sessionId: 'planner' } }] }),
+    onRevealActivitySource: vi.fn(),
+    conversationList: <ChatList context cards={{ planner: 'working' }} onOpen={vi.fn()} conversations={[
+      { id: 'planner', provider: 'codex', trackId: 'w1', title: 'Planner', kind: 'agent', state: 'idle', updatedAt: 2 },
+      { id: 'old', provider: 'codex', trackId: 'w1', title: 'Old planner', kind: 'agent', state: 'idle', updatedAt: 1, archivedAt: 1 },
+    ]} />,
     recentFiles: <RecentFiles inline paths={['notes.md']} onOpen={vi.fn()} /> });
   const root = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
   const center = (element: Element) => { const box = element.getBoundingClientRect(); return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }; };
@@ -188,11 +213,68 @@ it('aligns the conversation and Workbench actions and keeps progress menus on th
   const markRead = page.getByRole('button', { name: 'Mark all read', exact: true }).element();
   expect(center(tools.querySelector('svg')!).x).toBeCloseTo(center(markRead.querySelector('svg')!).x, 2);
   const progressToggle = document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!;
-  await userEvent.click(progressToggle);
-  const menu = page.getByRole('button', { name: 'Actions for Server', exact: true }).element();
-  expect(center(menu.querySelector('svg')!).x).toBeCloseTo(center(progressToggle.querySelector('svg')!).x, 2);
+  const archived = page.getByRole('region', { name: 'Archived conversations', exact: true });
+  const archivedToggle = archived.getByRole('button', { name: 'Archived conversations' }).element();
+  expect(page.getByRole('button', { name: 'Active conversations', exact: true }).query()).toBeNull();
+  expect(archivedToggle.getAttribute('aria-expanded')).toBe('false');
+  expect(document.getElementById(archivedToggle.getAttribute('aria-controls')!)?.hidden).toBe(true);
+  const relatedToggle = page.getByRole('button', { name: 'Related', exact: true }).element();
+  const needs = page.getByRole('region', { name: 'Needs you', exact: true });
+  const needsButton = needs.getByRole('button', { name: 'Reviewer Waiting for input' }).element();
+  const needsArrow = needsButton.lastElementChild!.querySelector('svg')!;
+  const rule = getComputedStyle(needs.element(), '::before');
+  expect(rule.insetInlineStart).toBe('-4px');
+  expect(rule.inlineSize).toBe('2px');
+  const needsIcon = needsButton.firstElementChild!.querySelector('svg')!;
+  expect(needsIcon.getAttribute('aria-hidden')).toBe('true');
+  expect(needsIcon.getBoundingClientRect().width).toBe(14);
   const conversation = root.querySelector<HTMLElement>('section[aria-label="Conversations"]')!;
   const progress = root.querySelector<HTMLElement>('[data-nc-work-inventory] section[aria-label="Progress"]')!;
+  const statusAxis = center(markRead).x;
+  const collapsedStatus = document.getElementById(progressToggle.getAttribute('aria-describedby')!)!;
+  expect(collapsedStatus.getBoundingClientRect().width).toBe(18);
+  expect(center(collapsedStatus).x).toBeCloseTo(statusAxis, 2);
+  const title = conversation.querySelector('h2')!;
+  const archivedTitle = archived.getByText('Archived · 1').element();
+  for (const eyebrow of [archivedTitle, progress.querySelector('h2')!, root.querySelector('section[aria-label="Related"] h2')!,
+    needs.getByText('Needs you').element()]) {
+    expect(eyebrow.getBoundingClientRect().left).toBeCloseTo(title.getBoundingClientRect().left, 2);
+    expect(getComputedStyle(eyebrow)).toMatchObject({
+      fontFamily: getComputedStyle(title).fontFamily, fontSize: '10.5px', lineHeight: '16px',
+      textTransform: 'uppercase', fontVariantNumeric: 'tabular-nums',
+    });
+  }
+  for (const action of [archivedToggle.querySelector('svg')!, progressToggle.querySelector('svg')!,
+    relatedToggle.querySelector('svg')!, needsArrow]) {
+    expect(center(action).x).toBeCloseTo(axis, 2);
+  }
+  await userEvent.hover(needsButton);
+  expect(needsArrow.checkVisibility({ checkOpacity: true })).toBe(true);
+  await userEvent.click(archivedToggle);
+  await expect.element(archived.getByRole('button', { name: 'Conversation Old planner' })).toBeVisible();
+  await userEvent.click(archivedToggle);
+  await userEvent.click(progressToggle);
+  await userEvent.click(relatedToggle);
+  const menu = page.getByRole('button', { name: 'Actions for Server', exact: true }).element();
+  expect(center(menu.querySelector('svg')!).x).toBeCloseTo(axis, 2);
+
+  const conversationRow = page.getByRole('button', { name: 'Conversation Planner, working' }).element();
+  const workRow = page.getByRole('button', { name: 'Active', exact: true }).element();
+  const terminalRow = page.getByRole('button', { name: 'Server Working', exact: true }).element();
+  const relatedRow = page.getByRole('button', { name: 'Open notes.md' }).element();
+  const [icon, label] = [...conversationRow.children];
+  for (const row of [conversationRow, workRow, terminalRow, relatedRow, needsButton]) {
+    expect(row.getBoundingClientRect().height).toBe(27);
+    expect(getComputedStyle(row).fontSize).toBe('12.5px');
+    const rowLabel = row.children[1];
+    expect(rowLabel.getBoundingClientRect().left).toBeCloseTo(label.getBoundingClientRect().left, 2);
+    expect(center(row.firstElementChild!).x).toBeCloseTo(center(icon).x, 2);
+    if (row !== relatedRow) {
+      const activity = row.querySelector('[data-nc-activity]:not([data-nc-inventory-metadata] *)')!;
+      expect(activity.parentElement!.getBoundingClientRect().width).toBe(18);
+      expect(center(activity.parentElement!).x).toBeCloseTo(statusAxis, 2);
+    }
+  }
   expect(progress.getBoundingClientRect().top - conversation.getBoundingClientRect().bottom).toBeCloseTo(14, 2);
   const work = root.querySelector<HTMLElement>('[data-nc-module="work"]')!;
   const related = root.querySelector<HTMLElement>('section[aria-label="Related"]')!;
@@ -226,9 +308,9 @@ it('keeps recent files readable in single-line related entries', async () => {
     const metadata = [...row.querySelectorAll('span')].find(span => span.textContent === relation)!;
     expect(metadata).toBeDefined();
     expect(metadata.getBoundingClientRect().height).toBe(16);
-    expect(row.getBoundingClientRect().height).toBe(28);
+    expect(row.getBoundingClientRect().height).toBe(27);
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-    const label = row.querySelector('svg + span')!;
+    const label = row.children[1].firstElementChild!;
     expect(label.getBoundingClientRect().width).toBeGreaterThan(100);
     expect(label.getBoundingClientRect().right).toBeLessThan(metadata.getBoundingClientRect().left);
   }
@@ -340,8 +422,11 @@ it('shows a compact real status and keeps finished work after newer running work
   await userEvent.click(document.querySelector<HTMLElement>('[data-nc-work-inventory] button[aria-expanded]')!);
   const rows = [...document.querySelectorAll('[data-nc-work-inventory] [data-nc-row]')];
   expect(rows.map(row => row.getAttribute('data-nc-row'))).toEqual(['task:Latest work', 'task:Earlier work', 'task:Finished work']);
-  expect(rows.map(row => row.querySelector('button > span:last-child')?.textContent)).toEqual(['Running', 'Running', 'Finished']);
-  for (const row of rows) expect(row.getBoundingClientRect().height).toBe(28);
+  expect(rows.map(row => row.querySelector('button > span:last-child [data-nc-activity]')?.getAttribute('data-nc-activity')))
+    .toEqual(['working', 'working', undefined]);
+  expect(rows.map(row => row.querySelector('[data-nc-status]')?.textContent)).toEqual(['running', 'running', 'done']);
+  for (const row of rows) expect(within(row as HTMLElement).queryByText(/^(Running|Finished)$/)).toBeNull();
+  for (const row of rows) expect(row.getBoundingClientRect().height).toBe(27);
 });
 
 
@@ -355,8 +440,8 @@ it('preserves a long unknown phase without overflowing the name or hiding its ex
   expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
   expect(button.getAttribute('aria-description')).toBe(phase);
   expect(row.getAttribute('title')).toContain(phase);
-  expect(row.querySelector('svg + span')!.getBoundingClientRect().width).toBeGreaterThan(60);
-  expect(row.getBoundingClientRect().height).toBe(28);
+  expect(button.children[1].firstElementChild!.getBoundingClientRect().width).toBeGreaterThan(60);
+  expect(row.getBoundingClientRect().height).toBe(27);
 });
 
 
