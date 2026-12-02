@@ -196,7 +196,7 @@ describe('TrackPage task inventory', () => {
   });
 
   /* A row's indicator is the kernel's per-card verdict; a task is keyed by its worker card, so a task with none has no indicator. */
-  it('terminal and task rows paint activity.cards, not runtime status', () => {
+  it('keeps kernel card verdicts in the row metadata and indicates running tasks', () => {
     const cards = [
       terminalFixture({ id: 'asking', title: 'Asking worker',
         status: 'running' }),
@@ -218,7 +218,7 @@ describe('TrackPage task inventory', () => {
     const desktop = container.querySelector('[data-nc-desktop-panel]')!;
     const rows = [...desktop.querySelectorAll('[data-nc-row]')];
     const indicators = Object.fromEntries(rows.map((row): [string, string | null] => [
-      row.getAttribute('data-nc-row') ?? '', row.querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity') ?? null,
+      row.getAttribute('data-nc-row') ?? '', row.querySelector('[data-nc-inventory-metadata] [data-nc-activity]')?.getAttribute('data-nc-activity') ?? null,
     ]));
     const statuses = Object.fromEntries(rows.map((row): [string, string | null] => [
       row.getAttribute('data-nc-row') ?? '', row.querySelector('[data-nc-status]')?.getAttribute('data-nc-status') ?? null,
@@ -231,6 +231,10 @@ describe('TrackPage task inventory', () => {
          running execution whose card the kernel did not list. */
       'task:b-impl': 'working', 'task:b-doc': null, 'task:b-gate': null,
     });
+    expect(Object.fromEntries(rows.map(row => [row.getAttribute('data-nc-row'),
+      row.querySelector('button > :last-child [data-nc-activity]')?.getAttribute('data-nc-activity') ?? null])))
+      .toEqual({ 'tool:asking': 'attention', 'tool:independent': null,
+        'task:b-impl': 'working', 'task:b-doc': 'working', 'task:b-gate': 'working' });
     expect(statuses).toEqual({
       'tool:asking': 'running', 'tool:independent': 'running',
       'task:b-impl': 'running', 'task:b-doc': 'running', 'task:b-gate': 'running',
@@ -254,7 +258,8 @@ describe('TrackPage task inventory', () => {
     };
     expect(within(row('task:b-impl')).getByText('Working')).toBeTruthy();
     expect(within(row('task:b-doc').querySelector<HTMLElement>('[data-nc-inventory-metadata]')!).getByText('Execution failed')).toBeTruthy();
-    expect(row('task:b-impl').querySelectorAll('[data-nc-activity]')).toHaveLength(1);
+    expect(row('task:b-impl').querySelector('[data-nc-inventory-metadata] [data-nc-activity="working"]')).not.toBeNull();
+    expect(row('task:b-impl').querySelector('svg[data-nc-activity="working"]')).not.toBeNull();
     expect(within(row('task:b-impl')).getByText('Working').getAttribute('data-nc-activity')).toBeNull();
     for (const id of ['tool:quiet', 'task:b-plain']) {
       expect(within(row(id)).queryByText(/^(Working|Needs input|Needs attention|Unread updates)$/)).toBeNull();
@@ -315,7 +320,7 @@ describe('TrackPage task inventory', () => {
     expect(screen.queryAllByRole('img', { name: /^Status: / })).toEqual([]);
   });
 
-  it('prints compact desktop status words, keeps detail on hover, and removes the trailing status icon', () => {
+  it('shows the running arc and keeps detailed status metadata', () => {
     const queued: ReportTaskRow = {
       ...running('beta', 'pending', null),
       pendingReason: {
@@ -326,12 +331,14 @@ describe('TrackPage task inventory', () => {
       tasks: [running('alpha', 'running', 'card-9', 'terminal'), queued],
       existingSessionIds: new Set(['card-9']),
     }); openInventoryDisclosures(document.body);
-    const inventory = container.querySelector('[data-nc-module="work"]');
+    const inventory = container.querySelector<HTMLElement>('[data-nc-module="work"]');
     expect(inventory).not.toBeNull();
     expect([...inventory!.querySelectorAll('[data-nc-task-status-text]')].map((node) => node.textContent))
       .toEqual(['running', 'pending']);
     expect(inventory!.querySelector('[data-nc-task-status-text=""][title="pending — Track busy"]')).not.toBeNull();
     expect(inventory!.querySelectorAll('[data-nc-row]')).toHaveLength(2);
+    expect(inventory!.querySelector('[data-nc-row="task:b-alpha"] svg[data-nc-activity="working"]')).not.toBeNull();
+    expect(within(inventory!).queryByText('Running', { exact: true })).toBeNull();
     expect(screen.queryAllByRole('img', { name: /^Status: / })).toEqual([]);
   });
 

@@ -38,8 +38,11 @@
   .child .open { font-size: var(--font-step-1-size); }
   .open[data-nc-companion-activity="quiet"] { color: var(--text-3); }
   .open:focus-visible { outline-offset: calc(var(--space-half) * -1); }
-  .open:is(:hover, :focus-visible, [aria-current], :is([data-nc-companion-activity="unread"], [data-nc-companion-activity="attention"], [data-nc-companion-activity="failed"])) { color: var(--text); }
-  .open:is([aria-current], :is([data-nc-companion-activity="unread"], [data-nc-companion-activity="attention"], [data-nc-companion-activity="failed"])) { font-weight: var(--weight-medium); }
+  .open:is(:hover, :focus-visible) { color: var(--text); }
+  .open:is([aria-current], [data-nc-companion-emphasized], [data-nc-companion-activity="unread"], [data-nc-companion-activity="attention"], [data-nc-companion-activity="failed"]) {
+    color: var(--text);
+    font-weight: var(--weight-medium);
+  }
 
   .icon,
   .status,
@@ -53,7 +56,15 @@
 
   .label, .name { min-inline-size: 0; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .suffix { flex: none; font: var(--type-metadata); color: var(--text-3); white-space: nowrap; }
+  .suffix {
+    flex: none;
+    max-inline-size: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--type-metadata);
+    color: var(--text-3);
+  }
   .status, .action, .branchMenu { grid-row: 1; }
   .status { grid-column: 3; }
   .action { grid-column: 4; color: var(--text-3); }
@@ -93,14 +104,24 @@
     scrollbar-width: none;
   }
 
+  ul.list {
+    margin: 0;
+    max-block-size: calc(var(--companion-row) * 8);
+    scrollbar-width: none;
+  }
+
+  .list > li + li { margin-block-start: var(--space-px); }
+
   .heading { min-block-size: var(--row-h-sm); }
   .eyebrow {
     grid-column: 1 / 3;
+    grid-row: 1;
     margin: 0;
     color: var(--text-3);
     font: var(--type-eyebrow);
     letter-spacing: var(--type-eyebrow-tracking);
     text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
   }
 
   .workspace {
@@ -116,7 +137,8 @@
     margin: 0;
   }
 
-  .workbenchToggle { grid-column-end: 5; }
-  .workbenchToggle .name { grid-column: 2; }
+  .fullToggle { grid-column: 1 / -1; }
+  .fullToggle .name { grid-column: 2; }
+  .collapsedIndicator { pointer-events: none; }
   .workbenchActions { grid-column: 3; grid-row: 1; justify-self: center; position: relative; }
 }

@@ -34,7 +34,7 @@
     outline-offset: -2px;
   }
 
-  .context { gap: 0; }
+  .context { gap: var(--space-px); }
 
   .name {
     font-size: var(--font-step-2-size);

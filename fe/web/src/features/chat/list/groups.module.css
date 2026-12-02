@@ -3,6 +3,16 @@
     margin-block-start: var(--space-2);
   }
 
+  .archived { margin-block-start: var(--space-2); }
+
+  .archivedHeading {
+    inline-size: 100%;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .archivedHeading:is(:hover, :focus-visible) { background: var(--overlay-hover); }
+
   .heading {
     display: flex;
     align-items: center;

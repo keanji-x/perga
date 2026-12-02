@@ -1,7 +1,7 @@
 import '../../styles/entry.css';
 import { cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { sessionPage } from './conversation-session-data.ts';
 import { fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
@@ -82,8 +82,12 @@ it('keeps sessionless Flow work visible in Progress and selects its node in the 
     const ok = (body: unknown) => ({ status: 200, statusText: 'OK', body });
     if (path === '/api/v1/tracks/project') return ok({
       ...fixtureSnapshot(track, [], fixtureReport('# Project report')),
-      tasks: [{ id: 'verify-task', blockId: 'flow:verify', taskKey: 'verify', trackId: track.id, kind: 'command',
-        status: 'verifying', createdAtMs: 1, updatedAtMs: 2, context: { flowNode: true, title: 'Verify release' } }],
+      tasks: [
+        { id: 'build-task', blockId: 'flow:build', taskKey: 'build', trackId: track.id, kind: 'command',
+          status: 'running', createdAtMs: 1, updatedAtMs: 2, context: { flowNode: true, title: 'Build release' } },
+        { id: 'verify-task', blockId: 'flow:verify', taskKey: 'verify', trackId: track.id, kind: 'command',
+          status: 'verifying', createdAtMs: 1, updatedAtMs: 2, context: { flowNode: true, title: 'Verify release' } },
+      ],
     });
     if (path === '/api/v1/tracks/project/views') return ok({
       flow: { nodes: [{ id: 'build', title: 'Build release', status: 'running' },
@@ -97,7 +101,18 @@ it('keeps sessionless Flow work visible in Progress and selects its node in the 
   expect(page.getByRole('region', { name: 'Needs you', exact: true }).query()).toBeNull();
   await toggle.click();
   await expect.element(toggle).not.toHaveAccessibleDescription('Working');
-  await progress.getByRole('button', { name: 'Verify release Verifying' }).click();
+  const running = progress.getByRole('button', { name: 'Build release Running task', exact: true });
+  await expect.element(running).toBeVisible();
+  expect(running.element().textContent).toBe('Build release');
+  expect(running.element().querySelector('[data-nc-activity="working"]')).not.toBeNull();
+  const verify = progress.getByRole('button', { name: 'Verify release Verifying' });
+  const button = verify.element();
+  expect(button.getBoundingClientRect().height).toBe(27);
+  expect(getComputedStyle(button).fontSize).toBe('12.5px');
+  const status = button.querySelector('[data-nc-activity="working"]')!.parentElement!;
+  expect(status.getBoundingClientRect().width).toBe(18);
+  expect(status.getBoundingClientRect().right).toBeCloseTo(toggle.element().getBoundingClientRect().right - 24, 2);
+  await verify.click();
   const node = page.getByRole('region', { name: 'Flow', exact: true }).getByRole('button', { name: /Verify release/ });
   await expect.element(node).toHaveAttribute('aria-pressed', 'true');
   await expect.element(node).toHaveAttribute('data-nc-arrived');
@@ -115,10 +130,25 @@ it('shows only the highest Track activity on a collapsed Area header', async () 
     ] });
     return undefined;
   } });
-  await page.getByRole('button', { name: 'Collapse area Project', exact: true }).click();
+  const expanded = page.getByRole('button', { name: 'Collapse area Project', exact: true });
+  const area = page.getByRole('group', { name: 'area Project', exact: true });
+  await expect.poll(() => area.query()?.querySelector('[data-nc-activity="failed"]')?.getAttribute('data-nc-activity')).toBe('failed');
+  const trackMarker = area.element().querySelector('[data-nc-activity="failed"]')!;
+  const trackAxis = trackMarker.getBoundingClientRect().left + trackMarker.getBoundingClientRect().width / 2;
+  await expanded.click();
   const header = page.getByRole('button', { name: 'Expand area Project', exact: true });
   await expect.element(header).toHaveAccessibleDescription('Needs repair');
-  expect(header.element().querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity')).toBe('failed');
+  const marker = header.element().querySelector('[data-nc-activity]')!;
+  expect(marker.getAttribute('data-nc-activity')).toBe('failed');
+  const slot = marker.parentElement!;
+  expect(slot.getBoundingClientRect().left + slot.getBoundingClientRect().width / 2).toBeCloseTo(trackAxis, 2);
+  await userEvent.hover(document.body);
+  (header.element() as HTMLButtonElement).blur();
+  await expect.poll(() => getComputedStyle(slot).opacity).toBe('1');
+  const left = slot.getBoundingClientRect().left;
+  await userEvent.hover(header.element());
+  await expect.poll(() => getComputedStyle(slot).opacity).toBe('0');
+  expect(slot.getBoundingClientRect().left).toBeCloseTo(left, 2);
   await header.click();
   expect(page.getByRole('button', { name: 'Collapse area Project', exact: true }).element().querySelector('[data-nc-activity]')).toBeNull();
 });

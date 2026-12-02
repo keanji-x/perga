@@ -60,8 +60,12 @@ it('preserves the tools order and selects an existing terminal without creating 
   const fixture = setupWorkbench({ terminals: [terminal('first'), terminal('second')] });
   const workbench = await screen.findByRole('region', { name: 'Terminals' });
   await within(workbench).findByRole('button', { name: /^second/ });
-  expect(within(workbench).getAllByRole('button').filter(button => /^(first|second)/u.test(button.textContent ?? '')).map(button => button.textContent))
-    .toEqual(['firstterminalsessionrunningRunning', 'secondterminalsessionrunningRunning']);
+  const rows = [...workbench.querySelectorAll('[data-nc-row]')];
+  expect(rows.map(row => row.getAttribute('data-nc-row'))).toEqual(['tool:first', 'tool:second']);
+  for (const row of rows) {
+    expect(row.querySelector('[data-nc-status]')?.getAttribute('data-nc-status')).toBe('running');
+    expect(row.querySelector('button')?.getAttribute('aria-description')).toBe('session running');
+  }
   await act(async () => { await fixture.router.navigate({ to: '/track/$trackId', params: { trackId: 'workbench' }, search: { card: 'second' } }); });
   await screen.findByRole('button', { name: 'Hide terminal' });
   expect(fixture.posts()).toEqual([]);

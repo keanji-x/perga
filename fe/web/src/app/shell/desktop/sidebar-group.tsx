@@ -90,7 +90,7 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
       <span className={rowLayout('leading')}>{chevron}</span>
       <ListText tone={presentation.tone} emphasis="medium" className={styles.areaName} title={title}>{title}</ListText>
     </>}
-    {collapsedActivity !== undefined && <span id={activityId} className={styles.groupActivity}>
+    {collapsedActivity !== undefined && <span id={activityId} className={`${styles.groupActivity} ${isSection ? '' : rowLayout('outer')}`}>
       <ActivityIndicator state={collapsedActivity} spoken={activityLabelOf(collapsedActivity)} />
     </span>}
   </button>;

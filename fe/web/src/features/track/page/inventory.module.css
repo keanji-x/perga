@@ -6,7 +6,6 @@
 
   .workCard { flex-shrink: 0; }
 
-  .relatedContent { display: flex; flex-direction: column; gap: 0; margin-inline: calc(var(--space-1) * -1); }
 
   .cards {
     display: flex;

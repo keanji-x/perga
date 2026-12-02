@@ -14,10 +14,7 @@ const receipts = readReceiptsFixture();
 
 afterEach(cleanup);
 
-it('keeps Area actions reachable on a wide no-hover touch display', () => {
-  expect(matchMedia('(width >= 60rem)').matches).toBe(true);
-  expect(matchMedia('(hover: none)').matches).toBe(true);
-
+function renderTouchArea() {
   const area: Area = {
     id: 'a1', name: 'Work', color: '#5B8DEF', sort: 1, kind: 'user',
     defaultTemplateId: null, defaultCwd: null, createdAt: 1, updatedAt: 1,
@@ -49,6 +46,12 @@ it('keeps Area actions reachable on a wide no-hover touch display', () => {
       />
     </ThemeProvider>,
   ));
+}
+
+it('keeps Area actions reachable on a wide no-hover touch display', () => {
+  expect(matchMedia('(width >= 60rem)').matches).toBe(true);
+  expect(matchMedia('(hover: none)').matches).toBe(true);
+  renderTouchArea();
 
   const actions = document.querySelector<HTMLElement>('[aria-label="Area actions for Work"]');
   expect(actions).not.toBeNull();
@@ -71,7 +74,21 @@ it('keeps Area actions reachable on a wide no-hover touch display', () => {
     expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(status.getBoundingClientRect().left);
     expect(getComputedStyle(status.parentElement!).opacity).toBe('1');
   }
+});
 
+it('keeps collapsed Area activity clear of both persistent touch actions', async () => {
+  renderTouchArea();
+  await page.getByRole('button', { name: 'Collapse area Work', exact: true }).click();
+  const collapsed = page.getByRole('button', { name: 'Expand area Work', exact: true });
+  await expect.element(collapsed).toHaveAccessibleDescription('Needs input');
+  const status = collapsed.element().querySelector('[data-nc-activity="attention"]')!;
+  const slot = status.parentElement!;
+  const create = page.getByRole('button', { name: 'New track in Work', exact: true });
+  expect(slot.getBoundingClientRect().right).toBeLessThanOrEqual(create.element().getBoundingClientRect().left);
+  const actions = page.getByRole('button', { name: 'Area actions for Work', exact: true });
+  expect(slot.getBoundingClientRect().right).toBeLessThanOrEqual(actions.element().getBoundingClientRect().left);
+  expect(getComputedStyle(slot).opacity).toBe('1');
+  await expect.element(create).toBeVisible();
 });
 
 it('keeps a standalone rail pin reachable without covering trailing status on touch', async () => {

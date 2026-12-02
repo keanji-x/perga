@@ -268,12 +268,34 @@
 
   .areaRow { grid-template-columns: minmax(0, 1fr); }
 
-  .areaRow:has(.groupActivity) {
-    grid-template-columns: minmax(0, 1fr) var(--glyph-sm);
-    gap: var(--space-1);
+  .groupActivity { display: grid; place-items: center; }
+
+  .areaRow:where(:not(.sectionDisclosure):has(.groupActivity)) { position: relative; }
+
+  @media (hover: hover) {
+    .areaRowWrap:not(:hover, :focus-within, :has([aria-expanded='true']))
+      .areaRow:not(.sectionDisclosure):has(.groupActivity) {
+      padding-inline-end: calc(var(--navigation-inset) + var(--navigation-slot) + var(--navigation-gap));
+    }
+
+    .areaRowWrap:is(:hover, :focus-within, :has([aria-expanded='true']))
+      .areaRow:not(.sectionDisclosure) .groupActivity { opacity: 0; }
   }
 
-  .groupActivity { display: grid; place-items: center; }
+  .areaRow:not(.sectionDisclosure) .groupActivity {
+    pointer-events: none;
+    transition: opacity var(--motion-quick) var(--ease-feedback);
+  }
+
+  @media (hover: none) {
+    .areaRow:not(.sectionDisclosure) .groupActivity {
+      inset-inline-end: calc(var(--navigation-two-actions) + var(--space-1));
+    }
+
+    .areaRow:not(.sectionDisclosure):has(.groupActivity) {
+      padding-inline-end: calc(var(--navigation-two-actions) + var(--space-1) + var(--navigation-slot) + var(--navigation-gap));
+    }
+  }
 
   .searchTriggerWrap { margin-block-end: var(--space-1); }
 
