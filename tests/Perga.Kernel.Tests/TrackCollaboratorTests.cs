@@ -1,5 +1,6 @@
 using Perga.Contracts;
 using Perga.Kernel.Tests.Fakes;
+using Perga.TermClient;
 
 namespace Perga.Kernel.Tests;
 
@@ -43,6 +44,26 @@ public sealed class TrackCollaboratorTests
         var error = await Assert.ThrowsAsync<KernelException>(() =>
             ctx.Kernel.ResizeTerminalAsync(id, terminal.Id, 80, 24));
         Assert.Equal(KernelErrorCode.NotFound, error.Code);
+    }
+
+    [Fact]
+    public async Task ClosingTerminal_WhenBridgeRequestFails_RetainsIdentityForRetry()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var terminal = await ctx.Kernel.OpenTerminalAsync(trackId, null, new OpenTerminalRequest());
+        var failure = new TerminalBridgeException("Bridge unavailable.");
+        ctx.TerminalClient.KillFailure = failure;
+
+        Assert.Same(failure, await Assert.ThrowsAsync<TerminalBridgeException>(() =>
+            ctx.Kernel.CloseTerminalAsync(trackId, terminal.Id)));
+        Assert.Equal(terminal, Assert.Single(await ctx.Kernel.ListTerminalsAsync(trackId)));
+        Assert.Equal(terminal, Assert.Single(await ctx.Store.ListTerminalsAsync(trackId, CancellationToken.None)));
+
+        ctx.TerminalClient.KillFailure = null;
+        await ctx.Kernel.CloseTerminalAsync(trackId, terminal.Id);
+        Assert.Empty(await ctx.Kernel.ListTerminalsAsync(trackId));
     }
 
     [Fact]

@@ -5,7 +5,10 @@ namespace Perga.TermClient;
 /// </summary>
 public sealed class TerminalBridgeException : Exception
 {
+    private const int TerminalNotFoundCode = -32001;
+
     public int? ErrorCode { get; }
+    public bool IsTerminalNotFound => ErrorCode == TerminalNotFoundCode;
 
     public TerminalBridgeException(string message, int? errorCode = null, Exception? innerException = null)
         : base(message, innerException)

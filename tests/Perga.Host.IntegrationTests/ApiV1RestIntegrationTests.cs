@@ -10,13 +10,65 @@ using Perga.Contracts;
 using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Serialization;
 using Perga.Kernel;
+using Perga.Kernel.Events;
+using Perga.Kernel.Ports;
 using Perga.ReportDoc;
+using Perga.TermClient;
 using Perga.VcsKit;
 
 namespace Perga.Host.IntegrationTests;
 
 public sealed class ApiV1RestIntegrationTests
 {
+    [Fact]
+    public async Task DeleteTerminal_WhenBridgeHasRestarted_RemovesOnlyTheMissingTerminal()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var dataDir = Directory.CreateTempSubdirectory("perga-terminal-delete-");
+        try
+        {
+            string terminalsPath;
+            string missingId;
+            await using (var first = new PergaHostTestCluster(explicitDataDir: dataDir.FullName))
+            {
+                var (trackId, _) = await first.CreateTrackAsync();
+                terminalsPath = $"/api/v1/tracks/{trackId}/terminals";
+                using var opened = await first.AuthenticatedClient.PostAsJsonAsync(terminalsPath, new { program = "/bin/sh" }, ct);
+                Assert.Equal(HttpStatusCode.Created, opened.StatusCode);
+                missingId = (await opened.Content.ReadFromJsonAsync<TerminalDto>(PergaJsonDefaults.ApiOptions, ct))!.Id;
+            }
+
+            await using var restarted = new PergaHostTestCluster(explicitDataDir: dataDir.FullName);
+            var client = restarted.AuthenticatedClient;
+            var before = await client.GetFromJsonAsync<TerminalDto[]>(terminalsPath, PergaJsonDefaults.ApiOptions, ct);
+            Assert.Equal(missingId, Assert.Single(before!).Id);
+
+            using var openedLive = await client.PostAsJsonAsync(terminalsPath, new { program = "/bin/sh" }, ct);
+            Assert.Equal(HttpStatusCode.Created, openedLive.StatusCode);
+            var live = (await openedLive.Content.ReadFromJsonAsync<TerminalDto>(PergaJsonDefaults.ApiOptions, ct))!;
+            var store = restarted.Services.GetRequiredService<ITrackStore>();
+            var eventTip = await store.GetEventTipIdAsync(ct);
+
+            using var deleted = await client.DeleteAsync($"{terminalsPath}/{missingId}", ct);
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+            var remaining = await client.GetFromJsonAsync<TerminalDto[]>(terminalsPath, PergaJsonDefaults.ApiOptions, ct);
+            Assert.Equal(live, Assert.Single(remaining!));
+            var bridge = restarted.Services.GetRequiredService<ITerminalBridgeClient>();
+            Assert.False((await bridge.ObserveAsync(new TermObserveRequest(live.Id), ct)).Exited);
+            Assert.Null(await store.FindTrackIdByTerminalAsync(missingId, ct));
+            var events = await store.ListEventsSinceAsync(eventTip, live.TrackId, ct: ct);
+            var terminalChanged = Assert.Single(events, evt => evt.Kind == KernelEventKinds.TerminalChanged);
+            Assert.Equal(missingId, terminalChanged.Payload.GetProperty("id").GetString());
+            Assert.True(terminalChanged.Payload.GetProperty("deleted").GetBoolean());
+            Assert.False(terminalChanged.Payload.TryGetProperty("exitCode", out _));
+        }
+        finally
+        {
+            dataDir.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Bootstrap_Templates_Areas_And_Tracks_AllRestRoutes_And_WireConventions_WorkEndToEnd()
     {
