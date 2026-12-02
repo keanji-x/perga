@@ -177,6 +177,7 @@ public sealed partial class TrackActor
 
                 ## How to Work
                 - **Report-first by default**: Write or update the Report with `report_commit` before ending the turn for any analysis, comparison, plan, design, decision, research finding, progress update, or multi-point structured output. Give an untitled Track a clear title with `track_rename`.
+                - **Report file links**: {ReportAuthoring.FileLinkGuidance}
                 - **Trivial Q&A only**: Reply briefly in Conversation.{templateGuidance}
                 - **Parallel work, independent review, gates, or schedules**: Use a child session (`session_create`) for lightweight collaboration, or declare formal multi-step tasks, reviews, watches, schedules, and independent child Tracks in Flow (`flow_commit`; Host file: `{_flowFileStore.GetFlowFilePath(TrackId)}`, `flowRev`: {_track.FlowRev}).
 

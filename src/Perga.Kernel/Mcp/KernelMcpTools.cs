@@ -194,7 +194,7 @@ public static class KernelMcpCatalog
             new(KernelMcpToolNames.ReportRead, "Read a Track report. Omit trackId for the current Track and its read anchor, or pass another Track ID for a read-only snapshot. Supports format ('full'|'blocks'|'markdown'|'outline'), sectionH1/blockIds scoping, and includeContract for perga-block authoring specs.",
                 Schema(KernelMcpReportSupport.ReportReadSchemaJson), readOnlyLocal),
             new(KernelMcpToolNames.ReportCommit,
-                """
+                $$"""
                 Atomically apply block operations to the Track Report. Returns a compact commit receipt by default.
                 Cheatsheet:
                 - anchor is optional. The kernel uses this session's latest observed Report revision when omitted. Commits containing only edit_block and no summary can proceed without a recorded revision. Call report_read to inspect text or resolve a conflict.
@@ -205,6 +205,7 @@ public static class KernelMcpCatalog
                   - { op: "delete", id }
                   - { op: "move", id, toIndex }
                 - Optional: summary, commitMessage, includeDocument. Set includeDocument=true to add renderedMarkdown and blocks to the receipt.
+                - Report file links: {{ReportAuthoring.FileLinkGuidance}}
                 - Inline editorial widgets (no template needed): upsert(blockKind:"widget", payload:{use,data}) for builtin:metrics ({items:[{label,value,delta?,tone?,note?,sparkline?}]}), builtin:scale ({current?,points:[{value,label?,display?,emphasis?,tone?,note?}]}), builtin:table ({columns,rows}), builtin:list ({items}). Use sparingly when structured metrics/scales/tables genuinely sharpen readability; call report_read(includeContract:true) for full schema.
                 """,
                 Schema(KernelMcpReportSupport.ReportCommitSchemaJson), localWrite),
