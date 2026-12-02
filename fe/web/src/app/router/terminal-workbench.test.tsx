@@ -105,7 +105,8 @@ it('switches between retained terminals without creating a replacement', async (
   await openTerminalCommand();
   await userEvent.click(within(screen.getByRole('region', { name: 'Terminals' })).getByRole('button', { name: /^second/ }));
   expect(document.querySelectorAll('[data-nc-terminal-pane]')).toHaveLength(2);
-  await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete terminal / }));
+  await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Terminal actions for / }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: /^Delete terminal / }));
   expect(fixture.requests.filter(request => request.method === 'DELETE')).toHaveLength(0);
   expect(screen.getByRole('dialog', { name: 'Delete this terminal?' })).toBeTruthy();
   expect(fixture.posts()).toHaveLength(0);
@@ -180,7 +181,8 @@ it('deletes only after confirmation, removes the inventory row and selects an ex
   const fixture = setupWorkbench({ terminals: [terminal('first'), terminal('second')] });
   await openTerminalCommand();
   await userEvent.click(within(screen.getByRole('region', { name: 'Terminals' })).getByRole('button', { name: /^second/ }));
-  await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete terminal / }));
+  await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Terminal actions for / }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: /^Delete terminal / }));
   const dialog = screen.getByRole('dialog', { name: 'Delete this terminal?' });
   await userEvent.click((await import('@testing-library/react')).within(dialog).getByRole('button', { name: 'Delete terminal' }));
   await waitFor(() => expect(within(screen.getByRole('region', { name: 'Terminals' })).queryByRole('button', { name: /^second/ })).toBeNull());
@@ -252,7 +254,8 @@ it('retains each unvisited deletion fallback lazily through hide and repeated li
   await terminalCommandInput();
   await openTerminalCommand();
   for (const [deleted, survivor] of [['first', 'second'], ['second', 'third']] as const) {
-    await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Delete terminal / }));
+    await userEvent.click(within(document.querySelector('[data-nc-terminal-pane]:not([hidden])') as HTMLElement).getByRole('button', { name: /^Terminal actions for / }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Delete terminal / }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Delete this terminal?' })).getByRole('button', { name: 'Delete terminal' }));
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Terminals' })).queryByRole('button', { name: new RegExp(`^${deleted}`) })).toBeNull());
     const findDock = () => [...document.querySelectorAll<HTMLElement>('[data-nc-terminal-pane]')].find(node => node.dataset.ncTerminalPane === survivor) ?? null;
@@ -327,7 +330,7 @@ it.each(['running', 'exited'] as const)('cold-opens a %s terminal from its URL w
   } finally { release(); }
 });
 
-it('paints one Chat-owned header without a toolbar or letter badge', async () => {
+it('paints one Chat-owned header matching Conversation header controls', async () => {
   setupWorkbench({ terminals: [terminal('shell')] });
   await userEvent.click(await screen.findByRole('button', { name: 'Conversation Main discussion' }));
   await openTerminalCommand();
@@ -338,10 +341,10 @@ it('paints one Chat-owned header without a toolbar or letter badge', async () =>
   expect(headers[0].className).toBe(chatHeader.className);
   expect(within(headers[0]).getByRole('heading', { name: 'shell' })).toBeTruthy();
   expect(workbench.querySelector('select')).toBeNull();
-  expect([...headers[0].children].map(child => child.tagName)).toEqual(['H2', 'SPAN', 'BUTTON', 'BUTTON']);
   expect(workbench.textContent).not.toContain('New terminal');
   expect(workbench.textContent).not.toContain('Delete terminal');
-  expect(within(headers[0]).getByRole('button', { name: 'Delete terminal shell' })).toBeTruthy();
+  expect(within(headers[0]).getByRole('button', { name: 'Switch terminal' })).toBeTruthy();
+  expect(within(headers[0]).getByRole('button', { name: 'Terminal actions for shell' })).toBeTruthy();
   expect(within(headers[0]).getByRole('button', { name: 'Hide terminal' })).toBeTruthy();
 });
 

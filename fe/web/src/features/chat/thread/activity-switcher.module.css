@@ -1,57 +1,10 @@
 @layer features {
-  .trigger, .row, .attentionBar {
+  .attentionBar {
     display: flex;
     min-inline-size: 0;
+    min-block-size: var(--control-h-sm);
     align-items: center;
     gap: var(--space-2);
-    border-radius: var(--radius-highlight);
-  }
-
-  .trigger, .row, .switch { cursor: pointer; }
-
-  .trigger {
-    block-size: var(--control-h);
-    gap: var(--space-1);
-    padding-inline: var(--space-1);
-    color: var(--text-3);
-  }
-
-  .count { flex: none; color: var(--text-3); font: var(--type-mono-meta); }
-  .groups { display: grid; gap: var(--space-2); padding-block: var(--space-half); }
-  .group { display: grid; gap: var(--space-half); }
-
-  .eyebrow {
-    margin: 0;
-    padding-inline: var(--space-2);
-    color: var(--text-3);
-    font: var(--type-eyebrow);
-    letter-spacing: var(--type-eyebrow-tracking);
-    text-transform: uppercase;
-  }
-
-  .row {
-    inline-size: 100%;
-    min-block-size: var(--control-h-sm);
-    padding: var(--space-1) var(--space-2);
-    color: var(--text-2);
-    text-align: start;
-  }
-
-  .rowIcon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    inline-size: var(--glyph);
-    block-size: var(--glyph);
-  }
-
-  .rowText { display: grid; min-inline-size: 0; }
-  .label, .reason, .barText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .label { color: var(--text); font: var(--type-metadata); font-weight: var(--weight-medium); }
-  .reason { color: var(--text-3); font: var(--type-metadata); }
-
-  .attentionBar {
-    min-block-size: var(--control-h-sm);
     margin-block-end: var(--space-2);
     margin-inline: var(--nc-card-inset, var(--space-2));
     padding-block: var(--space-half);
@@ -65,7 +18,20 @@
 
   [data-nc-embedded-reading] .attentionBar { margin-inline: 0; }
   .attentionBar[data-nc-tone='failed'] { border-inline-start-color: var(--error); }
-  .barText { flex: 1; color: var(--text); }
+
+  .barText {
+    flex: 1;
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count {
+    flex: none;
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+  }
 
   .switch {
     min-block-size: var(--control-h-sm);
@@ -73,8 +39,9 @@
     border-radius: var(--radius-highlight);
     color: var(--accent);
     font-weight: var(--weight-medium);
+    cursor: pointer;
   }
 
-  .trigger:hover, .row:hover, .switch:hover { background: var(--overlay-hover); }
-  .trigger:focus-visible, .row:focus-visible, .switch:focus-visible { outline: var(--rule-h) solid var(--accent); }
+  .switch:hover { background: var(--overlay-hover); }
+  .switch:focus-visible { outline: var(--rule-h) solid var(--accent); }
 }

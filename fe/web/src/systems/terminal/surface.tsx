@@ -1,9 +1,9 @@
-import { lazy, useEffect } from 'react';
+import { lazy, useEffect, type Ref } from 'react';
 
-import type { TerminalConnectionStatus } from './xterm-view.tsx';
+import type { TerminalConnectionStatus, XtermViewHandle } from './xterm-view.tsx';
 import { useState } from '../../ui/state/public.ts';
 
-export type { TerminalConnectionStatus } from './xterm-view.tsx';
+export type { TerminalConnectionStatus, XtermViewHandle } from './xterm-view.tsx';
 
 const XtermView = lazy(async () => {
   const module = await import('./xterm-view.tsx');
@@ -14,10 +14,12 @@ function readDocumentTheme(): 'light' | 'dark' {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
-export function TerminalSurface({ terminalId, visible = true, focused = false, onStatusChange }: {
+export function TerminalSurface({ terminalId, visible = true, focused = false, resizeFrozen = false, viewRef, onStatusChange }: {
   terminalId: string;
   visible?: boolean;
   focused?: boolean;
+  resizeFrozen?: boolean;
+  viewRef?: Ref<XtermViewHandle>;
   onStatusChange?: (status: TerminalConnectionStatus) => void;
 }) {
   const [resolved, setResolved] = useState<'light' | 'dark'>(readDocumentTheme);
@@ -28,5 +30,5 @@ export function TerminalSurface({ terminalId, visible = true, focused = false, o
     observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     return () => observer.disconnect();
   }, []);
-  return <XtermView terminalId={terminalId} theme={resolved} visible={visible} focused={focused} onStatusChange={onStatusChange} />;
+  return <XtermView ref={viewRef} terminalId={terminalId} theme={resolved} visible={visible} focused={focused} resizeFrozen={resizeFrozen} onStatusChange={onStatusChange} />;
 }

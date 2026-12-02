@@ -31,9 +31,10 @@ it('stacks independent cards and preserves the parent DOM and draft across openi
     const original = await page.getByRole('textbox', { name: 'Main message' }).findElement();
     await page.getByRole('textbox', { name: 'Main message' }).fill('Unsent main words');
     await page.getByRole('button', { name: 'Open discussion' }).click();
+    const stack = document.querySelector<HTMLElement>('[data-nc-drawer-stack]')!;
     const cards = document.querySelectorAll<HTMLElement>('[data-nc-drawer]');
-    // Compare resting layout after each card's production presence effects are cleaned up.
-    await expect.poll(() => [...cards].every(card => card.getAnimations().length === 0)).toBe(true);
+    // Compare resting layout after the stack and each card's production presence effects are cleaned up.
+    await expect.poll(() => stack.getAnimations({ subtree: true }).length).toBe(0);
     const main = cards[0].getBoundingClientRect();
     const side = cards[1].getBoundingClientRect();
     expect(side.top).toBeGreaterThan(main.bottom);
@@ -63,7 +64,7 @@ it('keeps the ordinary single-card layout on compact screens', async () => {
   } finally { view.unmount(); }
 });
 
-it('gives the visible companion one host resize contract while inline panes and hidden hosts own none', () => {
+it('gives the visible companion one host resize contract while inline panes and hidden hosts own none', async () => {
   const resize = { onPreview: () => {}, onCommit: () => {} };
   const content = (visible: boolean, enabled: boolean) => <Drawer open={false} title="Primary" onClose={() => {}}
     retainCompanion companionVisible={visible} resize={enabled ? resize : undefined}
@@ -74,7 +75,7 @@ it('gives the visible companion one host resize contract while inline panes and 
   expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1);
   view.rerender(content(false, true));
   expect(document.querySelector('[role="separator"]')).toBeNull();
-  expect(document.querySelector('[data-nc-drawer-resizable]')).toBeNull();
+  await expect.poll(() => document.querySelector('[data-nc-drawer-resizable]')).toBeNull();
   view.rerender(content(true, false));
   expect(document.querySelector('[role="separator"]')).toBeNull();
   expect(document.querySelector('[data-nc-drawer-resizable]')).toBeNull();

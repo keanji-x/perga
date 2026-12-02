@@ -35,4 +35,10 @@
     min-block-size: 0;
     overflow: hidden;
   }
+
+  .menuPath {
+    overflow-wrap: anywhere;
+    color: var(--text-2);
+    font: var(--type-mono-meta);
+  }
 }

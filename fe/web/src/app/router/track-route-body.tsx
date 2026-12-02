@@ -4,8 +4,7 @@ import { TemplateProtocolBar } from '../../features/report/template-protocol/pub
 import { useTrackClosedControl } from '../../features/track/page/closed-control.ts';
 import { TerminalWorkbenchView,useTerminalWorkbench } from '../../features/track/workbench/public.tsx';
 import { Banner } from '../../ui/banner/public.tsx';
-import { IconButton } from '../../ui/button/public.tsx';
-import { Icon } from '../../ui/icon/public.tsx';
+import { ContextAction } from '../../ui/panel-card/context.tsx';
 import { PanelModule } from '../../ui/panel-card/public.tsx';
 import { useSessionOpenIntent } from './session-open-intent.ts';
 import { trackCommandBindings } from './track-composer-command.ts';
@@ -249,8 +248,11 @@ export function TrackRouteBody({
       },
       onArchive: conversationMutations.archive,
       onRename: !isMemoryTrack && track.closedAt === null ? conversationMutations.rename : undefined,
-      terminal: { workbench, render: () => <TerminalWorkbenchView workbench={workbench}
-        terminals={terminals} visible={!compactViewport && workbench.open}
+      terminal: { workbench, render: (slot, visible) => <TerminalWorkbenchView workbench={workbench}
+        terminals={terminals} visible={!compactViewport && visible}
+        animating={slot.animating}
+        onOpenConversation={slot.primaryOpen || centerAvailable ? undefined : () => openConversation(priorityConversation(rows, track.cards,
+          row => trackReceipts.isUnread('conversation', row.id, row.lastTurnCompletedAt ?? null)))}
         onRemove={(id) => terminalDeletion.request(id, { kind: 'surface-center' })} /> },
       showTrack: false,
       reportComposer: { ready: true, returnLabel: routePanel === 'conversations' ? 'Conversations' : 'Report' },
@@ -418,8 +420,8 @@ export function TrackRouteBody({
          it too, so the reader can hand the destination to somebody else. */
       onOpenTask={openReportAnchor}
       onOpenOutline={openReportAnchor}
-      cardsAction={compactViewport ? undefined : <IconButton label="New terminal" tooltip="New terminal"
-        variant="ghost" size="sm" icon={<Icon name="plus" size="sm" />} isDisabled={workbench.pending}
+      cardsAction={compactViewport ? undefined : <ContextAction companion label="New terminal" tooltip="New terminal"
+        icon="plus" isDisabled={workbench.pending}
         onClick={event => workbench.newSession(event.currentTarget)} />}
       recentFiles={fileViewer.recent}
       onOpenCard={workbench.reveal}

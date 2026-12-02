@@ -1,8 +1,8 @@
 import { activityLabelOf, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
 import { byPrimaryThenRecency, conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { DrawerSwitcher, DrawerSwitcherGroup, DrawerSwitcherRow } from '../../../ui/drawer/header-controls.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
-import { Popover } from '../../../ui/popover/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import styles from './activity-switcher.module.css';
 
@@ -25,45 +25,52 @@ export function ActivitySwitcher({ conversations, currentId, otherSources, track
   const needsYou = otherSources.filter(source => source.state !== 'working');
   const running = otherSources.filter(source => source.state === 'working');
   const choices = (title: string, sources: readonly TrackActivitySource[]) => sources.length === 0 ? null : (
-    <div role="group" aria-label={title} className={styles.group}>
-      <p className={styles.eyebrow}>{title}</p>
-      {sources.map(source => <button key={source.id} type="button" className={styles.row} onClick={() => {
-        setOpen(false);
-        onReveal(source);
-      }}>
-        <span className={styles.rowIcon} aria-hidden="true"><ActivityIndicator state={source.state} /></span>
-        <span className={styles.rowText}>
-          <span className={styles.label}>{source.label}</span>
-          <span className={styles.reason}>{source.reason}</span>
-        </span>
-      </button>)}
-    </div>
+    <DrawerSwitcherGroup title={title}>
+      {sources.map(source => (
+        <DrawerSwitcherRow
+          key={source.id}
+          icon={<ActivityIndicator state={source.state} />}
+          label={source.label}
+          secondary={source.reason}
+          onClick={() => {
+            setOpen(false);
+            onReveal(source);
+          }}
+        />
+      ))}
+    </DrawerSwitcherGroup>
   );
-  return <Popover label="Conversations and activity" placement="below" alignment="end" width={280} hasCloseButton={false}
-    isOpen={open} onOpenChange={setOpen} content={<div className={styles.groups}>
+  return (
+    <DrawerSwitcher
+      label="Conversations and activity"
+      width={280}
+      isOpen={open}
+      onOpenChange={setOpen}
+      triggerLabel={topState === undefined ? 'Switch conversation'
+        : `Switch conversation, ${otherSources.length} active · ${activityLabelOf(topState)}`}
+      leading={topState === undefined ? <Icon name="chat" size="sm" /> : <ActivityIndicator state={topState} />}
+      count={topState === undefined ? undefined : otherSources.length}
+    >
       {choices('Needs you', needsYou)}
       {choices('Running', running)}
-      {remaining.length > 0 && <div role="group" aria-label="Conversations" className={styles.group}>
-        <p className={styles.eyebrow}>Conversations</p>
-        {remaining.map(row => <button key={row.id} type="button" className={styles.row}
-          aria-current={row.id === currentId ? 'true' : undefined} onClick={() => {
-            setOpen(false);
-            if (row.id !== currentId) onSelect(row);
-          }}>
-          <span className={styles.rowIcon} aria-hidden="true"><Icon name={row.id === currentId ? 'check' : 'chat'} size="sm" /></span>
-          <span className={styles.label}>{conversationDisplayTitle(row, trackTitle ?? row.trackTitle ?? (row.isLead === true ? 'Primary' : undefined))}</span>
-        </button>)}
-      </div>}
-    </div>}>
-    <button type="button" className={styles.trigger} aria-label={topState === undefined ? 'Switch conversation'
-      : `Switch conversation, ${otherSources.length} active · ${activityLabelOf(topState)}`}>
-      {topState === undefined ? <Icon name="chat" size="sm" /> : <>
-        <ActivityIndicator state={topState} />
-        <span className={styles.count}>{otherSources.length}</span>
-      </>}
-      <Icon name="chevron-down" size="sm" />
-    </button>
-  </Popover>;
+      {remaining.length > 0 && (
+        <DrawerSwitcherGroup title="Conversations">
+          {remaining.map(row => (
+            <DrawerSwitcherRow
+              key={row.id}
+              icon={<Icon name={row.id === currentId ? 'check' : 'chat'} size="sm" />}
+              label={conversationDisplayTitle(row, trackTitle ?? row.trackTitle ?? (row.isLead === true ? 'Primary' : undefined))}
+              current={row.id === currentId}
+              onClick={() => {
+                setOpen(false);
+                if (row.id !== currentId) onSelect(row);
+              }}
+            />
+          ))}
+        </DrawerSwitcherGroup>
+      )}
+    </DrawerSwitcher>
+  );
 }
 
 export function CrossSessionAttention({ sources, onReveal }: Readonly<{
