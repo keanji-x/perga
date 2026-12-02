@@ -283,8 +283,11 @@
    * was already on the page — this is the document pointing at it, then
    * getting out of the way. One property, one direction, no loop.
    */
-  .doc [data-nc-arrived] {
-    animation: report-arrival var(--motion-slow) var(--ease-emphasis);
+  @media (prefers-reduced-motion: no-preference) {
+    .doc [data-nc-arrived],
+    [data-nc-markdown-arrival] .doc [data-nc-markdown-highlight] {
+      animation: report-arrival var(--motion-slow) var(--ease-emphasis);
+    }
   }
 
   @keyframes report-arrival {
@@ -294,12 +297,6 @@
 
     to {
       background-color: transparent;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .doc [data-nc-arrived] {
-      animation: none;
     }
   }
 
@@ -486,10 +483,4 @@
     align-items: center;
   }
 
-  .highlightedBlock,
-  .highlightedItem {
-    border-radius: var(--radius-sm);
-    background: var(--accent-soft);
-    box-shadow: 0 0 0 var(--space-2) var(--accent-soft);
-  }
 }

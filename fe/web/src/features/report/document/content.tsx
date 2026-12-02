@@ -66,27 +66,21 @@ export function PreparedProseBlock({
     decorateBlock={!needsBlockDecorator ? undefined : (content, index) => {
       const highlighted = highlightSelection?.blocks.has(index) === true;
       let anchor = content;
-      if (isValidElement<{ className?: string; 'data-nc-report-markdown-block'?: number; 'data-nc-markdown-highlight'?: string }>(content)
+      if (isValidElement<{ 'data-nc-report-markdown-block'?: number; 'data-nc-markdown-highlight'?: string }>(content)
         && typeof content.type === 'string') {
-        const extraProps: { className?: string; 'data-nc-report-markdown-block'?: number; 'data-nc-markdown-highlight'?: string } = {};
-        if (onOpenSourceLink !== undefined) extraProps['data-nc-report-markdown-block'] = index;
-        if (highlighted) {
-          extraProps['data-nc-markdown-highlight'] = '';
-          extraProps.className = content.props.className ? `${content.props.className} ${styles.highlightedBlock}` : styles.highlightedBlock;
-        }
-        anchor = cloneElement(content, extraProps);
+        anchor = cloneElement(content, {
+          'data-nc-report-markdown-block': onOpenSourceLink === undefined ? undefined : index,
+          'data-nc-markdown-highlight': highlighted ? '' : undefined,
+        });
       } else if (highlighted) {
-        anchor = <div className={styles.highlightedBlock} data-nc-markdown-highlight="">{content}</div>;
+        anchor = <div data-nc-markdown-highlight="">{content}</div>;
       }
       return index === selected && sourceInsertion !== undefined ? <>{anchor}{sourceInsertion.content}</> : anchor;
     }}
     decorateListItem={highlightSelection === null || highlightSelection.listItems.size === 0 ? undefined : (content, blockIndex, itemIndex) => {
       if (!highlightSelection.listItems.get(blockIndex)?.has(itemIndex)) return content;
-      if (isValidElement<{ className?: string; 'data-nc-markdown-highlight'?: string }>(content)) {
-        return cloneElement(content, {
-          'data-nc-markdown-highlight': '',
-          className: content.props.className ? `${content.props.className} ${styles.highlightedItem}` : styles.highlightedItem,
-        });
+      if (isValidElement<{ 'data-nc-markdown-highlight'?: string }>(content)) {
+        return cloneElement(content, { 'data-nc-markdown-highlight': '' });
       }
       return content;
     }}

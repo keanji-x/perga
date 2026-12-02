@@ -67,6 +67,9 @@ function MarkdownScrollTarget({ layerRef, text, highlightLines, openRequest, res
     const targetRect = target.getBoundingClientRect();
     const offset = targetRect.height < container.clientHeight ? (container.clientHeight - targetRect.height) / 2 : 24;
     container.scrollTop = Math.max(0, container.scrollTop + targetRect.top - containerRect.top - offset);
+    // Measuring the target between requests lets the same range play its arrival again.
+    container.setAttribute('data-nc-markdown-arrival', '');
+    return () => container.removeAttribute('data-nc-markdown-arrival');
   }, [layerRef, highlightLines, openRequest, text, restoreScroll]);
 
   return children;
