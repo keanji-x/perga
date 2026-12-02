@@ -3,9 +3,10 @@ import { expect, it } from 'vitest';
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '../api/perga-v1.js';
 import { SYSTEM_PRESENTATION_LABELS, type TranscriptEntry } from './conversation.js';
 import {
-  editedTurnMessageIds, editedTurnRefill, isLatestTurn, isSameComposer,
-  withoutEditedTurn, withRefill,
+  composerContentFromSentMessage, editedTurnMessageIds, editedTurnRefill, isComposerEmpty,
+  isLatestTurn, isSameComposer, withoutEditedTurn, withRefill,
 } from './conversation-composer.js';
+import { serializeMessageWithRefs, type PergaRef } from './perga-ref.js';
 
 const image = (id: string) => ({ id, contentType: 'image/png', size: 4, url: `/api/v1/tracks/t/media/${id}` });
 
@@ -132,4 +133,25 @@ it('preserves preceding one-shot System events and never refills budget-only inp
   const automatic = entriesOf([said(1, 'turn-1', [budget]), ended(2, 'turn-1')]);
   expect(editedTurnRefill(automatic, 'outcome-2')).toBeNull();
   expect(withoutEditedTurn(automatic, 'outcome-2')).toBe(automatic);
+});
+
+it('tracks quoted refs in composer emptiness, equality, refill deduplication, and sent-message restoration', () => {
+  const reportRef: PergaRef = { kind: 'report', trackId: 'trk_1', blockId: 'b_1', heading: 'Thesis', quote: 'Key claim' };
+  const fileRef: PergaRef = { kind: 'file', path: 'src/model.py', line: 12, endLine: 18, quote: 'gm = 0.735' };
+
+  expect(isComposerEmpty({ text: '  ', attachments: [], refs: [reportRef] })).toBe(false);
+  expect(isSameComposer({ text: '', attachments: [], refs: [reportRef] }, { text: '', attachments: [], refs: [fileRef] })).toBe(false);
+
+  const merged = withRefill(
+    { text: 'Draft', attachments: [], refs: [reportRef] },
+    { text: 'Restored', attachments: [], refs: [reportRef, fileRef] },
+  );
+  expect(merged).toEqual({ text: 'Draft\n\nRestored', attachments: [], refs: [reportRef, fileRef] });
+
+  const serialized = serializeMessageWithRefs([reportRef, fileRef], 'Please recalculate');
+  expect(composerContentFromSentMessage(serialized, [image('a.png')])).toEqual({
+    text: 'Please recalculate',
+    attachments: [image('a.png')],
+    refs: [reportRef, fileRef],
+  });
 });

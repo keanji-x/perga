@@ -15,6 +15,7 @@ import {
   type SendOp,
 } from '../../../../core/domain/conversation-outbox.ts';
 import { ApiError, classifyFailure, NotSentError } from '../../../../core/domain/failure-class.ts';
+import { composerContentFromSentMessage } from '../../../../core/domain/conversation-composer.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 
 import { useConversationCommands, useConversationSendOps } from './public.tsx';
@@ -150,7 +151,7 @@ export function useConversationOutbox({
     discardFailedSend: (key: string) => {
       const failed = view.failed;
       if (failed?.key === key && !wasUnknown(failed)) {
-        removeSend(cardId, key, { text: failed.echo.text, attachments: failed.echo.attachments ?? [] });
+        removeSend(cardId, key, composerContentFromSentMessage(failed.echo.text, failed.echo.attachments ?? []));
       }
     },
     dismissFailedSend: (key: string) => {

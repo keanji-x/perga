@@ -16,6 +16,7 @@ export function ReportSourceCitation({ target, onOpen, children }: {
         type="button"
         className={styles.citationLink}
         data-nc-report-source-link=""
+        data-nc-ref-kind="source"
         onClick={() => onOpen(target)}
       >
         {children}
@@ -23,7 +24,7 @@ export function ReportSourceCitation({ target, onOpen, children }: {
     );
   }
   return (
-    <span className={styles.citation} data-nc-report-source-citation="">
+    <span className={styles.citation} data-nc-report-source-citation="" data-nc-ref-kind="source">
       <span className={styles.citationBadge}>{SOURCE_PANEL_COPY.citationBadge}</span>
       {children}
     </span>

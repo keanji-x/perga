@@ -37,6 +37,10 @@ export function useConversationAttachments(cardId: string | null) {
   return useSnapshot(useCallback((state: ConversationSnapshot) => cardId === null ? EMPTY_COMPOSER.attachments : state.composers[cardId]?.attachments ?? EMPTY_COMPOSER.attachments, [cardId]), cardId !== null);
 }
 
+export function useConversationRefs(cardId: string | null) {
+  return useSnapshot(useCallback((state: ConversationSnapshot) => cardId === null ? EMPTY_COMPOSER.refs ?? [] : state.composers[cardId]?.refs ?? EMPTY_COMPOSER.refs ?? [], [cardId]), cardId !== null);
+}
+
 export function useConversationComposerEmpty(cardId: string | null) {
   return useSnapshot(useCallback((state: ConversationSnapshot) => isComposerEmpty(cardId === null ? EMPTY_COMPOSER : state.composers[cardId] ?? EMPTY_COMPOSER), [cardId]), cardId !== null);
 }

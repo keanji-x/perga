@@ -172,7 +172,7 @@ export function trackReportLinkUrl(trackId: string): string {
 }
 
 /** Block ids the kernel mints. A link whose fragment is not one of these keeps the track and drops the fragment. */
-const BLOCK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const BLOCK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export type ReportLinkTarget = Readonly<{ trackId: string; blockId: string | null }>;
 

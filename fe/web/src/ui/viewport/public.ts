@@ -6,18 +6,29 @@ import { useEffect } from 'react';
 import { RAIL_COLLAPSE_QUERY } from '../../styles/breakpoints.ts';
 import { useState } from '../state/public.ts';
 
-/** `true` below the one breakpoint. The initialiser reads the media list so a compact first paint is compact; `matchMedia?.` because test environments and SSR have none. */
-export function useCompactViewport(): boolean {
-  const [compact, setCompact] = useState(() => globalThis.matchMedia?.(RAIL_COLLAPSE_QUERY).matches ?? false);
+const COARSE_POINTER_QUERY = '(pointer: coarse)';
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => globalThis.matchMedia?.(query).matches ?? false);
   useEffect(() => {
-    const media = globalThis.matchMedia?.(RAIL_COLLAPSE_QUERY);
+    const media = globalThis.matchMedia?.(query);
     if (media === undefined) return;
-    // Sync once inside the effect as well: the width can change between the
+    // Sync once inside the effect as well: the media state can change between the
     // initialiser running and the listener being attached.
-    const sync = () => setCompact(media.matches);
+    const sync = () => setMatches(media.matches);
     sync();
     media.addEventListener?.('change', sync);
     return () => media.removeEventListener?.('change', sync);
-  }, []);
-  return compact;
+  }, [query, setMatches]);
+  return matches;
+}
+
+/** `true` below the one breakpoint. The initialiser reads the media list so a compact first paint is compact; `matchMedia?.` because test environments and SSR have none. */
+export function useCompactViewport(): boolean {
+  return useMediaQuery(RAIL_COLLAPSE_QUERY);
+}
+
+/** `true` when the primary pointer is coarse (touch). Keeps desktop-only affordances quiet on touch devices. */
+export function useCoarsePointer(): boolean {
+  return useMediaQuery(COARSE_POINTER_QUERY);
 }

@@ -49,7 +49,7 @@ export function useConversationLinks({ transport, unauthorized, conversationId, 
       }
     }
     if (/^(mailto:|tel:|#)/i.test(href)) return <a href={href}>{children}</a>;
-    return <ReportTextLink href={href} referenceRepository={null} label={linkLabel(children) || href} fileRoot={root ?? undefined}
+    return <ReportTextLink href={href} trackId={trackId ?? undefined} referenceRepository={null} label={linkLabel(children) || href} fileRoot={root ?? undefined}
       onOpenLink={onOpenLink} onOpenFileLink={trackId === null ? undefined : target => onOpenFile(trackId, target)}
       onOpenSourceLink={trackId === null ? undefined : target => openSource(trackId, target)}
       linkPreview={trackId === null || files === null ? undefined : { trackId, files, report: null,
@@ -59,6 +59,6 @@ export function useConversationLinks({ transport, unauthorized, conversationId, 
       }}>{children}</ReportTextLink>;
   }, [router, root, trackId, files, transport, unauthorized, onOpenLink, onOpenFile, openSource]);
   const current = sameConversation ? state.selection : null;
-  return { renderLink, sourceDrawer: current === null ? null : <ReportSourceDrawer transport={transport} unauthorized={unauthorized}
+  return { renderLink, openSource, sourceDrawer: current === null ? null : <ReportSourceDrawer transport={transport} unauthorized={unauthorized}
     trackId={current.trackId} target={current.target} onClose={() => setState({ conversationId, conversationTrackId: trackId, selection: null })} /> };
 }

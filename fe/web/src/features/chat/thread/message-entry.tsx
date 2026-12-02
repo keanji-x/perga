@@ -2,6 +2,7 @@ import mobileStyles from './mobile-composer.module.css';
 import { memo } from 'react';
 import type { ProseDensity } from '../../../ui/prose/public.tsx';
 import { messageStatusLabel, type ConversationTurn } from '../../../../../core/domain/conversation.ts';
+import type { PergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { InputCopy } from './input-copy.tsx';
 import { MessageImages } from './message-images.tsx';
 import { OutgoingMessage, type MemoryMentionRenderer } from './outgoing-message.tsx';
@@ -34,11 +35,12 @@ type MessageEntryProps = Readonly<{
   imageFiles: ReplyImageFiles | null;
   renderLink?: ReplyLinkRenderer;
   renderMemoryMention?: MemoryMentionRenderer;
+  onOpenRef?: (ref: PergaRef) => void;
   copyText: ((text: string) => Promise<void>) | undefined;
 }>;
 
 export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, attachments,
-  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, mobile, atMs, timestampFormatter, copyText,
+  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText,
 }: MessageEntryProps) {
   return (
     <div
@@ -52,7 +54,7 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
       )}
       {author !== 'agent' ? (
         <>
-          {(text !== '' || !attachments?.length) && <OutgoingMessage speaker={author} text={text} mobile={mobile} queued={queued} edited={edited} replacement={replacement} renderMemoryMention={renderMemoryMention} />}
+          {(text !== '' || !attachments?.length) && <OutgoingMessage speaker={author} text={text} mobile={mobile} queued={queued} edited={edited} replacement={replacement} renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} />}
           {/* Attribution follows the bubble so a real source handoff preserves its position. */}
           {imported && <p className={styles.queuedNote}>Imported history · Unknown author</p>}
           {!imported && author !== 'you' && <p className={styles.queuedNote}>{author === 'human' ? human?.displayName : 'Unknown author'}</p>}

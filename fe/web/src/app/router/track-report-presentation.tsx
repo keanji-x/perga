@@ -34,7 +34,7 @@ export function useTrackReportPresentation(trackId: string, document: ReportDocu
 }
 
 type Presentation = ReturnType<typeof useTrackReportPresentation>;
-type ReportRegionProps = Omit<ReportDocumentProps, 'report' | 'preparation' | 'arrivalAnchorId'> & Readonly<{
+type ReportRegionProps = Omit<ReportDocumentProps, 'report' | 'preparation' | 'arrivalAnchorId' | 'trackId'> & Readonly<{
   presentation: Presentation;
   trackId: string;
   openedAt: number;
@@ -58,7 +58,7 @@ export function TrackReportRegion({ presentation, trackId, openedAt, children, .
       : !current && resource.status !== 'ready' && <LoadingStatus>{presentable ? 'Updating report…' : 'Loading report…'}</LoadingStatus>}
     {presentable && visible !== null && <ReportRead trackId={trackId}
       openedAt={openedAt} enabled={current}>
-      <ReportDocument {...documentProps} report={visible.preparation.report} preparation={visible.preparation} />
+      <ReportDocument {...documentProps} trackId={trackId} report={visible.preparation.report} preparation={visible.preparation} />
       {children}
     </ReportRead>}
   </section>;

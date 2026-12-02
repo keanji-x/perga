@@ -348,3 +348,32 @@ it('renders prose blocks strictly read-only without any Edit button', () => {
   expect(screen.getByText('Read-only publication prose')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Edit/i })).toBeNull();
 });
+
+it('resolves perga://report shorthands via explicit trackId without linkPreview and tags source citations with data-nc-ref-kind', () => {
+  const openLink = vi.fn();
+  const openSource = vi.fn();
+  const { container } = render(
+    <>
+      <ReportTextLink href="perga://report/b_thesis" label="Thesis" trackId="trk_42" referenceRepository={null} onOpenLink={openLink}>
+        Thesis
+      </ReportTextLink>
+      <ReportTextLink href="perga://source/src_1234abcd" label="10-K" referenceRepository={null} onOpenSourceLink={openSource}>
+        10-K
+      </ReportTextLink>
+      <ReportTextLink href="perga://source/src_5678ef01" label="Filing" referenceRepository={null}>
+        Filing
+      </ReportTextLink>
+    </>,
+  );
+  const reportBtn = screen.getByRole('button', { name: 'Thesis' });
+  expect(reportBtn.getAttribute('data-nc-ref-kind')).toBe('report');
+  reportBtn.click();
+  expect(openLink).toHaveBeenCalledExactlyOnceWith({ trackId: 'trk_42', blockId: 'b_thesis' });
+
+  const sourceBtn = screen.getByRole('button', { name: '10-K' });
+  expect(sourceBtn.getAttribute('data-nc-ref-kind')).toBe('source');
+  sourceBtn.click();
+  expect(openSource).toHaveBeenCalledExactlyOnceWith({ destination: 'perga://source/src_1234abcd', sourceId: 'src_1234abcd', quoteId: null });
+
+  expect(container.querySelector('[data-nc-report-source-citation][data-nc-ref-kind="source"]')?.textContent).toContain('Filing');
+});

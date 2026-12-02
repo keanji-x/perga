@@ -4,11 +4,12 @@ import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
 // The report document — the main column on a track and an area: a sequence of typed blocks.
 
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { PreparedProseBlock, PlainReportText, ProseBlock } from './content.tsx';
 export { ProseBlock, ReportTextLink } from './content.tsx';
 import type { LineRange } from '../../../../../core/domain/markdown-line-target.ts';
+import type { ReportPergaRef } from '../../../../../core/domain/perga-ref.ts';
 import type { ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import { type ReportBlock, type ReportLinkTarget, type TrackReport } from '../../../../../core/domain/report.ts';
 import { type ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
@@ -24,11 +25,15 @@ import { prepareReportDocument, type PreparedReport, type PreparedReportBlock } 
 import { revealReportAnchor } from '../anchor/public.ts';
 import { ReportFlowBlock, type FlowArrival } from '../flow/public.tsx';
 import { ReportWidgetBlock } from '../widget/public.tsx';
+import { SelectionActionPopover } from '../../../ui/selection-action/public.tsx';
+import { useReportSelectionQuote } from './selection-quote.ts';
 import styles from './document.module.css';
 
 export type ReportDocumentProps = Readonly<{
   /** The track's report. `null` when it has none. */
   report: TrackReport | null;
+  /** Owning track ID used to resolve `perga://report/<blockId>` shorthands even without `linkPreview`. */
+  trackId?: string;
   /** Prepared by the report owner; when supplied, it must describe this exact immutable report. */
   preparation?: PreparedReport;
   /** What the empty state should offer, which differs per route. */
@@ -71,6 +76,8 @@ export type ReportDocumentProps = Readonly<{
   authored?: boolean;
   /** Optional 1-based source line range to highlight in standalone Markdown documents. */
   highlightLines?: LineRange;
+  /** Desktop-only callback when the reader quotes selected Report text into the Composer. */
+  onQuoteSelection?: (ref: ReportPergaRef) => void;
 }>;
 
 function resolveAutoFlow(
@@ -92,10 +99,12 @@ function resolveAutoFlow(
 
 /** Agent-authored destinations become admitted preview controls. Navigation stays behind typed callbacks or explicit external activation. */
 export function ReportDocument({
-  report, preparation, empty, outlineEmpty, rail, byline, sourceInsertion, backlinkCounts, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
-  templateViews, flowArrival, allowAutoFlow = true, authored = true, arrivalAnchorId, taskRows, highlightLines,
+  report, trackId, preparation, empty, outlineEmpty, rail, byline, sourceInsertion, backlinkCounts, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
+  templateViews, flowArrival, allowAutoFlow = true, authored = true, arrivalAnchorId, taskRows, highlightLines, onQuoteSelection,
 }: ReportDocumentProps) {
   const compactViewport = useCompactViewport();
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const selectionQuote = useReportSelectionQuote(stageRef, !compactViewport && onQuoteSelection !== undefined);
   const prepared = useMemo(() => preparation ?? prepareReportDocument(report), [preparation, report]);
   if (prepared.report !== report) throw new Error('Report preparation does not match the displayed report');
   const { referenceRepository } = prepared;
@@ -106,7 +115,7 @@ export function ReportDocument({
 
   const autoFlow = allowAutoFlow ? resolveAutoFlow(templateViews, report?.blocks ?? null) : null;
   const autoFlowNode = autoFlow === null ? null : (() => {
-    const textContext = { referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview };
+    const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview };
     return (
       <div className={styles.row} data-nc-auto-flow="">
         <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="">
@@ -142,6 +151,7 @@ export function ReportDocument({
             <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="" data-nc-report-source-block="">
               <PreparedProseBlock
                 prepared={prepared.prose}
+                trackId={trackId}
                 sourceInsertion={sourceInsertion}
                 highlightLines={highlightLines}
                 referenceRepository={referenceRepository} onOpenLink={onOpenLink}
@@ -158,6 +168,7 @@ export function ReportDocument({
           const renderSlot = (slot: PreparedReportBlock) => (
             <BlockSlot
               key={slot.block.id}
+              trackId={trackId}
               slot={slot}
               sourceInsertion={sourceInsertion?.position?.blockId === slot.block.id ? sourceInsertion : undefined}
               backlinks={backlinkCounts?.get(slot.block.id) ?? 0}
@@ -184,13 +195,30 @@ export function ReportDocument({
         })()}
     </Prose>
   );
-  return <div className={styles.stage}>{article}</div>;
+  return (
+    <div ref={stageRef} className={styles.stage}>
+      {article}
+      {selectionQuote.pending !== null && onQuoteSelection !== undefined && (
+        <SelectionActionPopover
+          rect={selectionQuote.pending.rect}
+          label="Comment"
+          onDismiss={selectionQuote.dismiss}
+          onAction={() => {
+            const quoted = selectionQuote.pending?.ref;
+            selectionQuote.dismiss();
+            if (quoted !== undefined) onQuoteSelection(quoted);
+          }}
+        />
+      )}
+    </div>
+  );
 }
 
 /** One block, plus the sidenote that belongs to it. Reports are read-only publications. */
 function BlockSlot({
-  slot, backlinks, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, flowArrival, sourceInsertion,
+  trackId, slot, backlinks, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, flowArrival, sourceInsertion,
 }: {
+  trackId?: string;
   referenceRepository: ReferenceRepository | null;
   slot: PreparedReportBlock;
   backlinks: number;
@@ -215,6 +243,7 @@ function BlockSlot({
           ? (
             <PreparedProseBlock
               prepared={prose}
+              trackId={trackId}
               sourceInsertion={sourceInsertion}
               referenceRepository={referenceRepository} onOpenLink={onOpenLink}
               onOpenFileLink={onOpenFileLink}
@@ -224,7 +253,7 @@ function BlockSlot({
               linkPreview={linkPreview}
             />
           )
-          : <BlockBody block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink}
+          : <BlockBody trackId={trackId} block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink}
               onOpenFileLink={onOpenFileLink} onOpenWorker={onOpenWorker} onOpenTrack={onOpenTrack} fileRoot={fileRoot} fileBasePath={fileBasePath}
               onOpenSourceLink={onOpenSourceLink} linkPreview={linkPreview} templateViews={templateViews} flowArrival={flowArrival} />}
         {!prose && sourceInsertion?.content}
@@ -240,8 +269,9 @@ function BlockSlot({
 
 /** One bad block may not cost the page: an unknown kind or an unparsable payload degrades to one line. */
 function BlockBody({
-  block, taskRows, referenceRepository, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews, flowArrival,
+  trackId, block, taskRows, referenceRepository, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews, flowArrival,
 }: {
+  trackId?: string;
   referenceRepository: ReferenceRepository | null;
   onOpenLink?: (target: ReportLinkTarget) => void;
   onOpenFileLink?: (target: ReportFileLinkTarget) => void;
@@ -257,7 +287,7 @@ function BlockBody({
   templateViews?: ReportDocumentProps['templateViews'];
   flowArrival?: FlowArrival;
 }): ReactNode {
-  const textContext = { referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview };
+  const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview };
   const renderText = (text: string) => <PlainReportText text={text} context={textContext} />;
   switch (block.kind) {
     case 'widget':

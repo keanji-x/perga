@@ -3,12 +3,13 @@ import { managedProviderProblem } from '../../../../core/domain/agent-providers.
 import { onlineManager } from '@tanstack/react-query';
 import { CONVERSATION_CREATE_TEXT, conversationCreateFailure, CONVERSATION_TEXT_MAX, FOLLOW_INSTALLATION_DEFAULT, type CreatedConversation, type SubmittedConversationInput } from '../../../../core/domain/conversation.ts';
 import { ApiError, NotSentError } from '../../../../core/domain/failure-class.ts';
+import { composerContentFromSentMessage } from '../../../../core/domain/conversation-composer.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 import type { ConversationDraft, ConversationDraftId, ConversationRegistry } from './public.tsx';
 import type { ConversationCreationSource } from './contracts.ts';
 
 /** The identity and dispatched body move together through rekey/markSent only. */
-type DraftEdit = Partial<Pick<ConversationDraft, 'text' | 'creating' | 'error' | 'remedy'>>;
+type DraftEdit = Partial<Pick<ConversationDraft, 'text' | 'refs' | 'creating' | 'error' | 'remedy'>>;
 type ManagedProviderAnswers = readonly ManagedProviderAvailability[] | undefined;
 
 export type ConversationDraftActionInput = Readonly<{
@@ -102,11 +103,11 @@ export function createConversationDraftActions({ registry, draft, creating, sour
     const providerProblem = attempt.submitted === null && answers !== undefined
       ? managedProviderProblem(answers, attempt.provider) : null;
     if (providerProblem !== null) {
-      amendDraft(attempt, { text, error: providerProblem, remedy: 'retry' });
+      amendDraft(attempt, { text, refs: undefined, error: providerProblem, remedy: 'retry' });
       return true;
     }
     if (onlineManager.isOnline()) return false;
-    amendDraft(attempt, { text, error: notSentText(attempt.submitted), remedy: 'retry' });
+    amendDraft(attempt, { text, refs: undefined, error: notSentText(attempt.submitted), remedy: 'retry' });
     return true;
   };
 
@@ -157,17 +158,18 @@ export function createConversationDraftActions({ registry, draft, creating, sour
          the key is untouched and the next press is not "the text changed". */
       amendDraft(draft, {
         text,
+        refs: undefined,
         error: `This message is too long — the limit is ${CONVERSATION_TEXT_MAX} characters.`,
         remedy: null,
       });
       return false;
     }
     if (draft.submitted !== null && draft.submitted.text !== text) {
-      amendDraft(draft, { text, error: 'The previous submission is unconfirmed. Try again to recover it first.', remedy: 'retry' });
+      amendDraft(draft, { text, refs: undefined, error: 'The previous submission is unconfirmed. Try again to recover it first.', remedy: 'retry' });
       return false;
     }
     if (refuseOfflineDraft(draft, text, answers)) return false;
-    amendDraft(draft, { text, creating: true, error: null, remedy: null });
+    amendDraft(draft, { text, refs: undefined, creating: true, error: null, remedy: null });
     createDraft(draft, text, null, answers);
     return true;
   };
@@ -195,8 +197,16 @@ export function createConversationDraftActions({ registry, draft, creating, sour
         if (previouslySubmitted !== null) {
           amendDraft(attempt, { error: CONVERSATION_CREATE_TEXT.unknown, remedy: 'retry' });
         } else if (registry.draftOf(attempt.scopeId)?.key === attempt.key) {
-          withDraft(attempt, current => ({ ...current, text: null, submitted: null, error: message, remedy: null }));
-          registry.editNewConversationComposer(attempt.scopeId, current => current === '' ? attempt.text ?? '' : current);
+          const restored = composerContentFromSentMessage(attempt.text ?? '');
+          withDraft(attempt, current => ({
+            ...current,
+            text: null,
+            ...(restored.refs !== undefined && restored.refs.length > 0 ? { refs: restored.refs } : {}),
+            submitted: null,
+            error: message,
+            remedy: null,
+          }));
+          registry.editNewConversationComposer(attempt.scopeId, current => current === '' ? restored.text : current);
         }
         return attempt;
       case 'exists':

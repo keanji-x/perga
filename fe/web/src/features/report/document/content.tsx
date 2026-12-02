@@ -1,9 +1,10 @@
 import { cloneElement, isValidElement, useMemo, type ReactNode } from 'react';
 import { prepareProse, preparePreviewProse, type PreparedProse, type PreviewReferenceContext } from './preparation.ts';
 import { selectMarkdownBlocksForLineRange, type LineRange } from '../../../../../core/domain/markdown-line-target.ts';
-import { parseReportLink, type ReportLinkTarget } from '../../../../../core/domain/report.ts';
+import { type ReportLinkTarget } from '../../../../../core/domain/report.ts';
+import { parsePergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { parseReportFileLink, reportFileNavigationPath, type ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
-import { parseReportSourceLink, type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
+import { type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { reportTextReferences, qualifiedReportFileReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import { isImagePath, useFileResource } from '../../../systems/fs-viewers/public.tsx';
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
@@ -35,7 +36,7 @@ function PreviewProse({ markdown, referenceContext, ...options }: ProseOptions &
 
 /** The rendered half consumes prepared syntax; admission and live callbacks remain current. */
 export function PreparedProseBlock({
-  prepared, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
+  prepared, trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
   referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines,
 }: ProseOptions & Readonly<{ prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange }>) {
   const { result } = prepared;
@@ -56,7 +57,7 @@ export function PreparedProseBlock({
   if (result.status === 'failed') return prose(<><pre className={proseClasses.raw}>{prepared.source}</pre>{sourceInsertion?.content}</>);
   const { ast, headingIds } = result;
   if (ast.children.length === 0) return sourceInsertion?.content ?? null;
-  const context: ReportTextContext = { onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
+  const context: ReportTextContext = { trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
     linkPreview, referenceRepository, destinationMode };
   const last = ast.children.length - 1;
   const selected = Math.min(sourceInsertion?.position?.markdownBlock ?? last, last);
@@ -103,6 +104,7 @@ export function PreparedProseBlock({
 
 export type ReportTextContext = Readonly<{
   destinationMode?: 'interactive' | 'inert';
+  trackId?: string;
   referenceRepository: ReferenceRepository | null;
   onOpenLink?: (target: ReportLinkTarget) => void;
   onOpenFileLink?: (target: ReportFileLinkTarget) => void;
@@ -192,29 +194,43 @@ function Destination({ destination, label, body, image = false, context }: {
     <ReportLinkPreview destination={destination} resources={linkPreview} label={label}
       trigger={trigger} onOpen={onOpen} renderMarkdown={(text, basePath) => renderMarkdown(destination, text, basePath)} />
   );
-  const target = image ? null : parseReportLink(destination);
-  if (target !== null && (onOpenLink !== undefined || linkPreview !== undefined)) {
-    const open = onOpenLink === undefined ? undefined : () => onOpenLink(target);
-    return wrap({ kind: 'reference', destination, target },
-      (activate, dismiss) => <button type="button" className={styles.link} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
-  }
-  const sourceTarget = image ? null : parseReportSourceLink(destination);
-  if (sourceTarget !== null) {
-    return <ReportSourceLinkPreview target={sourceTarget} label={label} resources={linkPreview}
-      onOpen={onOpenSourceLink}>{body}</ReportSourceLinkPreview>;
-  }
-  const fileTarget = parseReportFileLink(destination);
-  const path = fileTarget !== null && fileRoot !== undefined
-    ? reportFileNavigationPath(fileRoot, fileTarget.path, fileBasePath) : null;
-  if (path !== null && fileTarget !== null && (onOpenFileLink !== undefined || linkPreview !== undefined)) {
-    const open = onOpenFileLink === undefined ? undefined : () => onOpenFileLink({ ...fileTarget, path });
-    return wrap({ kind: 'file', path },
-      (activate, dismiss) => <button type="button" className={styles.link} title={path} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+  const ref = parsePergaRef(destination);
+  if (ref !== null) {
+    if (ref.kind === 'report' && !image) {
+      const trackId = ref.trackId ?? context.trackId ?? linkPreview?.trackId;
+      if (trackId !== undefined && (onOpenLink !== undefined || linkPreview !== undefined)) {
+        const target: ReportLinkTarget = { trackId, blockId: ref.blockId ?? null };
+        const open = onOpenLink === undefined ? undefined : () => onOpenLink(target);
+        return wrap({ kind: 'reference', destination, target },
+          (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind="report" onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+      }
+    } else if (ref.kind === 'source' && !image) {
+      const sourceTarget: ReportSourceLinkTarget = {
+        destination: ref.destination,
+        sourceId: ref.sourceId,
+        quoteId: ref.quoteId ?? null,
+      };
+      return <ReportSourceLinkPreview target={sourceTarget} label={label} resources={linkPreview}
+        onOpen={onOpenSourceLink}>{body}</ReportSourceLinkPreview>;
+    } else if (ref.kind === 'entity' && !image) {
+      return <span className={styles.entityRef} data-nc-ref-kind="entity" data-nc-entity-id={ref.id} title={ref.id}>{body}</span>;
+    } else if (ref.kind === 'file') {
+      const path = fileRoot !== undefined ? reportFileNavigationPath(fileRoot, ref.path, fileBasePath) : null;
+      if (path !== null && (onOpenFileLink !== undefined || linkPreview !== undefined)) {
+        const open = onOpenFileLink === undefined ? undefined : () => onOpenFileLink({
+          path,
+          ...(ref.line !== undefined ? { line: ref.line } : {}),
+          ...(ref.endLine !== undefined ? { endLine: ref.endLine } : {}),
+        });
+        return wrap({ kind: 'file', path },
+          (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind={image ? undefined : 'file'} title={path} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+      }
+    }
   }
   const url = externalPreviewUrl(destination);
   if (url !== null) {
     return wrap({ kind: 'web', url, image: image || /\.(png|jpe?g|gif|webp|avif|svg)(?:[?#]|$)/i.test(url) },
-      (activate) => <button type="button" className={styles.link} onClick={activate}>{body}</button>);
+      (activate) => <button type="button" className={styles.link} data-nc-ref-kind="web" onClick={activate}>{body}</button>);
   }
   return body;
 }

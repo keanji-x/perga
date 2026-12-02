@@ -4,6 +4,7 @@ import type { ConversationDraft } from './registry-model.ts';
 import type { Conversation } from '../../../../core/domain/conversation.ts';
 
 import { EMPTY_COMPOSER, isComposerEmpty } from '../../../../core/domain/conversation-composer.ts';
+import { serializeMessageWithRefs, type PergaRef } from '../../../../core/domain/perga-ref.ts';
 
 const card = 'opaque:card';
 const draft: ConversationDraft = { scopeId: 'opaque:scope', provider: 'codex', model: { model: null, reasoning_effort: null },
@@ -248,4 +249,25 @@ it('transfers a created conversation’s preview to its accepted outbox row befo
     if (original === undefined) Reflect.deleteProperty(URL, 'revokeObjectURL');
     else Object.defineProperty(URL, 'revokeObjectURL', original);
   }
+});
+
+it('retains ref-only composers and restores serialized refs back into ComposerContent on invalidateSends', () => {
+  const registry = createConversationOwner().commands;
+  const ref: PergaRef = { kind: 'report', trackId: 'trk_1', blockId: 'b_thesis', heading: 'Thesis', quote: 'Quoted text' };
+
+  registry.editComposer(card, (current) => ({ ...current, refs: [ref] }));
+  expect(registry.composerOf(card).refs).toEqual([ref]);
+
+  registry.editComposer(card, (current) => ({ ...current, refs: [] }));
+  const serialized = serializeMessageWithRefs([ref], 'Retry body');
+  expect(registry.beginSend(card, {
+    key: 'send-1',
+    fromComposer: true,
+    phase: 'sending',
+    unknown: false,
+    echo: { id: 'echo-1', author: 'you', text: serialized, atMs: 1, attachments: [], localSend: true, queued: false },
+  })).toBe(true);
+
+  registry.invalidateSends(card);
+  expect(registry.composerOf(card)).toEqual({ text: 'Retry body', attachments: [], refs: [ref] });
 });
