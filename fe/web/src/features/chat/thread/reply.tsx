@@ -70,6 +70,7 @@ export const Reply = memo(function Reply({ text, density = 'compact', imageFiles
   }
   return <Prose density={density}><MarkdownBlocks blocks={ast.children} presentation={{
     classes: proseClasses,
+    copyTables: true,
     heading: (depth, offset, children) => createElement(`h${Math.min(depth + 2, 6)}`, {
       id: headingIds.get(offset),
       className: depth === 1 ? proseClasses.chapter : depth === 2 ? proseClasses.section : proseClasses.minor,

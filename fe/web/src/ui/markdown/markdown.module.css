@@ -1,5 +1,16 @@
 @layer ui {
   .table { overflow-wrap: break-word; word-break: normal; }
+  .tableScroll { max-inline-size: 100%; overflow-x: auto; }
+
+  .tableActions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    color: var(--text-2);
+    font: var(--type-metadata);
+  }
+
   .display { max-inline-size: 100%; overflow-x: auto; overflow-y: hidden; }
   .invalid { max-inline-size: 100%; overflow-x: auto; white-space: pre-wrap; }
 }

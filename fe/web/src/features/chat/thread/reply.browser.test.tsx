@@ -1,7 +1,6 @@
-import { EditorView } from '@codemirror/view';
-import { language } from '@codemirror/language';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 
 import '../../../styles/entry.css';
 import type { Conversation, ConversationTurn } from '../../../../../core/domain/conversation.ts';
@@ -9,7 +8,10 @@ import { Drawer } from '../../../ui/drawer/public.tsx';
 import { Reply } from './reply.tsx';
 import { ChatThread } from './public.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it('loads a local screenshot in streamed and stored replies and fits a narrow conversation', async () => {
   const screenshot = URL.createObjectURL(new Blob([
@@ -44,15 +46,64 @@ it('loads a local screenshot in streamed and stored replies and fits a narrow co
   }
 });
 
-it('shares the code contract with fenced code through the real chat renderer', async () => {
-  render(<Reply text={'```rust\nfn main() {}\n```'} imageFiles={null} />);
+it('highlights and copies fenced code through the real chat renderer', async () => {
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  const { container } = render(<Reply text={'```rust\nfn main() {}\n```'} imageFiles={null} />);
   await waitFor(() => {
-    const content = screen.getByRole('textbox', { name: 'Code' });
-    expect(EditorView.findFromDOM(content)?.state.facet(language)?.name).toBe('rust');
-  }, { timeout: 10000 });
-  expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
+    expect(container.querySelector('[data-nc-code-language="rust"] pre code')?.textContent).toBe('fn main() {}');
+  });
+  await page.getByRole('button', { name: 'Copy code' }).click();
+  expect(write).toHaveBeenCalledExactlyOnceWith('fn main() {}');
 });
 
+it('copies individual tables from the latest agent reply as rows and columns', async () => {
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  const conversation: Conversation = { provider: 'codex', id: 'c1', trackId: 'w1', title: 'Planner', kind: 'codex', state: 'running', updatedAt: 0 };
+  const markdown = [
+    'Inventory:',
+    '',
+    '| Item | Status | Notes |',
+    '| --- | --- | --- |',
+    '| **Pear** | [Ready](/status) | `a\\|b` |',
+    '| Plum | | |',
+    '| Unripe |',
+    '',
+    '| Region | Count |',
+    '| --- | --- |',
+    '| East | 2 |',
+  ].join('\n');
+  function thread(text: string) {
+    return <div style={{ inlineSize: 240 }}>
+      <ChatThread canContinue={false} cards={{}} stalled={false} conversation={conversation}
+        turns={[{ id: 'live', author: 'agent', text, atMs: 1 }]} />
+    </div>;
+  }
+  const { rerender } = render(thread(markdown));
+  const copyButtons = page.getByRole('button', { name: 'Copy table', exact: true });
+  expect(screen.getAllByRole('button', { name: 'Copy table' })).toHaveLength(2);
+  await copyButtons.nth(0).click();
+  expect(await screen.findByText('Copied', { exact: true })).toBeTruthy();
+
+  rerender(thread(markdown.replace('East | 2', 'East | 25')));
+  screen.getAllByRole('button', { name: 'Copy table' })[1].focus();
+  await userEvent.keyboard('{Enter}');
+  expect(write.mock.calls).toEqual([
+    ['Item\tStatus\tNotes\nPear\tReady\ta|b\nPlum\t\t\nUnripe'],
+    ['Region\tCount\nEast\t25'],
+  ]);
+});
+
+it('shows a retryable failure when the browser blocks table copy', async () => {
+  vi.spyOn(navigator.clipboard, 'writeText')
+    .mockRejectedValueOnce(new DOMException('Clipboard denied', 'NotAllowedError'))
+    .mockResolvedValueOnce(undefined);
+  render(<Reply imageFiles={null} text={'| Item |\n| --- |\n| Pear |'} />);
+  const button = page.getByRole('button', { name: 'Copy table' });
+  await button.click();
+  expect(await screen.findByText('Copy failed', { exact: true })).toBeTruthy();
+  await button.click();
+  expect(await screen.findByText('Copied', { exact: true })).toBeTruthy();
+});
 
 it('preserves readable heading typography and block spacing at every reply level', () => {
   const { container } = render(<Reply imageFiles={null} text={'# First\n\ntext\n\n## Second\n\n### Third\n\n#### Fourth'} />);
@@ -77,6 +128,8 @@ it('keeps content-sized table columns readable inside their own narrow scroller'
     text={'| ID | Medium label | Very long descriptive header | Extra |\n| - | - | - | - |\n| 1 | words | **long body value with spaces** | longunbrokentextvalue |'} /></div>);
   const table = container.querySelector('table')!;
   const wrap = table.parentElement!;
+  const copy = screen.getByRole('button', { name: 'Copy table' });
+  const copyRight = copy.getBoundingClientRect().right;
   const widths = [...table.querySelectorAll('th')].map(cell => cell.getBoundingClientRect().width);
   expect(widths[0]).toBeGreaterThanOrEqual(60);
   expect(widths[1]).toBeGreaterThanOrEqual(80);
@@ -85,6 +138,8 @@ it('keeps content-sized table columns readable inside their own narrow scroller'
   expect(wrap.scrollWidth).toBeGreaterThan(wrap.clientWidth);
   wrap.scrollLeft = 50;
   expect(wrap.scrollLeft).toBe(50);
+  expect(copy.getBoundingClientRect().right).toBe(copyRight);
+  expect(copyRight).toBeLessThanOrEqual(container.firstElementChild!.getBoundingClientRect().right);
   expect(container.firstElementChild!.scrollWidth).toBeLessThanOrEqual(240);
 });
 

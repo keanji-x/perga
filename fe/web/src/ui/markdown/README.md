@@ -13,3 +13,6 @@ math scrolls horizontally when it is wider than the available reading column.
 
 Callers provide heading IDs when their surface needs navigation anchors. The
 report and conversation each retain their own existing heading identity policy.
+
+The conversation opts in to an action that copies each table as tab-separated
+plain text. The action stays outside the table's horizontal scroll area.
