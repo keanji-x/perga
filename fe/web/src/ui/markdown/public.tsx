@@ -1,8 +1,11 @@
 import { createElement, Fragment, type ReactNode } from 'react';
 import katex from 'katex';
 import type { MarkdownDepth, SafeBlock, SafeInline } from '../../../../core/markdown/public.ts';
+import { Button } from '../button/public.tsx';
 import { InlineCode } from '../code/inline.tsx';
 import { MarkdownCode } from '../code/public.tsx';
+import { Icon } from '../icon/public.tsx';
+import { useCopyText } from '../operation-feedback/use-copy-text.ts';
 import styles from './markdown.module.css';
 import { flushTableEdgesClassName } from './table-edges.ts';
 
@@ -14,6 +17,7 @@ export type MarkdownPresentation = Readonly<{
   inlineCode?: (value: string, inLink: boolean, body: ReactNode) => ReactNode;
   link?: (destination: string, label: string, children: ReactNode) => ReactNode;
   image?: (destination: string, alt: string, inLink: boolean) => ReactNode;
+  copyTables?: boolean;
 }>;
 
 function Formula({ value, display }: Readonly<{ value: string; display: boolean; children?: string }>) {
@@ -72,6 +76,22 @@ function tableColumnMinWidths(table: Extract<SafeBlock, { type: 'table' }>): rea
   });
 }
 
+function tableClipboardText(table: Extract<SafeBlock, { type: 'table' }>): string {
+  // Keep explicit blanks without expanding short Markdown rows to the width of the widest row.
+  return table.children.map(row => row.children.map(cell =>
+    markdownInlineText(cell.children).replace(/[\t\r\n]+/g, ' '),
+  ).join('\t')).join('\n');
+}
+
+function TableCopyAction({ text }: Readonly<{ text: string }>) {
+  const { copy, status } = useCopyText(text);
+  return <div className={styles.tableActions}>
+    <span role="status">{status}</span>
+    <Button label="Copy table" variant="tertiary" size="sm" icon={<Icon name="copy" size="sm" />}
+      onClick={() => { void copy(); }} />
+  </div>;
+}
+
 function renderBlock(
   block: SafeBlock,
   presentation: MarkdownPresentation,
@@ -104,14 +124,21 @@ function renderBlock(
     }
     case 'table': {
       const minWidths = tableColumnMinWidths(block);
-      return <div className={classes?.tableWrap}><table className={`${styles.table} ${flushTableEdgesClassName} ${classes?.table ?? ''}`}><tbody>
+      const table = <table className={`${styles.table} ${flushTableEdgesClassName} ${classes?.table ?? ''}`}><tbody>
         {block.children.map((row, rowIndex) => <tr key={rowIndex}>{row.children.map((cell, cellIndex) => {
           const Cell = rowIndex === 0 ? 'th' : 'td';
           return <Cell key={cellIndex} className={classes?.cell} style={{ textAlign: block.align[cellIndex] ?? undefined, minWidth: minWidths[cellIndex] }}>
             <Inlines nodes={cell.children} presentation={presentation} />
           </Cell>;
         })}</tr>)}
-      </tbody></table></div>;
+      </tbody></table>;
+      if (!presentation.copyTables) {
+        return <div className={`${styles.tableScroll} ${classes?.tableWrap ?? ''}`}>{table}</div>;
+      }
+      return <div className={classes?.tableWrap}>
+        <TableCopyAction text={tableClipboardText(block)} />
+        <div className={styles.tableScroll}>{table}</div>
+      </div>;
     }
     case 'thematicBreak': return <hr className={classes?.rule} />;
   }

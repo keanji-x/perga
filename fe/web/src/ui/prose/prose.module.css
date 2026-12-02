@@ -71,8 +71,6 @@
 
   .strong { color: var(--text); font-weight: var(--weight-semibold); }
 
-  .tableWrap { max-inline-size: 100%; overflow-x: auto; }
-
   .table {
     --table-cell-padding-end: var(--space-2);
     inline-size: 100%;
