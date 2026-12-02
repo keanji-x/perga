@@ -28,11 +28,57 @@ const SELECTION_KEYS: readonly string[] = Object.freeze([
   'PageDown',
 ]);
 
-export function isSelectionModifyingKey(event: KeyboardEvent): boolean {
+function isSelectionModifyingKey(event: KeyboardEvent): boolean {
   if (event.key === 'Escape') return false;
   if (event.shiftKey && SELECTION_KEYS.includes(event.key)) return true;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') return true;
   return false;
+}
+
+/** Attach Escape-safe desktop selection listeners (mouseup, selection-modifying keyup, scroll clear) to a reading surface. */
+export function observeSelectionSurface(
+  surface: HTMLElement,
+  {
+    onUpdate,
+    onClear,
+    observeCollapsedDomSelection = false,
+  }: Readonly<{
+    onUpdate: () => void;
+    onClear: () => void;
+    observeCollapsedDomSelection?: boolean;
+  }>,
+): () => void {
+  const onMouseUp = (event: MouseEvent) => {
+    if (event.target instanceof Element && event.target.closest('[data-nc-selection-action]') !== null) {
+      return;
+    }
+    onUpdate();
+  };
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (!isSelectionModifyingKey(event)) return;
+    onUpdate();
+  };
+  const onSelectionChange = () => {
+    const selection = window.getSelection();
+    if (selection === null || selection.isCollapsed || selection.toString().trim() === '') {
+      onClear();
+    }
+  };
+
+  document.addEventListener('mouseup', onMouseUp);
+  surface.addEventListener('keyup', onKeyUp);
+  document.addEventListener('scroll', onClear, true);
+  if (observeCollapsedDomSelection) {
+    document.addEventListener('selectionchange', onSelectionChange);
+  }
+  return () => {
+    document.removeEventListener('mouseup', onMouseUp);
+    surface.removeEventListener('keyup', onKeyUp);
+    document.removeEventListener('scroll', onClear, true);
+    if (observeCollapsedDomSelection) {
+      document.removeEventListener('selectionchange', onSelectionChange);
+    }
+  };
 }
 
 /** Shared desktop DOM selection observer with Escape-safe keyup filtering and automatic scroll/collapse dismissal. */
@@ -55,37 +101,11 @@ export function useDomSelectionAction<T>(
     const container = containerRef.current;
     if (container === null) return;
 
-    const update = () => {
-      setPending(readRef.current(container));
-    };
-    const onMouseUp = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest('[data-nc-selection-action]') !== null) {
-        return;
-      }
-      update();
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (!isSelectionModifyingKey(event)) return;
-      update();
-    };
-    const clear = () => setPending(null);
-    const onSelectionChange = () => {
-      const selection = window.getSelection();
-      if (selection === null || selection.isCollapsed || selection.toString().trim() === '') {
-        setPending(null);
-      }
-    };
-
-    document.addEventListener('mouseup', onMouseUp);
-    container.addEventListener('keyup', onKeyUp);
-    document.addEventListener('selectionchange', onSelectionChange);
-    document.addEventListener('scroll', clear, true);
-    return () => {
-      document.removeEventListener('mouseup', onMouseUp);
-      container.removeEventListener('keyup', onKeyUp);
-      document.removeEventListener('selectionchange', onSelectionChange);
-      document.removeEventListener('scroll', clear, true);
-    };
+    return observeSelectionSurface(container, {
+      onUpdate: () => setPending(readRef.current(container)),
+      onClear: () => setPending(null),
+      observeCollapsedDomSelection: true,
+    });
   }, [active, containerRef, setPending]);
 
   const dismiss = () => {

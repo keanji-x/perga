@@ -4,7 +4,7 @@ import { Decoration, EditorView, ViewPlugin, keymap, lineNumbers } from '@codemi
 import { standardKeymap } from '@codemirror/commands';
 import { githubDark, githubLight } from '@uiw/codemirror-theme-github';
 import { CopyCodeButton } from './copy-button.tsx';
-import { isSelectionModifyingKey } from '../selection-action/public.tsx';
+import { observeSelectionSurface } from '../selection-action/public.tsx';
 import { useState } from '../state/public.ts';
 import { useCodeLanguage } from './use-language.ts';
 import type { ReadOnlyCodeProps, ReadOnlyCodeSelection } from './types.ts';
@@ -116,34 +116,22 @@ export function ReadOnlyPane({ text, source, theme, highlightLines, highlightReq
     appliedExtensionsRef.current = initialExtensions;
     view.scrollDOM.dataset.ncCodeScroller = 'measuring';
     viewRef.current = view;
-    const emitSelection = () => {
-      if (onSelectionChangeRef.current === undefined) return;
-      onSelectionChangeRef.current(readCodeMirrorSelection(view));
-    };
-    const onMouseUp = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest('[data-nc-selection-action]') !== null) return;
-      if (onSelectionChangeRef.current === undefined) return;
-      // Only emit when the selection lives inside this editor's content, never toolbar/gutters.
-      const domSelection = window.getSelection();
-      if (domSelection !== null && !domSelection.isCollapsed && domSelection.rangeCount > 0) {
-        const range = domSelection.getRangeAt(0);
-        if (!view.contentDOM.contains(range.startContainer) || !view.contentDOM.contains(range.endContainer)) {
-          onSelectionChangeRef.current(null);
-          return;
+    const stopObservingSelection = observeSelectionSurface(view.contentDOM, {
+      onUpdate: () => {
+        if (onSelectionChangeRef.current === undefined) return;
+        // Only emit when the selection lives inside this editor's content, never toolbar/gutters.
+        const domSelection = window.getSelection();
+        if (domSelection !== null && !domSelection.isCollapsed && domSelection.rangeCount > 0) {
+          const range = domSelection.getRangeAt(0);
+          if (!view.contentDOM.contains(range.startContainer) || !view.contentDOM.contains(range.endContainer)) {
+            onSelectionChangeRef.current(null);
+            return;
+          }
         }
-      }
-      emitSelection();
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (!isSelectionModifyingKey(event)) return;
-      emitSelection();
-    };
-    const onScroll = () => {
-      onSelectionChangeRef.current?.(null);
-    };
-    document.addEventListener('mouseup', onMouseUp);
-    view.contentDOM.addEventListener('keyup', onKeyUp);
-    document.addEventListener('scroll', onScroll, true);
+        onSelectionChangeRef.current(readCodeMirrorSelection(view));
+      },
+      onClear: () => onSelectionChangeRef.current?.(null),
+    });
     view.requestMeasure({
       read: () => undefined,
       write(_measured, measuredView) {
@@ -151,9 +139,7 @@ export function ReadOnlyPane({ text, source, theme, highlightLines, highlightReq
       },
     });
     return () => {
-      document.removeEventListener('mouseup', onMouseUp);
-      view.contentDOM.removeEventListener('keyup', onKeyUp);
-      document.removeEventListener('scroll', onScroll, true);
+      stopObservingSelection();
       onSelectionChangeRef.current?.(null);
       viewRef.current = null;
       appliedExtensionsRef.current = null;

@@ -36,7 +36,7 @@ function PreviewProse({ markdown, referenceContext, ...options }: ProseOptions &
 
 /** The rendered half consumes prepared syntax; admission and live callbacks remain current. */
 export function PreparedProseBlock({
-  prepared, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
+  prepared, trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
   referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines,
 }: ProseOptions & Readonly<{ prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange }>) {
   const { result } = prepared;
@@ -57,7 +57,7 @@ export function PreparedProseBlock({
   if (result.status === 'failed') return prose(<><pre className={proseClasses.raw}>{prepared.source}</pre>{sourceInsertion?.content}</>);
   const { ast, headingIds } = result;
   if (ast.children.length === 0) return sourceInsertion?.content ?? null;
-  const context: ReportTextContext = { onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
+  const context: ReportTextContext = { trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
     linkPreview, referenceRepository, destinationMode };
   const last = ast.children.length - 1;
   const selected = Math.min(sourceInsertion?.position?.markdownBlock ?? last, last);
@@ -110,6 +110,7 @@ export function PreparedProseBlock({
 
 export type ReportTextContext = Readonly<{
   destinationMode?: 'interactive' | 'inert';
+  trackId?: string;
   referenceRepository: ReferenceRepository | null;
   onOpenLink?: (target: ReportLinkTarget) => void;
   onOpenFileLink?: (target: ReportFileLinkTarget) => void;
@@ -202,7 +203,7 @@ function Destination({ destination, label, body, image = false, context }: {
   const ref = parsePergaRef(destination);
   if (ref !== null) {
     if (ref.kind === 'report' && !image) {
-      const trackId = ref.trackId ?? linkPreview?.trackId;
+      const trackId = ref.trackId ?? context.trackId ?? linkPreview?.trackId;
       if (trackId !== undefined && (onOpenLink !== undefined || linkPreview !== undefined)) {
         const target: ReportLinkTarget = { trackId, blockId: ref.blockId ?? null };
         const open = onOpenLink === undefined ? undefined : () => onOpenLink(target);
