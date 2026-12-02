@@ -69,5 +69,24 @@ function MarkdownScrollTarget({ layerRef, text, highlightLines, openRequest, res
     container.scrollTop = Math.max(0, container.scrollTop + targetRect.top - containerRect.top - offset);
   }, [layerRef, highlightLines, openRequest, text, restoreScroll]);
 
+  // File watches can update the text while reading. Only a navigation starts a new cue.
+  useLayoutEffect(() => {
+    const container = layerRef.current;
+    if (container === null || restoreScroll || highlightLines === undefined) return;
+    const target = container.querySelector<HTMLElement>('[data-nc-markdown-highlight]');
+    if (target === null) return;
+    container.setAttribute('data-nc-markdown-arrival', '');
+    const clear = () => container.removeAttribute('data-nc-markdown-arrival');
+    const cue = target.getAnimations?.()[0];
+    if (cue === undefined) { clear(); return; }
+    cue.onfinish = clear;
+    cue.oncancel = clear;
+    return () => {
+      cue.onfinish = null;
+      cue.oncancel = null;
+      clear();
+    };
+  }, [layerRef, highlightLines, openRequest, restoreScroll]);
+
   return children;
 }
