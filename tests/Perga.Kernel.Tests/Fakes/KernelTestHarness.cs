@@ -1712,6 +1712,7 @@ internal sealed class FakeTerminalBridgeClient : ITerminalBridgeClient
     public ConcurrentQueue<string> KillCalls { get; } = new();
 
     public Func<TermObserveRequest, TermObserveResult>? ObserveHandler { get; set; }
+    public TerminalBridgeException? KillFailure { get; set; }
 
     public Task<TermEnsureResult> EnsureAsync(TermEnsureRequest req, CancellationToken ct)
     {
@@ -1743,7 +1744,7 @@ internal sealed class FakeTerminalBridgeClient : ITerminalBridgeClient
     public Task KillAsync(string terminalId, int graceMs = 2000, CancellationToken ct = default)
     {
         KillCalls.Enqueue(terminalId);
-        return Task.CompletedTask;
+        return KillFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
     public Uri GetWebSocketRelayUri(string terminalId) =>

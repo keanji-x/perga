@@ -198,11 +198,20 @@ public sealed partial class TrackActor
                 }
             }, ct).ConfigureAwait(false);
 
-            await actor.EffectiveTerminalClient.KillAsync(terminalId, graceMs, ct).ConfigureAwait(false);
+            var terminalWasMissing = false;
+            try
+            {
+                await actor.EffectiveTerminalClient.KillAsync(terminalId, graceMs, ct).ConfigureAwait(false);
+            }
+            catch (TerminalBridgeException ex) when (ex.IsTerminalNotFound)
+            {
+                // A restarted bridge can lose the terminal while its record is still stored.
+                terminalWasMissing = true;
+            }
 
             return await actor.EnqueueAsync(async _ =>
             {
-                if (!_terminals.Remove(terminalId, out var existing))
+                if (!_terminals.TryGetValue(terminalId, out var existing))
                 {
                     throw KernelException.NotFound($"Terminal '{terminalId}' not found on track '{actor.TrackId}'.");
                 }
@@ -211,7 +220,7 @@ public sealed partial class TrackActor
                 var closed = existing with
                 {
                     Status = TerminalStatus.Exited,
-                    ExitCode = existing.ExitCode ?? 0,
+                    ExitCode = existing.ExitCode ?? (terminalWasMissing ? null : 0),
                     ExitedAtMs = existing.ExitedAtMs ?? now
                 };
 
@@ -241,6 +250,7 @@ public sealed partial class TrackActor
 
                 await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
                 await actor._store.DeleteTerminalAsync(actor.TrackId, terminalId, evt, ct).ConfigureAwait(false);
+                _terminals.Remove(terminalId);
                 await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, ct).ConfigureAwait(false);
                 return closed;
             }, ct).ConfigureAwait(false);
