@@ -138,17 +138,14 @@ describe('Drawer', () => {
 
   it('puts the footer outside the scrolling body', () => {
     open({ footer: <form aria-label="composer" /> });
-    const bodyInner = screen.getByText('the transcript').parentElement;
-    const scroll = bodyInner?.parentElement;
     const drawer = screen.getByRole('complementary');
-    /* The controls float over the scroller as a sibling, so the body is its only child. */
-    expect(scroll?.firstElementChild).toBe(bodyInner);
-    expect(scroll?.childElementCount).toBe(1);
-    expect(scroll?.parentElement).toBe(drawer);
+    expect(screen.getByText('the transcript').closest('[data-nc-drawer-scroll]'))
+      .toBe(drawer.querySelector('[data-nc-drawer-scroll]'));
     expect(screen.getByRole('button', { name: 'Close conversation' }).closest('[data-nc-drawer-scroll]'))
       .toBeNull();
-    expect(scroll?.hasAttribute('data-nc-drawer-scroll')).toBe(true);
-    expect(screen.getByLabelText('composer').parentElement).toBe(drawer);
+    const composer = screen.getByRole('form', { name: 'composer' });
+    expect(composer.closest('[data-nc-drawer]')).toBe(drawer);
+    expect(composer.closest('[data-nc-drawer-scroll]')).toBeNull();
   });
 
   it('restores focus to the opener when it closes', () => {

@@ -18,13 +18,21 @@
   /* Keep the label aligned with tool rows as the root font size grows. */
   .heading { display: inline-flex; align-items: center; gap: var(--space-2); min-inline-size: 0; max-inline-size: 100%; }
   .leading { display: inline-flex; align-items: center; justify-content: center; flex: none; inline-size: var(--glyph); block-size: var(--glyph); }
+  /* Match the heading gap when metadata follows a standalone icon. */
+  .leading:only-child { margin-inline-end: var(--space-1); }
   .label { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--font-step-1-size); font-weight: var(--weight-normal); color: var(--text-3); }
   .warning .label { color: var(--warn-text); }
   .error .label { color: var(--error-text); }
   .clock { color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .timestamp { color: var(--text-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .state button[aria-expanded] { min-block-size: var(--control-h); }
-  .state button[aria-expanded] > span > svg { inline-size: var(--glyph-meta); block-size: var(--glyph-meta); }
+  .state button[aria-expanded] { min-block-size: var(--control-h); gap: var(--space-2); }
+  .state button[aria-expanded] > span:first-child {
+    align-items: center;
+    justify-content: center;
+    inline-size: var(--glyph);
+    block-size: var(--glyph);
+  }
+  .state button[aria-expanded] > span:first-child > svg { inline-size: var(--glyph-meta); block-size: var(--glyph-meta); }
   .detailSep { color: var(--text-3); opacity: 0.6; }
   .detailItem { color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .actions {

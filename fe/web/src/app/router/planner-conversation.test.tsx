@@ -557,10 +557,10 @@ it('ticks the meta row from the run response\'s running turn', async () => {
       await openConversationWithTurns();
       const meta = () => screen.getByRole('status', { name: 'Current response status' });
       const duration = () => meta().querySelector('[data-nc-meta-duration]')?.textContent ?? null;
-      await waitFor(() => expect(duration()).toBe('· 18s'));
+      await waitFor(() => expect(duration()).toBe('18s'));
       expect(meta().textContent).toContain('Working…');
       act(() => { vi.advanceTimersByTime(2_000); });
-      expect(duration()).toBe('· 20s');
+      expect(duration()).toBe('20s');
       /* The refreshed lastTurn owns the clock, including a corrected start time. */
       elapsed = 19_000;
       /* The refetched data reaches the store through TanStack's `setTimeout(0)` notify, which this clock does not fake. */
@@ -569,7 +569,7 @@ it('ticks the meta row from the run response\'s running turn', async () => {
         await new Promise((resolve) => { setTimeout(resolve, 0); });
       });
       act(() => { vi.advanceTimersByTime(1_000); });
-      expect(duration()).toBe('· 20s');
+      expect(duration()).toBe('20s');
     } finally {
       vi.useRealTimers();
     }

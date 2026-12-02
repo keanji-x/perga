@@ -44,7 +44,7 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
 }: MessageEntryProps) {
   return (
     <div
-      className={[styles.message, opens ? styles.exchange : '', mobile && author !== 'agent' ? mobileStyles.userTurn : ''].filter(Boolean).join(' ')}
+      className={[opens ? styles.exchange : '', mobile && author !== 'agent' ? mobileStyles.userTurn : ''].filter(Boolean).join(' ')}
       data-nc-entry={entryKey}
       {...(opens ? { 'data-nc-exchange': id } : {})}
     >

@@ -232,7 +232,7 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
           {frame.children}
         </div>
       </div>
-      {frame.footer}
+      {frame.footer != null && <div className={styles.footer}>{frame.footer}</div>}
       {/* Last in the card so the first Tab off the container still lands on the header. Mounted only while open: the edge's lifetime is the drag's, so a close mid-drag ends it. */}
       {open && width !== undefined && !stacked && companion === undefined && parentResizeGroup === null
         && <ResizeEdge resize={width} panelRef={panelFrameRef} scrollRef={scrollRef} group={resizeGroup} />}
