@@ -52,6 +52,13 @@ import {
 type ReportLinkTarget
 } from '../../../../core/domain/report.ts';
 import {
+  describePergaRef,
+  pergaRefKey,
+  serializeMessageWithRefs,
+  type PergaRef,
+} from '../../../../core/domain/perga-ref.ts';
+import { revealReportAnchor } from '../../features/report/anchor/public.ts';
+import {
 toTrack
 } from '../../../../core/domain/track.ts';
 import { ConversationSwitcherSheet } from '../../features/chat/dock/conversation-switcher-sheet.tsx';
@@ -77,6 +84,7 @@ PlannerAttachButton,usePlannerAttachments,
 type AttachmentDraft,
 } from '../../features/planner/attachments.tsx';
 import { ComposerAttachmentStrip } from '../../ui/composer-attachments/public.tsx';
+import { ComposerRefStrip } from '../../ui/ref-chip/public.tsx';
 import { useCommittedCallback } from '../../ui/state/committed-callback.ts';
 import { useState } from '../../ui/state/public.ts';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
@@ -85,6 +93,7 @@ useConversationAttachments,
 useConversationCommands,
 useConversationDraft,
 useConversationAttachmentError,
+useConversationRefs,
 type ConversationDraftId
 } from '../conversations/public.tsx';
 import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
@@ -103,6 +112,7 @@ useTrackFileNavigation
 
 import type { ConversationPanelOptions,ConversationPanelSource } from './conversation-panel-contract.ts';
 const NO_ASKS: readonly OpenAsk[] = Object.freeze([]);
+const NO_DRAFT_REFS: readonly PergaRef[] = Object.freeze([]);
 export function useConversationPane(
   transport: ApiTransportPort,
   unauthorized: UnauthorizedChannel,
@@ -201,6 +211,7 @@ export function useConversationPane(
        so closing keeps them and switching shows the other conversation's own. */
   const composerId = scope?.cardId ?? null;
   const heldAttachments = useConversationAttachments(composerId);
+  const heldRefs = useConversationRefs(composerId);
   const attachmentError = useConversationAttachmentError(composerId);
   const scopeTrackId = scope?.id;
   useEffect(() => {
@@ -244,6 +255,19 @@ export function useConversationPane(
     if (owner === fileScopeId && openTrackFile !== undefined) openTrackFile(target);
     else openChatWorkspaceFile(owner, target.path, target);
   }, [openChatWorkspaceFile, fileScopeId, openTrackFile]);
+  const openMessageRef = useCallback((ref: PergaRef) => {
+    if (ref.kind === 'report') {
+      const targetTrackId = ref.trackId ?? imageTrackId ?? fileScopeId;
+      openChatLink({ trackId: targetTrackId, blockId: ref.blockId ?? null });
+      if (ref.blockId !== undefined && ref.blockId !== '' && targetTrackId === fileScopeId) {
+        revealReportAnchor(ref.blockId);
+      }
+      return;
+    }
+    if (ref.kind === 'file') {
+      openChatFile(imageTrackId ?? fileScopeId, { path: ref.path, line: ref.line, endLine: ref.endLine });
+    }
+  }, [fileScopeId, imageTrackId, openChatFile, openChatLink]);
   const chatLinks = useConversationLinks({ transport, unauthorized, conversationId: openRowId, trackId: imageTrackId,
     root: imageRoot, files: conversationFiles, onOpenLink: openChatLink, onOpenFile: openChatFile });
   const open = store.conversations.find((conversation) => conversation.id === openRowId) ?? null;
@@ -364,8 +388,39 @@ export function useConversationPane(
     if (sent !== null) setSubmission((previous) => ({ conversationId: args[0], request: (previous?.request ?? 0) + 1 }));
     return sent;
   });
+  const activeDraftRefs = draftOpen
+    ? (draft?.refs ?? NO_DRAFT_REFS)
+    : existingId !== null
+      ? heldRefs
+      : NO_DRAFT_REFS;
+  const activeDraftRefItems = useMemo(() => activeDraftRefs.map(describePergaRef), [activeDraftRefs]);
+  const removeDraftRef = useCallback((id: string) => {
+    if (draftOpen && draft !== null) {
+      if (draftLocked) return;
+      registry.editDraft(draft, (current) => {
+        const currentRefs = current.refs ?? NO_DRAFT_REFS;
+        const next = currentRefs.filter((item) => pergaRefKey(item) !== id);
+        return next.length === currentRefs.length ? current : { ...current, refs: next.length > 0 ? next : undefined };
+      });
+      return;
+    }
+    if (existingId === null) return;
+    editComposer(existingId, (current) => {
+      const currentRefs = current.refs ?? NO_DRAFT_REFS;
+      const next = currentRefs.filter((item) => pergaRefKey(item) !== id);
+      return next.length === currentRefs.length ? current : { ...current, refs: next };
+    });
+  }, [draftOpen, draft, draftLocked, registry, existingId, editComposer]);
+  const openDraftRefById = useCallback((id: string) => {
+    const found = activeDraftRefs.find((item) => pergaRefKey(item) === id);
+    if (found !== undefined) openMessageRef(found);
+  }, [activeDraftRefs, openMessageRef]);
   const sendText = useCommittedCallback(existingId, (text: string) => {
-    if (open === null || submitMessage(open.id, text, attachments.items, true) === null) return false;
+    if (open === null) return false;
+    const refs = registry.composerOf(open.id).refs ?? NO_DRAFT_REFS;
+    const payload = refs.length > 0 ? serializeMessageWithRefs(refs, text) : text;
+    if (submitMessage(open.id, payload, attachments.items, true) === null) return false;
+    if (refs.length > 0) editComposer(open.id, (current) => ({ ...current, refs: NO_DRAFT_REFS }));
     options?.onAdmittedMessage?.(open.id);
     return true;
   });
@@ -402,9 +457,9 @@ export function useConversationPane(
   const pendingMessages = useMemo(() => <PendingQueue key={existingId}
     entries={store.pendingQueue} pendingInputCount={0} overflow={0} sending={store.pendingSends} queueDisplayAccounting={store.queueDisplayAccounting}
     busy={!threadPresented || store.sending || store.queueWriteOut || store.readonlyReason !== null} onDelete={deleteQueuedEntry}
-    onPresenceChange={pendingPresenceChanged} onSteer={canSteer ? steerQueuedEntry : undefined} />,
+    onPresenceChange={pendingPresenceChanged} onSteer={canSteer ? steerQueuedEntry : undefined} onOpenRef={openMessageRef} />,
   [existingId, threadPresented, store.pendingQueue, store.pendingSends, store.queueDisplayAccounting, store.sending, store.queueWriteOut, store.readonlyReason,
-    deleteQueuedEntry, pendingPresenceChanged, canSteer, steerQueuedEntry]);
+    deleteQueuedEntry, pendingPresenceChanged, canSteer, steerQueuedEntry, openMessageRef]);
   const scopePermissionModes = useMemo(
     () => permissionModesForProvider(managedProvidersQuery.data, activeProvider),
     [managedProvidersQuery.data, activeProvider],
@@ -537,6 +592,51 @@ export function useConversationPane(
     requestComposerFocus(conversation.id);
     setOpenTarget({ kind: 'row', id: conversation.id });
   });
+  const addDraftRef = useCommittedCallback(sourceScopeId, (ref: PergaRef) => {
+    const refKey = pergaRefKey(ref);
+    const appendRef = (currentRefs: readonly PergaRef[] | undefined): readonly PergaRef[] => {
+      const existing = currentRefs ?? NO_DRAFT_REFS;
+      return existing.some((item) => pergaRefKey(item) === refKey) ? existing : [...existing, ref];
+    };
+    const appendToExisting = (conversationId: string) => {
+      editComposer(conversationId, (current) => {
+        const nextRefs = appendRef(current.refs);
+        return nextRefs === current.refs ? current : { ...current, refs: nextRefs };
+      });
+    };
+    const appendToDraft = (targetDraft: NonNullable<typeof draft>) => {
+      if (targetDraft.creating || targetDraft.submitted !== null) return;
+      registry.editDraft(targetDraft, (current) => {
+        if (current.creating || current.submitted !== null) return current;
+        const nextRefs = appendRef(current.refs);
+        return nextRefs === current.refs ? current : { ...current, refs: nextRefs };
+      });
+    };
+
+    if (open !== null) {
+      options?.onPresent?.();
+      requestComposerFocus(open.id);
+      appendToExisting(open.id);
+      return;
+    }
+    if (draftOpen && draft !== null) {
+      options?.onPresent?.();
+      setComposerFocusRequest((count) => count + 1);
+      appendToDraft(draft);
+      return;
+    }
+    const preferred = rows.find((row) => row.isLead && row.archivedAt == null)
+      ?? rows.find((row) => row.archivedAt == null)
+      ?? rows[0];
+    if (preferred !== undefined) {
+      openConversation(preferred);
+      appendToExisting(preferred.id);
+      return;
+    }
+    start();
+    const created = registry.draftOf(sourceScopeId);
+    if (created !== null) appendToDraft(created);
+  });
   const unreadIds = useMemo(() => new Set(rows.filter(row => receipts.isUnread('conversation', row.id,
     row.lastTurnCompletedAt ?? null)).map(row => row.id)), [rows, receipts]);
   const currentId = open?.id ?? dockRowId;
@@ -596,11 +696,22 @@ export function useConversationPane(
               commands={paneCommands}
               onSend={sendText}
               canQueueWhileRunning={composerView.canQueueWhileRunning}
-              allowEmptyText={!editingQueue && composerAttachments.items.length > 0}
+              allowEmptyText={!editingQueue && (composerAttachments.items.length > 0 || activeDraftRefs.length > 0)}
+              emptyTextSendLabel={composerAttachments.items.length === 0 && activeDraftRefs.length > 0 ? 'Send quote' : 'Send image'}
               onFiles={editingQueue || !composerView.attachmentsSupported || composerView.sendBlocked || draftOnly
                 ? undefined : composerAttachments.attach}
-              /* Questions and attachments belong to the composer; waiting messages follow the running status. */
-              drawer={<ComposerAttachmentStrip items={composerAttachments.items} error={composerAttachments.error} onRemove={composerAttachments.remove} />}
+              /* Questions, quoted references, and attachments belong to the composer; waiting messages follow the running status. */
+              drawer={(
+                <>
+                  <ComposerRefStrip
+                    items={activeDraftRefItems}
+                    onOpen={openDraftRefById}
+                    onRemove={removeDraftRef}
+                    disabled={editingQueue || replacing}
+                  />
+                  <ComposerAttachmentStrip items={composerAttachments.items} error={composerAttachments.error} onRemove={composerAttachments.remove} />
+                </>
+              )}
               /* Renders nothing until the harness has reported a usage frame. */
               sendAdornment={mobileSheet ? undefined : <ContextRing usage={composerView.contextUsage} />}
               /* `stopping` keeps Stop shown while the interrupt is in flight; `interrupt()`
@@ -626,7 +737,7 @@ export function useConversationPane(
             />
   ), [existingId, mobileSheet, panePresented, composerFocusFor, composerFocusRequest, changeComposer, composerView, draftOnly,
     paneCommands, composerStop, replacing, editingQueue,
-    sendText, composerAttachments, mentionTrigger, sessionConfigurationControls, mobileMetaBar, mobileRoleSlot]);
+    sendText, composerAttachments, activeDraftRefs.length, activeDraftRefItems, openDraftRefById, removeDraftRef, mentionTrigger, sessionConfigurationControls, mobileMetaBar, mobileRoleSlot]);
 
   const { actionArea, mcpNotice, changeArchive } = useConversationActionArea({ open, options, store, shownComposer, existingId,
     conversationAsks, conversationApprovals, decideApproval, answerAsk, retrySend, focusComposer });
@@ -715,13 +826,28 @@ export function useConversationPane(
               const modelDisabled = draftLocked;
               return (
                 /* Initial submit hands words to the held draft, including refusal; only recovery uses the takeover boolean. */
-                <ConversationComposer commands={conversationCommands({ terminal: onTerminal, openFile: source.openFileCommand, compactViewport: compactComposer, newConversation: allowNewConversation ? startAnother : undefined })} target={{ kind: 'scope', id: sourceScopeId }} layout={mobileSheet ? 'mobile' : 'standard'} disabled={creating} sendWaiting={creating} onSend={text => { sendDraft(text); }}
+                <ConversationComposer commands={conversationCommands({ terminal: onTerminal, openFile: source.openFileCommand, compactViewport: compactComposer, newConversation: allowNewConversation ? startAnother : undefined })} target={{ kind: 'scope', id: sourceScopeId }} layout={mobileSheet ? 'mobile' : 'standard'} disabled={creating} sendWaiting={creating} onSend={text => {
+                  const refs = draft.refs ?? NO_DRAFT_REFS;
+                  const payload = refs.length > 0 ? serializeMessageWithRefs(refs, text) : text;
+                  sendDraft(payload);
+                }}
                   focusOnMount={panePresented} focusRequest={composerFocusRequest} focusHandle={draftFocus.handle}
                   mentionTrigger={mentionTrigger}
                   changeText={setNewConversationText}
-                  allowEmptyText={draftAttachments.items.length > 0}
+                  allowEmptyText={draftAttachments.items.length > 0 || activeDraftRefs.length > 0}
+                  emptyTextSendLabel={draftAttachments.items.length === 0 && activeDraftRefs.length > 0 ? 'Send quote' : 'Send image'}
                   onFiles={draftLocked ? undefined : draftAttachments.attach}
-                  drawer={<ComposerAttachmentStrip items={draftAttachments.items} error={draftAttachments.error} onRemove={draftAttachments.remove} disabled={draftLocked} />}
+                  drawer={(
+                    <>
+                      <ComposerRefStrip
+                        items={activeDraftRefItems}
+                        onOpen={openDraftRefById}
+                        onRemove={removeDraftRef}
+                        disabled={draftLocked}
+                      />
+                      <ComposerAttachmentStrip items={draftAttachments.items} error={draftAttachments.error} onRemove={draftAttachments.remove} disabled={draftLocked} />
+                    </>
+                  )}
                   /* Menu membership and readiness come from the managed backend declarations. */
                   mobileMetaBar={mobileSheet ? (
                     <MobileConversationMetaBar
@@ -780,7 +906,7 @@ export function useConversationPane(
             {' '}Uses a snapshot of loaded text, not complete history. Choose the backend before sending.</p>
         )}
         {/* Keep the submitted draft visible after the composer clears its field. */}
-        {draftOpen && draft?.text != null && draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} />}
+        {draftOpen && draft?.text != null && draft.text !== '' && <OutgoingMessage speaker="you" text={draft.text} mobile={compactViewport} onOpenRef={openMessageRef} />}
         {draftOpen && draft?.submitted?.attachments?.length ? <MessageImages attachments={draft.submitted.attachments} /> : null}
         {open !== null && (
           <>
@@ -792,7 +918,7 @@ export function useConversationPane(
                           would be A's applied to B. */}
             {/* The shell can show the outgoing preview before the thread is admitted. */}
             {!threadPresented && outgoingPreview !== undefined && <>
-              {outgoingPreview.text !== '' && <OutgoingMessage speaker={outgoingPreview.author} text={outgoingPreview.text} mobile={compactViewport} renderMemoryMention={renderMemoryMention} />}
+              {outgoingPreview.text !== '' && <OutgoingMessage speaker={outgoingPreview.author} text={outgoingPreview.text} mobile={compactViewport} renderMemoryMention={renderMemoryMention} onOpenRef={openMessageRef} />}
               {outgoingPreview.attachments?.length ? <MessageImages attachments={outgoingPreview.attachments} /> : null}
             </>}
             {!threadPresented && hasPendingMessages && pendingMessages}
@@ -803,6 +929,7 @@ export function useConversationPane(
                 imageFiles={imageFiles}
                 renderLink={chatLinks.renderLink}
                 renderMemoryMention={renderMemoryMention}
+                onOpenRef={openMessageRef}
                 turns={openTurns} lastSessionTurn={store.lastTurn} sessionTurns={store.sessionTurns}
                 runtimeStatus={store.runtimeStatus}
                 runtimeTasks={store.runtimeTasks}
@@ -887,6 +1014,7 @@ export function useConversationPane(
     contextList,
     markAllRead: unreadIds.size === 0 ? undefined : markAllRead,
     openConversation,
+    addDraftRef,
     startConversation: start,
     requestRename,
     drawer: renderDrawer(),

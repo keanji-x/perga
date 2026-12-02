@@ -2,6 +2,7 @@ import { cloneElement, isValidElement, useMemo, type ReactNode } from 'react';
 import { prepareProse, preparePreviewProse, type PreparedProse, type PreviewReferenceContext } from './preparation.ts';
 import { selectMarkdownBlocksForLineRange, type LineRange } from '../../../../../core/domain/markdown-line-target.ts';
 import { parseReportLink, type ReportLinkTarget } from '../../../../../core/domain/report.ts';
+import { parseEntityLink, parseReportShorthandLink } from '../../../../../core/domain/perga-ref.ts';
 import { parseReportFileLink, reportFileNavigationPath, type ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
 import { parseReportSourceLink, type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { reportTextReferences, qualifiedReportFileReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
@@ -198,16 +199,26 @@ function Destination({ destination, label, body, image = false, context }: {
     <ReportLinkPreview destination={destination} resources={linkPreview} label={label}
       trigger={trigger} onOpen={onOpen} renderMarkdown={(text, basePath) => renderMarkdown(destination, text, basePath)} />
   );
-  const target = image ? null : parseReportLink(destination);
+  const shorthandTarget = image ? null : parseReportShorthandLink(destination);
+  const resolvedTrackId = linkPreview?.trackId;
+  const target: ReportLinkTarget | null = image
+    ? null
+    : shorthandTarget !== null && resolvedTrackId !== undefined
+      ? { trackId: resolvedTrackId, blockId: shorthandTarget.blockId }
+      : parseReportLink(destination);
   if (target !== null && (onOpenLink !== undefined || linkPreview !== undefined)) {
     const open = onOpenLink === undefined ? undefined : () => onOpenLink(target);
     return wrap({ kind: 'reference', destination, target },
-      (activate, dismiss) => <button type="button" className={styles.link} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+      (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind="report" onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
   }
   const sourceTarget = image ? null : parseReportSourceLink(destination);
   if (sourceTarget !== null) {
     return <ReportSourceLinkPreview target={sourceTarget} label={label} resources={linkPreview}
       onOpen={onOpenSourceLink}>{body}</ReportSourceLinkPreview>;
+  }
+  const entityTarget = image ? null : parseEntityLink(destination);
+  if (entityTarget !== null) {
+    return <span className={styles.entityRef} data-nc-ref-kind="entity" data-nc-entity-id={entityTarget.id} title={entityTarget.id}>{body}</span>;
   }
   const fileTarget = parseReportFileLink(destination);
   const path = fileTarget !== null && fileRoot !== undefined
@@ -215,12 +226,12 @@ function Destination({ destination, label, body, image = false, context }: {
   if (path !== null && fileTarget !== null && (onOpenFileLink !== undefined || linkPreview !== undefined)) {
     const open = onOpenFileLink === undefined ? undefined : () => onOpenFileLink({ ...fileTarget, path });
     return wrap({ kind: 'file', path },
-      (activate, dismiss) => <button type="button" className={styles.link} title={path} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
+      (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind={image ? undefined : 'file'} title={path} onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
   }
   const url = externalPreviewUrl(destination);
   if (url !== null) {
     return wrap({ kind: 'web', url, image: image || /\.(png|jpe?g|gif|webp|avif|svg)(?:[?#]|$)/i.test(url) },
-      (activate) => <button type="button" className={styles.link} onClick={activate}>{body}</button>);
+      (activate) => <button type="button" className={styles.link} data-nc-ref-kind="web" onClick={activate}>{body}</button>);
   }
   return body;
 }

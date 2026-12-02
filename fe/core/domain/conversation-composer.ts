@@ -1,20 +1,37 @@
 import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_TOTAL_ATTACHMENT_BYTES } from '../api/perga-v1.js';
 import { isUserConversationTurn, isPlannerTurnContext, type ConversationAttachment, type ConversationTurn, type TranscriptEntry } from './conversation.js';
 import { TOO_MANY_IMAGES, TOO_MANY_IMAGE_BYTES } from './conversation-commands.js';
+import { pergaRefKey, type PergaRef } from './perga-ref.js';
 
-/** What one conversation's composer holds: its words and image previews. */
-export type ComposerContent = Readonly<{ text: string; attachments: readonly ConversationAttachment[]; attachmentError?: string | null }>;
+const NO_COMPOSER_REFS: readonly PergaRef[] = Object.freeze([]);
 
-export const EMPTY_COMPOSER: ComposerContent = Object.freeze({ text: '', attachments: Object.freeze([]) });
+/** What one conversation's composer holds: its words, quoted refs, and image previews. */
+export type ComposerContent = Readonly<{
+  text: string;
+  attachments: readonly ConversationAttachment[];
+  refs?: readonly PergaRef[];
+  attachmentError?: string | null;
+}>;
+
+export const EMPTY_COMPOSER: ComposerContent = Object.freeze({
+  text: '',
+  attachments: Object.freeze([]),
+  refs: Object.freeze([]),
+});
 
 export function isComposerEmpty(content: ComposerContent): boolean {
-  return content.text.trim() === '' && content.attachments.length === 0;
+  return content.text.trim() === '' && content.attachments.length === 0 && (content.refs?.length ?? 0) === 0;
 }
 
-/** The same words and the same images, in order. */
+/** The same words, quoted refs, and images, in order. */
 export function isSameComposer(left: ComposerContent, right: ComposerContent): boolean {
-  return left.text === right.text && left.attachments.length === right.attachments.length
-    && left.attachments.every((image, index) => image.id === right.attachments[index].id);
+  const leftRefs = left.refs ?? NO_COMPOSER_REFS;
+  const rightRefs = right.refs ?? NO_COMPOSER_REFS;
+  return left.text === right.text
+    && left.attachments.length === right.attachments.length
+    && left.attachments.every((image, index) => image.id === right.attachments[index].id)
+    && leftRefs.length === rightRefs.length
+    && leftRefs.every((ref, index) => pergaRefKey(ref) === pergaRefKey(rightRefs[index]));
 }
 
 /**
@@ -83,6 +100,24 @@ export function withRefill(content: ComposerContent, refill: ComposerContent): C
     held.add(image.id);
     total += image.size;
   }
-  return { text, attachments: attachments.length === content.attachments.length ? content.attachments : attachments,
-    ...(attachmentError === undefined ? {} : { attachmentError }) };
+  const currentRefs = content.refs ?? NO_COMPOSER_REFS;
+  const refillRefs = refill.refs ?? NO_COMPOSER_REFS;
+  let mergedRefs: readonly PergaRef[] = currentRefs;
+  if (refillRefs.length > 0) {
+    const heldRefs = new Set(currentRefs.map(pergaRefKey));
+    const nextRefs = [...currentRefs];
+    for (const ref of refillRefs) {
+      const key = pergaRefKey(ref);
+      if (heldRefs.has(key)) continue;
+      heldRefs.add(key);
+      nextRefs.push(ref);
+    }
+    if (nextRefs.length !== currentRefs.length) mergedRefs = nextRefs;
+  }
+  return {
+    text,
+    attachments: attachments.length === content.attachments.length ? content.attachments : attachments,
+    ...(mergedRefs.length > 0 ? { refs: mergedRefs } : {}),
+    ...(attachmentError === undefined ? {} : { attachmentError }),
+  };
 }

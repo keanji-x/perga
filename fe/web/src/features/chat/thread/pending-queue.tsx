@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { PendingQueueEntry } from '../../../../../core/domain/conversation.ts';
 import type { PlannerQueueWriteOutcome } from '../../../../../core/domain/conversation-commands.ts';
 import { queueEntryIsAccounted, type QueueDisplayAccounting, type PendingQueueSend } from '../../../../../core/domain/conversation-outbox.ts';
+import type { PergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { MessageImages } from './message-images.tsx';
 import { OutgoingMessage } from './outgoing-message.tsx';
 import { MessageActions } from './message-actions.tsx';
@@ -26,6 +27,7 @@ export type PendingQueueProps = Readonly<{
   /** Includes the existing departing-row lifetime so an empty view cannot reposition its exit. */
   onPresenceChange?: (present: boolean) => void;
   onSteer?: (entry: PendingQueueEntry) => Promise<PlannerQueueWriteOutcome>;
+  onOpenRef?: (ref: PergaRef) => void;
 }>;
 const NO_SENDS: readonly PendingQueueSend[] = Object.freeze([]);
 /** The last refusal and which entry it was about. A `stale` refusal carries the revision the server reported, and the next write uses it: a retry re-sending `entry.rev` is guaranteed to lose again. */
@@ -71,7 +73,7 @@ function noticeStatus(outcome: PlannerQueueWriteOutcome): 'warning' | 'info' | '
 }
 
 
-export function PendingQueue({ entries, pendingInputCount, queueDisplayAccounting, sending = NO_SENDS, overflow, busy, onDelete, onPresenceChange, onSteer }: PendingQueueProps) {
+export function PendingQueue({ entries, pendingInputCount, queueDisplayAccounting, sending = NO_SENDS, overflow, busy, onDelete, onPresenceChange, onSteer, onOpenRef }: PendingQueueProps) {
   const mobile = useCompactViewport();
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [writing, setWriting] = useState(false);
@@ -133,7 +135,7 @@ export function PendingQueue({ entries, pendingInputCount, queueDisplayAccountin
                 <div className={styles.content}>
                   <div className={styles.line}>
                     <div data-nc-pending-entry-text="">
-                      {(current.text !== '' || !current.attachments?.length) && <OutgoingMessage speaker="unknown" text={current.text} mobile={mobile} edited={isEditing} />}
+                      {(current.text !== '' || !current.attachments?.length) && <OutgoingMessage speaker="unknown" text={current.text} mobile={mobile} edited={isEditing} onOpenRef={onOpenRef} />}
                       {current.attachments?.length ? <MessageImages attachments={current.attachments} /> : null}
                     </div>
                     <div className={styles.actions}>
@@ -156,7 +158,7 @@ export function PendingQueue({ entries, pendingInputCount, queueDisplayAccountin
           })}
           {sending.map(message => <div key={message.id} className={styles.sending} data-nc-pending-send={message.id}>
             <div>
-              {(message.text !== '' || !message.attachments?.length) && <OutgoingMessage speaker={message.author === 'you' ? 'you' : message.author === 'human' ? 'human' : 'unknown'} text={message.text} mobile={mobile} />}
+              {(message.text !== '' || !message.attachments?.length) && <OutgoingMessage speaker={message.author === 'you' ? 'you' : message.author === 'human' ? 'human' : 'unknown'} text={message.text} mobile={mobile} onOpenRef={onOpenRef} />}
               {message.attachments?.length ? <MessageImages attachments={message.attachments} /> : null}
             </div>
             <span className={styles.delivery} role="status">{message.delivery === 'queued' ? 'Queued' : message.delivery === 'failed' ? 'Not sent' : 'Sending…'}</span>

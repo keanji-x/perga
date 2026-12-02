@@ -1,12 +1,15 @@
-import { useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
 import type { LineRange } from '../../../../core/domain/markdown-line-target.ts';
+import { compactRefQuote, type FilePergaRef } from '../../../../core/domain/perga-ref.ts';
 import { fileParentDirectory } from '../../../../core/domain/report-file.ts';
-import { ReadOnlyCode } from '../../ui/code/public.tsx';
+import { ReadOnlyCode, type ReadOnlyCodeSelection } from '../../ui/code/public.tsx';
 import { usePortalLightbox } from '../../ui/lightbox/public.tsx';
 import { LoadingStatus } from '../../ui/loading-status/public.tsx';
+import { SelectionActionPopover, useCoarsePointer } from '../../ui/selection-action/public.tsx';
 import { useState } from '../../ui/state/public.ts';
+import { useCompactViewport } from '../../ui/viewport/public.ts';
 import { useFileResource, type FileResource } from './file-resource.ts';
 import { FileReadError } from './read-error.tsx';
 import styles from './workspace-file-view.module.css';
@@ -24,15 +27,18 @@ export type WorkspaceFileViewProps = Readonly<{
   initialSourceMode?: boolean;
   onSourceModeChange?: (sourceMode: boolean) => void;
   onOpened?: (path: string) => void;
+  onQuoteSelection?: (ref: FilePergaRef) => void;
   renderMarkdown?: (args: Readonly<{ text: string; basePath: string; highlightLines?: LineRange }>) => ReactNode;
 }>;
 
 /** Renders a file through the supplied port and releases its read and watch on unmount. */
 export function WorkspaceFileView({
   path, files, mode = 'full', live, resolveImagePath, line, endLine, openRequest, restoreScroll,
-  initialSourceMode, onSourceModeChange, onOpened, renderMarkdown,
+  initialSourceMode, onSourceModeChange, onOpened, onQuoteSelection, renderMarkdown,
 }: WorkspaceFileViewProps) {
   const full = mode === 'full';
+  const compactViewport = useCompactViewport();
+  const coarsePointer = useCoarsePointer();
   const resource = useFileResource(path, files, { renderPage: full, live, resolveImagePath, onOpened });
   const highlightLines = useMemo(() => line === undefined ? undefined : { start: line, end: endLine ?? line }, [line, endLine]);
   const ready = resource.kind !== 'loading' && resource.kind !== 'error';
@@ -43,6 +49,29 @@ export function WorkspaceFileView({
   const canToggleMarkdown = full && markdown !== undefined && highlightLines !== undefined;
   const showMarkdownSource = canToggleMarkdown && markdownSourceKey === jumpKey;
   const showMarkdown = markdown !== undefined && !showMarkdownSource;
+  const resolvedPath = resource.kind === 'loaded' ? resource.path : path;
+  const canQuoteCode = full && !compactViewport && !coarsePointer && onQuoteSelection !== undefined && !showMarkdown;
+  const [codeSelection, setCodeSelection] = useState<ReadOnlyCodeSelection | null>(null);
+  const codeSelectionRef = useRef<ReadOnlyCodeSelection | null>(null);
+  codeSelectionRef.current = codeSelection;
+  useEffect(() => {
+    setCodeSelection(null);
+  }, [path, showMarkdown, canQuoteCode, setCodeSelection]);
+  const handleCodeSelection = useCallback((selection: ReadOnlyCodeSelection | null) => {
+    setCodeSelection(selection);
+  }, [setCodeSelection]);
+  const dismissCodeSelection = useCallback(() => {
+    const current = codeSelectionRef.current;
+    codeSelectionRef.current = null;
+    current?.clear();
+    setCodeSelection(null);
+  }, [setCodeSelection]);
+  const activeCodeSelection = canQuoteCode ? codeSelection : null;
+  const codeLineMeta = activeCodeSelection === null
+    ? undefined
+    : activeCodeSelection.endLine > activeCodeSelection.line
+      ? `L${activeCodeSelection.line}–${activeCodeSelection.endLine}`
+      : `L${activeCodeSelection.line}`;
   const markdownToggle = canToggleMarkdown && <ViewToggle label="Markdown view" previewLabel="Preview"
     sourceMode={showMarkdownSource} className={showMarkdown ? styles.markdownViews : undefined}
     onChange={sourceMode => {
@@ -73,8 +102,28 @@ export function WorkspaceFileView({
         ? markdown({ text: resource.text, basePath: fileParentDirectory(resource.path) ?? '', highlightLines })
         : <div data-nc-workspace-file-source=""><ReadOnlyCode text={resource.text}
           source={{ kind: 'filename', value: full ? resource.path : path }} scrollHighlight={!restoreScroll}
-          highlightLines={highlightLines} highlightRequest={openRequest} wrapLines={showMarkdownSource} /></div>}
+          highlightLines={highlightLines} highlightRequest={openRequest} wrapLines={showMarkdownSource}
+          onSelectionChange={canQuoteCode ? handleCodeSelection : undefined} /></div>}
     </div>}
+    {activeCodeSelection !== null && onQuoteSelection !== undefined && (
+      <SelectionActionPopover
+        rect={activeCodeSelection.rect}
+        label="Comment"
+        meta={codeLineMeta}
+        onDismiss={dismissCodeSelection}
+        onAction={() => {
+          const quoted: FilePergaRef = {
+            kind: 'file',
+            path: resolvedPath,
+            line: activeCodeSelection.line,
+            endLine: activeCodeSelection.endLine,
+            quote: compactRefQuote(activeCodeSelection.text),
+          };
+          dismissCodeSelection();
+          onQuoteSelection(quoted);
+        }}
+      />
+    )}
   </div>;
 }
 

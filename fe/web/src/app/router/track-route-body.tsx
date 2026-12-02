@@ -29,6 +29,7 @@ import {
 agentSessionDtoToConversation
 } from '../../../../core/domain/conversation.ts';
 import type { ReportSourceLinkTarget } from '../../../../core/domain/report-source.ts';
+import type { FilePergaRef, ReportPergaRef } from '../../../../core/domain/perga-ref.ts';
 import type { ReportLinkTarget } from '../../../../core/domain/report.ts';
 import { trackTaskInventory } from '../../../../core/domain/track-task-inventory.ts';
 import {
@@ -339,6 +340,13 @@ export function TrackRouteBody({
     if (destination === undefined) { chat.startConversation(); return; }
     chat.openConversation(destination);
   };
+  const { addDraftRef } = chat;
+  const quoteReportSelection = useCallback((ref: ReportPergaRef) => {
+    addDraftRef(ref.trackId === undefined ? { ...ref, trackId: track.id } : ref);
+  }, [addDraftRef, track.id]);
+  const quoteFileSelection = useCallback((ref: FilePergaRef) => {
+    addDraftRef(ref);
+  }, [addDraftRef]);
   const hasPanelActivity = track.activitySources.some(source => source.state !== 'working' || source.kind === 'task_running');
   const emptyState = workspaceWaiting ? 'workspace-waiting'
     : track.working ? 'working'
@@ -362,6 +370,7 @@ export function TrackRouteBody({
         onOpenTrack={openRelatedTrack}
         onOpenWorker={id => { if (existingSessionIds.has(id)) registry.requestOpen(id, { focusComposer: false }); }}
         onOpenSourceLink={openReportSource}
+        onQuoteSelection={compactViewport || track.closedAt != null || fileViewer.path !== null ? undefined : quoteReportSelection}
         fileRoot={track.agentCwd}
         linkPreview={linkPreview}
         outlineEmpty={reportEmpty}
@@ -415,7 +424,12 @@ export function TrackRouteBody({
       recentFiles={fileViewer.recent}
       onOpenCard={workbench.reveal}
       onDeleteCard={terminalDeletion.request}
-      fileViewer={fileViewer.overlay({ sourceInsertion, linkPreview, onOpenSourceLink: openReportSource })}
+      fileViewer={fileViewer.overlay({
+        sourceInsertion,
+        linkPreview,
+        onOpenSourceLink: openReportSource,
+        onQuoteSelection: compactViewport || track.closedAt != null ? undefined : quoteFileSelection,
+      })}
       panel={mobilePanel}
       onOpenPanel={(kind) => { openPanel(track.id, kind); }}
       onClosePanel={() => { closePanel(track.id); }}

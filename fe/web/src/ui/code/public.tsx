@@ -11,7 +11,7 @@ export { resolveCodeLanguage, exceedsCodeHighlightLimits, CODE_HIGHLIGHT_LIMITS 
 export type { CodeSource } from './language.ts';
 export { useCodeLanguage } from './use-language.ts';
 
-export type { CodeTheme, ReadOnlyCodeProps } from './types.ts';
+export type { CodeTheme, ReadOnlyCodeProps, ReadOnlyCodeSelection } from './types.ts';
 
 function hostTheme(): CodeTheme {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';

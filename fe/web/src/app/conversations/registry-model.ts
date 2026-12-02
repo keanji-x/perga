@@ -2,6 +2,7 @@ import type { KeepConversationInputRequest, AgentProvider } from '../../../../co
 import type { Conversation, CreatedConversation, ModelSelection, SideConversation, ConversationAttachment, SubmittedConversationInput, TranscriptEntry } from '../../../../core/domain/conversation.ts';
 import type { ConversationOutboxOp, SendOp } from '../../../../core/domain/conversation-outbox.ts';
 import type { ComposerContent } from '../../../../core/domain/conversation-composer.ts';
+import type { PergaRef } from '../../../../core/domain/perga-ref.ts';
 
 export type ConversationOpenRequest = Readonly<{ id: string; focusComposer: boolean }>;
 
@@ -27,6 +28,7 @@ export type ConversationDraft = Readonly<{
   /** Original dispatched body and client display time; retries preserve this exact fact. */
   submitted: SubmittedConversationInput | null;
   attachments?: readonly ConversationAttachment[];
+  refs?: readonly PergaRef[];
   attachmentError?: string | null;
   /** The create/recovery chain for this key has not settled yet. */
   creating: boolean;

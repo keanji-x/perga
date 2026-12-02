@@ -107,9 +107,10 @@ export type ChatThreadProps = Readonly<{
   /** App supplies only href/children rendering; chat owns no destination policy. */
   renderLink?: ReplyLinkRenderer;
   renderMemoryMention?: import('./outgoing-message.tsx').MemoryMentionRenderer;
+  onOpenRef?: (ref: import('../../../../../core/domain/perga-ref.ts').PergaRef) => void;
 }>;
 
-export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
+export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, onOpenRef, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
   const compactViewport = useCompactViewport();
   // Observe the browser timezone on render; keep formatters stable for memoized rows.
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -302,7 +303,7 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
         attachments={turn.attachments} deliveryError={turn.deliveryError} messageStatus={turn.messageStatus} opens={opensExchange(turns, index)}
         gapLabel={opensAfterGap(turns, index) && index > 0 ? clockTime(gapClock, turn.atMs) : null}
         queued={isQueuedConversationTurn(turn)} edited={edited.has(turn.id)} replacement={turn.id === replacement}
-        density={density} imageFiles={imageFiles} renderLink={renderLink} renderMemoryMention={renderMemoryMention} copyText={copyText} />
+        density={density} imageFiles={imageFiles} renderLink={renderLink} renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} copyText={copyText} />
     );
   };
 
@@ -377,7 +378,7 @@ export function ChatComposer({
   onSend, onStop, commands = [], disabled = false, sendDisabled = false, sendWaiting = false, canQueueWhileRunning = false,
   editing, focusOnMount = false, focusRequest = 0,
   draft: controlledDraft, commandScope, footerActions, sendAdornment,
-  drawer, headerActions, allowEmptyText = false, mentionTrigger, onFiles, layout = 'standard', focusHandle,
+  drawer, headerActions, allowEmptyText = false, emptyTextSendLabel = 'Send image', mentionTrigger, onFiles, layout = 'standard', focusHandle,
   mobileMetaBar, mobileRoleSlot,
 }: {
   /** Hand over the words, or return `false` when they were not taken and stay in the field. Words of a send taken
@@ -416,8 +417,10 @@ export function ChatComposer({
   /** The composer's two slots, passed as nodes: `features-no-cross-domain` forbids importing `features/planner`. */
   drawer?: ReactNode;
   headerActions?: ReactNode;
-  /** Whether a send with no words is a real send (e.g., floating image attachments); a prop because the drawer is an opaque node. */
+  /** Whether a send with no words is a real send (e.g., floating image attachments or quoted refs); a prop because the drawer is an opaque node. */
   allowEmptyText?: boolean;
+  /** Label shown on the quick send control when sending with empty text. */
+  emptyTextSendLabel?: string;
   /** Files dropped or pasted into the field; the caller owns validation and draft previews. */
   onFiles?: (files: File[]) => void;
   /** The `@` menu (`useMentionTrigger`), present only where a Planner reads what is sent; the caller keeps it stable. */
@@ -557,7 +560,7 @@ export function ChatComposer({
   const canQueue = stopShown && canQueueWhileRunning && !sendDisabled;
   const showImageAction = imageOnly && (mobile ? canQueue : !stopShown || canQueueWhileRunning);
   const showQueueMessage = canQueue && !emptyText;
-  const sendDoorLabel = imageOnly ? 'Send image' : 'Queue message';
+  const sendDoorLabel = imageOnly ? emptyTextSendLabel : 'Queue message';
   const sendDoor = !sendWaiting && editing === undefined && (showImageAction || showQueueMessage) ? (
     <button
       type="button"

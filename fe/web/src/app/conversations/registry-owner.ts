@@ -46,7 +46,13 @@ function sameTurns(left: readonly TranscriptEntry[], right: readonly TranscriptE
 }
 
 function withComposer(state: ConversationSnapshot, id: string, value: ComposerContent): ConversationSnapshot {
-  const composers = put(state.composers, id, value.text === '' && value.attachments.length === 0 && value.attachmentError == null ? undefined : value);
+  const composers = put(
+    state.composers,
+    id,
+    value.text === '' && value.attachments.length === 0 && (value.refs?.length ?? 0) === 0 && value.attachmentError == null
+      ? undefined
+      : value,
+  );
   return composers === state.composers ? state : { ...state, composers };
 }
 

@@ -8,6 +8,7 @@ import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { listTrackWorkspaceDirectoryOperation } from '../../../../core/domain/fs.ts';
 import { createQuickOpenFileIndex, quickOpenDirectoryEntries, quickOpenFileEntries, quickOpenQuery } from '../../../../core/domain/quick-open.ts';
 import { isAbsoluteFilePath, joinFilePath, parseFileLine, parseFileOpenInput, type ReportFileLinkTarget } from '../../../../core/domain/report-file.ts';
+import type { FilePergaRef } from '../../../../core/domain/perga-ref.ts';
 import { normalizeWorkspaceDisplayPath } from '../../../../core/domain/report-file-layout.ts';
 import { FileLayoutNav } from '../../features/files/layout-nav/public.tsx';
 import { QuickOpen } from '../../features/files/quick-open/public.tsx';
@@ -88,12 +89,20 @@ function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery
     emptyMessage={emptyMessage} onOpen={onOpen} onClose={onClose} />;
 }
 
-type MarkdownOptions = Pick<ReportDocumentProps, 'linkPreview' | 'onOpenSourceLink' | 'sourceInsertion'>;
+type MarkdownOptions = Pick<ReportDocumentProps, 'linkPreview' | 'onOpenSourceLink' | 'sourceInsertion'> & Readonly<{
+  onQuoteSelection?: (ref: FilePergaRef) => void;
+}>;
 type MarkdownContent = Parameters<NonNullable<WorkspaceFileViewProps['renderMarkdown']>>[0];
 
-export function WorkspaceMarkdownDocument({ text, basePath, highlightLines, ...props }: MarkdownContent & MarkdownOptions & Pick<ReportDocumentProps, 'fileRoot' | 'onOpenFileLink'>) {
+export function WorkspaceMarkdownDocument({ text, basePath, highlightLines, filePath, onQuoteSelection, ...props }: MarkdownContent & Omit<MarkdownOptions, 'onQuoteSelection'> & Pick<ReportDocumentProps, 'fileRoot' | 'onOpenFileLink'> & Readonly<{
+  filePath?: string;
+  onQuoteSelection?: (ref: FilePergaRef) => void;
+}>) {
   const report = useMemo(() => ({ summary: '', body: text, blocks: null }), [text]);
-  return <ReportDocument {...props} report={report} empty={null} fileBasePath={basePath} highlightLines={highlightLines} />;
+  return <ReportDocument {...props} report={report} empty={null} fileBasePath={basePath} highlightLines={highlightLines}
+    onQuoteSelection={onQuoteSelection === undefined || filePath === undefined ? undefined : (quoted) => {
+      onQuoteSelection({ kind: 'file', path: filePath, ...(quoted.quote !== undefined ? { quote: quoted.quote } : {}) });
+    }} />;
 }
 
 export function useTrackFileViewer({ trackId, fileRoot, alias, transport, unauthorized, recentFiles }: Readonly<{
@@ -185,7 +194,8 @@ export function useTrackFileViewer({ trackId, fileRoot, alias, transport, unauth
       render: hasBackFocus => <WorkspaceFileOverlay key={path} {...view} path={path} {...parseFileLine(line)}
         silent={silent} openRequest={openRequest} files={files} wide onClose={close} hasBackFocus={hasBackFocus}
         onOpened={canonical => { setResolved({ requested: path, canonical }); remember(canonical); }}
-        renderMarkdown={args => <WorkspaceMarkdownDocument {...args} {...markdown} fileRoot={fileRoot} onOpenFileLink={open} />} />,
+        onQuoteSelection={markdown.onQuoteSelection}
+        renderMarkdown={args => <WorkspaceMarkdownDocument {...args} {...markdown} filePath={displayPath} fileRoot={fileRoot} onOpenFileLink={open} />} />,
     };
   }
 
