@@ -47,40 +47,35 @@ export function SettingsSection({ title, headingAction, meta, busy, children }: 
   );
 }
 
-export function SettingsList({ children }: Readonly<{ children: ReactNode }>) {
-  return <List hasDividers>{children}</List>;
+export function SettingsList({ children, className }: Readonly<{ children: ReactNode; className?: string }>) {
+  return <List hasDividers className={className}>{children}</List>;
 }
 
 /** Inline status mark with a dot shared across Planners and About. */
-export function SettingStatus({ label, variant }: Readonly<{
+export function SettingStatus({ label, variant, className }: Readonly<{
   label: string;
   variant: 'success' | 'warning' | 'neutral';
+  className?: string;
 }>) {
   return (
-    <span className={styles.statusIndicator} data-nc-status-tone={variant}>
+    <span className={[styles.statusIndicator, className].filter(Boolean).join(' ')} data-nc-status-tone={variant}>
       <StatusDot tone={variant === 'warning' ? 'attention' : variant} />
       <span>{label}</span>
     </span>
   );
 }
 
-export function SettingRow({
-  title, description, startContent, control, stackControlOnMobile = true,
-}: Readonly<{
+export function SettingRow({ title, description, control }: Readonly<{
   title: ReactNode;
   /** One sentence. Omitted when the title already says everything. */
   description?: ReactNode;
-  /** An icon or other visual before the title. */
-  startContent?: ReactNode;
   control: ReactNode;
-  stackControlOnMobile?: boolean;
 }>) {
   return (
     <ListItem
-      className={`${styles.row} ${stackControlOnMobile ? styles.controlRow : ''}`}
+      className={`${styles.row} ${styles.controlRow}`}
       label={<span className={styles.rowTitle}>{title}</span>}
       description={description}
-      startContent={startContent}
       endContent={control}
     />
   );

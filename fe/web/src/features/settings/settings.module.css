@@ -89,7 +89,7 @@
     padding-block: var(--space-3);
   }
 
-  .rowTitle { font-weight: var(--weight-medium); }
+  .rowTitle, .providerName { font-weight: var(--weight-medium); }
 
   .selectorSlot {
     inline-size: 10.5rem;
@@ -152,29 +152,63 @@
     color: var(--warn-text);
   }
 
+  .providerList {
+    display: grid;
+    grid-template-columns:
+      [icon] max-content
+      [name] minmax(min-content, max-content)
+      [status] max-content
+      [detail] minmax(0, auto);
+    column-gap: var(--space-3);
+  }
+
+  .providerRow {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: var(--space-half) normal;
+    align-items: start;
+  }
+
   .providerIcon {
+    grid-area: 1 / icon;
     display: inline-flex;
     align-items: center;
     block-size: var(--type-ui-line);
     color: var(--text-3);
   }
 
-  .row:has(.providerIcon) { align-items: start; }
-
-  .providerHeadline {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-
   .providerName {
-    flex: 1;
-    min-inline-size: 0;
+    grid-area: 1 / name;
     overflow-wrap: anywhere;
   }
 
-  .providerHeadline > .statusIndicator { flex: none; }
+  .providerStatus {
+    grid-area: 1 / status;
+    min-block-size: var(--type-ui-line);
+  }
+
+  .providerDetail {
+    grid-area: 1 / detail;
+    color: var(--text-3);
+    font: var(--type-metadata);
+  }
+
+  .providerAction {
+    grid-column: name / -1;
+    display: flex;
+    justify-content: flex-end;
+    /* Keep column sizing tied to the text cells. */
+    contain: inline-size;
+  }
+
+  .mobileDetail .providerList {
+    grid-template-columns: [icon] max-content [name] minmax(0, 1fr) [status] max-content;
+  }
+
+  .mobileDetail .providerDetail {
+    grid-area: 2 / name / auto / -1;
+  }
 
   .error {
     font: var(--type-metadata);
@@ -303,15 +337,6 @@
     .controlRow > span:last-child {
       margin-inline-start: 0;
       justify-content: flex-start;
-    }
-
-    .controlRow:has(.providerIcon) {
-      grid-template-columns: auto minmax(0, 1fr);
-    }
-
-    .controlRow:has(.providerIcon) > span:last-child {
-      grid-column: 2;
-      justify-content: flex-end;
     }
   }
 }

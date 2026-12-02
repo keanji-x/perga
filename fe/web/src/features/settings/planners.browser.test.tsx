@@ -21,7 +21,112 @@ const PROVIDERS: readonly ManagedProviderAvailability[] = [
   { availability: { provider: 'claude', status: 'unavailable', reason: LOGGED_OUT, version: null, authentication_method: null, authentication_notice: null, checked_at_ms: 1_760_000_000_000 }, accepts_unavailable_blank_track: true, capabilities: { managed_conversation: true, steer: false, images: true, manual_compact: true, history_replacement: true, requires_ready_availability: true } },
 ];
 
+function textLines(element: Element) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return Array.from(range.getClientRects());
+}
+
 describe('Settings Planners', () => {
+  it.each([
+    { layout: 'desktop', presentation: 'desktop', width: 1180, panelWidth: 832 },
+    { layout: 'narrow-panel', presentation: 'desktop', width: 1180, panelWidth: 500 },
+    { layout: 'mobile', presentation: 'mobile-detail', width: 320, panelWidth: 320 },
+  ] as const)('aligns provider columns in $layout', async ({ layout, presentation, width, panelWidth }) => {
+    await page.viewport(width, 780);
+    const unknown = 'customproviderwithareallylongunbrokenidentifier'.repeat(2);
+    const notice = { kind: 'sign_in_required', text: 'Sign in on the server.', revision: '7' } as const;
+    const auth = 'Authentication: xai.api_key';
+    const providers = [
+      PROVIDERS[0],
+      { ...PROVIDERS[1], availability: { ...PROVIDERS[1].availability, provider: 'acp:dsh', authentication_notice: notice } },
+      { ...PROVIDERS[0], availability: { ...PROVIDERS[0].availability, provider: 'acp:antigravity', authentication_method: 'xai.api_key' } },
+      { ...PROVIDERS[0], availability: { ...PROVIDERS[0].availability, provider: unknown, status: 'not_configured', reason: 'Not registered.' } },
+    ] as const;
+    const recovery = { provider: 'acp:dsh', pending: false, error: null, notices: [], onRetry: vi.fn(), onOpenConversation: vi.fn() };
+    const surface = (showRecovery: boolean) => (
+      <div style={{ inlineSize: panelWidth }}>
+        <SettingsSurface presentation={presentation} section="planners" onSelectSection={vi.fn()}>
+          <PlannersPane providers={providers} loadError={null} onRetryLoad={vi.fn()} onRecheck={vi.fn()}
+            rechecking={false} recheckError={null}
+            authenticationRecovery={showRecovery ? recovery : null} />
+        </SettingsSurface>
+      </div>
+    );
+    const { rerender } = render(surface(true));
+
+    const list = page.getByRole('region', { name: 'Providers', exact: true }).getByRole('list');
+    await expect.element(list.getByText(unknown, { exact: true })).toBeVisible();
+    await document.fonts.ready;
+
+    const rows = [
+      ['Codex', 'Ready', null],
+      ['DeepSeek Harness (DSH)', 'Unavailable', notice.text],
+      ['Antigravity (agy)', 'Ready', auth],
+      [unknown, 'Not configured', 'Not registered.'],
+    ] as const;
+    const readPositions = () => rows.map(([label, status, detail]) => {
+      const row = list.getByRole('listitem').filter({ hasText: label });
+      const name = textLines(row.getByText(label, { exact: true }).element());
+      const statusText = row.getByText(status, { exact: true }).element();
+      const detailText = detail === null ? null : row.getByText(detail, { exact: true }).element();
+      return {
+        name,
+        icon: row.element().querySelector('svg')!.getBoundingClientRect(),
+        status: statusText.closest('[data-nc-status-tone]')!.getBoundingClientRect(),
+        statusText: textLines(statusText)[0],
+        detail: detailText?.getBoundingClientRect(),
+        detailText,
+        row: row.element().getBoundingClientRect(),
+      };
+    });
+
+    const positions = readPositions();
+    expect(positions.map(({ statusText }) => statusText.left), 'status text starts in a shared column')
+      .toEqual(positions.map(() => positions[0].statusText.left));
+    expect(positions.map(({ icon }) => icon.left)).toEqual(positions.map(() => positions[0].icon.left));
+    expect(positions.map(({ name }) => name[0].left)).toEqual(positions.map(() => positions[0].name[0].left));
+    expect(positions[3].name.length).toBeGreaterThan(1);
+    expect(list.element().scrollWidth).toBeLessThanOrEqual(list.element().clientWidth);
+    expect(list.element().getBoundingClientRect().right).toBeLessThanOrEqual(panelWidth);
+
+    const detailStart = positions[1].detail!.left;
+    for (const { name, status, statusText, detail, detailText, row } of positions) {
+      expect(name[0].left).toBeGreaterThan(row.left);
+      expect(Math.max(...name.map(line => line.right))).toBeLessThan(status.left);
+      expect(statusText.right).toBeLessThanOrEqual(status.right);
+      expect(status.right).toBeLessThanOrEqual(row.right);
+      expect(statusText.top).toBeLessThan(name[0].bottom);
+      if (detail === undefined || detailText === null) continue;
+      expect(detail.left).toBe(detailStart);
+      expect(detail.right).toBeLessThanOrEqual(row.right);
+      expect(detailText.clientWidth).toBeGreaterThan(0);
+      if (layout !== 'narrow-panel') expect(detailText.scrollWidth).toBeLessThanOrEqual(detailText.clientWidth);
+      if (presentation === 'mobile-detail') {
+        expect(detail.left).toBe(name[0].left);
+        expect(detail.top).toBeGreaterThanOrEqual(Math.max(name.at(-1)!.bottom, status.bottom));
+      } else {
+        expect(detail.left).toBeGreaterThan(status.right);
+        expect(detail.top).toBeLessThan(name[0].bottom);
+      }
+    }
+
+    if (layout === 'narrow-panel') {
+      const detail = positions[2].detailText!;
+      expect(detail.scrollWidth).toBeGreaterThan(detail.clientWidth);
+      expect(getComputedStyle(detail).textOverflow).toBe('ellipsis');
+    }
+
+    const action = list.getByRole('button', { name: 'Retry queued messages after server sign-in' }).element().getBoundingClientRect();
+    expect(action.top).toBeGreaterThanOrEqual(positions[1].detail!.bottom);
+    expect(action.bottom).toBeLessThanOrEqual(positions[1].row.bottom);
+    expect(action.right).toBeLessThanOrEqual(positions[1].row.right);
+
+    rerender(surface(false));
+    expect(readPositions().map(({ statusText, detail }) => [statusText.left, detail?.left]))
+      .toEqual(positions.map(({ statusText, detail }) => [statusText.left, detail?.left]));
+  });
+
   it('shows the selected Grok API key authentication alongside readiness', async () => {
     render(<PlannersPane providers={[{ ...PROVIDERS[0], availability: {
       provider: 'grok', status: 'ready', reason: null, authentication_notice: null,

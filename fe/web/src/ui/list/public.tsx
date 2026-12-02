@@ -8,7 +8,14 @@ export function List({
   return <ul role={role} {...props} className={[styles.list, styles[density], hasDividers && styles.dividers, className].filter(Boolean).join(' ')} />;
 }
 
-type ListItemProps = Omit<ComponentPropsWithoutRef<'li'>, 'onClick' | 'children'> & {
+type ListRowProps = Omit<ComponentPropsWithoutRef<'li'>, 'onClick'>;
+
+/** Shares the list's row styling for caller-owned content and layout. */
+export function ListRow({ className, ...props }: ListRowProps) {
+  return <li {...props} className={[styles.item, className].filter(Boolean).join(' ')} />;
+}
+
+type ListItemProps = Omit<ListRowProps, 'children'> & {
   label: ReactNode;
   description?: ReactNode;
   startContent?: ReactNode;
@@ -21,7 +28,7 @@ export function ListItem({
   label, description, startContent, endContent, onClick, className, 'aria-describedby': describedBy, ...props
 }: ListItemProps) {
   const labelId = useId();
-  return <li {...props} className={[styles.item, className].filter(Boolean).join(' ')}
+  return <ListRow {...props} className={className}
     aria-describedby={onClick === undefined ? describedBy : undefined}>
     {onClick !== undefined && <button type="button" className={styles.action} onClick={onClick}
       aria-labelledby={labelId} aria-describedby={describedBy} />}
@@ -31,7 +38,7 @@ export function ListItem({
       {description != null && <span className={styles.description}>{description}</span>}
     </span>
     {endContent != null && <span className={styles.end}>{endContent}</span>}
-  </li>;
+  </ListRow>;
 }
 
 export function MetadataList({ className, children }: { className?: string; children: ReactNode }) {

@@ -10,8 +10,9 @@ import {
 import { providerPresentation } from '../../../../core/domain/provider-presentation.ts';
 import { ErrorBox } from '../../ui/error-box/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
+import { ListRow } from '../../ui/list/public.tsx';
 import { bindSettingsSection, SettingFieldsList } from './fields.tsx';
-import { SettingRow, SettingsList, SettingsPane, SettingsSection, SettingStatus } from './pane.tsx';
+import { SettingsList, SettingsPane, SettingsSection, SettingStatus } from './pane.tsx';
 import styles from './settings.module.css';
 
 export type PlannersPaneProps = Readonly<{
@@ -107,7 +108,7 @@ export function PlannersPane({
             meta={checkedAt !== null && <span className={styles.checkTime}>
               Last checked at {new Date(checkedAt).toLocaleTimeString()}
             </span>}>
-            <SettingsList>
+            <SettingsList className={styles.providerList}>
               {providers.map(({ availability: entry, accepts_unavailable_blank_track }) => {
                 const notice = entry.authentication_notice;
                 const detail = describe({ availability: entry, accepts_unavailable_blank_track });
@@ -121,18 +122,15 @@ export function PlannersPane({
                 const auth = entry.authentication_method === null ? null : `Authentication: ${entry.authentication_method}`;
                 const description = [detail, entry.version, auth].filter(Boolean).join(' · ');
                 return (
-                  <SettingRow
-                    key={entry.provider}
-                    title={<span className={styles.providerHeadline}>
-                      <span className={styles.providerName}>{label}</span>
-                      <SettingStatus {...STATUS_META[entry.status]} />
-                    </span>}
-                    description={description === '' ? undefined : <EllipsizedText
-                      className={detail === null ? styles.machineValue : undefined} tabIndex={0}>{description}</EllipsizedText>}
-                    startContent={<span className={styles.providerIcon}><Icon name={icon ?? 'agent'} /></span>}
-                    stackControlOnMobile={recovery !== null}
-                    control={recovery}
-                  />
+                  <ListRow key={entry.provider} className={`${styles.row} ${styles.providerRow}`}>
+                    <span className={styles.providerIcon}><Icon name={icon ?? 'agent'} /></span>
+                    <span className={styles.providerName}>{label}</span>
+                    <SettingStatus className={styles.providerStatus} {...STATUS_META[entry.status]} />
+                    {description !== '' && <EllipsizedText
+                      className={detail === null ? `${styles.providerDetail} ${styles.machineValue}` : styles.providerDetail}
+                      tabIndex={0}>{description}</EllipsizedText>}
+                    {recovery !== null && <span className={styles.providerAction}>{recovery}</span>}
+                  </ListRow>
                 );
               })}
             </SettingsList>
