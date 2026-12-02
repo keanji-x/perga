@@ -6,9 +6,10 @@ import '../../../styles/entry.css';
 import type { ReportPergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { ReportDocument } from './public.tsx';
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   document.getSelection()?.removeAllRanges();
+  await page.viewport(1280, 800);
 });
 
 it('shows a desktop Comment pill for selected report prose and emits a typed report ref', async () => {
@@ -186,11 +187,13 @@ it('renders distinct typed inline references for report shorthand, files, entiti
   expect(webBtn.getAttribute('data-nc-ref-kind')).toBe('web');
   expect(entitySpan.getAttribute('data-nc-ref-kind')).toBe('entity');
 
-  // Inline code inside a file ref chip must not double-shrink or paint a nested background.
+  // Inline code inside a file link keeps its lightweight InlineCode surface without an outer chip border/fill.
   const nestedCode = fileBtn.querySelector('code');
   expect(nestedCode).toBeTruthy();
-  expect(getComputedStyle(nestedCode!).fontSize).toBe(getComputedStyle(fileBtn).fontSize);
-  expect(getComputedStyle(nestedCode!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(getComputedStyle(fileBtn).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(getComputedStyle(fileBtn).borderTopWidth).toBe('0px');
+  expect(getComputedStyle(nestedCode!).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(getComputedStyle(nestedCode!).color).toBe(getComputedStyle(fileBtn).color);
 
   await userEvent.click(reportBtn);
   expect(onOpenLink).toHaveBeenCalledWith({ trackId: 'trk_demo', blockId: 'b_target' });

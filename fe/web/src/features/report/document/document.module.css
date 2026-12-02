@@ -310,9 +310,11 @@
   }
 
   /*
-   * A `perga://` citation. It is a button (INV-A11Y-061), so it has to be
-   * un-buttoned back into a run of prose: inherited type, baseline alignment,
-   * and the underline is the only thing that says it leads anywhere.
+   * A prose citation or reference (`perga://`, workspace file, or web URL).
+   * It is a button (INV-A11Y-061), so it has to be un-buttoned back into a run
+   * of prose: inherited type, baseline alignment, no outer chip fill or border,
+   * and the underline is what says it leads anywhere. Nested inline code keeps
+   * its lightweight `--surface-code` tint while inheriting the link ink.
    */
   .link {
     font: inherit;
@@ -333,36 +335,7 @@
     text-decoration-color: var(--accent);
   }
 
-  /* Typed inline reference distinction in Editorial Silk prose. */
-  .link[data-nc-ref-kind="report"] {
-    padding-inline: var(--space-half);
-    border-radius: var(--radius-sm);
-    background: var(--accent-soft);
-    text-decoration-thickness: var(--rule-hairline);
-  }
-
-  .link[data-nc-ref-kind="file"] {
-    font-family: var(--font-mono);
-    font-size: var(--prose-code-size);
-    padding: var(--prose-code-padding);
-    border: var(--rule-hairline) solid var(--hairline);
-    border-radius: var(--radius-sm);
-    background: var(--surface-chip);
-    color: var(--text);
-    text-decoration: none;
-  }
-
-  .link[data-nc-ref-kind="file"]:hover,
-  .link[data-nc-ref-kind="file"]:focus-visible {
-    border-color: var(--hairline-strong);
-    color: var(--accent);
-  }
-
-  .link[data-nc-ref-kind="file"] :where(code) {
-    font-size: 1em;
-    padding: 0;
-    border-radius: 0;
-    background: none;
+  .link :where(code) {
     color: inherit;
   }
 
