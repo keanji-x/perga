@@ -298,9 +298,9 @@
     z-index: var(--z-overlay);
     inline-size: var(--conversation-span, 40cqi);
     max-inline-size: calc(100% - var(--space-5) * 2);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 0px 0px;
   }
 
   /* The cards carry the overlay rank inside the host. Keep the shared edge
@@ -311,12 +311,74 @@
 
   .cell {
     position: relative;
-    flex: 1;
     min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .primaryCell {
+    grid-row: 1;
+  }
+
+  .splitGap {
+    position: relative;
+    grid-row: 2;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .companionCell {
+    grid-row: 3;
+  }
+
+  /* Invisible 8px horizontal drag handle inside the recessed gap between stacked sheets. */
+  .splitHandle {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    cursor: row-resize;
+    touch-action: none;
+  }
+
+  .splitHandle::after {
+    position: absolute;
+    inset-inline: var(--radius-lg);
+    inset-block-start: calc(50% - 1px);
+    block-size: 2px;
+    border-radius: 1px;
+    content: "";
+  }
+
+  .splitHandle:hover::after {
+    background: var(--hairline-strong);
+  }
+
+  .splitHandle:focus-visible {
+    outline: none;
+  }
+
+  .splitHandle:focus-visible::after,
+  .splitHandle[data-nc-resizing]::after {
+    background: var(--accent);
+  }
+
+  .companionSurface {
+    position: relative;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    min-inline-size: 0;
+    opacity: 1;
+    translate: 0 0;
+    transition: none;
   }
 
   .cell[hidden],
+  .splitGap[hidden],
   .positioner[hidden],
+  .seamPositioner[hidden],
   .drawer[hidden],
   .stack[hidden] { display: none; }
 
@@ -345,6 +407,15 @@
       inline-size: 100%;
       block-size: calc(100dvh - var(--mobile-dock-h, 0px) - env(safe-area-inset-bottom));
       max-inline-size: none;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .cell {
+      flex: 1;
     }
   }
 }

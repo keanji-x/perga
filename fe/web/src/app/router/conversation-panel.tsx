@@ -77,9 +77,11 @@ export function useConversationPanel(
       initialFocusRowId: options.initialOpen?.focusComposer ? options.initialOpen.rowId : null,
       companionVisible: terminalVisible || (sidePresented && side.isOpen),
       companion: options.terminal !== undefined
-        ? (group) => <TerminalCompanion workbench={options.terminal!.workbench} visible={companionVisible}
-            sideOpen={sideAvailable && side.isOpen} side={side.drawerFor(group)} terminal={options.terminal!.render()} />
-        : sideAvailable && side.isOpen ? side.drawerFor : undefined,
+        ? (group, slot) => <TerminalCompanion workbench={options.terminal!.workbench} visible={companionVisible}
+            sideOpen={sideAvailable && side.isOpen} slot={slot}
+            renderSide={(retained) => side.drawerFor(group, retained)}
+            renderTerminal={(terminalShown) => options.terminal!.render(slot, terminalShown)} />
+        : (group, slot) => side.drawerFor(group, slot.present),
       onSide: (parent, entries, question) => {
         if (compact) throw new Error('Side conversations are available on desktop.');
         options.terminal?.workbench.suspend();

@@ -98,7 +98,8 @@ describe('a lost answer shows the write’s fixed state, never transport text', 
     ['terminal delete', '/track/w1', async () => {
       await screen.findByRole('region', { name: 'Terminals' });
       await userEvent.click(await screen.findByRole('button', { name: /^Build log/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete terminal Build log' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Terminal actions for Build log' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete terminal Build log' }));
       await userEvent.click(screen.getByRole('button', { name: 'Delete terminal' }));
     }, 'The delete is unconfirmed.'],
     ['area edit', '/', async () => {
@@ -170,7 +171,8 @@ describe('a DELETE retried after a lost answer and answered 404 is done', () => 
     const deleteCard = async () => {
       await screen.findByRole('region', { name: 'Terminals' });
       await userEvent.click(await screen.findByRole('button', { name: /^Build log/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete terminal Build log' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Terminal actions for Build log' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete terminal Build log' }));
       await userEvent.click(screen.getByRole('button', { name: 'Delete terminal' }));
     };
     await deleteCard();

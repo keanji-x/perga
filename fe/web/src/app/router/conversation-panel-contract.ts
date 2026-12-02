@@ -1,6 +1,7 @@
 import type { ReportFileLinkTarget } from '../../../../core/domain/report-file.ts';
 import { type CommandBindings } from '../../features/chat/thread/composer-command.ts';
 import { type TerminalWorkbench } from '../../features/track/workbench/public.tsx';
+import type { DrawerCompanionSlot } from '../../ui/drawer/public.tsx';
 import type { ConversationCreationSource,PlannerConversationScope } from '../conversations/contracts.ts';
 
 import { type ReactNode } from 'react';
@@ -66,7 +67,7 @@ export type ConversationPanelOptions = Readonly<{
   presented?: boolean;
   onArchive?: (cardId: string, archived: boolean) => Promise<void>;
   onRename?: (sessionId: string, title: string) => Promise<void>;
-  terminal?: { workbench: TerminalWorkbench; render: () => ReactNode };
+  terminal?: { workbench: TerminalWorkbench; render: (slot: DrawerCompanionSlot, visible: boolean) => ReactNode };
   showTrack?: boolean;
   resizable?: boolean;
   reportComposer?: Readonly<{ ready: boolean; returnLabel: string }>;

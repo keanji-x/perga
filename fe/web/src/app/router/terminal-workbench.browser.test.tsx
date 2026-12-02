@@ -1,5 +1,5 @@
 import '../../styles/entry.css';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { commands, page, userEvent } from 'vitest/browser';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { openTerminalCommand, setupWorkbench, terminal as terminalFixture } from './terminal-workbench-fixture.tsx';
@@ -81,7 +81,8 @@ it('retains an unvisited survivor and its socket after Hide terminal', async () 
   await runTerminalCommand(field);
   await waitFor(() => expect(sockets).toHaveLength(1));
   act(() => sockets[0].open());
-  await page.getByRole('button', { name: 'Delete terminal first', exact: true }).click();
+  await page.getByRole('button', { name: 'Terminal actions for first', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete terminal first', exact: true }).click();
   await page.getByRole('dialog', { name: 'Delete this terminal?' }).getByRole('button', { name: 'Delete terminal', exact: true }).click();
   await waitFor(() => expect(sockets).toHaveLength(2));
   act(() => sockets[1].open());
@@ -217,7 +218,7 @@ it.each([false, true])('resizes the independent terminal entry and preserves Cha
   await expect.poll(() => document.querySelector('[data-nc-drawer-resizable]')).toBeNull();
 });
 
-it.each(['light', 'dark'] as const)('shares the Chat header geometry and exposes deletion on hover and keyboard focus in %s', async theme => {
+it.each(['light', 'dark'] as const)('shares the Chat header geometry and exposes terminal actions in %s', async theme => {
   await page.viewport(1512, 950);
   document.documentElement.dataset.theme = theme;
   const fixture = setupWorkbench({ terminals: [terminalFixture('shell')] });
@@ -238,51 +239,38 @@ it.each(['light', 'dark'] as const)('shares the Chat header geometry and exposes
   expect(recipe(header.querySelector('h2')!)).toEqual(recipe(chatHeader.querySelector('h2')!));
   expect(header.getBoundingClientRect().height).toBe(chatHeader.getBoundingClientRect().height);
   const hide = page.getByRole('button', { name: 'Hide terminal' });
-  const remove = page.getByRole('button', { name: 'Delete terminal shell', exact: true });
+  const actions = page.getByRole('button', { name: 'Terminal actions for shell', exact: true });
   const chatHide = chatHeader.querySelector('button[aria-label="Close conversation"]')!;
   expect(recipe(hide.element())).toEqual(recipe(chatHide));
   expect(header.querySelector('h2')!.getBoundingClientRect().left - header.getBoundingClientRect().left)
     .toBe(chatHeader.firstElementChild!.getBoundingClientRect().left - chatHeader.getBoundingClientRect().left);
   expect(header.getBoundingClientRect().right - hide.element().getBoundingClientRect().right)
     .toBe(chatHeader.getBoundingClientRect().right - chatHide.getBoundingClientRect().right);
-  await field.click();
-  expect(getComputedStyle(remove.element()).opacity).toBe('0');
-  await userEvent.hover(dock);
-  expect(getComputedStyle(remove.element()).opacity).toBe('1');
-  await userEvent.hover(chatHeader);
-  expect(getComputedStyle(remove.element()).opacity).toBe('0');
-  act(() => (hide.element() as HTMLElement).focus());
-  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
-  expect(document.activeElement).toBe(remove.element());
-  expect(getComputedStyle(remove.element()).opacity).toBe('1');
-  expect(getComputedStyle(remove.element()).outlineStyle).not.toBe('none');
-  await userEvent.keyboard('{Enter}');
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Delete terminal shell', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete this terminal?' });
   await expect.element(dialog).toBeVisible();
   expect(fixture.requests.some(request => request.method === 'DELETE')).toBe(false);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  expect(document.activeElement).toBe(remove.element());
   expect(fixture.posts()).toHaveLength(0);
 });
 
-it('creates from New terminal and selects from the existing terminal inventory during a pending create', async () => {
+it('creates from New terminal and switches via the header switcher during a pending create', async () => {
   await page.viewport(1512, 950);
   const fixture = setupWorkbench({ terminals: [terminalFixture('first')], defer: true });
   const inventory = page.getByRole('region', { name: 'Terminals', exact: true });
   await inventory.getByRole('button', { name: 'New terminal', exact: true }).click();
   await expect.element(page.getByText('Creating terminal…')).toBeVisible();
   expect(fixture.posts()).toHaveLength(1);
-  const entry = inventory.getByRole('button', { name: /^first/ });
-  // The retained pane is non-modal; inventory selection also remains a keyboard action.
-  act(() => (entry.element() as HTMLElement).focus());
-  await userEvent.keyboard('{Enter}');
+  // Opening Terminal retracts the Report sheet and hides the right panel, just like Conversation.
+  await expect.poll(() => getComputedStyle(document.querySelector('[data-nc-panel]')!).visibility).toBe('hidden');
+  await page.getByRole('button', { name: 'Switch terminal' }).click();
+  await page.getByRole('button', { name: 'first', exact: true }).click();
   await expect.element(page.getByRole('heading', { name: 'first', exact: true })).toBeVisible();
   await act(async () => { fixture.releases[0]?.(); await Promise.resolve(); });
-  await expect.element(inventory.getByRole('button', { name: /^terminal-1/ })).toBeVisible();
   expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('first');
-  await page.getByRole('button', { name: 'Hide terminal' }).click();
-  expect(document.activeElement).toBe(entry.element());
-  await inventory.getByRole('button', { name: /^terminal-1/ }).click();
+  await page.getByRole('button', { name: 'Switch terminal, 2 terminals' }).click();
+  await page.getByRole('button', { name: 'terminal-1', exact: true }).click();
   await expect.element(page.getByRole('heading', { name: 'terminal-1', exact: true })).toBeVisible();
   expect(fixture.posts()).toHaveLength(1);
 });
@@ -296,14 +284,14 @@ it('hands keyboard focus from New terminal to the created terminal and returns i
   act(() => (tools.element() as HTMLElement).focus());
   await userEvent.keyboard('{Enter}');
   await expect.element(page.getByText('Creating terminal…')).toBeVisible();
-  await waitFor(() => expect(document.activeElement).toBe(tools.element()));
   await act(async () => { fixture.releases[0]?.(); await Promise.resolve(); });
   await waitFor(() => expect(sockets).toHaveLength(1));
   act(() => sockets[0].open());
   const input = document.querySelector('[data-nc-terminal-input]');
   await waitFor(() => expect(document.activeElement).toBe(input));
   await page.getByRole('button', { name: 'Hide terminal' }).click();
-  expect(document.activeElement).toBe(tools.element());
+  await expect.element(tools).toBeVisible();
+  await waitFor(() => expect(document.activeElement).toBe(tools.element()));
   expect(document.querySelector('[data-nc-terminal-input]')).toBe(input);
   expect(sockets[0].readyState).toBe(1);
   expect(fixture.posts()).toHaveLength(1);
@@ -380,4 +368,60 @@ it('cold-opens the requested terminal after the tools inventory arrives', async 
   expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('cold');
   expect(fixture.router.state.location.search).toHaveProperty('card', 'cold');
   expect(fixture.posts()).toEqual([]);
+});
+
+it('retracts Report sheet identically for solo Terminal and stacks cleanly with Conversation', async () => {
+  await page.viewport(1512, 950);
+  const { sockets, Socket } = workbenchSockets(); vi.stubGlobal('WebSocket', Socket);
+  setupWorkbench({ terminals: [terminalFixture('shell')] });
+  const shellRow = page.getByRole('button', { name: /^shell/ });
+  await expect.element(shellRow).toBeVisible();
+  const main = document.querySelector<HTMLElement>('main')!;
+  const trackPage = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
+  const fullReportWidth = trackPage.getBoundingClientRect().width;
+
+  // 1. Open Terminal solo: Report paper retracts smoothly and sits side-by-side with 8px gap.
+  await shellRow.click();
+  await waitFor(() => expect(sockets).toHaveLength(1));
+  act(() => sockets[0].open());
+  const terminalCard = page.getByRole('region', { name: 'Track workbench' }).element();
+  await expect.poll(() => Number.parseFloat(getComputedStyle(main).getPropertyValue('--nc-panel-open'))).toBeCloseTo(1, 2);
+  expect(trackPage.getBoundingClientRect().width).toBeLessThan(fullReportWidth - 200);
+  expect(getComputedStyle(document.querySelector('[data-nc-panel]')!).visibility).toBe('hidden');
+  expect(terminalCard.getBoundingClientRect().left - trackPage.getBoundingClientRect().right).toBeCloseTo(8, 0);
+
+  // 2. Open Conversation from solo Terminal's menu -> vertical 2-sheet stack with 8px gap.
+  // Vertical split spring freezes intermediate PTY resizes and flushes exactly one resize frame on settle.
+  await page.getByRole('button', { name: 'Terminal actions for shell', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Open conversation', exact: true }).click();
+  const chatCard = page.getByRole('complementary', { name: 'Main discussion' }).element();
+  const splitSeparator = page.getByRole('separator', { name: 'Resize panel split' });
+  await expect.element(splitSeparator).toBeVisible();
+  await expect.poll(() => terminalCard.getBoundingClientRect().top - chatCard.getBoundingClientRect().bottom).toBeCloseTo(8, 0);
+  await expect.poll(() => sockets[0].sent.filter(frame => frame[0] === 0x02).length).toBe(2);
+  // Headers stay focused on switching, menu, and close (no collapse chevrons).
+  expect(within(chatCard as HTMLElement).queryByRole('button', { name: /Collapse/ })).toBeNull();
+  expect(within(terminalCard as HTMLElement).queryByRole('button', { name: /Collapse/ })).toBeNull();
+
+  // 3. Adjust vertical split with keyboard and reset with Home.
+  const evenChatHeight = chatCard.getBoundingClientRect().height;
+  act(() => (splitSeparator.element() as HTMLElement).focus());
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+  await expect.poll(() => chatCard.getBoundingClientRect().height).toBeGreaterThan(evenChatHeight + 40);
+  await userEvent.keyboard('{Home}');
+  await expect.poll(() => Math.abs(chatCard.getBoundingClientRect().height - evenChatHeight)).toBeLessThan(2);
+
+  // 4. Closing Conversation expands Terminal smoothly back to full height without moving Report.
+  await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+  await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Main discussion' })).toBeNull());
+  await expect.poll(() => terminalCard.getBoundingClientRect().height).toBeGreaterThan(800);
+  expect(Number.parseFloat(getComputedStyle(main).getPropertyValue('--nc-panel-open'))).toBeCloseTo(1, 2);
+
+  // 5. Creating another terminal from inside the header preserves the original Report opener on Hide.
+  await page.getByRole('button', { name: 'Switch terminal' }).click();
+  await page.getByRole('button', { name: 'New terminal', exact: true }).click();
+  await expect.element(page.getByRole('heading', { name: 'terminal-1', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
+  await expect.element(shellRow).toBeVisible();
+  await waitFor(() => expect(document.activeElement).toBe(shellRow.element()));
 });

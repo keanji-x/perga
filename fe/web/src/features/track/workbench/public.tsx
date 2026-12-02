@@ -92,7 +92,15 @@ export function useTerminalWorkbench({ trackId, terminals, create, request, sess
       if (epoch === session.epoch) session.selected = terminal.id;
       if (!alive.current) return;
       // Completion never opens a hidden view or steals a later focus owner's caret.
-      setFocus(!compactRef.current && epoch === session.epoch && (document.activeElement === origin || (returnFocus !== null && document.activeElement === returnFocus)));
+      // When opening hid the companion panel, the browser moves focus to body; treat that as an unclaimed handoff.
+      const active = document.activeElement;
+      const workbenchOwnsFocus = active instanceof Element && active.closest('[data-nc-terminal-workbench]') !== null;
+      setFocus(!compactRef.current && epoch === session.epoch && (
+        active === origin
+        || active === document.body
+        || workbenchOwnsFocus
+        || (returnFocus !== null && active === returnFocus)
+      ));
     }, (cause: unknown) => {
       const notSent = cause instanceof NotSentError;
       const outcome = classifyFailure(cause instanceof ApiError ? cause.failure : null, TERMINAL_CREATE_FAILURES);
@@ -118,30 +126,75 @@ export function useTerminalWorkbench({ trackId, terminals, create, request, sess
     if (selectedId !== null) select(selectedId);
     else createOne();
   };
-  const hide = () => { session.epoch += 1; setOpen(false); setFocus(false); onHide(); opener.current?.focus({ preventScroll: true }); };
+  const hide = () => {
+    session.epoch += 1;
+    setOpen(false);
+    setFocus(false);
+    onHide();
+    const target = opener.current;
+    if (target !== null && target.isConnected) {
+      target.focus({ preventScroll: true });
+      // When the panel was hidden off [data-nc-drawer-open], focus() may need one frame to take.
+      if (document.activeElement !== target) {
+        requestAnimationFrame(() => {
+          if (target.isConnected) target.focus({ preventScroll: true });
+          else document.querySelector<HTMLElement>('[data-nc-page-title]')?.focus();
+        });
+      }
+      return;
+    }
+    document.querySelector<HTMLElement>('[data-nc-page-title]')?.focus();
+  };
   // Deletion chooses another existing option but never implicitly creates a replacement.
   const selectedId = terminals.some(terminal => terminal.id === session.selected) ? session.selected : orderedTerminals[0]?.id ?? null;
   // Every displayed selection, including list/deletion fallback, enters the retained set
   // before its pane mounts. Unvisited terminals remain unattached.
   if (open && !compact && selectedId !== null && !visited.includes(selectedId)) setVisited([...visited, selectedId]);
-  return { open, selectedId, visited, pending: session.pending !== null, canRetry: session.held !== null, error: session.error, focus, reveal, hide, select,
-    suspend: () => { session.epoch += 1; setOpen(false); setFocus(false); onHide(); }, blur: () => setFocus(false), retry: () => { if (session.held !== null) createOne(); }, newSession: (returnFocus: HTMLElement | null) => { session.epoch += 1; opener.current = returnFocus; setOpen(true); createOne(returnFocus); } };
+  return { open, selectedId, orderedTerminals, visited, pending: session.pending !== null, canRetry: session.held !== null, error: session.error, focus, reveal, hide, select,
+    suspend: () => { session.epoch += 1; setOpen(false); setFocus(false); onHide(); }, blur: () => setFocus(false), retry: () => { if (session.held !== null) createOne(); }, newSession: (returnFocus: HTMLElement | null) => { session.epoch += 1; if (!open) opener.current = returnFocus; setOpen(true); createOne(returnFocus); } };
 }
 
 export type TerminalWorkbench = ReturnType<typeof useTerminalWorkbench>;
 
-export function TerminalWorkbenchView({ workbench, terminals, visible, onRemove }: {
+export function TerminalWorkbenchView({
+  workbench,
+  terminals,
+  visible,
+  animating = false,
+  onOpenConversation,
+  onRemove,
+}: {
   workbench: TerminalWorkbench;
   terminals: readonly TerminalDto[];
   visible: boolean;
+  animating?: boolean;
+  onOpenConversation?: () => void;
   onRemove: (id: string) => void;
 }) {
   return <div className={styles.workbench} data-nc-terminal-workbench="" hidden={!visible} inert={!visible} aria-hidden={!visible || undefined}>
-    {workbench.selectedId === null && <DrawerHeader title="Terminal" closeLabel="Hide terminal" onClose={workbench.hide} />}
+    {workbench.selectedId === null && (
+      <DrawerHeader
+        title="Terminal"
+        closeLabel="Hide terminal"
+        onClose={workbench.hide}
+      />
+    )}
     {terminals.filter(terminal => workbench.visited.includes(terminal.id)).map(terminal => {
       const selected = visible && terminal.id === workbench.selectedId;
-      return <TerminalPane key={terminal.id} terminal={terminal} visible={selected} focused={selected && workbench.focus}
-        onHide={workbench.hide} onRemove={() => onRemove(terminal.id)} />;
+      return <TerminalPane
+        key={terminal.id}
+        terminal={terminal}
+        terminals={workbench.orderedTerminals}
+        visible={selected}
+        focused={selected && workbench.focus}
+        resizeFrozen={animating}
+        pending={workbench.pending}
+        onSelect={workbench.select}
+        onNewSession={workbench.newSession}
+        onOpenConversation={onOpenConversation}
+        onHide={workbench.hide}
+        onRemove={() => onRemove(terminal.id)}
+      />;
     })}
     {workbench.pending && <LoadingStatus padded>Creating terminal…</LoadingStatus>}
     {workbench.error !== null && <p role="alert">{workbench.error} {workbench.canRetry && <button type="button" data-nc-action="tertiary" disabled={workbench.pending} onClick={workbench.retry}>Try again</button>}</p>}

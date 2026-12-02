@@ -1,13 +1,4 @@
 @layer features {
-  .header {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: nowrap;
-    flex: none;
-    gap: var(--space-1);
-    min-inline-size: 0;
-  }
-
   .signals {
     display: inline-flex;
     align-items: center;
@@ -18,44 +9,6 @@
 
   .signals:empty {
     display: none;
-  }
-
-  .notice {
-    display: inline-flex;
-    align-items: center;
-    min-inline-size: 0;
-    gap: var(--space-1);
-    color: var(--text-3);
-    font: var(--type-mono-meta);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .noticeText {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .notice[data-nc-tone='warning'] { color: var(--warn-text); }
-  .notice[data-nc-tone='error'] { color: var(--error-text); }
-
-  .menuButton {
-    color: var(--text-3);
-  }
-
-  .menuButton:hover,
-  .menuButton:focus-visible {
-    color: var(--text);
-  }
-
-  .menuMeta {
-    display: flex;
-    align-items: center;
-    padding: var(--space-1) var(--space-2);
-    color: var(--text-3);
-    font: var(--type-metadata);
-    letter-spacing: var(--type-metadata-tracking);
-    user-select: none;
   }
 
   .menuRole {

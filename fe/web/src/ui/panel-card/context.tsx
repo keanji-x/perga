@@ -180,10 +180,10 @@ export function ContextFrame({ children, action, companion = false }: { children
 }
 
 /** Same system action box as row menus and disclosure slots. */
-export function ContextAction({ label, tooltip, icon, onClick, companion = false }: {
-  label: string; tooltip?: string; icon: IconName; onClick: () => void; companion?: boolean;
+export function ContextAction({ label, tooltip, icon, onClick, companion = false, isDisabled = false }: {
+  label: string; tooltip?: string; icon: IconName; onClick: (event: React.MouseEvent<HTMLButtonElement>) => void; companion?: boolean; isDisabled?: boolean;
 }) {
-  return <Button label={label} tooltip={tooltip} icon={<Icon name={icon} size="sm" />} isIconOnly variant="ghost" size="sm"
+  return <Button label={label} tooltip={tooltip} icon={<Icon name={icon} size="sm" />} isIconOnly variant="ghost" size="sm" isDisabled={isDisabled}
     className={companion ? grid.trigger : styles.trigger} onClick={onClick} />;
 }
 

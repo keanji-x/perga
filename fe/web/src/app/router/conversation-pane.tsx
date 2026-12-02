@@ -11,6 +11,7 @@ import { useThreadReadingView } from '../../features/chat/thread/reading-view.ts
 import { ConversationSessionHeader } from '../../features/chat/thread/session-header.tsx';
 import { useContentAdmission } from '../../ui/content-presentation/public.ts';
 import { LoadingStatus } from '../../ui/loading-status/public.tsx';
+import type { DrawerCompanionSlot } from '../../ui/drawer/public.tsx';
 import type { PaneResizeGroup } from '../../ui/drawer/resize-group.ts';
 import { writeClipboardText } from '../../ui/operation-feedback/clipboard.ts';
 import { ConversationApprovalControl } from '../conversations/approval-control.tsx';
@@ -114,7 +115,7 @@ export function useConversationPane(
   options?: { onPresent?: () => void; onAdmittedMessage?: (id: string) => void; embedded?: EmbeddedConversationPresentation; onArchive?: (cardId: string, archived: boolean) => Promise<void>; onRename?: ConversationPanelOptions['onRename']; onTerminal?: () => void; retainCompanion?: boolean; companionVisible?: boolean; reportComposer?: Readonly<{ ready: boolean; returnLabel: string; conversationId: string | null }>; showSideCommand?: boolean; stacked?: boolean; ownedCardIds?: readonly string[]; showTrack?: boolean; resizable?: boolean; inline?: boolean; slotId?: string; enabled?: boolean; presented?: boolean;
     onRevealActivitySource?: ConversationPanelOptions['onRevealActivitySource'];
     workspace?: ConversationPanelOptions['workspace']; mobileSheet?: boolean; allowNewConversation?: boolean; title?: string; initialFocusRowId?: string | null;
-    companion?: (group: PaneResizeGroup) => React.ReactNode; onSide?: (source: Conversation, entries: readonly TranscriptEntry[], question: string) => void | boolean },
+    companion?: (group: PaneResizeGroup, slot: DrawerCompanionSlot) => React.ReactNode; onSide?: (source: Conversation, entries: readonly TranscriptEntry[], question: string) => void | boolean },
 ) {
   /* Existing conversation selection survives navigation; unfinished drafts
      retain their separate ConversationProvider lifecycle. */
@@ -690,10 +691,11 @@ export function useConversationPane(
 
   const mobileSubtitle = mobileConversationSubtitle(open, draftOpen, scope?.title);
 
-  const renderDrawer = (resizeGroup: PaneResizeGroup | null = null) => (
+  const renderDrawer = (resizeGroup: PaneResizeGroup | null = null, retained = false) => (
       <>
       <ConversationSurface
         embedded={options?.embedded}
+        retained={retained}
         centerEmptyComposer={centeredEmpty}
         mobileSheet={mobileSheet}
         focusInput={panePresented && (draftOpen || (open !== null && composerFocusFor === open.id))}

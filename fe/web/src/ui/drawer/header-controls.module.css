@@ -1,0 +1,167 @@
+@layer ui {
+  .controls {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    flex: none;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .notice {
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 0;
+    gap: var(--space-1);
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .noticeText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .notice[data-nc-tone='warning'] { color: var(--warn-text); }
+  .notice[data-nc-tone='error'] { color: var(--error-text); }
+
+  .menuButton {
+    color: var(--text-3);
+  }
+
+  .menuButton:hover,
+  .menuButton:focus-visible {
+    color: var(--text);
+  }
+
+  .menuMeta {
+    display: grid;
+    gap: var(--space-half);
+    max-inline-size: 17rem;
+    padding: var(--space-1) var(--space-2);
+    color: var(--text-3);
+    font: var(--type-metadata);
+    letter-spacing: var(--type-metadata-tracking);
+    user-select: none;
+  }
+
+  .menuMetaSelectable {
+    user-select: text;
+  }
+
+  .eyebrow {
+    margin: 0;
+    color: var(--text-3);
+    font: var(--type-eyebrow);
+    letter-spacing: var(--type-eyebrow-tracking);
+    text-transform: uppercase;
+  }
+
+  .switcherTrigger,
+  .switcherRow {
+    display: flex;
+    min-inline-size: 0;
+    align-items: center;
+    border-radius: var(--radius-highlight);
+    cursor: pointer;
+  }
+
+  .switcherTrigger {
+    block-size: var(--control-h);
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+    color: var(--text-3);
+  }
+
+  .switcherTrigger:hover,
+  .switcherTrigger:focus-visible {
+    background: var(--overlay-hover);
+    color: var(--text);
+  }
+
+  .switcherCount {
+    flex: none;
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .switcherGroups {
+    display: grid;
+    gap: var(--space-2);
+    padding-block: var(--space-half);
+  }
+
+  .switcherGroup {
+    display: grid;
+    gap: var(--space-half);
+  }
+
+  .switcherGroup > .eyebrow {
+    padding-inline: var(--space-2);
+  }
+
+  .switcherRow {
+    inline-size: 100%;
+    min-block-size: var(--control-h-sm);
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    color: var(--text-2);
+    text-align: start;
+  }
+
+  .switcherTrigger:focus-visible,
+  .switcherRow:focus-visible {
+    outline: var(--rule-h) solid var(--accent);
+  }
+
+  .switcherRow:hover {
+    background: var(--overlay-hover);
+    color: var(--text);
+  }
+
+  .switcherRow:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .switcherIcon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: var(--glyph);
+    block-size: var(--glyph);
+  }
+
+  .switcherText {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .switcherLabel,
+  .switcherSecondary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .switcherLabel {
+    color: var(--text);
+    font: var(--type-metadata);
+    font-weight: var(--weight-medium);
+  }
+
+  .switcherSecondary {
+    color: var(--text-3);
+    font: var(--type-metadata);
+  }
+
+  .switcherMeta {
+    flex: none;
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+  }
+}

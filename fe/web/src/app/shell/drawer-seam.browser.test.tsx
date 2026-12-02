@@ -1117,7 +1117,7 @@ it('keeps one shared width when the primary closes and removes controls when hid
   expect(hostWidth()).toBeCloseTo(width - 16, 0);
   view.rerender(<RetainedHarness mainOpen={false} visible={false} />);
   expect(document.querySelector('[role="separator"]')).toBeNull();
-  expect(document.querySelector('[data-nc-drawer-resizable]')).toBeNull();
+  await expect.poll(() => document.querySelector('[data-nc-drawer-resizable]')).toBeNull();
   view.rerender(<RetainedHarness mainOpen={false} resizable={false} />);
   expect(document.querySelector('[role="separator"]')).toBeNull();
   expect(document.querySelector('[data-nc-drawer-resizable]')).toBeNull();

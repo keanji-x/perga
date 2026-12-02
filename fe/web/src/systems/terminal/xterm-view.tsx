@@ -39,6 +39,8 @@ interface XtermViewProps {
   /** The view stays mounted after first open; hidden cards must not resize or accept OSC 52. */
   visible?: boolean;
   focused?: boolean;
+  /** Freeze xterm fit and PTY resize frames while the host stack animates or drags vertically. */
+  resizeFrozen?: boolean;
 }
 
 export interface XtermViewHandle {
@@ -81,6 +83,7 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
   onStatusChange,
   visible = true,
   focused = false,
+  resizeFrozen = false,
 }, ref) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -94,13 +97,20 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
   const focusOrigin = useRef(document.activeElement);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const resizeFrozenRef = useRef(resizeFrozen);
+  resizeFrozenRef.current = resizeFrozen;
   useEffect(() => {
     if (visible && focused) termRef.current?.focus();
   }, [visible, focused]);
+  const [layoutRetryKey, setLayoutRetryKey] = useState(0);
+  const [geometryDeferred, setGeometryDeferred] = useState(false);
+  const lastFailedMountSizeRef = useRef<{ w: number; h: number } | null>(null);
   const flushResizeRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (visible) flushResizeRef.current?.();
-  }, [visible]);
+    if (!visible || resizeFrozen) return;
+    if (geometryDeferred) setLayoutRetryKey((k) => k + 1);
+    else flushResizeRef.current?.();
+  }, [visible, resizeFrozen, geometryDeferred]);
   const [status, setStatus] = useState<TerminalConnectionStatus>('connecting');
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
@@ -131,10 +141,6 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
     }),
     [],
   );
-  const [layoutRetryKey, setLayoutRetryKey] = useState(0);
-  const [geometryDeferred, setGeometryDeferred] = useState(false);
-  const lastFailedMountSizeRef = useRef<{ w: number; h: number } | null>(null);
-
   // Apply themes locally without reconnecting the transport.
   useEffect(() => {
     const term = termRef.current;
@@ -159,7 +165,7 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
         ) {
           return;
         }
-        if (!isNonDegenerateMountSize(nextWidth, nextHeight)) return;
+        if (resizeFrozenRef.current || !isNonDegenerateMountSize(nextWidth, nextHeight)) return;
         ro.disconnect();
         setLayoutRetryKey((k) => k + 1);
       });
@@ -177,8 +183,8 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
     };
     const mountWidth = container.offsetWidth;
     const mountHeight = container.offsetHeight;
-    if (!isNonDegenerateMountSize(mountWidth, mountHeight)) {
-      lastFailedMountSizeRef.current = { w: mountWidth, h: mountHeight };
+    if (resizeFrozenRef.current || !isNonDegenerateMountSize(mountWidth, mountHeight)) {
+      if (!resizeFrozenRef.current) lastFailedMountSizeRef.current = { w: mountWidth, h: mountHeight };
       return deferUntilUsableGeometry();
     }
     setGeometryDeferred(false);
@@ -322,10 +328,16 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
         connectionReady = true;
         term.options.disableStdin = false;
         term.reset();
-        if (mountDesired.cols >= MIN_COMMIT_COLS && mountDesired.rows >= MIN_COMMIT_ROWS) {
-          lastCols = mountDesired.cols;
-          lastRows = mountDesired.rows;
-          sendBinary(encodeTerminalResizeFrame(mountDesired.cols, mountDesired.rows));
+        if (visibleRef.current && !resizeFrozenRef.current
+          && isNonDegenerateMountSize(container.offsetWidth, container.offsetHeight)) {
+          try { fit.fit(); } catch { /* fall back to mountDesired */ }
+        }
+        const commitCols = term.cols >= MIN_COMMIT_COLS && term.rows >= MIN_COMMIT_ROWS ? term.cols : mountDesired.cols;
+        const commitRows = term.cols >= MIN_COMMIT_COLS && term.rows >= MIN_COMMIT_ROWS ? term.rows : mountDesired.rows;
+        if (commitCols >= MIN_COMMIT_COLS && commitRows >= MIN_COMMIT_ROWS) {
+          lastCols = commitCols;
+          lastRows = commitRows;
+          sendBinary(encodeTerminalResizeFrame(commitCols, commitRows));
         }
       };
 
@@ -408,7 +420,7 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
           resizeFrame = null;
           pending = false;
           if (!connectionReady) return;
-          if (!visibleRef.current) return;
+          if (!visibleRef.current || resizeFrozenRef.current) return;
           // fit() mutates the local xterm in place, so a collapsed container would leave the buffer at e.g. 2x1 interpreting PTY bytes at the wrong geometry.
           if (
             !isNonDegenerateMountSize(container.offsetWidth, container.offsetHeight)
@@ -488,9 +500,6 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
        *  the terminal bridge has not opened a WebSocket yet. */}
       {geometryDeferred && (
         <div className="xterm-status">Loading terminal…</div>
-      )}
-      {!geometryDeferred && status === 'connecting' && (
-        <div className="xterm-status">connecting…</div>
       )}
 
       {status === 'closed' && (
