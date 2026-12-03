@@ -81,10 +81,6 @@
     color: var(--text);
   }
 
-  .history {
-    display: contents;
-  }
-
   .content[data-nc-fullscreen='true'] .conversationHeader {
     padding-block-start: calc(var(--space-4) + env(safe-area-inset-top));
   }
@@ -135,31 +131,4 @@
     pointer-events: none;
     z-index: var(--z-raised);
   }
-
-  .embeddedSlot {
-    display: flex;
-    flex: 1;
-    min-block-size: 0;
-    min-inline-size: 0;
-  }
-
-  .embeddedSlot[hidden] {
-    display: none;
-  }
-
-  .embeddedHeader {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-1);
-    padding-block-start: var(--space-1);
-    margin-block-end: var(--space-3);
-  }
-
-  .embeddedHeader button {
-    opacity: 0.45;
-    transition: opacity var(--motion-quick) var(--ease-feedback);
-  }
-
-  .embeddedHeader button:is(:hover, :focus-within) { opacity: 1; }
 }

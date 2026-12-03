@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
-import { ConversationSurface } from './mobile-conversation-surface.tsx';
+import { ConversationSurface } from './conversation-surface.tsx';
 import { CrossSessionAttention } from '../../features/chat/thread/activity-switcher.tsx';
 import { ChatComposer, ChatFooterNotice, ChatThread } from '../../features/chat/thread/public.tsx';
 import type { TranscriptEntry } from '../../../../core/domain/conversation.ts';
