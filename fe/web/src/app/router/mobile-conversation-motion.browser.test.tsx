@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as spring from '../../ui/motion/spring.ts';
 vi.mock('../../ui/motion/spring.ts', { spy: true });
 import { commands, page, userEvent } from 'vitest/browser';
-import { ConversationSurface } from './mobile-conversation-surface.tsx';
+import { ConversationSurface } from './conversation-surface.tsx';
 
 // These behavioral baselines were recorded through the old public panel ref
 // and real handle before replacing the vendor entry.

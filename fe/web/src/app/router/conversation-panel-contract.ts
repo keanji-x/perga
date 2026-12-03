@@ -13,7 +13,7 @@ import { type OpenAsk } from '../../../../core/domain/ask.ts';
 import {
 type Conversation
 } from '../../../../core/domain/conversation.ts';
-import { type EmbeddedConversationPresentation } from './mobile-conversation-surface.tsx';
+import { type EmbeddedConversationPresentation } from './conversation-surface.tsx';
 
 /** A route-owned server list whose rows open in this panel's drawer. */
 export type ConversationPanelSource = ConversationCreationSource & Readonly<{

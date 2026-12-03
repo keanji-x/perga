@@ -62,7 +62,7 @@ import { useHistoryReturnFocus, useHistoryTrack } from './app-history.tsx';
 import { TrackSelector } from '../shell/mobile/track-selector.tsx';
 import dailyStyles from './daily-planner.module.css';
 import { deriveEmptyTrackCenter, type CenteredStagePresentation } from './centered-stage.tsx';
-import mobileChatStyles from './mobile-chat.module.css';
+import conversationSurfaceStyles from './conversation-surface.module.css';
 import {
 isSameTrackEntry,renderedMobilePanel,
 useAppBack,useGo,useGoSameTrack,
@@ -441,8 +441,8 @@ export function TrackRouteBody({
       report={<>
         {sessionArrival.missing && <Banner title="This conversation no longer exists." onDismiss={sessionArrival.dismiss} />}
         {reportHeader}
-        {effectiveCenter !== undefined && <div className={mobileChatStyles.embeddedSlot} hidden={!centerActive}>
-          {effectiveCenter.render(<div ref={setCenterHost} className={mobileChatStyles.embeddedSlot} />)}
+        {effectiveCenter !== undefined && <div className={conversationSurfaceStyles.embeddedSlot} hidden={!centerActive}>
+          {effectiveCenter.render(<div ref={setCenterHost} className={conversationSurfaceStyles.embeddedSlot} />)}
         </div>}
         {workspaceNotice != null && (arrivalAnchorId === 'workspace-setup'
           || (!centerActive && (!chat.isOpen || chat.selectedConversationId !== plannerCard?.id)))
@@ -468,7 +468,7 @@ export function TrackRouteBody({
     {fileViewer.dialog}
     <DeleteConfirmDialog confirm={terminalDeletion} copy={DELETE_TERMINAL_COPY} />
     <div data-nc-conversation-drawer-host="">
-      <div className={mobileChatStyles.history}>{chat.drawer}</div>
+      <div className={conversationSurfaceStyles.history}>{chat.drawer}</div>
     </div>
     </>
   );

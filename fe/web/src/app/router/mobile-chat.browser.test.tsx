@@ -2,7 +2,7 @@ import { fixtureSession } from './session-contract-fixture.ts';
 import { sessionPage, sessionItem, sessionTurn, sessionInput } from './conversation-session-data.ts';
 import '../../styles/entry.css';
 import { useLayoutEffect, useRef } from 'react';
-import { ConversationSurface } from './mobile-conversation-surface.tsx';
+import { ConversationSurface } from './conversation-surface.tsx';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';

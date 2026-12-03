@@ -99,7 +99,7 @@ import { trackDetailQueryOptions } from '../providers/track-queries.ts';
 import { useConversationDrawerResize } from '../shell/public.tsx';
 import footerStyles from './composer-footer.module.css';
 import { ConversationComposer,ConversationDock } from './conversation-composer.tsx';
-import { ConversationSurface,type EmbeddedConversationPresentation } from './mobile-conversation-surface.tsx';
+import { ConversationSurface,type EmbeddedConversationPresentation } from './conversation-surface.tsx';
 import {
 pathFor,useGo,
 useTrackFileNavigation

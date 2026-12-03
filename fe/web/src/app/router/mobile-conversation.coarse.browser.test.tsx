@@ -5,7 +5,7 @@ import { commands, page } from 'vitest/browser';
 import { ChatComposer } from '../../features/chat/thread/public.tsx';
 import { PendingQueue, type PendingQueueProps } from '../../features/chat/thread/pending-queue.tsx';
 import { useState } from '../../ui/state/public.ts';
-import { ConversationSurface } from './mobile-conversation-surface.tsx';
+import { ConversationSurface } from './conversation-surface.tsx';
 
 declare module 'vitest/browser' {
   interface BrowserCommands { swipe(selector: string, distance: number): Promise<void> }
