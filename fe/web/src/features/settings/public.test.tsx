@@ -142,8 +142,15 @@ describe('Settings About updates', () => {
     view.rerender(<AboutPane updates={{ ...updates, checking: true }} />);
     expect(check.getAttribute('aria-busy')).toBe('true');
     expect(check.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Updates' }).getAttribute('aria-busy')).toBeNull();
+    expect(statuses()).toContain('Checking for updates…');
+    expect(row.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeTruthy();
     await userEvent.click(check);
     expect(updates.onCheck).toHaveBeenCalledTimes(1);
+
+    view.rerender(<AboutPane updates={{ ...updatesFor(release), applying: true }} />);
+    expect(statuses()).toContain('Starting update to v1.1.0…');
+    expect(row.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeTruthy();
   });
 
   it('shows the latest tag and GitHub link for an up-to-date unmanaged installation', () => {

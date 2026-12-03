@@ -15,6 +15,7 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
     private const string ManifestName = "perga-release-linux-x64.manifest.json";
     private const string MissingAssets = "This release does not include a managed Linux x64 package and its SHA-256 file.";
     private const string SchemaDowngrade = "This release supports an older database schema. Use the deployment controller's rollback command.";
+    private static readonly TimeSpan ManifestPreviewTimeout = TimeSpan.FromSeconds(5);
 
     public async Task<SystemReleaseCheckResponse> CheckAsync(CancellationToken ct)
     {
@@ -32,7 +33,7 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
             {
                 if (reason is null && (Asset(release, ArchiveName) is null || Asset(release, Sha256Name) is null))
                     reason = MissingAssets;
-                if (current is not null && await ReadManifestAsync(release, ct).ConfigureAwait(false) is { } candidate)
+                if (reason is null && current is not null && await TryReadManifestPreviewAsync(release, ct).ConfigureAwait(false) is { } candidate)
                 {
                     changed = candidate.ChangesFrom(current);
                     restartTermBridge = changed.Contains("termBridge");
@@ -75,7 +76,7 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
         if (!match.Success)
             throw KernelException.Conflict("The release SHA-256 file is invalid.");
 
-        var candidate = await ReadManifestAsync(release, ct).ConfigureAwait(false);
+        var candidate = await TryReadManifestPreviewAsync(release, ct).ConfigureAwait(false);
         var current = snapshots.CurrentManifest;
         if (candidate is not null && current is not null && candidate.SchemaVersion < current.SchemaVersion)
             throw KernelException.Conflict(SchemaDowngrade);
@@ -112,11 +113,30 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
         return new Uri(prefix + suffix);
     }
 
-    private async Task<ReleaseManifest?> ReadManifestAsync(GitHubRelease release, CancellationToken ct)
+    private async Task<ReleaseManifest?> TryReadManifestPreviewAsync(GitHubRelease release, CancellationToken ct)
     {
         if (Asset(release, ManifestName) is not { } uri)
             return null;
-        var bytes = await github.GetAssetAsync(uri, 16 * 1024, ct).ConfigureAwait(false);
+
+        byte[] bytes;
+        using var previewTimeout = new CancellationTokenSource(ManifestPreviewTimeout, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, previewTimeout.Token);
+        try
+        {
+            bytes = await github.GetAssetAsync(uri, 16 * 1024, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (KernelException)
+        {
+            // Optional manifest preview failures (e.g., slow GitHub asset redirects)
+            // degrade to unknown restart impact instead of disabling Pull & update;
+            // perga-ctl still verifies the tarball SHA-256 and embedded manifest.
+            return null;
+        }
+
         try
         {
             var manifest = ReleaseManifest.Parse(bytes);
