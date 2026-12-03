@@ -3,6 +3,7 @@ import { sessionPage, sessionItem, sessionTurn, sessionInput } from './conversat
 import '../../styles/entry.css';
 import { useLayoutEffect, useRef } from 'react';
 import { ConversationSurface } from './conversation-surface.tsx';
+import { DropdownMenu, DropdownMenuItem } from '../../ui/menu/public.tsx';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
@@ -379,6 +380,65 @@ it('preserves the footer DOM and caret across native and desktop presentations t
   await expect.poll(() => document.querySelector('dialog[open]')).toBeNull();
   await expect.poll(() => document.activeElement?.hasAttribute('data-nc-chat-dock')).toBe(true);
 });
+
+
+it('moves the same focused footer through desktop Drawer, EmbeddedReadingHost and mobile Sheet', async () => {
+  await page.viewport(1280, 800);
+  const { container } = render(<><button>Conversation opener</button><div /></>);
+  container.querySelector('button')!.focus();
+  const host = container.querySelector('div')!;
+  const surface = (presentation: 'drawer' | 'embedded' | 'sheet') => <ConversationSurface open
+    mobileSheet={presentation === 'sheet'} embedded={{ active: presentation === 'embedded', host, label: 'Embedded conversation' }}
+    id="retained-conversation" title="Retained conversation" onClose={() => {}}
+    footer={<div contentEditable suppressContentEditableWarning role="textbox" aria-label="Shared editor">Retained draft</div>}
+  ><p>Messages</p></ConversationSurface>;
+  const view = render(surface('drawer'));
+  const editor = screen.getByRole('textbox', { name: 'Shared editor' });
+  const footer = editor.closest('[data-nc-conversation-region="retained-conversation"]')!;
+  const text = editor.firstChild!;
+  const selection = document.getSelection()!;
+  editor.focus();
+  selection.setBaseAndExtent(text, 7, text, 7);
+  expect(editor.closest('[data-nc-drawer-open]')).not.toBeNull();
+
+  for (const presentation of ['embedded', 'sheet', 'embedded', 'drawer'] as const) {
+    view.rerender(surface(presentation));
+    await expect.poll(() => ({
+      drawer: editor.closest('[data-nc-drawer-open]'),
+      embedded: editor.closest('[data-nc-embedded-reading]'),
+      sheet: editor.closest('dialog[open]'),
+    })[presentation]).not.toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Shared editor' })).toBe(editor);
+    expect(editor.closest('[data-nc-conversation-region="retained-conversation"]')).toBe(footer);
+    expect(footer.hasAttribute('data-nc-chat-footer')).toBe(presentation === 'sheet');
+    await expect.poll(() => document.activeElement).toBe(editor);
+    expect([selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]).toEqual([text, 7, text, 7]);
+  }
+});
+
+
+it.each([{ mobile: false, width: 1280 }, { mobile: true, width: 390 }])(
+  'dismisses the footer menu before its conversation at $width px', async ({ mobile, width }) => {
+    await page.viewport(width, 844);
+    const close = vi.fn();
+    render(<ConversationSurface open mobileSheet={mobile} title="Conversation with menu" onClose={close}
+      footer={<DropdownMenu button={{ label: 'Composer options' }} placement="above">
+        <DropdownMenuItem label="Option" />
+      </DropdownMenu>}
+    ><p>Messages</p></ConversationSurface>);
+    const surface = page.getByRole(mobile ? 'dialog' : 'complementary', { name: 'Conversation with menu' });
+    await expect.element(surface).toBeVisible();
+    await page.getByRole('button', { name: 'Composer options' }).click();
+    const menu = page.getByRole('menu', { name: 'Composer options' });
+    await expect.element(menu).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(menu).not.toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Escape}');
+    expect(close).toHaveBeenCalledTimes(1);
+  },
+);
 
 function RetainedEditor({ native, change, duringFocus }: { native: boolean; change: (editor: HTMLDivElement) => void; duringFocus: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
