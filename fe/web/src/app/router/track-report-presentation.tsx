@@ -38,6 +38,7 @@ type ReportRegionProps = Omit<ReportDocumentProps, 'report' | 'preparation' | 'a
   presentation: Presentation;
   trackId: string;
   openedAt: number;
+  hidden?: boolean;
   children?: ReactNode;
 }>;
 
@@ -49,15 +50,15 @@ function ReportRead({ trackId, openedAt, enabled, children }: Readonly<{
   return <>{children}</>;
 }
 
-export function TrackReportRegion({ presentation, trackId, openedAt, children, ...documentProps }: ReportRegionProps) {
+export function TrackReportRegion({ presentation, trackId, openedAt, hidden, children, ...documentProps }: ReportRegionProps) {
   const { resource, visible, presentable, current } = presentation;
-  return <section aria-label="Track report" tabIndex={-1} aria-busy={resource.status !== 'failed' && !current}>
+  return <section hidden={hidden} aria-label="Track report" tabIndex={-1} aria-busy={resource.status !== 'failed' && !current}>
     {resource.status === 'failed'
       ? <ErrorBox message="The report could not be loaded." onRetry={resource.retry}
         description={presentable ? 'The last available report is still shown.' : undefined} />
       : !current && resource.status !== 'ready' && <LoadingStatus>{presentable ? 'Updating report…' : 'Loading report…'}</LoadingStatus>}
     {presentable && visible !== null && <ReportRead trackId={trackId}
-      openedAt={openedAt} enabled={current}>
+      openedAt={openedAt} enabled={current && !hidden}>
       <ReportDocument {...documentProps} trackId={trackId} report={visible.preparation.report} preparation={visible.preparation} />
       {children}
     </ReportRead>}

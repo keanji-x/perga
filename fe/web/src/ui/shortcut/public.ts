@@ -15,20 +15,25 @@ export function platformShortcutLabel(key: string): string {
 
 export function useCommandShortcut(
   key: string,
-  open: (() => void) | undefined,
-  { allowOverSingleModal = false }: Readonly<{ allowOverSingleModal?: boolean }> = {},
+  open: ((event: KeyboardEvent) => void) | undefined,
+  { allowOverSingleModal = false, allowShift = false, overrideBrowserShortcut = true }: Readonly<{
+    allowOverSingleModal?: boolean;
+    allowShift?: boolean;
+    overrideBrowserShortcut?: boolean;
+  }> = {},
 ) {
   useEffect(() => {
     if (open === undefined) return;
     const onKey = (event: KeyboardEvent) => {
-      if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== key
-        || isImeKeyEvent(event)) return;
+      if ((!event.metaKey && !event.ctrlKey) || event.altKey || (!allowShift && event.shiftKey)
+        || event.key.toLowerCase() !== key || isImeKeyEvent(event)) return;
       if (event.ctrlKey && !event.metaKey && document.activeElement?.closest(preserveCtrlShortcutsSelector)) return;
-      event.preventDefault();
       const dialogs = openModalDialogs();
-      if (dialogs.length === 0 || (allowOverSingleModal && dialogs.length === 1)) open();
+      const canOpen = dialogs.length === 0 || (allowOverSingleModal && dialogs.length === 1);
+      if (canOpen || overrideBrowserShortcut) event.preventDefault();
+      if (canOpen) open(event);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [allowOverSingleModal, key, open]);
+  }, [allowOverSingleModal, allowShift, key, open, overrideBrowserShortcut]);
 }

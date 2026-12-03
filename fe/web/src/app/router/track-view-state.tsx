@@ -57,7 +57,7 @@ export function useTrackReportCache() {
 }
 
 /** Detail/search are current immediately; report geometry waits for its committed content. */
-export function useTrackViewState(trackId: string, reportReady: boolean) {
+export function useTrackViewState(trackId: string, reportReady: boolean, reportVisibility?: ReportVisibility) {
   const views = useTrackViews();
   const [progressOpen, setProgressOpen] = useState(() => views?.get(trackId)?.progressOpen ?? false);
   const search = useRouterState({ select: (state) => state.location.search as TrackSearch });
@@ -69,7 +69,7 @@ export function useTrackViewState(trackId: string, reportReady: boolean) {
       view.search = { card, file, line, panel };
     }
   }, [search, trackId, views]);
-  useTrackScrollPorts(views, trackId, reportReady, hash);
+  useTrackScrollPorts(views, trackId, reportReady, hash, reportVisibility);
   return { open: progressOpen, onOpenChange: (open: boolean) => {
     if (views !== null) views.ensure(trackId).progressOpen = open;
     setProgressOpen(open);
@@ -77,6 +77,7 @@ export function useTrackViewState(trackId: string, reportReady: boolean) {
 }
 
 type ScrollPort = 'page' | 'panel';
+type ReportVisibility = Readonly<{ hidden: boolean; entryKey: string }>;
 function portNode(port: ScrollPort) {
   if (port === 'page') return document.querySelector<HTMLElement>('[data-nc-track-page]');
   return document.querySelector<HTMLElement>('[data-nc-panel]');
@@ -199,9 +200,16 @@ export function useTrackFileView(trackId: string, entryKey: string | undefined, 
 }
 
 function useTrackScrollPorts(views: ReturnType<typeof useTrackViews>, trackId: string,
-  reportReady: boolean, hash: string) {
+  reportReady: boolean, hash: string, reportVisibility: ReportVisibility | undefined) {
   const router = useRouter();
   const actedRef = useRef(new Set<ScrollPort>());
+  const lastHiddenEntry = useRef<string | undefined>(undefined);
+  const hidden = reportVisibility?.hidden ?? false;
+  const entryKey = reportVisibility?.entryKey;
+  const restoring = !hidden && entryKey !== undefined && lastHiddenEntry.current === entryKey;
+  useLayoutEffect(() => {
+    lastHiddenEntry.current = hidden ? entryKey : undefined;
+  }, [hidden, entryKey]);
   useLayoutEffect(() => { actedRef.current.clear(); }, [trackId]);
   // The old Track is still mounted here, including on history traversal.
   useLayoutEffect(() => views === null ? undefined : router.subscribe('onBeforeNavigate', views.captureScroll), [router, views]);
@@ -226,12 +234,12 @@ function useTrackScrollPorts(views: ReturnType<typeof useTrackViews>, trackId: s
       document.removeEventListener('keydown', input, true);
     };
   }, [views]);
-  useTrackScrollPort(views, trackId, 'panel', true, hash, actedRef);
-  useTrackScrollPort(views, trackId, 'page', reportReady, hash, actedRef);
+  useTrackScrollPort(views, trackId, 'panel', !hidden, hash, actedRef, restoring);
+  useTrackScrollPort(views, trackId, 'page', reportReady && !hidden, hash, actedRef, restoring);
 }
 
 function useTrackScrollPort(views: ReturnType<typeof useTrackViews>, trackId: string,
-  port: ScrollPort, ready: boolean, hash: string, actedRef: Readonly<{ current: Set<ScrollPort> }>) {
+  port: ScrollPort, ready: boolean, hash: string, actedRef: Readonly<{ current: Set<ScrollPort> }>, restoring: boolean) {
   const previousNode = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (views === null) return;
@@ -241,7 +249,7 @@ function useTrackScrollPort(views: ReturnType<typeof useTrackViews>, trackId: st
     if (!ready) return;
     const { scroll } = views.ensure(trackId);
     const offset = scroll.get(port);
-    if (node !== null && offset !== undefined && hash === '' && !actedRef.current.has(port)
+    if (node !== null && offset !== undefined && (restoring || (hash === '' && !actedRef.current.has(port)))
       && (reused || offset.top !== 0 || offset.left !== 0)) {
       node.scrollTop = offset.top;
       node.scrollLeft = offset.left;
@@ -262,5 +270,5 @@ function useTrackScrollPort(views: ReturnType<typeof useTrackViews>, trackId: st
       document.removeEventListener('scroll', onScroll, true);
       unregister();
     };
-  }, [actedRef, hash, port, ready, trackId, views]);
+  }, [actedRef, hash, port, ready, restoring, trackId, views]);
 }

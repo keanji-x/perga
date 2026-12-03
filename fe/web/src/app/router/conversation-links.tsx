@@ -45,7 +45,14 @@ export function useConversationLinks({ transport, unauthorized, conversationId, 
       catch { return children; }
       const { foundRoute, routeParams } = router.getMatchedRoutes(url.pathname);
       if (url.origin === window.location.origin && foundRoute !== undefined && routeParams['**'] === undefined) {
-        return <button type="button" onClick={() => { void router.navigate({ href: url.pathname + url.search + url.hash }); }}>{children}</button>;
+        return <button type="button" onClick={() => {
+          if (trackId !== null && foundRoute.fullPath === '/track/$trackId' && routeParams.trackId === trackId
+            && url.search === '' && url.hash !== '') {
+            onOpenLink({ trackId, blockId: url.hash.slice(1) });
+            return;
+          }
+          void router.navigate({ href: url.pathname + url.search + url.hash });
+        }}>{children}</button>;
       }
     }
     if (/^(mailto:|tel:|#)/i.test(href)) return <a href={href}>{children}</a>;

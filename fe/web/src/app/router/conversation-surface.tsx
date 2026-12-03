@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Drawer } from '../../ui/drawer/public.tsx';
 import { EmbeddedReadingHost } from '../../ui/drawer/reading-host.tsx';
@@ -15,7 +15,7 @@ export type EmbeddedConversationPresentation = Readonly<{
   host: HTMLDivElement | null;
   footerPrefix?: ReactNode;
   emptyIntroduction?: ReactNode;
-  label: string;
+  label?: string;
   defaultRowOnly?: boolean;
   retainDefaultOnSend?: boolean;
 }>;
@@ -47,13 +47,19 @@ export function ConversationSurface({
   if (props.open) lastOpenFooter.current = { content: props.footer, id: props.id };
   const destination = mobileSheet ? mobileFooterNode : (embedded?.active ? embeddedNode : desktopNode);
   const footerMounted = props.open || (mobileSheet ? mobilePresent : destination !== null);
+  // The desktop footer's ref can arrive after the mobile slot unmounts.
+  // Finish that handoff before letting a desktop companion take focus.
+  const footerWasInSheet = useRef(false);
+  useEffect(() => {
+    if (destination !== null || !props.open) footerWasInSheet.current = mobileSheet;
+  }, [destination, mobileSheet, props.open]);
 
   return <>
     {embedded?.host != null && createPortal(
       <EmbeddedReadingHost
         centeredFooter={centerEmptyComposer}
         id={props.id}
-        label={embedded.label}
+        label={embedded.label ?? (props.title || 'Conversation')}
         hidden={!embedded.active}
         footer={<>{centerEmptyComposer && embedded.emptyIntroduction}<div ref={setEmbeddedNode} />{embedded.footerPrefix}</>}
       >
@@ -66,9 +72,11 @@ export function ConversationSurface({
     )}
     <Drawer
       {...props}
+      id={embedded?.active ? undefined : props.id}
       titleActions={titleActions}
       headerActions={sessionHeader}
       open={!embedded?.active && !mobileSheet && props.open}
+      restoreFocusOnClose={!embedded?.active}
       companionVisible={!mobileSheet && props.companionVisible}
       footer={mobileSheet ? undefined : <div ref={setDesktopNode} />}
     >
@@ -94,7 +102,8 @@ export function ConversationSurface({
       {props.children}
     </MobileConversationSheet>
     <LayerDepthProvider>
-      <RetainedPortal destination={destination} active={props.open} mounted={footerMounted}>
+      <RetainedPortal destination={destination} active={props.open} mounted={footerMounted}
+        preserveFocus={mobileSheet || !props.companionVisible || footerWasInSheet.current}>
         <div
           className={mobileSheet ? `${sheetStyles.footerContent} ${mobileFontClassName}` : undefined}
           data-nc-chat-footer={mobileSheet ? '' : undefined}

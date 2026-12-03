@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import styles from './reading-host.module.css';
 import centeredStyles from './centered-composer.module.css';
 
@@ -43,8 +43,21 @@ export function EmbeddedReadingHost({ id, label, hidden, children, footer, cente
   const navigation = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const ports = useMemo(() => ({ key: 'embedded', navigation, overlay }), []);
-  const hostRef = useReadingHostRef<HTMLElement>(ports);
-  return <section ref={hostRef} className={`${styles.host} ${centeredFooter ? `${styles.centered} ${centeredStyles.page}` : ''}`} data-nc-centered-footer={centeredFooter ? '' : undefined} aria-label={label} hidden={hidden} data-nc-embedded-reading="" data-nc-conversation-region={hidden ? undefined : id}>
+  const region = useRef<HTMLElement>(null);
+  const hostRef = useReadingHostRef(ports, region);
+  const wasHidden = useRef(hidden);
+  useLayoutEffect(() => {
+    const revealed = wasHidden.current && !hidden;
+    wasHidden.current = hidden;
+    const node = region.current;
+    if (!revealed || node === null) return;
+    // Give focus a destination when an outgoing control loses it during the move.
+    const { activeElement, body } = node.ownerDocument;
+    if (activeElement === body || activeElement?.closest('[inert], [hidden]') != null) {
+      node.focus({ preventScroll: true });
+    }
+  }, [hidden]);
+  return <section ref={hostRef} className={`${styles.host} ${centeredFooter ? `${styles.centered} ${centeredStyles.page}` : ''}`} data-nc-centered-footer={centeredFooter ? '' : undefined} aria-label={label} tabIndex={-1} hidden={hidden} data-nc-embedded-reading="" data-nc-conversation-region={hidden ? undefined : id}>
       <h2 className={styles.title}>{label}</h2>
       <div className={`${styles.viewport} ${centeredFooter ? centeredStyles.column : ''}`}>
         <div className={styles.scroll} data-nc-drawer-scroll={hidden ? undefined : ''}><div className={styles.column}>{children}</div></div>

@@ -75,6 +75,10 @@ it.each(['report', 'flow'] as const)('hands the centered Lead conversation to th
   await expect.element(heading).toBeVisible();
   const placeholder = stage.getByText('Write a message, @ to mention, or / for commands…', { exact: true });
   await expect.element(placeholder).toBeVisible();
+  const reportShortcut = new KeyboardEvent('keydown', { key: '/', ctrlKey: true, bubbles: true, cancelable: true });
+  composer.element().dispatchEvent(reportShortcut);
+  expect(reportShortcut.defaultPrevented).toBe(false);
+  await expect.element(composer).toBeVisible();
   expect(heading.element().parentElement?.nextElementSibling).toContainElement(composer.element());
   expect(placeholder.element().closest('[data-nc-composer]')).not.toBeNull();
   await expect.element(stage.getByText('Type @ for templates or tracks · / for commands', { exact: true })).not.toBeInTheDocument();
@@ -110,6 +114,12 @@ it.each(['report', 'flow'] as const)('hands the centered Lead conversation to th
   const drawer = page.getByRole('complementary', { name: content === 'report' ? 'Untitled track' : 'Untitled Track', exact: true });
   await expect.element(drawer.getByText(firstMessage, { exact: true })).toBeVisible();
   await expect.element(drawer.getByRole('combobox', { name: 'Message', exact: true })).toHaveTextContent(followUp);
+
+  const reportElement = report.element();
+  await userEvent.keyboard('{Control>}/{/Control}');
+  await expect.element(reportElement).not.toBeVisible();
+  await userEvent.keyboard('{Control>}/{/Control}');
+  await expect.element(reportElement).toBeVisible();
 });
 
 it('wraps an unbroken empty Track title within the centered composer column', async () => {
