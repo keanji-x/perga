@@ -135,7 +135,7 @@ function FilePathCopyMenu({ fullPath, relativePath }: Readonly<{ fullPath: strin
   const copy = async (value: string) => {
     setStatus('copying');
     try {
-      await writeClipboardText(value);
+      await writeClipboardText(value, { allowLegacyCopy: true });
       setStatus('copied');
     } catch {
       setStatus('failed');
