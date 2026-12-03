@@ -25,6 +25,7 @@ createRecentFileHistory,type RecentFileHistory,
 import { createUiPreferences,UiPreferencesProvider,type UiPreferences } from '../providers/ui-preferences.tsx';
 import { prefetchAreaList } from '../providers/workspace-queries.ts';
 import { AppShell, AreaRoute, WorkspaceRoute } from '../shell/public.tsx';
+import { MathCopy } from '../../ui/markdown/public.tsx';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
 import { DailyTodayRoute } from './daily-planner.tsx';
 import { MemoryRoute } from './memory-route.tsx';
@@ -70,6 +71,7 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
       recentFiles={recentFiles} />;
   const rootRoute = createRootRouteWithContext<DraftBackContext>()({ component: () => (
     <UiPreferencesProvider preferences={preferences}><ReadReceiptsProvider transport={transport} unauthorized={unauthorized}>
+      <MathCopy />
       <TrackViewProvider><DraftBackLifecycle><AppHistoryProvider><ShellRoute submittedStorage={deps.submittedStorage} transport={transport} unauthorized={unauthorized} shareScope={shareScope} onOwnerSetupComplete={deps.onOwnerSetupComplete} /></AppHistoryProvider></DraftBackLifecycle></TrackViewProvider>
     </ReadReceiptsProvider></UiPreferencesProvider>
   ) });
