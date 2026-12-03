@@ -1,7 +1,7 @@
 import { Button } from '../../ui/button/public.tsx';
 import { Popover } from '../../ui/popover/public.tsx';
 import { Tooltip } from '../../ui/tooltip/public.tsx';
-import { upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
+import { upgradePhaseLabel, upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
 import { Icon } from '../../ui/icon/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { useSystemUpgrade } from '../providers/system-upgrade.tsx';
@@ -13,7 +13,7 @@ export type SystemUpgradeVariant = 'sidebar' | 'collapsed' | 'floating';
 function headlineFor(state: SystemUpgradeState, receiptStatus: string | null): string {
   if (receiptStatus === 'rolled-back') return 'Upgrade rolled back';
   if (receiptStatus === 'failed') return 'Upgrade failed';
-  if (state.draining) return 'Upgrading';
+  if (state.draining || state.progress !== null) return 'Upgrading';
   if (state.webRefreshAvailable) return 'Update available';
   return 'Upgrade complete';
 }
@@ -29,9 +29,10 @@ export function SystemUpgradeBanner({ state, connected, onRefresh, onDismiss, va
   const popoverOpen = variant === 'collapsed' && open;
   if (!state) return null;
   const receipt = state.receipt?.jobId !== state.dismissedReceipt ? state.receipt : null;
-  if (!state.draining && !state.webRefreshAvailable && !receipt) return null;
+  const active = state.draining || state.progress !== null;
+  if (!active && !state.webRefreshAvailable && !receipt) return null;
   const tone = receipt?.status === 'rolled-back' || receipt?.status === 'failed'
-    ? 'error' : state.draining ? 'warning' : 'accent';
+    ? 'error' : active ? 'warning' : 'accent';
   const headline = headlineFor(state, receipt?.status ?? null);
   const hasActions = state.webRefreshAvailable || receipt !== null;
 
@@ -44,6 +45,9 @@ export function SystemUpgradeBanner({ state, connected, onRefresh, onDismiss, va
       <div className={styles.messages} role="status">
         {state.draining && <p>Upgrade draining · {state.activeDispatches} active dispatches</p>}
         {state.draining && !connected && <p>Reconnecting during upgrade…</p>}
+        {!state.draining && state.progress !== null && (
+          <p>{upgradePhaseLabel(state.progress, { connected, activeDispatches: state.activeDispatches })}</p>
+        )}
         {state.webRefreshAvailable && <p>A web update is available. Your unsent text stays here until you refresh.</p>}
         {receipt && <p>{upgradeReceiptSummary(receipt)}</p>}
       </div>

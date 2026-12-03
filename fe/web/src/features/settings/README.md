@@ -16,13 +16,15 @@ Planners and About show status labels with `StatusDot`.
 
 ## Release updates
 
-About checks GitHub only when the reader asks. While checking or starting an
-update, it displays a working spinner and active status copy. It shows the
-available release, its notes and restart impact. When in-app updates are
-unavailable, About links to GitHub. A possible terminal bridge restart requires
-inline confirmation. The app shell handles requests and reconciles the queued
-job with its upgrade receipt. A failed recheck keeps the previous answer
-visible.
+About checks GitHub only when the reader asks. While checking, starting, or
+running an upgrade, it displays a working spinner and active phase copy (from
+`GET /api/v1/system/info` upgrade progress). It renders release notes as
+sanitized Markdown with safe external links and shows restart impact. When
+in-app updates are unavailable, About links to GitHub. A possible terminal
+bridge restart requires inline confirmation. When a web update is ready, About
+offers an inline Refresh action. The app shell handles requests and reconciles
+the queued job with its upgrade receipt. A failed recheck keeps the previous
+answer visible.
 
 ## Planner defaults and providers
 

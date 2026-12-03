@@ -14,6 +14,7 @@ import type { ApiTransportPort,ApiTransportResponse } from '../../../../core/api
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { SystemUpgradeStore } from '../../../../core/domain/system-upgrade.ts';
 import { SystemUpgradeProvider,useSystemUpgradeStore } from '../providers/connection-status.tsx';
+import { SystemUpgradeMonitor } from '../providers/system-upgrade.tsx';
 import { createAppRouter } from '../router/public.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 import { settingsSectionForPath } from './settings-overlay.tsx';
@@ -190,5 +191,53 @@ describe('Settings About release updates', () => {
     expect(screen.getByText(/v1\.1\.0 is available/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pull & update' })).toBeTruthy();
     expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('invalidates system info on apply so About immediately displays live upgrade progress', async () => {
+    let infoCalls = 0;
+    let progress: { jobId: string; phase: string; newReleaseId: string | null; mode: string | null } | null = null;
+    const transport: ApiTransportPort = {
+      send(request) {
+        if (request.path === '/api/v1/system/info') {
+          infoCalls++;
+          return Promise.resolve({
+            status: 200, statusText: 'OK',
+            body: {
+              releaseId: 'v1.0.0', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+              schemaVersion: 11, draining: false, activeDispatches: 0, upgradeProgress: progress,
+            },
+          });
+        }
+        if (request.path === '/api/v1/system/updates/check') {
+          return Promise.resolve({ status: 200, statusText: 'OK', body: release });
+        }
+        if (request.path === '/api/v1/system/updates/apply') {
+          progress = { jobId: 'job-1', phase: 'staging', newReleaseId: 'v1.1.0', mode: 'restart' };
+          return Promise.resolve({ status: 202, statusText: 'Accepted', body: { jobId: 'job-1', status: 'queued' } });
+        }
+        return defaultTransport.send(request);
+      },
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const router = createAppRouter({ prepareReport: prepareReportDocument, transport, unauthorized, client });
+    router.update({ history: createMemoryHistory({ initialEntries: ['/settings/about'] }) });
+    render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
+          <SystemUpgradeProvider>
+            <SystemUpgradeMonitor transport={transport} unauthorized={unauthorized} />
+            <RouterProvider router={router} />
+          </SystemUpgradeProvider>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(infoCalls).toBeGreaterThanOrEqual(1));
+    const readsBeforeApply = infoCalls;
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+
+    await waitFor(() => expect(infoCalls).toBeGreaterThan(readsBeforeApply));
+    expect(await screen.findByText('Downloading and verifying v1.1.0…')).toBeTruthy();
   });
 });

@@ -533,6 +533,53 @@ public sealed class SystemUpgradeTests
     }
 
     [Fact]
+    public async Task SystemInfoReportsActiveUpgradeProgressAndIgnoresTerminalOrUnsafeStateFiles()
+    {
+        var root = CreateManagedRelease();
+        try
+        {
+            var runtime = Path.Combine(root.FullName, "runtime");
+            Directory.CreateDirectory(runtime);
+            var statePath = Path.Combine(runtime, "upgrade-state.json");
+            await using var host = ReleaseHost(new ReleaseClient(), root);
+
+            Assert.Null((await Info(host)).UpgradeProgress);
+
+            await File.WriteAllTextAsync(statePath,
+                """{"jobId":"job-42","phase":"staging","newReleaseId":"v1.2.0","mode":"restart"}""");
+            var staging = (await Info(host)).UpgradeProgress;
+            Assert.Equal(new SystemUpgradeProgress("job-42", "staging", "v1.2.0", "restart"), staging);
+
+            await File.WriteAllTextAsync(statePath,
+                """{"jobId":"job-42","phase":"activating","newReleaseId":"../bad","mode":"reload"}""");
+            var activating = (await Info(host)).UpgradeProgress;
+            Assert.Equal(new SystemUpgradeProgress("job-42", "activating", null, "reload"), activating);
+
+            foreach (var terminal in new[] { "succeeded", "failed", "rolled-back", "recovery-required" })
+            {
+                await File.WriteAllTextAsync(statePath,
+                    $$"""{"jobId":"job-42","phase":"{{terminal}}","newReleaseId":"v1.2.0","mode":"restart"}""");
+                Assert.Null((await Info(host)).UpgradeProgress);
+            }
+
+            await File.WriteAllTextAsync(statePath, "{not-json");
+            Assert.Null((await Info(host)).UpgradeProgress);
+
+            await File.WriteAllTextAsync(statePath,
+                """{"jobId":"../bad","phase":"staging","newReleaseId":"v1.2.0","mode":"restart"}""");
+            Assert.Null((await Info(host)).UpgradeProgress);
+
+            var target = Path.Combine(runtime, "real-state.json");
+            await File.WriteAllTextAsync(target,
+                """{"jobId":"job-42","phase":"staging","newReleaseId":"v1.2.0","mode":"restart"}""");
+            File.Delete(statePath);
+            File.CreateSymbolicLink(statePath, target);
+            Assert.Null((await Info(host)).UpgradeProgress);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task ReleaseCheckStillBlocksInvalidManifestIntegrityError()
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;

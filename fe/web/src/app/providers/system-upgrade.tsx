@@ -18,7 +18,9 @@ export function SystemUpgradeMonitor({ transport, unauthorized }: Readonly<{
   transport: ApiTransportPort; unauthorized: UnauthorizedChannel;
 }>) {
   const store = useSystemUpgradeStore();
+  const state = useSystemUpgrade();
   const connected = useConnectionStatus()?.connected;
+  const active = Boolean(state?.draining || state?.progress);
   const { refetch } = useQuery({
     queryKey: queryKeys.systemInfo(),
     enabled: store !== null,
@@ -28,7 +30,7 @@ export function SystemUpgradeMonitor({ transport, unauthorized }: Readonly<{
       if (!signal.aborted) store?.acceptInfo(info, revision);
       return info;
     },
-    refetchInterval: 5000,
+    refetchInterval: active ? 1500 : 5000,
     refetchIntervalInBackground: false,
     retry: false,
   });

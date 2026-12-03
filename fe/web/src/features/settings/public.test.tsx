@@ -209,4 +209,91 @@ describe('Settings About updates', () => {
     expect(statuses()).toContain('v1.1.0 is available. The Host will restart.');
     expect(screen.getByRole('button', { name: 'Pull & update' })).toBeTruthy();
   });
+
+  it('shows live upgrade phases with a spinner and offers inline refresh when a web update is ready', async () => {
+    const onRefresh = vi.fn();
+    const baseSystem = {
+      info: null, baselineWebBuildId: 'w1', webRefreshAvailable: false,
+      draining: false, activeDispatches: 0, progress: null, receipt: null, dismissedReceipt: null,
+    };
+    const view = render(<AboutPane
+      system={{ ...baseSystem, progress: { jobId: 'job-1', phase: 'staging', newReleaseId: 'v1.1.0', mode: 'restart' } }}
+      updates={{ ...updatesFor(release), connected: true, onRefresh }}
+    />);
+    const updatesRegion = within(screen.getByRole('region', { name: 'Updates' }));
+    expect(statuses()).toContain('Downloading and verifying v1.1.0…');
+    expect(updatesRegion.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, draining: true, activeDispatches: 2 }}
+      updates={{ ...updatesFor(null), connected: true, onRefresh }}
+    />);
+    expect(statuses()).toContain('Draining active dispatches (2)…');
+    expect(updatesRegion.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, progress: { jobId: 'job-1', phase: 'staging', newReleaseId: 'v1.1.0', mode: 'restart' } }}
+      updates={{ ...updatesFor(release), connected: false, onRefresh }}
+    />);
+    expect(statuses()).toContain('Reconnecting during upgrade…');
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, webRefreshAvailable: true }}
+      updates={{ ...updatesFor(null), onRefresh }}
+    />);
+    expect(statuses()).toContain('A web update is ready. Refresh to load the new interface.');
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders release notes as sanitized Markdown with rebased headings and safe external links', () => {
+    const body = [
+      '# Release v1.1.0',
+      '',
+      '## Install',
+      '',
+      '```sh',
+      'perga upgrade v1.1.0',
+      '```',
+      '',
+      '[Changelog](https://github.com/keanji-x/perga)',
+      '[BadJs](javascript:alert(1))',
+      '[ObfJs](<java&#x09;script:alert(1)>)',
+      '[Data](data:text/html,<script>alert(1)</script>)',
+      '[RelPath](/local/path)',
+      '[ProtoPath](//evil.example/a)',
+      '![Logo](https://evil.example/a.png)',
+      '<script>window.__xss = 1</script>',
+    ].join('\n');
+    render(<AboutPane updates={updatesFor({ ...release, body })} />);
+    const details = screen.getByText('Release notes', { selector: 'summary' }).closest('details')!;
+    const region = within(details);
+    expect(region.getByRole('heading', { name: 'Release v1.1.0', level: 5 })).toBeTruthy();
+    expect(region.getByRole('heading', { name: 'Install', level: 6 })).toBeTruthy();
+    expect(region.queryByRole('heading', { level: 4 })).toBeNull();
+    expect(region.getByText('perga upgrade v1.1.0')).toBeTruthy();
+    const safeLink = region.getByRole('link', { name: 'Changelog' });
+    expect(safeLink.getAttribute('href')).toBe('https://github.com/keanji-x/perga');
+    expect(safeLink.getAttribute('target')).toBe('_blank');
+    expect(safeLink.getAttribute('rel')).toBe('noopener noreferrer');
+    for (const unsafe of ['BadJs', 'ObfJs', 'Data', 'RelPath', 'ProtoPath']) {
+      expect(region.queryByRole('link', { name: unsafe })).toBeNull();
+      expect(details.textContent).toContain(unsafe);
+    }
+    expect(details.querySelector('img')).toBeNull();
+    expect(details.querySelector('script')).toBeNull();
+    expect(details.textContent).toContain('<script>window.__xss = 1</script>');
+  });
+
+  it('rebases nested blockquote and list headings safely to h5/h6', () => {
+    const body = '> # Breaking Change\n\n- ## Migration note';
+    render(<AboutPane updates={updatesFor({ ...release, body })} />);
+    const details = screen.getByText('Release notes', { selector: 'summary' }).closest('details')!;
+    const region = within(details);
+    expect(region.getByRole('heading', { name: 'Breaking Change', level: 5 })).toBeTruthy();
+    expect(region.getByRole('heading', { name: 'Migration note', level: 6 })).toBeTruthy();
+    expect(details.querySelector('h0, h1, h2, h3, h4')).toBeNull();
+  });
 });

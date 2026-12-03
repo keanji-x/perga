@@ -69,7 +69,7 @@ it('keeps draft text through draining, restart, and build changes and displays t
 
 it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconciles a replay at %ipx (%s)', async (width, status) => {
   await page.viewport(width, 800);
-  const notes = `Release notes with a long reference: ${'a'.repeat(250)}`;
+  const notes = `## Install\n\nRelease notes with a long reference: ${'a'.repeat(250)}\n\n\`\`\`sh\nperga upgrade v1.1.0\n\`\`\``;
   const release: SystemReleaseCheckResponse = {
     currentReleaseId: 'v1.0.0', currentVersion: '1.0.0', repository: 'keanji-x/perga', latestTag: 'v1.1.0',
     releaseName: null, htmlUrl: 'https://github.com/keanji-x/perga/releases/tag/v1.1.0', publishedAt: null, body: notes,
@@ -126,7 +126,9 @@ it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconcile
   const details = summary.closest('details')!;
   await userEvent.click(summary);
   expect(details.open).toBe(true);
-  expect(screen.getByText(notes)).toBeTruthy();
+  expect(within(details).getByRole('heading', { name: 'Install' })).toBeTruthy();
+  expect(screen.getByText(`Release notes with a long reference: ${'a'.repeat(250)}`)).toBeTruthy();
+  expect(within(details).getByText('perga upgrade v1.1.0')).toBeTruthy();
   expect(details.getBoundingClientRect().width).toBeCloseTo(screen.getByRole('region', { name: 'Updates' }).getBoundingClientRect().width, 0);
   expect(details.scrollWidth).toBe(details.clientWidth);
   await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
