@@ -1,4 +1,4 @@
-import { writeClipboardText } from '../../ui/operation-feedback/clipboard.ts';
+import { tryWriteNativeClipboardText } from '../../ui/operation-feedback/clipboard.ts';
 
 // OSC 52 clipboard writes from PTY apps. Query (`Pd = ?`) is refused so a
 // child cannot read the system clipboard just by printing an escape.
@@ -49,7 +49,8 @@ function parseOsc52Payload(data: string): Osc52Action {
 
 export function copyTextToClipboard(text: string): Promise<boolean> {
   // PTY OSC52 retains its existing best-effort legacy contract; explicit UI copies do not use it.
-  return writeClipboardText(text).then(() => true, () => fallbackExecCommandCopy(text));
+  const fallback = () => fallbackExecCommandCopy(text);
+  return tryWriteNativeClipboardText(text)?.then(() => true, fallback) ?? Promise.resolve().then(fallback);
 }
 
 function fallbackExecCommandCopy(text: string): boolean {

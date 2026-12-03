@@ -16,3 +16,19 @@ it('reports unavailable clipboard instead of pretending success', async () => {
   vi.stubGlobal('navigator', {});
   await expect(writeClipboardText('text')).rejects.toThrow('Clipboard is unavailable');
 });
+
+it('writes exact plain text through the document when the asynchronous API is unavailable', async () => {
+  vi.stubGlobal('navigator', {});
+  const setData = vi.fn();
+  const event = Object.assign(new Event('copy', { cancelable: true }), { clipboardData: { setData } });
+  const command = vi.fn(() => !document.dispatchEvent(event));
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: command });
+  try {
+    const text = 'path/文件  copy\t.txt';
+    await writeClipboardText(text);
+    expect(command).toHaveBeenCalledExactlyOnceWith('copy');
+    expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', text);
+  } finally {
+    Reflect.deleteProperty(document, 'execCommand');
+  }
+});

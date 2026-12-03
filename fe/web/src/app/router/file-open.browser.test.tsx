@@ -559,6 +559,36 @@ it.each([1280, 390])('copies both file paths from the Ctrl+P viewer header at %i
   }
 });
 
+it('copies both file paths when the asynchronous Clipboard API is unavailable', async () => {
+  await page.viewport(1280, 720);
+  fileFixture();
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  const pasteTarget = document.createElement('input');
+  const pasteModifier = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
+  try {
+    await page.getByRole('button', { name: 'Read report file' }).click();
+
+    const trigger = page.getByRole('button', { name: 'Copy file path' });
+    const menu = page.getByRole('menu', { name: 'Copy file path' });
+    await expect.element(trigger).toBeVisible();
+    trigger.element().parentElement!.append(pasteTarget);
+
+    for (const [item, path] of [['Copy Path', '/tmp/docs/example.txt'], ['Copy Relative Path', 'docs/example.txt']]) {
+      await trigger.click();
+      await menu.getByRole('menuitem', { name: item, exact: true }).click();
+      await expect.element(trigger).toHaveAttribute('title', 'File path copied');
+      await expect.element(trigger).toHaveFocus();
+      pasteTarget.value = '';
+      pasteTarget.focus();
+      await userEvent.keyboard(`{${pasteModifier}>}v{/${pasteModifier}}`);
+      expect(pasteTarget.value).toBe(path);
+    }
+  } finally {
+    pasteTarget.remove();
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
 it('waits for the resolved file path before copying and reports clipboard failures', async () => {
   await page.viewport(1280, 720);
   const alias = 'alias-dir/../outside.txt';
