@@ -9,6 +9,8 @@ import { useCopyText } from '../operation-feedback/use-copy-text.ts';
 import styles from './markdown.module.css';
 import { flushTableEdgesClassName } from './table-edges.ts';
 
+export { installMathCopy, MathCopy } from './copy-math.ts';
+
 type Classes = Readonly<Partial<Record<'paragraph' | 'list' | 'item' | 'check' | 'quote' | 'strong' | 'tableWrap' | 'table' | 'cell' | 'rule', string>>>;
 export type MarkdownPresentation = Readonly<{
   classes?: Classes;
@@ -27,8 +29,13 @@ function Formula({ value, display }: Readonly<{ value: string; display: boolean;
   } catch {
     return display ? <pre className={styles.invalid}>{value}</pre> : <InlineCode>{value}</InlineCode>;
   }
-  const content = <span dangerouslySetInnerHTML={{ __html: html }} />;
-  return display ? <div className={styles.display} data-nc-math-display="">{content}</div> : content;
+  const Tag = display ? 'div' : 'span';
+  return <Tag
+    className={display ? styles.display : undefined}
+    data-nc-math={display ? 'display' : 'inline'}
+    data-nc-math-display={display ? '' : undefined}
+    dangerouslySetInnerHTML={{ __html: html }}
+  />;
 }
 
 export function markdownInlineText(nodes: readonly SafeInline[], breakText = ' '): string {
