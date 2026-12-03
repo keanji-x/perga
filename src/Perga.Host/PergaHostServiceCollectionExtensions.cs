@@ -119,6 +119,7 @@ public static class PergaHostServiceCollectionExtensions
             {
                 NodeExecutablePath = opts.OarNodeExecutablePath,
                 BridgeScriptPath = opts.OarBridgeScriptPath,
+                CompactionTimeout = opts.OarCompactionTimeout,
                 ProviderOverrides = opts.GetProviderOverrides(),
                 SubprocessTransport = new LocalSubprocessTransport(async () =>
                 {
@@ -194,7 +195,7 @@ public static class PergaHostServiceCollectionExtensions
 
                 var sshConfig = new SshTargetConfig(targetId, targetOpts, opts.OarBridgeScriptPath,
                     hostTerminalBridgeExecutablePath: opts.TerminalBridgeExecutablePath);
-                environments.Add(new SshExecutionEnvironment(sshConfig));
+                environments.Add(new SshExecutionEnvironment(sshConfig, opts.OarCompactionTimeout));
             }
 
             return new ExecutionEnvironmentRegistry(environments);

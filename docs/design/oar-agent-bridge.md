@@ -34,6 +34,17 @@ tools/perga-oar-bridge (Node 24+, single-file ESM bundle dist/perga-oar-bridge.m
   └── bridge.ts         (RPC dispatch + OAR Event/RawEvent projection + AGY /compact)
 ```
 
+## 压缩超时配置
+
+Perga Host 在启动时读取以下配置。时长使用 `hh:mm:ss` 格式。
+
+| 环境变量 | 默认值 | 计时范围 |
+| --- | --- | --- |
+| `Perga__SessionCompactionTimeout` | `00:01:00` | 整次压缩，包含会话恢复和结果保存。 |
+| `Perga__OarCompactionTimeout` | `00:02:00` | OAR 桥接程序执行原生压缩或 `/compact` 的期限。Perga Host 将该值传给本地和 SSH 执行目标。 |
+
+整次压缩仍受 Perga 的总时限约束。延长 OAR 时限时，应让总时限也覆盖会话恢复时间。
+
 ## JSON-RPC 2.0 Wire Protocol
 
 - `probe`: `{ runtime, cwd, executable?, timeoutMs? }` -> `{ runtime, available, version, reason, supportsNativeSteer, supportsManualCompaction, models[] }`
