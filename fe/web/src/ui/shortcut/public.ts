@@ -1,29 +1,10 @@
 import { useEffect } from 'react';
-import { isImeKeyEvent } from '../../ui/utils/public.ts';
+import { openModalDialogs } from '../layer/public.tsx';
+import { isImeKeyEvent } from '../utils/public.ts';
 
-export function waitForSearchPause(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Search was aborted.', 'AbortError'));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort);
-      resolve();
-    }, 140);
-    signal.addEventListener('abort', abort, { once: true });
-  });
-}
-
-function openModalDialogs(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(':is([role="dialog"][aria-modal="true"], dialog:modal)'))
-    .filter(dialog => dialog.getClientRects().length > 0 && dialog.closest('[hidden]') === null);
-}
-
-export function modalIsOpen(): boolean {
-  return openModalDialogs().length > 0;
-}
+export const PRESERVE_CTRL_SHORTCUTS_ATTR = 'data-nc-preserve-ctrl-shortcuts';
+// DOM query selectors must be static literals.
+const preserveCtrlShortcutsSelector: `[${typeof PRESERVE_CTRL_SHORTCUTS_ATTR}]` = '[data-nc-preserve-ctrl-shortcuts]';
 
 export function platformShortcutLabel(key: string): string {
   const platform = typeof navigator === 'undefined' ? '' :
@@ -42,7 +23,7 @@ export function useCommandShortcut(
     const onKey = (event: KeyboardEvent) => {
       if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== key
         || isImeKeyEvent(event)) return;
-      if (event.ctrlKey && !event.metaKey && document.activeElement?.closest('[data-nc-xterm]')) return;
+      if (event.ctrlKey && !event.metaKey && document.activeElement?.closest(preserveCtrlShortcutsSelector)) return;
       event.preventDefault();
       const dialogs = openModalDialogs();
       if (dialogs.length === 0 || (allowOverSingleModal && dialogs.length === 1)) open();

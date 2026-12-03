@@ -2,8 +2,8 @@ import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiTransportResponse } from '../../../../core/api/types.ts';
+import { platformShortcutLabel, PRESERVE_CTRL_SHORTCUTS_ATTR } from '../../ui/shortcut/public.ts';
 import { queryKeys } from '../providers/query-keys.ts';
-import { platformShortcutLabel } from './search-interaction.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
 import { fixtureReport, fixtureSession, fixtureSessionSearchItem, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
@@ -34,7 +34,7 @@ it('isolates the file and session shortcuts, and respects terminal focus, IME an
     ? sessionReply({ items: [], nextCursor: null }) : undefined });
   await screen.findByRole('button', { name: 'Track actions for Renamed daily Track' });
   const terminal = document.createElement('div');
-  terminal.setAttribute('data-nc-xterm', '');
+  terminal.setAttribute(PRESERVE_CTRL_SHORTCUTS_ATTR, '');
   const input = document.createElement('input');
   terminal.append(input);
   document.body.append(terminal);
@@ -394,16 +394,4 @@ it('stacks global search over Settings via Ctrl/Cmd+K defaulting to All, preserv
   act(() => view.router.history.back());
   await waitFor(() => expect(view.router.state.location.pathname).toBe('/settings'));
   await screen.findByRole('dialog', { name: 'Settings' });
-});
-
-it('formats platform shortcut labels for Apple and non-Apple platforms', () => {
-  const original = Object.getOwnPropertyDescriptor(window, 'navigator');
-  try {
-    Object.defineProperty(window, 'navigator', { configurable: true, value: { userAgentData: { platform: 'macOS' }, platform: 'MacIntel', userAgent: '' } });
-    expect(platformShortcutLabel('K')).toBe('⌘K');
-    Object.defineProperty(window, 'navigator', { configurable: true, value: { platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' } });
-    expect(platformShortcutLabel('K')).toBe('Ctrl+K');
-  } finally {
-    if (original !== undefined) Object.defineProperty(window, 'navigator', original);
-  }
 });

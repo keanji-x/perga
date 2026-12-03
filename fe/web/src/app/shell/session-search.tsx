@@ -9,13 +9,27 @@ import { useState } from '../../ui/state/public.ts';
 import { useConversationCommands } from '../conversations/public.tsx';
 import { runOperation } from '../providers/query-operation.ts';
 import { useGo, type NavTarget } from '../router/navigation.ts';
-import { waitForSearchPause } from '../router/search-interaction.ts';
 
 export type ActiveSearchTrack = Readonly<{ trackId: string; areaId: string; isSystemArea: boolean }>;
 
 const trackScopes = Object.freeze(['all', 'area', 'track'] as const);
 const systemTrackScopes = Object.freeze(['all', 'track'] as const);
 const globalScopes = Object.freeze(['all'] as const);
+
+function waitForSearchPause(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Search was aborted.', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, 140);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
 
 function sessionDestination(item: SessionSearchItemDto): NavTarget {
   const openSession = { trackId: item.trackId, sessionId: item.sessionId };

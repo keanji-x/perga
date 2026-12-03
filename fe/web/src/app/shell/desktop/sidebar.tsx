@@ -24,12 +24,12 @@ DeleteConfirmDialog,
 OperationFeedback,
 useDeleteConfirm,useOperationFeedback,
 } from '../../../ui/operation-feedback/public.tsx';
+import { platformShortcutLabel } from '../../../ui/shortcut/public.ts';
 import { TypedDeleteBody,useTypedConfirm } from '../../../ui/typed-confirm/public.tsx';
 import { useReadReceipts } from '../../providers/read-receipts.tsx';
 import { useUiPreferences } from '../../providers/ui-preferences.tsx';
 import type { NavTarget } from '../../router/navigation.ts';
 import { pathFor, routeParamFromPath } from '../../router/navigation.ts';
-import { platformShortcutLabel } from '../../router/search-interaction.ts';
 import { AreaGroup } from './area-group.tsx';
 import { ConnectionIndicator } from './connection-indicator.tsx';
 import styles from './sidebar.module.css';
