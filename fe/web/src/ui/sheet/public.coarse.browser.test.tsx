@@ -11,7 +11,7 @@ it('cancels a real captured touch without dismissing and ignores its stale relea
   await page.viewport(390, 844);
   const close = vi.fn();
   render(<Sheet enabled open label="Touch sheet" frame={{ heightPx: 600, bottomInsetPx: 0 }}
-    desktopFooterRef={createRef()} dialogRef={createRef()} panelRef={createRef()} finalFocusRef={createRef()}
+    dialogRef={createRef()} panelRef={createRef()} finalFocusRef={createRef()}
     focusInput={false} resolveInitialFocus={() => null} onCloseRequest={close} onFooterHeight={() => {}}
     footer={<input aria-label="Touch draft" />}><button>Local control</button></Sheet>);
   const panel = document.querySelector<HTMLElement>('[data-nc-sheet-panel]')!;
@@ -36,7 +36,7 @@ function FocusFixture() {
   const finalFocusRef = createRef<HTMLButtonElement>();
   return <><button ref={finalFocusRef}>Default touch focus</button><button>External touch focus</button>
     <Sheet enabled open={open} label="Touch focus" frame={{ heightPx: 600, bottomInsetPx: 0 }}
-      desktopFooterRef={createRef()} dialogRef={createRef()} panelRef={createRef()} finalFocusRef={finalFocusRef}
+      dialogRef={createRef()} panelRef={createRef()} finalFocusRef={finalFocusRef}
       focusInput={false} resolveInitialFocus={() => null} onCloseRequest={() => setOpen(false)} onFooterHeight={() => {}}
       footer={<input aria-label="Touch focus draft" />}><button onClick={() => setOpen(false)}>Close touch sheet</button></Sheet></>;
 }
