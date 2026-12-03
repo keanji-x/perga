@@ -58,6 +58,8 @@ export type TrackPageProps = Readonly<{
   fillReading?: boolean;
   /** Give a standalone reading surface the complete workspace width. */
   hideEmptyPanel?: boolean;
+  /** The centered conversation owns this visit's reading column. */
+  reportHidden?: boolean;
   /** Render the desktop title as an editorial masthead in the reading column (viewport-invariant). */
   articleMasthead?: boolean;
   isReportEmpty?: boolean;
@@ -165,7 +167,7 @@ function rowModule(view: TrackPageView, key: RowModuleView['key']): RowModuleVie
   return found;
 }
 
-export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
+export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, reportHidden = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
   panelHeader, panelContent, progressDisclosure, onRevealActivitySource, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
   shareLinks, onShareTrack, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
   cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
@@ -439,7 +441,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
       data-nc-track-page=""
       data-nc-scrolled={pageScrolled ? '' : undefined}
       onScroll={(event) => {
-        if (!fileOpen) reportOffset.current = event.currentTarget.scrollTop;
+        if (!fileOpen && !reportHidden) reportOffset.current = event.currentTarget.scrollTop;
         const mobileHeading = scrollTitleInHeader ? mobileDocHeaderRef.current : null;
         const next = mobileHeading === null
           ? event.currentTarget.scrollTop > (mastheadRef.current?.offsetHeight || 72)
@@ -553,7 +555,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
 
       <div className={styles.workspace}>
       <div
-        className={hideEmptyPanel ? `${styles.content} ${styles.contentWithoutPanel}` : styles.content}
+        className={hideEmptyPanel || reportHidden ? `${styles.content} ${styles.contentWithoutPanel}` : styles.content}
       >
         <div className={styles.doc} inert={fileViewer !== undefined} aria-hidden={fileViewer !== undefined ? true : undefined}>
           {usesMastheadHost && (

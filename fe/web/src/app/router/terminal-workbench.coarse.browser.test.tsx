@@ -61,10 +61,16 @@ it('uses viewport width on a coarse desktop and hides the retained host without 
   await page.getByRole('textbox', { name: 'Chat message' }).click();
   const composer = page.getByRole('combobox', { name: 'Message' });
   await composer.fill('keep phone draft');
+  const editor = composer.element();
+  document.getSelection()!.collapse(editor.firstChild, 5);
   await page.viewport(1280, 900);
   await expect.element(page.getByRole('button', { name: 'Hide terminal' })).toBeVisible();
   expect(document.querySelector('[data-nc-terminal-pane]:not([hidden])')?.getAttribute('data-nc-terminal-pane')).toBe('shell');
   expect(document.activeElement).not.toBe(input);
+  await expect.element(composer).toHaveFocus();
+  expect(composer.element()).toBe(editor);
+  expect(editor.textContent).toBe('keep phone draft');
+  expect(document.getSelection()?.focusOffset).toBe(5);
   expect(document.querySelector('[data-nc-terminal-input]')).toBe(input);
   expect(fixture.requests.some(request => request.method === 'DELETE')).toBe(false);
   expect(fixture.posts()).toHaveLength(0);

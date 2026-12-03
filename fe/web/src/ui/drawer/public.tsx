@@ -42,8 +42,10 @@ function focusTook(element: HTMLElement): boolean {
   return document.activeElement === element;
 }
 
-export function Drawer({ open, title, titleDialogAction, titleActions, headerActions, mobileBackLabel, mobileHeader, closeLabel = 'Close conversation', onClose, children, footer, resize, companion, inline = false, retained = false, id, stacked = false, resizeGroup: suppliedResizeGroup = null, retainCompanion = false, companionVisible: suppliedCompanionVisible }: {
+export function Drawer({ open, title, titleDialogAction, titleActions, headerActions, mobileBackLabel, mobileHeader, closeLabel = 'Close conversation', onClose, children, footer, resize, companion, inline = false, retained = false, id, stacked = false, resizeGroup: suppliedResizeGroup = null, retainCompanion = false, companionVisible: suppliedCompanionVisible, restoreFocusOnClose = true }: {
   open: boolean;
+  /** A host taking over the same open conversation owns focus during the move. */
+  restoreFocusOnClose?: boolean;
   /** Keep only the independent companion slot mounted when both panes are closed. */
   retainCompanion?: boolean;
   companionVisible?: boolean;
@@ -209,13 +211,13 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
   useLayoutEffect(() => {
     if (open !== wasOpen.current) {
       const retracts = wasOpen.current && !open && primaryHorizontalAllowed && !reducedMotion;
-      shouldRestoreFocus.current = wasOpen.current && !open;
+      shouldRestoreFocus.current = wasOpen.current && !open && restoreFocusOnClose;
       wasOpen.current = open;
       setClosing(retracts);
     } else if (compact || !primaryHorizontalAllowed) {
       setClosing(false);
     }
-  }, [open, compact, primaryHorizontalAllowed, reducedMotion, setClosing]);
+  }, [open, compact, primaryHorizontalAllowed, reducedMotion, restoreFocusOnClose, setClosing]);
 
   useLayoutEffect(() => {
     if (secondaryOpen !== wasSecondaryOpen.current) {
@@ -265,8 +267,8 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
     if (open) {
       const active = document.activeElement as HTMLElement | null;
       const panel = panelRef.current;
-      /* Content that claimed the caret in the same commit (`focusOnMount`) made a more specific request; children's effects run first. Recording it as the opener would aim the restore at an element leaving the DOM. */
-      if (panel !== null && active !== null && panel.contains(active)) return;
+      /* Content and companions can claim focus in the same commit. Their effects run first. */
+      if (active !== null && (panel?.contains(active) || hostRef.current?.contains(active))) return;
       previouslyFocusedRef.current = active;
       panel?.focus({ preventScroll: true });
       return;

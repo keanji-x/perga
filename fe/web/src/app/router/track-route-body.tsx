@@ -41,6 +41,7 @@ import { TrackPage } from '../../features/track/page/public.tsx';
 import { DELETE_TERMINAL_COPY } from '../../features/track/delete-copy.ts';
 import { DeleteConfirmDialog,useDeleteConfirm } from '../../ui/operation-feedback/public.tsx';
 import type { ReturnFocusKey } from '../../ui/return-focus/public.ts';
+import { useCommandShortcut } from '../../ui/shortcut/public.ts';
 import { useState } from '../../ui/state/public.ts';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
 import {
@@ -116,8 +117,8 @@ export function TrackRouteBody({
   const toolsQuery = useQuery(trackToolsQueryOptions(transport, snapshot.track.id, unauthorized));
   const terminals = toolsQuery.data ?? [];
   const [centerHost, setCenterHost] = useState<HTMLDivElement | null>(null);
+  const [reportHiddenIn, setReportHiddenIn] = useState<string>();
   const reportPresentation = useTrackReportPresentation(track.id, snapshot.report, prepareReport);
-  const progressDisclosure = useTrackViewState(track.id, reportPresentation.presentable);
   // The same key and comparison point the rail uses: the overlay's completion
   // high-water mark, never the row's `updatedAt`.
   // A completed navigation also acknowledges a repeated selection of this already rendered Track.
@@ -171,6 +172,13 @@ export function TrackRouteBody({
     && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
   const effectiveCenter = center ?? (centerLead ? deriveEmptyTrackCenter(track.title) : undefined);
   const centerAvailable = effectiveCenter !== undefined && !compactViewport;
+  const reportCanHide = !compactViewport && !isMemoryTrack && track.areaId !== 'sys_daily'
+    && center === undefined && reportEmpty === undefined && requestedCardId === null && fileViewer.path === null
+    && reportPresentation.presentable && (reportPresentation.report !== null || hasFlowContent);
+  // A Report link enters a new history entry, even when it targets the same anchor.
+  const entryKey = useRouterState({ select: ({ location }) => location.state.__TSR_key ?? location.href });
+  const reportHidden = reportCanHide && reportHiddenIn === entryKey;
+  const progressDisclosure = useTrackViewState(track.id, reportPresentation.presentable, { hidden: reportHidden, entryKey });
   const plannerOpenIntent = usePlannerOpenIntent(track.id);
   const plannerInitialOpen = plannerOpenIntent.armed && plannerCard !== undefined
     ? { rowId: plannerCard.id, focusComposer: true } : null;
@@ -241,11 +249,11 @@ export function TrackRouteBody({
       defaultRowId: effectiveCenter === undefined ? null : plannerCard?.id ?? null,
       onPresent: effectiveCenter?.onOpenAssistant,
       presented: centerAvailable ? effectiveCenter.presented : undefined,
-      embedded: effectiveCenter === undefined ? undefined : {
+      embedded: effectiveCenter !== undefined ? {
         active: centerAvailable, host: centerHost, footerPrefix: effectiveCenter.footerPrefix,
         emptyIntroduction: effectiveCenter.emptyIntroduction, label: effectiveCenter.title,
         defaultRowOnly: centerLead, retainDefaultOnSend: centerLead,
-      },
+      } : reportCanHide ? { active: reportHidden, host: centerHost } : undefined,
       onArchive: conversationMutations.archive,
       onRename: !isMemoryTrack && track.closedAt === null ? conversationMutations.rename : undefined,
       terminal: { workbench, render: (slot, visible) => <TerminalWorkbenchView workbench={workbench}
@@ -258,7 +266,17 @@ export function TrackRouteBody({
       reportComposer: { ready: true, returnLabel: routePanel === 'conversations' ? 'Conversations' : 'Report' },
     },
   );
+  const canToggleReport = reportCanHide && chat.isOpen && !chat.companionOpen;
+  if (reportHiddenIn !== undefined && (!reportHidden || !canToggleReport)) setReportHiddenIn(undefined);
+  const toggleReport = useCallback((event: KeyboardEvent) => {
+    if (event.repeat) return;
+    if (!reportHidden) trackViews.captureScroll();
+    setReportHiddenIn(hiddenIn => hiddenIn === entryKey ? undefined : entryKey);
+  }, [entryKey, reportHidden, setReportHiddenIn, trackViews]);
+  // Compare the typed slash so layouts that need Shift to produce it also work.
+  useCommandShortcut('/', canToggleReport ? toggleReport : undefined, { allowShift: true, overrideBrowserShortcut: false });
   const centerActive = chat.embeddedActive;
+  const defaultCenterActive = centerActive && !reportHidden;
   const centeredPrimary = centerActive && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;
   // Desktop bookmarks still reveal their terminal in the companion.
   const admittedTerminalRoute = useRef<string | null>(null);
@@ -288,7 +306,7 @@ export function TrackRouteBody({
   const flowArrival = useMemo(() => reportCurrent && arrivalAnchorId?.startsWith('flow:')
     ? { anchorId: arrivalAnchorId, intent: reportAnchorIntent } : undefined,
   [reportCurrent, arrivalAnchorId, reportAnchorIntent]);
-  useTrackReportArrival(flowArrival === undefined ? arrivalAnchorId : null, reportAnchorIntent, reportPresentation.current);
+  useTrackReportArrival(flowArrival === undefined ? arrivalAnchorId : null, reportAnchorIntent, reportCurrent && !reportHidden);
   const openReportLink = (target: ReportLinkTarget) => {
     if (target.trackId === track.id) {
       // A report anchor opens the report itself.
@@ -355,10 +373,11 @@ export function TrackRouteBody({
     : rows.some(row => (row.turns ?? 0) > 0 || row.lastTurnCompletedAt != null) ? 'conversing' : 'blank';
 
   const reportRegion = <>
-    <TemplateProtocolBar track={track} />
+    {!reportHidden && <TemplateProtocolBar track={track} />}
     {centerActive && !hasTrackReportContent ? null : (
         <TrackReportRegion
         presentation={reportPresentation}
+        hidden={reportHidden}
         sourceInsertion={fileViewer.path === null ? sourceInsertion : undefined}
         trackId={track.id}
         openedAt={navigationCompletedAt}
@@ -388,14 +407,15 @@ export function TrackRouteBody({
     <TrackPage
       isReportEmpty={report === null}
       fillReading={centerActive}
-      articleMasthead={effectiveCenter === undefined}
+      articleMasthead={effectiveCenter === undefined && !reportHidden}
       hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && terminals.length === 0
         && !hasPanelActivity && tasks.length === 0 && fileViewer.recent === undefined}
+      reportHidden={reportHidden}
       showWorkspaceIsolation={showWorkspaceIsolation}
       shareLinks={undefined}
       progressDisclosure={progressDisclosure}
       panelHeader={panelContent !== undefined ? <div className={dailyStyles.calendarPanel}>{panelContent}</div> : undefined}
-      panelContent={centerActive && hasTrackReportContent ? <div className={dailyStyles.reportPanel}><PanelModule title="Daily report" icon="file">{reportRegion}</PanelModule></div> : undefined}
+      panelContent={defaultCenterActive && hasTrackReportContent ? <div className={dailyStyles.reportPanel}><PanelModule title="Daily report" icon="file">{reportRegion}</PanelModule></div> : undefined}
       mobileReportIntro={mobileReportIntro}
       mobilePanelObscured={!centerActive && chat.isOpen}
       mobileHeaderActionsHost={mobileHeaderActionsHost}
@@ -441,13 +461,14 @@ export function TrackRouteBody({
       report={<>
         {sessionArrival.missing && <Banner title="This conversation no longer exists." onDismiss={sessionArrival.dismiss} />}
         {reportHeader}
-        {effectiveCenter !== undefined && <div className={conversationSurfaceStyles.embeddedSlot} hidden={!centerActive}>
-          {effectiveCenter.render(<div ref={setCenterHost} className={conversationSurfaceStyles.embeddedSlot} />)}
+        {(effectiveCenter !== undefined || reportCanHide) && <div className={conversationSurfaceStyles.embeddedSlot} hidden={!centerActive}>
+          {effectiveCenter === undefined ? <div ref={setCenterHost} className={conversationSurfaceStyles.embeddedSlot} />
+            : effectiveCenter.render(<div ref={setCenterHost} className={conversationSurfaceStyles.embeddedSlot} />)}
         </div>}
         {workspaceNotice != null && (arrivalAnchorId === 'workspace-setup'
           || (!centerActive && (!chat.isOpen || chat.selectedConversationId !== plannerCard?.id)))
           && <div id="workspace-setup">{workspaceNotice}</div>}
-        {!centerActive && reportRegion}
+        {!defaultCenterActive && reportRegion}
       </>}
       mobileChatComposer={chat.dock}
       onMarkAllConversationsRead={!centerActive || rows.length > 1 ? chat.markAllRead : undefined}

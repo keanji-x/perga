@@ -72,10 +72,11 @@ export function useConversationPanel(
   // The first turn from the empty Track stage should follow its report into the drawer.
   const onAdmittedMessage = embedded?.retainDefaultOnSend && savedTarget[0] === null
     ? (id: string) => savedTarget[1]({ kind: 'row', id }) : undefined;
+  const companionOpen = terminalVisible || (sidePresented && side.isOpen);
   const main = useConversationPane(transport, unauthorized, source, mainTarget,
     { ...options, embedded, onAdmittedMessage, reportComposer: mainReportComposer, ownedCardIds, stacked: true, showSideCommand: !compact, retainCompanion: options.terminal !== undefined, onTerminal: options.terminal?.workbench.reveal,
       initialFocusRowId: options.initialOpen?.focusComposer ? options.initialOpen.rowId : null,
-      companionVisible: terminalVisible || (sidePresented && side.isOpen),
+      companionVisible: companionOpen,
       companion: options.terminal !== undefined
         ? (group, slot) => <TerminalCompanion workbench={options.terminal!.workbench} visible={companionVisible}
             sideOpen={sideAvailable && side.isOpen} slot={slot}
@@ -101,5 +102,5 @@ export function useConversationPanel(
         sideTarget[1]({ kind: 'draft' });
       },
     });
-  return { ...main, embeddedActive: embedded?.active === true };
+  return { ...main, embeddedActive: embedded?.active === true, companionOpen };
 }

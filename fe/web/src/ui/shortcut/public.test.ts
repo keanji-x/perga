@@ -66,6 +66,29 @@ describe('useCommandShortcut', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
+  it('accepts Shift when the resulting key still matches and allowShift is enabled', () => {
+    const open = vi.fn();
+    renderHook(() => useCommandShortcut('/', open, { allowShift: true }));
+
+    expect(pressShortcut({ key: '?', shiftKey: true }).defaultPrevented).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+    expect(pressShortcut({ key: '/', shiftKey: true }).defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it('passes the original event and lets the callback inspect repeat', () => {
+    const onRepeat = vi.fn();
+    renderHook(() => useCommandShortcut('k', event => {
+      if (event.repeat) onRepeat(event);
+    }));
+
+    pressShortcut();
+    expect(onRepeat).not.toHaveBeenCalled();
+    const repeated = pressShortcut({ repeat: true });
+    expect(onRepeat).toHaveBeenCalledOnce();
+    expect(onRepeat.mock.calls[0]?.[0]).toBe(repeated);
+  });
+
   it('handles the key in capture even when the target stops propagation', () => {
     const open = vi.fn();
     const target = document.createElement('input');
@@ -119,6 +142,19 @@ describe('useCommandShortcut', () => {
     dialog.hidden = true;
     expect(pressShortcut().defaultPrevented).toBe(true);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the browser default when a modal blocks invocation and overrideBrowserShortcut is false', () => {
+    const open = vi.fn();
+    const dialog = appendVisibleAriaModal();
+    renderHook(() => useCommandShortcut('k', open, { overrideBrowserShortcut: false }));
+
+    expect(pressShortcut().defaultPrevented).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+
+    dialog.hidden = true;
+    expect(pressShortcut().defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledOnce();
   });
 
   it('allows one modal with the option and blocks invocation with two', () => {
