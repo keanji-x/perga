@@ -17,6 +17,8 @@ import { WorkspaceFileOverlay } from '../../features/files/viewer/public.tsx';
 import { ReportDocument, type ReportDocumentProps } from '../../features/report/document/public.tsx';
 import type { TrackPageProps } from '../../features/track/page/public.tsx';
 import type { WorkspaceFileViewProps } from '../../systems/fs-viewers/public.tsx';
+import { modalIsOpen } from '../../ui/layer/public.tsx';
+import { useCommandShortcut } from '../../ui/shortcut/public.ts';
 import { useState } from '../../ui/state/public.ts';
 import { useFileOpenRequests } from '../providers/connection-status.tsx';
 import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
@@ -26,7 +28,6 @@ import {
   trackFileLookupStaleTime, trackWorkspaceFileSearch, workspaceFileIndexQueryOptions, workspaceFileSupplementQueryOptions,
 } from '../providers/track-file-search.ts';
 import { useRouteFileBackPath, useRouteFileLine, useRouteFilePath, useTrackFileNavigation, type TrackRouteAlias } from './navigation.ts';
-import { modalIsOpen, useCommandShortcut } from './search-interaction.ts';
 import { useTrackFileView } from './track-view-state.tsx';
 
 function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery, onOpen, onClose }: Readonly<{

@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm';
 import { forwardRef,useEffect,useImperativeHandle,useRef } from 'react';
 import { DARK_TERMINAL_THEME as DARK_THEME,LIGHT_TERMINAL_THEME as LIGHT_THEME,TERMINAL_FONT_SIZE } from '../../styles/theme-values.ts';
 import { ErrorBox } from '../../ui/error-box/public.tsx';
+import { PRESERVE_CTRL_SHORTCUTS_ATTR } from '../../ui/shortcut/public.ts';
 import { useState } from '../../ui/state/public.ts';
 import { MONO_STACK } from './font-stack.ts';
 import {
@@ -224,7 +225,7 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
-    term.element?.setAttribute('data-nc-xterm', '');
+    term.element?.setAttribute(PRESERVE_CTRL_SHORTCUTS_ATTR, '');
     // Suppress xterm.js's OSC 10/11/12 auto-reply: the daemon is the sole responder, and xterm's transparent `clearColor` would race back as pure white.
     term.parser.registerOscHandler(10, () => true);
     term.parser.registerOscHandler(11, () => true);

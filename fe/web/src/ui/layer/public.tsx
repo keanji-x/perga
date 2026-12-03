@@ -2,6 +2,16 @@ import { createContext, useContext, useCallback, useLayoutEffect, useRef, type R
 import { isImeKeyEvent } from '../utils/public.ts';
 import { layerStack, registerLayer, topLayer, type Layer } from './stack.ts';
 
+/** Returns the rendered modal dialogs in DOM order. */
+export function openModalDialogs(doc: Document = document): HTMLElement[] {
+  return Array.from(doc.querySelectorAll<HTMLElement>(':is([role="dialog"][aria-modal="true"], dialog:modal)'))
+    .filter(dialog => dialog.getClientRects().length > 0 && dialog.closest('[hidden]') === null);
+}
+
+export function modalIsOpen(doc: Document = document): boolean {
+  return openModalDialogs(doc).length > 0;
+}
+
 const LayerDepth = createContext(0);
 
 /** Keeps portal children above their React owner even when they initially open together. */

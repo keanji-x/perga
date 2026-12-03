@@ -2,9 +2,9 @@ import '../../styles/entry.css';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { platformShortcutLabel } from '../../ui/shortcut/public.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
-import { platformShortcutLabel } from './search-interaction.ts';
 import { fixtureReport, fixtureSession, fixtureSessionSearchItem, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
