@@ -230,6 +230,7 @@ it('closes the panel and footer together through the close button, with panel-ow
   await expect.poll(() => panel.getAnimations().length).toBe(0);
   const panelTop = panel.getBoundingClientRect().top;
   const footerTop = footer.getBoundingClientRect().top;
+  const editor = page.getByRole('textbox', { name: 'Exit draft' }).element();
   act(() => { fireEvent.click(page.getByRole('button', { name: 'Close conversation', exact: true }).element()); });
   const [exit] = panel.getAnimations();
   const [footerExit] = footer.getAnimations();
@@ -244,6 +245,8 @@ it('closes the panel and footer together through the close button, with panel-ow
   const displacement = panel.getBoundingClientRect().top - panelTop;
   expect(displacement).toBeGreaterThan(20);
   expect(footer.getBoundingClientRect().top - footerTop).toBeCloseTo(displacement, 2);
+  expect(footer.inert).toBe(true);
+  expect(footer.querySelector('input')).toBe(editor);
   const external = page.getByRole('button', { name: 'External destination' }).element() as HTMLElement;
   external.focus();
   let checkpoint: { open: boolean; content: string | null; focus: Element | null } | undefined;
@@ -256,5 +259,6 @@ it('closes the panel and footer together through the close button, with panel-ow
   expect(dialog.open).toBe(false); expect(document.activeElement).toBe(external);
   expect(footerExit.playState).toBe('idle');
   expect(footer.style.transform).toBe('');
+  expect(editor.isConnected).toBe(false);
   expect(panel.textContent).not.toContain('Retained conversation');
 });

@@ -18,7 +18,7 @@ async function mount(overrides: Partial<SheetProps> = {}, strict = false) {
   await page.viewport(600, 1000);
   const props: SheetProps = { enabled: true, open: true, label: 'Sheet test', frame: { heightPx: 600, bottomInsetPx: 0 },
     children: <button>Panel action</button>, footer: <input aria-label="Footer draft" />,
-    desktopFooterRef: createRef(), dialogRef: createRef(), panelRef: createRef(), finalFocusRef: createRef(),
+    dialogRef: createRef(), panelRef: createRef(), finalFocusRef: createRef(),
     focusInput: false, resolveInitialFocus: host => host.querySelector('input'), onCloseRequest: vi.fn(), onFooterHeight: vi.fn(), ...overrides };
   const element = () => strict ? <StrictMode><Sheet {...props} /></StrictMode> : <Sheet {...props} />;
   const view = render(element());
@@ -364,49 +364,46 @@ it('clears a tall footer after a deep drag without jumping on release', async ()
   } finally { await releaseMouse(); }
 });
 
-it.each(['reopen', 'desktop'] as const)('releases the moving exit footer on %s', async mode => {
-  const destination = document.body.appendChild(document.createElement('div'));
-  const { panel, dialog, footer, settle, update } = await mount({ desktopFooterRef: { current: destination } });
-  try {
-    await settle();
-    const panelTop = panel.getBoundingClientRect().top;
-    const footerTop = footer.getBoundingClientRect().top;
-    update({ open: false });
-    const [exit] = panel.getAnimations();
-    const [footerExit] = footer.getAnimations();
-    exit.pause(); footerExit.pause();
-    await Promise.all([exit.ready, footerExit.ready]);
-    exit.currentTime = footerExit.currentTime = 60;
-    const held = footer.getBoundingClientRect().top;
-    expect(held - footerTop).toBeGreaterThan(20);
+it.each(['reopen', 'disable'] as const)('releases the moving exit footer on %s', async mode => {
+  const { panel, dialog, footer, settle, update } = await mount();
+  await settle();
+  const panelTop = panel.getBoundingClientRect().top;
+  const footerTop = footer.getBoundingClientRect().top;
+  update({ open: false });
+  const [exit] = panel.getAnimations();
+  const [footerExit] = footer.getAnimations();
+  exit.pause(); footerExit.pause();
+  await Promise.all([exit.ready, footerExit.ready]);
+  exit.currentTime = footerExit.currentTime = 60;
+  const held = footer.getBoundingClientRect().top;
+  expect(held - footerTop).toBeGreaterThan(20);
 
-    if (mode === 'desktop') {
-      update({ enabled: false });
-      expect(destination.contains(footer)).toBe(true);
-      expect(dialog.open).toBe(false);
-    } else {
-      update({ open: true });
-      const [entry] = panel.getAnimations();
-      const [footerEntry] = footer.getAnimations();
-      expect(footerEntry.startTime).toBe(entry.startTime);
-      entry.pause(); footerEntry.pause();
-      await Promise.all([entry.ready, footerEntry.ready]);
-      entry.currentTime = footerEntry.currentTime = 0;
-      // A trajectory sample and the browser's interpolated paint can differ by a fraction of a pixel.
-      expect(Math.abs(footer.getBoundingClientRect().top - held)).toBeLessThan(1);
-      entry.currentTime = footerEntry.currentTime = 80;
-      expect(footer.getBoundingClientRect().top).toBeGreaterThan(footerTop);
-      expect(footer.getBoundingClientRect().top).toBeLessThan(held);
-      expect(Math.abs(footer.getBoundingClientRect().top - footerTop - (panel.getBoundingClientRect().top - panelTop))).toBeLessThan(1);
-      await act(async () => { entry.finish(); await entry.finished; });
-      expect(panel.getBoundingClientRect().top).toBe(panelTop);
-      expect(footer.getBoundingClientRect().top).toBe(footerTop);
-      expect(dialog.open).toBe(true);
-    }
-    expect(footerExit.playState).toBe('idle');
-    expect(footer.getAnimations()).toHaveLength(0);
-    expect(footer.style.transform).toBe('');
-  } finally { destination.remove(); }
+  if (mode === 'disable') {
+    update({ enabled: false });
+    expect(footer.isConnected).toBe(false);
+    expect(dialog.open).toBe(false);
+  } else {
+    update({ open: true });
+    const [entry] = panel.getAnimations();
+    const [footerEntry] = footer.getAnimations();
+    expect(footerEntry.startTime).toBe(entry.startTime);
+    entry.pause(); footerEntry.pause();
+    await Promise.all([entry.ready, footerEntry.ready]);
+    entry.currentTime = footerEntry.currentTime = 0;
+    // A trajectory sample and the browser's interpolated paint can differ by a fraction of a pixel.
+    expect(Math.abs(footer.getBoundingClientRect().top - held)).toBeLessThan(1);
+    entry.currentTime = footerEntry.currentTime = 80;
+    expect(footer.getBoundingClientRect().top).toBeGreaterThan(footerTop);
+    expect(footer.getBoundingClientRect().top).toBeLessThan(held);
+    expect(Math.abs(footer.getBoundingClientRect().top - footerTop - (panel.getBoundingClientRect().top - panelTop))).toBeLessThan(1);
+    await act(async () => { entry.finish(); await entry.finished; });
+    expect(panel.getBoundingClientRect().top).toBe(panelTop);
+    expect(footer.getBoundingClientRect().top).toBe(footerTop);
+    expect(dialog.open).toBe(true);
+  }
+  expect(footerExit.playState).toBe('idle');
+  expect(footer.getAnimations()).toHaveLength(0);
+  expect(footer.style.transform).toBe('');
 });
 
 it('holds the returning footer on handle acquisition without pointer movement', async () => {
@@ -775,15 +772,18 @@ it('does not delay a zero-window reduced close to await a future choice', async 
   } finally { controls.remove(); }
 });
 
-it('revokes the exit listener on host migration without overriding an external choice', async () => {
-  const { controls, fallback, external, dialog, update, settle, editor } = await focusExit();
-  const destination = controls.appendChild(document.createElement('div'));
+it('revokes the exit listener when disabled without overriding an external choice', async () => {
+  const { controls, fallback, external, dialog, update } = await focusExit();
   const focus = vi.spyOn(fallback, 'focus');
   try {
     update({ open: false }); external.focus(); expect(document.activeElement).toBe(external);
-    update({ enabled: false, desktopFooterRef: { current: destination } });
+    update({ enabled: false });
     expect(dialog.open).toBe(false); expect(document.activeElement).toBe(external); expect(focus).not.toHaveBeenCalled();
-    update({ enabled: true, open: true }); await settle(); editor.focus(); expect(document.activeElement).toBe(editor);
+    update({ enabled: true, open: true });
+    const panel = dialog.querySelector<HTMLElement>('[data-nc-sheet-panel]')!;
+    const editor = dialog.querySelector<HTMLInputElement>('[data-nc-sheet-footer] input')!;
+    await expect.poll(() => panel.getAnimations().length).toBe(0);
+    editor.focus(); expect(document.activeElement).toBe(editor);
     update({ open: false }); await expect.poll(() => dialog.open).toBe(false);
     expect(document.activeElement).toBe(fallback); expect(focus).toHaveBeenCalledTimes(1);
   } finally { controls.remove(); }
@@ -819,7 +819,7 @@ it('retries closing on a frame update after the panel becomes visible', async ()
 async function signedMount() {
   await page.viewport(600, 1000);
   const props: SheetProps = { enabled: true, open: true, label: 'Signed Sheet', frame: { heightPx: 600, bottomInsetPx: 0 },
-    children: <button>Action</button>, footer: <input aria-label="Draft" />, desktopFooterRef: createRef(), dialogRef: createRef(), panelRef: createRef(),
+    children: <button>Action</button>, footer: <input aria-label="Draft" />, dialogRef: createRef(), panelRef: createRef(),
     finalFocusRef: createRef(), focusInput: false, resolveInitialFocus: host => host.querySelector('input'), onCloseRequest: vi.fn(), onFooterHeight: vi.fn() };
   const view = render(<Sheet {...props} />);
   const panel = document.querySelector<HTMLElement>('[data-nc-sheet-panel]')!;

@@ -21,24 +21,21 @@ type MobileConversationSheetProps = Readonly<{
   closeLabel?: string;
   onClose: () => void;
   focusInput: boolean;
-  desktopFooterRef: SheetProps['desktopFooterRef'];
-  footer?: ReactNode;
+  editing: boolean;
+  onFooterHost: SheetProps['onFooterHost'];
+  onPresentChange: SheetProps['onPresentChange'];
   children: ReactNode;
 }>;
 
 export function MobileConversationSheet({
   enabled, open, id, title, contextTitle, mobileSubtitle, titleActions, titleDialogAction,
-  sessionHeader, closeLabel, onClose, focusInput, desktopFooterRef, footer, children,
+  sessionHeader, closeLabel, onClose, focusInput, editing, onFooterHost, onPresentChange, children,
 }: MobileConversationSheetProps) {
-  const [editing, setEditing] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const previousOpen = useRef(open);
   if (previousOpen.current !== open) {
     previousOpen.current = open;
-    if (open) {
-      setEditing(false);
-      setFullscreen(false);
-    }
+    if (open) setFullscreen(false);
   }
   const [navigationBottom, setNavigationBottom] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
@@ -92,7 +89,8 @@ export function MobileConversationSheet({
     open={open}
     label={title || 'Conversation'}
     frame={{ heightPx: sheetHeight, bottomInsetPx: visibleViewport.bottomInset }}
-    desktopFooterRef={desktopFooterRef}
+    onFooterHost={onFooterHost}
+    onPresentChange={onPresentChange}
     dialogRef={dialog}
     panelRef={capturePanel}
     finalFocusRef={finalFocus}
@@ -100,14 +98,6 @@ export function MobileConversationSheet({
     resolveInitialFocus={resolveInitialFocus}
     onCloseRequest={onClose}
     onFooterHeight={setFooterHeight}
-    footer={<div
-      className={enabled ? `${styles.footerContent} ${mobileFontClassName}` : undefined}
-      data-nc-chat-footer={enabled ? '' : undefined}
-      data-nc-conversation-region={id}
-      onFocusCapture={event => {
-        if (event.target instanceof HTMLElement && event.target.matches('[contenteditable="true"], textarea')) setEditing(true);
-      }}
-    >{footer}</div>}
   >
     <section ref={mobileReadingHost} className={`${styles.content} ${mobileFontClassName}`} data-nc-fullscreen={fullscreen} id={id}>
       <header className={styles.conversationHeader}>

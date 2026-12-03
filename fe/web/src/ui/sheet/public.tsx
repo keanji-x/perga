@@ -1,9 +1,8 @@
 import { LayerDismissal } from '../dialog/public.tsx';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
 import { LayerDepthProvider, type UseLayerDismissalReturn } from '../layer/public.tsx';
 import { useState } from '../state/public.ts';
-import { restoreDrawerFocus, usePortalFocusRetention } from '../drawer/restore-focus.ts';
+import { restoreDrawerFocus } from '../drawer/restore-focus.ts';
 import { createSheetMotion, type SheetMotion } from './motion.ts';
 import { createSheetGesture } from './gesture.ts';
 import { notifyAncestorVisualChange } from '../hover-preview/visual-change.ts';
@@ -13,8 +12,9 @@ export type SheetFrame = Readonly<{ heightPx: number; bottomInsetPx: number }>;
 export type SheetCloseReason = 'handle' | 'escape' | 'platform';
 export type SheetProps = Readonly<{
   enabled: boolean; open: boolean; label: string; frame: SheetFrame;
-  children: ReactNode; footer: ReactNode;
-  desktopFooterRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode; footer?: ReactNode;
+  onFooterHost?: (node: HTMLDivElement | null) => void;
+  onPresentChange?: (present: boolean) => void;
   dialogRef: Ref<HTMLDialogElement>; panelRef: Ref<HTMLDivElement>;
   finalFocusRef: RefObject<HTMLElement | null>;
   focusInput: boolean;
@@ -29,24 +29,17 @@ function exitTarget(panel: HTMLDivElement, frame: SheetFrame) {
   return panel.getBoundingClientRect().height + Math.max(0, frame.bottomInsetPx);
 }
 
-/** Controlled, nonmodal single Sheet. Owns native lifetime, one paint panel,
- * handle-only leases, retained permissions and one stable footer portal. The
- * caller owns layout frame/contents and refs observe DOM, never write paint. */
+/** Controlled, nonmodal Sheet. Owns native lifetime, panel and footer paint,
+ * handle-only leases and retained exit content. The caller supplies layout
+ * frame and content, and refs observe DOM without writing paint. */
 export function Sheet(props: SheetProps) {
-  const { enabled, open, frame, desktopFooterRef, dialogRef, panelRef } = props;
-  const [host] = useState(() => document.createElement('div'));
+  const { enabled, open, frame, dialogRef, panelRef, onFooterHost, onPresentChange } = props;
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
-  const footerRef = useRef<HTMLDivElement>(null);
+  const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   const [present, setPresent] = useState(enabled && open);
-  const [attached, setAttached] = useState(false);
-  const [openFooterAttached, setOpenFooterAttached] = useState(false);
   const latest = useRef(props); latest.current = props;
   const owner = useRef<Owner | null>(null);
-  const retain = usePortalFocusRetention(host, dialog, enabled, open, attached);
-  const previousEnabled = useRef(enabled);
-  const presentationSnapshot = useRef(false);
-  if (previousEnabled.current !== enabled) { retain(); presentationSnapshot.current = true; previousEnabled.current = enabled; }
   const retained = useRef({ children: props.children, footer: props.footer, frame, label: props.label });
   if (open) retained.current = { children: props.children, footer: props.footer, frame, label: props.label };
   const visible = open ? { children: props.children, footer: props.footer, frame, label: props.label } : retained.current;
@@ -59,6 +52,7 @@ export function Sheet(props: SheetProps) {
   }, []);
   const requested = useRef<{ enabled: boolean; open: boolean; height: number; bottom: number; panel: HTMLDivElement | null; accepted: boolean } | null>(null);
   const active = enabled && open;
+  const sheetPresent = enabled && present;
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const finish = useEffectEvent((token: object, node: HTMLDialogElement) => {
     if (intent.current !== token || latest.current.open || !latest.current.enabled || dialog !== node || !node.isConnected) return;
@@ -84,6 +78,10 @@ export function Sheet(props: SheetProps) {
     onDismiss: () => props.onCloseRequest('escape') }} ref={dismissal} />;
   const captureDialog = useCallback((node: HTMLDialogElement | null) => { setDialog(node); }, [setDialog]);
   const capturePanel = useCallback((node: HTMLDivElement | null) => { setPanel(node); }, [setPanel]);
+  const captureFooterSlot = useCallback((node: HTMLDivElement | null) => {
+    setFooterSlot(node);
+    onFooterHost?.(node);
+  }, [onFooterHost, setFooterSlot]);
   useLayoutEffect(() => {
     if (typeof dialogRef === 'function') {
       const release = dialogRef(dialog);
@@ -102,7 +100,7 @@ export function Sheet(props: SheetProps) {
   }, [panel, panelRef]);
   useLayoutEffect(() => {
     if (panel === null) return;
-    const motion = createSheetMotion(panel, () => footerRef.current);
+    const motion = createSheetMotion(panel, () => footerSlot);
     const gesture = createSheetGesture(motion, () => latest.current.enabled && latest.current.open && Number.isFinite(latest.current.frame.heightPx) && latest.current.frame.heightPx > 0 && panel.isConnected && dialog?.open === true,
       () => latest.current.frame.heightPx, settle, dismiss);
     const current = { motion, gesture }; owner.current = current; requested.current = null;
@@ -114,7 +112,7 @@ export function Sheet(props: SheetProps) {
       if (owner.current === current) owner.current = null;
       window.removeEventListener('blur', cancel); document.removeEventListener('visibilitychange', hidden);
     };
-  }, [panel, dialog, clearExitFocus]);
+  }, [panel, dialog, footerSlot, clearExitFocus]);
   useLayoutEffect(() => {
     const prior = requested.current;
     // An accepted close owns the retained layout and focus intent.
@@ -174,55 +172,44 @@ export function Sheet(props: SheetProps) {
     preference.addEventListener('change', change);
     return () => { preference.removeEventListener('change', change); };
   }, [panel, dialog]);
-  // The only portal host moves; native close must precede selection restoration
-  // at the destination. Capture before either DOM removal or append.
+  useLayoutEffect(() => () => {
+    intent.current = {}; clearExitFocus(); if (dialog?.open) dialog.close();
+  }, [dialog, clearExitFocus]);
   useLayoutEffect(() => {
-    const destination = enabled ? dialog : desktopFooterRef.current;
-    if (host.parentElement !== destination) {
-      if (!presentationSnapshot.current) retain();
-      host.remove(); destination?.append(host);
-      if (destination !== null) presentationSnapshot.current = false;
-    }
-    setAttached(destination !== null);
-    if (!open || destination !== null) setOpenFooterAttached(open);
-  }, [enabled, open, dialog, desktopFooterRef, host, retain, setAttached, setOpenFooterAttached]);
-  useLayoutEffect(() => () => { intent.current = {}; clearExitFocus(); host.remove(); if (dialog?.open) dialog.close(); }, [host, dialog, clearExitFocus]);
+    onPresentChange?.(sheetPresent);
+  }, [onPresentChange, sheetPresent]);
   useLayoutEffect(() => {
-    // Bottom-inset layout changes move the untransformed footer too. Position
-    // changes do not notify ResizeObserver; use the same scoped owner notice.
-    if (enabled && open && host.isConnected) notifyAncestorVisualChange(host);
-  }, [enabled, open, visible.frame.bottomInsetPx, host]);
+    // Position changes do not notify ResizeObserver.
+    if (enabled && open && footerSlot?.isConnected) notifyAncestorVisualChange(footerSlot);
+  }, [enabled, open, visible.frame.bottomInsetPx, footerSlot]);
   const heightChanged = useEffectEvent((height: number) => props.onFooterHeight(height));
   useLayoutEffect(() => {
-    const footer = host.firstElementChild;
-    if (footer === null || !attached) return;
-    const sync = () => { if (footer.isConnected && host.firstElementChild === footer) heightChanged(footer.getBoundingClientRect().height); };
-    const observer = new ResizeObserver(sync); observer.observe(footer); sync();
+    if (footerSlot === null) return;
+    const sync = () => { if (footerSlot.isConnected) heightChanged(footerSlot.getBoundingClientRect().height); };
+    const observer = new ResizeObserver(sync); observer.observe(footerSlot); sync();
     return () => { observer.disconnect(); };
-  }, [host, attached, enabled, open, present]);
+  }, [footerSlot]);
   useEffect(() => {
-    if (!enabled || !open || !props.focusInput || !attached || dialog === null || panel === null) return;
+    if (!enabled || !open || !props.focusInput || footerSlot === null || dialog === null || panel === null) return;
     let live = true;
     const stop = () => { live = false; observer.disconnect(); document.removeEventListener('focusin', chosen, true); };
     const chosen = (event: FocusEvent) => {
       if (event.target instanceof HTMLElement && event.target !== panel && event.target !== dialog
-        && event.target !== latest.current.resolveInitialFocus(host)) stop();
+        && event.target !== latest.current.resolveInitialFocus(footerSlot)) stop();
     };
     const focus = () => {
       if (!live || !latest.current.enabled || !latest.current.open || !dialog.open) return;
-      const target = latest.current.resolveInitialFocus(host);
+      const target = latest.current.resolveInitialFocus(footerSlot);
       if (target === null || !target.isConnected || target.closest('[inert], [aria-hidden="true"]') !== null) return;
       restoreDrawerFocus(target); if (document.activeElement === target) stop();
     };
     const observer = new MutationObserver(focus);
     document.addEventListener('focusin', chosen, true);
-    observer.observe(host, { subtree: true, childList: true, attributes: true, attributeFilter: ['contenteditable', 'disabled'] });
+    observer.observe(footerSlot, { subtree: true, childList: true, attributes: true, attributeFilter: ['contenteditable', 'disabled'] });
     focus(); return stop;
-  }, [enabled, open, props.focusInput, attached, dialog, panel, host]);
+  }, [enabled, open, props.focusInput, footerSlot, dialog, panel]);
 
-  // Mount after the first desktop attachment so the editor can take focus.
-  // While open, keep the same footer through presentation changes.
-  const showFooter = enabled ? open || present : attached || (open && openFooterAttached);
+  const showFooter = open || present;
   return <>{dismissalLayer}<LayerDepthProvider><dialog ref={captureDialog} className={styles.dialog} data-nc-sheet-open={active ? '' : undefined} aria-label={visible.label}
     onCancel={event => { event.preventDefault(); if (dismissal.current?.shouldDismissOnCloseRequest()) props.onCloseRequest('platform'); }}>
     {enabled && <div className={styles.frame} data-nc-sheet-frame="" style={{ height: visible.frame.heightPx, bottom: visible.frame.bottomInsetPx, '--sheet-open-top': `calc(100vh - ${visible.frame.heightPx}px - ${visible.frame.bottomInsetPx}px)` } as CSSProperties}>
@@ -235,7 +222,8 @@ export function Sheet(props: SheetProps) {
         <div className={styles.content} data-nc-drawer={open || present ? '' : undefined}>{open || present ? visible.children : null}</div>
       </div>
     </div>}
-  </dialog>{createPortal(<div ref={footerRef} className={enabled ? styles.footer : undefined} data-nc-sheet-footer=""
-    inert={enabled && !open} aria-hidden={enabled && !open ? true : undefined}
-    style={enabled ? { bottom: visible.frame.bottomInsetPx } : undefined}>{showFooter ? visible.footer : null}</div>, host)}</LayerDepthProvider></>;
+    {enabled && <div ref={captureFooterSlot} className={styles.footer} data-nc-sheet-footer=""
+      inert={!open} aria-hidden={!open ? true : undefined}
+      style={{ bottom: visible.frame.bottomInsetPx }}>{showFooter ? visible.footer : null}</div>}
+  </dialog></LayerDepthProvider></>;
 }
