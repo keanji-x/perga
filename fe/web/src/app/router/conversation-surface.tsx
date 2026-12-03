@@ -1,10 +1,14 @@
-import { useMemo, type ComponentProps, type ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Drawer } from '../../ui/drawer/public.tsx';
 import { EmbeddedReadingHost } from '../../ui/drawer/reading-host.tsx';
+import { LayerDepthProvider } from '../../ui/layer/public.tsx';
+import { mobileFontClassName } from '../../ui/mobile-font/public.ts';
+import { RetainedPortal } from '../../ui/retained-portal/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { MobileConversationSheet } from './mobile-conversation-sheet.tsx';
 import styles from './conversation-surface.module.css';
+import sheetStyles from './mobile-conversation-sheet.module.css';
 
 export type EmbeddedConversationPresentation = Readonly<{
   active: boolean;
@@ -32,11 +36,18 @@ export function ConversationSurface({
 }: ConversationSurfaceProps) {
   const [desktopNode, setDesktopNode] = useState<HTMLDivElement | null>(null);
   const [embeddedNode, setEmbeddedNode] = useState<HTMLDivElement | null>(null);
-  const footerNode = embedded?.active ? embeddedNode : desktopNode;
-  const desktopSlot = useMemo(() => ({ current: footerNode }), [footerNode]);
+  const [mobileFooterNode, setMobileFooterNode] = useState<HTMLDivElement | null>(null);
+  const [mobilePresent, setMobilePresent] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const wasOpen = useRef(props.open);
+  if (props.open && !wasOpen.current) setEditing(false);
+  wasOpen.current = props.open;
 
-  // Keep the embedded targets and the sheet owner mounted across presentations.
-  // Sheet moves the one footer and retains its caret.
+  const lastOpenFooter = useRef({ content: props.footer, id: props.id });
+  if (props.open) lastOpenFooter.current = { content: props.footer, id: props.id };
+  const destination = mobileSheet ? mobileFooterNode : (embedded?.active ? embeddedNode : desktopNode);
+  const footerMounted = props.open || (mobileSheet ? mobilePresent : destination !== null);
+
   return <>
     {embedded?.host != null && createPortal(
       <EmbeddedReadingHost
@@ -76,10 +87,23 @@ export function ConversationSurface({
       closeLabel={props.closeLabel}
       onClose={props.onClose}
       focusInput={focusInput}
-      desktopFooterRef={desktopSlot}
-      footer={props.footer}
+      editing={editing}
+      onFooterHost={setMobileFooterNode}
+      onPresentChange={setMobilePresent}
     >
       {props.children}
     </MobileConversationSheet>
+    <LayerDepthProvider>
+      <RetainedPortal destination={destination} active={props.open} mounted={footerMounted}>
+        <div
+          className={mobileSheet ? `${sheetStyles.footerContent} ${mobileFontClassName}` : undefined}
+          data-nc-chat-footer={mobileSheet ? '' : undefined}
+          data-nc-conversation-region={lastOpenFooter.current.id}
+          onFocusCapture={event => {
+            if (event.target instanceof HTMLElement && event.target.matches('[contenteditable="true"], textarea')) setEditing(true);
+          }}
+        >{lastOpenFooter.current.content}</div>
+      </RetainedPortal>
+    </LayerDepthProvider>
   </>;
 }
