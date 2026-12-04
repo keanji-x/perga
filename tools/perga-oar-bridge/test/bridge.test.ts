@@ -562,6 +562,41 @@ for (const [requestedModel, resolvedModel] of [["alternate", "alternate"], [unde
   });
 }
 
+test("OarBridgeServer reports an unconfirmed native compaction timeout with a distinct error", async () => {
+  const base = scriptedRuntime({ turn: async () => {} });
+  const runtime = {
+    ...base,
+    session: async (...args: Parameters<typeof base.session>) => {
+      const session = await base.session(...args);
+      const kernel = createSessionKernel("native-compact-timeout");
+      return {
+        ...session,
+        compact: async () => ({
+          kind: "unconfirmed" as const,
+          code: "timeout" as const,
+          reason: "Native compaction may still be running.",
+          request: kernel.request("toRuntime", { kind: "compact" }),
+        }),
+      };
+    },
+  };
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  try {
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 1, method: "session/open",
+      params: { runtime: "codex", cwd: process.cwd() },
+    });
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 2, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    assert.equal((transport.responseFor(2).error as Record<string, unknown>).code, -32012);
+  } finally {
+    await bridge.dispose();
+  }
+});
+
 test("OarBridgeServer supports Antigravity slash /compact and enforces timeoutMs", async () => {
   const promptsSeen: string[] = [];
   let stallNextPrompt = false;
@@ -687,7 +722,7 @@ test("OarBridgeServer supports Antigravity slash /compact and enforces timeoutMs
     params: { timeoutMs: 80 },
   });
   const timedOut = transport.responseFor(4).error as Record<string, unknown>;
-  assert.equal(timedOut.code, -32011);
+  assert.equal(timedOut.code, -32012);
   assert.ok(abortedCount >= 1);
 
   await bridge.dispose();

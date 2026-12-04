@@ -310,6 +310,37 @@ public sealed class OarBridgeTests : IDisposable
         Assert.Equal(new Version(major, minor, build), OarNodeResolver.ParseNodeVersion(raw));
     }
 
+    [Theory]
+    [InlineData(null, 120_000)]
+    [InlineData(185_500L, 185_500)]
+    [InlineData(0L, 1)]
+    [InlineData(2_147_483_648L, int.MaxValue)]
+    public async Task SessionCompactSendsCallTimeoutToBridge(long? budgetMs, int expectedMs)
+    {
+        var options = new AgentRuntimeOptions
+        {
+            BridgeScriptPath = _mockBridgePath,
+            ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
+            {
+                ["acp:opencode"] = new("fake-opencode",
+                    Env: new Dictionary<string, string> { ["MOCK_OAR_LOG"] = _logPath })
+            }
+        };
+        await using var runtime = new AgentRuntime(options);
+        await using var session = runtime.CreateSession(new HarnessLaunchSpec(
+            "acp:opencode", null, _workspaceDir, null, null, new Dictionary<string, McpServerConfig>()));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.InitializeAsync(deadline.Token);
+        if (budgetMs is { } milliseconds)
+            await session.CompactAsync(TimeSpan.FromMilliseconds(milliseconds), deadline.Token);
+        else
+            await session.CompactAsync(deadline.Token);
+
+        var compact = Assert.Single(File.ReadLines(_logPath).Select(line => JsonSerializer.Deserialize<JsonElement>(line)),
+            call => call.GetProperty("method").GetString() == "session/compact");
+        Assert.Equal(expectedMs, compact.GetProperty("params").GetProperty("timeoutMs").GetInt32());
+    }
+
     [Fact]
     public async Task AgentRuntimeCoversProbeTurnSteerCompactAndReopenForBuiltInProviders()
     {

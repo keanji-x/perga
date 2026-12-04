@@ -34,6 +34,12 @@ tools/perga-oar-bridge (Node 24+, single-file ESM bundle dist/perga-oar-bridge.m
   └── bridge.ts         (RPC dispatch + OAR Event/RawEvent projection + AGY /compact)
 ```
 
+## 压缩超时配置
+
+Perga Host 在启动时读取 `Perga__SessionCompactionTimeout`，时长使用 `hh:mm:ss` 格式，默认 `00:01:00`。
+这个总时限涵盖会话恢复、执行压缩和保存结果。发起原生压缩时，Perga 将当时剩余的时间通过
+`session/compact` 传给本地或 SSH 上的 OAR 桥接程序。桥接计时器可接受 1 到 2,147,483,647 毫秒。
+
 ## JSON-RPC 2.0 Wire Protocol
 
 - `probe`: `{ runtime, cwd, executable?, timeoutMs? }` -> `{ runtime, available, version, reason, supportsNativeSteer, supportsManualCompaction, models[] }`
@@ -44,6 +50,6 @@ tools/perga-oar-bridge (Node 24+, single-file ESM bundle dist/perga-oar-bridge.m
 - `session/steer`: `{ message, correlationId? }` -> `{ delivery: "accepted"|"declined" }`
 - `session/abort`: `{}` -> `{ accepted }`
 - `session/compact_support`: `{ graceTimeoutMs? }` -> `{ supported, mode: "native"|"slash_command"|"unsupported" }`
-- `session/compact`: `{ timeoutMs? }` -> `{ completed, summary, usage? }`
+- `session/compact`: `{ timeoutMs? }` -> `{ completed, summary, usage? }`. 错误码 `-32012` 表示桥接层先到达时限，压缩结果尚未确认。
 - `session/close`: `{}` -> `{ closed: true }`
 - Notification `oar/event`: `{ kind: "text_delta"|"thinking_delta"|"tool_call_started"|"tool_call_completed"|"context_usage"|"model_changed"|"exited", ... }`

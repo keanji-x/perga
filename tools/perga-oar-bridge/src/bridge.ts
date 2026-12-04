@@ -66,6 +66,7 @@ function imageRefusal(code: "attachments_unsupported" | "attachment_unavailable"
 
 const DEFAULT_COMPACT_GRACE_MS = 2_000;
 const DEFAULT_COMPACT_TIMEOUT_MS = 120_000;
+const COMPACT_TIMEOUT_RPC_CODE = -32012;
 const DEFAULT_PROBE_TIMEOUT_MS = 30_000;
 
 export class OarBridgeServer {
@@ -732,6 +733,9 @@ export class OarBridgeServer {
       if (outcome.kind === "aborted") {
         throw rpcError(-32011, "Native compaction was aborted.");
       }
+      if (outcome.kind === "unconfirmed" && outcome.code === "timeout") {
+        throw rpcError(COMPACT_TIMEOUT_RPC_CODE, outcome.reason);
+      }
       const reason = "reason" in outcome && typeof outcome.reason === "string"
         ? outcome.reason
         : `Compaction ended with '${outcome.kind}'.`;
@@ -774,7 +778,7 @@ export class OarBridgeServer {
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         void session.abort().catch(() => {});
-        reject(rpcError(-32011, `Slash compaction timed out after ${timeoutMs}ms.`));
+        reject(rpcError(COMPACT_TIMEOUT_RPC_CODE, `Slash compaction timed out after ${timeoutMs}ms.`));
       }, timeoutMs);
     });
     try {

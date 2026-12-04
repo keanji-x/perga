@@ -9,6 +9,7 @@ public sealed class OarAgentSession : IAgentSession
 {
     private const int CompactUnsupportedRpcCode = -32010;
     private const int CompactAbortedRpcCode = -32011;
+    private const int CompactTimeoutRpcCode = -32012;
 
     private sealed class TurnStreamState
     {
@@ -202,14 +203,19 @@ public sealed class OarAgentSession : IAgentSession
         catch { return false; }
     }
 
-    public async Task<NativeCompactResult> CompactAsync(CancellationToken ct)
+    public Task<NativeCompactResult> CompactAsync(CancellationToken ct) =>
+        CompactAsync(TimeSpan.FromMinutes(2), ct);
+
+    public async Task<NativeCompactResult> CompactAsync(TimeSpan timeout, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _poisoned) != 0, this);
         await _turnLock.WaitAsync(ct).ConfigureAwait(false);
         var poisonAndDispose = false;
         try
         {
-            var response = await _rpc.SendRequestAsync("session/compact", new { timeoutMs = 120_000 }, ct)
+            // Node timers treat delays greater than Int32.MaxValue as 1 ms.
+            var timeoutMs = (int)Math.Clamp(timeout.TotalMilliseconds, 1, int.MaxValue);
+            var response = await _rpc.SendRequestAsync("session/compact", new { timeoutMs }, ct)
                 .ConfigureAwait(false);
             var summary = TryGetString(response, "summary");
             return new NativeCompactResult(
@@ -221,6 +227,11 @@ public sealed class OarAgentSession : IAgentSession
         catch (JsonRpcRemoteException ex) when (ex.Code == CompactUnsupportedRpcCode)
         {
             throw new NotSupportedException(ex.Message, ex);
+        }
+        catch (JsonRpcRemoteException ex) when (IsCompactionTimeout(ex))
+        {
+            poisonAndDispose = true;
+            throw new NativeCompactionTimeoutException(ex.Message, ex, ct);
         }
         catch (JsonRpcRemoteException ex) when (ex.Code == CompactAbortedRpcCode)
         {
@@ -251,6 +262,15 @@ public sealed class OarAgentSession : IAgentSession
             }
         }
     }
+
+    // Explicit bridge paths can still point to a release that used these timeout replies.
+    private static bool IsCompactionTimeout(JsonRpcRemoteException error) => error.Code switch
+    {
+        CompactTimeoutRpcCode => true,
+        CompactAbortedRpcCode => error.Message.StartsWith("Slash compaction timed out after ", StringComparison.Ordinal),
+        -32000 => error.Message == "Stopped waiting; native compaction may still be running and its later records remain observable",
+        _ => false
+    };
 
     public async IAsyncEnumerable<UnifiedAgentEvent> StreamTurnAsync(
         TurnInput input, [EnumeratorCancellation] CancellationToken ct)
