@@ -557,6 +557,26 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
+    public Func<Task>? BeforeChildCloseWrite { get; set; }
+
+    public async Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
+        CancellationToken ct, Action? beforeWrite)
+    {
+        if (BeforeChildCloseWrite is { } before) await before();
+        lock (_gate)
+        {
+            beforeWrite?.Invoke();
+            if (!_tracks.TryGetValue(child.Id, out var current) || current.OriginTrackId != report.TrackId || current.ClosedAtMs is not null)
+                throw KernelException.Conflict("Child Track state or origin changed before closing.");
+            if (_reports[report.TrackId].DocRev + 1 != report.Document.DocRev)
+                throw KernelException.Conflict("Report revision changed before saving.");
+
+            UpdateTrackAndEmitAsync(child, trackEvent, ct).GetAwaiter().GetResult();
+            SaveReportAsync(report.TrackId, report.Document, report.CompressedBlocks, report.AuthorSessionId,
+                "Close child Track", report.Event, ct).GetAwaiter().GetResult();
+        }
+    }
+
     public Task RecordFlowFileHashAsync(string trackId, long flowRev, string sha256, CancellationToken ct)
     {
         lock (_gate)

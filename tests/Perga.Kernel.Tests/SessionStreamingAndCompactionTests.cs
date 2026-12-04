@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Perga.AgentKit;
 using Perga.Contracts;
 using Perga.Kernel.Tests.Fakes;
 using Perga.ReportDoc;
 using Perga.Kernel.Ports;
+using Perga.Kernel.Events;
+using Perga.Kernel.Mcp;
 
 namespace Perga.Kernel.Tests;
 
@@ -774,6 +777,71 @@ public sealed class SessionStreamingAndCompactionTests
             a.RequestId == "req_opts" &&
             a.Approved &&
             a.SelectedOptionId == "opt_allow_always");
+    }
+
+    [Fact]
+    public async Task ApprovalCanBeRetriedAfterChildCloseRollsBackDuringDelivery()
+    {
+        await using var ctx = new KernelTestContext();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        var (_, parent) = await ctx.CreateDefaultTrackAsync();
+        var lead = Assert.Single(parent.Sessions);
+        var caller = await ctx.OpenMcpCallerAsync(lead.Id);
+        var finishTurn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.AgentRuntime.TurnScript = (_, _, turnCt) => StreamWithProviderOptions(
+            [new ApprovalOption("approve", "Approve", true)], finishTurn.Task, turnCt);
+        var child = await ((IFlowTrackSpawner)ctx.Kernel).SpawnAsync(parent.Track, lead, "approval-child", 1,
+            new("track", Prompt: "Start review", WorkspaceDriver: "direct"), ct);
+        ApprovalDto? pending;
+        do
+        {
+            pending = (await ctx.Kernel.GetTrackAggregateAsync(child.Id, ct)).PendingApprovals.SingleOrDefault();
+            if (pending is null) await Task.Delay(10, ct);
+        } while (pending is null);
+
+        var approval = pending;
+        var auditStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeWriting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseAudit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.Store.BeforeEventAppend = async evt =>
+        {
+            if (evt.Kind != KernelEventKinds.ApprovalDecided) return;
+            auditStarted.TrySetResult();
+            await releaseAudit.Task.WaitAsync(ct);
+        };
+        ctx.Store.BeforeChildCloseWrite = async () =>
+        {
+            closeWriting.TrySetResult();
+            await failClose.Task.WaitAsync(ct);
+            throw KernelException.Conflict("Injected child close write failure.");
+        };
+        Task RespondAsync() => ctx.Kernel.RespondInteractionAsync(approval.SessionId, approval.Id,
+            new(ExecutionId: approval.ExecutionId, OptionId: "approve"), new InteropPrincipal.Human(), ct);
+
+        try
+        {
+            var decision = RespondAsync();
+            await auditStarted.Task.WaitAsync(ct);
+            var close = ctx.Kernel.InvokeKernelMcpToolAsync(caller, KernelMcpToolNames.TrackClose,
+                JsonSerializer.SerializeToElement(new { trackId = child.Id }), ct);
+            await closeWriting.Task.WaitAsync(ct);
+            releaseAudit.TrySetResult();
+            await Assert.ThrowsAsync<KernelException>(() => decision);
+            failClose.TrySetResult();
+            await Assert.ThrowsAsync<KernelException>(() => close);
+
+            await RespondAsync();
+            Assert.Single(ctx.AgentRuntime.OpenedSessions.SelectMany(session => session.DetailedApprovals),
+                reply => reply.RequestId == "req_opts" && reply.Approved);
+        }
+        finally
+        {
+            releaseAudit.TrySetResult();
+            failClose.TrySetResult();
+            finishTurn.TrySetResult();
+        }
     }
 
     private static async IAsyncEnumerable<UnifiedAgentEvent> StreamWithProviderOptions(

@@ -1099,10 +1099,12 @@ public sealed partial class TrackActor
                 throw new KernelException(KernelErrorCode.SessionRecoveryRequired, "Worker shutdown has not been confirmed.");
         }
 
-        public async Task CancelAllInFlightTasksAsync(string reason, CancellationToken ct)
+        public async Task CancelAllInFlightTasksAsync(string reason, CancellationToken ct, Func<Task>? beforeCancellation = null)
         {
             var (runs, watches) = await actor.EnqueueAsync(async _ =>
             {
+                if (beforeCancellation is not null)
+                    await beforeCancellation().ConfigureAwait(false);
                 RequireTasksOutsideVerification(_activeTasks.Values, allowFailedSettlement: true);
                 var activeRuns = _activeTasks.Values.ToArray();
                 ct.ThrowIfCancellationRequested();

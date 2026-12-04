@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
@@ -10,6 +11,7 @@ using Perga.Kernel;
 using Perga.Kernel.Events;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
+using Perga.ReportDoc;
 using Perga.VcsKit;
 using static Perga.Host.IntegrationTests.McpKernelAndVcsIntegrationTests;
 
@@ -60,6 +62,204 @@ public sealed class FlowTrackIntegrationTests
         Assert.Contains(parentId, launch.Spec.SystemPrompt);
         Assert.Contains("report_read(trackId:", launch.Spec.SystemPrompt);
         Assert.Contains("mail_send(toTrackId:", launch.Spec.SystemPrompt);
+    }
+
+    [Fact]
+    public async Task ParentLeadClosesDirectChildAndReportsOncePerTransition()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var parent = await CreateParentAsync(host, kernel, ct);
+        var actor = kernel.Actors.GetOrActivate(parent.Track.Id);
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        var initial = await actor.ReadReportAsync(ct: ct);
+        var before = await actor.CommitReportBySessionAsync(parent.Track.LeadSessionId!,
+            new(initial.Anchor, [new BlockOp.UpsertBlockOp(null, null, "Prior findings", null)], Summary: "Prior summary"), ct);
+        var child = await SpawnChildAsync(kernel, parent, "review", ct);
+        var target = new { trackId = child.Id };
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var eventTip = await store.GetEventTipIdAsync(ct);
+
+        var closed = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, target, ct);
+        Assert.Equal(child.Id, closed.Id);
+        Assert.NotNull(closed.ClosedAtMs);
+        var after = await actor.ReadReportAsync(ct: ct);
+        Assert.Equal(before.DocRev + 1, after.DocRev);
+        Assert.Equal("Prior summary", after.Summary);
+        Assert.Contains(before.Blocks[0], after.Blocks);
+        var link = $@"[review \[archive\]](perga://wave/{child.Id})";
+        Assert.Contains(link, after.Blocks[^1].Markdown);
+        Assert.Null((await actor.GetAggregateSnapshotAsync(ct)).Track.ClosedAtMs);
+        var events = await store.ListEventsSinceAsync(eventTip, ct: ct);
+        var closedEvent = Assert.Single(events, evt => evt.TrackId == child.Id &&
+            evt.Kind == KernelEventKinds.TrackUpdated && evt.Payload.TryGetProperty("closedAtMs", out var time) &&
+            time.ValueKind == JsonValueKind.Number);
+        var reportEvent = Assert.Single(events, evt => evt.TrackId == parent.Track.Id && evt.Kind == KernelEventKinds.ReportUpdated);
+        Assert.Equal(closed.ClosedAtMs, closedEvent.Payload.GetProperty("closedAtMs").GetInt64());
+        Assert.Equal(after.DocRev, reportEvent.Payload.GetProperty("docRev").GetInt32());
+
+        var repeated = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, target, ct);
+        Assert.Equal(closed.ClosedAtMs, repeated.ClosedAtMs);
+        Assert.Equal(after.DocRev, (await actor.ReadReportAsync(ct: ct)).DocRev);
+
+        await kernel.PatchTrackAsync(child.Id, new(Title: " ", Closed: false), ct);
+        await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, target, ct);
+        var reopenedThenClosed = await actor.ReadReportAsync(ct: ct);
+        Assert.Equal(after.DocRev + 1, reopenedThenClosed.DocRev);
+        Assert.Contains(link, reopenedThenClosed.Blocks[^2].Markdown);
+        Assert.Contains($"[{child.Id.Replace("_", "\\_")}](perga://wave/{child.Id})", reopenedThenClosed.Blocks[^1].Markdown);
+    }
+
+    [Fact]
+    public async Task OnlyParentInitiatedCloseWritesParentReport()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var parent = await CreateParentAsync(host, kernel, ct);
+        var parentId = parent.Track.Id;
+        var child = await SpawnChildAsync(kernel, parent, "child", ct);
+        var childSnapshot = await kernel.GetTrackAggregateAsync(child.Id, ct);
+        var grandchild = await SpawnChildAsync(kernel, childSnapshot, "grandchild", ct);
+        var unrelated = await kernel.CreateTrackAsync(new(parent.Track.AreaId, Title: "Unrelated"), ct);
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        var collaborator = (await kernel.CreateSessionAsync(parentId, new(), "collaborator", new InteropPrincipal.Human(), ct)).Receipt.Session;
+        var collaboratorCaller = await kernel.OpenMcpCallerAsync(collaborator.Id, ct);
+
+        foreach (var (token, id, code) in new[]
+        {
+            (caller.Token, grandchild.Id, "forbidden"),
+            (caller.Token, unrelated.Track.Id, "forbidden"),
+            (collaboratorCaller.Token, child.Id, "forbidden"),
+            (caller.Token, " ", "invalid_argument")
+        })
+        {
+            var (text, error) = await CallToolAsync(host, "/mcp/kernel", token,
+                KernelMcpToolNames.TrackClose, new { trackId = id }, ct);
+            Assert.True(error, text);
+            using var payload = JsonDocument.Parse(text);
+            Assert.Equal(code, payload.RootElement.GetProperty("code").GetString());
+        }
+        Assert.Null((await kernel.GetTrackAggregateAsync(grandchild.Id, ct)).Track.ClosedAtMs);
+        Assert.Null((await kernel.GetTrackAggregateAsync(unrelated.Track.Id, ct)).Track.ClosedAtMs);
+        Assert.Null((await kernel.GetTrackAggregateAsync(child.Id, ct)).Track.ClosedAtMs);
+
+        using var webClose = await host.AuthenticatedClient.PatchAsJsonAsync($"/api/v1/tracks/{child.Id}", new { closed = true }, ct);
+        webClose.EnsureSuccessStatusCode();
+        Assert.NotNull((await kernel.GetTrackAggregateAsync(child.Id, ct)).Track.ClosedAtMs);
+        Assert.Equal(parent.Report.DocRev, (await kernel.GetTrackAggregateAsync(parentId, ct)).Report.DocRev);
+        await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, new { trackId = child.Id }, ct);
+        Assert.Equal(parent.Report.DocRev, (await kernel.GetTrackAggregateAsync(parentId, ct)).Report.DocRev);
+
+        var selfClosing = await SpawnChildAsync(kernel, parent, "self-close", ct);
+        var childCaller = await kernel.OpenMcpCallerAsync(selfClosing.LeadSessionId!, ct);
+        var closed = await CallAsync<TrackDto>(host, childCaller.Token, KernelMcpToolNames.TrackClose, new { }, ct);
+        Assert.Equal(selfClosing.Id, closed.Id);
+        Assert.NotNull(closed.ClosedAtMs);
+        var after = await kernel.GetTrackAggregateAsync(parentId, ct);
+        Assert.Null(after.Track.ClosedAtMs);
+        Assert.Equal(parent.Report.DocRev, after.Report.DocRev);
+    }
+
+    [Fact]
+    public async Task ConcurrentParentReportEditAndChildCloseBothPersist()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var parent = await CreateParentAsync(host, kernel, ct);
+        var actor = kernel.Actors.GetOrActivate(parent.Track.Id);
+        var anchor = (await actor.ReadReportAsync(ct: ct)).Anchor;
+        var leadId = parent.Track.LeadSessionId!;
+        var caller = await kernel.OpenMcpCallerAsync(leadId, ct);
+        var child = await SpawnChildAsync(kernel, parent, "concurrent", ct);
+
+        var close = CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, new { trackId = child.Id }, ct);
+        var edit = actor.CommitReportBySessionAsync(leadId,
+            new(anchor, [new BlockOp.UpsertBlockOp(null, null, "Concurrent findings", null)]), ct);
+        await Task.WhenAll(close, edit);
+
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var stored = (await store.LoadTrackAggregateAsync(parent.Track.Id, ct))!.Report;
+        Assert.Equal(anchor.DocRev + 2, stored.DocRev);
+        Assert.Contains(stored.Blocks, block => block.Markdown == "Concurrent findings");
+        Assert.Contains(stored.Blocks, block => block.Markdown?.Contains($"perga://wave/{child.Id}", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public async Task FailedWebCloseLeavesChildAvailableForParentClose()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var parent = await CreateParentAsync(host, kernel, ct);
+        var child = await SpawnChildAsync(kernel, parent, "web-close", ct);
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        await using var db = OpenDatabase(host.DataDir);
+        await db.ExecuteAsync("""
+            CREATE TRIGGER reject_web_close BEFORE UPDATE OF closed_at_ms ON tracks
+            WHEN NEW.origin_track_id IS NOT NULL AND NEW.closed_at_ms IS NOT OLD.closed_at_ms
+            BEGIN SELECT RAISE(ABORT, 'injected web close failure'); END;
+            """);
+        using var webClose = await host.AuthenticatedClient.PatchAsJsonAsync(
+            $"/api/v1/tracks/{child.Id}", new { closed = true }, ct);
+        Assert.False(webClose.IsSuccessStatusCode);
+        await db.ExecuteAsync("DROP TRIGGER reject_web_close");
+
+        var closed = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, new { trackId = child.Id }, ct);
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        Assert.NotNull(closed.ClosedAtMs);
+        Assert.Equal(closed.ClosedAtMs, (await store.GetTrackAsync(child.Id, ct))!.ClosedAtMs);
+        Assert.Equal(parent.Report.DocRev + 1, (await store.LoadTrackAggregateAsync(parent.Track.Id, ct))!.Report.DocRev);
+    }
+
+    [Fact]
+    public async Task ChildCloseRollsBackWhenParentReportWriteFails()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var parent = await CreateParentAsync(host, kernel, ct);
+        var child = await SpawnChildAsync(kernel, parent, "retry", ct);
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        await using var db = OpenDatabase(host.DataDir);
+        await db.ExecuteAsync("""
+            CREATE TRIGGER reject_close_report BEFORE UPDATE ON reports
+            BEGIN SELECT RAISE(ABORT, 'injected parent report failure'); END;
+            """);
+        var target = new { trackId = child.Id };
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var eventTip = await store.GetEventTipIdAsync(ct);
+        var (text, error) = await CallToolAsync(host, "/mcp/kernel", caller.Token, KernelMcpToolNames.TrackClose, target, ct);
+        Assert.True(error, text);
+        Assert.Null((await store.GetTrackAsync(child.Id, ct))!.ClosedAtMs);
+        Assert.Null((await kernel.GetTrackAggregateAsync(child.Id, ct)).Track.ClosedAtMs);
+        Assert.Equal(parent.Report.DocRev, (await kernel.GetTrackAggregateAsync(parent.Track.Id, ct)).Report.DocRev);
+        Assert.Equal(parent.Report.DocRev, await db.ExecuteScalarAsync<int>(
+            "SELECT doc_rev FROM reports WHERE track_id = @Id", new { parent.Track.Id }));
+        Assert.DoesNotContain(await store.ListEventsSinceAsync(eventTip, ct: ct), evt =>
+            (evt.TrackId == parent.Track.Id && evt.Kind == KernelEventKinds.ReportUpdated) ||
+            (evt.TrackId == child.Id && evt.Kind == KernelEventKinds.TrackUpdated &&
+                evt.Payload.TryGetProperty("closedAtMs", out var time) && time.ValueKind == JsonValueKind.Number));
+
+        await db.ExecuteAsync("DROP TRIGGER reject_close_report");
+        var closed = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, target, ct);
+        Assert.NotNull(closed.ClosedAtMs);
+        Assert.Equal(parent.Report.DocRev + 1, (await kernel.GetTrackAggregateAsync(parent.Track.Id, ct)).Report.DocRev);
+    }
+
+    private static async Task<TrackDto> SpawnChildAsync(IPergaKernel kernel, TrackAggregateSnapshot parent, string key, CancellationToken ct)
+    {
+        var child = await ((IFlowTrackSpawner)kernel).SpawnAsync(parent.Track, Assert.Single(parent.Sessions),
+            key, 1, new("track", Title: $"{key} [archive]", Prompt: Prompt), ct);
+        await kernel.WaitForTrackIdleAsync(child.Id, ct);
+        return child;
     }
 
     [Fact]

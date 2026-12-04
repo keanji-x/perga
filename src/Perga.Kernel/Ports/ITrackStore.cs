@@ -23,6 +23,9 @@ public sealed record TemplateReportSeed(
     public bool RequireBlankReport { get; init; } = true;
 }
 
+public sealed record ParentReportCloseEntry(
+    string TrackId, ReportDocument Document, byte[] CompressedBlocks, string AuthorSessionId, EventEnvelopeDto Event);
+
 public sealed record ResourceCreationKey(string Operation, string ScopeId, string Key, string Hash);
 
 // Stored as JSON numbers by SQLite.
@@ -143,6 +146,8 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore
     Task<bool> TryClaimWorkspacePreparationAsync(string trackId, WorkspacePreparationPhase expected, WorkspacePreparation claimed, CancellationToken ct);
     Task SaveWorkspacePreparationAsync(string trackId, WorkspacePreparation preparation, TrackDto? readyTrack, EventEnvelopeDto? evt, CancellationToken ct);
     Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null);
+    Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
+        CancellationToken ct, Action? beforeWrite);
     Task RecordFlowFileHashAsync(string trackId, long flowRev, string sha256, CancellationToken ct);
     Task<IReadOnlyDictionary<string, TaskSettlementResult>> CommitTrackFlowAsync(
         TrackDto track,
