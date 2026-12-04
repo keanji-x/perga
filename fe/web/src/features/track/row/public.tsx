@@ -38,6 +38,7 @@ export type TrackRowProps = Readonly<{
     onSetPinned: (id: string, pinned: boolean) => void;
     onSetAreaPinned: (id: string, pinned: boolean) => void;
     onMarkUnread: (id: string) => void;
+    onClose?: (source: HTMLElement | null) => void;
     onShare?: (id: string, origin: DialogOrigin) => void;
   }>;
   rowRef?: Ref<HTMLButtonElement>;

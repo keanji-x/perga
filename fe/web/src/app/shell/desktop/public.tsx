@@ -27,6 +27,7 @@ export type DesktopShellChromeProps = Readonly<Pick<
   | 'onDeleteArea'
   | 'onNewTrack'
   | 'onSetPinned'
+  | 'onCloseTrack'
   | 'onDeleteTrack'
   | 'onOpenSettings'
   | 'onOpenPlugins'

@@ -56,6 +56,7 @@ export type SidebarProps = Readonly<{
   /** Goes to the new-track page for this area, through the shell. */
   onNewTrack: (areaId: string) => void;
   onSetPinned: (trackId: string, pinned: boolean) => void | Promise<void>;
+  onCloseTrack?: (trackId: string) => Promise<void>;
   onDeleteTrack: (trackId: string, signal: AbortSignal) => void | Promise<void>;
   onOpenSettings: () => void;
   /** Settings › Plugins, reachable without walking through Settings first. */
@@ -89,7 +90,7 @@ export function initialsOf(label: string): string {
  */
 export function Sidebar({
   areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, renderTrackReportPreview, shareScope = null, onSearchConversations, onGo,
-  onShareTrack, onShareArea, onRequestCreateArea, onRequestEditArea, onDeleteArea, onNewTrack, onSetPinned, onDeleteTrack,
+  onShareTrack, onShareArea, onRequestCreateArea, onRequestEditArea, onDeleteArea, onNewTrack, onSetPinned, onCloseTrack, onDeleteTrack,
   onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, collapsed, onToggleCollapsed,
   userLabel = 'You', nowMs, readError = null, activityError = null,
   readLoading = false, onRetryRead = () => undefined,
@@ -109,6 +110,7 @@ export function Sidebar({
   const trackConfirm = useDeleteConfirm(onDeleteTrack, writeFailureText(DELETE_FAILURES, DELETE_TEXT));
   const areaConfirm = useDeleteConfirm(onDeleteArea, writeFailureText(DELETE_FAILURES, DELETE_TEXT), () => onGo({ name: 'today' }));
   const writeFeedback = useOperationFeedback();
+  const closingTracks = useRef(new Set<string>());
 
   const userAreas = visibleAreas(areas);
   const userTracks = userVisibleTracks(tracks, areas);
@@ -221,6 +223,30 @@ export function Sidebar({
       }
     });
   };
+  const closeTrack = (track: Track, source: HTMLElement | null, origin?: Exclude<SidebarSectionId, 'areas'>) => {
+    if (onCloseTrack === undefined || closingTracks.current.has(track.id)) return;
+    closingTracks.current.add(track.id);
+    void writeFeedback.run(onCloseTrack(track.id), writeFailureText(TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT.close))
+      .then(closed => {
+        if (!closed) return;
+        const active = document.activeElement;
+        const focusMoved = active !== null && active !== document.body && active !== document.documentElement
+          && !source?.contains(active);
+        if (focusMoved) return;
+
+        // A quiet row already fits in the Area list without activity keeping it above the limit.
+        const quietRow = !track.working && track.attention === 'none';
+        const areaKeepsRow = origin === undefined && (track.id === activeTrackId
+          || (quietRow && (preferences.areaShowsClosed(track.areaId) || isUnread(track))));
+        if (source?.isConnected && areaKeepsRow) return;
+
+        // The Track row and its shortcut group can disappear on separate refreshes.
+        const target = areaDisclosureRefs.current.get(track.areaId) ?? optionsButton();
+        target?.focus({ preventScroll: true });
+        revealSidebarRow(target);
+      })
+      .finally(() => closingTracks.current.delete(track.id));
+  };
   const rowPropsFor = (groupKey: string, origin?: Exclude<SidebarSectionId, 'areas'>) => {
     const handleSetPinned = setPinnedFrom(origin);
     return {
@@ -240,6 +266,7 @@ export function Sidebar({
         onSetPinned: handleSetPinned,
         onSetAreaPinned: (id: string, next: boolean) => preferences.setAreaTrackPinned(track.areaId, id, next),
         onMarkUnread: (id: string) => { void writeFeedback.run(receipts.markUnread('track', id), writeFailureText(READ_RECEIPT_FAILURES, MARK_UNREAD_TEXT)); },
+        onClose: onCloseTrack === undefined ? undefined : (source: HTMLElement | null) => closeTrack(track, source, origin),
       }),
     };
   };
