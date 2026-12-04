@@ -440,7 +440,8 @@ public sealed partial class TrackActor
                 await GetOrOpenAgentSessionCoreAsync(handover.Session, handover.SeedPrompt, ct).ConfigureAwait(false);
                 return await EnqueueAsync(_ => Task.FromResult(RequireSessionCore(sessionId)), ct).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !_actorShutdownCts.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!_actorShutdownCts.IsCancellationRequested &&
+                (deadline.IsCancellationRequested || ex is NativeCompactionTimeoutException))
             {
                 // A timed-out compaction may still be mutating the provider. Fence dispatch
                 // until explicit recovery confirms shutdown or reconnects the original session.

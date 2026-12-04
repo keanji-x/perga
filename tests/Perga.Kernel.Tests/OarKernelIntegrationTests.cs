@@ -102,8 +102,10 @@ public sealed class OarKernelIntegrationTests : IDisposable
         Assert.InRange(compact.GetProperty("params").GetProperty("timeoutMs").GetInt32(), 290_000, 299_775);
     }
 
-    [Fact]
-    public async Task CanceledCompactionPoisonsOarHandleAndNextKernelTurnRecoversViaReopen()
+    [Theory]
+    [InlineData(-32011, "idle")]
+    [InlineData(-32012, "unknown")]
+    public async Task CompactionAbortOrTimeoutRetiresOarHandleAndCanReopen(int compactErrorCode, string expectedState)
     {
         await using var runtime = new AgentRuntime(new AgentRuntimeOptions
         {
@@ -113,7 +115,7 @@ public sealed class OarKernelIntegrationTests : IDisposable
                 ["codex"] = new("fake-codex", Env: new Dictionary<string, string>
                 {
                     ["MOCK_OAR_LOG"] = _logPath,
-                    ["MOCK_ABORT_COMPACT"] = "1"
+                    ["MOCK_COMPACT_ERROR_CODE"] = compactErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 })
             }
         });
@@ -133,6 +135,10 @@ public sealed class OarKernelIntegrationTests : IDisposable
         ctx.Kernel.McpSessionBridge.RecordKernelMcpHandshake(ctx.RuntimeCaller(leadId));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ctx.Kernel.ControlSessionAsync(leadId, new("compact"), new InteropPrincipal.Human(), default));
+        var items = await ctx.Kernel.GetSessionItemsAsync(leadId, new(), new InteropPrincipal.Human(), default);
+        Assert.Equal(expectedState, items.State);
+        if (expectedState == "unknown")
+            await ctx.Kernel.ControlSessionAsync(leadId, new("reconnect"), new InteropPrincipal.Human(), default);
 
         var recoveredTurn = await ctx.SendAndWaitForTurnAsync(leadId, new SendSessionMessageRequest("turn 2 after cancel", "turn-2"));
         Assert.Equal("completed", recoveredTurn.Status);
@@ -330,8 +336,8 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
     return;
   }
   if (req.method === 'session/compact') {
-    if (process.env.MOCK_ABORT_COMPACT === '1') {
-      send({ jsonrpc: '2.0', id: req.id, error: { code: -32011, message: 'Slash compaction timed out.' } });
+    if (process.env.MOCK_COMPACT_ERROR_CODE) {
+      send({ jsonrpc: '2.0', id: req.id, error: { code: Number(process.env.MOCK_COMPACT_ERROR_CODE), message: 'Compaction did not finish.' } });
       return;
     }
     send({ jsonrpc: '2.0', id: req.id, result: { completed: true, mode: 'native', summary: 'Compacted', usage: null } });

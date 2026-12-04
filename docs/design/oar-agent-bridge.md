@@ -50,6 +50,6 @@ Perga Host 在启动时读取 `Perga__SessionCompactionTimeout`，时长使用 `
 - `session/steer`: `{ message, correlationId? }` -> `{ delivery: "accepted"|"declined" }`
 - `session/abort`: `{}` -> `{ accepted }`
 - `session/compact_support`: `{ graceTimeoutMs? }` -> `{ supported, mode: "native"|"slash_command"|"unsupported" }`
-- `session/compact`: `{ timeoutMs? }` -> `{ completed, summary, usage? }`
+- `session/compact`: `{ timeoutMs? }` -> `{ completed, summary, usage? }`. 错误码 `-32012` 表示桥接层先到达时限，压缩结果尚未确认。
 - `session/close`: `{}` -> `{ closed: true }`
 - Notification `oar/event`: `{ kind: "text_delta"|"thinking_delta"|"tool_call_started"|"tool_call_completed"|"context_usage"|"model_changed"|"exited", ... }`

@@ -9,6 +9,7 @@ public sealed class OarAgentSession : IAgentSession
 {
     private const int CompactUnsupportedRpcCode = -32010;
     private const int CompactAbortedRpcCode = -32011;
+    private const int CompactTimeoutRpcCode = -32012;
 
     private sealed class TurnStreamState
     {
@@ -231,6 +232,11 @@ public sealed class OarAgentSession : IAgentSession
         {
             poisonAndDispose = true;
             throw new OperationCanceledException(ex.Message, ex, ct);
+        }
+        catch (JsonRpcRemoteException ex) when (ex.Code == CompactTimeoutRpcCode)
+        {
+            poisonAndDispose = true;
+            throw new NativeCompactionTimeoutException(ex.Message, ex, ct);
         }
         catch (OperationCanceledException)
         {
