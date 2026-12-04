@@ -223,7 +223,7 @@ export function Sidebar({
       }
     });
   };
-  const closeTrack = (track: Track, source: HTMLElement | null) => {
+  const closeTrack = (track: Track, source: HTMLElement | null, origin?: Exclude<SidebarSectionId, 'areas'>) => {
     if (onCloseTrack === undefined || closingTracks.current.has(track.id)) return;
     closingTracks.current.add(track.id);
     void writeFeedback.run(onCloseTrack(track.id), writeFailureText(TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT.close))
@@ -233,6 +233,12 @@ export function Sidebar({
         const focusMoved = active !== null && active !== document.body && active !== document.documentElement
           && !source?.contains(active);
         if (focusMoved) return;
+
+        // A quiet row already fits in the Area list without activity keeping it above the limit.
+        const quietRow = !track.working && track.attention === 'none';
+        const areaKeepsRow = origin === undefined && (track.id === activeTrackId
+          || (quietRow && (preferences.areaShowsClosed(track.areaId) || isUnread(track))));
+        if (source?.isConnected && areaKeepsRow) return;
 
         // The Track row and its shortcut group can disappear on separate refreshes.
         const target = areaDisclosureRefs.current.get(track.areaId) ?? optionsButton();
@@ -260,7 +266,7 @@ export function Sidebar({
         onSetPinned: handleSetPinned,
         onSetAreaPinned: (id: string, next: boolean) => preferences.setAreaTrackPinned(track.areaId, id, next),
         onMarkUnread: (id: string) => { void writeFeedback.run(receipts.markUnread('track', id), writeFailureText(READ_RECEIPT_FAILURES, MARK_UNREAD_TEXT)); },
-        onClose: onCloseTrack === undefined ? undefined : (source: HTMLElement | null) => closeTrack(track, source),
+        onClose: onCloseTrack === undefined ? undefined : (source: HTMLElement | null) => closeTrack(track, source, origin),
       }),
     };
   };

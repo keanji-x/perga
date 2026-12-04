@@ -94,3 +94,16 @@ it('keeps keyboard focus in the sidebar when Focus activity clears after the Tra
   await expect.element(focus).not.toBeInTheDocument();
   await expect.element(page.getByRole('button', { name: 'Collapse area Project' })).toHaveFocus();
 });
+
+it('keeps focus on the row menu when the Area shows closed Tracks', async () => {
+  await page.viewport(1280, 800);
+  renderSidebar();
+  await page.getByRole('button', { name: 'Area actions for Project' }).click();
+  await page.getByRole('menuitem', { name: 'Show closed' }).click();
+  await openProjectActions();
+  (await page.getByRole('menuitem', { name: 'Close', exact: true }).findElement()).focus();
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(page.getByRole('button', { name: 'Track Project evidence, closed' })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Actions for track Project evidence' })).toHaveFocus();
+});
