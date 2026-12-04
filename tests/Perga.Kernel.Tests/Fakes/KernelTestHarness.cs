@@ -557,9 +557,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
-    public Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
+    public Func<Task>? BeforeChildCloseWrite { get; set; }
+
+    public async Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
         CancellationToken ct, Action? beforeWrite)
     {
+        if (BeforeChildCloseWrite is { } before) await before();
         lock (_gate)
         {
             beforeWrite?.Invoke();
@@ -569,8 +572,8 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 throw KernelException.Conflict("Report revision changed before saving.");
 
             UpdateTrackAndEmitAsync(child, trackEvent, ct).GetAwaiter().GetResult();
-            return SaveReportAsync(report.TrackId, report.Document, report.CompressedBlocks, report.AuthorSessionId,
-                "Close child Track", report.Event, ct);
+            SaveReportAsync(report.TrackId, report.Document, report.CompressedBlocks, report.AuthorSessionId,
+                "Close child Track", report.Event, ct).GetAwaiter().GetResult();
         }
     }
 

@@ -66,7 +66,6 @@ public sealed partial class TrackActor
             if (req.EnabledPlugins is not null)
             {
                 nextTrack = nextTrack with { EnabledPlugins = req.EnabledPlugins.ToArray() };
-                _mcpBridge.UpdateTrackPlugins(TrackId, nextTrack.EnabledPlugins);
                 changed = true;
             }
 
@@ -406,6 +405,8 @@ public sealed partial class TrackActor
             SetApprovalAdmissionClosed(previous.ClosedAtMs is not null || _deletingTrack);
             throw;
         }
+        if (!ReferenceEquals(next.EnabledPlugins, previous.EnabledPlugins))
+            _mcpBridge.UpdateTrackPlugins(TrackId, next.EnabledPlugins);
         await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, ct).ConfigureAwait(false);
     }
 

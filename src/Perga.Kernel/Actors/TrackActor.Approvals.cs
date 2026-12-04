@@ -305,6 +305,12 @@ public sealed partial class TrackActor
             lock (pending.StopControl?.Sync ?? pending.Control.Sync)
             lock (pending.Control.Sync)
             {
+                if (_approvalAdmissionClosed && _approvals.ContainsKey(approvalId))
+                {
+                    // A close transaction can still roll back while the approval is registered.
+                    delivery = "aborted";
+                    throw KernelException.Conflict("Track close is in progress.");
+                }
                 if (_approvalAdmissionClosed || pending.StopControl?.StopRequested == true || pending.Control.Phase != ExecutionPhase.Running ||
                     !TryDetachApprovalLocked(pending))
                     throw KernelException.Conflict("The execution ended before the decision could be delivered.");
