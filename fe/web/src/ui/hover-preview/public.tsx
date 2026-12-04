@@ -83,6 +83,7 @@ export function HoverPreview({ trigger, ...props }: HoverPreviewProps) {
     if (actions.current !== null) actions.current.enter();
     else if (isInteractionScopePermitted(anchor.current)) setEngagement('enter');
   };
+  const cancelPendingEnter = () => setEngagement(current => current === 'enter' ? null : current);
   const activate = useCallback(() => {
     if (actions.current !== null) actions.current.activate();
     else if (isInteractionScopePermitted(anchor.current)) setEngagement('activate');
@@ -116,7 +117,8 @@ export function HoverPreview({ trigger, ...props }: HoverPreviewProps) {
     onPointerLeave={event => {
       if (!(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
       awaitingPointerMove.current = false;
-      actions.current?.leave();
+      if (actions.current !== null) actions.current.leave();
+      else cancelPendingEnter();
     }}
     onFocus={() => { if (!skipFocus.current) enter(); }}
     onKeyUp={event => {
@@ -129,7 +131,10 @@ export function HoverPreview({ trigger, ...props }: HoverPreviewProps) {
       focusNeedsInput.current = false;
       setEngagement('enter');
     }}
-    onBlur={event => actions.current?.blur(event)}
+    onBlur={event => {
+      if (actions.current !== null) actions.current.blur(event);
+      else if (!(event.relatedTarget instanceof Node && anchor.current?.contains(event.relatedTarget))) cancelPendingEnter();
+    }}
     onKeyDown={event => {
       if (event.defaultPrevented || isImeKeyEvent(event.nativeEvent)) return;
       // React portals bubble through this span; only its actual trigger owns activation.
