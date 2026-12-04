@@ -113,7 +113,6 @@ public sealed class PergaHostOptions
     public TimeSpan SessionStartupTimeout { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan SessionIdleTimeout { get; set; } = TimeSpan.FromMinutes(15);
     public TimeSpan SessionCompactionTimeout { get; set; } = TimeSpan.FromSeconds(60);
-    public TimeSpan OarCompactionTimeout { get; set; } = AgentRuntimeOptions.DefaultCompactionTimeout;
 
     public TimeSpan ProviderCancelDispatchGrace { get; set; } = KernelOptions.DefaultProviderCancelDispatchGrace;
     public TimeSpan ProviderTerminalStopGrace { get; set; } = KernelOptions.DefaultProviderTerminalStopGrace;

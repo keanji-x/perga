@@ -139,7 +139,7 @@ public sealed class SshExecutionTargetManager : IExecutionTargetManager
             try
             {
                 var config = BuildConfigFromStored(item);
-                _registry.Register(new SshExecutionEnvironment(config, _options.OarCompactionTimeout));
+                _registry.Register(new SshExecutionEnvironment(config));
             }
             catch (Exception ex)
             {
@@ -222,7 +222,7 @@ public sealed class SshExecutionTargetManager : IExecutionTargetManager
 
             await _store.UpsertExecutionTargetAsync(stored, ct).ConfigureAwait(false);
             var finalConfig = BuildConfigFromStored(stored);
-            var env = new SshExecutionEnvironment(finalConfig, _options.OarCompactionTimeout);
+            var env = new SshExecutionEnvironment(finalConfig);
             _registry.Register(env);
             return env.Descriptor;
         }

@@ -61,13 +61,12 @@ public sealed class OarAgentSession : IAgentSession
     private readonly string _runtimeId;
     private readonly string? _executableOverride;
     private readonly TimeSpan _handshakeTimeout;
-    private readonly int _compactionTimeoutMs;
     private readonly Action<OarAgentSession>? _onInitialized;
     private readonly ISubprocessTransport _transport;
     private readonly IReadOnlyCollection<string> _preservedEnvironmentKeys;
 
     private OarAgentSession(ISubprocessHandle process, HarnessLaunchSpec spec, string runtimeId,
-        string? executableOverride, TimeSpan handshakeTimeout, int compactionTimeoutMs, Action<IAgentSession>? onDispose,
+        string? executableOverride, TimeSpan handshakeTimeout, Action<IAgentSession>? onDispose,
         Action<OarAgentSession>? onInitialized, ISubprocessTransport transport, IReadOnlyCollection<string> preservedEnvironmentKeys)
     {
         _transport = transport;
@@ -76,7 +75,6 @@ public sealed class OarAgentSession : IAgentSession
         _runtimeId = runtimeId;
         _executableOverride = executableOverride;
         _handshakeTimeout = handshakeTimeout;
-        _compactionTimeoutMs = compactionTimeoutMs;
         _onInitialized = onInitialized;
         _nativeThreadId = spec.ResumeNativeThreadId;
         _onDispose = onDispose;
@@ -106,7 +104,6 @@ public sealed class OarAgentSession : IAgentSession
         string oarRuntimeId,
         string? executableOverride,
         TimeSpan handshakeTimeout,
-        int compactionTimeoutMs,
         Action<IAgentSession>? onDispose,
         Action<OarAgentSession>? onInitialized,
         ISubprocessTransport transport,
@@ -114,7 +111,7 @@ public sealed class OarAgentSession : IAgentSession
     {
         var handle = transport.StartInteractive(invocation);
         return new OarAgentSession(handle, spec, oarRuntimeId,
-            executableOverride, handshakeTimeout, compactionTimeoutMs, onDispose, onInitialized, transport, preservedEnvironmentKeys);
+            executableOverride, handshakeTimeout, onDispose, onInitialized, transport, preservedEnvironmentKeys);
     }
 
     public async Task InitializeAsync(CancellationToken ct)
@@ -205,14 +202,19 @@ public sealed class OarAgentSession : IAgentSession
         catch { return false; }
     }
 
-    public async Task<NativeCompactResult> CompactAsync(CancellationToken ct)
+    public Task<NativeCompactResult> CompactAsync(CancellationToken ct) =>
+        CompactAsync(TimeSpan.FromMinutes(2), ct);
+
+    public async Task<NativeCompactResult> CompactAsync(TimeSpan timeout, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _poisoned) != 0, this);
         await _turnLock.WaitAsync(ct).ConfigureAwait(false);
         var poisonAndDispose = false;
         try
         {
-            var response = await _rpc.SendRequestAsync("session/compact", new { timeoutMs = _compactionTimeoutMs }, ct)
+            // Node timers treat delays greater than Int32.MaxValue as 1 ms.
+            var timeoutMs = (int)Math.Clamp(timeout.TotalMilliseconds, 1, int.MaxValue);
+            var response = await _rpc.SendRequestAsync("session/compact", new { timeoutMs }, ct)
                 .ConfigureAwait(false);
             var summary = TryGetString(response, "summary");
             return new NativeCompactResult(

@@ -228,6 +228,7 @@ public sealed partial class TrackActor
     private static bool HasStopEvidence(ActiveTurnState active) => active.Control.HasStopEvidence;
     private async Task<AgentSessionDto> CompactSessionInternalAsync(string sessionId, CancellationToken ct, bool automatic = false, InteropPrincipal? principal = null, int? expectedEpoch = null)
     {
+        var startedAtTimestamp = _timeProvider.GetTimestamp();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, _actorShutdownCts.Token);
         deadline.CancelAfter(_options.SessionCompactionTimeout);
         ct = deadline.Token;
@@ -290,7 +291,10 @@ public sealed partial class TrackActor
                 {
                     var compactTurnId = $"trn_{prep.HandoverTurnIndex:D6}_{Guid.NewGuid():N}";
                     var nativeStartedAt = NowMs();
-                    var nativeResult = await prep.OldAgentSession.CompactAsync(ct).WaitAsync(ct).ConfigureAwait(false);
+                    var remaining = _options.SessionCompactionTimeout - _timeProvider.GetElapsedTime(startedAtTimestamp);
+                    if (remaining <= TimeSpan.Zero) deadline.Cancel();
+                    ct.ThrowIfCancellationRequested();
+                    var nativeResult = await prep.OldAgentSession.CompactAsync(remaining, ct).WaitAsync(ct).ConfigureAwait(false);
                     _runtimes.Get(sessionId).TouchUsed();
                     var compactSummary = string.IsNullOrWhiteSpace(nativeResult.Summary)
                         ? "Context compacted."

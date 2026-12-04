@@ -312,8 +312,10 @@ public sealed class OarBridgeTests : IDisposable
 
     [Theory]
     [InlineData(null, 120_000)]
-    [InlineData(185_500, 185_500)]
-    public async Task SessionCompactSendsRuntimeTimeoutToBridge(int? configuredMs, int expectedMs)
+    [InlineData(185_500L, 185_500)]
+    [InlineData(0L, 1)]
+    [InlineData(2_147_483_648L, int.MaxValue)]
+    public async Task SessionCompactSendsCallTimeoutToBridge(long? budgetMs, int expectedMs)
     {
         var options = new AgentRuntimeOptions
         {
@@ -324,15 +326,15 @@ public sealed class OarBridgeTests : IDisposable
                     Env: new Dictionary<string, string> { ["MOCK_OAR_LOG"] = _logPath })
             }
         };
-        if (configuredMs is { } milliseconds)
-            options = options with { CompactionTimeout = TimeSpan.FromMilliseconds(milliseconds) };
-
         await using var runtime = new AgentRuntime(options);
         await using var session = runtime.CreateSession(new HarnessLaunchSpec(
             "acp:opencode", null, _workspaceDir, null, null, new Dictionary<string, McpServerConfig>()));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await session.InitializeAsync(deadline.Token);
-        await session.CompactAsync(deadline.Token);
+        if (budgetMs is { } milliseconds)
+            await session.CompactAsync(TimeSpan.FromMilliseconds(milliseconds), deadline.Token);
+        else
+            await session.CompactAsync(deadline.Token);
 
         var compact = Assert.Single(File.ReadLines(_logPath).Select(line => JsonSerializer.Deserialize<JsonElement>(line)),
             call => call.GetProperty("method").GetString() == "session/compact");

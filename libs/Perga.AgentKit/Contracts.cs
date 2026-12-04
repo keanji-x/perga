@@ -182,6 +182,8 @@ public interface IAgentSession : IAsyncDisposable
     Task<bool> TryCloseSessionAsync(CancellationToken ct) => Task.FromResult(false);
     Task<NativeCompactResult> CompactAsync(CancellationToken ct) =>
         throw new NotSupportedException("This agent session does not support native compaction.");
+    Task<NativeCompactResult> CompactAsync(TimeSpan timeout, CancellationToken ct) =>
+        CompactAsync(ct);
 
     IAsyncEnumerable<UnifiedAgentEvent> StreamTurnAsync(TurnInput input, CancellationToken ct);
     Task CancelTurnAsync(CancellationToken ct);

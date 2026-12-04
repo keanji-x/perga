@@ -14,7 +14,7 @@ public sealed class SshExecutionEnvironment : IExecutionEnvironment
     private readonly SshMcpTunnel _mcpTunnel;
     private int _disposed;
 
-    public SshExecutionEnvironment(SshTargetConfig config, TimeSpan? oarCompactionTimeout = null)
+    public SshExecutionEnvironment(SshTargetConfig config)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         Descriptor = new ExecutionTargetDto(
@@ -31,7 +31,6 @@ public sealed class SshExecutionEnvironment : IExecutionEnvironment
         {
             NodeExecutablePath = config.OarNodeExecutablePath,
             BridgeScriptPath = config.OarBridgeScriptPath ?? config.HostOarBridgeScriptPath,
-            CompactionTimeout = oarCompactionTimeout ?? AgentRuntimeOptions.DefaultCompactionTimeout,
             SubprocessTransport = transport,
             ProviderOverrides = config.ProviderExecutables.ToDictionary(
                 entry => Perga.AgentKit.AgentRuntime.NormalizeProviderName(entry.Key),

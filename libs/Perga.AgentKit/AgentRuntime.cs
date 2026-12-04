@@ -148,7 +148,7 @@ public sealed class AgentRuntime : IAgentRuntime
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             var session = OarAgentSession.Create(
                 invocation, spec with { Provider = provider, Cwd = fullCwd }, oarRuntimeId,
-                exeOverride, _options.HandshakeTimeout, (int)_options.CompactionTimeout.TotalMilliseconds, UnregisterSession,
+                exeOverride, _options.HandshakeTimeout, UnregisterSession,
                 initialized => _resumeCapabilities[provider] = initialized.SupportsSessionResume,
                 _transport, extraEnv?.Keys.ToArray() ?? []);
             _activeSessions.TryAdd(session, 0);

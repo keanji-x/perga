@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Perga.AgentKit;
 using Perga.Contracts;
 using Perga.Kernel.Tests.Fakes;
@@ -65,6 +66,40 @@ public sealed class OarKernelIntegrationTests : IDisposable
                                        l.Contains("\"OAR_CODEX_SANDBOX\":\"workspace-write\"", StringComparison.Ordinal));
         Assert.Contains(logLines, l => l.Contains("\"runtime\":\"claude\"", StringComparison.Ordinal) &&
                                        l.Contains("\"--permission-mode\",\"dontAsk\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CompactionPassesRemainingBudgetToOarAfterResumingEvictedSession()
+    {
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            BridgeScriptPath = _mockBridgePath,
+            ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
+            {
+                ["codex"] = new("fake-codex", Env: new Dictionary<string, string>
+                {
+                    ["MOCK_OAR_LOG"] = _logPath,
+                    ["MOCK_RESUME_DELAY_MS"] = "250"
+                })
+            }
+        });
+
+        var options = new KernelOptions { SessionCompactionTimeout = TimeSpan.FromSeconds(300) };
+        await using var ctx = new KernelTestContext(options, agentRuntime: runtime);
+        var (_, snap) = await ctx.CreateDefaultTrackAsync(cwd: _workspaceDir);
+        var sessionId = snap.Track.LeadSessionId!;
+        var firstTurn = await ctx.SendAndWaitForTurnAsync(sessionId, new("Initial turn", "initial"));
+        Assert.Equal("completed", firstTurn.Status);
+        ctx.Time.Advance(options.SessionIdleTimeout);
+        Assert.Equal(1, await ctx.Kernel.Actors.EvictIdleSessionRuntimesAsync());
+
+        await ctx.Kernel.ControlSessionAsync(sessionId, new("compact"), new InteropPrincipal.Human(), default);
+
+        var calls = File.ReadLines(_logPath).Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+        Assert.Contains(calls, call => call.GetProperty("method").GetString() == "session/open" &&
+            call.GetProperty("params").TryGetProperty("resume", out var resume) && resume.GetString() == "codex-sess-1");
+        var compact = Assert.Single(calls, call => call.GetProperty("method").GetString() == "session/compact");
+        Assert.InRange(compact.GetProperty("params").GetProperty("timeoutMs").GetInt32(), 290_000, 299_775);
     }
 
     [Fact]
@@ -225,7 +260,7 @@ const log = (entry) => { if (logPath) fs.appendFileSync(logPath, JSON.stringify(
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
 
 let openRuntime = null;
-readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line) => {
+readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', async (line) => {
   const trimmed = line.trim();
   if (!trimmed) return;
   const req = JSON.parse(trimmed);
@@ -247,6 +282,9 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
     return;
   }
   if (req.method === 'session/open') {
+    if (req.params.resume && process.env.MOCK_RESUME_DELAY_MS) {
+      await new Promise(resolve => setTimeout(resolve, Number(process.env.MOCK_RESUME_DELAY_MS)));
+    }
     openRuntime = req.params.runtime;
     const sessionId = req.params.resume ?? `${openRuntime}-sess-1`;
     const resolvedModel = req.params.model ?? (openRuntime === 'codex' ? 'gpt-5.4' : `${openRuntime}-default`);
