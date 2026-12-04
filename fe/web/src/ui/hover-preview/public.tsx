@@ -21,10 +21,48 @@ const LEAVE_DELAY = 180;
 const TRAVEL_DELAY = 800;
 const NAVIGATION_DISMISS = 'nc-preview-navigation';
 const INTERACTION_REGISTER = 'nc-preview-register';
+const PREVIEW_CLAIM = 'nc-preview-claim';
+const CLAIM_STORE_KEY = 'nc.preview.claim';
+type PreviewClaim = Readonly<{ seq: number; ownerId: string; ancestors: ReadonlySet<string>; stage: 'enter' | 'open' }>;
+type ClaimStore = { seq: number; latestEnter: PreviewClaim | null; latestOpen: PreviewClaim | null };
 type ParentView = { kind: 'pending' | 'revoked' } | { kind: 'admitted'; token: object; read: () => boolean; dependsOn: (ancestor: HTMLElement) => boolean };
 type NestedInteraction = { setParent: (view: ParentView) => void; release: (() => void) | null };
 type Paint = { kind: 'empty' } | { kind: 'suspended' | 'retained'; actual: HTMLDivElement; part: HTMLDivElement }
   | { kind: 'admitted'; actual: HTMLDivElement; part: HTMLDivElement; binding: Extract<BindingView, { kind: 'ready' }>; cycle: object; ancestor: object; slot: Placement; height: number };
+
+function claimStore(doc: Document): ClaimStore {
+  const key = Symbol.for(CLAIM_STORE_KEY);
+  const host = doc as unknown as Record<symbol, ClaimStore | undefined>;
+  let store = host[key];
+  if (store === undefined) {
+    store = { seq: 0, latestEnter: null, latestOpen: null };
+    host[key] = store;
+  }
+  return store;
+}
+
+function ancestorOwnerIds(trigger: HTMLElement): ReadonlySet<string> {
+  const owners = new Set<string>();
+  let current: HTMLElement | null = trigger;
+  while (current !== null) {
+    const ownerCard = current.closest<HTMLElement>('[data-nc-preview-owner]');
+    if (ownerCard === null) break;
+    const ownerId = ownerCard.dataset.ncPreviewOwner;
+    if (ownerId === undefined || owners.has(ownerId)) break;
+    owners.add(ownerId);
+    current = trigger.ownerDocument.getElementById(ownerId);
+  }
+  return owners;
+}
+
+function isSupersededClaim(trigger: HTMLElement, ownerId: string, intent: PendingIntent, seq: number | null): boolean {
+  if (intent === 'activate' || seq === null) return false;
+  const store = claimStore(trigger.ownerDocument);
+  const newer = intent === 'enter' ? store.latestEnter : store.latestOpen;
+  if (newer === null || newer.seq <= seq) return false;
+  if (newer.ownerId === ownerId || newer.ancestors.has(ownerId)) return false;
+  return !ancestorOwnerIds(trigger).has(newer.ownerId);
+}
 
 // Render initializes new DOM safely, before child autofocus/layout work.
 // The post-bind gate is the sole dynamic writer of public DOM permissions.
@@ -51,7 +89,8 @@ type HoverPreviewProps = Readonly<{
   getReadingSurface?: (trigger: HTMLElement) => HTMLElement | null;
   getAvoidSurfaces?: (trigger: HTMLElement) => readonly HTMLElement[];
 }>;
-type Engagement = 'enter' | 'activate' | 'focus-content';
+type PendingIntent = 'enter' | 'activate' | 'focus-content';
+type PendingRequest = Readonly<{ intent: PendingIntent; seq: number | null }>;
 type TriggerActions = {
   enter: () => void;
   leave: () => void;
@@ -67,37 +106,69 @@ export function HoverPreview({ trigger, ...props }: HoverPreviewProps) {
   const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const actions = useRef<TriggerActions | null>(null);
+  const pending = useRef<PendingRequest | null>(null);
   const focusNeedsInput = useRef(false);
   const skipFocus = useRef(false);
   const awaitingPointerMove = useRef(false);
-  const [engagement, setEngagement] = useState<Engagement | null>(null);
-  const idle = useCallback(() => setEngagement(null), [setEngagement]);
+  const [active, setActive] = useState(false);
+  const idle = useCallback(() => {
+    if (pending.current === null) setActive(false);
+  }, [setActive]);
   const focusTrigger = useCallback(() => {
     skipFocus.current = true;
     const target = anchor.current?.querySelector<HTMLElement>('button, a, [tabindex]');
     if (target != null) restoreDrawerFocus(target);
     skipFocus.current = false;
   }, []);
-  const enter = () => {
-    if (focusNeedsInput.current) return;
-    if (actions.current !== null) actions.current.enter();
-    else if (isInteractionScopePermitted(anchor.current)) setEngagement('enter');
+  const schedulePending = useCallback((next: PendingIntent) => {
+    const current = pending.current?.intent ?? null;
+    const intent: PendingIntent = current === 'focus-content' || (current === 'activate' && next === 'enter') ? current : next;
+    const seq = intent === 'activate' || anchor.current === null ? null : ++claimStore(anchor.current.ownerDocument).seq;
+    pending.current = { intent, seq };
+    setActive(true);
+  }, [setActive]);
+  const clearPending = useCallback(() => {
+    pending.current = null;
+    setActive(false);
+  }, [setActive]);
+  const activatePending = useCallback(() => {
+    if (isInteractionScopePermitted(anchor.current)) schedulePending('activate');
+  }, [schedulePending]);
+  const dismissPending = useCallback(() => {
+    clearPending();
+    if (isInteractionScopePermitted(anchor.current)) focusTrigger();
+    anchor.current?.dispatchEvent(new Event(NAVIGATION_DISMISS, { bubbles: true }));
+  }, [clearPending, focusTrigger]);
+  const pendingActions: TriggerActions = {
+    enter: () => {
+      if (isInteractionScopePermitted(anchor.current)) schedulePending('enter');
+    },
+    leave: () => {
+      if (pending.current?.intent === 'enter') clearPending();
+    },
+    activate: activatePending,
+    dismissForNavigation: dismissPending,
+    blur: event => {
+      if (event.relatedTarget instanceof Node && anchor.current?.contains(event.relatedTarget)) return;
+      if (pending.current?.intent === 'enter' || pending.current?.intent === 'focus-content') clearPending();
+    },
+    keyDown: event => {
+      if (event.key === 'ArrowDown' && isInteractionScopePermitted(anchor.current)) {
+        event.preventDefault();
+        schedulePending('focus-content');
+      }
+      if (event.key === 'Escape' && pending.current !== null) {
+        event.preventDefault();
+        clearPending();
+      }
+    },
   };
-  const cancelPendingEnter = () => setEngagement(current => current === 'enter' ? null : current);
-  const activate = useCallback(() => {
-    if (actions.current !== null) actions.current.activate();
-    else if (isInteractionScopePermitted(anchor.current)) setEngagement('activate');
-  }, [setEngagement]);
-  const dismissForNavigation = useCallback(() => {
-    if (actions.current !== null) actions.current.dismissForNavigation();
-    else {
-      setEngagement(null);
-      if (isInteractionScopePermitted(anchor.current)) focusTrigger();
-      anchor.current?.dispatchEvent(new Event(NAVIGATION_DISMISS, { bubbles: true }));
-    }
-  }, [focusTrigger, setEngagement]);
+  const triggerActions = () => actions.current ?? pendingActions;
+  const enter = () => { if (!focusNeedsInput.current) triggerActions().enter(); };
+  const activate = useCallback(() => (actions.current?.activate ?? activatePending)(), [activatePending]);
+  const dismissForNavigation = useCallback(() => (actions.current?.dismissForNavigation ?? dismissPending)(), [dismissPending]);
 
-  return <span ref={anchor} id={`${id}-owner`} className={styles.anchor} role="presentation"
+  return <span ref={anchor} id={`${id}-owner`} data-nc-preview-trigger="" className={styles.anchor} role="presentation"
     onPointerEnter={event => {
       if (event.pointerType === 'touch' || !(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
       // Layout can generate a native boundary event under a stationary cursor.
@@ -111,16 +182,17 @@ export function HoverPreview({ trigger, ...props }: HoverPreviewProps) {
       awaitingPointerMove.current = false;
       if (!isInteractionScopePermitted(anchor.current)) return;
       focusNeedsInput.current = false;
-      if (actions.current === null) setEngagement('enter');
-      else actions.current.enter();
+      if (actions.current !== null) actions.current.enter();
+      else schedulePending('enter');
     }}
     onPointerLeave={event => {
       if (!(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
       awaitingPointerMove.current = false;
-      if (actions.current !== null) actions.current.leave();
-      else cancelPendingEnter();
+      triggerActions().leave();
     }}
-    onFocus={() => { if (!skipFocus.current) enter(); }}
+    onFocus={event => {
+      if (!skipFocus.current && event.target instanceof Node && anchor.current?.contains(event.target)) enter();
+    }}
     onKeyUp={event => {
       // Tab is released on the newly focused trigger. A scripted focus alone
       // cannot rearm an idle trigger whose previous interaction was revoked.
@@ -129,38 +201,31 @@ export function HoverPreview({ trigger, ...props }: HoverPreviewProps) {
         || !(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
       if (!isInteractionScopePermitted(anchor.current)) return;
       focusNeedsInput.current = false;
-      setEngagement('enter');
+      schedulePending('enter');
     }}
-    onBlur={event => {
-      if (actions.current !== null) actions.current.blur(event);
-      else if (!(event.relatedTarget instanceof Node && anchor.current?.contains(event.relatedTarget))) cancelPendingEnter();
-    }}
+    onBlur={event => triggerActions().blur(event)}
     onKeyDown={event => {
       if (event.defaultPrevented || isImeKeyEvent(event.nativeEvent)) return;
       // React portals bubble through this span; only its actual trigger owns activation.
       if (!(event.target instanceof Node) || !anchor.current?.contains(event.target)) return;
-      if (actions.current !== null) actions.current.keyDown(event);
-      else if (event.key === 'ArrowDown' && isInteractionScopePermitted(anchor.current)) {
-        event.preventDefault();
-        setEngagement('focus-content');
-      }
+      triggerActions().keyDown(event);
     }}>
     {trigger(activate, dismissForNavigation)}
-    {engagement !== null && <ActiveHoverPreview {...props} {...{
-      id, anchor, actions, focusNeedsInput, focusTrigger, engagement, idle,
+    {active && <ActiveHoverPreview {...props} {...{
+      id, anchor, actions, focusNeedsInput, focusTrigger, pending, idle,
     }} />}
   </span>;
 }
 
 function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfaces,
-  id, anchor, actions, focusNeedsInput, focusTrigger: restoreFocus, engagement, idle,
+  id, anchor, actions, focusNeedsInput, focusTrigger: restoreFocus, pending, idle,
 }: Omit<HoverPreviewProps, 'trigger'> & {
   id: string;
   anchor: RefObject<HTMLSpanElement | null>;
   actions: RefObject<TriggerActions | null>;
   focusNeedsInput: RefObject<boolean>;
   focusTrigger: () => void;
-  engagement: Engagement;
+  pending: RefObject<PendingRequest | null>;
   idle: () => void;
 }) {
   const parent = useRef<ParentView>({ kind: 'admitted', token: {}, read: () => true, dependsOn: () => false });
@@ -181,10 +246,12 @@ function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfac
   const positioner = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const focusOnOpen = useRef(false);
+  const skipCardFocusClaim = useRef(false);
   const travelling = useRef(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [engaged, setEngaged] = useState(false);
+  const openAttempt = useRef<object | null>(null);
+  const lastClaimSeq = useRef(0);
   const [phase, setPhase] = useState<Phase>('closed');
   const [placement, setPlacement] = useState<Placement>({ x: PREVIEW_GAP, y: PREVIEW_GAP, width: PREVIEW_WIDTH, maxHeight: PREVIEW_MAX_HEIGHT, side: 'right' });
   const requested = phase === 'open';
@@ -222,6 +289,7 @@ function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfac
     leaveTimer.current = null;
   }, []);
   const cancelOpen = useCallback(() => {
+    openAttempt.current = null;
     if (openTimer.current !== null) clearTimeout(openTimer.current);
     openTimer.current = null;
   }, []);
@@ -234,10 +302,10 @@ function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfac
     for (const child of nested.current) child.setParent({ kind: 'revoked' });
     if (old.kind === 'admitted') positioner.current?.dispatchEvent(new Event('nc-preview-layout', { bubbles: true }));
     cancelLeave(); cancelOpen();
-    setEngaged(false);
+    lastClaimSeq.current = 0;
     focusOnOpen.current = false;
     setPhase('closed');
-  }, [cancelLeave, cancelOpen, setEngaged, setPhase]);
+  }, [cancelLeave, cancelOpen, setPhase]);
   const revoke = useCallback(() => {
     focusNeedsInput.current = true;
     const focused = document.activeElement;
@@ -330,38 +398,67 @@ function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfac
     element.addEventListener(NAVIGATION_DISMISS, dismissForNavigation);
     return () => { element.removeEventListener(NAVIGATION_DISMISS, dismissForNavigation); };
   }, [requested, present, layerHost, dismissForNavigation]);
-  const activate = useCallback(() => {
+  const ownerId = `${id}-owner`;
+  const claimPreview = useCallback((stage: PreviewClaim['stage'], assignedSeq?: number | null) => {
+    const triggerElement = anchor.current;
+    if (triggerElement === null) return;
+    const store = claimStore(triggerElement.ownerDocument);
+    const seq = assignedSeq ?? ++store.seq;
+    if (seq > lastClaimSeq.current) lastClaimSeq.current = seq;
+    const detail: PreviewClaim = { seq, ownerId, ancestors: ancestorOwnerIds(triggerElement), stage };
+    if (store.latestEnter === null || seq >= store.latestEnter.seq) store.latestEnter = detail;
+    if (stage === 'open' && (store.latestOpen === null || seq >= store.latestOpen.seq)) store.latestOpen = detail;
+    triggerElement.ownerDocument.dispatchEvent(new CustomEvent<PreviewClaim>(PREVIEW_CLAIM, { detail }));
+  }, [anchor, ownerId]);
+  const handlePreviewClaim = useEffectEvent((event: Event) => {
+    if (intent.current === 'closed') return;
+    const detail = (event as CustomEvent<PreviewClaim>).detail;
+    if (detail.seq <= lastClaimSeq.current && intent.current === 'waiting') return;
+    if (detail.ownerId === ownerId || detail.ancestors.has(ownerId)) return;
+    if (anchor.current !== null && ancestorOwnerIds(anchor.current).has(detail.ownerId)) return;
+    if (detail.stage === 'open' || intent.current === 'waiting') close();
+  });
+  useLayoutEffect(() => {
+    const doc = anchor.current?.ownerDocument;
+    if (doc == null) return;
+    const listener = (event: Event) => handlePreviewClaim(event);
+    doc.addEventListener(PREVIEW_CLAIM, listener);
+    return () => { doc.removeEventListener(PREVIEW_CLAIM, listener); };
+  }, [anchor]);
+  const activate = useCallback((source: 'explicit' | 'transient' = 'explicit', claimSeq?: number | null) => {
     if (!readHost() || parent.current.kind === 'revoked') return;
+    if (source === 'transient') claimPreview('open', claimSeq);
     focusNeedsInput.current = false;
     cancelLeave(); cancelOpen(); intent.current = 'open'; setPhase('open'); schedule();
-  }, [cancelLeave, cancelOpen, focusNeedsInput, setPhase, schedule, readHost]);
+  }, [cancelLeave, cancelOpen, claimPreview, focusNeedsInput, setPhase, schedule, readHost]);
   const focusContent = useCallback(() => {
+    skipCardFocusClaim.current = true;
     body.current?.focus({ preventScroll: true });
+    skipCardFocusClaim.current = false;
   }, []);
-  const enter = () => {
+  const enter = (claimSeq?: number | null) => {
     if (readParent() === null || focusNeedsInput.current) return;
     cancelLeave();
     if (intent.current === 'closed') intent.current = 'waiting';
-    setEngaged(true);
     setPhase((current) => current === 'closed' ? 'waiting' : current);
+    claimPreview('enter', claimSeq);
+    if (intent.current === 'waiting' && openTimer.current === null) {
+      const generation = cycle.current;
+      const attempt = {};
+      openAttempt.current = attempt;
+      openTimer.current = setTimeout(() => {
+        if (openAttempt.current !== attempt) return;
+        openAttempt.current = null;
+        openTimer.current = null;
+        if (readHost() && cycle.current === generation && intent.current === 'waiting') activate('transient');
+      }, HOVER_DELAY);
+    }
   };
   const leave = () => {
     cancelLeave();
-    setEngaged(false);
+    cancelOpen();
     delayClose(LEAVE_DELAY);
   };
-  useEffect(() => () => {
-    if (leaveTimer.current !== null) clearTimeout(leaveTimer.current);
-  }, []);
-  useEffect(() => {
-    if (!engaged || phase !== 'waiting') return;
-    const generation = cycle.current;
-    const timeout = setTimeout(() => {
-      if (readHost() && cycle.current === generation && intent.current !== 'open') activate();
-    }, HOVER_DELAY);
-    openTimer.current = timeout;
-    return () => { clearTimeout(timeout); if (openTimer.current === timeout) openTimer.current = null; };
-  }, [phase, engaged, activate, readHost]);
 
   // All input reads happen before submission. Output equality is exact; updaters
   // are pure. A committed slot is always usable, including while another is queued.
@@ -539,16 +636,18 @@ function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfac
     cycle.current = {};
     paint.current = { kind: 'empty' };
     gate(positioner.current, actual.current, card.current, false, false);
-  }, []);
+    cancelLeave();
+    cancelOpen();
+  }, [cancelLeave, cancelOpen]);
   const attachSlot = useCallback((node: HTMLDivElement | null) => { positioner.current = node; if (node !== null) gate(node, null, null, false, false); }, []);
   const attachActual = useCallback((node: HTMLDivElement | null) => { actual.current = node; if (node !== null) gate(null, node, null, false, false); }, []);
   const attachCard = useCallback((node: HTMLDivElement | null) => { card.current = node; if (node !== null) gate(null, null, node, false, false); }, []);
 
   useLayoutEffect(() => {
     actions.current = {
-      enter,
+      enter: () => enter(),
       leave: () => { if (intent.current !== 'closed' && readParent() !== null) leave(); },
-      activate,
+      activate: () => activate('explicit'),
       dismissForNavigation,
       blur: event => {
         if (intent.current === 'closed') return;
@@ -561,19 +660,29 @@ function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfac
         if (!readHost() || parent.current.kind === 'revoked') return;
         if (event.key === 'ArrowDown') {
           event.preventDefault();
-          activate();
+          activate('transient');
           if (!admitted()) focusOnOpen.current = true; else focusContent();
         }
-        if (event.key === 'Escape' && !admitted() && phase !== 'closed') { event.preventDefault(); close(); }
+        if (event.key === 'Escape' && !admitted() && intent.current !== 'closed') { event.preventDefault(); close(); }
       },
     };
-    return () => { actions.current = null; };
   });
+  useLayoutEffect(() => () => { actions.current = null; }, [actions]);
+  const initial = useRef<PendingRequest | null | undefined>(undefined);
   const begin = useEffectEvent(() => {
-    if (engagement === 'enter') enter();
+    if (initial.current === undefined) {
+      initial.current = pending.current;
+      pending.current = null;
+    }
+    const request = initial.current;
+    if (request === null || (anchor.current !== null && isSupersededClaim(anchor.current, ownerId, request.intent, request.seq))) {
+      idle();
+      return;
+    }
+    if (request.intent === 'enter') enter(request.seq);
     else {
-      activate();
-      if (engagement === 'focus-content' && intent.current === 'open') focusOnOpen.current = true;
+      activate(request.intent === 'focus-content' ? 'transient' : 'explicit', request.seq);
+      if (request.intent === 'focus-content' && intent.current === 'open') focusOnOpen.current = true;
     }
   });
   useLayoutEffect(() => { begin(); }, []);
@@ -589,14 +698,21 @@ function ActiveHoverPreview({ title, children, getReadingSurface, getAvoidSurfac
       onFocusCapture={event => { if (!admitted()) { event.stopPropagation(); (event.target as HTMLElement).blur(); } }}
       style={{ left: placement.x, top: placement.y, width: placement.width, height: placement.maxHeight, justifyContent: placement.side === 'above' ? 'flex-end' : 'flex-start' }}>
       <div ref={attachActual} className={styles.actual} style={{ height: Math.min(actualHeight, placement.maxHeight), clipPath: 'inset(50%)' }}
-      onPointerEnter={() => { if (intent.current === 'open') enter(); }} onPointerLeave={event => {
+      onPointerEnter={() => { if (intent.current === 'open' && leaveTimer.current !== null) enter(); }} onPointerLeave={event => {
         // The portal is a logical child of the trigger span. Returning to that
         // ancestor does not deliver another trigger enter to cancel a leave.
         if (admitted() && !(event.relatedTarget instanceof Node && anchor.current?.contains(event.relatedTarget))) leave();
       }}>
       <CardFrame ref={attachCard} className={styles.card} elevation="preview" role="dialog" data-nc-preview-owner={`${id}-owner`}
       aria-label={`Preview: ${title}`} id={id} inert aria-hidden="true"
-      onFocus={() => { if (intent.current === 'open') enter(); }} onBlur={(event) => {
+      onFocus={event => {
+        if (intent.current !== 'open') return;
+        // Programmatic ArrowDown focus handoff, nested child triggers, and
+        // portal-bubbled focus only retain this card; they are not new user entries.
+        const nestedTrigger = event.target instanceof Element && event.target.closest('[data-nc-preview-trigger]') !== null;
+        if (skipCardFocusClaim.current || nestedTrigger || !(event.target instanceof Node) || !card.current?.contains(event.target)) cancelLeave();
+        else enter();
+      }} onBlur={(event) => {
         if (!admitted()) return;
         if (containsLayerTarget(card.current, event.relatedTarget)) return;
         leave();
