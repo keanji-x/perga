@@ -70,14 +70,15 @@ public sealed partial class PergaKernelService
         {
             var parentModel = parentLead.Model ?? (targetId == parent.ExecutionTargetId
                 ? providerDefaultModel
-                : FindCachedProviderDefaultModel(parent.ExecutionTargetId, provider));
+                : await ResolveFlowParentDefaultModelAsync(parent.ExecutionTargetId, provider, ct).ConfigureAwait(false));
             var supported = status?.ModelCatalog?.FirstOrDefault(entry => entry.Model == model)?.SupportedReasoningEfforts;
-            if (model == parentModel && (supported is not { Count: > 0 } || supported.Any(entry => entry.ReasoningEffort == inherited)))
+            if (model == parentModel && (targetId == parent.ExecutionTargetId || parentModel is not null) &&
+                (supported is not { Count: > 0 } || supported.Any(entry => entry.ReasoningEffort == inherited)))
                 effort = inherited;
         }
 
         var mode = action.PermissionMode is not null
-            ? RuntimePermissionModes.Resolve(provider, action.PermissionMode, status?.PermissionModes)
+            ? RuntimePermissionModes.Resolve(provider, action.PermissionMode, status?.PermissionModes, _options.CodexRequireFullAccess)
             : ProviderPermissionModes.ResolveInheritedMode(sourceProvider, parentLead?.PermissionMode, provider);
         if (action.PermissionMode is null && ProviderPermissionModes.GetProfile(provider).CatalogSource == PermissionCatalogSource.Dynamic &&
             status?.PermissionModes is { Count: > 0 } modes &&
@@ -96,10 +97,19 @@ public sealed partial class PergaKernelService
             firstInput: firstInput).ConfigureAwait(false);
     }
 
-    private string? FindCachedProviderDefaultModel(string targetId, string provider) =>
-        _cachedProvidersByTarget.TryGetValue(targetId, out var known) &&
-        NowMs() - known.ObservedAtMs < ProviderProbeCacheTtlMs
-            ? SessionLaunchValidator.DefaultModel(SessionLaunchValidator.FindProvider(known.Providers, provider)) : null;
+    private async Task<string?> ResolveFlowParentDefaultModelAsync(string targetId, string provider, CancellationToken ct)
+    {
+        try
+        {
+            var sourceProviders = await GetTargetProvidersAsync(targetId, ct: ct).ConfigureAwait(false);
+            return SessionLaunchValidator.DefaultModel(SessionLaunchValidator.FindProvider(sourceProviders, provider));
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not discover parent target {0}'s default model: {1}", targetId, error.GetType().Name);
+            return null;
+        }
+    }
 
     private async Task RequireTrackSpawnDepthAsync(string parentTrackId, CancellationToken ct)
     {

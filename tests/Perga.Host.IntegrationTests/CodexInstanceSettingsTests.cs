@@ -73,6 +73,27 @@ public sealed class CodexInstanceSettingsTests
     }
 
     [Fact]
+    public async Task CodexAliasDoesNotInheritFullAccessWhenInstancePolicyIsDisabled()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var host = new PergaHostTestCluster();
+        host.AgentRuntime.ProviderStatuses =
+        [
+            new("codex", true, "1", null, ["test-model"]),
+            new("oar:codex", true, "1", null, ["test-model"])
+        ];
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var area = await kernel.CreateAreaAsync(new("Disabled policy", DefaultCwd: host.DataDir), ct);
+        var parent = await kernel.CreateTrackAsync(new(area.Id, Provider: "codex", PermissionMode: "full"), ct);
+        var child = await ((IFlowTrackSpawner)kernel).SpawnAsync(parent.Track, Assert.Single(parent.Sessions),
+            "alias", 1, new("track", Provider: "oar:codex", Prompt: "Use sandbox"), ct);
+
+        await kernel.WaitForTrackIdleAsync(child.Id, ct);
+        Assert.Null(Assert.Single(host.AgentRuntime.ExecutedTurns).Spec.PermissionMode);
+    }
+
+    [Fact]
     public async Task QueuedInputAcceptedBeforePolicyUsesDefaultsOnDispatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

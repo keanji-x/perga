@@ -287,7 +287,7 @@ public sealed partial class TrackActor
             ? ProviderPermissionModes.ResolveInheritedMode(parent?.Provider, parent?.PermissionMode, provider,
                 PermissionInheritanceScope.Collaborator)
             : RuntimePermissionModes.Resolve(provider, request.PermissionMode,
-                ResolvePermissionCatalogCore(provider, status, parent?.Id));
+                ResolvePermissionCatalogCore(provider, status, parent?.Id), _options.CodexRequireFullAccess);
 
         return new AgentSessionDto(
             Id: $"ses_{Guid.NewGuid():N}",

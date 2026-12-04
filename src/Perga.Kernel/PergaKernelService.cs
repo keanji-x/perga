@@ -789,7 +789,8 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
                 MediaWrites = images
             };
         }
-        var leadPermissionMode = RuntimePermissionModes.Resolve(leadProvider, req.PermissionMode);
+        var leadPermissionMode = RuntimePermissionModes.Resolve(leadProvider, req.PermissionMode,
+            codexRequireFullAccess: _options.CodexRequireFullAccess);
         var leadModel = req.Model ?? (flowKey is null &&
             SessionLaunchValidator.NormalizeProvider(leadProvider) == configuredDefaultProvider
                 ? _options.DefaultModel

@@ -4,11 +4,15 @@ namespace Perga.Kernel;
 
 internal static class RuntimePermissionModes
 {
-    internal static string? Resolve(string provider, string? requested, IReadOnlyList<PermissionModeOption>? openModes = null)
+    internal static string? Resolve(string provider, string? requested, IReadOnlyList<PermissionModeOption>? openModes = null,
+        bool codexRequireFullAccess = false)
     {
         var profile = ProviderPermissionModes.GetProfile(provider);
         if (requested is null)
             return profile.DefaultModeId;
+
+        if (CodexSessionPolicy.RequiresFullAccess(codexRequireFullAccess, provider))
+            profile = ProviderPermissionModes.GetProfile("codex");
 
         var selected = requested.Trim();
         var validModes = profile.CatalogSource == PermissionCatalogSource.Dynamic

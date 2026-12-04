@@ -199,7 +199,7 @@ public sealed partial class TrackActor
                     var nativeMode = request.PermissionMode.Value;
                     permissionMode = RuntimePermissionModes.Resolve(provider, nativeMode, nativeMode is null ? null :
                         ResolvePermissionCatalogCore(SessionLaunchValidator.NormalizeProvider(provider), status, sessionId,
-                            useTrackCatalog: caller is InteropPrincipal.Session));
+                            useTrackCatalog: caller is InteropPrincipal.Session), _options.CodexRequireFullAccess);
                 }
             }
             var modelChanged = providerChanged || model != session.Model || effort != session.ReasoningEffort;

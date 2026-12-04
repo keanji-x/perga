@@ -299,7 +299,8 @@ public sealed partial class TrackActor
                             ProviderPermissionModes.GetProfile(effectiveProvider).CatalogSource == PermissionCatalogSource.Dynamic;
                         // Static permission catalogs are authoritative in-process and do not require a live probe.
                         if (permissionMode is not null && !isDynamicPermissionMode && reusedSession is null)
-                            RuntimePermissionModes.Resolve(effectiveProvider, permissionMode);
+                            RuntimePermissionModes.Resolve(effectiveProvider, permissionMode,
+                                codexRequireFullAccess: actor._options.CodexRequireFullAccess);
                         if (route.Provider is not null || route.Model is not null || effort is not null ||
                             (isDynamicPermissionMode && reusedSession is null))
                         {

@@ -597,7 +597,7 @@ internal static class TrackFlowValidator
                 {
                     if (profile.CatalogSource == PermissionCatalogSource.Static)
                     {
-                        RuntimePermissionModes.Resolve(selected, requestedPermissionMode);
+                        RuntimePermissionModes.Resolve(selected, requestedPermissionMode, codexRequireFullAccess: codexRequireFullAccess);
                     }
                     else if (workerCatalog is not null)
                     {

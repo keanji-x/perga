@@ -156,7 +156,8 @@ public sealed partial class TrackActor
         if (ReadTaskPermissionMode(task) is { } explicitMode)
         {
             return validateExplicit
-                ? RuntimePermissionModes.Resolve(normalizedWorker, explicitMode, ResolvePermissionCatalogCore(normalizedWorker, null, null))
+                ? RuntimePermissionModes.Resolve(normalizedWorker, explicitMode,
+                    ResolvePermissionCatalogCore(normalizedWorker, null, null), _options.CodexRequireFullAccess)
                 : explicitMode.Trim();
         }
 
@@ -178,7 +179,8 @@ public sealed partial class TrackActor
             SessionLaunchValidator.ValidateModelAndEffort(provider, status, validateModel ? route.Model : null,
                 route.Model ?? ResolveTaskWorkerModelCore(provider), effort, requireKnownEffort: effort is not null);
             if (permissionMode is not null)
-                RuntimePermissionModes.Resolve(provider, permissionMode, ResolvePermissionCatalogCore(provider, status, null));
+                RuntimePermissionModes.Resolve(provider, permissionMode,
+                    ResolvePermissionCatalogCore(provider, status, null), _options.CodexRequireFullAccess);
         }
         catch (KernelException ex) when (ex.Code == KernelErrorCode.PreconditionFailed)
         {
