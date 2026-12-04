@@ -250,7 +250,7 @@ internal sealed class TrackUpdateRepository
                 if (parentReport is not null)
                     await _reportRepository.SaveReportInternalAsync(conn, tx, parentReport.TrackId, parentReport.Document,
                         parentReport.CompressedBlocks, parentReport.AuthorSessionId, "Close child Track", parentReport.Event,
-                        innerCt, requireNextRevision: true).ConfigureAwait(false);
+                        innerCt, requireNextRevision: true, revisionConflictMessage: "Report revision changed before saving.").ConfigureAwait(false);
                 return settled;
             },
             ct);

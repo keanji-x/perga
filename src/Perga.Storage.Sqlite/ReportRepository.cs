@@ -45,7 +45,8 @@ internal sealed class ReportRepository
     internal async ValueTask SaveReportInternalAsync(
         SqliteConnection conn, SqliteTransaction tx, string trackId, ReportDocument report,
         byte[] compressedRevisionBlocks, string? authorSessionId, string commitMessage,
-        EventEnvelopeDto evt, CancellationToken innerCt, bool requireBlankReport = false, bool requireNextRevision = false)
+        EventEnvelopeDto evt, CancellationToken innerCt, bool requireBlankReport = false, bool requireNextRevision = false,
+        string revisionConflictMessage = "Report revision changed before seeding.")
     {
         var blocksJson = SqliteJsonUpcaster.SerializeReportBlocks(report.Blocks);
         var effectiveBlocksZstd = compressedRevisionBlocks.Length > 0
@@ -60,7 +61,7 @@ internal sealed class ReportRepository
         if (requireBlankReport && (previousBlocks.Count != 0 || !string.IsNullOrWhiteSpace(previous.Comment)))
             throw KernelException.Conflict("Cannot seed a non-empty report.");
         if ((requireBlankReport || requireNextRevision) && report.DocRev != checked(previous.DocRev + 1))
-            throw KernelException.Conflict("Report revision changed before saving.");
+            throw KernelException.Conflict(revisionConflictMessage);
         var beforeBlocks = SqliteJsonUpcaster.CompressReportBlocksZstd(previousBlocks);
         await conn.ExecuteAsync(
             new CommandDefinition(

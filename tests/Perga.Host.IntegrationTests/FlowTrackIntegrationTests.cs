@@ -79,6 +79,8 @@ public sealed class FlowTrackIntegrationTests
             new(initial.Anchor, [new BlockOp.UpsertBlockOp(null, null, "Prior findings", null)], Summary: "Prior summary"), ct);
         var child = await SpawnChildAsync(kernel, parent, "review", ct);
         var target = new { trackId = child.Id };
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var eventTip = await store.GetEventTipIdAsync(ct);
 
         var closed = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, target, ct);
         Assert.Equal(child.Id, closed.Id);
@@ -90,6 +92,13 @@ public sealed class FlowTrackIntegrationTests
         var link = $@"[review \[archive\]](perga://wave/{child.Id})";
         Assert.Contains(link, after.Blocks[^1].Markdown);
         Assert.Null((await actor.GetAggregateSnapshotAsync(ct)).Track.ClosedAtMs);
+        var events = await store.ListEventsSinceAsync(eventTip, ct: ct);
+        var closedEvent = Assert.Single(events, evt => evt.TrackId == child.Id &&
+            evt.Kind == KernelEventKinds.TrackUpdated && evt.Payload.TryGetProperty("closedAtMs", out var time) &&
+            time.ValueKind == JsonValueKind.Number);
+        var reportEvent = Assert.Single(events, evt => evt.TrackId == parent.Track.Id && evt.Kind == KernelEventKinds.ReportUpdated);
+        Assert.Equal(closed.ClosedAtMs, closedEvent.Payload.GetProperty("closedAtMs").GetInt64());
+        Assert.Equal(after.DocRev, reportEvent.Payload.GetProperty("docRev").GetInt32());
 
         var repeated = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, target, ct);
         Assert.Equal(closed.ClosedAtMs, repeated.ClosedAtMs);
@@ -182,6 +191,34 @@ public sealed class FlowTrackIntegrationTests
     }
 
     [Fact]
+    public async Task FailedWebCloseLeavesChildAvailableForParentClose()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var parent = await CreateParentAsync(host, kernel, ct);
+        var child = await SpawnChildAsync(kernel, parent, "web-close", ct);
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        await using var db = OpenDatabase(host.DataDir);
+        await db.ExecuteAsync("""
+            CREATE TRIGGER reject_web_close BEFORE UPDATE OF closed_at_ms ON tracks
+            WHEN NEW.origin_track_id IS NOT NULL AND NEW.closed_at_ms IS NOT OLD.closed_at_ms
+            BEGIN SELECT RAISE(ABORT, 'injected web close failure'); END;
+            """);
+        using var webClose = await host.AuthenticatedClient.PatchAsJsonAsync(
+            $"/api/v1/tracks/{child.Id}", new { closed = true }, ct);
+        Assert.False(webClose.IsSuccessStatusCode);
+        await db.ExecuteAsync("DROP TRIGGER reject_web_close");
+
+        var closed = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, new { trackId = child.Id }, ct);
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        Assert.NotNull(closed.ClosedAtMs);
+        Assert.Equal(closed.ClosedAtMs, (await store.GetTrackAsync(child.Id, ct))!.ClosedAtMs);
+        Assert.Equal(parent.Report.DocRev + 1, (await store.LoadTrackAggregateAsync(parent.Track.Id, ct))!.Report.DocRev);
+    }
+
+    [Fact]
     public async Task ChildCloseRollsBackWhenParentReportWriteFails()
     {
         await using var host = new PergaHostTestCluster();
@@ -197,14 +234,19 @@ public sealed class FlowTrackIntegrationTests
             BEGIN SELECT RAISE(ABORT, 'injected parent report failure'); END;
             """);
         var target = new { trackId = child.Id };
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var eventTip = await store.GetEventTipIdAsync(ct);
         var (text, error) = await CallToolAsync(host, "/mcp/kernel", caller.Token, KernelMcpToolNames.TrackClose, target, ct);
         Assert.True(error, text);
-        var store = host.Services.GetRequiredService<ITrackStore>();
         Assert.Null((await store.GetTrackAsync(child.Id, ct))!.ClosedAtMs);
         Assert.Null((await kernel.GetTrackAggregateAsync(child.Id, ct)).Track.ClosedAtMs);
         Assert.Equal(parent.Report.DocRev, (await kernel.GetTrackAggregateAsync(parent.Track.Id, ct)).Report.DocRev);
         Assert.Equal(parent.Report.DocRev, await db.ExecuteScalarAsync<int>(
             "SELECT doc_rev FROM reports WHERE track_id = @Id", new { parent.Track.Id }));
+        Assert.DoesNotContain(await store.ListEventsSinceAsync(eventTip, ct: ct), evt =>
+            (evt.TrackId == parent.Track.Id && evt.Kind == KernelEventKinds.ReportUpdated) ||
+            (evt.TrackId == child.Id && evt.Kind == KernelEventKinds.TrackUpdated &&
+                evt.Payload.TryGetProperty("closedAtMs", out var time) && time.ValueKind == JsonValueKind.Number));
 
         await db.ExecuteAsync("DROP TRIGGER reject_close_report");
         var closed = await CallAsync<TrackDto>(host, caller.Token, KernelMcpToolNames.TrackClose, target, ct);

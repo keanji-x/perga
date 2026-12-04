@@ -90,9 +90,7 @@ public sealed partial class TrackActor
                 var closing = _track.ClosedAtMs is null && nextTrack.ClosedAtMs is not null;
                 ct.ThrowIfCancellationRequested();
                 nextTrack = nextTrack with { UpdatedAtMs = now };
-                _track = nextTrack;
-                SetApprovalAdmissionClosed(nextTrack.ClosedAtMs is not null || _deletingTrack, stopPendingTurns: nextTrack.ClosedAtMs is not null);
-                await EmitTrackUpdatedCoreAsync(now, reopening || closing ? _actorShutdownCts.Token : ct).ConfigureAwait(false);
+                await PersistLifecycleUpdateCoreAsync(nextTrack, now, reopening || closing ? _actorShutdownCts.Token : ct).ConfigureAwait(false);
                 if (closing) CloseTrackRuntimesCore();
                 if (req.LeadSessionId is not null) await _scheduler.PokeLeadAsync().ConfigureAwait(false);
             }
@@ -173,7 +171,8 @@ public sealed partial class TrackActor
             run: async alreadyClosed =>
             {
                 if (alreadyClosed is not null) return alreadyClosed;
-                await _taskCoordinator.CancelAllInFlightTasksAsync("Track closed.", ct).ConfigureAwait(false);
+                await _taskCoordinator.CancelAllInFlightTasksAsync("Track closed.", ct,
+                    beforeCancellation: saveWithParentReport is null ? null : authorize).ConfigureAwait(false);
                 return await EnqueueAsync(async _ =>
                 {
                     // The web menu can close this Track while task cancellation is running.
@@ -182,22 +181,31 @@ public sealed partial class TrackActor
 
                     var now = NowMs();
                     var next = _track with { ClosedAtMs = _track.ClosedAtMs ?? now, UpdatedAtMs = now };
-                    var evt = CreateTrackUpdatedEventCore(next, now);
                     if (saveWithParentReport is null)
                     {
-                        await _eventHub.EnsureInitializedFromStoreAsync(_store, CancellationToken.None).ConfigureAwait(false);
-                        await _store.UpdateTrackAndEmitAsync(next, evt, CancellationToken.None).ConfigureAwait(false);
+                        await PersistLifecycleUpdateCoreAsync(next, now, CancellationToken.None).ConfigureAwait(false);
+                        CloseTrackRuntimesCore();
+                        return PresentTrackCore();
                     }
-                    else
+
+                    var evt = CreateTrackUpdatedEventCore(next, now);
+                    // Suspend approval delivery while the close commits. Keep pending approvals on rollback.
+                    lock (_approvalAdmission) _approvalAdmissionClosed = true;
+                    try
                     {
                         // Only child-to-parent mailbox calls are used for this transaction.
                         await saveWithParentReport(next, evt).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        lock (_approvalAdmission) _approvalAdmissionClosed = false;
+                        throw;
                     }
 
                     _track = next;
                     SetApprovalAdmissionClosed(true, stopPendingTurns: true);
                     CloseTrackRuntimesCore();
-                    await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, CancellationToken.None).ConfigureAwait(false);
+                    await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, CancellationToken.None, allowFallback: false).ConfigureAwait(false);
                     return PresentTrackCore();
                 }, CancellationToken.None).ConfigureAwait(false);
             },
@@ -378,6 +386,26 @@ public sealed partial class TrackActor
         var evt = CreateTrackUpdatedEventCore(_track, now);
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
         await _store.UpdateTrackAndEmitAsync(_track, evt, ct).ConfigureAwait(false);
+        await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, ct).ConfigureAwait(false);
+    }
+
+    private async Task PersistLifecycleUpdateCoreAsync(TrackDto next, long now, CancellationToken ct)
+    {
+        var previous = _track;
+        var evt = CreateTrackUpdatedEventCore(next, now);
+        _track = next;
+        SetApprovalAdmissionClosed(next.ClosedAtMs is not null || _deletingTrack, stopPendingTurns: next.ClosedAtMs is not null);
+        try
+        {
+            await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
+            await _store.UpdateTrackAndEmitAsync(next, evt, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            _track = previous;
+            SetApprovalAdmissionClosed(previous.ClosedAtMs is not null || _deletingTrack);
+            throw;
+        }
         await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, ct).ConfigureAwait(false);
     }
 
