@@ -1,7 +1,7 @@
 // One Settings visit: a desktop dialog or a mobile route page, mounted above the
 // shell's persistent route stage so section routes keep one surface. The URL selects the section.
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
@@ -27,7 +27,9 @@ import { agentProvidersQueryOptions,useAgentProvidersRecheck } from '../provider
 import { appSettingsQueryOptions, usePatchAppSettings } from '../providers/app-settings.ts';
 import type { Area } from '../../../../core/domain/area.ts';
 import { managedProvidersQueryOptions } from '../providers/managed-providers.ts';
+import { queryKeys } from '../providers/query-keys.ts';
 import { runOperation } from '../providers/query-operation.ts';
+import { useConnectionStatus } from '../providers/connection-status.tsx';
 import { useSystemUpgrade } from '../providers/system-upgrade.tsx';
 import { useCurrentUser } from '../auth/current-user.tsx';
 import { setupOwnerWithTransport } from '../auth/login.ts';
@@ -121,7 +123,9 @@ function AccountPaneHost({ transport, onComplete }: Readonly<{
 }
 
 function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
+  const queryClient = useQueryClient();
   const system = useSystemUpgrade();
+  const connected = useConnectionStatus()?.connected ?? true;
   const [pending, setPending] = useState<'check' | 'apply' | null>(null);
   const [result, setResult] = useState<SystemReleaseCheckResponse | null>(null);
   const [queued, setQueued] = useState<Readonly<{ jobId: string; tag: string }> | null>(null);
@@ -154,6 +158,7 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
     try {
       const { jobId } = await runOperation(transport, applySystemReleaseOperation({ tag, restartTermBridge }), unauthorized);
       setQueued({ jobId, tag });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.systemInfo() });
     } catch (failure) {
       setError(readErrorText(failure, 'Could not confirm that the update was queued.'));
     } finally {
@@ -162,8 +167,10 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   }
 
   return <AboutPane system={system} updates={{
-    checking: pending === 'check', applying: pending === 'apply', result, queued, error,
-    onCheck: () => { void check(); }, onApply: (tag, restartTermBridge) => { void apply(tag, restartTermBridge); },
+    checking: pending === 'check', applying: pending === 'apply', result, queued, error, connected,
+    onCheck: () => { void check(); },
+    onApply: (tag, restartTermBridge) => { void apply(tag, restartTermBridge); },
+    onRefresh: () => window.location.reload(),
   }} />;
 }
 

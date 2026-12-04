@@ -45,6 +45,41 @@ it('reads on startup, polls, refreshes immediately on reconnect, and cleans up',
   expect(send.mock.calls.length).toBe(startupReads + 2);
 });
 
+it('polls every 1500ms while an upgrade is active and returns to 5000ms once idle', async () => {
+  vi.useFakeTimers();
+  let upgradeProgress: { jobId: string; phase: string; newReleaseId: string | null; mode: string | null } | null = {
+    jobId: 'job-1', phase: 'staging', newReleaseId: 'v1.2.0', mode: 'restart',
+  };
+  const send = vi.fn(() => Promise.resolve({
+    status: 200, statusText: 'OK',
+    body: {
+      releaseId: 'r1', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+      schemaVersion: 11, draining: false, activeDispatches: 0, upgradeProgress,
+    },
+  }));
+  const transport = { send };
+  const unauthorized = createUnauthorizedChannel({ enqueue: task => task() }, { report: vi.fn() });
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><SystemUpgradeProvider>
+    <SystemUpgradeMonitor transport={transport} unauthorized={unauthorized} />
+  </SystemUpgradeProvider></QueryClientProvider>);
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const afterInitial = send.mock.calls.length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+  expect(send.mock.calls.length).toBe(afterInitial + 1);
+
+  upgradeProgress = null;
+  await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+  const afterSettled = send.mock.calls.length;
+  expect(afterSettled).toBe(afterInitial + 2);
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(send.mock.calls.length).toBe(afterSettled);
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(send.mock.calls.length).toBe(afterSettled + 1);
+});
+
 it.each([['stable-db', false], ['different-db', true]] as const)('handles a Perga Host boot with database %s (reload: %s)', async (databaseId, switched) => {
   const values = new Map<string, string>([[DB_INSTANCE_ID_KEY, 'old-boot'], [DATABASE_ID_KEY, 'stable-db']]);
   const reload = vi.fn();

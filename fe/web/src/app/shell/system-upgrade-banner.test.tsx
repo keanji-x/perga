@@ -45,3 +45,14 @@ it('shows current system identity, drain counts, and latest receipt in About', (
   expect(screen.getByText(/Upgrade succeeded: old-release/)).toBeTruthy();
   for (const value of ['Release', 'release-current', 'Web build', 'web-current', 'Host build', 'host-resident', 'Schema version', '11', 'Status', 'Draining', 'Active dispatches', '4']) expect(screen.getByText(value)).toBeTruthy();
 });
+it('shows active staging upgrade progress in the banner before draining begins', () => {
+  const store = new SystemUpgradeStore();
+  store.acceptInfo({
+    releaseId: 'v1.0.0', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+    schemaVersion: 11, draining: false, activeDispatches: 0,
+    upgradeProgress: { jobId: 'job-stage', phase: 'staging', newReleaseId: 'v1.2.0', mode: 'restart' },
+  });
+  render(<SystemUpgradeBanner state={store.read()} connected onRefresh={vi.fn()} onDismiss={vi.fn()} />);
+  expect(screen.getByText('Upgrading')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('Downloading and verifying v1.2.0…');
+});

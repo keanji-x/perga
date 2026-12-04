@@ -1,13 +1,16 @@
 import { VisuallyHidden } from '../../ui/visually-hidden/public.tsx';
 import { MetadataList, MetadataListItem } from '../../ui/list/public.tsx';
 import { Button, ButtonLink, IconButton } from '../../ui/button/public.tsx';
-import { useEffect, type ReactNode } from 'react';
+import { createElement, useEffect, useMemo, type ReactNode } from 'react';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
-import { upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
+import { upgradePhaseLabel, upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
+import { parse, sanitizeAstPolicy, type SafeBlock } from '../../../../core/markdown/public.ts';
 import { ActivityIndicator } from '../../ui/activity-indicator/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
+import { MarkdownBlocks } from '../../ui/markdown/public.tsx';
 import { writeClipboardText as copyText } from '../../ui/operation-feedback/clipboard.ts';
+import { Prose, proseClasses } from '../../ui/prose/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { bindSettingField, SettingFieldsList, type SegmentedSettingField } from './fields.tsx';
 import {
@@ -85,8 +88,10 @@ type ReleaseUpdates = Readonly<{
   result: SystemReleaseCheckResponse | null;
   queued: Readonly<{ jobId: string; tag: string }> | null;
   error: string | null;
+  connected?: boolean;
   onCheck: () => void;
   onApply: (tag: string, restartTermBridge: boolean) => void;
+  onRefresh?: () => void;
 }>;
 
 function updateImpact({ restartHost, restartTermBridge }: SystemReleaseCheckResponse): string {
@@ -96,29 +101,100 @@ function updateImpact({ restartHost, restartTermBridge }: SystemReleaseCheckResp
   return 'Hot reload without restarting the Host.';
 }
 
-function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: ReleaseUpdates; draining: boolean }>) {
-  const { result, checking, applying, queued, error, onCheck, onApply } = updates;
+function minHeadingDepth(blocks: readonly SafeBlock[]): number {
+  let min = 6;
+  for (const block of blocks) {
+    if (block.type === 'heading') min = Math.min(min, block.depth);
+    else if (block.type === 'blockquote') min = Math.min(min, minHeadingDepth(block.children));
+    else if (block.type === 'list') {
+      for (const item of block.children) min = Math.min(min, minHeadingDepth(item.children));
+    }
+  }
+  return min;
+}
+
+function ReleaseNotesBody({ text }: Readonly<{ text: string }>) {
+  const prepared = useMemo(() => {
+    const parsed = parse(text);
+    if (parsed.status === 'failed') return null;
+    const ast = sanitizeAstPolicy(parsed.value, { rawHtml: 'literal' });
+    return { ast, minDepth: minHeadingDepth(ast.children) };
+  }, [text]);
+  if (prepared === null) {
+    return <Prose density="compact"><pre className={proseClasses.raw}>{text}</pre></Prose>;
+  }
+  const { ast, minDepth } = prepared;
+  return (
+    <Prose density="compact">
+      <MarkdownBlocks
+        blocks={ast.children}
+        presentation={{
+          classes: proseClasses,
+          heading: (depth, _offset, children) => createElement(`h${Math.max(5, Math.min(5 + (depth - minDepth), 6))}`, {
+            className: depth <= minDepth ? proseClasses.section : proseClasses.minor,
+          }, children),
+          link: (href, _label, children) => {
+            const normalized = Array.from(href).filter((char) => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127).join('').trim();
+            if (!/^https?:\/\//i.test(normalized)) return children;
+            return <a href={normalized} target="_blank" rel="noopener noreferrer">{children}</a>;
+          },
+          image: (_src, alt) => alt,
+        }}
+      />
+    </Prose>
+  );
+}
+
+function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseUpdates; system?: SystemUpgradeState | null }>) {
+  const { result, checking, applying, queued, error, connected = true, onCheck, onApply, onRefresh } = updates;
   const [confirmTag, setConfirmTag] = useState<string | null>(null);
   const available = result?.updateAvailable ? result : null;
   const applicable = available?.canApply ? available : null;
   const confirming = applicable !== null && confirmTag === applicable.latestTag;
-  const blocked = draining || applying;
-  const busy = queued === null && (checking || applying);
+  const draining = system?.draining ?? false;
+  const activeProgress = system?.progress ?? null;
+  const inProgress = queued !== null || activeProgress !== null || draining;
+  const blocked = applying || inProgress;
+  const busy = checking || applying || inProgress;
   const checkLabel = result === null ? 'Check for updates' : 'Check again';
   const notes = result?.body?.trim();
 
   let status = 'Checks GitHub Releases only when you click.';
-  if (queued !== null) status = `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
-  else if (checking) status = 'Checking for updates…';
-  else if (applying) status = available !== null ? `Starting update to ${available.latestTag}…` : 'Starting update…';
-  else if (confirming) status = applicable.restartTermBridge === true
-    ? `${applicable.latestTag} restarts the terminal bridge. Open terminal sessions will disconnect.`
-    : `${applicable.latestTag} may restart the terminal bridge. Open terminal sessions will disconnect if it restarts.`;
-  else if (available !== null) status = `${available.latestTag} is available. ${available.canApply
-    ? updateImpact(available) : available.cannotApplyReason ?? 'In-app updates are unavailable for this release.'}`;
-  else if (result !== null) status = `Up to date (${result.latestTag}).`;
+  if (inProgress && !connected) {
+    status = 'Reconnecting during upgrade…';
+  } else if (draining) {
+    status = activeProgress?.phase === 'draining-rollback'
+      ? upgradePhaseLabel(activeProgress, { connected, activeDispatches: system?.activeDispatches })
+      : system?.activeDispatches
+        ? `Draining active dispatches (${system.activeDispatches})…`
+        : 'Draining active dispatches before restart…';
+  } else if (activeProgress !== null) {
+    status = upgradePhaseLabel(activeProgress, {
+      connected,
+      activeDispatches: system?.activeDispatches,
+      fallbackTag: queued !== null && activeProgress.jobId === queued.jobId ? queued.tag : null,
+    });
+  } else if (queued !== null) {
+    status = `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
+  } else if (checking) {
+    status = 'Checking for updates…';
+  } else if (applying) {
+    status = available !== null ? `Starting update to ${available.latestTag}…` : 'Starting update…';
+  } else if (confirming) {
+    status = applicable.restartTermBridge === true
+      ? `${applicable.latestTag} restarts the terminal bridge. Open terminal sessions will disconnect.`
+      : `${applicable.latestTag} may restart the terminal bridge. Open terminal sessions will disconnect if it restarts.`;
+  } else if (system?.webRefreshAvailable && result === null) {
+    status = 'A web update is ready. Refresh to load the new interface.';
+  } else if (available !== null) {
+    status = `${available.latestTag} is available. ${available.canApply
+      ? updateImpact(available) : available.cannotApplyReason ?? 'In-app updates are unavailable for this release.'}`;
+  } else if (result !== null) {
+    status = `Up to date (${result.latestTag}).`;
+  }
 
-  const controls = queued === null ? <span className={styles.updateControls}>
+  const showRefresh = system?.webRefreshAvailable === true && onRefresh !== undefined;
+  const controls = !inProgress ? <span className={styles.updateControls}>
     {confirming ? <>
       <Button label="Confirm update" variant="primary" size="sm" isDisabled={blocked}
         onClick={() => {
@@ -133,6 +209,7 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
           if (applicable.restartTermBridge === false) onApply(applicable.latestTag, false);
           else setConfirmTag(applicable.latestTag);
         }} />}
+      {showRefresh && <Button label="Refresh" variant="primary" size="sm" onClick={onRefresh} />}
       {result !== null && !result.canApply && result.htmlUrl.startsWith('https://') &&
         <ButtonLink variant="ghost" size="sm" href={result.htmlUrl} target="_blank" rel="noopener noreferrer">View on GitHub</ButtonLink>}
     </>}
@@ -150,7 +227,7 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
       {error !== null && <p className={styles.error} role="alert">{error}</p>}
       {notes && <details key={result?.latestTag} className={styles.releaseNotes}>
         <summary>Release notes</summary>
-        <div>{notes}</div>
+        <div className={styles.releaseNotesBody}><ReleaseNotesBody text={notes} /></div>
       </details>}
     </SettingsSection>
   );
@@ -211,7 +288,7 @@ export function AboutPane({ system, updates }: Readonly<{
         <VisuallyHidden role="status">{copyStatus === 'copied' ? 'Diagnostics copied.' : ''}</VisuallyHidden>
       </div>
       {copyStatus === 'failed' && <p className={styles.error} role="alert">Could not copy diagnostics.</p>}
-      {updates && <ReleaseUpdatesSection updates={updates} draining={system?.draining ?? false} />}
+      {updates && <ReleaseUpdatesSection updates={updates} system={system} />}
       <SettingsSection title="Build">
         <MetadataList>
           {build.map(([label, value]) => (

@@ -11,13 +11,14 @@ public static class SystemEndpoints
     public static void MapPergaSystem(this WebApplication app)
     {
         var system = app.MapGroup("/api/v1/system").WithMetadata(new RequestOriginGuard.BrowserWriteApi());
-        system.MapGet("/info", async (HttpContext ctx, IPergaKernel kernel, ISystemUpgradeStore store, ReleaseSnapshotManager releases) =>
+        system.MapGet("/info", async (HttpContext ctx, IPergaKernel kernel, ISystemUpgradeStore store, ReleaseSnapshotManager releases, ISystemUpgradeProgressSource progress) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
             var identity = releases.Identity;
             return TypedResults.Ok(new SystemInfoDto(identity.ReleaseId, identity.WebBuildId, identity.HostBuildId,
                 identity.BridgeBuildId, await store.GetSchemaVersionAsync(ctx.RequestAborted),
-                kernel.DispatchAdmission.Draining, kernel.DispatchAdmission.ActiveDispatches));
+                kernel.DispatchAdmission.Draining, kernel.DispatchAdmission.ActiveDispatches,
+                await progress.ReadAsync(ctx.RequestAborted)));
         }).RequireAuthorization(PergaAuthPolicies.UserOrManagement);
         system.MapPost("/drain", (SystemDrainRequest request, IPergaKernel kernel) =>
         {
