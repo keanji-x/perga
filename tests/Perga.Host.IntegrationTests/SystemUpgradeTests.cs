@@ -411,6 +411,145 @@ public sealed class SystemUpgradeTests
         finally { root.Delete(true); }
     }
 
+    [Fact]
+    public async Task ReleaseCheckAndApplyDegradeGracefullyWhenManifestPreviewFailsOrTimesOut()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        const string tag = "v1.2.0";
+        var digest = new string('a', 64);
+        var github = new ReleaseClient
+        {
+            LatestTag = tag,
+            Checksum = $"{digest}  {ReleaseClient.ArchiveName}\n",
+            ManifestException = KernelException.Conflict("GitHub release request timed out."),
+        };
+        var runner = new RecordingRunner();
+        var root = CreateManagedRelease();
+        try
+        {
+            await using var host = ReleaseHost(github, root, runner);
+            using var response = await host.AuthenticatedClient.PostAsync("/api/v1/system/updates/check", null);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var check = Assert.IsType<SystemReleaseCheckResponse>(await response.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>());
+            Assert.True(check.UpdateAvailable);
+            Assert.True(check.CanApply);
+            Assert.Null(check.CannotApplyReason);
+            Assert.Null(check.ChangedComponents);
+            Assert.Null(check.RestartHost);
+            Assert.Null(check.RestartTermBridge);
+
+            using var unconfirmed = await host.AuthenticatedClient.PostAsJsonAsync("/api/v1/system/updates/apply", new { tag });
+            Assert.Equal(HttpStatusCode.Conflict, unconfirmed.StatusCode);
+            Assert.Contains("terminal bridge restart", await unconfirmed.Content.ReadAsStringAsync());
+
+            using var confirmed = await host.AuthenticatedClient.PostAsJsonAsync("/api/v1/system/updates/apply", new { tag, restartTermBridge = true });
+            Assert.Equal(HttpStatusCode.Accepted, confirmed.StatusCode);
+            Assert.Single(runner.Commands);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ReleaseCheckCancelsStalledManifestPreviewAtDeadlineAndDegrades()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var time = new ControllableTimeProvider();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var github = new ReleaseClient
+        {
+            ManifestDownload = async ct =>
+            {
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return [];
+            },
+        };
+        var root = CreateManagedRelease();
+        try
+        {
+            await using var host = ReleaseHost(github, root, timeProvider: time);
+            var updater = host.Services.GetRequiredService<SystemReleaseUpdater>();
+            var checkTask = updater.CheckAsync(CancellationToken.None);
+            await started.Task.WaitAsync(Deadline);
+            Assert.False(checkTask.IsCompleted);
+            Assert.Equal(TimeSpan.FromSeconds(5), time.LastDueTime);
+
+            time.FireAllTimers();
+            var check = await checkTask.WaitAsync(Deadline);
+            Assert.True(check.UpdateAvailable);
+            Assert.True(check.CanApply);
+            Assert.Null(check.CannotApplyReason);
+            Assert.Null(check.ChangedComponents);
+            Assert.Null(check.RestartHost);
+            Assert.Null(check.RestartTermBridge);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ReleaseCheckAndApplyPropagateCallerCancellationDuringManifestPreview()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        const string tag = "v1.2.0";
+        var digest = new string('a', 64);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var github = new ReleaseClient
+        {
+            LatestTag = tag,
+            Checksum = $"{digest}  {ReleaseClient.ArchiveName}\n",
+            ManifestDownload = async ct =>
+            {
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return [];
+            },
+        };
+        var runner = new RecordingRunner();
+        var root = CreateManagedRelease();
+        try
+        {
+            await using var host = ReleaseHost(github, root, runner, timeProvider: new ControllableTimeProvider());
+            var updater = host.Services.GetRequiredService<SystemReleaseUpdater>();
+
+            using (var checkCts = new CancellationTokenSource())
+            {
+                var checkTask = updater.CheckAsync(checkCts.Token);
+                await started.Task.WaitAsync(Deadline);
+                checkCts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => checkTask.WaitAsync(Deadline));
+            }
+
+            started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (var applyCts = new CancellationTokenSource())
+            {
+                var applyTask = updater.ApplyAsync(new(tag, RestartTermBridge: true), applyCts.Token);
+                await started.Task.WaitAsync(Deadline);
+                applyCts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => applyTask.WaitAsync(Deadline));
+            }
+            Assert.Empty(runner.Commands);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ReleaseCheckStillBlocksInvalidManifestIntegrityError()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var github = new ReleaseClient { Manifest = Encoding.UTF8.GetBytes("{not-json") };
+        var root = CreateManagedRelease();
+        try
+        {
+            await using var host = ReleaseHost(github, root);
+            using var response = await host.AuthenticatedClient.PostAsync("/api/v1/system/updates/check", null);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var check = Assert.IsType<SystemReleaseCheckResponse>(await response.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>());
+            Assert.False(check.CanApply);
+            Assert.Contains("manifest is invalid", check.CannotApplyReason);
+        }
+        finally { root.Delete(true); }
+    }
+
     [Theory]
     [InlineData(null, "v0.1.2", true)]
     [InlineData("dev-abcd1234", "v0.1.2", true)]
@@ -800,7 +939,7 @@ public sealed class SystemUpgradeTests
         while (!await condition()) await Task.Delay(20, timeout.Token);
     }
     private static PergaHostTestCluster ReleaseHost(ReleaseClient github, DirectoryInfo? root = null, RecordingRunner? runner = null,
-        string? version = null) =>
+        string? version = null, TimeProvider? timeProvider = null) =>
         new(explicitDataDir: root is null ? null : Path.Combine(root.FullName, "data"), configureHostOptions: options =>
         {
             options.InstallationRoot = root?.FullName;
@@ -810,6 +949,7 @@ public sealed class SystemUpgradeTests
         {
             services.AddSingleton<IGitHubReleaseClient>(github);
             if (runner is not null) services.AddSingleton<IUpgradeProcessRunner>(runner);
+            if (timeProvider is not null) services.AddSingleton(timeProvider);
         });
 
     private static DirectoryInfo CreateManagedRelease(string releaseId = "v1.1.0")
@@ -839,6 +979,8 @@ public sealed class SystemUpgradeTests
         public const string ManifestName = "perga-release-linux-x64.manifest.json";
         public string LatestTag { get; init; } = "v1.2.0";
         public byte[]? Manifest { get; set; } = ReleaseManifest("v1.2.0", 33);
+        public Exception? ManifestException { get; set; }
+        public Func<CancellationToken, Task<byte[]>>? ManifestDownload { get; set; }
         public string Checksum { get; set; } = "";
         public List<(string Repository, string? Tag)> Lookups { get; } = [];
         public List<string> Downloads { get; } = [];
@@ -850,7 +992,7 @@ public sealed class SystemUpgradeTests
             Lookups.Add((repository, tag));
             var resolvedTag = tag ?? LatestTag;
             List<string> names = [ArchiveName, ArchiveName + ".sha256"];
-            if (Manifest is not null) names.Add(ManifestName);
+            if (Manifest is not null || ManifestException is not null || ManifestDownload is not null) names.Add(ManifestName);
             var assets = names.Select(name => new GitHubReleaseAsset(name, AssetUrl(resolvedTag, name))).ToArray();
             return Task.FromResult(new GitHubRelease(resolvedTag, "Release name", "2026-10-01T00:00:00Z", "Release notes", assets));
         }
@@ -858,12 +1000,51 @@ public sealed class SystemUpgradeTests
         public Task<byte[]> GetAssetAsync(Uri uri, int maxBytes, CancellationToken ct)
         {
             Downloads.Add(uri.AbsoluteUri);
+            if (Path.GetFileName(uri.AbsolutePath) == ManifestName)
+            {
+                if (ManifestDownload is { } download) return download(ct);
+                if (ManifestException is { } ex) return Task.FromException<byte[]>(ex);
+            }
             return Task.FromResult(Path.GetFileName(uri.AbsolutePath) switch
             {
                 ManifestName when Manifest is { } manifest => manifest,
                 ArchiveName + ".sha256" => Encoding.ASCII.GetBytes(Checksum),
                 _ => throw new InvalidOperationException("Unexpected release download.")
             });
+        }
+    }
+
+    private sealed class ControllableTimeProvider : TimeProvider
+    {
+        private readonly List<(TimerCallback Callback, object? State)> _timers = [];
+        public TimeSpan? LastDueTime { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            lock (_timers)
+            {
+                LastDueTime = dueTime;
+                _timers.Add((callback, state));
+            }
+            return new NoopTimer();
+        }
+
+        public void FireAllTimers()
+        {
+            (TimerCallback Callback, object? State)[] snapshot;
+            lock (_timers)
+            {
+                snapshot = [.. _timers];
+                _timers.Clear();
+            }
+            foreach (var (callback, state) in snapshot) callback(state);
+        }
+
+        private sealed class NoopTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 

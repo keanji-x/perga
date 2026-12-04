@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from 'react';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import { upgradeReceiptSummary, type SystemUpgradeState } from '../../../../core/domain/system-upgrade.ts';
+import { ActivityIndicator } from '../../ui/activity-indicator/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
 import { writeClipboardText as copyText } from '../../ui/operation-feedback/clipboard.ts';
 import { useState } from '../../ui/state/public.ts';
@@ -102,11 +103,14 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
   const applicable = available?.canApply ? available : null;
   const confirming = applicable !== null && confirmTag === applicable.latestTag;
   const blocked = draining || applying;
+  const busy = queued === null && (checking || applying);
   const checkLabel = result === null ? 'Check for updates' : 'Check again';
   const notes = result?.body?.trim();
 
   let status = 'Checks GitHub Releases only when you click.';
   if (queued !== null) status = `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
+  else if (checking) status = 'Checking for updates…';
+  else if (applying) status = available !== null ? `Starting update to ${available.latestTag}…` : 'Starting update…';
   else if (confirming) status = applicable.restartTermBridge === true
     ? `${applicable.latestTag} restarts the terminal bridge. Open terminal sessions will disconnect.`
     : `${applicable.latestTag} may restart the terminal bridge. Open terminal sessions will disconnect if it restarts.`;
@@ -137,7 +141,10 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
   return (
     <SettingsSection title="Updates">
       <SettingsList>
-        <SettingRow title="Release updates" description={<span className={styles.releaseStatus} role="status">{status}</span>}
+        <SettingRow title="Release updates" description={<span className={styles.releaseStatus} role="status">
+          {busy && <ActivityIndicator state="working" />}
+          <span>{status}</span>
+        </span>}
           control={controls} />
       </SettingsList>
       {error !== null && <p className={styles.error} role="alert">{error}</p>}

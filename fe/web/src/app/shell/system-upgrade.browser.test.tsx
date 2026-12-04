@@ -77,10 +77,13 @@ it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconcile
     restartHost: true, restartTermBridge: true, checkedAtMs: 123,
   };
   const requests: ApiRequest[] = [];
+  let resolveCheck: (() => void) | null = null;
   const transport: ApiTransportPort = { send(request) {
     if (request.path.startsWith('/api/v1/system/updates/')) requests.push(request);
     if (request.path === '/api/v1/system/updates/check') {
-      return Promise.resolve({ status: 200, statusText: 'OK', body: release });
+      return new Promise((resolve) => {
+        resolveCheck = () => resolve({ status: 200, statusText: 'OK', body: release });
+      });
     }
     if (request.path === '/api/v1/system/updates/apply') {
       return Promise.resolve({ status: 202, statusText: 'Accepted', body: { jobId: 'job-1', status: 'queued' } });
@@ -112,6 +115,13 @@ it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconcile
   const check = await screen.findByRole('button', { name: 'Check for updates' });
   expect(requests).toEqual([]);
   await userEvent.click(check);
+  const checkingStatus = await screen.findByText('Checking for updates…');
+  const spinner = checkingStatus.closest('[role="status"]')?.querySelector('[data-nc-activity="working"]');
+  expect(spinner).toBeTruthy();
+  expect(spinner!.getBoundingClientRect().width).toBeGreaterThan(0);
+  expect(spinner!.getBoundingClientRect().height).toBeGreaterThan(0);
+  expect(check.getAttribute('aria-busy')).toBe('true');
+  act(() => resolveCheck?.());
   const summary = await screen.findByText('Release notes', { selector: 'summary' });
   const details = summary.closest('details')!;
   await userEvent.click(summary);
