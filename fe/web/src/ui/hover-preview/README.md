@@ -51,6 +51,16 @@ Navigation still focuses the connected root trigger before
 calling the destination. Ancestor scrolling closes a child preview; scrolling a
 child portal body does not close its parent. Hover delays are unchanged.
 
+Idle triggers defer mounting the active preview machinery until engaged while
+keeping one typed trigger-action contract backed by a synchronous pending intent
+ref, so pointer leaves, blurs and Escape arriving before React commits cancel
+stale requests without losing or downgrading explicit intent. Leaving cancels
+any pending hover-open timer synchronously. Transient hover/focus entries cancel
+unrelated pending waits immediately, and transient opens (hover timer or
+ArrowDown) synchronously close unrelated non-ancestor previews via a document
+claim event carrying the ancestor owner chain, preserving nested stacks without
+module-level runtime state.
+
 The stable trigger span, final positioner frame and paint retention consume the
 [shared motion contract](../motion/README.md). [Browser tests](preview.browser.test.tsx)
 cover actual nested portal geometry, one native effect per card, focus/navigation timing and scrolling. Menu primitive
