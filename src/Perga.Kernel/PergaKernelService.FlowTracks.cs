@@ -59,17 +59,20 @@ public sealed partial class PergaKernelService
         if (status is { Models.Count: > 0 } && inheritedModel is not null &&
             !status.Models.Contains(inheritedModel, StringComparer.Ordinal))
             inheritedModel = null;
-        var model = requestedModel ?? inheritedModel ?? SessionLaunchValidator.DefaultModel(status)
+        var providerDefaultModel = SessionLaunchValidator.DefaultModel(status);
+        var model = requestedModel ?? inheritedModel ?? providerDefaultModel
             ?? (provider == defaultProvider && provider == SessionLaunchValidator.NormalizeProvider(_options.DefaultProvider)
                 ? _options.DefaultModel : null);
 
         var effort = action.ReasoningEffort?.Trim();
         SessionLaunchValidator.ValidateModelAndEffort(provider, status, requestedModel, model, effort);
-        if (effort is null && provider == sourceProvider && model == parentLead?.Model)
+        if (effort is null && provider == sourceProvider && parentLead?.ReasoningEffort is { } inherited)
         {
-            var inherited = parentLead?.ReasoningEffort;
+            var parentModel = parentLead.Model ?? (targetId == parent.ExecutionTargetId
+                ? providerDefaultModel
+                : FindCachedProviderDefaultModel(parent.ExecutionTargetId, provider));
             var supported = status?.ModelCatalog?.FirstOrDefault(entry => entry.Model == model)?.SupportedReasoningEfforts;
-            if (supported is not { Count: > 0 } || supported.Any(entry => entry.ReasoningEffort == inherited))
+            if (model == parentModel && (supported is not { Count: > 0 } || supported.Any(entry => entry.ReasoningEffort == inherited)))
                 effort = inherited;
         }
 
@@ -92,6 +95,11 @@ public sealed partial class PergaKernelService
         return await CreateTrackCoreAsync(request, ct, requestKey: null, flowKey: creationKey, originTrackId: parent.Id,
             firstInput: firstInput).ConfigureAwait(false);
     }
+
+    private string? FindCachedProviderDefaultModel(string targetId, string provider) =>
+        _cachedProvidersByTarget.TryGetValue(targetId, out var known) &&
+        NowMs() - known.ObservedAtMs < ProviderProbeCacheTtlMs
+            ? SessionLaunchValidator.DefaultModel(SessionLaunchValidator.FindProvider(known.Providers, provider)) : null;
 
     private async Task RequireTrackSpawnDepthAsync(string parentTrackId, CancellationToken ct)
     {

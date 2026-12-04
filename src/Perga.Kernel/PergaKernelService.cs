@@ -415,7 +415,7 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
                 probed = await runtime.ProbeProvidersAsync(ct).ConfigureAwait(false);
             }
 
-            var observation = new ProviderObservation(probed, NowMs());
+            var observation = new ProviderObservation(probed.Select(status => CodexSessionPolicy.Apply(_options, status)).ToArray(), NowMs());
             _cachedProvidersByTarget[cacheKey] = observation;
             return observation;
         }
@@ -825,7 +825,7 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
                 TemplateFlow.RequireValid(TrackFlowValidator.Validate(spec, new(0, []), [], new HashSet<string>(),
                     seedSessions, leadSessionId,
                     policy, _policyVm, templateInputs, _scheduleCronEvaluator, _timeProvider,
-                    workerCatalog: catalog, defaultProvider: leadProvider));
+                    workerCatalog: catalog, defaultProvider: leadProvider, options: _options));
                 track = track with { FlowRev = spec.Rev, FlowSpecJson = TrackFlowSerializer.SerializeCanonical(spec) };
                 initialFlow = TemplateFlow.BuildSeedUpdate(track, 0, seed, policy, _policyVm, _scheduleCronEvaluator, _timeProvider);
             }
@@ -833,7 +833,7 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
         EventEnvelopeDto[] events =
         [
             new(null, area.Id, trackId, KernelEventKinds.TrackUpdated, JsonHelpers.ToElement(TemplatePresentation.Project(track, policy, _policyVm)), now),
-            new(null, area.Id, trackId, KernelEventKinds.SessionUpdated, JsonHelpers.ToElement(leadSession), now)
+            new(null, area.Id, trackId, KernelEventKinds.SessionUpdated, JsonHelpers.ToElement(CodexSessionPolicy.Apply(_options, leadSession)), now)
         ];
 
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);

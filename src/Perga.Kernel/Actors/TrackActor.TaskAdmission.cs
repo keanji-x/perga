@@ -30,9 +30,12 @@ public sealed partial class TrackActor
                 throw KernelException.PolicyDenied("The flow task's reuse session is unavailable.");
             if ((provider is not null && provider != session.Provider) || (model is not null && model != session.Model))
                 throw KernelException.PolicyDenied("Requested provider/model differ from the reuse session.");
-            if (ReadTaskReasoningEffort(task) is { } effort && effort != session.ReasoningEffort)
+            var effective = CodexSessionPolicy.Apply(_options, session);
+            if (ReadTaskReasoningEffort(task) is { } effort && effort != effective.ReasoningEffort)
                 throw KernelException.PolicyDenied("Requested reasoningEffort differs from the reuse session.");
-            if (ReadTaskPermissionMode(task) is { } permissionMode && permissionMode != session.PermissionMode)
+            if (ReadTaskPermissionMode(task) is { } permissionMode &&
+                CodexSessionPolicy.Permission(_options.CodexRequireFullAccess, session.Provider, permissionMode) !=
+                effective.PermissionMode)
                 throw KernelException.PolicyDenied("Requested permissionMode differs from the reuse session.");
             provider = session.Provider;
             model = session.Model;
@@ -49,7 +52,8 @@ public sealed partial class TrackActor
             var effectiveAccess = route.Access ?? FormatAccessModeForPolicy(task.Access);
             if (string.Equals(effectiveAccess, "read_only", StringComparison.OrdinalIgnoreCase) &&
                 ReadTaskPermissionMode(task) is null &&
-                ProviderPermissionModes.IsElevatedForReadOnlyReuse(session!.Provider, session.PermissionMode))
+                ProviderPermissionModes.IsElevatedForReadOnlyReuse(session!.Provider, session.PermissionMode) &&
+                !CodexSessionPolicy.RequiresFullAccess(_options.CodexRequireFullAccess, session.Provider))
             {
                 throw KernelException.PolicyDenied(
                     $"Read-only task '{task.TaskKey}' cannot implicitly reuse session '{session.Id}' with elevated permission mode '{session.PermissionMode}'.");
@@ -135,6 +139,11 @@ public sealed partial class TrackActor
             ? value.GetString() : null;
 
     private string? ResolveEffectiveTaskPermissionModeCore(
+        TaskDto task, string workerProvider, string? accessOverride) =>
+        CodexSessionPolicy.Permission(_options.CodexRequireFullAccess, workerProvider,
+            ResolveRequestedTaskPermissionModeCore(task, workerProvider, accessOverride));
+
+    private string? ResolveRequestedTaskPermissionModeCore(
         TaskDto task,
         string workerProvider,
         string? accessOverride = null,

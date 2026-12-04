@@ -98,7 +98,7 @@ public sealed partial class TrackActor
                     parsedSpec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(), _sessions,
                     _track.LeadSessionId, _policy, _policyVm, _track.TemplateInputs, _scheduleCronEvaluator, _timeProvider,
                     workerCatalog: await GetFlowWorkerCatalogCoreAsync(parsedSpec, _policy, _track.TemplateInputs, ct).ConfigureAwait(false),
-                    defaultProvider: GetDefaultProviderCore());
+                    defaultProvider: GetDefaultProviderCore(), options: _options);
                 RequireMcpAuthorizationCore(authorization);
                 if (errors.Count == 0)
                 {
@@ -191,7 +191,7 @@ public sealed partial class TrackActor
         {
             var preview = TrackFlowProjector.BuildProjection(
                 nextSpec, _flowFileStore.GetFlowFilePath(TrackId), _taskCoordinator.Snapshot(), _sessions,
-                await ListTrackSchedulesSafeCoreAsync(ct).ConfigureAwait(false), _activeWatches, InterpolateFlowTextCore);
+                await ListTrackSchedulesSafeCoreAsync(ct).ConfigureAwait(false), _activeWatches, InterpolateFlowTextCore, _options);
             return (new FlowCommitResultDto(true, true, _track.FlowRev, plan, [], preview), Task.CompletedTask);
         }
 
@@ -450,7 +450,8 @@ public sealed partial class TrackActor
             _sessions,
             schedules,
             _activeWatches,
-            InterpolateFlowTextCore);
+            InterpolateFlowTextCore,
+            _options);
     }
 
     private async Task<IReadOnlyList<TrackScheduleDto>> ListTrackSchedulesSafeCoreAsync(CancellationToken ct)

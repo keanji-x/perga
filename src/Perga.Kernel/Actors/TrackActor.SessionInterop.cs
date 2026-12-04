@@ -229,9 +229,9 @@ public sealed partial class TrackActor
                 if (_scheduler.TryGetActive(sessionId, out var active))
                     active.CloseRuntimeOnSettle = true;
                 else if (_scheduler.IsIdleForRuntimeClose(sessionId) && _runtimes.TryGetOpen(sessionId, out var open))
-                    return actor.TrackSessionUpdateCloseAsync(updated, open.Generation);
+                    return actor.TrackSessionUpdateCloseAsync(CodexSessionPolicy.Apply(_options, updated), open.Generation);
             }
-            return Task.FromResult(updated);
+            return Task.FromResult(CodexSessionPolicy.Apply(_options, updated));
         }, ct).ConfigureAwait(false);
         return await operation.WaitAsync(ct).ConfigureAwait(false);
     }
@@ -429,8 +429,17 @@ public sealed partial class TrackActor
         // Live handles report their own native compact support; evicted resumable sessions can reopen on compact.
         var canResumeForCompact = supportsResume && !session.ReconnectInvalidated &&
             !string.IsNullOrWhiteSpace(session.NativeThreadId);
-        return new(configuration?.Models ?? [], configuration?.DefaultModel, configuration?.DefaultReasoningEffort,
-            handle?.Agent.AvailablePermissionModes ?? [], handle?.Agent.SupportsNativeSteer == true,
+        var models = configuration?.Models ?? [];
+        var defaultEffort = configuration?.DefaultReasoningEffort;
+        if (CodexSessionPolicy.DefaultEffort(_options, session.Provider) is { } effort && configuration is not null)
+        {
+            models = models.Select(model => model with
+                { DefaultReasoningEffort = model.ReasoningEfforts.Contains(effort) ? effort : null }).ToArray();
+            defaultEffort = models.FirstOrDefault(model => model.Id == configuration.DefaultModel)?.DefaultReasoningEffort;
+        }
+        var modes = CodexSessionPolicy.PermissionCatalog(_options.CodexRequireFullAccess, session.Provider, handle?.Agent.AvailablePermissionModes);
+        return new(models, configuration?.DefaultModel, defaultEffort,
+            modes ?? [], handle?.Agent.SupportsNativeSteer == true,
             supportsResume, handle?.Agent.SupportsNativeCompact ?? canResumeForCompact);
     }
 

@@ -54,7 +54,7 @@ public static class ProviderPermissionModes
     {
         var normalized = AgentRuntime.NormalizeProviderName(provider);
         if (string.IsNullOrWhiteSpace(normalized)) return ProviderPermissionProfile.EmptyStatic;
-        if (normalized.Equals("codex", StringComparison.OrdinalIgnoreCase)) return CodexProfile;
+        if (AgentRuntime.IsCodexProvider(normalized)) return CodexProfile;
         if (normalized.Equals("claude", StringComparison.OrdinalIgnoreCase)) return ClaudeProfile;
         if (normalized.StartsWith("acp:", StringComparison.OrdinalIgnoreCase)) return ProviderPermissionProfile.PlainDynamic;
         return ProviderPermissionProfile.EmptyStatic;

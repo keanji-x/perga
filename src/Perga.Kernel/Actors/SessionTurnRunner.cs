@@ -149,8 +149,7 @@ public sealed partial class TrackActor
                     await work.OnTurnCreatedAsync(turn).ConfigureAwait(false);
                     actor._sessions[running.Id] = running;
                     var turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct, actor._actorShutdownCts.Token);
-                    var active = new ActiveTurnState(running.Id,
-                        SessionConfiguration.FromNullable(claimed.Session.Model, claimed.Session.ReasoningEffort, claimed.Session.PermissionMode),
+                    var active = new ActiveTurnState(running.Id, handle.Selection,
                         handle.ContextUsage, handle.RuntimeActivity, turn, agent, turnCts, true, handle.Generation);
                     try
                     {
@@ -341,7 +340,7 @@ public sealed partial class TrackActor
                     await actor.EnqueueAsync(async _ =>
                     {
                         var current = actor.RequireSessionCore(active.SessionId);
-                        if (!active.MatchesSessionConfiguration(current))
+                        if (!active.MatchesSessionConfiguration(CodexSessionPolicy.Apply(actor._options, current)))
                             return;
                         var updated = actor.ApplyContextUsageCore(current, active.AgentSession, active.ContextBinding,
                             contextUsage.ContextUsageRevision, contextUsage.Usage, now);
@@ -484,7 +483,7 @@ public sealed partial class TrackActor
             var active = start.Active;
             var sessionId = active.SessionId;
             var currentSession = actor.RequireSessionCore(sessionId);
-            if (active.MatchesSessionConfiguration(currentSession))
+            if (active.MatchesSessionConfiguration(CodexSessionPolicy.Apply(actor._options, currentSession)))
             {
                 if (outcome.FinalUsage is { } usage)
                     currentSession = actor.ApplyContextUsageCore(currentSession, active.AgentSession, active.ContextBinding,

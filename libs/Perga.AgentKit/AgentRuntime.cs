@@ -49,6 +49,9 @@ public sealed class AgentRuntime : IAgentRuntime
             ?? (OarNodeResolver.TryMapProviderToOarRuntime(name) is "codex" or "claude" ? true : null);
     }
 
+    public static bool IsCodexProvider(string provider) =>
+        OarNodeResolver.TryMapProviderToOarRuntime(provider) == "codex";
+
     public static string NormalizeProviderName(string provider)
     {
         if (string.IsNullOrWhiteSpace(provider)) return string.Empty;

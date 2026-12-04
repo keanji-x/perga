@@ -92,6 +92,8 @@ public sealed class PergaHostOptions
 
     public string DefaultProvider { get; set; } = "codex";
     public string? DefaultModel { get; set; }
+    public string? CodexDefaultReasoningEffort { get; set; }
+    public bool CodexRequireFullAccess { get; set; }
     public Dictionary<string, string> ProviderExecutables { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string? OarNodeExecutablePath { get; set; }
     public string? OarBridgeScriptPath { get; set; }

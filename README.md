@@ -112,6 +112,8 @@ export PERGA_DATA_DIR="${PERGA_DATA_DIR:-$HOME/.local/share/perga}"
 
 Use the same `PERGA_DATA_DIR` on subsequent starts and upgrades to preserve your owner account, tracks, and memory.
 
+To set a Codex reasoning default for this instance, set `Perga__CodexDefaultReasoningEffort=high` before starting the Host. Explicit session selections take precedence. For models that do not support the configured effort, select a supported effort before running them. To require Full access for Codex, set `Perga__CodexRequireFullAccess=true`. This disables the Codex sandbox for all sessions on that instance, including read-only Flow tasks and existing sessions when they are reopened.
+
 By default, Perga allows cleartext HTTP only on direct loopback connections (`http://localhost` / `http://127.0.0.1`) and requires HTTPS for LAN or proxied access. On a trusted private network where you want plain HTTP access (for example `--urls http://0.0.0.0:4041`), opt in explicitly with `PERGA_AUTH_ALLOW_INSECURE_HTTP=true` (or `--Perga:AuthAllowInsecureHttp=true`, keeping `AuthCookieSecurePolicy=Auto`). Owner login, origin/host guards, and HTTPS-or-loopback management bearer checks remain active.
 
 </details>

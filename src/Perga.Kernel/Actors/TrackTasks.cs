@@ -433,7 +433,7 @@ public sealed partial class TrackActor
                         Model = isFlowFreshEpoch ? (route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider)) : previousSession.Model,
                         ReasoningEffort = isFlowFreshEpoch ? ReadTaskReasoningEffort(task) : (ReadTaskReasoningEffort(task) ?? previousSession.ReasoningEffort),
                         PermissionMode = isFlowFreshEpoch || ReadTaskPermissionMode(task) is not null
-                            ? actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true)
+                            ? actor.ResolveRequestedTaskPermissionModeCore(task, workerProvider, validateExplicit: true)
                             : previousSession.PermissionMode,
                         ArchivedAtMs = null,
                         UnknownReason = null, UnknownTurnId = null, UnknownLastError = null, ReconnectInvalidated = false,
@@ -461,7 +461,7 @@ public sealed partial class TrackActor
                         ReasoningEffort: ReadTaskReasoningEffort(task),
                         ParentSessionId: lead?.Id,
                         SpawnDepth: lead is null ? 0 : lead.SpawnDepth + 1,
-                        PermissionMode: actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true));
+                        PermissionMode: actor.ResolveRequestedTaskPermissionModeCore(task, workerProvider, validateExplicit: true));
                 }
 
                 var effectiveTask = actor.InterpolateFlowTaskForExecutionCore(task);

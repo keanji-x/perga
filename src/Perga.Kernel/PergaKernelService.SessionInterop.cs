@@ -35,8 +35,8 @@ public sealed partial class PergaKernelService
         await Actors.GetOrActivate(await ResolveTrackIdForSessionAsync(sessionId, ct).ConfigureAwait(false))
             .WithdrawSessionMessageAsync(sessionId, messageId, caller, ct).ConfigureAwait(false);
     public async Task<AgentSessionDto> ControlSessionAsync(string sessionId, SessionControlRequest request, InteropPrincipal caller, CancellationToken ct) =>
-        await Actors.GetOrActivate(await ResolveTrackIdForSessionAsync(sessionId, ct).ConfigureAwait(false))
-            .ControlSessionAsync(sessionId, request, caller, ct).ConfigureAwait(false);
+        CodexSessionPolicy.Apply(_options, await Actors.GetOrActivate(await ResolveTrackIdForSessionAsync(sessionId, ct).ConfigureAwait(false))
+            .ControlSessionAsync(sessionId, request, caller, ct).ConfigureAwait(false));
     public async Task<SessionInteractionResult> RespondInteractionAsync(string sessionId, string interactionId, RespondInteractionRequest request,
         InteropPrincipal caller, CancellationToken ct) =>
         await Actors.GetOrActivate(await ResolveTrackIdForSessionAsync(sessionId, ct).ConfigureAwait(false))
