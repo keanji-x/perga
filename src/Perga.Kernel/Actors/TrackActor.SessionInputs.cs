@@ -89,7 +89,7 @@ public sealed partial class TrackActor
                 else
                     RegisterAcceptedInput(session, input);
                 await PublishInputEventAsync(sessionEvent).ConfigureAwait(false);
-                return (new(session, input?.Receipt, RequestKey: key), false);
+                return (new(CodexSessionPolicy.Apply(_options, session), input?.Receipt, RequestKey: key), false);
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -116,7 +116,7 @@ public sealed partial class TrackActor
         var replayedInput = existing.FirstInput is { } originalInput
             ? await ReplayInputCoreAsync(originalInput, ct).ConfigureAwait(false)
             : null;
-        return new(session, replayedInput, RequestKey: intent.Key);
+        return new(CodexSessionPolicy.Apply(_options, session), replayedInput, RequestKey: intent.Key);
     }
 
     private void RegisterAcceptedInput(AgentSessionDto session, PersistedSessionInput input)
@@ -203,7 +203,7 @@ public sealed partial class TrackActor
 
     private EventEnvelopeDto SessionUpdatedEvent(AgentSessionDto session) =>
         new(null, _track.AreaId, TrackId, KernelEventKinds.SessionUpdated,
-            JsonHelpers.ToElement(session), session.UpdatedAtMs);
+            JsonHelpers.ToElement(CodexSessionPolicy.Apply(_options, session)), session.UpdatedAtMs);
 
     private EventEnvelopeDto TurnCompletedEvent(SessionTurnDto turn, long now) =>
         new(null, _track.AreaId, TrackId, KernelEventKinds.TurnCompleted, JsonHelpers.ToElement(turn), now);

@@ -45,7 +45,8 @@ public sealed partial class PergaKernelService
                     model.DefaultReasoningEffort, model.SupportedReasoningEfforts.Select(effort => effort.ReasoningEffort).ToArray())).ToArray()
                 : status.Models.Select(model => new TrackProviderModelDto(model, model, model == defaultModel, null, [])).ToArray();
             var permissionModes = permissionSource == PermissionCatalogSource.Static
-                ? ProviderPermissionModes.GetModesForProvider(id)
+                ? CodexSessionPolicy.PermissionCatalog(_options.CodexRequireFullAccess, id,
+                    ProviderPermissionModes.GetModesForProvider(id))!
                 : liveModes.GetValueOrDefault(id) ?? status.PermissionModes ?? [];
             return new TrackProviderEntryDto(id, status.Available, status.Version, status.Reason, defaultModel,
                 permissionSource == PermissionCatalogSource.Static ? "static" : "dynamic", models, permissionModes);

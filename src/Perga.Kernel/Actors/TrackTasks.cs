@@ -299,7 +299,8 @@ public sealed partial class TrackActor
                             ProviderPermissionModes.GetProfile(effectiveProvider).CatalogSource == PermissionCatalogSource.Dynamic;
                         // Static permission catalogs are authoritative in-process and do not require a live probe.
                         if (permissionMode is not null && !isDynamicPermissionMode && reusedSession is null)
-                            RuntimePermissionModes.Resolve(effectiveProvider, permissionMode);
+                            RuntimePermissionModes.Resolve(effectiveProvider, permissionMode,
+                                codexRequireFullAccess: actor._options.CodexRequireFullAccess);
                         if (route.Provider is not null || route.Model is not null || effort is not null ||
                             (isDynamicPermissionMode && reusedSession is null))
                         {
@@ -433,7 +434,7 @@ public sealed partial class TrackActor
                         Model = isFlowFreshEpoch ? (route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider)) : previousSession.Model,
                         ReasoningEffort = isFlowFreshEpoch ? ReadTaskReasoningEffort(task) : (ReadTaskReasoningEffort(task) ?? previousSession.ReasoningEffort),
                         PermissionMode = isFlowFreshEpoch || ReadTaskPermissionMode(task) is not null
-                            ? actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true)
+                            ? actor.ResolveRequestedTaskPermissionModeCore(task, workerProvider, validateExplicit: true)
                             : previousSession.PermissionMode,
                         ArchivedAtMs = null,
                         UnknownReason = null, UnknownTurnId = null, UnknownLastError = null, ReconnectInvalidated = false,
@@ -461,7 +462,7 @@ public sealed partial class TrackActor
                         ReasoningEffort: ReadTaskReasoningEffort(task),
                         ParentSessionId: lead?.Id,
                         SpawnDepth: lead is null ? 0 : lead.SpawnDepth + 1,
-                        PermissionMode: actor.ResolveEffectiveTaskPermissionModeCore(task, workerProvider, validateExplicit: true));
+                        PermissionMode: actor.ResolveRequestedTaskPermissionModeCore(task, workerProvider, validateExplicit: true));
                 }
 
                 var effectiveTask = actor.InterpolateFlowTaskForExecutionCore(task);

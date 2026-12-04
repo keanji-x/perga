@@ -17,7 +17,8 @@ internal static class TrackFlowProjector
         IReadOnlyDictionary<string, AgentSessionDto> sessions,
         IReadOnlyList<TrackScheduleDto> schedules,
         IReadOnlyDictionary<string, ActiveWatchState> activeWatches,
-        Func<string?, string?> interpolate)
+        Func<string?, string?> interpolate,
+        KernelOptions? options = null)
     {
         var tasksByKey = TrackFlowReconciler.BuildTasksByKey(tasks);
         var schedulesByNode = schedules
@@ -36,6 +37,8 @@ internal static class TrackFlowProjector
 
             schedulesByNode.TryGetValue(node.Id, out var sched);
             var boundSession = task?.SessionId is { } sid && sessions.TryGetValue(sid, out var s) ? s : null;
+            if (boundSession is not null && options is not null)
+                boundSession = CodexSessionPolicy.Apply(options, boundSession);
             var watchState = task is not null && activeWatches.TryGetValue(task.Id, out var aw) ? aw : null;
 
             var whenKind = node.When switch

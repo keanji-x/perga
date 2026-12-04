@@ -257,7 +257,7 @@ public sealed partial class TrackActor
             TemplateFlow.RequireValid(TrackFlowValidator.Validate(spec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(),
                 _sessions, next.LeadSessionId, policy, _policyVm, next.TemplateInputs, _scheduleCronEvaluator, _timeProvider, replaced,
                 await GetFlowWorkerCatalogCoreAsync(spec, policy, next.TemplateInputs, ct).ConfigureAwait(false),
-                defaultProvider: GetDefaultProviderCore()));
+                defaultProvider: GetDefaultProviderCore(), options: _options));
 
         if (replaced.Count > 0)
         {
@@ -378,7 +378,7 @@ public sealed partial class TrackActor
         TemplateFlow.RequireValid(TrackFlowValidator.Validate(_flowSpec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(),
             _sessions, next.LeadSessionId, _policy, _policyVm, next.TemplateInputs, _scheduleCronEvaluator, _timeProvider,
             workerCatalog: await GetFlowWorkerCatalogCoreAsync(_flowSpec, _policy, next.TemplateInputs, ct).ConfigureAwait(false),
-            defaultProvider: GetDefaultProviderCore()));
+            defaultProvider: GetDefaultProviderCore(), options: _options));
         var clocks = await RefreshTemplateClockTextCoreAsync(_flowSpec, next, _policy, ct).ConfigureAwait(false);
         var updates = RefreshRoutedFlowAccessCore(_flowSpec, next, _policy,
             TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot())).ToArray();

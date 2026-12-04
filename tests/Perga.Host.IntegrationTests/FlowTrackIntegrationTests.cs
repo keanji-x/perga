@@ -63,6 +63,28 @@ public sealed class FlowTrackIntegrationTests
     }
 
     [Fact]
+    public async Task FlowTrackInheritsEffortWhenParentFollowsTheSameDefaultModel()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var area = await kernel.CreateAreaAsync(new("Flow source", DefaultCwd: host.DataDir), ct);
+        var parent = await kernel.CreateTrackAsync(new(area.Id, ReasoningEffort: "high", PermissionMode: "full"), ct);
+        var parentLead = Assert.Single(parent.Sessions);
+        Assert.Null(parentLead.Model);
+
+        var child = await ((IFlowTrackSpawner)kernel).SpawnAsync(parent.Track, parentLead,
+            "research", 1, new("track", Prompt: Prompt), ct);
+        await kernel.WaitForTrackIdleAsync(child.Id, ct);
+
+        var childLead = Assert.Single((await kernel.GetTrackAggregateAsync(child.Id, ct)).Sessions);
+        Assert.Equal(("gpt-5.4", "high", "full"), (childLead.Model, childLead.ReasoningEffort, childLead.PermissionMode));
+        var launch = Assert.Single(host.AgentRuntime.ExecutedTurns);
+        Assert.Equal(("gpt-5.4", "high", "full"), (launch.Spec.Model, launch.Spec.ReasoningEffort, launch.Spec.PermissionMode));
+    }
+
+    [Fact]
     public async Task FirstInputFailureRollsBackTrackAndCreationReceipt()
     {
         await using var host = new PergaHostTestCluster();

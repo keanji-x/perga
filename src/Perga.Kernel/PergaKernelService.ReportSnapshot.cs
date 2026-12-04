@@ -62,7 +62,7 @@ public sealed partial class PergaKernelService
         // The committed spec and task facts are sufficient for snapshot views.
         var flow = TrackFlowProjector.BuildProjection(spec, filePath: null, snapshot.Tasks, sessions, [],
             ReadOnlyDictionary<string, ActiveWatchState>.Empty,
-            text => TemplateFlow.Interpolate(text, track.TemplateInputs, policy, _policyVm));
+            text => TemplateFlow.Interpolate(text, track.TemplateInputs, policy, _policyVm), _options);
         var facts = KernelFactsSnapshot.BuildKernelFactsSnapshot(track.Id, snapshot.Tasks, sessions, flow);
         var views = _policyVm.ProjectViews(policy, track.TemplateInputs, track.Data, facts, names).Views;
         return views.Count > 0 ? views : null;

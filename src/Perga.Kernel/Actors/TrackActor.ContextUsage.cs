@@ -5,10 +5,13 @@ namespace Perga.Kernel.Actors;
 
 public sealed partial class TrackActor
 {
-    private static bool HasCurrentContextConfigurationCore(AgentSessionDto session, OpenSessionHandle open) =>
-        string.Equals(open.LaunchSpec.Provider, session.Provider, StringComparison.OrdinalIgnoreCase) &&
-        open.Selection == SessionConfiguration.FromNullable(session.Model, session.ReasoningEffort, session.PermissionMode) &&
-        open.Confirmation is not null && open.Confirmation == open.Agent.ConfigurationState;
+    private bool HasCurrentContextConfigurationCore(AgentSessionDto session, OpenSessionHandle open)
+    {
+        var effective = CodexSessionPolicy.Apply(_options, session);
+        return string.Equals(open.LaunchSpec.Provider, session.Provider, StringComparison.OrdinalIgnoreCase) &&
+            open.Selection == SessionConfiguration.FromNullable(effective.Model, effective.ReasoningEffort, effective.PermissionMode) &&
+            open.Confirmation is not null && open.Confirmation == open.Agent.ConfigurationState;
+    }
 
     private bool IsCurrentContextBindingCore(
         AgentSessionDto session, IAgentSession provider, LiveContextUsage state) =>

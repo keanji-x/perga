@@ -68,7 +68,8 @@ internal static class TrackFlowValidator
         TimeProvider timeProvider,
         IReadOnlySet<string>? replacedTemplateNodeIds = null,
         WorkerCatalog? workerCatalog = null,
-        string? defaultProvider = null)
+        string? defaultProvider = null,
+        KernelOptions? options = null)
     {
         var errors = new List<FlowValidationErrorDto>();
         var nextById = nextSpec.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
@@ -227,7 +228,8 @@ internal static class TrackFlowValidator
 
             ValidateSessionBinding(node, i, nextById, existingTasks, activeTaskIds, sessions, leadSessionId, errors);
             var reused = node.Do.Session is { } id && sessions.TryGetValue(id, out var session) ? session : null;
-            ValidateTaskDispatch(node, i, reused, policy, policyVm, templateInputs, workerCatalog, defaultProvider, errors);
+            ValidateTaskDispatch(node, i, reused, policy, policyVm, templateInputs, workerCatalog, defaultProvider,
+                options, errors);
         }
 
         return errors;
@@ -501,6 +503,7 @@ internal static class TrackFlowValidator
         JsonElement templateInputs,
         WorkerCatalog? workerCatalog,
         string? defaultProvider,
+        KernelOptions? options,
         List<FlowValidationErrorDto> errors)
     {
         if (node.Do.Kind != "run")
@@ -508,16 +511,20 @@ internal static class TrackFlowValidator
 
         var provider = SessionLaunchValidator.NormalizeTaskProviderId(node.Do.Provider);
         var model = node.Do.Model;
+        var codexRequireFullAccess = options?.CodexRequireFullAccess == true;
         if (reusedSession is not null)
         {
+            var effective = options is null ? reusedSession : CodexSessionPolicy.Apply(options, reusedSession);
             if ((provider is not null && provider != reusedSession.Provider) ||
                 (model is not null && model != reusedSession.Model))
                 errors.Add(new($"$.nodes[{index}].do", "Requested provider/model differ from the target session.",
                     "Use the current session provider/model or create a new session."));
-            if (node.Do.ReasoningEffort is { } effort && effort != reusedSession.ReasoningEffort)
+            if (node.Do.ReasoningEffort is { } effort && effort != effective.ReasoningEffort)
                 errors.Add(new($"$.nodes[{index}].do.reasoningEffort", "Requested reasoningEffort differs from the target session.",
                     "Use the current session reasoning effort or create a new session."));
-            if (node.Do.PermissionMode is { } perm && perm != reusedSession.PermissionMode)
+            if (node.Do.PermissionMode is { } perm &&
+                CodexSessionPolicy.Permission(codexRequireFullAccess, reusedSession.Provider, perm) !=
+                effective.PermissionMode)
                 errors.Add(new($"$.nodes[{index}].do.permissionMode", "Requested permissionMode differs from the target session.",
                     "Use the current session permission mode, update it via session_update first, or create a new session."));
         }
@@ -541,7 +548,8 @@ internal static class TrackFlowValidator
         if (reusedSession is not null &&
             string.Equals(effectiveAccess, "read_only", StringComparison.OrdinalIgnoreCase) &&
             node.Do.PermissionMode is null &&
-            ProviderPermissionModes.IsElevatedForReadOnlyReuse(reusedSession.Provider, reusedSession.PermissionMode))
+            ProviderPermissionModes.IsElevatedForReadOnlyReuse(reusedSession.Provider, reusedSession.PermissionMode) &&
+            !CodexSessionPolicy.RequiresFullAccess(codexRequireFullAccess, reusedSession.Provider))
         {
             errors.Add(new($"$.nodes[{index}].do.permissionMode",
                 $"Read-only node '{node.Id}' cannot implicitly reuse session '{reusedSession.Id}' with elevated permission mode '{reusedSession.PermissionMode}'.",
@@ -589,7 +597,7 @@ internal static class TrackFlowValidator
                 {
                     if (profile.CatalogSource == PermissionCatalogSource.Static)
                     {
-                        RuntimePermissionModes.Resolve(selected, requestedPermissionMode);
+                        RuntimePermissionModes.Resolve(selected, requestedPermissionMode, codexRequireFullAccess: codexRequireFullAccess);
                     }
                     else if (workerCatalog is not null)
                     {

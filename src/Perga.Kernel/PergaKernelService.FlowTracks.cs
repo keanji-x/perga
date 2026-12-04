@@ -59,22 +59,26 @@ public sealed partial class PergaKernelService
         if (status is { Models.Count: > 0 } && inheritedModel is not null &&
             !status.Models.Contains(inheritedModel, StringComparer.Ordinal))
             inheritedModel = null;
-        var model = requestedModel ?? inheritedModel ?? SessionLaunchValidator.DefaultModel(status)
+        var providerDefaultModel = SessionLaunchValidator.DefaultModel(status);
+        var model = requestedModel ?? inheritedModel ?? providerDefaultModel
             ?? (provider == defaultProvider && provider == SessionLaunchValidator.NormalizeProvider(_options.DefaultProvider)
                 ? _options.DefaultModel : null);
 
         var effort = action.ReasoningEffort?.Trim();
         SessionLaunchValidator.ValidateModelAndEffort(provider, status, requestedModel, model, effort);
-        if (effort is null && provider == sourceProvider && model == parentLead?.Model)
+        if (effort is null && provider == sourceProvider && parentLead?.ReasoningEffort is { } inherited)
         {
-            var inherited = parentLead?.ReasoningEffort;
+            var parentModel = parentLead.Model ?? (targetId == parent.ExecutionTargetId
+                ? providerDefaultModel
+                : await ResolveFlowParentDefaultModelAsync(parent.ExecutionTargetId, provider, ct).ConfigureAwait(false));
             var supported = status?.ModelCatalog?.FirstOrDefault(entry => entry.Model == model)?.SupportedReasoningEfforts;
-            if (supported is not { Count: > 0 } || supported.Any(entry => entry.ReasoningEffort == inherited))
+            if (model == parentModel && (targetId == parent.ExecutionTargetId || parentModel is not null) &&
+                (supported is not { Count: > 0 } || supported.Any(entry => entry.ReasoningEffort == inherited)))
                 effort = inherited;
         }
 
         var mode = action.PermissionMode is not null
-            ? RuntimePermissionModes.Resolve(provider, action.PermissionMode, status?.PermissionModes)
+            ? RuntimePermissionModes.Resolve(provider, action.PermissionMode, status?.PermissionModes, _options.CodexRequireFullAccess)
             : ProviderPermissionModes.ResolveInheritedMode(sourceProvider, parentLead?.PermissionMode, provider);
         if (action.PermissionMode is null && ProviderPermissionModes.GetProfile(provider).CatalogSource == PermissionCatalogSource.Dynamic &&
             status?.PermissionModes is { Count: > 0 } modes &&
@@ -91,6 +95,20 @@ public sealed partial class PergaKernelService
             ExecutionTargetId: action.ExecutionTargetId, WorkspaceOptionId: workspaceOptionId);
         return await CreateTrackCoreAsync(request, ct, requestKey: null, flowKey: creationKey, originTrackId: parent.Id,
             firstInput: firstInput).ConfigureAwait(false);
+    }
+
+    private async Task<string?> ResolveFlowParentDefaultModelAsync(string targetId, string provider, CancellationToken ct)
+    {
+        try
+        {
+            var sourceProviders = await GetTargetProvidersAsync(targetId, ct: ct).ConfigureAwait(false);
+            return SessionLaunchValidator.DefaultModel(SessionLaunchValidator.FindProvider(sourceProviders, provider));
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not discover parent target {0}'s default model: {1}", targetId, error.GetType().Name);
+            return null;
+        }
     }
 
     private async Task RequireTrackSpawnDepthAsync(string parentTrackId, CancellationToken ct)

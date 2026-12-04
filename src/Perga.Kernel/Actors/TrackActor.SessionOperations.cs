@@ -287,7 +287,7 @@ public sealed partial class TrackActor
             ? ProviderPermissionModes.ResolveInheritedMode(parent?.Provider, parent?.PermissionMode, provider,
                 PermissionInheritanceScope.Collaborator)
             : RuntimePermissionModes.Resolve(provider, request.PermissionMode,
-                ResolvePermissionCatalogCore(provider, status, parent?.Id));
+                ResolvePermissionCatalogCore(provider, status, parent?.Id), _options.CodexRequireFullAccess);
 
         return new AgentSessionDto(
             Id: $"ses_{Guid.NewGuid():N}",
@@ -335,7 +335,7 @@ public sealed partial class TrackActor
             var open = ReadOpenRuntimeCore(session);
             var runtimeActivity = open?.RuntimeActivity;
             return new SessionItemsPageDto(items.Select(item => WithMessageStatus(item, running)).ToArray(),
-                activeTurn, session, hasMoreBefore,
+                activeTurn, CodexSessionPolicy.Apply(_options, session), hasMoreBefore,
                 queue.Queue, running?.CanSteerQueuedMessages == true, queue.Handoffs,
                 session.Status == "queued" ? "running" : session.Status,
                 ReadSessionReadonlyReasonCore(session),
@@ -375,6 +375,7 @@ public sealed partial class TrackActor
     private async Task<IAgentSession> GetOrOpenAgentSessionCoreAsync(
         AgentSessionDto session, string? overrideSystemPrompt, CancellationToken ct)
     {
+        session = CodexSessionPolicy.Apply(_options, session);
         try
         {
             if (_runtimes.TryGetOpen(session.Id, out var existing) && existing.Agent.NativeThreadId is { } nativeId &&
@@ -432,6 +433,7 @@ public sealed partial class TrackActor
     private async Task<HarnessLaunchSpec> BuildAgentLaunchSpecCoreAsync(
         AgentSessionDto session, string? overrideSystemPrompt, string bindingId, CancellationToken ct)
     {
+        session = CodexSessionPolicy.Apply(_options, session);
         _taskCoordinator.RequireDispatchWorkspace(session);
         var mounted = await EnsureWorkspaceMountedCoreAsync(ct).ConfigureAwait(false);
         var activeTask = _taskCoordinator.TryGetActiveTaskForSessionCore(session.Id);
@@ -548,7 +550,7 @@ public sealed partial class TrackActor
             AreaId: _track.AreaId,
             TrackId: TrackId,
             Kind: KernelEventKinds.SessionUpdated,
-            Payload: JsonHelpers.ToElement(session),
+            Payload: JsonHelpers.ToElement(CodexSessionPolicy.Apply(_options, session)),
             CreatedAtMs: now);
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
         await _store.UpsertSessionAsync(session, evt, ct).ConfigureAwait(false);
@@ -561,6 +563,7 @@ public sealed partial class TrackActor
         return _sessions.Values
             .OrderByDescending(s => s.IsLead)
             .ThenBy(s => s.CreatedAtMs)
+            .Select(session => CodexSessionPolicy.Apply(_options, session))
             .ToArray();
     }
 

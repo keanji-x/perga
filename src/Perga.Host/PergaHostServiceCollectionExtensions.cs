@@ -249,6 +249,8 @@ public static class PergaHostServiceCollectionExtensions
                 WorkspacesRootDirectory = paths.WorkspacesRootDir,
                 DefaultProvider = AgentRuntime.NormalizeProviderName(opts.DefaultProvider),
                 DefaultModel = opts.DefaultModel,
+                CodexDefaultReasoningEffort = opts.Codex.DefaultReasoningEffort,
+                CodexRequireFullAccess = opts.Codex.RequireFullAccess,
                 DefaultWorkspaceDriver = opts.DefaultWorkspaceDriver,
                 McpBaseUri = baseUri,
                 DispatchWakesInBackground = opts.DispatchWakesInBackground,
