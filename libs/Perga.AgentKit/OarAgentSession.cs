@@ -228,15 +228,15 @@ public sealed class OarAgentSession : IAgentSession
         {
             throw new NotSupportedException(ex.Message, ex);
         }
+        catch (JsonRpcRemoteException ex) when (IsCompactionTimeout(ex))
+        {
+            poisonAndDispose = true;
+            throw new NativeCompactionTimeoutException(ex.Message, ex, ct);
+        }
         catch (JsonRpcRemoteException ex) when (ex.Code == CompactAbortedRpcCode)
         {
             poisonAndDispose = true;
             throw new OperationCanceledException(ex.Message, ex, ct);
-        }
-        catch (JsonRpcRemoteException ex) when (ex.Code == CompactTimeoutRpcCode)
-        {
-            poisonAndDispose = true;
-            throw new NativeCompactionTimeoutException(ex.Message, ex, ct);
         }
         catch (OperationCanceledException)
         {
@@ -262,6 +262,15 @@ public sealed class OarAgentSession : IAgentSession
             }
         }
     }
+
+    // Explicit bridge paths can still point to a release that used these timeout replies.
+    private static bool IsCompactionTimeout(JsonRpcRemoteException error) => error.Code switch
+    {
+        CompactTimeoutRpcCode => true,
+        CompactAbortedRpcCode => error.Message.StartsWith("Slash compaction timed out after ", StringComparison.Ordinal),
+        -32000 => error.Message == "Stopped waiting; native compaction may still be running and its later records remain observable",
+        _ => false
+    };
 
     public async IAsyncEnumerable<UnifiedAgentEvent> StreamTurnAsync(
         TurnInput input, [EnumeratorCancellation] CancellationToken ct)

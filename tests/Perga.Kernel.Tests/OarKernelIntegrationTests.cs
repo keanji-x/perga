@@ -103,9 +103,11 @@ public sealed class OarKernelIntegrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(-32011, "idle")]
-    [InlineData(-32012, "unknown")]
-    public async Task CompactionAbortOrTimeoutRetiresOarHandleAndCanReopen(int compactErrorCode, string expectedState)
+    [InlineData(-32011, "Native compaction was aborted.", "idle")]
+    [InlineData(-32012, "Compaction did not finish.", "unknown")]
+    [InlineData(-32011, "Slash compaction timed out after 120000ms.", "unknown")]
+    [InlineData(-32000, "Stopped waiting; native compaction may still be running and its later records remain observable", "unknown")]
+    public async Task CompactionAbortOrTimeoutRetiresOarHandleAndCanReopen(int compactErrorCode, string message, string expectedState)
     {
         await using var runtime = new AgentRuntime(new AgentRuntimeOptions
         {
@@ -115,7 +117,8 @@ public sealed class OarKernelIntegrationTests : IDisposable
                 ["codex"] = new("fake-codex", Env: new Dictionary<string, string>
                 {
                     ["MOCK_OAR_LOG"] = _logPath,
-                    ["MOCK_COMPACT_ERROR_CODE"] = compactErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    ["MOCK_COMPACT_ERROR_CODE"] = compactErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["MOCK_COMPACT_ERROR_MESSAGE"] = message
                 })
             }
         });
@@ -337,7 +340,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
   }
   if (req.method === 'session/compact') {
     if (process.env.MOCK_COMPACT_ERROR_CODE) {
-      send({ jsonrpc: '2.0', id: req.id, error: { code: Number(process.env.MOCK_COMPACT_ERROR_CODE), message: 'Compaction did not finish.' } });
+      send({ jsonrpc: '2.0', id: req.id, error: { code: Number(process.env.MOCK_COMPACT_ERROR_CODE), message: process.env.MOCK_COMPACT_ERROR_MESSAGE } });
       return;
     }
     send({ jsonrpc: '2.0', id: req.id, result: { completed: true, mode: 'native', summary: 'Compacted', usage: null } });
