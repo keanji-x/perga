@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { useState } from '../state/public.ts';
 import { isImeKeyEvent } from '../utils/public.ts';
@@ -38,7 +38,7 @@ function insertToken(editor: HTMLElement, range: Range, chip: HTMLElement) {
 /** A multiline textbox or editable combobox. Its controlled value always contains the serialized draft. */
 export function ComposerInput({
   wrapperRef, className, label, placeholder, maxRows = 8, triggers = NO_TRIGGERS, suggestionSide = 'top',
-  value, onChange, onSubmit, onEscape, disabled = false, onFiles,
+  value, onChange, onSubmit, onEscape, disabled = false, onFiles, children,
 }: Readonly<{
   wrapperRef?: Ref<HTMLDivElement>;
   className?: string;
@@ -53,6 +53,7 @@ export function ComposerInput({
   onEscape?: () => void;
   disabled?: boolean;
   onFiles?: (files: File[]) => void;
+  children?: ReactNode;
 }>) {
   const editor = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -323,5 +324,6 @@ export function ComposerInput({
           {(currentAnswer?.failed ? trigger.error : undefined) ?? trigger.empty ?? <div className={styles.optionHeading}>No results</div>}
         </div> : null}
     </ComposerSuggestions>}
+    {children}
   </div>;
 }

@@ -13,12 +13,13 @@ import mobileStyles from './mobile-composer.module.css';
 // The conversation itself: a transcript and the box you write into. The unit is the
 // exchange — one thing you said and everything that came back.
 
-import { Fragment, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { Composer } from '../../../ui/composer/public.tsx';
 import { ComposerInput } from '../../../ui/composer/input.tsx';
 import type { ComposerTrigger } from '../../../ui/composer/trigger.ts';
 import { Divider } from '../../../ui/divider/public.tsx';
+import { COMPOSER_LINE_HEIGHT_PX, ComposerResizeHandle } from './composer-resize-handle.tsx';
 
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { LoadingIndicator } from '../../../ui/activity-indicator/loading-indicator.tsx';
@@ -364,6 +365,15 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
 
 /** How far from the bottom still counts as reading the newest turn: 2.6 lines of the reply's 24.75px line box. */
 const FOLLOW_BOTTOM_SLACK_PX = 64;
+/** `ComposerInput` maps `maxRows` to `--nc-composer-max-rows`; keep it high enough that CSS container/viewport caps and manual drag govern the visible ceiling. */
+const DESKTOP_AUTO_MAX_ROWS = 32;
+const MOBILE_MAX_ROWS = 8;
+
+function isComposerInputOverflowing(container: HTMLElement | null): boolean {
+  if (container === null) return false;
+  const editable = container.querySelector<HTMLElement>('[data-nc-composer-editor]');
+  return editable !== null && editable.scrollHeight > editable.clientHeight + 2;
+}
 
 
 
@@ -456,6 +466,27 @@ export function ChatComposer({
   const rootRef = useRef<HTMLDivElement>(null);
   const messageInputRef = useRef<HTMLDivElement>(null);
   const [sendCount, setSendCount] = useState(0);
+  const [manualHeight, setManualHeight] = useState<{ identity: typeof feedbackIdentity; px: number } | null>(null);
+  const manualHeightPx = layout === 'standard' && manualHeight !== null && manualHeight.identity === feedbackIdentity ? manualHeight.px : null;
+  const setManualHeightPx = (px: number | null) => {
+    setManualHeight(px === null ? null : { identity: feedbackIdentity, px });
+  };
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    if (layout !== 'standard') return;
+    const container = messageInputRef.current;
+    if (container === null || typeof ResizeObserver === 'undefined') return;
+    const measure = () => { setOverflowing(isComposerInputOverflowing(container)); };
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    const editable = container.querySelector<HTMLElement>('[data-nc-composer-editor]');
+    if (editable !== null) observer.observe(editable);
+    return () => { observer.disconnect(); };
+  }, [layout, disabled]);
+  useEffect(() => {
+    if (layout !== 'standard') return;
+    setOverflowing(isComposerInputOverflowing(messageInputRef.current));
+  }, [layout, draft, manualHeightPx, disabled]);
   const wantsFieldFocus = useRef(focusOnMount);
   /** The element this component last put focus on; `null` while no restore is in flight. */
   const parkedFocus = useRef<Element | null>(null);
@@ -544,8 +575,14 @@ export function ChatComposer({
     const text = value.trim();
     /* `allowEmptyText` is the caller saying the message carries an image. */
     if ((text === '' && !allowEmptyText) || disabled || sendDisabled || editing?.canSubmit === false) return;
-    if (editing === undefined && dispatchComposerCommand(commands, text, (command, argument) => runCommand(command, argument, value))) return;
-    if (onSend(text) !== false) setDraft('');
+    if (editing === undefined && dispatchComposerCommand(commands, text, (command, argument) => {
+      setManualHeightPx(null);
+      runCommand(command, argument, value);
+    })) return;
+    if (onSend(text) !== false) {
+      setDraft('');
+      setManualHeightPx(null);
+    }
     /* The caret goes back from the effect above: `onSend` may already have queued the `disabled` that takes the field away. */
     wantsFieldFocus.current = true;
     /* A fresh request: the effect's first run must not compare against an earlier perch. */
@@ -574,11 +611,23 @@ export function ChatComposer({
     >{mobile ? <Icon name="arrow-up" /> : sendDoorLabel}</button>
   ) : undefined;
 
+  const inputMaxRows = mobile
+    ? MOBILE_MAX_ROWS
+    : manualHeightPx === null
+      ? DESKTOP_AUTO_MAX_ROWS
+      : Math.max(DESKTOP_AUTO_MAX_ROWS, Math.ceil(manualHeightPx / COMPOSER_LINE_HEIGHT_PX) + 2);
+  const composerStyle = !mobile && manualHeightPx !== null
+    ? ({ '--nc-composer-manual-h': `${manualHeightPx}px` } as CSSProperties)
+    : undefined;
+
   return (
     <div
       ref={rootRef}
       className={`${styles.composer} ${mobile ? mobileStyles.composer : ''}`}
+      style={composerStyle}
       data-nc-composer=""
+      data-nc-composer-resized={!mobile && manualHeightPx !== null ? '' : undefined}
+      data-nc-composer-overflow={!mobile && overflowing ? '' : undefined}
       /* Programmatic focus only: the perch the send effect parks on so focus taken off a disabling Send is not on `<body>`. */
       tabIndex={-1}
       /* Named, because focus is parked here during a send and a screen reader announces it; `group` rather than a landmark, and a name that builds on the field's `Message` rather than repeating it. */
@@ -631,15 +680,26 @@ export function ChatComposer({
           input={(
             <ComposerInput
               wrapperRef={messageInputRef}
-              className={mobile ? mobileStyles.input : undefined}
-              maxRows={3}
+              className={mobile ? mobileStyles.input : styles.input}
+              maxRows={inputMaxRows}
               value={draft} onChange={setDraft} onSubmit={submit} onEscape={editing?.onCancel}
               disabled={disabled}
               onFiles={onFiles}
               label="Message"
               placeholder={composerPlaceholder}
               triggers={triggers}
-            />
+            >
+              {!mobile && (
+                <ComposerResizeHandle
+                  composerRef={rootRef}
+                  inputRef={messageInputRef}
+                  manualHeightPx={manualHeightPx}
+                  disabled={disabled}
+                  onHeightChange={setManualHeightPx}
+                  className={styles.resizeHandle}
+                />
+              )}
+            </ComposerInput>
           )}
           sendButton={editing !== undefined
             ? <Button label={sendWaiting ? 'Sending…' : editing.submitLabel ?? 'Replace message'} variant="primary" size="md" isIconOnly icon={sendIcon}

@@ -217,6 +217,7 @@ export function NewTrackForm({
             {...(drawer === undefined ? {} : { drawer })}
             input={(
               <ComposerInput
+                maxRows={32}
                 label={TASK_LABEL}
                 placeholder={placeholder}
                 disabled={submitting || locked}

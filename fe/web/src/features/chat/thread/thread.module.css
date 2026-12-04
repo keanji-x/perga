@@ -359,11 +359,87 @@
     flex: none;
     min-inline-size: 0;
     padding: 0 var(--nc-card-inset, var(--space-2)) var(--nc-card-inset, var(--space-2));
+    --nc-composer-input-max-h: min(38dvh, 16.5rem);
+    --nc-composer-manual-cap: min(65dvh, calc(100dvh - 14rem));
   }
 
   [data-nc-embedded-reading] .composer { --nc-card-inset: var(--space-0); }
   .composer:focus-visible { outline: none; }
 
+  /* Context-aware auto-grow ceilings: keep split companion panes balanced and give centered empty drafts room to breathe. */
+  [data-nc-drawer-split] .composer {
+    --nc-composer-input-max-h: min(22dvh, 8.25rem);
+    --nc-composer-manual-cap: min(34dvh, 14rem);
+  }
+
+  [data-nc-centered-footer] .composer {
+    --nc-composer-input-max-h: min(42dvh, 22rem);
+  }
+
+  .input {
+    position: relative;
+  }
+
+  .composer:not([data-nc-composer-resized]) .input [data-nc-composer-editor] {
+    max-block-size: min(var(--nc-composer-input-max-h), var(--nc-composer-host-max-h, 100dvh));
+  }
+
+  .composer[data-nc-composer-resized] .input [data-nc-composer-editor] {
+    block-size: min(var(--nc-composer-manual-h, var(--nc-composer-input-max-h)), var(--nc-composer-host-max-h, var(--nc-composer-manual-cap)));
+    max-block-size: min(var(--nc-composer-manual-h, var(--nc-composer-input-max-h)), var(--nc-composer-host-max-h, var(--nc-composer-manual-cap)));
+  }
+
+  /* Top-edge vertical drag splitter anchored inside the composer well above the editable,
+     leaving attachment strips, asks drawers, command alerts, and headers unobstructed. */
+  .resizeHandle {
+    position: absolute;
+    inset-block-start: -10px;
+    inset-inline: var(--space-1);
+    z-index: var(--z-raised);
+    block-size: 10px;
+    cursor: row-resize;
+    touch-action: none;
+  }
+
+  .resizeHandle:focus-visible {
+    outline: none;
+  }
+
+  .resizeHandle[aria-disabled='true'] {
+    pointer-events: none;
+    cursor: default;
+  }
+
+  .composer:has([data-nc-composer-header]) .resizeHandle {
+    inset-block-start: -8px;
+    block-size: 8px;
+  }
+
+  .resizeHandle::after {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-start: 50%;
+    inline-size: var(--space-6);
+    block-size: 3px;
+    border-radius: var(--radius-pill);
+    translate: -50% 0;
+    content: "";
+  }
+
+  :where(.composer:is([data-nc-composer-overflow], [data-nc-composer-resized])) .resizeHandle::after {
+    background: var(--hairline);
+  }
+
+  .resizeHandle:hover::after {
+    inline-size: var(--space-8);
+    background: var(--hairline-strong);
+  }
+
+  .resizeHandle:focus-visible::after,
+  .resizeHandle[data-nc-resizing]::after {
+    inline-size: var(--space-8);
+    background: var(--accent);
+  }
   .queueSend {
     font: var(--type-metadata);
     font-weight: var(--weight-medium);

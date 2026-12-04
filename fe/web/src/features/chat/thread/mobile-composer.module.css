@@ -82,7 +82,10 @@
     font-size: var(--font-step-3-size);
     line-height: var(--font-step-3-line);
   }
-  .input [data-nc-composer-editor] { min-block-size: 1lh; }
+  .input [data-nc-composer-editor] {
+    min-block-size: 1lh;
+    max-block-size: min(28dvh, calc(var(--space-6) * 4));
+  }
   .input > [aria-hidden='true'] { inset-inline: var(--space-1); }
 
   .options {

@@ -392,6 +392,7 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
         className={styles.stack}
         style={gridRows === undefined ? undefined : { gridTemplateRows: gridRows }}
         data-nc-drawer-stack=""
+        data-nc-drawer-split={!compact && primaryPresent && companionPresent ? '' : undefined}
         data-nc-drawer-resizable={width !== undefined && parentResizeGroup === null && stackActive ? '' : undefined}
       >
         <div ref={primaryCellRef} className={`${styles.cell} ${styles.primaryCell}`} hidden={!primaryPresent}>
