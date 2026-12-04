@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Perga.AgentKit;
 using Perga.Contracts;
@@ -12,6 +14,29 @@ namespace Perga.Host.IntegrationTests;
 public sealed class CodexInstanceSettingsTests
 {
     private static readonly InteropPrincipal.Human Human = new();
+
+    [Fact]
+    public async Task HostBindsSettingsFromThePergaCodexSection()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-codex-section-");
+        try
+        {
+            await using var host = new IsolatedPergaHostFactory(directory.FullName,
+                configureHost: builder => builder.ConfigureAppConfiguration((_, config) =>
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["Perga:Codex:DefaultReasoningEffort"] = "high",
+                        ["Perga:Codex:RequireFullAccess"] = "true"
+                    })));
+            var kernel = host.Services.GetRequiredService<KernelOptions>();
+            Assert.Equal("high", kernel.CodexDefaultReasoningEffort);
+            Assert.True(kernel.CodexRequireFullAccess);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public async Task InstanceSettingsSetTheCodexCatalogAndLaunchDefaults()
@@ -174,7 +199,7 @@ public sealed class CodexInstanceSettingsTests
 
     private static void ConfigureDefaults(PergaHostOptions options)
     {
-        options.CodexDefaultReasoningEffort = "high";
-        options.CodexRequireFullAccess = true;
+        options.Codex.DefaultReasoningEffort = "high";
+        options.Codex.RequireFullAccess = true;
     }
 }

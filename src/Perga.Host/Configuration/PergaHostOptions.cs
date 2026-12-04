@@ -31,6 +31,12 @@ public sealed class ExecutionTargetOptions
 public enum AuthIngressMode { Direct, Proxied }
 public enum AuthCookieSecurePolicy { Auto, Always }
 
+public sealed class CodexHostOptions
+{
+    public string? DefaultReasoningEffort { get; set; }
+    public bool RequireFullAccess { get; set; }
+}
+
 public sealed class PergaHostOptions
 {
     public const string SectionName = "Perga";
@@ -92,8 +98,7 @@ public sealed class PergaHostOptions
 
     public string DefaultProvider { get; set; } = "codex";
     public string? DefaultModel { get; set; }
-    public string? CodexDefaultReasoningEffort { get; set; }
-    public bool CodexRequireFullAccess { get; set; }
+    public CodexHostOptions Codex { get; set; } = new();
     public Dictionary<string, string> ProviderExecutables { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string? OarNodeExecutablePath { get; set; }
     public string? OarBridgeScriptPath { get; set; }
