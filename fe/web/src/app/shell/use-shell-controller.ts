@@ -123,7 +123,7 @@ export function useShellController({
   const activeAreaId = routeAreaId ?? workspace.tracks.find((track) => track.id === routeTrackId)?.areaId;
   const liveActiveArea = areas.find((area) => area.id === activeAreaId);
 
-  // Both track mutations need the area id to invalidate the right list, and the
+  // Track mutations need the area id to invalidate the right list, and the
   // rail only knows track ids; the workspace read already has the mapping.
   const areaIdOf = (trackId: string): string | undefined =>
     workspace.tracks.find((track) => track.id === trackId)?.areaId;
@@ -229,6 +229,12 @@ export function useShellController({
     await trackMutations.setPinned(trackId, areaId, pinned, nowMs ?? Date.now());
   };
 
+  const closeTrack = async (trackId: string) => {
+    const areaId = areaIdOf(trackId);
+    if (areaId === undefined) return;
+    await trackMutations.patch(trackId, areaId, { closed: true });
+  };
+
   const deleteTrack = async (trackId: string, signal: AbortSignal) => {
     const areaId = areaIdOf(trackId);
     if (areaId === undefined) return;
@@ -278,6 +284,7 @@ export function useShellController({
     openNewTrack,
     deleteArea,
     setTrackPinned,
+    closeTrack,
     deleteTrack,
     mobileTrackActions,
     requestCreateArea,

@@ -155,6 +155,7 @@ export function AppShell({
           onDeleteArea={controller.deleteArea}
           onNewTrack={controller.openNewTrack}
           onSetPinned={controller.setTrackPinned}
+          onCloseTrack={controller.closeTrack}
           onDeleteTrack={controller.deleteTrack}
           onOpenSettings={onOpenSettings}
           onOpenPlugins={onOpenPlugins}
