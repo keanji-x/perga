@@ -74,6 +74,7 @@ public partial interface IPergaKernel : IAsyncDisposable
     Task<TrackDto> PatchTrackAsync(string trackId, PatchTrackRequest req, CancellationToken ct = default);
     Task<TrackDto> RenameTrackAsync(string trackId, string callerSessionId, string newTitle, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
     Task<TrackDto> CloseTrackAsync(string trackId, string callerSessionId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
+    Task<TrackDto> CloseChildTrackAsync(string childTrackId, InteropPrincipal.Session authorization, CancellationToken ct);
     Task DeleteTrackAsync(string trackId, CancellationToken ct = default);
 
     // Workspace Files & VCS Diff
@@ -904,6 +905,16 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
 
     public Task<TrackDto> CloseTrackAsync(string trackId, string callerSessionId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null) =>
         Actors.GetOrActivate(trackId).CloseTrackBySessionAsync(callerSessionId, ct, authorization);
+
+    public async Task<TrackDto> CloseChildTrackAsync(string childTrackId, InteropPrincipal.Session authorization, CancellationToken ct)
+    {
+        var parent = Actors.GetOrActivate(authorization.TrackId);
+        await parent.AuthorizeChildTrackCloseAsync(authorization, ct).ConfigureAwait(false);
+        var child = await _store.GetTrackAsync(childTrackId, ct).ConfigureAwait(false);
+        if (child is null || child.Id == authorization.TrackId || child.OriginTrackId != authorization.TrackId)
+            throw KernelException.Forbidden("Only direct child Tracks can be closed from another Track.");
+        return await Actors.GetOrActivate(child.Id).CloseFromParentAsync(parent, authorization, ct).ConfigureAwait(false);
+    }
 
     public async Task DeleteTrackAsync(string trackId, CancellationToken ct = default)
     {

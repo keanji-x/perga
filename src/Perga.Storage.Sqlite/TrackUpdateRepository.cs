@@ -24,6 +24,10 @@ internal sealed class TrackUpdateRepository
     public Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null) =>
         UpdateTrackCoreAsync(track, null, evt, ct, writeData: writeData, beforeWrite: beforeWrite);
 
+    public Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
+        CancellationToken ct, Action? beforeWrite) =>
+        UpdateTrackCoreAsync(child, null, trackEvent, ct, beforeWrite: beforeWrite, parentReport: report);
+
     public Task<IReadOnlyDictionary<string, TaskSettlementResult>> UpdateTrackTemplateAndEmitAsync(TrackDto track, string? templateSnapshot, EventEnvelopeDto evt, CancellationToken ct, bool writeData = false, TrackFlowUpdate? flow = null, TemplateReportSeed? reportSeed = null, Action? beforeWrite = null) =>
         UpdateTrackCoreAsync(track, templateSnapshot, evt, ct, replaceTemplateSnapshot: true, writeData, flow, reportSeed, beforeWrite);
 
@@ -146,7 +150,7 @@ internal sealed class TrackUpdateRepository
         return settled;
     }
 
-    private Task<IReadOnlyDictionary<string, TaskSettlementResult>> UpdateTrackCoreAsync(TrackDto track, string? templateSnapshot, EventEnvelopeDto? evt, CancellationToken ct, bool replaceTemplateSnapshot = false, bool writeData = false, TrackFlowUpdate? flow = null, TemplateReportSeed? reportSeed = null, Action? beforeWrite = null)
+    private Task<IReadOnlyDictionary<string, TaskSettlementResult>> UpdateTrackCoreAsync(TrackDto track, string? templateSnapshot, EventEnvelopeDto? evt, CancellationToken ct, bool replaceTemplateSnapshot = false, bool writeData = false, TrackFlowUpdate? flow = null, TemplateReportSeed? reportSeed = null, Action? beforeWrite = null, ParentReportCloseEntry? parentReport = null)
     {
         ArgumentNullException.ThrowIfNull(track);
         _context.EnsureInitialized();
@@ -170,7 +174,7 @@ internal sealed class TrackUpdateRepository
                         throw KernelException.Conflict($"Data revision conflict: expected {expectedRev}, but the track data was modified concurrently.");
                 }
 
-                await conn.ExecuteAsync(
+                var updatedTrack = await conn.ExecuteAsync(
                     new CommandDefinition(
                         """
                         UPDATE tracks
@@ -188,11 +192,13 @@ internal sealed class TrackUpdateRepository
                             pinned_at_ms = @PinnedAtMs,
                             sort_order = @SortOrder,
                             updated_at_ms = @UpdatedAtMs
-                        WHERE id = @Id;
+                        WHERE id = @Id
+                          AND (@OriginTrackId IS NULL OR (origin_track_id = @OriginTrackId AND closed_at_ms IS NULL));
                         """,
                         new
                         {
                             track.Id,
+                            OriginTrackId = parentReport?.TrackId,
                             track.AreaId,
                             track.Title,
                             track.Cwd,
@@ -211,6 +217,8 @@ internal sealed class TrackUpdateRepository
                         },
                         transaction: tx,
                         cancellationToken: innerCt)).ConfigureAwait(false);
+                if (parentReport is not null && updatedTrack != 1)
+                    throw KernelException.Conflict("Child Track state or origin changed before closing.");
 
                 var settled = flow is not null
                     ? await CommitTrackFlowInternalAsync(conn, tx, track, flow.ExpectedRev, flow.Tasks,
@@ -239,6 +247,10 @@ internal sealed class TrackUpdateRepository
                     await _reportRepository.SaveReportInternalAsync(conn, tx, track.Id, reportSeed.Document,
                         reportSeed.CompressedBlocks, reportSeed.AuthorSessionId, "Seed template report", reportSeed.Event,
                         innerCt, requireBlankReport: reportSeed.RequireBlankReport, requireNextRevision: true).ConfigureAwait(false);
+                if (parentReport is not null)
+                    await _reportRepository.SaveReportInternalAsync(conn, tx, parentReport.TrackId, parentReport.Document,
+                        parentReport.CompressedBlocks, parentReport.AuthorSessionId, "Close child Track", parentReport.Event,
+                        innerCt, requireNextRevision: true).ConfigureAwait(false);
                 return settled;
             },
             ct);

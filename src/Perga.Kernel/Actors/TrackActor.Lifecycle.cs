@@ -123,35 +123,87 @@ public sealed partial class TrackActor
     }
 
     public Task<TrackDto> CloseTrackBySessionAsync(string callerSessionId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null) =>
+        CloseTrackCoreAsync(() =>
+        {
+            RequireMcpAuthorizationCore(authorization);
+            RequireGovernanceSessionCore(callerSessionId, KernelMcpToolNames.TrackClose);
+            return Task.CompletedTask;
+        }, ct);
+
+    internal Task AuthorizeChildTrackCloseAsync(InteropPrincipal.Session authorization, CancellationToken ct) =>
+        EnqueueAsync(async _ =>
+        {
+            await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+            RequireChildCloseLeadCore(authorization);
+        }, ct);
+
+    internal Task<TrackDto> CloseFromParentAsync(TrackActor parent, InteropPrincipal.Session authorization, CancellationToken ct) =>
+        CloseTrackCoreAsync(() =>
+        {
+            if (_track.OriginTrackId != parent.TrackId)
+                throw KernelException.Forbidden("Only direct child Tracks can be closed from another Track.");
+            return parent.AuthorizeChildTrackCloseAsync(authorization, ct);
+        }, ct, (next, evt) => parent._reports.AppendChildTrackCloseAsync(next, evt, authorization));
+
+    private void RequireChildCloseLeadCore(InteropPrincipal.Session authorization)
+    {
+        RequireMcpAuthorizationCore(authorization);
+        var caller = RequireGovernanceSessionCore(authorization.SessionId, KernelMcpToolNames.TrackClose);
+        if (caller.Id != _track.LeadSessionId)
+            throw KernelException.Forbidden("Only the current Track Lead can close a child Track.");
+    }
+
+    private Task<TrackDto> CloseTrackCoreAsync(Func<Task> authorize, CancellationToken ct,
+        Func<TrackDto, EventEnvelopeDto, Task>? saveWithParentReport = null) =>
         RunWithMailboxReservationAsync(
             reserve: async () =>
             {
                 await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
-                RequireMcpAuthorizationCore(authorization);
-                RequireGovernanceSessionCore(callerSessionId, "track_close");
+                await authorize().ConfigureAwait(false);
                 RequireTrackCanClose();
-                if (_closingTrack || _deletingTrack) throw KernelException.Conflict("Track teardown is already in progress.");
                 ct.ThrowIfCancellationRequested();
+                if (saveWithParentReport is not null && _track.ClosedAtMs is not null)
+                    return PresentTrackCore();
+                if (_closingTrack || _deletingTrack) throw KernelException.Conflict("Track teardown is already in progress.");
                 _closingTrack = true;
-                foreach (var sessionId in _sessions.Keys) RevokeSessionRuntime(sessionId);
-                return true;
+                if (saveWithParentReport is null)
+                    foreach (var sessionId in _sessions.Keys) RevokeSessionRuntime(sessionId);
+                return null;
             },
-            run: async _ =>
+            run: async alreadyClosed =>
             {
+                if (alreadyClosed is not null) return alreadyClosed;
                 await _taskCoordinator.CancelAllInFlightTasksAsync("Track closed.", ct).ConfigureAwait(false);
                 return await EnqueueAsync(async _ =>
                 {
+                    // The web menu can close this Track while task cancellation is running.
+                    if (saveWithParentReport is not null && _track.ClosedAtMs is not null)
+                        return PresentTrackCore();
+
                     var now = NowMs();
-                    _track = _track with { ClosedAtMs = _track.ClosedAtMs ?? now, UpdatedAtMs = now };
+                    var next = _track with { ClosedAtMs = _track.ClosedAtMs ?? now, UpdatedAtMs = now };
+                    var evt = CreateTrackUpdatedEventCore(next, now);
+                    if (saveWithParentReport is null)
+                    {
+                        await _eventHub.EnsureInitializedFromStoreAsync(_store, CancellationToken.None).ConfigureAwait(false);
+                        await _store.UpdateTrackAndEmitAsync(next, evt, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // Only child-to-parent mailbox calls are used for this transaction.
+                        await saveWithParentReport(next, evt).ConfigureAwait(false);
+                    }
+
+                    _track = next;
                     SetApprovalAdmissionClosed(true, stopPendingTurns: true);
-                    await EmitTrackUpdatedCoreAsync(now, CancellationToken.None).ConfigureAwait(false);
                     CloseTrackRuntimesCore();
+                    await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, CancellationToken.None).ConfigureAwait(false);
                     return PresentTrackCore();
                 }, CancellationToken.None).ConfigureAwait(false);
             },
-            release: _ =>
+            release: alreadyClosed =>
             {
-                _closingTrack = false;
+                if (alreadyClosed is null) _closingTrack = false;
                 return Task.CompletedTask;
             });
 
@@ -323,16 +375,19 @@ public sealed partial class TrackActor
 
     private async Task EmitTrackUpdatedCoreAsync(long now, CancellationToken ct)
     {
-        var evt = new EventEnvelopeDto(
-            EventId: null,
-            AreaId: _track.AreaId,
-            TrackId: TrackId,
-            Kind: KernelEventKinds.TrackUpdated,
-            Payload: JsonHelpers.ToElement(PresentTrackCore()),
-            CreatedAtMs: now);
+        var evt = CreateTrackUpdatedEventCore(_track, now);
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
         await _store.UpdateTrackAndEmitAsync(_track, evt, ct).ConfigureAwait(false);
         await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, ct).ConfigureAwait(false);
     }
+
+    private EventEnvelopeDto CreateTrackUpdatedEventCore(TrackDto track, long now) =>
+        new(
+            EventId: null,
+            AreaId: track.AreaId,
+            TrackId: TrackId,
+            Kind: KernelEventKinds.TrackUpdated,
+            Payload: JsonHelpers.ToElement(TemplatePresentation.Project(track, _policy, _policyVm)),
+            CreatedAtMs: now);
 
 }

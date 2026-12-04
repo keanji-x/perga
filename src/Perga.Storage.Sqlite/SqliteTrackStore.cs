@@ -323,6 +323,10 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     public Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null) =>
         _trackUpdateRepository.UpdateTrackAndEmitAsync(track, evt, ct, writeData, beforeWrite);
 
+    public Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
+        CancellationToken ct, Action? beforeWrite) =>
+        _trackUpdateRepository.CloseChildTrackAndAppendReportAsync(child, trackEvent, report, ct, beforeWrite);
+
     public Task<IReadOnlyDictionary<string, TaskSettlementResult>> UpdateTrackTemplateAndEmitAsync(TrackDto track, string? templateSnapshot, EventEnvelopeDto evt, CancellationToken ct, bool writeData = false, TrackFlowUpdate? flow = null, TemplateReportSeed? reportSeed = null, Action? beforeWrite = null) =>
         _trackUpdateRepository.UpdateTrackTemplateAndEmitAsync(track, templateSnapshot, evt, ct, writeData, flow, reportSeed, beforeWrite);
 

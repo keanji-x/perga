@@ -60,7 +60,7 @@ internal sealed class ReportRepository
         if (requireBlankReport && (previousBlocks.Count != 0 || !string.IsNullOrWhiteSpace(previous.Comment)))
             throw KernelException.Conflict("Cannot seed a non-empty report.");
         if ((requireBlankReport || requireNextRevision) && report.DocRev != checked(previous.DocRev + 1))
-            throw KernelException.Conflict("Report revision changed before seeding.");
+            throw KernelException.Conflict("Report revision changed before saving.");
         var beforeBlocks = SqliteJsonUpcaster.CompressReportBlocksZstd(previousBlocks);
         await conn.ExecuteAsync(
             new CommandDefinition(

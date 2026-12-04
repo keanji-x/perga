@@ -10,6 +10,29 @@ afterEach(() => {
   document.getElementById('root')?.remove();
 });
 
+it('opens a closed child Track from its closure record in the parent report', async () => {
+  await page.viewport(1280, 850);
+  const parent = fixtureTrack('project', { areaId: 'project-area' });
+  const child = fixtureTrack('trk_review', {
+    areaId: parent.areaId, originTrackId: parent.id, closedAtMs: Date.parse('2026-12-05T12:00:00Z'),
+    title: 'Review [archive]',
+  });
+  const report = fixtureReport('Closed [Review \\[archive\\]](perga://wave/trk_review) · 2026-12-05 12:00:00 UTC');
+  const { router } = renderDailyFixture({ initial: '/track/project', reply: ({ path }) => {
+    if (path === '/api/v1/tracks/project')
+      return { status: 200, statusText: 'OK', body: fixtureSnapshot(parent, [], report) };
+    if (path === '/api/v1/tracks/trk_review')
+      return { status: 200, statusText: 'OK', body: fixtureSnapshot(child, [], fixtureReport('Review findings')) };
+    return undefined;
+  } });
+
+  const record = page.getByRole('button', { name: 'Review [archive]', exact: true });
+  await expect.element(record).toBeVisible();
+  await record.click();
+  await expect.poll(() => router.state.location.pathname).toBe('/track/trk_review');
+  await expect.element(page.getByText('Review findings', { exact: true })).toBeVisible();
+});
+
 it.each([
   { width: 1280, explicitWidget: true },
   { width: 390, explicitWidget: false },

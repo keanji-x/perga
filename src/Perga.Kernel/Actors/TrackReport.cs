@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Perga.AgentKit;
 using Perga.Contracts;
@@ -234,6 +235,38 @@ public sealed partial class TrackActor
             return message.EndsWith(suffix, StringComparison.Ordinal) ? message[..^suffix.Length] : message;
         }
 
+        public Task AppendChildTrackCloseAsync(TrackDto child, EventEnvelopeDto trackEvent, InteropPrincipal.Session authorization) =>
+            actor.EnqueueAsync(async _ =>
+            {
+                actor.RequireChildCloseLeadCore(authorization);
+                var label = string.IsNullOrWhiteSpace(child.Title) ? child.Id : child.Title;
+                var title = Regex.Replace(label.ReplaceLineEndings(" "),
+                    @"[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]", @"\$&");
+                var closedAt = DateTimeOffset.FromUnixTimeMilliseconds(trackEvent.CreatedAtMs);
+                var markdown = FormattableString.Invariant(
+                    $"Closed [{title}](perga://wave/{Uri.EscapeDataString(child.Id)}) · {closedAt:yyyy-MM-dd HH:mm:ss} UTC");
+                var commit = actor._reportEngine.ApplyCommit(_report, CreateReadAnchor(),
+                    [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Prose, markdown, null)], null);
+                var reportEvent = CreateReportUpdatedEventCore(commit, actor.NowMs());
+                var update = new ParentReportCloseEntry(actor.TrackId, commit.NextDocument,
+                    actor._reportEngine.CompressZstd(commit.NextDocument.Blocks), authorization.SessionId, reportEvent);
+
+                await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, CancellationToken.None).ConfigureAwait(false);
+                await actor._store.CloseChildTrackAndAppendReportAsync(child, trackEvent, update, CancellationToken.None,
+                    actor.CaptureMcpWriteFenceCore(authorization)).ConfigureAwait(false);
+                _report = commit.NextDocument;
+            }, CancellationToken.None);
+
+        private EventEnvelopeDto CreateReportUpdatedEventCore(ReportCommitResult commit, long now) =>
+            new(EventId: null, AreaId: actor._track.AreaId, TrackId: actor.TrackId, Kind: KernelEventKinds.ReportUpdated,
+                Payload: JsonHelpers.ToElement(new
+                {
+                    docRev = commit.NextDocument.DocRev,
+                    summary = commit.NextDocument.Summary,
+                    changes = commit.Changes
+                }),
+                CreatedAtMs: now);
+
         private async Task<ReportReadResult> FinalizeReportCommitCoreAsync(
             ReportCommitResult commitResult,
             string authorSessionId,
@@ -246,19 +279,7 @@ public sealed partial class TrackActor
         {
             var now = actor.NowMs();
             var compressedBlocks = actor._reportEngine.CompressZstd(commitResult.NextDocument.Blocks);
-            var reportPayload = JsonHelpers.ToElement(new
-            {
-                docRev = commitResult.NextDocument.DocRev,
-                summary = commitResult.NextDocument.Summary,
-                changes = commitResult.Changes
-            });
-            var reportEvt = new EventEnvelopeDto(
-                EventId: null,
-                AreaId: actor._track.AreaId,
-                TrackId: actor.TrackId,
-                Kind: KernelEventKinds.ReportUpdated,
-                Payload: reportPayload,
-                CreatedAtMs: now);
+            var reportEvt = CreateReportUpdatedEventCore(commitResult, now);
 
             await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
             await actor._store.SaveReportAsync(

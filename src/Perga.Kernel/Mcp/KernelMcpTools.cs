@@ -266,8 +266,9 @@ public static class KernelMcpCatalog
                 Schema("""{"type":"object","required":["inputs"],"properties":{"inputs":{"type":"object"}}}"""), localIdempotentWrite),
             new(KernelMcpToolNames.TrackSet, "Apply a templateId, local template package path, or JSON/.perga.js source with inputs. Seeding an empty Report returns reportAnchor ready for report_commit. Use dryRun to preview or clear to detach while keeping the report (Track Lead only).",
                 Schema("""{"type":"object","properties":{"templateId":{"type":"string","minLength":1},"source":{"type":"string","minLength":1},"path":{"type":"string","minLength":1,"description":"Package directory or template file inside the local Track workspace. Selecting a subdirectory's template.perga.js or template.perga.json packs its parent directory. Workspace-root and custom-named template files load standalone."},"inputs":{"type":"object"},"dryRun":{"type":"boolean"},"clear":{"type":"boolean"},"resetData":{"type":"boolean","description":"Initialize fresh template data, or clear stored data when used with clear: true."},"seedReport":{"type":"boolean","description":"Seed an empty report. Defaults to true when the report is empty and the template provides initial Markdown."}}}"""), localWrite),
-            new(KernelMcpToolNames.TrackClose, "Close the current track and cancel active tasks (governance only).",
-                Schema("""{"type":"object","properties":{}}"""), localDestructive),
+            new(KernelMcpToolNames.TrackClose, "Close the current Track and cancel active tasks (governance only). " +
+                "The current Track Lead can specify a direct child Track ID and record the closure in the current Track's report.",
+                Schema("""{"type":"object","additionalProperties":false,"properties":{"trackId":{"type":"string","minLength":1,"description":"Direct child Track to close. Omit to close the current Track."}}}"""), localDestructive),
             new(KernelMcpToolNames.TaskDone, "Submit completed work for the bound task with optional neutral outcome (ok|attention|blocked) and summary, and trigger gate verification (contract subagent only).",
                 Schema("""{"type":"object","properties":{"outcome":{"enum":["ok","attention","blocked"],"description":"Domain-neutral business outcome. Defaults to 'ok'."},"summary":{"type":"string","description":"Concise settlement summary."},"result":{}}}"""), localWrite),
             new(KernelMcpToolNames.TaskFail, "Report failure for the bound task (contract subagent only).",
@@ -743,7 +744,11 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.TrackClose:
             {
-                var res = await kernel.CloseTrackAsync(caller.TrackId, caller.SessionId, ct, authorization).ConfigureAwait(false);
+                RejectUnknownArgs(args, ToolSchema(toolName));
+                var target = OptionalNonBlankStringArg(args, ["trackId"]);
+                var res = target is null
+                    ? await kernel.CloseTrackAsync(caller.TrackId, caller.SessionId, ct, authorization).ConfigureAwait(false)
+                    : await kernel.CloseChildTrackAsync(target, authorization, ct).ConfigureAwait(false);
                 return JsonHelpers.ToElement(res);
             }
 
