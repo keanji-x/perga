@@ -14,16 +14,11 @@ internal static class MemoryMarkdown
     internal static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     internal static (byte[] Bytes, MemoryFile File) Prepare(
-        MemoryRef reference, MemoryPutRequest request, bool validateTags, bool validateSources)
+        MemoryRef reference, MemoryPutRequest request, IReadOnlyList<string>? preservedSources)
     {
         var title = RequireLine(request.Title, "Title", 80);
         var summary = RequireLine(request.Summary, "Summary", 140);
-        var tags = validateTags
-            ? NormalizeTags(ValidateList(request.Tags, "Tags", 8, 32, nonEmpty: true))
-            : request.Tags ?? [];
-        var sources = validateSources
-            ? ValidateList(request.Sources, "Sources", 16, 128, nonEmpty: false)
-            : request.Sources ?? [];
+        var sources = request.Sources is { } suppliedSources ? ValidateSources(suppliedSources) : preservedSources ?? [];
         if (request.Body is null)
             throw new MemoryValidationException("A Markdown body is required.");
 
@@ -32,12 +27,12 @@ internal static class MemoryMarkdown
             if (Utf8.GetByteCount(request.Body) > MaxFileBytes)
                 throw new MemoryValidationException($"The Markdown body exceeds {MaxFileBytes} UTF-8 bytes.");
 
-            var content = MemoryFrontmatter.Write(title, summary, request.Pinned, tags, sources) + request.Body;
+            var content = MemoryFrontmatter.Write(title, summary, request.Pinned, sources) + request.Body;
             var bytes = Utf8.GetBytes(content);
             if (bytes.Length > MaxFileBytes)
                 throw new MemoryValidationException($"The Markdown file including frontmatter exceeds {MaxFileBytes} UTF-8 bytes.");
 
-            var meta = new MemoryEntryMeta(reference, title, summary, request.Pinned, tags, sources, 0, Hash(bytes));
+            var meta = new MemoryEntryMeta(reference, title, summary, request.Pinned, sources, 0, Hash(bytes));
             return (bytes, new MemoryFile(new MemoryEntry(meta, content), request.Body, bytes.Length));
         }
         catch (EncoderFallbackException)
@@ -60,8 +55,7 @@ internal static class MemoryMarkdown
 
         var frontmatter = MemoryFrontmatter.Read(content, out var body);
         var (title, summary) = FallbackMetadata(reference.Key, body, frontmatter);
-        var meta = new MemoryEntryMeta(reference, title, summary, frontmatter.Pinned,
-            NormalizeTags(frontmatter.Tags), frontmatter.Sources.AsReadOnly(),
+        var meta = new MemoryEntryMeta(reference, title, summary, frontmatter.Pinned, frontmatter.Sources.AsReadOnly(),
             new DateTimeOffset(updatedAtUtc).ToUnixTimeMilliseconds(), Hash(bytes));
         return new MemoryFile(new MemoryEntry(meta, content), body, bytes.Length);
     }
@@ -175,27 +169,20 @@ internal static class MemoryMarkdown
         return value.Trim();
     }
 
-    private static IReadOnlyList<string> ValidateList(
-        IReadOnlyList<string>? values, string label, int maxCount, int maxLength, bool nonEmpty)
+    private static IReadOnlyList<string> ValidateSources(IReadOnlyList<string> sources)
     {
-        if (values is null)
-            return [];
-        if (values.Count > maxCount)
-            throw new MemoryValidationException($"{label} can contain at most {maxCount} values.");
+        const int maxCount = 16;
+        const int maxLength = 128;
+        if (sources.Count > maxCount)
+            throw new MemoryValidationException($"Sources can contain at most {maxCount} values.");
 
-        var result = new List<string>(values.Count);
-        foreach (var value in values)
+        var result = new List<string>(sources.Count);
+        foreach (var source in sources)
         {
-            if (value is null || (nonEmpty && string.IsNullOrWhiteSpace(value)) || value.Length > maxLength || !value.All(IsLineCharacter))
-                throw new MemoryValidationException($"Each {label.ToLowerInvariant()} value must fit on one line of at most {maxLength} characters.");
-            result.Add(value);
+            if (source is null || source.Length > maxLength || !source.All(IsLineCharacter))
+                throw new MemoryValidationException($"Each sources value must fit on one line of at most {maxLength} characters.");
+            result.Add(source);
         }
         return result.AsReadOnly();
     }
-
-    private static IReadOnlyList<string> NormalizeTags(IEnumerable<string> tags) =>
-        Array.AsReadOnly(tags.Select(tag => CleanLine(tag).ToLowerInvariant())
-            .Where(tag => tag.Length > 0)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray());
 }

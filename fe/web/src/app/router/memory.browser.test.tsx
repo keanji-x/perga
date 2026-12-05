@@ -87,7 +87,7 @@ function renderMemory(initial = '/area/project-area/memory') {
       }), [lead], report));
     }
     if (request.path === `/api/v1/tracks/${trackId}/views`) {
-      const meta = { summary: 'Separate summary', tags: ['review'], sources: ['Review handbook'], updatedAtMs };
+      const meta = { summary: 'Separate summary', sources: ['Review handbook'], updatedAtMs };
       return sessionReply({ templateId: 'memory', views: {
         pinned: { kind: 'pinned', entries: [
           { ...meta, ref: `${scope}/releases`, title: 'Release checklist', body: '## Subheading\n\nRun **smoke tests** before tagging.' },
@@ -140,7 +140,7 @@ it.each([
   const pinned = body.element().closest('article');
   expect(pinned?.querySelector('h3')?.textContent).toBe('Release checklist');
   expect(pinned?.querySelector('code')?.textContent).toBe(reference);
-  expect(pinned?.textContent).toContain('review');
+  expect(pinned?.querySelector('footer')?.textContent).toContain('Review handbook');
   expect(pinned?.textContent).toContain('Separate summary');
   expect(pinned?.querySelector('time')?.dateTime).toBe(date);
   expect(report.getByText('Follow all steps in the runbook.', { exact: true }).all()).toHaveLength(1);

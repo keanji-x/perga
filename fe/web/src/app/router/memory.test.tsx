@@ -55,7 +55,7 @@ function renderMemory(initial = '/area/project-area/memory', staleBinding = fals
       }), [lead], report));
     }
     if (request.path === uri + '/views') {
-      const meta = { summary: '', tags: [], sources: [], updatedAtMs: Date.UTC(2026, 10, 24) };
+      const meta = { summary: '', sources: [], updatedAtMs: Date.UTC(2026, 10, 24) };
       return sessionReply({
         templateId: 'memory', views: {
           pinned: { kind: 'pinned', entries: [{ ...meta, ...(isArea

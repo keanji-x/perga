@@ -1,4 +1,4 @@
-/** @typedef {{ ref: string, title: string, summary: string, pinned: boolean, tags: string[], sources: string[], body: string, updatedAtMs: number }} MemoryEntry */
+/** @typedef {{ ref: string, title: string, summary: string, pinned: boolean, sources: string[], body: string, updatedAtMs: number }} MemoryEntry */
 
 /** @param {number} bytes */
 function formatBytes(bytes) {
