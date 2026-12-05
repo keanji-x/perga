@@ -192,9 +192,25 @@ public sealed partial class TrackActor
                 return;
             }
 
-            foreach (var spawn in _tasks.Where(task => task.Kind == "flow_track" && FlowConstants.IsFlowTask(task) &&
-                task is { Status: TaskRunStatus.Running, ArchivedAtMs: null } && !HasActiveRun(task.Id)).ToArray())
-                await actor.StartFlowTrackRunCoreAsync(spawn, ct).ConfigureAwait(false);
+            foreach (var flowTask in _tasks.Where(task =>
+                task.Kind is "flow_track" or "flow_compact" or "flow_mail" &&
+                FlowConstants.IsFlowTask(task) &&
+                task is { Status: TaskRunStatus.Running, ArchivedAtMs: null } &&
+                !HasActiveRun(task.Id)).ToArray())
+            {
+                switch (flowTask.Kind)
+                {
+                    case "flow_track":
+                        await actor.StartFlowTrackRunCoreAsync(flowTask, ct).ConfigureAwait(false);
+                        break;
+                    case "flow_compact":
+                        await actor.StartFlowCompactRunCoreAsync(flowTask, ct).ConfigureAwait(false);
+                        break;
+                    case "flow_mail":
+                        await actor.StartFlowMailRunCoreAsync(flowTask, ct).ConfigureAwait(false);
+                        break;
+                }
+            }
 
             MountedWorkspace? mounted = null;
             if (actor.WorkspaceReady && !HasCanceledRunStillSettling())
@@ -219,6 +235,18 @@ public sealed partial class TrackActor
                     if (task.Kind == "flow_track" && FlowConstants.IsFlowTask(task))
                     {
                         await actor.StartFlowTrackRunCoreAsync(task, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (task.Kind == "flow_compact" && FlowConstants.IsFlowTask(task))
+                    {
+                        await actor.StartFlowCompactRunCoreAsync(task, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (task.Kind == "flow_mail" && FlowConstants.IsFlowTask(task))
+                    {
+                        await actor.StartFlowMailRunCoreAsync(task, ct).ConfigureAwait(false);
                         continue;
                     }
 
@@ -428,7 +456,7 @@ public sealed partial class TrackActor
                         UpdatedAtMs = now
                     } : previousSession with
                     {
-                        Status = "idle", NativeThreadId = null, ContextUsage = null,
+                        Status = "idle", NativeThreadId = null, ContextUsage = null, ContextUsageBinding = null,
                         Provider = isFlowFreshEpoch ? workerProvider : previousSession.Provider,
                         Model = isFlowFreshEpoch ? (route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider)) : previousSession.Model,
                         ReasoningEffort = isFlowFreshEpoch ? ReadTaskReasoningEffort(task) : (ReadTaskReasoningEffort(task) ?? previousSession.ReasoningEffort),

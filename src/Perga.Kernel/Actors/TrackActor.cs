@@ -23,6 +23,7 @@ public sealed partial class TrackActor : IAsyncDisposable
 {
     private readonly ITrackStore _store;
     private readonly IFlowTrackSpawner _flowTrackSpawner;
+    private readonly IFlowCrossTrackActions _flowCrossTrackActions;
     private readonly IReportDocEngine _reportEngine;
     private readonly IPolicyVm _policyVm;
     private readonly ITemplateCatalog _templateCatalog;
@@ -76,6 +77,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         string trackId,
         ITrackStore store,
         IFlowTrackSpawner flowTrackSpawner,
+        IFlowCrossTrackActions flowCrossTrackActions,
         IReportDocEngine reportEngine,
         IPolicyVm policyVm,
         ITemplateCatalog templateCatalog,
@@ -97,6 +99,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         _turnRunner = new SessionTurnRunner(this);
         _store = store;
         _flowTrackSpawner = flowTrackSpawner;
+        _flowCrossTrackActions = flowCrossTrackActions;
         _scheduleCronEvaluator = scheduleCronEvaluator;
         _memoryContext = memoryContext ?? NoMemoryContextProvider.Instance;
         _flowFileStore = new TrackFlowFileStore(options);

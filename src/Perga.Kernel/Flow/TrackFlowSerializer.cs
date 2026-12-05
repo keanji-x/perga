@@ -151,6 +151,12 @@ public static class TrackFlowSerializer
         if (!string.IsNullOrWhiteSpace(action.Cwd)) obj["cwd"] = action.Cwd;
         if (!string.IsNullOrWhiteSpace(action.WorkspaceDriver)) obj["workspaceDriver"] = action.WorkspaceDriver;
         if (!string.IsNullOrWhiteSpace(action.ExecutionTargetId)) obj["executionTargetId"] = action.ExecutionTargetId;
+        if (!string.IsNullOrWhiteSpace(action.TrackId)) obj["trackId"] = action.TrackId;
+        if (!string.IsNullOrWhiteSpace(action.MinIdle)) obj["minIdle"] = action.MinIdle;
+        if (action.MinContextUsageRatio is { } minRatio) obj["minContextUsageRatio"] = minRatio;
+        if (!string.IsNullOrWhiteSpace(action.ToTrackId)) obj["toTrackId"] = action.ToTrackId;
+        if (!string.IsNullOrWhiteSpace(action.Summary)) obj["summary"] = action.Summary;
+        if (!string.IsNullOrWhiteSpace(action.Body)) obj["body"] = action.Body;
         return obj;
     }
 }

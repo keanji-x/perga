@@ -31,7 +31,7 @@ internal sealed class BootRecoveryRepository
                                   SELECT 1 FROM tasks task
                                   WHERE task.track_id = tr.id
                                     AND task.status IN ('running', 'verifying')
-                                    AND task.kind NOT IN ('flow_watch', 'flow_track')
+                                    AND task.kind NOT IN ('flow_watch', 'flow_track', 'flow_compact', 'flow_mail')
                               )
                               OR EXISTS (
                                   SELECT 1 FROM session_turns t
@@ -78,7 +78,7 @@ internal sealed class BootRecoveryRepository
                             outcome_summary = CASE WHEN block_id = 'flow:' || task_key AND json_type(context_json, '$.flowNode') IS 'true' THEN 'The host stopped during this task.' ELSE outcome_summary END,
                             finished_at_ms = COALESCE(finished_at_ms, @NowMs),
                             updated_at_ms = @NowMs
-                        WHERE status IN ('running', 'verifying') AND kind NOT IN ('flow_watch', 'flow_track');
+                        WHERE status IN ('running', 'verifying') AND kind NOT IN ('flow_watch', 'flow_track', 'flow_compact', 'flow_mail');
                         """,
                         new { NowMs = nowMs },
                         transaction: tx,

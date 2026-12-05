@@ -484,18 +484,26 @@ public sealed partial class TrackActor
             var active = start.Active;
             var sessionId = active.SessionId;
             var currentSession = actor.RequireSessionCore(sessionId);
+            var boundThreadId = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId ?? currentSession.NativeThreadId;
             if (active.MatchesSessionConfiguration(currentSession))
             {
                 if (outcome.FinalUsage is { } usage)
                     currentSession = actor.ApplyContextUsageCore(currentSession, active.AgentSession, active.ContextBinding,
-                        outcome.FinalUsageRevision, usage, endNow);
+                        outcome.FinalUsageRevision, usage, endNow, boundThreadId);
                 currentSession = actor.ApplyTrailingContextUsageCore(currentSession, active.AgentSession, active.ContextBinding,
-                    outcome.CompletedPromptId, endNow);
+                    outcome.CompletedPromptId, endNow, boundThreadId);
+                if (boundThreadId is not null &&
+                    currentSession.ContextUsage is not null &&
+                    currentSession.ContextUsageBinding is { NativeThreadId: null } binding &&
+                    actor.IsCurrentContextBindingCore(currentSession, active.AgentSession, active.ContextBinding))
+                {
+                    currentSession = currentSession with { ContextUsageBinding = binding with { NativeThreadId = boundThreadId } };
+                }
             }
 
             var updatedSession = currentSession with
             {
-                NativeThreadId = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId ?? currentSession.NativeThreadId,
+                NativeThreadId = boundThreadId,
                 Status = outcome.Status == "unknown" ? "unknown" : "idle",
                 UnknownReason = outcome.Status == "unknown" ? (actor._runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" : active.Control.StopTimedOut ? "stop_timeout" : "stream_lost") : null,
                 UnknownTurnId = outcome.Status == "unknown" ? active.TurnDto.Id : null,

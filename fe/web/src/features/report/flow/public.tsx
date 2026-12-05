@@ -390,6 +390,9 @@ export function ReportFlowBlock({
         const whenRule = formatWhenRule(activeNode, titleById);
         const status = activeNode.status === 'running' && visual === 'running' ? null : flowStateLabel(activeNode);
         const childTrackId = activeNode.childTrackId;
+        const targetTrackId = activeNode.targetTrackId;
+        const linkedTrackId = childTrackId ?? targetTrackId;
+        const linkedTrackLabel = childTrackId != null ? 'Open child track' : 'Open target track';
 
         return (
           <article className={styles.detailArticle} aria-label={activeNode.title}>
@@ -441,11 +444,11 @@ export function ReportFlowBlock({
                     <span className={styles.contextReuseHint}>Reuses context</span>
                   </>
                 )}
-                {childTrackId != null && onOpenTrack !== undefined && (
+                {linkedTrackId != null && onOpenTrack !== undefined && (
                   <>
                     <span className={styles.metaSep} aria-hidden="true">·</span>
-                    <button type="button" className={styles.childTrackButton} onClick={() => { onOpenTrack(childTrackId); }}>
-                      Open child track
+                    <button type="button" className={styles.childTrackButton} onClick={() => { onOpenTrack(linkedTrackId); }}>
+                      {linkedTrackLabel}
                     </button>
                   </>
                 )}
@@ -468,6 +471,10 @@ export function ReportFlowBlock({
 
             {!hasOutcomeSummary && activeNode.prompt != null && activeNode.prompt.trim() !== '' && (
               <Prose density="compact"><p>{text(activeNode.prompt)}</p></Prose>
+            )}
+
+            {!hasOutcomeSummary && activeNode.mailSummary != null && activeNode.mailSummary.trim() !== '' && (
+              <Prose density="compact"><p>{text(activeNode.mailSummary)}</p></Prose>
             )}
 
             {activeNode.watchProgress != null && (
@@ -531,6 +538,8 @@ export function ReportFlowBlock({
                     const ts = formatFlowTimestamp(item.archivedAtMs) ?? '—';
                     const modelDisplay = item.model ?? (item.sessionId != null ? 'Worker' : '—');
                     const childTrackId = item.childTrackId;
+                    const archivedTrackId = childTrackId ?? item.targetTrackId;
+                    const archivedTrackLabel = childTrackId != null ? 'Open child track' : 'Open target track';
                     return (
                       <tr key={`${item.id}-${item.archivedAtMs}`}>
                         <td>
@@ -538,10 +547,10 @@ export function ReportFlowBlock({
                           {item.outcomeSummary != null && item.outcomeSummary.trim() !== '' && (
                             <div className={styles.archiveSummary}>{text(item.outcomeSummary)}</div>
                           )}
-                          {childTrackId != null && onOpenTrack !== undefined && (
+                          {archivedTrackId != null && onOpenTrack !== undefined && (
                             <button type="button" className={styles.childTrackButton}
-                              aria-label={`Open child track from ${item.title}`} onClick={() => { onOpenTrack(childTrackId); }}>
-                              Open child track
+                              aria-label={`${archivedTrackLabel} from ${item.title}`} onClick={() => { onOpenTrack(archivedTrackId); }}>
+                              {archivedTrackLabel}
                             </button>
                           )}
                         </td>

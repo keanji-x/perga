@@ -205,5 +205,7 @@ export function formatDoKindLabel(doKind: FlowNodeProjection['doKind']): string 
     case 'wake': return 'Wake';
     case 'watch': return 'Watch';
     case 'track': return 'Spawn track';
+    case 'compact': return 'Compact';
+    case 'mail': return 'Send mail';
   }
 }
