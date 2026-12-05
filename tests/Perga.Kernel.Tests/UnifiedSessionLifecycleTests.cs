@@ -503,6 +503,92 @@ public sealed class UnifiedSessionLifecycleTests
     }
 
     [Theory]
+    [InlineData("human", false)]
+    [InlineData("lead", false)]
+    [InlineData("parent-history", false)]
+    [InlineData("parent-canceled-wait", false)]
+    [InlineData("parent-turn-items", true)]
+    [InlineData("parent-last-turn", true)]
+    public async Task ChildTurnEndWakeIsDismissedOnlyWhenParentObservesTurn(string reader, bool dismisses)
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var parent = (await ctx.Kernel.CreateSessionAsync(trackId, new(), "parent", Human, default)).Receipt.Session;
+        var parentRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.AgentRuntime.TurnScript = (s, _, ct) => s.LaunchSpec.StateKey == parent.Id
+            ? Hold(parentRelease.Task, ct) : Completed();
+        var leadCaller = reader == "lead"
+            ? await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!))
+            : null;
+        await ctx.Kernel.SendSessionMessageAsync(parent.Id, new(Content: "parent", RequestKey: "parent"), Human, default);
+        try
+        {
+            await WaitForPage(ctx, parent.Id, p => p.Activity?.Text == "started");
+            var parentCaller = await ctx.AuthorizeAsync(ctx.RuntimeCaller(parent.Id));
+            var child = (await ctx.Kernel.CreateSessionAsync(trackId, new(Prompt: "child", NotifyParent: "turn_end"),
+                "child", parentCaller, default)).Receipt.Session;
+            var completed = await WaitForPage(ctx, child.Id, p => p.LastTurn?.Status == "completed" && p.ActiveTurn is null);
+            var turnId = completed.LastTurn!.Id;
+            var turnItems = completed.Items.Where(item => item.TurnId == turnId).ToArray();
+            async Task<TrackWake> ReadWakeAsync() => Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, default),
+                wake => wake.CoalesceKey == "turn:" + turnId && wake.TargetSessionId == parent.Id);
+
+            Assert.Equal(TrackWakeStates.Pending, (await ReadWakeAsync()).State);
+            if (reader == "parent-canceled-wait")
+            {
+                var childRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                ctx.AgentRuntime.TurnScript = (_, _, ct) => Hold(childRelease.Task, ct);
+                try
+                {
+                    await ctx.Kernel.SendSessionMessageAsync(child.Id, new(Content: "continue", RequestKey: "continue"), Human, default);
+                    await WaitForPage(ctx, child.Id, p => p.Activity?.Text == "started");
+                    var actor = ctx.Kernel.Actors.GetOrActivate(trackId);
+                    using var cancellation = new CancellationTokenSource();
+                    var read = actor.GetSessionItemsAsync(child.Id, new(WaitMs: 10_000), parentCaller, cancellation.Token);
+                    await actor.EnqueueAsync(_ => Task.CompletedTask);
+                    Assert.False(read.IsCompleted);
+                    cancellation.Cancel();
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+                    Assert.Equal(TrackWakeStates.Pending, (await ReadWakeAsync()).State);
+                }
+                finally
+                {
+                    childRelease.TrySetResult();
+                }
+                return;
+            }
+
+            var caller = reader switch
+            {
+                "human" => Human,
+                "lead" => leadCaller!,
+                _ => parentCaller
+            };
+            var query = reader switch
+            {
+                "parent-history" => new SessionReadQuery(BeforeId: turnItems.Min(item => item.Id)),
+                "parent-turn-items" => new SessionReadQuery(BeforeId: turnItems.Max(item => item.Id) + 1),
+                "parent-last-turn" => new SessionReadQuery(AfterId: turnItems.Max(item => item.Id)),
+                _ => new SessionReadQuery()
+            };
+            var page = await ctx.Kernel.GetSessionItemsAsync(child.Id, query, caller: caller, default);
+            Assert.Equal(turnId, page.LastTurn?.Id);
+            Assert.Equal(reader is not ("parent-history" or "parent-last-turn"), page.Items.Any(item => item.TurnId == turnId));
+            var wake = await ReadWakeAsync();
+            Assert.Equal(dismisses ? TrackWakeStates.Dropped : TrackWakeStates.Pending, wake.State);
+            Assert.Equal(dismisses ? TrackWakeReasons.ObservedByParent : null, wake.Reason);
+        }
+        finally
+        {
+            parentRelease.TrySetResult();
+        }
+
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(dismisses ? 1 : 2, ctx.Store.GetTurnsForSession(parent.Id).Count);
+    }
+
+    [Theory]
     [InlineData("approve")]
     [InlineData("deny")]
     public async Task ApprovalDeliveryAbortsWhenCallerStopsDuringAudit(string option)

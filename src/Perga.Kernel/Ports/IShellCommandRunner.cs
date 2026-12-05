@@ -130,7 +130,9 @@ public sealed class ProcessShellCommandRunner : IShellCommandRunner
             psi.ArgumentList.Add(request.Command);
         }
 
-        ChildProcessEnvironment.Apply(psi, ChildProcessEnvironment.Capture());
+        var environment = ChildProcessEnvironment.Capture();
+        ChildProcessEnvironment.AppendLocalUserToolchainPaths(environment);
+        ChildProcessEnvironment.Apply(psi, environment);
         if (request.Environment is not null)
         {
             foreach (var kvp in request.Environment)

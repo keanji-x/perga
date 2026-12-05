@@ -27,30 +27,65 @@ public sealed partial class TrackActor
         return new(active.TurnDto.Id, snapshot.Sequence, snapshot.Reset, snapshot.Events, snapshot.Text, snapshot.TextTruncated);
     }
 
-    public async Task<SessionItemsPageDto> GetSessionItemsAsync(string sessionId, SessionReadQuery query,
+    public Task<SessionItemsPageDto> GetSessionItemsAsync(string sessionId, SessionReadQuery query,
+        InteropPrincipal caller, CancellationToken ct) =>
+        ReadSessionItemsAsync(sessionId, query, caller, ct);
+
+    private async Task<SessionItemsPageDto> ReadSessionItemsAsync(string sessionId, SessionReadQuery query,
         InteropPrincipal caller, CancellationToken ct)
     {
         await using var events = _eventHub.Subscribe(TrackId);
-        Task<SessionItemsPageDto> Read() => ReadSessionItemsAsync(sessionId, query, caller, ct);
-        var page = await Read().ConfigureAwait(false);
-        bool Waiting() => query.ActivityTurnId is { } turnId && query.AfterSequence is { } sequence
-            ? page.ActiveTurn?.Id == turnId && page.Activity is { Reset: false } activity && activity.Sequence <= sequence
-            : page.State is "running" or "stopping" or "compacting" or "unknown";
-        if (query.WaitMs <= 0 || !Waiting()) return page;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(Math.Min(query.WaitMs, 10_000));
-        while (Waiting())
+        var page = await ReadSessionItemsPageAsync(sessionId, query, caller, ct).ConfigureAwait(false);
+        if (ShouldWaitForSessionItems(query, page))
         {
-            EventEnvelopeDto evt;
-            try { evt = await events.Reader.ReadAsync(timeout.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return await Read().ConfigureAwait(false); }
-            var relevant = evt.Payload.TryGetProperty("sessionId", out var target) && target.GetString() == sessionId ||
-                evt.Kind == KernelEventKinds.SessionUpdated && evt.Payload.TryGetProperty("id", out var id) && id.GetString() == sessionId ||
-                evt.Kind == KernelEventKinds.AskChanged;
-            if (relevant) return await Read().ConfigureAwait(false);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Math.Min(query.WaitMs, 10_000));
+            while (true)
+            {
+                EventEnvelopeDto evt;
+                try { evt = await events.Reader.ReadAsync(timeout.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
+                var relevant = evt.Payload.TryGetProperty("sessionId", out var target) && target.GetString() == sessionId ||
+                    evt.Kind == KernelEventKinds.SessionUpdated && evt.Payload.TryGetProperty("id", out var id) && id.GetString() == sessionId ||
+                    evt.Kind == KernelEventKinds.AskChanged;
+                if (relevant) break;
+            }
+            page = await ReadSessionItemsPageAsync(sessionId, query, caller, ct).ConfigureAwait(false);
         }
+
+        if (caller is InteropPrincipal.Session parent &&
+            string.Equals(page.Session.ParentSessionId, parent.SessionId, StringComparison.Ordinal) &&
+            page.Session.NotifyParent == "turn_end")
+        {
+            var observedTurnIds = new HashSet<string>(
+                page.Items.Where(item => item.TurnId is not null).Select(item => item.TurnId!),
+                StringComparer.Ordinal);
+            if (query.BeforeId is null && page.LastTurn is { } lastTurn && lastTurn.Id != page.ActiveTurn?.Id)
+                observedTurnIds.Add(lastTurn.Id);
+            // A turn can settle between the snapshot and the wake update.
+            observedTurnIds.ExceptWith(page.Turns?.Where(turn => turn.Status is "queued" or "running").Select(turn => turn.Id) ?? []);
+            if (observedTurnIds.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    await EnqueueAsync(_ => DropObservedTurnWakesCoreAsync(parent.SessionId, observedTurnIds, ct), ct)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !_actorShutdownCts.IsCancellationRequested)
+                {
+                    System.Diagnostics.Trace.TraceWarning("Best-effort dismissal of observed turn wakes failed on track {0}: {1}", TrackId, ex);
+                }
+            }
+        }
+
         return page;
     }
+
+    private static bool ShouldWaitForSessionItems(SessionReadQuery query, SessionItemsPageDto page) =>
+        query.WaitMs > 0 && (query.ActivityTurnId is { } turnId && query.AfterSequence is { } sequence
+            ? page.ActiveTurn?.Id == turnId && page.Activity is { Reset: false } activity && activity.Sequence <= sequence
+            : page.State is "running" or "stopping" or "compacting" or "unknown");
 
     public async Task<SessionMessageReceipt> SendSessionMessageAsync(string sessionId, SendSessionMessageRequest request,
         InteropPrincipal caller, CancellationToken ct)
@@ -307,7 +342,7 @@ public sealed partial class TrackActor
             SourceSessionId: request.SourceSessionId);
     }
 
-    private Task<SessionItemsPageDto> ReadSessionItemsAsync(string sessionId, SessionReadQuery query,
+    private Task<SessionItemsPageDto> ReadSessionItemsPageAsync(string sessionId, SessionReadQuery query,
         InteropPrincipal principal, CancellationToken ct)
     {
         return EnqueueAsync(async _ =>
@@ -346,6 +381,20 @@ public sealed partial class TrackActor
                 AttachmentsSupported: ReadAttachmentSupportCore(session),
                 Turns: pageTurns, McpHealth: open is null ? null : ReadMcpHealthCore(sessionId, open));
         }, ct);
+    }
+
+    private async Task DropObservedTurnWakesCoreAsync(string parentSessionId, HashSet<string> observedTurnIds,
+        CancellationToken ct)
+    {
+        const string turnKeyPrefix = "turn:";
+        var wakes = await _store.TrackWakes.ListAsync(TrackId, ct).ConfigureAwait(false);
+        var observed = wakes.Where(wake => wake.State == TrackWakeStates.Pending &&
+            wake.Kind == TrackWakeKinds.TaskSettled && wake.TargetSessionId == parentSessionId &&
+            wake.CoalesceKey is { } key && key.StartsWith(turnKeyPrefix, StringComparison.Ordinal) &&
+            observedTurnIds.Contains(key[turnKeyPrefix.Length..])).ToArray();
+        if (observed.Length > 0)
+            await _store.TrackWakes.MarkDroppedAsync(observed, TrackWakeReasons.ObservedByParent, null, CancellationToken.None)
+                .ConfigureAwait(false);
     }
 
     private async Task<AgentSessionDto> CompactSessionAsync(string sessionId, CancellationToken ct = default, InteropPrincipal? principal = null, int? expectedEpoch = null)

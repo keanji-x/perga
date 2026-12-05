@@ -62,6 +62,25 @@ public sealed class TrackWakeStoreTests
     }
 
     [Fact]
+    public async Task ParentObservationDropsPendingWakeButLeavesClaimedWakeDelivering()
+    {
+        await using var h = await SeedAsync();
+        var wakes = h.Store.TrackWakes;
+        await wakes.EnqueueAsync(Wake(TrackWakeKinds.TaskSettled, key: "turn:claimed"), default);
+        await wakes.EnqueueAsync(Wake(TrackWakeKinds.TaskSettled, key: "turn:pending"), default);
+        var observed = await wakes.ListAsync("trk_1", default);
+        var claimed = Assert.Single(await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 1, default));
+        Assert.Equal(observed[0].Id, claimed.Id);
+
+        await wakes.MarkDroppedAsync(observed, TrackWakeReasons.ObservedByParent, null, default);
+
+        var rows = await wakes.ListAsync("trk_1", default);
+        Assert.Equal((TrackWakeStates.Delivering, null), (rows[0].State, rows[0].Reason));
+        Assert.Equal((TrackWakeStates.Dropped, TrackWakeReasons.ObservedByParent), (rows[1].State, rows[1].Reason));
+        Assert.Empty(await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 1, default));
+    }
+
+    [Fact]
     public async Task CoalesceIsAppendOnlyAndCancelOnlyAffectsPending()
     {
         await using var h = await SeedAsync();

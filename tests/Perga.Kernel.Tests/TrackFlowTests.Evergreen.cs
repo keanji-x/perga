@@ -131,6 +131,56 @@ public sealed partial class TrackFlowTests
     }
 
     [Theory]
+    [InlineData("EEG", FlowOutcome.Ok)]
+    [InlineData("EEPEEG", FlowOutcome.Ok)]
+    [InlineData("EEE", FlowOutcome.Blocked)]
+    public async Task PrWatchRetriesConsecutiveProbeExceptions(string probes, FlowOutcome expected)
+    {
+        var clock = new ControllableTimeProvider();
+        var attempts = 0;
+        var forge = new FakeGitHubForgeService
+        {
+            OnGetPrChecks = (_, pr) => probes[Interlocked.Increment(ref attempts) - 1] switch
+            {
+                'E' => throw new IOException("transient forge failure"),
+                'P' => new PrChecksStatus(pr, "sha", false, false, []),
+                _ => new PrChecksStatus(pr, "sha", true, true, [new("ci", "completed", "success", null)])
+            }
+        };
+        await using var ctx = new KernelTestContext(timeProvider: clock, gitHubForgeService: forge);
+        var trackId = (await ctx.CreateDefaultTrackAsync()).TrackSnap.Track.Id;
+        var commit = await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 0, Human, content: """
+            {"rev":0,"nodes":[{"id":"watch","do":{"kind":"watch","prChecks":115,"interval":"5s"}}]}
+            """);
+        Assert.True(commit.Ok, JsonSerializer.Serialize(commit.Diagnostics));
+
+        var consecutiveErrors = 0;
+        foreach (var probe in probes[..^1])
+        {
+            consecutiveErrors = probe == 'E' ? consecutiveErrors + 1 : 0;
+            var detail = probe == 'E'
+                ? $"Transient probe error ({consecutiveErrors}/3): transient forge failure"
+                : "Waiting for checks on PR #115...";
+            var nextPoll = clock.GetUtcNow() + TimeSpan.FromSeconds(5);
+            await WaitUntilAsync(async () =>
+            {
+                var projection = (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection;
+                Assert.Empty(projection.Archived);
+                return Assert.Single(projection.Nodes).WatchProgress?.Detail == detail && clock.HasTimerDueAt(nextPoll);
+            });
+            clock.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+        var watch = Assert.Single(await ctx.Kernel.ListTasksAsync(trackId));
+        Assert.Equal(expected, watch.Outcome);
+        Assert.Equal(expected == FlowOutcome.Blocked
+            ? "Watch probe error after 3 consecutive failures: transient forge failure"
+            : "PR #115 all 1 checks passed.", watch.OutcomeSummary);
+        Assert.Equal(probes.Length, attempts);
+    }
+
+    [Theory]
     [InlineData(0, "ok")]
     [InlineData(2, "attention")]
     public async Task WatchWithDefaultRunDependencyWakesLeadOnlyForUnhandledOutcome(int exitCode, string outcome)

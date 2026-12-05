@@ -11,6 +11,8 @@ namespace Perga.Kernel.Actors;
 
 public sealed partial class TrackActor
 {
+    private const int MaxConsecutiveWatchProbeErrors = 3;
+
     private async Task StartFlowTrackRunCoreAsync(TaskDto task, CancellationToken ct)
     {
         var admission = _options.DispatchAdmission.TryEnter();
@@ -354,6 +356,7 @@ public sealed partial class TrackActor
         CancellationToken ct)
     {
         var timeoutAtMs = watchState.Progress.TimeoutAtMs ?? long.MaxValue;
+        var consecutiveProbeErrors = 0;
         try
         {
             if (watchState.Progress.LastCheckedAtMs is { } lastCheck)
@@ -385,10 +388,29 @@ public sealed partial class TrackActor
                                     .ConfigureAwait(false)
                                 : await EvaluateCmdProbeAsync(cmd!, workspaceCwd, progress, checkNow, budget, probe.Token)
                                     .ConfigureAwait(false);
+                            consecutiveProbeErrors = 0;
                         }
                         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
                         {
                             break;
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException && !_actorShutdownCts.IsCancellationRequested)
+                        {
+                            consecutiveProbeErrors++;
+                            if (consecutiveProbeErrors < MaxConsecutiveWatchProbeErrors)
+                            {
+                                progress = progress with
+                                {
+                                    LastCheckedAtMs = checkNow,
+                                    Detail = $"Transient probe error ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}): {ex.Message}"
+                                };
+                            }
+                            else
+                            {
+                                outcome = FlowOutcome.Blocked;
+                                summary = $"Watch probe error after {consecutiveProbeErrors} consecutive failures: {ex.Message}";
+                                progress = progress with { LastCheckedAtMs = checkNow, Detail = ex.Message };
+                            }
                         }
                     }
                 }
