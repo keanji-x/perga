@@ -657,7 +657,7 @@ public sealed partial class TrackActor
                 FinishedAtMs = now,
                 UpdatedAtMs = now
             };
-            var wakePrompt = outcome == FlowOutcome.Blocked || (watchState.Repeat && outcome == FlowOutcome.Attention)
+            var wakePrompt = !TrackFlowReconciler.HasMatchingDownstreamNode(_flowSpec, settled)
                 ? $"Flow watch node '{settled.TaskKey}' settled as {FlowConstants.FormatOutcome(outcome)}: {summary}"
                 : null;
             await _taskCoordinator.PersistAndEmitTaskSettlementCoreAsync(settled, now, CancellationToken.None, wakePrompt: wakePrompt, suppressDefaultWake: wakePrompt is null)

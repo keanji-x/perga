@@ -271,8 +271,8 @@ public sealed partial class TrackFlowTests
         }
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
 
-        var turn = Assert.Single(ctx.Store.GetTurnsForSession(snapshot.Track.LeadSessionId!));
-        AssertSuperseded(Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, default)), turn.Id);
+        Assert.Single(ctx.Store.GetTurnsForSession(snapshot.Track.LeadSessionId!));
+        Assert.Empty(await ctx.Store.TrackWakes.ListAsync(trackId, default));
         Assert.Single(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs), input => input.Prompt.WithoutReportState() == "Watch settled");
     }
 

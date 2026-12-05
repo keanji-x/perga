@@ -4,6 +4,7 @@ using Perga.Contracts;
 using Perga.Kernel.Flow;
 using Perga.Kernel.Ports;
 using Perga.Kernel.Tests.Fakes;
+using Perga.VcsKit;
 
 namespace Perga.Kernel.Tests;
 
@@ -102,6 +103,104 @@ public sealed partial class TrackFlowTests
             node => Assert.Equal(2, node.RunCount));
         Assert.Equal(new[] { "probe", "work", "tail", "probe", "work", "tail" },
             ctx.CommandRunner.ExecutedCommands.Select(command => command.Command));
+    }
+
+    [Theory]
+    [InlineData(true, "ok", "PR #115 all 1 checks passed.")]
+    [InlineData(false, "attention", "PR #115 check failed: ci")]
+    public async Task StandalonePrWatchWakesLeadOnce(bool green, string outcome, string summary)
+    {
+        var forge = new FakeGitHubForgeService
+        {
+            OnGetPrChecks = (_, pr) => new PrChecksStatus(pr, "sha", true, green,
+                [new CheckRunSummary("ci", "completed", green ? "success" : "failure", null)])
+        };
+        await using var ctx = new KernelTestContext(gitHubForgeService: forge);
+        var (_, snap) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snap.Track.Id;
+        var commit = await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 0, Human, content: """
+            {"rev":0,"nodes":[{"id":"watch","do":{"kind":"watch","prChecks":115}}]}
+            """);
+        Assert.True(commit.Ok, JsonSerializer.Serialize(commit.Diagnostics));
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+
+        var watch = Assert.Single((await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Archived);
+        Assert.Equal(outcome, watch.Outcome);
+        var lead = Assert.Single(ctx.AgentRuntime.OpenedSessions, s => s.LaunchSpec.StateKey == snap.Track.LeadSessionId);
+        Assert.Contains($"Flow watch node 'watch' settled as {outcome}: {summary}", Assert.Single(lead.RecordedInputs).Prompt);
+    }
+
+    [Theory]
+    [InlineData(0, "ok")]
+    [InlineData(2, "attention")]
+    public async Task WatchWithDefaultRunDependencyWakesLeadOnlyForUnhandledOutcome(int exitCode, string outcome)
+    {
+        await using var ctx = new KernelTestContext();
+        ctx.CommandRunner.Handler = (request, _) => Task.FromResult(request.Command == "probe"
+            ? new ShellCommandResult(exitCode, "", "", false, 1)
+            : new ShellCommandResult(0, """{"ready":true}""", "", false, 1));
+        var (_, snap) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snap.Track.Id;
+        // A successful run with `into` writes its output without waking Lead on its own.
+        var commit = await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 0, Human, content: """
+            {"rev":0,"nodes":[
+              {"id":"watch","do":{"kind":"watch","cmd":"probe"}},
+              {"id":"worker","when":{"after":["watch"]},"do":{"kind":"run","cmd":"work","into":{}}}
+            ]}
+            """);
+        Assert.True(commit.Ok, JsonSerializer.Serialize(commit.Diagnostics));
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+
+        var archived = (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Archived;
+        Assert.Equal(outcome, Assert.Single(archived, node => node.Id == "watch").Outcome);
+        var leadInputs = ctx.AgentRuntime.OpenedSessions.Where(s => s.LaunchSpec.StateKey == snap.Track.LeadSessionId)
+            .SelectMany(s => s.RecordedInputs);
+        if (exitCode == 0)
+        {
+            Assert.Equal("ok", Assert.Single(archived, node => node.Id == "worker").Outcome);
+            Assert.Empty(leadInputs);
+        }
+        else
+        {
+            Assert.DoesNotContain(ctx.CommandRunner.ExecutedCommands, command => command.Command == "work");
+            Assert.Contains("Flow watch node 'watch' settled as attention:", Assert.Single(leadInputs).Prompt);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, "ok")]
+    [InlineData(2, "attention")]
+    [InlineData(75, "blocked")]
+    public async Task WatchWithAnyOutcomeWakeRunsOnlyTheExplicitWake(int exitCode, string outcome)
+    {
+        var clock = new ControllableTimeProvider();
+        await using var ctx = new KernelTestContext(timeProvider: clock);
+        ctx.CommandRunner.Handler = (_, _) => Task.FromResult(new ShellCommandResult(exitCode, "", "", false, 1));
+        var (_, snap) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snap.Track.Id;
+        var commit = await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 0, Human, content: """
+            {"rev":0,"nodes":[
+              {"id":"watch","do":{"kind":"watch","cmd":"probe","interval":"5s","timeout":"10s"}},
+              {"id":"notify","when":{"after":[{"node":"watch","on":"any"}]},
+               "do":{"kind":"wake","session":"lead","prompt":"Review the watch outcome."}}
+            ]}
+            """);
+        Assert.True(commit.Ok, JsonSerializer.Serialize(commit.Diagnostics));
+        if (exitCode == 75)
+        {
+            var nextProbe = clock.GetUtcNow().AddSeconds(5);
+            await WaitUntilAsync(() => Task.FromResult(clock.HasTimerDueAt(nextProbe)));
+            clock.Advance(TimeSpan.FromSeconds(10));
+        }
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+
+        var archived = (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Archived;
+        Assert.Equal(outcome, Assert.Single(archived, node => node.Id == "watch").Outcome);
+        Assert.Equal("ok", Assert.Single(archived, node => node.Id == "notify").Outcome);
+        Assert.DoesNotContain(await ctx.Store.TrackWakes.ListAsync(trackId, default),
+            wake => wake.Kind == TrackWakeKinds.TaskSettled);
+        var lead = Assert.Single(ctx.AgentRuntime.OpenedSessions, s => s.LaunchSpec.StateKey == snap.Track.LeadSessionId);
+        Assert.Contains("Review the watch outcome.", Assert.Single(lead.RecordedInputs).Prompt);
     }
 
     [Fact]
