@@ -18,8 +18,9 @@ public sealed partial class PergaKernelService
         long? expectedFlowRev,
         InteropPrincipal caller,
         CancellationToken ct = default,
-        string? content = null) =>
-        Actors.GetOrActivate(trackId).CommitFlowAsync(dryRun, expectedFlowRev, caller, ct, content);
+        string? content = null,
+        JsonElement? opsJson = null) =>
+        Actors.GetOrActivate(trackId).CommitFlowAsync(dryRun, expectedFlowRev, caller, ct, content, opsJson);
 
     public Task<TrackComputeSnapshot> ReadTrackComputeAsync(
         string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null) =>

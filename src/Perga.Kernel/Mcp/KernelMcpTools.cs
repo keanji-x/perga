@@ -266,8 +266,9 @@ public static class KernelMcpCatalog
                 }}
                 """), readOnlyLocal),
             new(KernelMcpToolNames.FlowCommit,
-                "Validate and commit a flow JSON draft supplied as content or read from the Host's flow.json (Lead only).\n" +
+                "Validate and commit a Flow from ordered ops, full JSON content, or the Host's flow.json (Lead only).\n" +
                 "Cheatsheet:\n" +
+                "- ops: [{ op:'upsert', node }] adds or replaces a full node; { op:'cancel', id } cancels a node; { op:'remove', id } removes a terminal or canceled node. Requires expectedFlowRev and is mutually exclusive with content.\n" +
                 "- Root: { rev, nodes: [{ id, title?, source?, when?, do, canceled? }] }\n" +
                 "- when (omit = run once immediately): { after: [\"id\" | { node, on?: ok|attention|blocked|any }], on? } | { cron, tz?, maxOccurrences? } | { at: ISO-8601 }\n" +
                 "- do.kind='run': { kind:'run', prompt, session?:'new'|'ses_...', role?, access?, provider?, model?, reasoningEffort?, permissionMode?, gate?, acceptance? } OR { kind:'run', cmd }. Use provider_list for supported reasoning efforts and permission modes. Reused sessions preserve their configured mode and must match any explicit effort or permissionMode (read_only reuse of an elevated static session requires an explicit matching permissionMode); for new workers, omitted permissionMode inherits from Lead on read_write runs and uses the provider default on read_only runs.\n" +
@@ -278,7 +279,17 @@ public static class KernelMcpCatalog
                 "- Reusing an existing ses_... preserves NativeThreadId & context.\n" +
                 "- Set canceled:true before removing active nodes, cron nodes, or repeating watches. Terminal orphan one-shot nodes are archived by background GC.\n" +
                 "- Pass dryRun:true first to inspect plan diff & diagnostics with zero side effects.",
-                Schema("""{"type":"object","additionalProperties":false,"properties":{"dryRun":{"type":"boolean","description":"Validate the draft and return the plan diff. Defaults to false."},"expectedFlowRev":{"type":"integer","minimum":0,"description":"Expected committed revision. Defaults to the draft rev."},"content":{"type":["string","null"],"description":"Flow JSON text. Omit to read the Host's flow.json."}}}"""), localWrite),
+                Schema("""
+                {"type":"object","additionalProperties":false,"properties":{
+                  "dryRun":{"type":"boolean","description":"Validate the proposed Flow and return the plan diff. Defaults to false."},
+                  "expectedFlowRev":{"type":"integer","minimum":0,"description":"Expected committed revision. Required with ops. Otherwise defaults to the draft rev."},
+                  "content":{"type":["string","null"],"description":"Full Flow JSON text. Omit both content and ops to read the Host's flow.json."},
+                  "ops":{"type":"array","minItems":1,"items":{"oneOf":[
+                    {"type":"object","additionalProperties":false,"required":["op","node"],"properties":{"op":{"const":"upsert"},"node":{"type":"object"}}},
+                    {"type":"object","additionalProperties":false,"required":["op","id"],"properties":{"op":{"enum":["cancel","remove"]},"id":{"type":"string","minLength":1}}}
+                  ]}}
+                }}
+                """), localWrite),
             new(KernelMcpToolNames.TaskCancel, "Cancel a task and stop any active execution (task parent or Track Lead).",
                 Schema("""{"type":"object","required":["taskKey"],"properties":{"taskKey":{"type":"string"},"reason":{"type":"string"}}}"""), localWrite),
             new(KernelMcpToolNames.MailSend, "Wake the recipient Lead by specifying exactly one of toTrackId or replyToMailId (a message in your inbox). Governance only.",
@@ -685,8 +696,9 @@ public static class KernelMcpDispatcher
 
                 var expectedFlowRev = IntegerArg(args, "expectedFlowRev", 0, long.MaxValue);
                 var content = OptionalTypedStringArg(args, ["content"]);
+                JsonElement? ops = args.TryGetProperty("ops", out var opsEl) ? opsEl.Clone() : null;
                 var res = await kernel.CommitTrackFlowAsync(caller.TrackId, dryRun, expectedFlowRev,
-                    authorization, ct, content)
+                    authorization, ct, content, ops)
                     .ConfigureAwait(false);
                 return JsonHelpers.ToElement(new
                 {
