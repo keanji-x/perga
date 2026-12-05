@@ -31,8 +31,7 @@ public sealed partial class TrackActor
         InteropPrincipal caller, CancellationToken ct)
     {
         await using var events = _eventHub.Subscribe(TrackId);
-        Task<SessionItemsPageDto> Read() => ReadSessionItemsAsync(sessionId, query.AfterId, query.Limit, ct,
-            query.Latest, query.BeforeId, activityTurnId: query.ActivityTurnId, afterSequence: query.AfterSequence, principal: caller);
+        Task<SessionItemsPageDto> Read() => ReadSessionItemsAsync(sessionId, query, caller, ct);
         var page = await Read().ConfigureAwait(false);
         bool Waiting() => query.ActivityTurnId is { } turnId && query.AfterSequence is { } sequence
             ? page.ActiveTurn?.Id == turnId && page.Activity is { Reset: false } activity && activity.Sequence <= sequence
@@ -308,8 +307,8 @@ public sealed partial class TrackActor
             SourceSessionId: request.SourceSessionId);
     }
 
-    private Task<SessionItemsPageDto> ReadSessionItemsAsync(string sessionId, long afterId, int limit, CancellationToken ct,
-        bool latest, long? beforeId, string? activityTurnId, long? afterSequence, InteropPrincipal principal)
+    private Task<SessionItemsPageDto> ReadSessionItemsAsync(string sessionId, SessionReadQuery query,
+        InteropPrincipal principal, CancellationToken ct)
     {
         return EnqueueAsync(async _ =>
         {
@@ -317,7 +316,7 @@ public sealed partial class TrackActor
             var session = RequireSessionCore(sessionId);
             RequireInteropCore(principal, session);
             var (items, hasMoreBefore) = await _store
-                .ListSessionItemsPageAsync(sessionId, afterId, limit, ct, latest, beforeId)
+                .ListSessionItemsPageAsync(sessionId, query.AfterId, query.Limit, ct, query.Latest, query.BeforeId, query.Kinds)
                 .ConfigureAwait(false);
             var activeTurn = _scheduler.TryGetActive(sessionId, out var running) ? running.TurnDto : null;
             var allTurns = await _store.ListSessionTurnsAsync(sessionId, ct).ConfigureAwait(false);
@@ -341,7 +340,7 @@ public sealed partial class TrackActor
                 ReadSessionReadonlyReasonCore(session),
                 session.ArchivedAtMs is not null && _track.ClosedAtMs is null && binding is null,
                 binding?.Phase == "paused", lastTurn, ReadUnknownDetailCore(session), settingsSession?.AvailablePermissionModes,
-                ReadActivityCore(running, activityTurnId, afterSequence), binding, ReadCapabilitiesCore(session),
+                ReadActivityCore(running, query.ActivityTurnId, query.AfterSequence), binding, ReadCapabilitiesCore(session),
                 ReadInteractionsCore(session, principal ?? new InteropPrincipal.Human()),
                 runtimeActivity?.Status, runtimeActivity?.Tasks.Values.ToArray(),
                 AttachmentsSupported: ReadAttachmentSupportCore(session),

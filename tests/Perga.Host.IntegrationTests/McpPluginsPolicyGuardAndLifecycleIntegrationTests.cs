@@ -387,7 +387,7 @@ public sealed class McpPluginsPolicyGuardAndLifecycleIntegrationTests
                   plugins: ["http-quote"],
                   before(call, ctx) {
                     const mode = call.arguments && call.arguments.mode;
-                    if (mode === "deny") {
+                    if (mode === "deny" || (call.mcpServer === "perga" && call.toolName === "task_list")) {
                       return Deny(`Policy blocked ${call.mcpServer}:${call.toolName}`);
                     }
                     if (mode === "ask") {
@@ -503,7 +503,7 @@ public sealed class McpPluginsPolicyGuardAndLifecycleIntegrationTests
                 "/mcp/kernel",
                 token,
                 KernelMcpToolNames.TaskList,
-                new { mode = "deny" },
+                new { },
                 ct);
             Assert.False(readOnlyKernelErr, readOnlyKernelText);
 

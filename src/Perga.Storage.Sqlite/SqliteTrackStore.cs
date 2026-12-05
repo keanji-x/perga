@@ -422,8 +422,8 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         string sessionId,
         long afterId = 0,
         int limit = 100,
-        CancellationToken ct = default, bool latest = false, long? beforeId = null) =>
-        _sessionRepository.ListSessionItemsAsync(sessionId, afterId, limit, ct, latest, beforeId);
+        CancellationToken ct = default, bool latest = false, long? beforeId = null, IReadOnlyList<string>? kinds = null) =>
+        _sessionRepository.ListSessionItemsAsync(sessionId, afterId, limit, ct, latest, beforeId, kinds);
 
     public Task UpsertAskAsync(AskDto ask, EventEnvelopeDto evt, CancellationToken ct) =>
         _correspondenceRepository.UpsertAskAsync(ask, evt, ct);

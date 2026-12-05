@@ -273,7 +273,7 @@ public sealed class McpReportErgonomicsIntegrationTests
         Assert.Equal(["ops"], commitSchema.GetProperty("required").EnumerateArray().Select(key => key.GetString()));
         var commitProperties = commitSchema.GetProperty("properties");
         Assert.Equal(5, commitProperties.GetProperty("ops").GetProperty("items").GetProperty("oneOf").GetArrayLength());
-        Assert.Contains("active tasks", commitProperties.GetProperty("includeDocument").GetProperty("description").GetString());
+        Assert.DoesNotContain("active tasks", commitProperties.GetProperty("includeDocument").GetProperty("description").GetString());
         Assert.Equal(["docRev", "knownBlockRevs", "wholeDocumentRead"],
             commitProperties.GetProperty("anchor").GetProperty("required").EnumerateArray().Select(key => key.GetString()));
         var commitDescription = commitTool.GetProperty("description").GetString();
@@ -309,7 +309,7 @@ public sealed class McpReportErgonomicsIntegrationTests
         Assert.True(commitDoc.RootElement.GetProperty("changes").GetArrayLength() >= 2);
         Assert.False(commitDoc.RootElement.TryGetProperty("renderedMarkdown", out _));
         Assert.False(commitDoc.RootElement.TryGetProperty("blocks", out _));
-        Assert.Equal("active-task", Assert.Single(commitDoc.RootElement.GetProperty("tasks").EnumerateArray()).GetProperty("id").GetString());
+        Assert.False(commitDoc.RootElement.TryGetProperty("tasks", out _));
 
         var (staleText, staleErr) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
             cluster, "/mcp/kernel", leadToken, KernelMcpToolNames.ReportCommit,
@@ -338,7 +338,7 @@ public sealed class McpReportErgonomicsIntegrationTests
         Assert.Equal("flow", flowExample.GetProperty("view").GetString());
 
         var (tasksText, tasksErr) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
-            cluster, "/mcp/kernel", leadToken, KernelMcpToolNames.TaskList, new { }, ct);
+            cluster, "/mcp/kernel", leadToken, KernelMcpToolNames.TaskList, new { includeArchived = true }, ct);
         Assert.False(tasksErr, tasksText);
         using var tasksDoc = JsonDocument.Parse(tasksText);
         Assert.Equal(2, tasksDoc.RootElement.GetArrayLength());

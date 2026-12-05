@@ -271,13 +271,14 @@ internal sealed class SessionRepository
         string sessionId,
         long afterId = 0,
         int limit = 100,
-        CancellationToken ct = default, bool latest = false, long? beforeId = null)
+        CancellationToken ct = default, bool latest = false, long? beforeId = null, IReadOnlyList<string>? kinds = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         _context.EnsureInitialized();
 
         var reverse = latest || beforeId is not null;
         var clampedLimit = Math.Max(1, limit);
+        var kindFilter = kinds is { Count: > 0 } ? "AND item.kind IN @Kinds" : "";
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
         var rows = await conn.QueryAsync<SessionItemRow>(
             new CommandDefinition(
@@ -301,6 +302,7 @@ internal sealed class SessionRepository
                 LEFT JOIN session_turns turn ON turn.session_id = item.session_id AND turn.id = item.turn_id
                 WHERE item.session_id = @SessionId
                   AND item.id > @AfterId AND (@BeforeId IS NULL OR item.id < @BeforeId)
+                  {kindFilter}
                 ORDER BY item.id {(reverse ? "DESC" : "ASC")}
                 LIMIT @Limit;
                 """,
@@ -310,6 +312,7 @@ internal sealed class SessionRepository
                     AfterId = afterId,
                     BeforeId = beforeId,
                     Limit = clampedLimit,
+                    Kinds = kinds,
                     SessionInputsRepository.OwnerAuthor
                 },
                 cancellationToken: ct)).ConfigureAwait(false);

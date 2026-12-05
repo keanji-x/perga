@@ -68,12 +68,31 @@ public sealed partial class TrackFlowTests
             anchor = report.GetProperty("anchor"),
             ops = new[] { new { op = "upsert", blockKind = "prose", markdown = "# Summary\n\nUpdated" } }
         });
-        var receiptTask = Assert.Single(commitReceipt.GetProperty("tasks").EnumerateArray(),
-            task => task.GetProperty("id").GetString() == settled.Id);
-        Assert.Equal(KernelMcpReportSupport.McpSummaryMaxChars, receiptTask.GetProperty("outcomeSummary").GetString()!.Length);
+        Assert.False(commitReceipt.TryGetProperty("tasks", out _));
         var taskList = await Call(KernelMcpToolNames.TaskList, new { });
-        var fullTask = Assert.Single(taskList.EnumerateArray(), task => task.GetProperty("id").GetString() == settled.Id);
-        Assert.Equal(4096, fullTask.GetProperty("outcomeSummary").GetString()!.Length);
+        var taskSummary = Assert.Single(taskList.EnumerateArray(), task => task.GetProperty("id").GetString() == settled.Id);
+        Assert.Equal(400, taskSummary.GetProperty("outcomeSummary").GetString()!.Length);
+        Assert.False(taskSummary.TryGetProperty("goalOrCmd", out _));
+        Assert.False(taskSummary.TryGetProperty("workerResult", out _));
+        Assert.False(taskSummary.TryGetProperty("gateVerdict", out _));
+
+        var result = Assert.Single((await Call(KernelMcpToolNames.TaskList, new { taskKey = settled.Id })).EnumerateArray());
+        Assert.Equal(settled.OutcomeSummary, result.GetProperty("outcomeSummary").GetString());
+        Assert.True(JsonElement.DeepEquals(workerResult, result.GetProperty("workerResult")));
+        Assert.Equal(settled.Generation, result.GetProperty("generation").GetInt32());
+        Assert.False(result.TryGetProperty("goalOrCmd", out _));
+        Assert.False(result.TryGetProperty("context", out _));
+        var gate = result.GetProperty("gateVerdict");
+        Assert.Equal(1, gate.GetProperty("v").GetInt32());
+        Assert.True(gate.GetProperty("passed").GetBoolean());
+        var step = Assert.Single(gate.GetProperty("steps").EnumerateArray());
+        Assert.Equal(output, step.GetProperty("outputTail").GetString());
+        Assert.False(step.TryGetProperty("stdout", out _));
+        Assert.False(step.TryGetProperty("stderr", out _));
+        var fullTask = Assert.Single((await Call(KernelMcpToolNames.TaskList,
+            new { taskKey = "review", detail = "full" })).EnumerateArray());
+        Assert.Equal(prompt, fullTask.GetProperty("goalOrCmd").GetString());
+        Assert.True(JsonElement.DeepEquals(settled.GateVerdict!.Value, fullTask.GetProperty("gateVerdict")));
 
         foreach (var invalid in new object[] { new { format = "status" }, new { format = 1 }, new { format = (string?)null } })
             Assert.Equal(KernelErrorCode.InvalidArgument, (await Assert.ThrowsAsync<KernelException>(() => Read(invalid))).Code);
@@ -90,6 +109,46 @@ public sealed partial class TrackFlowTests
         static JsonElement ReviewNode(JsonElement response) => Assert.Single(
             response.GetProperty("projection").GetProperty("nodes").EnumerateArray(),
             node => node.GetProperty("id").GetString() == "review");
+    }
+
+    [Fact]
+    public async Task McpReadsReturnArchivedFlowSummariesAndDirectTaskResults()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var worker = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId, FlowFixture.Worker("one-shot", "Review"));
+        var workerResult = TestJson.FromObject(new { message = new string('r', 1024) });
+        var settled = await ctx.Kernel.CompleteTaskDoneAsync(trackId, worker.Session.Id, workerResult);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+        var caller = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
+
+        Assert.Empty((await Call(KernelMcpToolNames.TaskList, new { })).EnumerateArray());
+        var task = Assert.Single((await Call(KernelMcpToolNames.TaskList, new { taskKey = "one-shot" })).EnumerateArray());
+        Assert.Equal(settled.Id, task.GetProperty("id").GetString());
+        Assert.True(task.TryGetProperty("archivedAtMs", out _));
+        Assert.Equal(settled.OutcomeSummary, task.GetProperty("outcomeSummary").GetString());
+        Assert.True(JsonElement.DeepEquals(workerResult, task.GetProperty("workerResult")));
+
+        foreach (var query in new object[] { new { }, new { format = "full", includeArchived = false } })
+        {
+            var projection = (await Call(KernelMcpToolNames.FlowRead, query)).GetProperty("projection");
+            Assert.Equal(1, projection.GetProperty("archivedCount").GetInt32());
+            Assert.False(projection.TryGetProperty("archived", out _));
+        }
+        var withArchive = (await Call(KernelMcpToolNames.FlowRead, new { includeArchived = true })).GetProperty("projection");
+        Assert.Equal(1, withArchive.GetProperty("archivedCount").GetInt32());
+        var summary = Assert.Single(withArchive.GetProperty("archived").EnumerateArray());
+        Assert.Equal("one-shot", summary.GetProperty("id").GetString());
+        Assert.Equal(400, summary.GetProperty("outcomeSummary").GetString()!.Length);
+        var full = (await Call(KernelMcpToolNames.FlowRead, new { format = "full" })).GetProperty("projection");
+        Assert.Equal(settled.OutcomeSummary,
+            Assert.Single(full.GetProperty("archived").EnumerateArray()).GetProperty("outcomeSummary").GetString());
+        Assert.True(JsonElement.DeepEquals(await Call(KernelMcpToolNames.FlowRead, new { format = "spec" }),
+            await Call(KernelMcpToolNames.FlowRead, new { format = "spec", includeArchived = true })));
+
+        Task<JsonElement> Call(string tool, object args) =>
+            KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, caller, tool, TestJson.FromObject(args));
     }
 
     [Theory]

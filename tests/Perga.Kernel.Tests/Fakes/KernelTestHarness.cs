@@ -291,7 +291,8 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         (long UpdatedAtMs, string SessionId)? before, int? limit, CancellationToken ct) =>
         throw new NotSupportedException();
 
-    public Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(string sessionId, long afterId = 0, int limit = 100, CancellationToken ct = default, bool latest = false, long? beforeId = null)
+    public Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(string sessionId, long afterId = 0, int limit = 100,
+        CancellationToken ct = default, bool latest = false, long? beforeId = null, IReadOnlyList<string>? kinds = null)
     {
         lock (_gate)
         {
@@ -300,10 +301,13 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 return Task.FromResult<IReadOnlyList<SessionItemDto>>([]);
             }
 
-            return Task.FromResult<IReadOnlyList<SessionItemDto>>(
-                (latest || beforeId is not null
-                    ? list.Where(i => i.Id > afterId && (beforeId is null || i.Id < beforeId)).OrderByDescending(i => i.Id).Take(limit).Reverse()
-                    : list.Where(i => i.Id > afterId).OrderBy(i => i.Id).Take(limit)).ToArray());
+            var items = list.Where(item => item.Id > afterId && (beforeId is null || item.Id < beforeId));
+            if (kinds is { Count: > 0 })
+                items = items.Where(item => kinds.Contains(item.Kind));
+            var page = latest || beforeId is not null
+                ? items.OrderByDescending(item => item.Id).Take(limit).Reverse()
+                : items.OrderBy(item => item.Id).Take(limit);
+            return Task.FromResult<IReadOnlyList<SessionItemDto>>(page.ToArray());
         }
     }
 
