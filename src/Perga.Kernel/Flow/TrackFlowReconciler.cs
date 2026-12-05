@@ -79,6 +79,13 @@ internal static class TrackFlowReconciler
     internal static bool HasActiveLeadWakeNode(FlowSpecDto spec, string? leadSessionId) =>
         spec.Nodes.Any(node => IsActiveLeadWakeNode(node, leadSessionId));
 
+    internal static bool HasMatchingDownstreamNode(FlowSpecDto spec, TaskDto settledTask) =>
+        spec.Nodes.Any(node =>
+            !node.Canceled &&
+            node.When?.After?.Any(dep =>
+                string.Equals(dep.Node, settledTask.TaskKey, StringComparison.Ordinal) &&
+                FlowConstants.OutcomeMatchesCondition(settledTask, dep.On)) == true);
+
     internal static bool HasPendingExplicitLeadWake(
         FlowSpecDto spec,
         IReadOnlyList<TaskDto> tasks,
