@@ -56,4 +56,5 @@ internal sealed record FlowCompactRunState(
     string? TargetTrackId = null,
     string? TargetSessionId = null,
     int? TargetEpoch = null,
-    string? Detail = null);
+    string? Detail = null,
+    int? TargetTurnIndex = null);

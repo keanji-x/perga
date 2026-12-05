@@ -1231,7 +1231,8 @@ public sealed class FlowCompactAndMailIntegrationTests
                         action = compactAction,
                         targetTrackId = childId,
                         targetSessionId = childLeadId,
-                        targetEpoch = leadSession.Epoch
+                        targetEpoch = leadSession.Epoch,
+                        targetTurnIndex = 2
                     },
                     PergaJsonDefaults.ApiOptions);
                 await store.UpsertTaskAsync(

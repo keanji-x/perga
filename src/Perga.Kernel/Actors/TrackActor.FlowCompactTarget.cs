@@ -14,7 +14,7 @@ public sealed partial class TrackActor
     internal Task<FlowCompactResult> CompactLeadForParentFlowAsync(
         string parentTrackId,
         FlowDoSpecDto action,
-        Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
+        Func<string, string, int, int, CancellationToken, Task<bool>> onCompactionReserved,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -68,7 +68,7 @@ public sealed partial class TrackActor
     private async Task<FlowCompactResult> ExecuteCompactLeadForParentFlowAsync(
         string parentTrackId,
         FlowDoSpecDto action,
-        Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
+        Func<string, string, int, int, CancellationToken, Task<bool>> onCompactionReserved,
         CancellationToken parentCt)
     {
         var startedAtTimestamp = _timeProvider.GetTimestamp();
@@ -228,14 +228,8 @@ public sealed partial class TrackActor
             var providerCompactionAttempted = false;
             try
             {
-                if (!await onCompactionReserved(TrackId, sessionId, session.Epoch, preProviderCt).ConfigureAwait(false))
-                {
-                    if (parentCt.IsCancellationRequested)
-                        throw new OperationCanceledException(parentCt);
-                    return FlowCompactResult.Blocked(TrackId, sessionId,
-                        "Parent flow_compact run is no longer active.", session.Epoch);
-                }
-
+                // Persist child "compacting" status BEFORE recording Parent Phase="compacting" so a
+                // crash can never leave Parent in Phase="compacting" while Child is still "idle".
                 var startCheck = await EnqueueAsync<FlowCompactResult?>(async _ =>
                 {
                     preProviderCt.ThrowIfCancellationRequested();
@@ -269,6 +263,14 @@ public sealed partial class TrackActor
                 }, preProviderCt).ConfigureAwait(false);
                 if (preCheck is not null)
                     return preCheck;
+
+                if (!await onCompactionReserved(TrackId, sessionId, session.Epoch, preparation.HandoverTurnIndex, preProviderCt).ConfigureAwait(false))
+                {
+                    if (parentCt.IsCancellationRequested)
+                        throw new OperationCanceledException(parentCt);
+                    return FlowCompactResult.Blocked(TrackId, sessionId,
+                        "Parent flow_compact run is no longer active.", session.Epoch);
+                }
 
                 providerCompactionAttempted = true;
                 var (compactedSession, summary) = await ExecuteNativeCompactTurnAsync(
@@ -367,6 +369,7 @@ public sealed partial class TrackActor
         string parentTrackId,
         string targetSessionId,
         int recordedEpoch,
+        int? recordedTurnIndex,
         long? taskStartedAtMs,
         CancellationToken ct) =>
         EnqueueAsync(async _ =>
@@ -403,7 +406,9 @@ public sealed partial class TrackActor
             var compactedAfterStart = turns.Any(t =>
                 t.Epoch == recordedEpoch &&
                 string.Equals(t.Status, "completed", StringComparison.OrdinalIgnoreCase) &&
-                (taskStartedAtMs is null || (t.StartedAtMs ?? t.CompletedAtMs ?? 0) >= taskStartedAtMs.Value) &&
+                (recordedTurnIndex is { } turnIdx
+                    ? t.TurnIndex >= turnIdx
+                    : taskStartedAtMs is null || (t.StartedAtMs ?? t.CompletedAtMs ?? 0) >= taskStartedAtMs.Value) &&
                 string.Equals(JsonHelpers.GetStringProperty(t.Input, "kind"), "native_compact", StringComparison.Ordinal));
             if (compactedAfterStart)
             {

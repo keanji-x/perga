@@ -53,7 +53,7 @@ public interface IFlowCrossTrackActions
     Task<FlowCompactResult> CompactChildLeadAsync(
         TrackDto parent,
         FlowDoSpecDto action,
-        Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
+        Func<string, string, int, int, CancellationToken, Task<bool>> onCompactionReserved,
         CancellationToken ct);
 
     Task<FlowCompactRecoveryInspection> InspectChildCompactionAsync(
@@ -61,6 +61,7 @@ public interface IFlowCrossTrackActions
         string targetTrackId,
         string targetSessionId,
         int recordedEpoch,
+        int? recordedTurnIndex,
         long? taskStartedAtMs,
         CancellationToken ct);
 

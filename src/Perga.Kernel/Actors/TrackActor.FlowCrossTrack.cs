@@ -116,7 +116,7 @@ public sealed partial class TrackActor
                 state.TargetEpoch is { } prevEpoch)
             {
                 var inspection = await _flowCrossTrackActions.InspectChildCompactionAsync(
-                    parent.Id, prevTrackId, prevSessionId, prevEpoch, running.StartedAtMs, ct)
+                    parent.Id, prevTrackId, prevSessionId, prevEpoch, state.TargetTurnIndex, running.StartedAtMs, ct)
                     .ConfigureAwait(false);
                 switch (inspection.Status)
                 {
@@ -136,7 +136,8 @@ public sealed partial class TrackActor
                     case FlowCompactRecoveryStatus.StillUnknown:
                     {
                         var waitingState = state with { Phase = FlowCompactPhases.AwaitingRecovery, Detail = inspection.Detail };
-                        await UpdateFlowCompactProgressAsync(running, waitingState, inspection.Detail, ct).ConfigureAwait(false);
+                        if (!await UpdateFlowCompactProgressAsync(running, waitingState, inspection.Detail, ct).ConfigureAwait(false))
+                            return;
                         admission?.Dispose();
                         admission = null;
                         await AwaitChildRecoveryAndSettleAsync(parent, running, waitingState, ct).ConfigureAwait(false);
@@ -146,22 +147,27 @@ public sealed partial class TrackActor
             }
 
             FlowCompactResult result;
+            var reservedTurnIndex = state.TargetTurnIndex;
             try
             {
                 result = await _flowCrossTrackActions.CompactChildLeadAsync(
                     parent,
                     state.Action,
-                    (targetTrackId, targetSessionId, targetEpoch, token) =>
-                        UpdateFlowCompactProgressAsync(running,
+                    (targetTrackId, targetSessionId, targetEpoch, targetTurnIndex, token) =>
+                    {
+                        reservedTurnIndex = targetTurnIndex;
+                        return UpdateFlowCompactProgressAsync(running,
                             state with
                             {
                                 Phase = FlowCompactPhases.Compacting,
                                 TargetTrackId = targetTrackId,
                                 TargetSessionId = targetSessionId,
-                                TargetEpoch = targetEpoch
+                                TargetEpoch = targetEpoch,
+                                TargetTurnIndex = targetTurnIndex
                             },
                             statusDetail: null,
-                            token),
+                            token);
+                    },
                     ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested || _actorShutdownCts.IsCancellationRequested)
@@ -206,9 +212,11 @@ public sealed partial class TrackActor
                         TargetTrackId = result.TargetTrackId ?? state.TargetTrackId,
                         TargetSessionId = result.TargetSessionId ?? state.TargetSessionId,
                         TargetEpoch = result.TargetEpoch ?? state.TargetEpoch,
+                        TargetTurnIndex = reservedTurnIndex,
                         Detail = result.Summary
                     };
-                    await UpdateFlowCompactProgressAsync(running, waitingState, result.Summary, ct).ConfigureAwait(false);
+                    if (!await UpdateFlowCompactProgressAsync(running, waitingState, result.Summary, ct).ConfigureAwait(false))
+                        return;
                     admission?.Dispose();
                     admission = null;
                     await AwaitChildRecoveryAndSettleAsync(parent, running, waitingState, ct).ConfigureAwait(false);
@@ -254,7 +262,7 @@ public sealed partial class TrackActor
         while (!ct.IsCancellationRequested && !_actorShutdownCts.IsCancellationRequested)
         {
             var inspection = await _flowCrossTrackActions.InspectChildCompactionAsync(
-                parent.Id, targetTrackId, targetSessionId, recordedEpoch, running.StartedAtMs, ct)
+                parent.Id, targetTrackId, targetSessionId, recordedEpoch, state.TargetTurnIndex, running.StartedAtMs, ct)
                 .ConfigureAwait(false);
 
             switch (inspection.Status)
@@ -308,8 +316,18 @@ public sealed partial class TrackActor
                 Meta = JsonHelpers.ToElement(state),
                 UpdatedAtMs = now
             };
-            await _taskCoordinator.PersistAndEmitTaskUpdatedCoreAsync(updated, now, ct).ConfigureAwait(false);
+            var evt = _taskCoordinator.CreateTaskUpdatedEventCore(now);
+            await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
+            await _store.UpsertTaskAsync(updated, evt, ct).ConfigureAwait(false);
             _taskCoordinator.ReplaceTaskInMemoryCore(updated);
+            try
+            {
+                await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, _actorShutdownCts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not publish compact progress for task {0}: {1}", running.Id, ex);
+            }
             return true;
         }, ct).ConfigureAwait(false);
     }

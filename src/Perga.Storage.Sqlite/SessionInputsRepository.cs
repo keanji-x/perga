@@ -327,7 +327,13 @@ internal sealed class SessionInputsRepository
             await conn.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE agent_sessions SET status = 'unknown', unknown_reason = 'host_restarted',
-                    unknown_turn_id = (SELECT id FROM session_turns WHERE session_id = agent_sessions.id ORDER BY turn_index DESC LIMIT 1), updated_at_ms = @Now
+                    unknown_turn_id = (SELECT id FROM session_turns WHERE session_id = agent_sessions.id ORDER BY turn_index DESC LIMIT 1),
+                    context_usage_provider = NULL,
+                    context_usage_native_thread_id = NULL,
+                    context_usage_model = NULL,
+                    context_usage_reasoning_effort = NULL,
+                    context_usage_epoch = NULL,
+                    updated_at_ms = @Now
                 WHERE id IN (
                     SELECT i.session_id FROM session_messages i JOIN session_turns t ON t.id = i.turn_id
                     WHERE t.status = 'running');

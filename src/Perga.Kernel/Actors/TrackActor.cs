@@ -42,7 +42,7 @@ public sealed partial class TrackActor : IAsyncDisposable
     private IShellCommandRunner EffectiveCommandRunner => Env.Shell;
 
     private readonly Channel<Func<TrackActor, Task>> _mailbox;
-    private readonly CancellationTokenSource _actorShutdownCts = new();
+    private readonly CancellationTokenSource _actorShutdownCts;
     private readonly Task _mailboxLoopTask;
 
     // Actor-owned mutable state (mutated strictly on the single-writer mailbox loop)
@@ -59,7 +59,6 @@ public sealed partial class TrackActor : IAsyncDisposable
     private readonly Dictionary<string, int> _nextTurnIndexBySession = new(StringComparer.Ordinal);
     private readonly SessionRuntimeRegistry _runtimes;
     private readonly object _disposeSync = new();
-    private bool _shutdownSignaled;
     private Task? _disposeTask;
     private readonly TerminalLifecycle _terminalLifecycle;
     private readonly TrackInteractions _interactions;
@@ -89,9 +88,13 @@ public sealed partial class TrackActor : IAsyncDisposable
         TimeProvider timeProvider,
         IScheduleCronEvaluator? scheduleCronEvaluator,
         IMemoryContextProvider? memoryContext = null,
-        AppSettingsService? appSettings = null)
+        AppSettingsService? appSettings = null,
+        CancellationToken registryShutdownToken = default)
     {
         TrackId = trackId;
+        _actorShutdownCts = registryShutdownToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(registryShutdownToken)
+            : new CancellationTokenSource();
         _terminalLifecycle = new TerminalLifecycle(this);
         _interactions = new TrackInteractions(this);
         _reports = new TrackReport(this);
@@ -514,16 +517,6 @@ public sealed partial class TrackActor : IAsyncDisposable
         Volatile.Write(ref _lastActivityAtMs, NowMs());
     }
 
-    internal void SignalShutdown()
-    {
-        lock (_disposeSync)
-        {
-            if (_shutdownSignaled) return;
-            _shutdownSignaled = true;
-            _actorShutdownCts.Cancel();
-        }
-    }
-
     public ValueTask DisposeAsync()
     {
         lock (_disposeSync)
@@ -533,7 +526,7 @@ public sealed partial class TrackActor : IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         _disposed = true;
-        SignalShutdown();
+        _actorShutdownCts.Cancel();
         _mailbox.Writer.TryComplete();
         SetApprovalAdmissionClosed(true);
 

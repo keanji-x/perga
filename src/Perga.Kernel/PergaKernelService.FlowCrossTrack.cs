@@ -9,7 +9,7 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
     async Task<FlowCompactResult> IFlowCrossTrackActions.CompactChildLeadAsync(
         TrackDto parent,
         FlowDoSpecDto action,
-        Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
+        Func<string, string, int, int, CancellationToken, Task<bool>> onCompactionReserved,
         CancellationToken ct)
     {
         if (Actors.IsShuttingDown) throw new OperationCanceledException(ct);
@@ -42,6 +42,7 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
         string targetTrackId,
         string targetSessionId,
         int recordedEpoch,
+        int? recordedTurnIndex,
         long? taskStartedAtMs,
         CancellationToken ct)
     {
@@ -56,7 +57,7 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
         return await InvokeTargetActorAsync(
             targetTrackId,
             actor => actor.InspectChildCompactionForParentFlowAsync(
-                parentTrackId, targetSessionId, recordedEpoch, taskStartedAtMs, ct),
+                parentTrackId, targetSessionId, recordedEpoch, recordedTurnIndex, taskStartedAtMs, ct),
             ct).ConfigureAwait(false);
     }
 

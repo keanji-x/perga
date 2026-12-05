@@ -29,8 +29,10 @@ public sealed class TrackActorRegistry : IAsyncDisposable
     private readonly IScheduleCronEvaluator? _scheduleCronEvaluator;
     private readonly IMemoryContextProvider _memoryContext;
     private readonly ITimer? _evictionTimer;
+    private readonly CancellationTokenSource _shutdownCts = new();
     private int _evicting;
-    private bool _disposed;
+    private int _disposeStarted;
+    private volatile bool _disposed;
 
     public TrackActorRegistry(
         ITrackStore store,
@@ -194,42 +196,38 @@ public sealed class TrackActorRegistry : IAsyncDisposable
             _timeProvider,
             _scheduleCronEvaluator,
             _memoryContext,
-            _appSettings);
+            _appSettings,
+            _shutdownCts.Token);
     }
 
-    public bool IsShuttingDown => _disposed;
+    public bool IsShuttingDown => _disposed || _shutdownCts.IsCancellationRequested;
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
         {
             return;
         }
 
+        // Cancel the shared registry shutdown token atomically before setting _disposed or
+        // disposing any actor so every actor's linked _actorShutdownCts flips simultaneously.
+        _shutdownCts.Cancel();
         _disposed = true;
         _mcpBridge.KernelMcpHandshakeRecorded -= OnKernelMcpHandshakeRecorded;
-
-        // Signal shutdown across all actors synchronously before any async disposal (including
-        // _evictionTimer) so cross-actor operations observe host shutdown immediately and leave
-        // resumable Flow nodes Running for boot recovery.
-        var actors = new List<TrackActor>();
-        foreach (var kvp in _actors.ToArray())
-        {
-            if (_actors.TryRemove(kvp.Key, out var actor))
-            {
-                actor.SignalShutdown();
-                actors.Add(actor);
-            }
-        }
 
         if (_evictionTimer is not null)
         {
             await _evictionTimer.DisposeAsync().ConfigureAwait(false);
         }
 
-        foreach (var actor in actors)
+        foreach (var kvp in _actors.ToArray())
         {
-            await actor.DisposeAsync().ConfigureAwait(false);
+            if (_actors.TryRemove(kvp.Key, out var actor))
+            {
+                await actor.DisposeAsync().ConfigureAwait(false);
+            }
         }
+
+        _shutdownCts.Dispose();
     }
 }
