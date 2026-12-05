@@ -1,10 +1,11 @@
 import '../../styles/entry.css';
-import { cleanup } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { act, cleanup, fireEvent } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 
-import entriesHtml from '../../../../../src/Perga.Kernel/Templates/Memory/widgets/entries.html?raw';
-import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
+import { invalidationPlanFor } from '../../../../core/events/invalidation-plan.ts';
+import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
+import { sessionInput, sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { renderMemoryShortcutFixture } from './memory-shortcut-fixture.ts';
 import { fixtureBootstrap, fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack, fixtureWidgetReport } from './session-contract-fixture.ts';
@@ -50,29 +51,19 @@ it.each([
   await expect.poll(() => router.state.location.pathname).toBe(destination);
 });
 
-declare module 'vitest/browser' {
-  interface BrowserCommands {
-    readMemoryWidget(view: 'pinned' | 'topics', filter?: string): Promise<{
-      entries: number; expanded: number; headings: string[]; refs: string[]; strong?: string;
-      body?: string; sources: { text: string; trackId: string | null }[]; dates: string[]; summaries: string[];
-      table: string[][]; quote?: string; links: { href: string; target: string; rel: string }[];
-      injectedElements: number; scrollable: boolean;
-    }>;
-    clickMemoryWidgetLink(link: string): Promise<void>;
-    clickMemoryWidgetSource(trackId: string): Promise<void>;
-  }
-}
-
 const longBody = 'Long review paragraph. '.repeat(150) + 'Full body ends here.';
 const provenanceTrack = 'trk_review_7b1ed2f1cbec';
 const updatedAtMs = Date.UTC(2026, 10, 24, 0, 30);
+const longTitle = 'Long '.repeat(15) + 'title';
+const longKey = 'review-' + 'x'.repeat(57);
 
 function renderMemory(initial = '/area/project-area/memory') {
   const report = fixtureWidgetReport([
-    { title: 'Always Pinned', use: './widgets/entries.html', view: 'pinned' },
-    { title: 'Notes & Topics', use: './widgets/entries.html', view: 'topics' },
+    { title: 'Always Pinned', use: 'builtin:memory', view: 'pinned' },
+    { title: 'Notes & Topics', use: 'builtin:memory', view: 'topics' },
   ]);
-  return renderDailyFixture({ initial, reply: request => {
+  let updated = false;
+  const fixture = renderDailyFixture({ initial, reply: request => {
     if (request.path === `/api/v1/tracks/${provenanceTrack}`) {
       return sessionReply(fixtureSnapshot(fixtureTrack(provenanceTrack, { areaId: 'project-area', title: 'Original review' }), [],
         fixtureReport('# Review evidence\n\nOriginal review notes.')));
@@ -99,22 +90,28 @@ function renderMemory(initial = '/area/project-area/memory') {
       const meta = { summary: 'Separate summary', tags: ['review'], sources: ['Review handbook'], updatedAtMs };
       return sessionReply({ templateId: 'memory', views: {
         pinned: { kind: 'pinned', entries: [
-          { ...meta, ref: `${scope}/releases`, title: 'Release checklist', body: 'Run **smoke tests** before tagging.' },
+          { ...meta, ref: `${scope}/releases`, title: 'Release checklist', body: '## Subheading\n\nRun **smoke tests** before tagging.' },
           { ...meta, ref: `${scope}/runbook`, title: 'Runbook', summary: 'Follow all steps in the runbook.',
             body: 'Follow all steps in the runbook.' },
         ] },
         topics: { kind: 'topics', entries: Array.from({ length: 101 }, (_, index) => ({
-          ...meta, ref: `${scope}/review-${index}`, title: `Review cadence ${index}`,
+          ...meta, ref: `${scope}/${index === 2 ? longKey : `review-${index}`}`,
+          title: index === 2 ? longTitle : `Review cadence ${index}`,
           sources: index === 100 ? [...meta.sources, provenanceTrack] : meta.sources,
           body: index === 100
-            ? longBody + '\n\n<img src=x> [unsafe](javascript:alert(1)) [handbook](https://example.com/review)' +
-              '\n\n| Stage | Status |\n|---|---|\n| Review | **Ready** |\n\n> Review the checklist before tagging.'
-            : 'Use the **review checklist**.',
+            ? longBody + '\n\n<img src=x onerror=alert(1)> [unsafe](javascript:alert(1)) [handbook](https://example.com/review)' +
+              ` [Review evidence link](perga://wave/${provenanceTrack})` +
+              '\n\n| Stage | Status |\n|---|---|\n| Review | **Ready** |\n\n> Review the checklist before tagging.' +
+              (updated ? '\n\nUpdated note from disk.' : '')
+            : '## Subheading\n\nUse the **review checklist**.',
         })) },
-      }, widgets: { './widgets/entries.html': entriesHtml }, flow: { rev: 0, nodes: [], archived: [] } });
+      }, widgets: {}, flow: { rev: 0, nodes: [], archived: [] } });
     }
     if (request.path.startsWith(`/api/v1/sessions/${lead.id}/items?`)) {
       return sessionReply(sessionPage(lead, [sessionItem(lead.id, 1, 'See @`memory:global` before release.', 'user')]));
+    }
+    if (request.method === 'POST' && request.path === `/api/v1/sessions/${lead.id}/messages`) {
+      return sessionReply(sessionInput(lead.id));
     }
     if (request.path.startsWith('/api/v1/memory/mentions?areaId=project-area&')) {
       return sessionReply([
@@ -124,6 +121,7 @@ function renderMemory(initial = '/area/project-area/memory') {
     }
     return undefined;
   } });
+  return { ...fixture, update: () => { updated = true; } };
 }
 
 it.each([
@@ -137,44 +135,149 @@ it.each([
   await expect.element(protocol.getByText(budget)).toBeVisible();
   const report = page.getByRole('region', { name: 'Track report' });
   const date = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(updatedAtMs);
-  expect(await commands.readMemoryWidget('pinned')).toMatchObject({
-    entries: 2, expanded: 2, headings: ['Release checklist', 'Runbook'],
-    refs: [reference, reference.replace('/releases', '/runbook')], strong: 'smoke tests',
-    dates: [date, date], summaries: ['Separate summary'],
-  });
-  expect(await commands.readMemoryWidget('topics')).toMatchObject({ entries: 101, expanded: 0, scrollable: true });
-  await expect.poll(() => report.getByTitle('topics').query()?.getAttribute('style')).toContain('block-size: 2400px');
-  const opened = await commands.readMemoryWidget('topics', 'Review cadence 100');
-  expect(opened).toMatchObject({
-    entries: 101, expanded: 1, headings: ['Review cadence 100'],
-    sources: [{ text: 'Review handbook', trackId: null }, { text: 'trk_review_7…cbec', trackId: provenanceTrack }],
-    injectedElements: 0, table: [['Stage', 'Status'], ['Review', 'Ready']], quote: 'Review the checklist before tagging.',
-    links: [{ href: 'https://example.com/review', target: '_blank', rel: 'noopener noreferrer' }],
-  });
-  expect(opened.body).toContain(longBody);
-  expect(opened.body).toContain('<img src=x>');
+  const body = report.getByText('smoke tests', { exact: true });
+  await expect.element(body).toBeVisible();
+  const pinned = body.element().closest('article');
+  expect(pinned?.querySelector('h3')?.textContent).toBe('Release checklist');
+  expect(pinned?.querySelector('code')?.textContent).toBe(reference);
+  expect(pinned?.textContent).toContain('review');
+  expect(pinned?.textContent).toContain('Separate summary');
+  expect(pinned?.querySelector('time')?.dateTime).toBe(date);
+  expect(report.getByText('Follow all steps in the runbook.', { exact: true }).all()).toHaveLength(1);
+  expect(report.element().querySelectorAll('iframe')).toHaveLength(0);
+  expect(report.element().querySelectorAll('details')).toHaveLength(101);
+  expect(report.element().querySelectorAll('details[open]')).toHaveLength(0);
+  expect(report.getByText('Full body ends here.', { exact: false }).query()).toBeNull();
+
+  const search = report.getByRole('searchbox', { name: 'Filter notes and topics' });
+  await search.fill('unknown note');
+  await expect.element(report.getByText('No matching notes or topics.')).toBeVisible();
+  await search.fill('Review cadence 100');
+  await expect.element(report.getByRole('heading', { name: 'Review cadence 100' })).toBeVisible();
+  expect(report.element().querySelectorAll('details')).toHaveLength(1);
+  expect(report.getByText('Full body ends here.', { exact: false }).query()).toBeNull();
+  await report.getByRole('heading', { name: 'Review cadence 100' }).click();
+  await expect.element(report.getByRole('cell', { name: 'Ready' })).toBeVisible();
+  const topic = report.element().querySelector('details[open]');
+  expect(topic?.textContent).toContain(longBody);
+  expect(topic?.querySelector('blockquote')?.textContent).toBe('Review the checklist before tagging.');
+  expect(topic?.querySelectorAll('img, script, a[href^="javascript:"]')).toHaveLength(0);
+  await expect.element(report.getByRole('button', { name: 'Review evidence link' })).toBeVisible();
+  await expect.element(report.getByRole('button', { name: `Open Track ${provenanceTrack}` })).toHaveTextContent('trk_review_7…cbec');
   expect(report.getByRole('alert').query()).toBeNull();
-  await expect.element(report.getByRole('heading', { name: 'Always Pinned' })).toBeVisible();
-  await expect.element(report.getByRole('heading', { name: 'Notes & Topics' })).toBeVisible();
   expect(report.getByRole('heading', { name: 'Maintenance Flow' }).query()).toBeNull();
-  expect(report.getByRole('textbox').query()).toBeNull();
   expect(report.getByRole('button', { name: /edit|delete/i }).query()).toBeNull();
 });
 
-it('opens an external handbook and navigates to the original Track from a topic', async () => {
+it.each(['Review evidence link', `Open Track ${provenanceTrack}`])('previews a handbook and navigates from the topic via %s', async (label) => {
   await page.viewport(1440, 900);
   const { router } = renderMemory();
-  const open = vi.spyOn(window, 'open').mockReturnValue(null);
-  try {
-    await commands.readMemoryWidget('topics', 'Review cadence 100');
-    await commands.clickMemoryWidgetLink('handbook');
-    await expect.poll(() => open.mock.calls).toEqual([['https://example.com/review', '_blank', 'noopener,noreferrer']]);
-    await commands.clickMemoryWidgetSource(provenanceTrack);
-    await expect.poll(() => router.state.location.pathname).toBe(`/track/${provenanceTrack}`);
-    await expect.element(page.getByRole('heading', { name: 'Review evidence' })).toBeVisible();
-  } finally {
-    open.mockRestore();
+  await page.getByRole('searchbox', { name: 'Filter notes and topics' }).fill('Review cadence 100');
+  await page.getByRole('heading', { name: 'Review cadence 100' }).click();
+  await page.getByRole('button', { name: 'handbook' }).click();
+  const external = page.getByRole('link', { name: /Open in new tab/ });
+  await expect.element(external).toHaveAttribute('href', 'https://example.com/review');
+  await expect.element(external).toHaveAttribute('rel', 'noopener noreferrer');
+  await userEvent.keyboard('{Escape}');
+  await page.getByRole('button', { name: label }).click();
+  await expect.poll(() => router.state.location.pathname).toBe(`/track/${provenanceTrack}`);
+  await expect.element(page.getByRole('heading', { name: 'Review evidence' })).toBeVisible();
+});
+
+it('keeps an open topic and its filter through a live Memory update', async () => {
+  await page.viewport(1440, 900);
+  const { client, update } = renderMemory();
+  const search = page.getByRole('searchbox', { name: 'Filter notes and topics' });
+  await search.fill('Review cadence 100');
+  await page.getByRole('heading', { name: 'Review cadence 100' }).click();
+  await expect.element(page.getByRole('cell', { name: 'Ready' })).toBeVisible();
+  update();
+  const plan = invalidationPlanFor({ ev: 'memory.updated', data: { scope: 'area', areaId: 'project-area', trackId: 'trk_area' } });
+  act(() => applyEventEffects(client, [{ type: 'invalidate', keys: plan.invalidate }]));
+  const note = page.getByText('Updated note from disk.');
+  await expect.element(note).toBeVisible();
+  expect(note.element().closest('details')?.open).toBe(true);
+  await expect.element(search).toHaveValue('Review cadence 100');
+});
+
+async function quoteMemoryParagraph(paragraph: Element) {
+  const range = document.createRange();
+  range.selectNodeContents(paragraph);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  fireEvent.mouseUp(paragraph);
+  await page.getByRole('button', { name: 'Comment' }).click();
+}
+
+async function quoteMemoryTopic(title: string) {
+  const heading = page.getByRole('heading', { name: title, exact: true });
+  await heading.click();
+  const details = heading.element().closest('details')!;
+  await expect.poll(() => details.querySelector('p')?.textContent).toBe('Use the review checklist.');
+  await quoteMemoryParagraph(details.querySelector('p')!);
+}
+
+it.each([
+  ['Release checklist', 'area/releases', 'smoke tests', 'Run smoke tests before tagging.'],
+  ['Review cadence 0', 'area/review-0', 'review checklist', 'Use the review checklist.'],
+])('uses the title and ref of %s when quoting under a Markdown subheading', async (title, ref, selectionText, quote) => {
+  await page.viewport(1440, 900);
+  renderMemory();
+  if (ref === 'area/review-0') await page.getByRole('heading', { name: title, exact: true }).click();
+  const text = page.getByText(selectionText, { exact: true });
+  await expect.element(text).toBeVisible();
+  await quoteMemoryParagraph(text.element().closest('p')!);
+
+  const planner = page.getByRole('complementary');
+  await expect.element(planner.getByRole('combobox', { name: 'Message' })).toBeVisible();
+  await expect.element(planner.getByTitle(`${title} · ${ref}: ${quote}`)).toBeVisible();
+  await expect.element(planner.getByRole('button', { name: 'Send quote' })).toBeEnabled();
+});
+
+it('keeps the full canonical Memory ref in the Composer and the sent quote', async () => {
+  await page.viewport(1440, 900);
+  const { requests } = renderMemory();
+  await page.getByRole('searchbox', { name: 'Filter notes and topics' }).fill(longKey);
+  await quoteMemoryTopic(longTitle);
+
+  const heading = `Long Long Long Long Long Long Long… · area/${longKey}`;
+  const planner = page.getByRole('complementary');
+  await expect.element(planner.getByTitle(`${heading}: Use the review checklist.`)).toBeVisible();
+  await planner.getByRole('button', { name: 'Send quote' }).click();
+  await expect.poll(() => requests.find(request => request.path === '/api/v1/sessions/ses_area/messages')?.body)
+    .toMatchObject({ content: `> [${heading} · #topics](perga://wave/trk_area#topics) "Use the review checklist."` });
+});
+
+it('keeps and sends identical excerpts from two different Memory topics', async () => {
+  await page.viewport(1440, 900);
+  const { requests } = renderMemory();
+  const headings = ['Review cadence 0 · area/review-0', 'Review cadence 1 · area/review-1'];
+  await quoteMemoryTopic('Review cadence 0');
+  await quoteMemoryTopic('Review cadence 1');
+
+  const planner = page.getByRole('complementary');
+  for (const heading of headings) {
+    await expect.element(planner.getByTitle(`${heading}: Use the review checklist.`)).toBeVisible();
   }
+  await planner.getByRole('button', { name: 'Send quote' }).click();
+  await expect.poll(() => requests.find(request => request.path === '/api/v1/sessions/ses_area/messages')?.body)
+    .toMatchObject({
+      content: headings.map(heading => `> [${heading} · #topics](perga://wave/trk_area#topics) "Use the review checklist."`).join('\n'),
+    });
+});
+
+it('leaves Comment closed when selecting text in the topic filter', async () => {
+  await page.viewport(1440, 900);
+  renderMemory();
+  const filter = page.getByRole('searchbox', { name: 'Filter notes and topics' });
+  await filter.fill('Review cadence');
+  const input = filter.element() as HTMLInputElement;
+  input.select();
+  fireEvent.mouseUp(input);
+  expect(input.selectionStart).toBe(0);
+  expect(input.selectionEnd).toBe('Review cadence'.length);
+  expect(page.getByRole('button', { name: 'Comment', exact: true }).query()).toBeNull();
 });
 
 it('uses the right-side Planner panel with Area and Global Memory mentions', async () => {
@@ -211,7 +314,7 @@ it('switches provider on an empty Memory session before the first input', async 
   const bootstrap = fixtureBootstrap(['codex', 'claude'], ['gpt-5']);
   bootstrap.providers[1] = { ...bootstrap.providers[1], models: ['sonnet'] };
   const report = fixtureWidgetReport([
-    { title: 'Always Pinned', use: './widgets/entries.html', view: 'pinned' },
+    { title: 'Always Pinned', use: 'builtin:memory', view: 'pinned' },
   ]);
   let lead = fixtureSession('ses_global', 'trk_global', { isLead: true, title: 'Lead', provider: 'codex' });
   const { requests } = renderDailyFixture({
@@ -227,7 +330,7 @@ it('switches provider on an empty Memory session before the first input', async 
         }), [lead], report));
       }
       if (request.path === '/api/v1/tracks/trk_global/views') {
-        return sessionReply({ templateId: 'memory', views: { pinned: { kind: 'pinned', entries: [] } }, widgets: { './widgets/entries.html': entriesHtml }, flow: { rev: 0, nodes: [], archived: [] } });
+        return sessionReply({ templateId: 'memory', views: { pinned: { kind: 'pinned', entries: [] } }, widgets: {}, flow: { rev: 0, nodes: [], archived: [] } });
       }
       if (request.path.startsWith('/api/v1/sessions/ses_global/items?')) {
         return sessionReply(sessionPage(lead, []));

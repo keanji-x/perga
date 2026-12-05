@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Perga.Kernel.Templates;
 using Perga.PolicyVm;
 using Perga.ReportDoc;
 
@@ -31,6 +32,15 @@ internal static class ReportWidgetValidator
                 continue;
             }
 
+            if (use == "builtin:memory" && policy?.TemplateId != MemoryTemplate.Id)
+            {
+                const string message = "builtin:memory is reserved for the Memory template.";
+                if (rejectInvalidChanges && !isUnchanged)
+                    throw KernelException.InvalidArgument($"Widget '{block.Id}': {message}");
+                diagnostics.Add(new("error", "reserved_widget", message, block.Id));
+                continue;
+            }
+
             if (policy is not null && !viewsResolved && view.Length != 0)
             {
                 declaredViews = ResolveEffectiveViews(policy, vm, inputs);
@@ -48,7 +58,7 @@ internal static class ReportWidgetValidator
         return diagnostics;
     }
 
-    private static JsonElement? ExtractPayload(ReportBlock block)
+    internal static JsonElement? ExtractPayload(ReportBlock block)
     {
         if (block.Payload is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } payload)
             return payload;

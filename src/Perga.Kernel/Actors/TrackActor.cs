@@ -195,6 +195,8 @@ public sealed partial class TrackActor : IAsyncDisposable
         return EnqueueAsync(async _ =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+            if (_memoryBinding is not null)
+                await EnsureMemoryTemplateCoreAsync(ct).ConfigureAwait(false);
             await RefreshForeignWorkspacePreparationCoreAsync(ct).ConfigureAwait(false);
             StartWorkspacePreparationCore(retry: false);
             var track = await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false);
@@ -223,7 +225,8 @@ public sealed partial class TrackActor : IAsyncDisposable
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
             var unreadMails = await _store.ListMailsAsync(TrackId, unreadOnly: true, ct).ConfigureAwait(false);
             return new TrackStatusDto(
-                Track: TemplatePresentation.Project(await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false), _policy, _policyVm),
+                Track: TemplatePresentation.Project(await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false), _policy, _policyVm)
+                    with { Data = _track.Data },
                 Sessions: OrderedSessionsCore(),
                 Tasks: _taskCoordinator.Snapshot(),
                 OpenAsks: _interactions.OpenAsks(),

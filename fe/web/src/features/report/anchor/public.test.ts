@@ -64,6 +64,19 @@ describe('revealReportAnchor', () => {
     expect(document.getElementById('outer')).toHaveProperty('open', true);
   });
 
+  it('keeps opted-out descendants collapsed while opening them for a nested target', () => {
+    document.body.innerHTML =
+      '<article data-nc-report=""><div id="b-notes">'
+      + '<details id="topic" data-nc-preserve-collapsed=""><summary>Topic</summary><span id="note">Body</span></details>'
+      + '<details id="ordinary"><summary>Ordinary</summary>Body</details>'
+      + '</div></article>';
+    revealReportAnchor('b-notes');
+    expect(document.getElementById('topic')).toHaveProperty('open', false);
+    expect(document.getElementById('ordinary')).toHaveProperty('open', true);
+    revealReportAnchor('note');
+    expect(document.getElementById('topic')).toHaveProperty('open', true);
+  });
+
   it('leaves an already-open disclosure open, and never folds one', () => {
     document.body.innerHTML = '<article data-nc-report=""><div id="b-5"><details open><summary>Task</summary>detail</details></div></article>';
     revealReportAnchor('b-5');

@@ -9,6 +9,7 @@ import {
   serializeMessageWithRefs,
   type PergaRef,
 } from './perga-ref.js';
+import { isWellFormed } from './report-editorial.js';
 
 describe('perga-ref', () => {
   it('parses report, file, source, and entity destinations through one unified entry point', () => {
@@ -126,5 +127,21 @@ describe('perga-ref', () => {
       label: 'b.ts',
       meta: 'L5–9',
     });
+  });
+
+  it('distinguishes identical excerpts under different report headings', () => {
+    const ref = { kind: 'report', blockId: 'topics', quote: 'Use the review checklist.' } as const;
+    const first = pergaRefKey({ ...ref, heading: 'Review cadence 0 · area/review-0' });
+    expect(first).toBe(pergaRefKey({ ...ref, heading: ' Review cadence 0  ·\narea/review-0 ' }));
+    expect(first).not.toBe(pergaRefKey({ ...ref, heading: 'Review cadence 1 · area/review-1' }));
+    expect(pergaRefKey(ref)).toBe('report:perga://report/topics:Use the review checklist.');
+    expect(pergaRefKey({ ...ref, heading: ' \n ' })).toBe(pergaRefKey(ref));
+  });
+
+  it('truncates quotes by Unicode code point', () => {
+    const quote = compactRefQuote('ab😀extra', 4);
+    expect(isWellFormed(quote)).toBe(true);
+    expect(quote).toBe('ab😀…');
+    expect(compactRefQuote('abc😀', 4)).toBe('abc😀');
   });
 });

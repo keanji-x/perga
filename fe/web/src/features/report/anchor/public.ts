@@ -50,7 +50,7 @@ export function revealReportAnchor(
   // A reader-supplied fragment must not unfold details outside a report.
   const inReport = element.closest('[data-nc-report]') !== null;
   if (inReport) {
-    for (const details of element.querySelectorAll('details')) details.open = true;
+    for (const details of element.querySelectorAll<HTMLDetailsElement>('details:not([data-nc-preserve-collapsed])')) details.open = true;
   }
   for (
     let ancestor = inReport ? element.closest('details') : null;

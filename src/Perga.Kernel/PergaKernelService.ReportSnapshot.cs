@@ -26,7 +26,9 @@ public sealed partial class PergaKernelService
             };
         }
 
-        var views = includeTemplateViews ? ProjectSnapshotViews(snapshot, report.Blocks) : null;
+        var views = includeTemplateViews && snapshot.Track.TemplateId != MemoryTemplate.Id
+            ? ProjectSnapshotViews(snapshot, report.Blocks)
+            : null;
         return new ReportSnapshot(
             report.DocRev,
             report.Summary,

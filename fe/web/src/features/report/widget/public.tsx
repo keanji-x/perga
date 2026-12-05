@@ -16,6 +16,8 @@ import {
   builtinMetricsViewSchema,
   builtinScaleViewSchema,
 } from '../../../../../core/domain/report-editorial.ts';
+import { builtinMemoryViewSchema } from '../../../../../core/domain/report-memory.ts';
+import { EditorialMemory } from '../editorial/memory.tsx';
 import { EditorialMetrics } from '../editorial/metrics.tsx';
 import { EditorialScale } from '../editorial/scale.tsx';
 import { EditorialChronicle } from '../editorial/chronicle.tsx';
@@ -145,6 +147,12 @@ export function ReportWidgetBlock({
         </div>
       );
     }
+  }
+
+  if (payload.use === 'builtin:memory') {
+    const parsed = builtinMemoryViewSchema.safeParse(viewData);
+    if (!parsed.success) return <WidgetContractError payload={payload} issues={parsed.error.issues} />;
+    return <EditorialMemory payload={parsed.data} renderMarkdown={renderMarkdown} onOpenTrack={onOpenTrack} />;
   }
 
   if (payload.use === 'builtin:metrics') {

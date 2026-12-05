@@ -17,10 +17,6 @@ const setupFiles = [
 // Use the real repository documents in route regressions. Vite checks both the
 // plain filename and its ?raw module ID; leave all other filesystem rules intact.
 const readmeFixtureFiles = Object.freeze(['.', '../README.md', '../README.md?raw']);
-const memoryWidgetFixtureFiles = Object.freeze([
-  '../src/Perga.Kernel/Templates/Memory/widgets/entries.html',
-  '../src/Perga.Kernel/Templates/Memory/widgets/entries.html?raw',
-]);
 const rangeAxisFixtureFiles = Object.freeze([
   '../templates/equity-research/widgets/range-axis.html',
   '../templates/equity-research/widgets/range-axis.html?raw',
@@ -48,7 +44,7 @@ export default defineConfig({
       },
       {
         resolve: { alias: markdownRuntimeAliases() },
-        server: { fs: { allow: [...readmeFixtureFiles, ...memoryWidgetFixtureFiles] } },
+        server: { fs: { allow: [...readmeFixtureFiles] } },
         test: {
           name: 'web-dom',
           environment: 'jsdom',
@@ -59,7 +55,7 @@ export default defineConfig({
       },
       {
         resolve: { alias: markdownRuntimeAliases() },
-        server: { fs: { allow: [...readmeFixtureFiles, ...memoryWidgetFixtureFiles, ...rangeAxisFixtureFiles] } },
+        server: { fs: { allow: [...readmeFixtureFiles, ...rangeAxisFixtureFiles] } },
         optimizeDeps: {
           // Browser projects are isolated Vite configs and do not inherit the
           // root list, so use the complete roster rather than a partial copy.
@@ -86,39 +82,6 @@ export default defineConfig({
               reportWidgetElementHasFocus: ({ iframe }, title: string, selector: string) =>
                 iframe.frameLocator(`iframe[title="${title}"]`).locator(selector)
                   .evaluate(element => element === element.ownerDocument.activeElement),
-              readMemoryWidget: async ({ iframe }, view: 'pinned' | 'topics', filter?: string) => {
-                const frame = iframe.frameLocator(`iframe[title="${view}"]`);
-                await frame.locator('.entry').first().waitFor({ state: 'attached' });
-                if (filter !== undefined) {
-                  await frame.getByRole('searchbox').fill(filter);
-                  await frame.locator('summary').filter({ hasText: filter }).click();
-                  await frame.locator('details[open] .markdown').waitFor({ state: 'attached' });
-                }
-                return frame.locator('#entries').evaluate(list => ({
-                  entries: list.querySelectorAll('.entry').length,
-                  expanded: list.querySelectorAll('article .markdown, details[open] .markdown').length,
-                  headings: Array.from(list.querySelectorAll('.entry:not([hidden]) .title'), title => title.textContent),
-                  refs: Array.from(list.querySelectorAll('.entry:not([hidden]) .ref'), ref => ref.textContent),
-                  strong: list.querySelector('strong')?.textContent,
-                  body: list.querySelector('.markdown')?.textContent,
-                  sources: Array.from(list.querySelectorAll('.entry:not([hidden]) footer .source'), source => ({
-                    text: source.textContent, trackId: source instanceof HTMLButtonElement ? source.title : null,
-                  })),
-                  dates: Array.from(list.querySelectorAll('.entry:not([hidden]) time'), time => time.textContent),
-                  summaries: Array.from(list.querySelectorAll('.entry:not([hidden]) .dek'), summary => summary.textContent),
-                  table: Array.from(list.querySelectorAll<HTMLTableRowElement>('table tr'), row => Array.from(row.cells, cell => cell.textContent)),
-                  quote: list.querySelector('blockquote')?.textContent,
-                  links: Array.from(list.querySelectorAll('a'), link => ({ href: link.href, target: link.target, rel: link.rel })),
-                  injectedElements: list.querySelectorAll('img, script').length,
-                  scrollable: list.scrollHeight > list.clientHeight,
-                }));
-              },
-              clickMemoryWidgetLink: async ({ iframe }, link: string) => {
-                await iframe.frameLocator('iframe[title="topics"]').getByRole('link', { name: link }).click();
-              },
-              clickMemoryWidgetSource: async ({ iframe }, trackId: string) => {
-                await iframe.frameLocator('iframe[title="topics"]').getByRole('button', { name: `Open Track ${trackId}` }).click();
-              },
               mockConversationMedia: async ({ page }, path: string, pngBase64?: string) => {
                 const url = `**${path}`;
                 await page.unroute(url);

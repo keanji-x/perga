@@ -11,8 +11,14 @@ on:
       - 'docs/assets/hero.png'
       - 'docs/assets/walkthrough.mp4'
       - 'templates/equity-research/widgets/range-axis.html'
-      - 'src/Perga.Kernel/Templates/Memory/widgets/entries.html'
+      - 'fe/core/domain/perga-ref.ts'
+      - 'fe/core/domain/report-memory.ts'
+      - 'fe/core/markdown/**'
       - 'fe/web/src/ui/brand/**'
+      - 'fe/web/src/ui/icon/**'
+      - 'fe/web/src/ui/markdown/**'
+      - 'fe/web/src/ui/prose/**'
+      - 'fe/web/src/ui/state/**'
       - 'fe/web/public/icons/**'
       - 'fe/web/src/styles/**'
       - 'fe/web/src/features/report/flow/**'
@@ -63,7 +69,6 @@ jobs:
           test -s site/dist/icon-192.png
           test -s site/dist/install.sh
           test -s site/dist/widgets/range-axis.html
-          test -s site/dist/widgets/entries.html
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site/dist

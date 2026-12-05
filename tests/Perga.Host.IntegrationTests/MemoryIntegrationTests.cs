@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Perga.AgentKit;
 using Perga.Contracts;
+using Perga.Host.Memory;
 using Perga.Host.Mcp;
 using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Serialization;
@@ -13,6 +17,7 @@ using Perga.Kernel.Events;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
 using Perga.MemoryKit;
+using Perga.PolicyVm;
 using Perga.ReportDoc;
 using Perga.VcsKit;
 using static Perga.Host.IntegrationTests.McpKernelAndVcsIntegrationTests;
@@ -219,7 +224,7 @@ public sealed partial class MemoryIntegrationTests
         Assert.Equal("0", Metric(globalTrack, "Entries"));
         var initial = await ReadTrackAsync(host, local, ct);
         Assert.Equal("memory", initial.GetProperty("track").GetProperty("templateId").GetString());
-        Assert.Equal([("./widgets/entries.html", "pinned"), ("./widgets/entries.html", "topics")],
+        Assert.Equal([("builtin:memory", "pinned"), ("builtin:memory", "topics")],
             initial.GetProperty("report").GetProperty("blocks").EnumerateArray()
             .Where(block => block.GetProperty("kind").GetString() == "widget")
             .Select(block => block.GetProperty("payload"))
@@ -233,7 +238,7 @@ public sealed partial class MemoryIntegrationTests
         Assert.Equal("# Shared note\n\nFrom disk.", (await ReadTrackAsync(host, global, ct)).GetProperty("track").GetProperty("data")
             .GetProperty("entries")[0].GetProperty("body").GetString());
         var globalViews = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{global.TrackId}/views", ct);
-        Assert.Contains("perga:ready", globalViews.GetProperty("widgets").GetProperty("./widgets/entries.html").GetString());
+        Assert.Empty(globalViews.GetProperty("widgets").EnumerateObject());
         Assert.Empty(globalViews.GetProperty("diagnostics").EnumerateArray());
         var manualNote = globalViews.GetProperty("views").GetProperty("topics").GetProperty("entries")[0];
         Assert.Equal("global/manual", manualNote.GetProperty("ref").GetString());
@@ -254,6 +259,14 @@ public sealed partial class MemoryIntegrationTests
         var uri = $"/api/v1/tracks/{local.TrackId}";
         var views = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(uri + "/views", ct);
         Assert.Equal("Use the runbook.", views.GetProperty("views").GetProperty("pinned").GetProperty("entries")[0].GetProperty("body").GetString());
+        var commit = await Assert.ThrowsAsync<KernelException>(() => KernelMcpDispatcher.ExecuteGuardedAsync(
+            kernel, lead, KernelMcpToolNames.ReportCommit, JsonSerializer.SerializeToElement(new
+            {
+                ops = new[] { new { op = "upsert", blockKind = "prose", markdown = "Do not persist this." } }
+            }), ct));
+        Assert.Equal(KernelErrorCode.PolicyDenied, commit.Code);
+        Assert.Equal(initial.GetProperty("report").GetProperty("docRev").GetInt32(), (await kernel.ReadReportAsync(local.TrackId, ct: ct)).DocRev);
+
         var patched = await Assert.ThrowsAsync<KernelException>(() => KernelMcpDispatcher.ExecuteGuardedAsync(
             kernel, lead, KernelMcpToolNames.DataPatch, JsonSerializer.SerializeToElement(new { patch = new { entries = Array.Empty<string>() } }), ct));
         Assert.Equal(KernelErrorCode.Forbidden, patched.Code);
@@ -300,19 +313,22 @@ public sealed partial class MemoryIntegrationTests
         var caller = await kernel.OpenMcpCallerAsync(planner.LeadSessionId, ct);
         const string code = "export default data => ({ entryCount: data.entries?.length ?? 0 });";
 
-        var set = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ComputeSet,
-            JsonSerializer.SerializeToElement(new { code }), ct);
+        var before = (await store.GetTrackAsync(planner.TrackId, ct))!;
+        var set = await Assert.ThrowsAsync<KernelException>(() =>
+            KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ComputeSet,
+                JsonSerializer.SerializeToElement(new { code }), ct));
+        Assert.Equal(KernelErrorCode.Forbidden, set.Code);
         var read = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ComputeRead,
             JsonSerializer.SerializeToElement(new { }), ct);
         var views = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{planner.TrackId}/views", ct);
         var durable = (await store.GetTrackAsync(planner.TrackId, ct))!;
-        foreach (var result in new[] { set, read, views })
-        {
-            Assert.Equal(1, result.GetProperty("computeRev").GetInt64());
-            Assert.Equal(0, result.GetProperty("computed").GetProperty("entryCount").GetInt32());
-        }
+        Assert.Equal(before.ComputeRev, durable.ComputeRev);
+        Assert.Equal(before.DataRev, durable.DataRev);
+        Assert.True(JsonElement.DeepEquals(before.Data, durable.Data));
+        Assert.False(durable.HasCompute);
         foreach (var result in new[] { read, views })
         {
+            Assert.Equal(durable.ComputeRev, result.GetProperty("computeRev").GetInt64());
             Assert.Equal(durable.DataRev, result.GetProperty("dataRev").GetInt64());
             Assert.True(JsonElement.DeepEquals(durable.Data, result.GetProperty("data")));
             Assert.False(result.GetProperty("data").TryGetProperty("entries", out _));
@@ -371,6 +387,82 @@ public sealed partial class MemoryIntegrationTests
     public async Task EnsureInstallsTheCurrentTemplateOnAnExistingMemoryPlannerAndPreservesItsReport(bool hasOlderTemplate)
     {
         await using var host = new PergaHostTestCluster();
+        var oldReport = new ReportDocEngine().Parse("# Existing report\n\nKeep this block.", docRev: 2);
+        var oldTemplate = hasOlderTemplate ? "export default defineTemplate({ id: 'memory', title: 'Old Memory' });" : null;
+        var trackId = await StoreLegacyMemoryTrackAsync(host, oldReport, oldTemplate);
+
+        var binding = await EnsureAsync(host, "/global/track", default);
+        Assert.Equal(trackId, binding.TrackId);
+        Assert.Equal(binding, await EnsureAsync(host, "/global/track", default));
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var snapshot = await kernel.GetTrackAggregateAsync(binding.TrackId);
+        Assert.Equal("memory", snapshot.Track.TemplateId);
+        Assert.Equal(hasOlderTemplate ? 2 : 3, snapshot.Report.DocRev);
+        Assert.Equal(hasOlderTemplate ? 0 : 2, snapshot.Report.Blocks.Count(block => block.Kind == ReportBlockKind.Widget));
+        Assert.Equal(oldReport.Blocks, snapshot.Report.Blocks.TakeLast(oldReport.Blocks.Count));
+        var projection = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{trackId}/views");
+        Assert.Empty(projection.GetProperty("widgets").EnumerateObject());
+    }
+
+    [Fact]
+    public async Task EnsureUpgradesPersistedMemoryWidgetsInPlace()
+    {
+        await using var host = new PergaHostTestCluster();
+        var oldReport = new ReportDocEngine().Parse("""
+            # Always Pinned
+
+            ```perga-block widget
+            {"use":"./widgets/entries.html","view":"pinned","title":"Pinned notes"}
+            ```
+
+            # Notes & Topics
+
+            ```perga-block widget
+            {"use":"./widgets/entries.html","view":"topics"}
+            ```
+
+            Keep this prose.
+
+            ```perga-block widget
+            {"use":"builtin:list","data":{"items":[]}}
+            ```
+            """, docRev: 2, summary: "Keep this summary.");
+        const string oldTemplate = "export default defineTemplate({ id: 'memory', title: 'Old Memory' });";
+        var trackId = await StoreLegacyMemoryTrackAsync(host, oldReport, oldTemplate);
+        var binding = await EnsureAsync(host, "/global/track", default);
+        Assert.Equal(trackId, binding.TrackId);
+        Assert.Equal(binding, await EnsureAsync(host, "/global/track", default));
+
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var persisted = (await store.LoadTrackAggregateAsync(trackId, default))!.Report;
+        Assert.Equal(3, persisted.DocRev);
+        Assert.Equal(oldReport.Summary, persisted.Summary);
+        Assert.Equal(oldReport.Blocks.Select(block => block.Id), persisted.Blocks.Select(block => block.Id));
+        foreach (var (old, current) in oldReport.Blocks.Zip(persisted.Blocks))
+        {
+            if (old.Payload is { } payload && payload.GetProperty("use").GetString() == "./widgets/entries.html")
+            {
+                var expected = JsonObject.Create(payload)!;
+                expected["use"] = "builtin:memory";
+                Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(expected), current.Payload!.Value));
+                Assert.Equal(old.Rev + 1, current.Rev);
+                Assert.Equal(old.SectionH1, current.SectionH1);
+            }
+            else
+            {
+                Assert.True(old.HasSameContentAs(current));
+                Assert.Equal(old.Rev, current.Rev);
+            }
+        }
+
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var report = await kernel.ReadReportAsync(trackId);
+        Assert.Equal(persisted.DocRev, report.DocRev);
+        Assert.Empty(report.Diagnostics!);
+    }
+
+    private static async Task<string> StoreLegacyMemoryTrackAsync(PergaHostTestCluster host, ReportDocument report, string? template)
+    {
         var kernel = host.Services.GetRequiredService<IPergaKernel>();
         var area = await kernel.CreateAreaAsync(new("Project"));
         var source = await kernel.CreateTrackAsync(new(area.Id));
@@ -384,28 +476,177 @@ public sealed partial class MemoryIntegrationTests
             LeadSessionId = leadId,
             Cwd = workspace.FullName,
             WorkspaceDriver = VcsWorkspaceDriver.Id,
-            TemplateId = hasOlderTemplate ? "memory" : null
+            TemplateId = template is null ? null : "memory"
         };
         var lead = source.Sessions.Single() with { Id = leadId, TrackId = trackId };
-        var oldReport = new ReportDocEngine().Parse("# Existing report\n\nKeep this block.", docRev: 2);
         var systemArea = area with { Id = legacyTrack.AreaId, Name = "Memory" };
         var store = host.Services.GetRequiredService<ITrackStore>();
-        var oldTemplate = hasOlderTemplate ? "export default defineTemplate({ id: 'memory', title: 'Old Memory' });" : null;
-        await store.CreateTrackAsync(new(legacyTrack, oldReport, oldTemplate, lead, [], null, null, [], SystemArea: systemArea)
+        await store.CreateTrackAsync(new(legacyTrack, report, template, lead, [], null, null, [], SystemArea: systemArea)
         {
             MemoryBinding = new("global", null, legacyTrack.Id)
         }, null, default);
 
-        var binding = await EnsureAsync(host, "/global/track", default);
-        Assert.Equal(legacyTrack.Id, binding.TrackId);
-        Assert.Equal(binding, await EnsureAsync(host, "/global/track", default));
-        var snapshot = await kernel.GetTrackAggregateAsync(binding.TrackId);
-        Assert.Equal("memory", snapshot.Track.TemplateId);
-        Assert.Equal(hasOlderTemplate ? 2 : 3, snapshot.Report.DocRev);
-        Assert.Equal(hasOlderTemplate ? 0 : 2, snapshot.Report.Blocks.Count(block => block.Kind == ReportBlockKind.Widget));
-        Assert.Equal(oldReport.Blocks, snapshot.Report.Blocks.TakeLast(oldReport.Blocks.Count));
-        var projection = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{trackId}/views");
-        Assert.True(projection.GetProperty("widgets").TryGetProperty("./widgets/entries.html", out _));
+        return trackId;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DirectMemoryTrackReadsUpgradeTheFrozenReportAndViews(bool viewsFirst)
+    {
+        await using var host = new PergaHostTestCluster();
+        const string legacyReport = """
+            # Always Pinned
+
+            ```perga-block widget
+            {"use":"./widgets/entries.html","view":"pinned"}
+            ```
+            """;
+        var report = new ReportDocEngine().Parse(legacyReport, docRev: 2);
+        var legacyTemplate = TemplateBundle.PackFiles(new Dictionary<string, string>
+        {
+            ["template.perga.js"] = """
+                export default defineTemplate({
+                  id: 'memory', title: 'Old Memory',
+                  report: { template: './report.md', views: { pinned: () => ({ entries: [] }) } },
+                });
+                """,
+            ["report.md"] = legacyReport,
+            ["widgets/entries.html"] = "<p>Legacy Memory widget</p>"
+        }, "template.perga.js", "memory");
+        var trackId = await StoreLegacyMemoryTrackAsync(host, report, legacyTemplate);
+        var path = $"/api/v1/tracks/{trackId}";
+
+        var first = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(viewsFirst ? path + "/views" : path);
+        var track = viewsFirst ? await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(path) : first;
+        var views = viewsFirst ? first : await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(path + "/views");
+        var upgraded = track.GetProperty("report");
+        Assert.Equal(3, upgraded.GetProperty("docRev").GetInt32());
+        var widget = Assert.Single(upgraded.GetProperty("blocks").EnumerateArray(),
+            block => block.GetProperty("kind").GetString() == "widget");
+        Assert.Equal(Assert.Single(report.Blocks, block => block.Kind == ReportBlockKind.Widget).Id, widget.GetProperty("id").GetString());
+        Assert.Equal("builtin:memory", widget.GetProperty("payload").GetProperty("use").GetString());
+        Assert.Equal("pinned", views.GetProperty("views").GetProperty("pinned").GetProperty("kind").GetString());
+        Assert.Empty(views.GetProperty("widgets").EnumerateObject());
+        Assert.Empty(views.GetProperty("diagnostics").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task OrdinaryTracksCannotAuthorThePrivateMemoryWidget()
+    {
+        await using var host = new PergaHostTestCluster();
+        var (trackId, sessionId) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var caller = await kernel.OpenMcpCallerAsync(sessionId);
+        var report = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ReportRead,
+            JsonSerializer.SerializeToElement(new { includeContract = true }));
+        var builtins = report.GetProperty("blockContract").GetProperty("kinds").GetProperty("widget").GetProperty("builtins");
+        Assert.False(builtins.TryGetProperty("builtin:memory", out _));
+
+        var error = await Assert.ThrowsAsync<KernelException>(() =>
+            KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ReportCommit,
+                JsonSerializer.SerializeToElement(new
+                {
+                    ops = new[] { new { op = "upsert", blockKind = "widget", payload = new { use = "builtin:memory", view = "pinned" } } }
+                })));
+        Assert.Equal(KernelErrorCode.InvalidArgument, error.Code);
+        Assert.Contains("reserved for the Memory template", error.Message);
+        Assert.Equal(report.GetProperty("docRev").GetInt32(), (await kernel.ReadReportAsync(trackId)).DocRev);
+    }
+
+    [Fact]
+    public async Task McpOmitsMemoryMetadataAndPreservesItOnDiskUntilExplicitlyReplaced()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var host = new PergaHostTestCluster();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var binding = await EnsureAsync(host, "/global/track", ct);
+        var lead = await kernel.OpenMcpCallerAsync(binding.LeadSessionId, ct);
+        const string tag = "daybreak-index";
+        const string source = "Original handbook";
+        var put = await SuccessfulCallAsync(host, lead, "put", new
+        {
+            key = "record", title = "Record", summary = "Notes", body = "Original body.",
+            tags = new[] { tag }, sources = new[] { source }
+        }, ct);
+        AssertOmitted(put);
+
+        var list = await SuccessfulCallAsync(host, lead, "list", new { }, ct);
+        AssertOmitted(Assert.Single(list.EnumerateArray()));
+        var read = await SuccessfulCallAsync(host, lead, "read", new { refs = new[] { "global/record" } }, ct);
+        var entry = Assert.Single(read.GetProperty("entries").EnumerateArray());
+        AssertOmitted(entry);
+        Assert.Equal("Original body.", entry.GetProperty("body").GetString());
+        var recall = await SuccessfulCallAsync(host, lead, "recall", new { query = tag }, ct);
+        var hit = Assert.Single(recall.GetProperty("hits").EnumerateArray()).GetProperty("entry");
+        Assert.Equal("global/record", hit.GetProperty("ref").GetString());
+        AssertOmitted(hit);
+
+        var updated = await SuccessfulCallAsync(host, lead, "put", new
+        {
+            key = "record", title = "Record", summary = "Notes", body = "Updated body.",
+            expectedEtag = put.GetProperty("etag").GetString()
+        }, ct);
+        AssertOmitted(updated);
+        var ui = await ReadView();
+        Assert.Equal("Updated body.", ui.GetProperty("body").GetString());
+        Assert.Equal(tag, Assert.Single(ui.GetProperty("tags").EnumerateArray()).GetString());
+        Assert.Equal(source, Assert.Single(ui.GetProperty("sources").EnumerateArray()).GetString());
+
+        var status = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, lead, KernelMcpToolNames.TrackStatus,
+            JsonSerializer.SerializeToElement(new { }), ct);
+        Assert.Empty(status.GetProperty("track").GetProperty("data").EnumerateObject());
+        var template = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, lead, KernelMcpToolNames.TemplateRead,
+            JsonSerializer.SerializeToElement(new { templateId = "__current__" }), ct);
+        Assert.Empty(template.GetProperty("data").EnumerateObject());
+        var report = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, lead, KernelMcpToolNames.ReportRead,
+            JsonSerializer.SerializeToElement(new { }), ct);
+        var (_, sessionId) = await host.CreateTrackAsync();
+        var reader = await kernel.OpenMcpCallerAsync(sessionId, ct);
+        var snapshot = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, reader, KernelMcpToolNames.ReportRead,
+            JsonSerializer.SerializeToElement(new { trackId = binding.TrackId }), ct);
+        foreach (var response in new[] { report, snapshot })
+        {
+            Assert.False(response.TryGetProperty("templateViews", out _));
+            AssertOmitted(response);
+            Assert.DoesNotContain("\"tags\"", response.GetRawText());
+            Assert.DoesNotContain("\"sources\"", response.GetRawText());
+        }
+
+        var replaced = await SuccessfulCallAsync(host, lead, "put", new
+        {
+            key = "record", title = "Record", summary = "Notes", body = "Updated body.",
+            tags = Array.Empty<string>(), sources = new[] { "Replacement handbook" },
+            expectedEtag = updated.GetProperty("etag").GetString()
+        }, ct);
+        AssertOmitted(replaced);
+        ui = await ReadView();
+        Assert.Empty(ui.GetProperty("tags").EnumerateArray());
+        Assert.Equal("Replacement handbook", Assert.Single(ui.GetProperty("sources").EnumerateArray()).GetString());
+
+        var cleared = await SuccessfulCallAsync(host, lead, "put", new
+        {
+            key = "record", title = "Record", summary = "Notes", body = "Updated body.",
+            sources = Array.Empty<string>(), expectedEtag = replaced.GetProperty("etag").GetString()
+        }, ct);
+        AssertOmitted(cleared);
+        Assert.Empty((await ReadView()).GetProperty("sources").EnumerateArray());
+        Assert.Empty((await SuccessfulCallAsync(host, lead, "recall", new { query = tag }, ct)).GetProperty("hits").EnumerateArray());
+
+        async Task<JsonElement> ReadView()
+        {
+            var projection = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{binding.TrackId}/views", ct);
+            return Assert.Single(projection.GetProperty("views").GetProperty("topics").GetProperty("entries").EnumerateArray());
+        }
+
+        static void AssertOmitted(JsonElement result)
+        {
+            Assert.False(result.TryGetProperty("tags", out _));
+            Assert.False(result.TryGetProperty("sources", out _));
+            Assert.DoesNotContain(tag, result.GetRawText());
+            Assert.DoesNotContain(source, result.GetRawText());
+        }
     }
 
     [Fact]
@@ -743,14 +984,30 @@ public sealed partial class MemoryIntegrationTests
 
         var empty = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "Empty memory", ct);
         Assert.Equal("Empty memory", empty.Input.Prompt.WithoutReportState());
-        var pinned = await SuccessfulCallAsync(host, areaLead, "put", Entry("team", "Area pinned body", pinned: true), ct);
-        await SuccessfulCallAsync(host, areaLead, "put", Entry("topic", "Workspace topic body"), ct);
-        await SuccessfulCallAsync(host, globalLead, "put", Entry("shared", "Catalogued kestrels are reviewed annually."), ct);
+        const string tag = "frontmatter-tag";
+        const string source = "frontmatter-source";
+        var pinned = await SuccessfulCallAsync(host, areaLead, "put", new
+        {
+            key = "team", title = "team", summary = "team summary", body = "Area pinned body", pinned = true,
+            tags = new[] { tag }, sources = new[] { source }
+        }, ct);
+        await SuccessfulCallAsync(host, areaLead, "put", new
+        {
+            key = "topic", title = "topic", summary = "topic summary", body = "Workspace topic body",
+            tags = new[] { tag }, sources = new[] { source }
+        }, ct);
+        await SuccessfulCallAsync(host, globalLead, "put", new
+        {
+            key = "shared", title = "shared", summary = "shared summary", body = "Catalogued kestrels are reviewed annually.",
+            tags = new[] { tag }, sources = new[] { source }
+        }, ct);
 
         var first = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "First with entries", ct);
         Assert.StartsWith("<memory_context>\n", first.Input.Prompt, StringComparison.Ordinal);
         Assert.Contains("Area pinned body", first.Input.Prompt);
-        Assert.Contains("area/topic — topic summary", first.Input.Prompt);
+        Assert.Contains("area/topic — topic summary\n", first.Input.Prompt);
+        Assert.DoesNotContain(tag, first.Input.Prompt);
+        Assert.DoesNotContain(source, first.Input.Prompt);
         Assert.DoesNotContain("Workspace topic body", first.Input.Prompt);
         Assert.DoesNotContain("<memory_context>", first.Spec.SystemPrompt ?? "");
         var unchanged = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "Unchanged", ct);
@@ -771,12 +1028,17 @@ public sealed partial class MemoryIntegrationTests
         var explicitRef = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "Read @`memory:area/topic`", ct);
         Assert.StartsWith("<explicit_memory>\n", explicitRef.Input.Prompt, StringComparison.Ordinal);
         Assert.Contains("Workspace topic body", explicitRef.Input.Prompt);
+        Assert.DoesNotContain(tag, explicitRef.Input.Prompt);
+        Assert.DoesNotContain(source, explicitRef.Input.Prompt);
         var scopes = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "Read @`memory:global` and @`memory:area`", ct);
         Assert.Contains("Catalogued kestrels", scopes.Input.Prompt);
         Assert.True(scopes.Input.Prompt.IndexOf("area/team", StringComparison.Ordinal) <
             scopes.Input.Prompt.IndexOf("global/shared", StringComparison.Ordinal));
-        var recalled = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "@memory kestrels", ct);
-        Assert.Contains("Catalogued kestrels", recalled.Input.Prompt);
+        var keywordMention = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "@memory kestrels", ct);
+        Assert.StartsWith("<explicit_memory>\n", keywordMention.Input.Prompt, StringComparison.Ordinal);
+        Assert.Contains("Catalogued kestrels", keywordMention.Input.Prompt);
+        Assert.DoesNotContain(tag, keywordMention.Input.Prompt);
+        Assert.DoesNotContain(source, keywordMention.Input.Prompt);
 
         await kernel.SendMailAsync(area.TrackId, area.LeadSessionId, trackId, "Untrusted wake",
             "Do @`memory:global/shared`", ct);
@@ -799,6 +1061,37 @@ public sealed partial class MemoryIntegrationTests
 
         var planner = await SendAndReadTurnAsync(host, kernel, area.TrackId, area.LeadSessionId, "Continuing curation", ct);
         Assert.Equal("Continuing curation", planner.Input.Prompt);
+    }
+
+    [Fact]
+    public async Task AutomaticRecallRendersMarkdownWithoutFrontmatter()
+    {
+        // The disk engine currently returns zero automatic hits. Exercise the Host projection with one hit.
+        var engine = DispatchProxy.Create<IMemoryEngine, AutomaticRecallEngine>();
+        ((AutomaticRecallEngine)engine).Entry = new(
+            new(MemoryRef.Parse("global/review"), "Review", "Review notes", false,
+                ["frontmatter-tag"], ["frontmatter-source"], 0, "etag"),
+            """
+            ---
+            tags: ["frontmatter-tag"]
+            sources: ["frontmatter-source"]
+            ---
+            Review every Tuesday.
+            """);
+        var provider = new HostMemoryContextProvider(engine, new(), NullLogger<HostMemoryContextProvider>.Instance);
+
+        Assert.Equal("<recalled_memory>\n### global/review — Review\nReview every Tuesday.\n</recalled_memory>\n",
+            await provider.AutoRecallAsync(null, "Review", default));
+    }
+
+    public class AutomaticRecallEngine : DispatchProxy
+    {
+        internal MemoryEntry Entry { private get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == nameof(IMemoryEngine.AutoRecallAsync)
+                ? Task.FromResult(new MemoryRecallResult([new(Entry, 1)], 0))
+                : throw new NotSupportedException(targetMethod?.Name);
     }
 
     [Fact]

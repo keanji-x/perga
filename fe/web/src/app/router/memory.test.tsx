@@ -1,8 +1,7 @@
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import entriesHtml from '../../../../../src/Perga.Kernel/Templates/Memory/widgets/entries.html?raw';
 import { invalidationPlanFor } from '../../../../core/events/invalidation-plan.ts';
 import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
@@ -16,8 +15,8 @@ const provenanceTrack = 'trk_review';
 
 function renderMemory(initial = '/area/project-area/memory', staleBinding = false) {
   const report = fixtureWidgetReport([
-    { title: 'Always Pinned', use: './widgets/entries.html', view: 'pinned' },
-    { title: 'Notes & Topics', use: './widgets/entries.html', view: 'topics' },
+    { title: 'Always Pinned', use: 'builtin:memory', view: 'pinned' },
+    { title: 'Notes & Topics', use: 'builtin:memory', view: 'topics' },
   ]);
   const areaId = 'project-area';
   const areaTrackId = 'trk_area_memory';
@@ -63,10 +62,11 @@ function renderMemory(initial = '/area/project-area/memory', staleBinding = fals
             ? { ref: 'area/releases', title: updated ? 'Updated release checklist' : 'Release checklist', body: 'Run **smoke tests** before tagging.' }
             : { ref: 'global/writing', title: 'Writing preferences', body: 'Use plain language.' }) }] },
           topics: { kind: 'topics', entries: [{ ...meta, ...(isArea
-            ? { ref: 'area/review', title: 'Review cadence', body: 'Review every Tuesday.' }
+            ? { ref: 'area/review', title: 'Review cadence', body: updated ? 'Review every Thursday.' : 'Review every Tuesday.',
+              sources: [provenanceTrack] }
             : { ref: 'global/terminology', title: 'Common terminology', body: 'Use the team glossary.' }) }] },
         },
-        widgets: { './widgets/entries.html': entriesHtml },
+        widgets: {},
         flow: { rev: 0, nodes: [], archived: [] },
       });
     }
@@ -92,13 +92,17 @@ it.each([
 ])('renders %s through the native Track report and Planner panel', async (path, title, budget, ensurePath) => {
   const { requests } = renderMemory(path);
   await screen.findAllByRole('heading', { name: title });
-  const report = within(await screen.findByRole('region', { name: 'Track report' }));
+  const region = await screen.findByRole('region', { name: 'Track report' });
+  const report = within(region);
   const protocol = within(screen.getByRole('region', { name: 'Template protocol' }));
   expect(protocol.getByText(budget)).toBeTruthy();
   expect(protocol.queryByRole('button', { name: 'Rules' })).toBeNull();
 
-  expect((await report.findByTitle('pinned')).getAttribute('srcdoc')).toBe(entriesHtml);
-  expect((await report.findByTitle('topics')).getAttribute('srcdoc')).toBe(entriesHtml);
+  const heading = await report.findByRole('heading', { name: path === '/memory' ? 'Writing preferences' : 'Release checklist', level: 3 });
+  expect(heading.closest('article')).not.toBeNull();
+  const topic = report.getByRole('heading', { name: path === '/memory' ? 'Common terminology' : 'Review cadence', level: 3 });
+  expect(topic.closest('details')?.open).toBe(false);
+  expect(region.querySelectorAll('iframe')).toHaveLength(0);
   expect(report.getByRole('heading', { name: 'Always Pinned' })).toBeTruthy();
   expect(report.getByRole('heading', { name: 'Notes & Topics' })).toBeTruthy();
   expect(report.queryByRole('heading', { name: 'Maintenance Flow' })).toBeNull();
@@ -174,18 +178,10 @@ it('opens the native Planner and retains scoped mention pills', async () => {
   expect(router.state.location.pathname).toBe('/area/project-area/memory');
 });
 
-it('routes a provenance intent from a Memory widget to the source Track', async () => {
+it('opens a Memory entry source in its Track', async () => {
   const { router } = renderMemory();
-  const frame = await screen.findByTitle<HTMLIFrameElement>('topics');
-  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
-  await vi.waitFor(() => {
-    fireEvent(window, new MessageEvent('message', { source: frame.contentWindow, data: { type: 'perga:ready' } }));
-    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'perga:data' }), '*');
-  });
-  fireEvent(window, new MessageEvent('message', {
-    source: frame.contentWindow,
-    data: { type: 'perga:intent', kind: 'open_track', trackId: provenanceTrack },
-  }));
+  await userEvent.click(await screen.findByRole('heading', { name: 'Review cadence' }));
+  await userEvent.click(await screen.findByRole('button', { name: `Open Track ${provenanceTrack}` }));
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/track/${provenanceTrack}`));
   expect(await screen.findByRole('heading', { name: 'Review evidence' })).toBeTruthy();
 });
@@ -193,15 +189,16 @@ it('routes a provenance intent from a Memory widget to the source Track', async 
 it('refreshes the native protocol and report views on memory.updated', async () => {
   const { client, areaTrackId, update } = renderMemory();
   const report = within(await screen.findByRole('region', { name: 'Track report' }));
-  const frame = await report.findByTitle<HTMLIFrameElement>('pinned');
-  const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+  const topic = await report.findByRole('heading', { name: 'Review cadence' });
+  expect(report.queryByText('Review every Tuesday.')).toBeNull();
+  await userEvent.click(topic);
+  expect(await report.findByText('Review every Tuesday.')).toBeTruthy();
   update();
   const plan = invalidationPlanFor({ ev: 'memory.updated', data: { scope: 'area', areaId: 'project-area', trackId: areaTrackId } });
   act(() => applyEventEffects(client, [{ type: 'invalidate', keys: plan.invalidate }]));
   expect(await screen.findByText('79 B / 1.2 KB')).toBeTruthy();
-  await vi.waitFor(() => expect(post).toHaveBeenCalledWith(expect.objectContaining({
-    data: { kind: 'pinned', entries: [expect.objectContaining({ title: 'Updated release checklist' })] },
-  }), '*'));
+  expect(await report.findByRole('heading', { name: 'Updated release checklist' })).toBeTruthy();
+  expect((await report.findByText('Review every Thursday.')).closest('details')?.open).toBe(true);
 });
 
 it('re-ensures a stale Planner binding on Retry', async () => {

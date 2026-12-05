@@ -30,7 +30,7 @@ public sealed partial class TrackActor
         var header = TemplatePresentation.Evaluate(track, _policy, _policyVm);
         return TemplateInspection.Project(JsonHelpers.ToElement(new
         {
-            manifest = _policy?.Manifest, inputs = track.TemplateInputs, data = track.Data,
+            manifest = _policy?.Manifest, inputs = track.TemplateInputs, data = _track.Data,
             headerView = TemplatePresentation.Project(track, _policy, header.View).TemplateHeaderView,
             headerViewError = header.Error
         }), _templateSnapshotSource, "snapshot", format, file);

@@ -34,7 +34,7 @@ public sealed class MemoryMcpBackend(
             "properties":{"query":{"type":"string","maxLength":4096},"maxItems":{"type":"integer","minimum":1,"maximum":64},"maxBytes":{"type":"integer","minimum":1,"maximum":65536}},
             "required":["query"]
             """, readOnly: true),
-        Describe(Put, "Create or replace one Markdown entry in your bound scope. Provide the current ETag when replacing an entry.", """
+        Describe(Put, "Create or replace one Markdown entry in your bound scope. Provide the current ETag when replacing an entry. Omitted tags and sources are preserved on updates.", """
             "properties":{"scope":{"enum":["area","global"]},"key":{"type":"string"},"title":{"type":"string"},"summary":{"type":"string"},
             "body":{"type":"string"},"pinned":{"type":"boolean"},"tags":{"type":"array","items":{"type":"string"}},
             "sources":{"type":"array","items":{"type":"string"}},"expectedEtag":{"type":"string"}},
@@ -84,7 +84,7 @@ public sealed class MemoryMcpBackend(
                     var kind = OptionalString(args, "scope");
                     var entries = await engine.ListAsync(kind == "global" ? new() : readScope, ct).ConfigureAwait(false);
                     return McpToolResultFormatter.Success(entries
-                        .Where(entry => kind != "area" || entry.Ref.Kind == MemoryScopeKind.Area).Select(MemoryEntries.ToDto).ToArray());
+                        .Where(entry => kind != "area" || entry.Ref.Kind == MemoryScopeKind.Area).Select(MemoryEntries.ToMcpDto).ToArray());
                 }
                 case Read:
                 {
@@ -92,7 +92,7 @@ public sealed class MemoryMcpBackend(
                     var result = await engine.ReadAsync(readScope, refs, Limit(args, "maxBytes", 32 * 1024, MaxBytes), ct).ConfigureAwait(false);
                     return McpToolResultFormatter.Success(new
                     {
-                        entries = result.Entries.Select(MemoryEntries.ToDto).ToArray(),
+                        entries = result.Entries.Select(MemoryEntries.ToMcpDto).ToArray(),
                         notFound = result.NotFound.Select(reference => reference.ToString()).ToArray(),
                         result.OmittedCount
                     });
@@ -105,7 +105,7 @@ public sealed class MemoryMcpBackend(
                         Limit(args, "maxItems", 12, 64), Limit(args, "maxBytes", 16 * 1024, MaxBytes), ct).ConfigureAwait(false);
                     return McpToolResultFormatter.Success(new
                     {
-                        hits = result.Hits.Select(hit => new { entry = hit.Entry.ToDto(), hit.Score }).ToArray(),
+                        hits = result.Hits.Select(hit => new { entry = hit.Entry.ToMcpDto(), hit.Score }).ToArray(),
                         result.OmittedCount
                     });
                 }
@@ -152,7 +152,7 @@ public sealed class MemoryMcpBackend(
                 RequiredString(args, "body"), Flag(args, "pinned"), Strings(args, "tags"), Strings(args, "sources"), etag);
             var result = await engine.PutAsync(scope, request, ct).ConfigureAwait(false);
             Publish("put");
-            return McpToolResultFormatter.Success(result.Meta.ToDto());
+            return McpToolResultFormatter.Success(result.Meta.ToMcpDto());
         }
 
         var deleted = await engine.DeleteAsync(scope, key, etag, ct).ConfigureAwait(false);

@@ -12,8 +12,14 @@ function closestElement(node: Node | null): Element | null {
   return node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
 }
 
-/** Finds the nearest heading preceding (or containing) `startEl` within this block or earlier rows. */
+/** Uses an entry's quote heading when present, otherwise finds the heading nearest to the selection. */
 function findSectionHeading(blockEl: Element, startEl: Element): string | undefined {
+  const scoped = startEl.closest('[data-nc-quote-heading]');
+  if (scoped !== null && blockEl.contains(scoped)) {
+    const heading = scoped.getAttribute('data-nc-quote-heading')?.trim();
+    if (heading) return compactRefQuote(heading);
+  }
+
   const headings = [...blockEl.querySelectorAll('h1, h2, h3')];
   for (let i = headings.length - 1; i >= 0; i -= 1) {
     const heading = headings[i];

@@ -30,7 +30,7 @@ internal sealed partial class HostMemoryContextProvider(
             PinnedBudgetBytes = areaId is null ? options.GlobalPinnedBytes : options.AreaPinnedBytes,
             PinnedUsedBytes = result.Entries.Where(entry => entry.Meta.Pinned).Sum(entry => (long)entry.PinnedContextBytes),
             GlobalEntryCount = metadata.Count(entry => entry.Ref.Kind == MemoryScopeKind.Global),
-            Entries = result.Entries.Select(MemoryEntries.ToDto).ToArray()
+            Entries = result.Entries.Select(MemoryEntries.ToTemplateDto).ToArray()
         }, PergaJsonDefaults.ApiOptions);
     }
 

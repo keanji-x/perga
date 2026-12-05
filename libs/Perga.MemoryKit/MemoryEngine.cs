@@ -100,16 +100,14 @@ public sealed partial class MemoryEngine : IMemoryEngine
         var directory = _directory.ScopePath(scope);
         var name = MemoryDirectory.EntryName(reference.Key);
         ct.ThrowIfCancellationRequested();
-        var (bytes, file) = MemoryMarkdown.Prepare(reference, request);
-
         using var lease = await MemoryScopeLocks.AcquireAsync(directory, ct);
-        var existingScope = _directory.OpenScope(directory);
-        await CheckPutAsync(existingScope, name, file, request.ExpectedEtag, ct);
-
-        var newScope = existingScope is null ? _directory.OpenScope(directory, create: true) : null;
-        var scopeDirectory = existingScope ?? newScope ?? throw new DirectoryNotFoundException(directory);
-        if (newScope is not null)
-            await CheckPutAsync(newScope, name, file, request.ExpectedEtag, ct);
+        var scopeDirectory = _directory.OpenScope(directory);
+        var (bytes, file) = await PreparePutAsync(scopeDirectory, name, reference, request, ct);
+        if (scopeDirectory is null)
+        {
+            scopeDirectory = _directory.OpenScope(directory, create: true) ?? throw new DirectoryNotFoundException(directory);
+            (bytes, file) = await PreparePutAsync(scopeDirectory, name, reference, request, ct);
+        }
         var updatedAt = await scopeDirectory.WriteFileAsync(name, bytes, ct);
         return new MemoryPutResult(file.Meta with { UpdatedAtMs = new DateTimeOffset(updatedAt).ToUnixTimeMilliseconds() });
     }
@@ -123,7 +121,7 @@ public sealed partial class MemoryEngine : IMemoryEngine
         var name = MemoryDirectory.EntryName(key);
         using var lease = await MemoryScopeLocks.AcquireAsync(directory, ct);
         var scopeDirectory = _directory.OpenScope(directory);
-        if (scopeDirectory is null || !await RequireCurrentEtagAsync(scopeDirectory, name, reference, expectedEtag, ct))
+        if (scopeDirectory is null || await RequireCurrentEtagAsync(scopeDirectory, name, reference, expectedEtag, ct) is null)
             return new MemoryDeleteResult(false);
 
         ct.ThrowIfCancellationRequested();
@@ -161,10 +159,20 @@ public sealed partial class MemoryEngine : IMemoryEngine
         }
     }
 
-    private async Task CheckPutAsync(MemoryDirectory.ScopeDirectory? scope, string name, MemoryFile proposed,
-        string? expectedEtag, CancellationToken ct)
+    private async Task<(byte[] Bytes, MemoryFile File)> PreparePutAsync(
+        MemoryDirectory.ScopeDirectory? scope, string name, MemoryRef reference, MemoryPutRequest request, CancellationToken ct)
     {
-        if (scope is not null && !await RequireCurrentEtagAsync(scope, name, proposed.Meta.Ref, expectedEtag, ct))
+        var current = scope is null ? null : await RequireCurrentEtagAsync(scope, name, reference, request.ExpectedEtag, ct);
+        var validateTags = request.Tags is not null;
+        var validateSources = request.Sources is not null;
+        if ((!validateTags || !validateSources) && current is not null &&
+            MemoryMarkdown.Read(reference, current.Bytes, current.UpdatedAtUtc) is { Meta: var meta })
+        {
+            request = request with { Tags = request.Tags ?? meta.Tags, Sources = request.Sources ?? meta.Sources };
+        }
+
+        var prepared = MemoryMarkdown.Prepare(reference, request, validateTags, validateSources);
+        if (scope is not null && current is null)
         {
             var count = 0;
             foreach (var _ in EnumerateEntryNames(scope))
@@ -175,8 +183,9 @@ public sealed partial class MemoryEngine : IMemoryEngine
                         $"This memory scope has reached the {_options.MaxEntriesPerScope}-entry limit. Merge or delete existing entries before adding new ones.");
             }
         }
-        if (proposed.Meta.Pinned)
-            await CheckPinnedBudgetAsync(scope, proposed, ct);
+        if (prepared.File.Meta.Pinned)
+            await CheckPinnedBudgetAsync(scope, prepared.File, ct);
+        return prepared;
     }
 
     private async Task CheckPinnedBudgetAsync(MemoryDirectory.ScopeDirectory? scope, MemoryFile proposed, CancellationToken ct)
@@ -200,15 +209,15 @@ public sealed partial class MemoryEngine : IMemoryEngine
 
     private static int PinnedByteCount(MemoryFile file) => MemoryMarkdown.Utf8.GetByteCount(MemoryContext.RenderPinned(file));
 
-    private static async Task<bool> RequireCurrentEtagAsync(
+    private static async Task<MemoryDirectory.RawFile?> RequireCurrentEtagAsync(
         MemoryDirectory.ScopeDirectory scope, string name, MemoryRef reference, string? expectedEtag, CancellationToken ct)
     {
         if (await scope.ReadFileAsync(name, rejectUnsafe: true, ct) is not { } current)
-            return false;
+            return null;
         var etag = MemoryMarkdown.Hash(current.Bytes);
         if (!string.Equals(etag, expectedEtag, StringComparison.Ordinal))
             throw new MemoryConflictException(reference, etag);
-        return true;
+        return current;
     }
 
     private async Task<ScopeLoad> LoadAsync(
