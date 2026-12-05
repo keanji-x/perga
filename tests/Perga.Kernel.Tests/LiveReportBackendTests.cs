@@ -194,6 +194,7 @@ public sealed class LiveReportBackendTests
         var quotes = market.GetProperty("quotes");
         Assert.Equal("demo", market.GetProperty("provider").GetString());
         Assert.Equal(262_144, ctx.CommandRunner.ExecutedCommands.First().OutputTailChars);
+        var leadTurns = await ctx.Store.ListSessionTurnsAsync(snapshot.Track.LeadSessionId!, default);
         if (result == "ok")
         {
             Assert.Equal(FlowOutcome.Ok, task.Outcome);
@@ -202,12 +203,14 @@ public sealed class LiveReportBackendTests
             Assert.Equal(mode == "merge", quotes.TryGetProperty("old", out _));
             Assert.Equal(4096, task.WorkerResult!.Value.GetProperty("stdout").GetString()!.Length);
             Assert.True(task.WorkerResult.Value.GetProperty("stdoutTruncated").GetBoolean());
+            Assert.Empty(leadTurns);
         }
         else
         {
             Assert.Equal(result == "timeout" ? FlowOutcome.Blocked : FlowOutcome.Attention, task.Outcome);
             Assert.Equal(1, persisted.DataRev);
             Assert.Equal(1, quotes.GetProperty("old").GetInt32());
+            Assert.NotEmpty(leadTurns);
         }
     }
 

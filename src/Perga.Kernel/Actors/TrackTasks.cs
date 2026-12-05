@@ -901,6 +901,7 @@ public sealed partial class TrackActor
                     try
                     {
                         await PersistAndEmitTaskSettlementCoreAsync(settledTask, now, verificationToken, summarySb.ToString(),
+                            suppressDefaultWake: dataOutput is not null && resolvedOutcome == FlowOutcome.Ok,
                             activeRun: current, dataWrite: dataWrite).ConfigureAwait(false);
                     }
                     catch
