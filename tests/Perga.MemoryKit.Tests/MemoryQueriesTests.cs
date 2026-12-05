@@ -68,23 +68,21 @@ public sealed class MemoryQueriesTests
     {
         using var disk = new MemoryTestDirectory();
         await Put(Area, Request("pinned", "target") with { Pinned = true });
-        await Put(Area, Request("target-key"));
-        await Put(Area, Request("tag") with { Tags = ["target"] });
+        await Put(Area, Request("target-key", "target"));
         await Put(Area, Request("title") with { Title = "target" });
         await Put(Area, Request("summary") with { Summary = "target" });
         await Put(Area, Request("shared", "Area guidance"));
-        await Put(Global, Request("strong", "target") with { Title = "target", Summary = "target", Tags = ["target"] });
+        await Put(Global, Request("strong", "target") with { Title = "target", Summary = "target" });
         await Put(Global, Request("shared", "target"));
-        await Put(Global, Request("irrelevant", "unmatched"));
+        disk.WriteHandwritten(Global, "irrelevant.md", "---\ntags: [target]\n---\nunmatched");
 
         var query = "TARGET target!";
         var all = await disk.Engine.RecallAsync(Mixed, query, 100, 100_000, Ct);
-        Assert.Equal(6, all.Hits.Count);
+        Assert.Equal(5, all.Hits.Count);
         Assert.Equal("area/pinned", all.Hits[0].Entry.Meta.Ref.ToString());
         Assert.Equal("global/strong", all.Hits[^1].Entry.Meta.Ref.ToString());
         Assert.All(all.Hits.Take(all.Hits.Count - 1), hit => Assert.True(hit.Score > all.Hits[^1].Score));
         var scores = all.Hits.ToDictionary(hit => hit.Entry.Meta.Ref.Key, hit => hit.Score);
-        Assert.True(scores["tag"] > scores["title"]);
         Assert.True(scores["title"] > scores["summary"]);
         Assert.True(scores["summary"] > scores["pinned"]);
         Assert.True(scores["target-key"] > scores["pinned"]);
@@ -94,11 +92,11 @@ public sealed class MemoryQueriesTests
 
         var best = await disk.Engine.RecallAsync(Mixed, query, 1, int.MaxValue, Ct);
         var highest = Assert.Single(best.Hits);
-        Assert.Equal("area/tag", highest.Entry.Meta.Ref.ToString());
-        Assert.Equal(5, best.OmittedCount);
+        Assert.Equal("area/target-key", highest.Entry.Meta.Ref.ToString());
+        Assert.Equal(4, best.OmittedCount);
         var bounded = await disk.Engine.RecallAsync(Mixed, query, 10, Bytes(highest.Entry.Content), Ct);
         Assert.Equal(highest.Entry.Meta.Ref, Assert.Single(bounded.Hits).Entry.Meta.Ref);
-        Assert.Equal(5, bounded.OmittedCount);
+        Assert.Equal(4, bounded.OmittedCount);
         var repeated = await disk.Engine.RecallAsync(Mixed, "target", 100, 100_000, Ct);
         Assert.Equal(all.Hits.Select(hit => (hit.Entry.Meta.Ref, hit.Score)), repeated.Hits.Select(hit => (hit.Entry.Meta.Ref, hit.Score)));
 
@@ -185,7 +183,7 @@ public sealed class MemoryQueriesTests
         await WritePin(Global, "shared", globalBytes);
         await disk.Engine.PutAsync(Area, Request("topic") with
         {
-            Summary = "Area form", Tags = ["First", "Other"], Sources = ["internal source"]
+            Summary = "Area form", Sources = ["internal source"]
         }, Ct);
         await disk.Engine.PutAsync(Global, Request("topic") with { Summary = "Global form" }, Ct);
         var snapshot = await disk.Engine.GetContextSnapshotAsync("work", new MemoryContextBudget(), Ct);
@@ -213,7 +211,7 @@ public sealed class MemoryQueriesTests
             var body = new string('x', byteCount - Bytes($"### {reference} — Title\n界\n")) + "界\n";
             await disk.Engine.PutAsync(scope, Request(key, body) with
             {
-                Pinned = true, Tags = ["hidden-pin-tag"], Sources = ["hidden-pin-source"]
+                Pinned = true, Sources = ["hidden-pin-source"]
             }, Ct);
         }
     }

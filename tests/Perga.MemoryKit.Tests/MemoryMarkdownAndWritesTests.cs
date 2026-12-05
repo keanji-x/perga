@@ -5,6 +5,28 @@ namespace Perga.MemoryKit.Tests;
 
 public sealed class MemoryMarkdownAndWritesTests
 {
+    [Theory]
+    [InlineData("tags: [a]")]
+    [InlineData("tags: []")]
+    [InlineData("tags:\n  - a")]
+    [InlineData("tags:\n- a")]
+    [InlineData("unknown: # list\n-\n- a\ntags: [a]")]
+    public async Task LegacyFrontmatterRemainsReadableAndDropsTagsOnRewrite(string legacyFields)
+    {
+        using var disk = new MemoryTestDirectory();
+        var path = disk.WriteHandwritten(Global, "legacy.md",
+            $"---\ntitle: Legacy entry\n{legacyFields}\nsummary: Legacy summary\nsources:\n- Legacy source\n---\nOriginal body.");
+        var reference = MemoryRef.Parse("global/legacy");
+        var entry = Assert.Single((await disk.Engine.ReadAsync(GlobalOnly, [reference], 16_384, Ct)).Entries);
+        Assert.Equal("Legacy entry", entry.Meta.Title);
+        Assert.Equal("Legacy summary", entry.Meta.Summary);
+        Assert.Equal(["Legacy source"], entry.Meta.Sources);
+        Assert.Equal("Original body.", entry.Body);
+
+        await disk.Engine.PutAsync(Global, Request("legacy", entry.Body) with { ExpectedEtag = entry.Meta.Etag }, Ct);
+        Assert.DoesNotContain("\ntags:", await File.ReadAllTextAsync(path, Ct));
+    }
+
     [Fact]
     public async Task EditingAPinnedEntryRoundTripsEscapedFrontmatter()
     {
@@ -32,15 +54,13 @@ public sealed class MemoryMarkdownAndWritesTests
     }
 
     [Fact]
-    public async Task EditingAHandwrittenEntryKeepsOmittedMetadataBeyondInputLimits()
+    public async Task EditingAHandwrittenEntryKeepsOmittedSourcesBeyondInputLimits()
     {
         using var disk = new MemoryTestDirectory();
         const string prefix = "https://example.test/";
         var source = prefix + new string('a', 130 - prefix.Length);
-        var tags = Enumerable.Range(1, 9).Select(i => $"tag-{i}").ToArray();
         disk.WriteHandwritten(Global, "legacy.md", $"""
             ---
-            tags: [{string.Join(", ", tags)}]
             sources: ["{source}"]
             ---
             Original body.
@@ -52,24 +72,21 @@ public sealed class MemoryMarkdownAndWritesTests
         }, Ct);
         var persisted = Assert.Single(await new MemoryEngine(disk.Root).ListAsync(GlobalOnly, Ct));
         Assert.Equal(updated.Meta.Etag, persisted.Etag);
-        Assert.Equal(tags, persisted.Tags);
         Assert.Equal([source], persisted.Sources);
 
         var edit = Request("legacy") with { ExpectedEtag = persisted.Etag };
         await Assert.ThrowsAsync<MemoryValidationException>(() => disk.Engine.PutAsync(Global, edit with { Sources = [source] }, Ct));
-        await Assert.ThrowsAsync<MemoryValidationException>(() => disk.Engine.PutAsync(Global, edit with { Tags = tags }, Ct));
         await Assert.ThrowsAsync<MemoryValidationException>(() => disk.Engine.PutAsync(Global, edit with { Body = new string('x', 16_384) }, Ct));
     }
 
     [Fact]
-    public async Task ReplacingAnEntryPreservesOmittedMetadataAndOverwritesExplicitLists()
+    public async Task ReplacingAnEntryPreservesOmittedSourcesAndClearsExplicitEmptySources()
     {
         using var disk = new MemoryTestDirectory();
         disk.WriteHandwritten(Global, "legacy.md", """
             ---
             title: "Legacy entry"
             summary: "Legacy summary"
-            tags: ["legacy tag"]
             sources:
               - "Legacy source"
             ---
@@ -81,27 +98,17 @@ public sealed class MemoryMarkdownAndWritesTests
         {
             ExpectedEtag = original.Etag
         }, Ct);
-        Assert.Equal(["legacy tag"], updated.Meta.Tags);
         Assert.Equal(["Legacy source"], updated.Meta.Sources);
-
-        var replaced = await disk.Engine.PutAsync(Global, Request("legacy") with
-        {
-            Tags = ["new tag"], ExpectedEtag = updated.Meta.Etag
-        }, Ct);
-        Assert.Equal(["new tag"], replaced.Meta.Tags);
-        Assert.Equal(["Legacy source"], replaced.Meta.Sources);
 
         var cleared = await disk.Engine.PutAsync(Global, Request("legacy") with
         {
-            Tags = [], Sources = [], ExpectedEtag = replaced.Meta.Etag
+            Sources = [], ExpectedEtag = updated.Meta.Etag
         }, Ct);
         var persisted = Assert.Single(await new MemoryEngine(disk.Root).ListAsync(GlobalOnly, Ct));
         Assert.Equal(cleared.Meta.Etag, persisted.Etag);
-        Assert.Empty(persisted.Tags);
         Assert.Empty(persisted.Sources);
 
         var created = await disk.Engine.PutAsync(Global, Request("new"), Ct);
-        Assert.Empty(created.Meta.Tags);
         Assert.Empty(created.Meta.Sources);
     }
 
@@ -210,13 +217,13 @@ public sealed class MemoryMarkdownAndWritesTests
         const string body = "# 工程\r\n\r\n<!-- A normal note -->\r\n- Multiple lines\r\n- Keep whitespace.  ";
         var request = new MemoryPutRequest("engineering-notes", "工程 😀: \"R&D\"",
             "Notes #1 \\ engineering", body, Pinned: true,
-            Tags: [" Work ", "work", "领域"], Sources: ["https://example.test/a#b", "owner's note"]);
+            Sources: ["https://example.test/a#b", "owner's note"]);
         var result = await disk.Engine.PutAsync(Area, request, Ct);
         var path = Path.Combine(disk.AreaPath, "engineering-notes.md");
         var raw = await File.ReadAllBytesAsync(path, Ct);
         var content = Encoding.UTF8.GetString(raw);
         Assert.StartsWith("---\ntitle: \"工程 ", content);
-        Assert.Contains("\npinned: true\ntags:\n  - \"work\"\n  - \"领域\"\nsources:\n", content);
+        Assert.Contains("\npinned: true\nsources:\n", content);
         Assert.EndsWith("---\n" + body, content);
         Assert.DoesNotContain("etag:", content, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("updatedAt:", content, StringComparison.OrdinalIgnoreCase);
@@ -230,7 +237,6 @@ public sealed class MemoryMarkdownAndWritesTests
         Assert.Equal(request.Title, entry.Meta.Title);
         Assert.Equal(request.Summary, entry.Meta.Summary);
         Assert.True(entry.Meta.Pinned);
-        Assert.Equal(["work", "领域"], entry.Meta.Tags);
         Assert.Equal(request.Sources, entry.Meta.Sources);
         Assert.Equal(result.Meta.Etag, entry.Meta.Etag);
         Assert.Equal(result.Meta.UpdatedAtMs, entry.Meta.UpdatedAtMs);
@@ -248,7 +254,7 @@ public sealed class MemoryMarkdownAndWritesTests
         disk.WriteHandwritten(Area, "handwritten.md", plain);
         disk.WriteHandwritten(Area, "no-heading.md", longSummary);
         const string yaml = "\uFEFF---\r\ntitle: 'A person''s note' # note\r\nsummary: Human entry # ignore\r\n"
-            + "pinned: TRUE # allow manual pinning\r\ntags: [One, 'two,three', TWO, \"four#five\"] # comment\r\n"
+            + "pinned: TRUE # allow manual pinning\r\n"
             + "sources: # source list\r\n- https://example.test/#fragment\r\n- 'other source'\r\n"
             + "unrecognized: field\r\n---\r\nBody\r\n";
         var yamlPath = disk.WriteHandwritten(Area, "human-yaml.md", yaml);
@@ -260,7 +266,6 @@ public sealed class MemoryMarkdownAndWritesTests
         Assert.Equal("Human heading", hand.Title);
         Assert.Equal("~~~ md", hand.Summary);
         Assert.False(hand.Pinned);
-        Assert.Empty(hand.Tags);
         var fallback = Assert.Single(all, meta => meta.Ref.Key == "no-heading");
         Assert.Equal("no-heading", fallback.Title);
         Assert.Equal(new string('x', 139), fallback.Summary);
@@ -269,7 +274,6 @@ public sealed class MemoryMarkdownAndWritesTests
         Assert.Equal("A person's note", authored.Title);
         Assert.Equal("Human entry", authored.Summary);
         Assert.True(authored.Pinned);
-        Assert.Equal(["one", "two,three", "two", "four#five"], authored.Tags);
         Assert.Equal(["https://example.test/#fragment", "other source"], authored.Sources);
         Assert.Equal(Hash(await File.ReadAllBytesAsync(yamlPath, Ct)), authored.Etag);
 
@@ -310,10 +314,6 @@ public sealed class MemoryMarkdownAndWritesTests
         Request("empty-summary") with { Summary = "" },
         Request("long-summary") with { Summary = new string('a', 141) },
         Request("control-summary") with { Summary = "first\nsecond" },
-        Request("empty-tag") with { Tags = [" "] },
-        Request("long-tag") with { Tags = [new string('t', 33)] },
-        Request("control-tag") with { Tags = ["a\0"] },
-        Request("tag-count") with { Tags = Enumerable.Repeat("same", 9).ToArray() },
         Request("source-count") with { Sources = Enumerable.Repeat("same", 17).ToArray() },
         Request("source-length") with { Sources = [new string('a', 129)] },
         Request("source-line") with { Sources = ["one\r\ntwo"] },

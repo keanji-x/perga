@@ -7,8 +7,8 @@ public sealed record MemoryReadScope(string? AreaId = null);
 public sealed record MemoryWriteScope(MemoryScopeKind Kind, string? AreaId = null);
 
 public sealed record MemoryEntryMeta(
-    MemoryRef Ref, string Title, string Summary, bool Pinned, IReadOnlyList<string> Tags,
-    IReadOnlyList<string> Sources, long UpdatedAtMs, string Etag);
+    MemoryRef Ref, string Title, string Summary, bool Pinned, IReadOnlyList<string> Sources,
+    long UpdatedAtMs, string Etag);
 
 /// <summary>Content is the complete UTF-8 Markdown file, including its frontmatter if present.</summary>
 public sealed record MemoryEntry(MemoryEntryMeta Meta, string Content)
@@ -43,7 +43,7 @@ public sealed record MemoryContextSnapshot(
 
 public sealed record MemoryPutRequest(
     string Key, string Title, string Summary, string Body, bool Pinned = false,
-    IReadOnlyList<string>? Tags = null, IReadOnlyList<string>? Sources = null, string? ExpectedEtag = null);
+    IReadOnlyList<string>? Sources = null, string? ExpectedEtag = null);
 
 public sealed record MemoryPutResult(MemoryEntryMeta Meta);
 

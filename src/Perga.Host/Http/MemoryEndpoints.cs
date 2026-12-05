@@ -70,7 +70,7 @@ public static class MemoryEndpoints
             {
                 if (result.Count == maxMentions) break;
                 var reference = entry.Ref.ToString();
-                if (Matches(reference) || Matches(entry.Title) || Matches(entry.Summary) || entry.Tags.Any(Matches))
+                if (Matches(reference) || Matches(entry.Title) || Matches(entry.Summary))
                     result.Add(new(reference, scope, entry.Ref.Key, entry.Title, entry.Summary, entry.Pinned, Insert(reference)));
             }
         }

@@ -15,7 +15,6 @@ const entry = Object.freeze({
   ref: 'area/release',
   title: 'Release checks',
   summary: 'Review the runbook.',
-  tags: Object.freeze(['checklist']),
   sources: Object.freeze(['trk_release_e21891f18ced']),
   body: 'Run the smoke tests.',
   updatedAtMs: new Date(2026, 10, 24, 12).getTime(),
@@ -25,6 +24,7 @@ it('decodes complete Memory projections without capping the entries or bodies', 
   const body = 'A full paragraph. '.repeat(1000);
   const entries = Array.from({ length: 1001 }, (_, index) => ({ ...entry, ref: `area/review-${index}`, body }));
   expect(builtinMemoryViewSchema.parse({ kind: 'topics', entries }).entries).toEqual(entries);
+  expect(builtinMemoryViewSchema.parse({ kind: 'pinned', entries: [{ ...entry, tags: ['legacy'] }] }).entries).toEqual([entry]);
   expect(builtinMemoryViewSchema.safeParse({ kind: 'pinned', entries: [{ ...entry, body: 1 }] }).success).toBe(false);
 });
 
@@ -67,9 +67,9 @@ it('formats local dates and identifies Track sources', () => {
   expect(isTrackSourceId('Review handbook')).toBe(false);
 });
 
-it('filters by title, ref, summary, and tags without searching bodies or sources', () => {
+it('filters by title, ref, and summary without searching bodies or sources', () => {
   const parsed = builtinMemoryViewSchema.parse({ kind: 'topics', entries: [entry] }).entries;
-  for (const query of [' release CHECKS ', 'area/release', 'runbook', 'CHECKLIST', ' ']) {
+  for (const query of [' release CHECKS ', 'area/release', 'runbook', ' ']) {
     expect(filterMemoryEntries(parsed, query)).toEqual(parsed);
   }
   expect(filterMemoryEntries(parsed, 'smoke tests')).toEqual([]);

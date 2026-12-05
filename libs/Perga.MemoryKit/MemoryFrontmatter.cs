@@ -16,34 +16,22 @@ internal sealed class MemoryFrontmatter
     internal string? Title { get; private set; }
     internal string? Summary { get; private set; }
     internal bool Pinned { get; private set; }
-    internal List<string> Tags { get; } = [];
     internal List<string> Sources { get; } = [];
 
     internal static string Write(
-        string title, string summary, bool pinned, IReadOnlyList<string> tags, IReadOnlyList<string> sources)
+        string title, string summary, bool pinned, IReadOnlyList<string> sources)
     {
         var output = new StringBuilder("---\n");
         output.Append("title: ").Append(Quote(title)).Append('\n');
         output.Append("summary: ").Append(Quote(summary)).Append('\n');
         output.Append("pinned: ").Append(pinned ? "true\n" : "false\n");
-        WriteList(output, "tags", tags);
         if (sources.Count > 0)
-            WriteList(output, "sources", sources);
-        return output.Append("---\n").ToString();
-    }
-
-    private static void WriteList(StringBuilder output, string key, IReadOnlyList<string> values)
-    {
-        output.Append(key).Append(':');
-        if (values.Count == 0)
         {
-            output.Append(" []\n");
-            return;
+            output.Append("sources:\n");
+            foreach (var source in sources)
+                output.Append("  - ").Append(Quote(source)).Append('\n');
         }
-
-        output.Append('\n');
-        foreach (var value in values)
-            output.Append("  - ").Append(Quote(value)).Append('\n');
+        return output.Append("---\n").ToString();
     }
 
     private static string Quote(string value)
@@ -96,7 +84,8 @@ internal sealed class MemoryFrontmatter
 
     private bool ReadFields(ReadOnlySpan<char> header)
     {
-        List<string>? blockSequence = null;
+        var inBlockSequence = false;
+        var readSources = false;
         var hasMapping = false;
         foreach (var field in header.EnumerateLines())
         {
@@ -104,23 +93,24 @@ internal sealed class MemoryFrontmatter
             if (line.IsEmpty || line[0] == '#')
                 continue;
 
-            if (blockSequence is not null && line.Length > 1 && line[0] == '-' && char.IsWhiteSpace(line[1]))
+            // YAML allows block sequence items at the same indentation as their key.
+            if (inBlockSequence && line[0] == '-' && (line.Length == 1 || char.IsWhiteSpace(line[1])))
             {
-                var item = ParseScalar(line[1..]);
-                if (item is not null)
-                    blockSequence.Add(item);
+                if (readSources && ParseScalar(line[1..]) is { } item)
+                    Sources.Add(item);
                 continue;
             }
 
             if (char.IsWhiteSpace(field[0]))
                 continue;
 
-            blockSequence = null;
             var colon = line.IndexOf(':');
             if (colon <= 0 || (colon + 1 < line.Length && !char.IsWhiteSpace(line[colon + 1])))
                 return false;
             hasMapping = true;
             var value = line[(colon + 1)..].Trim();
+            inBlockSequence = value.IsEmpty || value[0] == '#';
+            readSources = false;
             switch (line[..colon].TrimEnd())
             {
                 case "title":
@@ -132,26 +122,15 @@ internal sealed class MemoryFrontmatter
                 case "pinned":
                     Pinned = bool.TryParse(PlainScalar(value), out var pinned) && pinned;
                     break;
-                case "tags":
-                    blockSequence = ReadSequence(value, Tags);
-                    break;
                 case "sources":
-                    blockSequence = ReadSequence(value, Sources);
+                    Sources.Clear();
+                    readSources = true;
+                    if (!inBlockSequence && value[0] == '[' && ParseFlowSequence(value[1..]) is { } sources)
+                        Sources.AddRange(sources);
                     break;
             }
         }
         return hasMapping;
-    }
-
-    private static List<string>? ReadSequence(ReadOnlySpan<char> value, List<string> items)
-    {
-        items.Clear();
-        if (value.IsEmpty || value[0] == '#')
-            return items;
-
-        if (value[0] == '[' && ParseFlowSequence(value[1..]) is { } sequence)
-            items.AddRange(sequence);
-        return null;
     }
 
     private static List<string>? ParseFlowSequence(ReadOnlySpan<char> value)

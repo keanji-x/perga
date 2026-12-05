@@ -5,7 +5,6 @@ const memoryEntrySchema = z.object({
   ref: z.string(),
   title: z.string(),
   summary: z.string(),
-  tags: z.array(z.string()),
   sources: z.array(z.string()),
   body: z.string(),
   updatedAtMs: z.number(),
@@ -52,5 +51,5 @@ export function filterMemoryEntries(entries: readonly ReportMemoryEntry[], query
   const search = query.trim().toLowerCase();
   if (!search) return entries;
   return entries.filter(entry =>
-    [entry.title, entry.ref, entry.summary, ...entry.tags].join(' ').toLowerCase().includes(search));
+    [entry.title, entry.ref, entry.summary].join(' ').toLowerCase().includes(search));
 }
