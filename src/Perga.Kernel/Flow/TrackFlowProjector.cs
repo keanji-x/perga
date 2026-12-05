@@ -70,7 +70,7 @@ internal static class TrackFlowProjector
                 "mail" => JsonHelpers.GetStringProperty(task?.Meta, "targetTrackId") ?? interpolate(node.Do.ToTrackId)?.Trim(),
                 _ => null
             };
-            var minIdle = node.Do.Kind == "compact" ? interpolate(node.Do.MinIdle)?.Trim() : null;
+            var minIdle = node.Do.Kind == "compact" ? node.Do.MinIdle?.Trim() : null;
             var minContextUsageRatio = node.Do.Kind == "compact" ? node.Do.MinContextUsageRatio : null;
             var mailSummary = node.Do.Kind == "mail" ? interpolate(node.Do.Summary) : null;
             var mailId = node.Do.Kind == "mail" ? JsonHelpers.GetStringProperty(task?.Meta, "mailId") : null;

@@ -8,7 +8,7 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
     async Task<FlowCompactResult> IFlowCrossTrackActions.CompactChildLeadAsync(
         TrackDto parent,
         FlowDoSpecDto action,
-        Func<string, string, int, CancellationToken, Task> onCompactionReserved,
+        Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
         CancellationToken ct)
     {
         var targetTrackId = action.TrackId?.Trim();
@@ -82,6 +82,9 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
             ReadAtMs: null,
             CreatedAtMs: NowMs(),
             ReplyToMailId: null);
+
+        if (await _store.GetTrackAsync(toTrackId, ct).ConfigureAwait(false) is null)
+            throw KernelException.NotFound($"Target Track '{toTrackId}' was not found.");
 
         var targetActor = Actors.GetOrActivate(toTrackId);
         return await targetActor.ReceiveMailAsync(mail, ct, authorizeDelivery: null, creationKey: creationKey).ConfigureAwait(false);

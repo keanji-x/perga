@@ -281,18 +281,18 @@ public sealed partial class TrackActor
         }
     }
 
-    private async Task UpdateFlowCompactProgressAsync(
+    private async Task<bool> UpdateFlowCompactProgressAsync(
         TaskDto running,
         FlowCompactRunState state,
         string? statusDetail,
         CancellationToken ct = default)
     {
-        if (_actorShutdownCts.IsCancellationRequested) return;
-        await EnqueueAsync(async _ =>
+        if (_actorShutdownCts.IsCancellationRequested) return false;
+        return await EnqueueAsync(async _ =>
         {
             if (!_taskCoordinator.TryGetActiveRun(running.Id, out var active) ||
                 active.Settling || active.RunCount != running.RunCount)
-                return;
+                return false;
 
             var now = NowMs();
             var updated = _taskCoordinator.RequireTaskCore(running.Id) with
@@ -303,6 +303,7 @@ public sealed partial class TrackActor
             };
             await _taskCoordinator.PersistAndEmitTaskUpdatedCoreAsync(updated, now, ct).ConfigureAwait(false);
             _taskCoordinator.ReplaceTaskInMemoryCore(updated);
+            return true;
         }, ct).ConfigureAwait(false);
     }
 
@@ -451,10 +452,10 @@ public sealed partial class TrackActor
 
     // ------------------- Child-Side Flow Compaction Execution & Inspection -------------------
 
-    internal async Task<FlowCompactResult> CompactLeadForParentFlowAsync(
+    internal Task<FlowCompactResult> CompactLeadForParentFlowAsync(
         string parentTrackId,
         FlowDoSpecDto action,
-        Func<string, string, int, CancellationToken, Task> onCompactionReserved,
+        Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -463,9 +464,13 @@ public sealed partial class TrackActor
         {
             try
             {
-                var result = await ExecuteCompactLeadForParentFlowAsync(parentTrackId, action, onCompactionReserved, _actorShutdownCts.Token)
+                var result = await ExecuteCompactLeadForParentFlowAsync(parentTrackId, action, onCompactionReserved, ct)
                     .ConfigureAwait(false);
                 tcs.TrySetResult(result);
+            }
+            catch (OperationCanceledException ex)
+            {
+                tcs.TrySetCanceled(ex.CancellationToken);
             }
             catch (Exception ex)
             {
@@ -473,19 +478,23 @@ public sealed partial class TrackActor
             }
         });
 
-        return await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
+        // Do not detach with WaitAsync(ct): once provider compaction starts, parent must keep its
+        // DispatchAdmission lease and cancellation barrier until the child compaction actually ends.
+        return tcs.Task;
     }
 
     private async Task<FlowCompactResult> ExecuteCompactLeadForParentFlowAsync(
         string parentTrackId,
         FlowDoSpecDto action,
-        Func<string, string, int, CancellationToken, Task> onCompactionReserved,
-        CancellationToken ct)
+        Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
+        CancellationToken parentCt)
     {
         var startedAtTimestamp = _timeProvider.GetTimestamp();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, _actorShutdownCts.Token);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_actorShutdownCts.Token);
         deadline.CancelAfter(_options.SessionCompactionTimeout);
         var compactCt = deadline.Token;
+        using var preProviderCts = CancellationTokenSource.CreateLinkedTokenSource(parentCt, compactCt);
+        var preProviderCt = preProviderCts.Token;
         Interlocked.Increment(ref _inFlightExternalOps);
         try
         {
@@ -498,7 +507,8 @@ public sealed partial class TrackActor
 
         async Task<(AgentSessionDto? Session, int HandoverTurnIndex, FlowCompactResult? Immediate)> ReserveAsync()
         {
-            await EnsureHydratedCoreAsync(compactCt).ConfigureAwait(false);
+            preProviderCt.ThrowIfCancellationRequested();
+            await EnsureHydratedCoreAsync(preProviderCt).ConfigureAwait(false);
             if (!string.Equals(_track.OriginTrackId, parentTrackId, StringComparison.Ordinal))
             {
                 return (null, 0, FlowCompactResult.Blocked(TrackId, _track.LeadSessionId,
@@ -536,7 +546,7 @@ public sealed partial class TrackActor
                     $"Target Lead session '{leadId}' requires recovery before compaction.", lead.Epoch));
             }
 
-            if (_scheduler.IsOccupied(lead) || await _scheduler.HasQueuedMessageAsync(lead, compactCt).ConfigureAwait(false))
+            if (_scheduler.IsOccupied(lead) || await _scheduler.HasQueuedMessageAsync(lead, preProviderCt).ConfigureAwait(false))
             {
                 return (null, 0, FlowCompactResult.Failed(TrackId, leadId,
                     $"Target Lead session '{leadId}' is busy (status: {lead.Status}); compaction did not preempt it.", lead.Epoch));
@@ -550,7 +560,7 @@ public sealed partial class TrackActor
                         $"Invalid compact minIdle duration '{action.MinIdle}'.", lead.Epoch));
                 }
 
-                var turns = await _store.ListSessionTurnsAsync(leadId, compactCt).ConfigureAwait(false);
+                var turns = await _store.ListSessionTurnsAsync(leadId, preProviderCt).ConfigureAwait(false);
                 var epochTurns = turns.Where(t => t.Epoch == lead.Epoch).ToArray();
                 if (epochTurns.Any(t => string.Equals(t.Status, "running", StringComparison.OrdinalIgnoreCase) ||
                                         string.Equals(t.Status, "queued", StringComparison.OrdinalIgnoreCase) ||
@@ -620,7 +630,7 @@ public sealed partial class TrackActor
                 return (null, 0, FlowCompactResult.Blocked(TrackId, leadId, ex.Message, lead.Epoch));
             }
 
-            compactCt.ThrowIfCancellationRequested();
+            preProviderCt.ThrowIfCancellationRequested();
             var turnIdx = NextTurnIndexCore(leadId);
             _scheduler.BeginCompacting(leadId);
             return (lead, turnIdx, null);
@@ -633,20 +643,42 @@ public sealed partial class TrackActor
 
             var session = preparation.Session!;
             var sessionId = session.Id;
+            var providerCompactionAttempted = false;
             try
             {
-                await onCompactionReserved(TrackId, sessionId, session.Epoch, compactCt).ConfigureAwait(false);
-
-                await EnqueueAsync(async _ =>
+                if (!await onCompactionReserved(TrackId, sessionId, session.Epoch, preProviderCt).ConfigureAwait(false))
                 {
-                    var current = RequireSessionCore(sessionId);
-                    await PersistAndEmitSessionUpdatedCoreAsync(current with { Status = "compacting", UpdatedAtMs = NowMs() }, NowMs(), compactCt)
-                        .ConfigureAwait(false);
-                }, compactCt).ConfigureAwait(false);
+                    if (parentCt.IsCancellationRequested)
+                        throw new OperationCanceledException(parentCt);
+                    return FlowCompactResult.Blocked(TrackId, sessionId,
+                        "Parent flow_compact run is no longer active.", session.Epoch);
+                }
 
-                var oldAgent = await GetOrOpenAgentSessionCoreAsync(session, null, compactCt).ConfigureAwait(false);
+                var startCheck = await EnqueueAsync<FlowCompactResult?>(async _ =>
+                {
+                    preProviderCt.ThrowIfCancellationRequested();
+                    if (!string.Equals(_track.OriginTrackId, parentTrackId, StringComparison.Ordinal))
+                        return FlowCompactResult.Blocked(TrackId, sessionId,
+                            $"Track '{TrackId}' is no longer a direct child of Track '{parentTrackId}'.", session.Epoch);
+                    if (_track.ClosedAtMs is not null || _closingTrack || _deletingTrack)
+                        return FlowCompactResult.Blocked(TrackId, sessionId,
+                            $"Target Track '{TrackId}' was closed before compaction started.", session.Epoch);
+                    var current = RequireSessionCore(sessionId);
+                    if (current.ArchivedAtMs is not null || current.Epoch != session.Epoch)
+                        return FlowCompactResult.Blocked(TrackId, sessionId,
+                            $"Target Lead session '{sessionId}' changed before compaction started.", current.Epoch);
+
+                    var now = NowMs();
+                    await PersistAndEmitSessionUpdatedCoreAsync(current with { Status = "compacting", UpdatedAtMs = now }, now, preProviderCt)
+                        .ConfigureAwait(false);
+                    return null;
+                }, preProviderCt).ConfigureAwait(false);
+                if (startCheck is not null)
+                    return startCheck;
+
+                var oldAgent = await GetOrOpenAgentSessionCoreAsync(session, null, preProviderCt).ConfigureAwait(false);
                 var contextBinding = _runtimes.Get(sessionId).ContextUsage;
-                var native = await oldAgent.ResolveNativeCompactSupportAsync(compactCt).AsTask().WaitAsync(compactCt).ConfigureAwait(false);
+                var native = await oldAgent.ResolveNativeCompactSupportAsync(preProviderCt).AsTask().WaitAsync(preProviderCt).ConfigureAwait(false);
                 if (!native)
                 {
                     return FlowCompactResult.Failed(TrackId, sessionId,
@@ -655,6 +687,7 @@ public sealed partial class TrackActor
 
                 var preCheck = await EnqueueAsync(_ =>
                 {
+                    preProviderCt.ThrowIfCancellationRequested();
                     if (!string.Equals(_track.OriginTrackId, parentTrackId, StringComparison.Ordinal))
                         return Task.FromResult<FlowCompactResult?>(FlowCompactResult.Blocked(TrackId, sessionId,
                             $"Track '{TrackId}' is no longer a direct child of Track '{parentTrackId}'.", session.Epoch));
@@ -666,10 +699,11 @@ public sealed partial class TrackActor
                         return Task.FromResult<FlowCompactResult?>(FlowCompactResult.Blocked(TrackId, sessionId,
                             $"Target Lead session '{sessionId}' changed before compaction started.", current.Epoch));
                     return Task.FromResult<FlowCompactResult?>(null);
-                }, compactCt).ConfigureAwait(false);
+                }, preProviderCt).ConfigureAwait(false);
                 if (preCheck is not null)
                     return preCheck;
 
+                providerCompactionAttempted = true;
                 var (compactedSession, summary) = await ExecuteNativeCompactTurnAsync(
                     sessionId,
                     oldAgent,
@@ -679,11 +713,34 @@ public sealed partial class TrackActor
                     deadline,
                     validateBeforePersist: null,
                     compactCt).ConfigureAwait(false);
-                return FlowCompactResult.Compacted(TrackId, sessionId, compactedSession.Epoch, summary);
+
+                var postCheck = await EnqueueAsync(_ =>
+                {
+                    if (!string.Equals(_track.OriginTrackId, parentTrackId, StringComparison.Ordinal) ||
+                        _track.ClosedAtMs is not null || _closingTrack || _deletingTrack ||
+                        (_sessions.TryGetValue(sessionId, out var latest) && latest.ArchivedAtMs is not null))
+                    {
+                        return Task.FromResult<FlowCompactResult?>(FlowCompactResult.Blocked(TrackId, sessionId,
+                            $"Target Track '{TrackId}' or Lead session '{sessionId}' was closed or archived during compaction.",
+                            compactedSession.Epoch));
+                    }
+                    return Task.FromResult<FlowCompactResult?>(null);
+                }, CancellationToken.None).ConfigureAwait(false);
+                return postCheck ?? FlowCompactResult.Compacted(TrackId, sessionId, compactedSession.Epoch, summary);
+            }
+            catch (OperationCanceledException) when (parentCt.IsCancellationRequested && !providerCompactionAttempted)
+            {
+                throw new OperationCanceledException(parentCt);
             }
             catch (OperationCanceledException ex) when (!_actorShutdownCts.IsCancellationRequested &&
                 (deadline.IsCancellationRequested || ex is NativeCompactionTimeoutException))
             {
+                if (!providerCompactionAttempted)
+                {
+                    return FlowCompactResult.Failed(TrackId, sessionId,
+                        "Compaction timed out before starting provider compaction.", session.Epoch);
+                }
+
                 await EnqueueAsync(async _ =>
                 {
                     await MarkSessionUnknownCoreAsync(RequireSessionCore(sessionId), "stream_lost",
@@ -722,10 +779,18 @@ public sealed partial class TrackActor
             var current = RequireSessionCore(sessionId);
             if (!await MarkShutdownUnconfirmedIfNeededAsync(sessionId).ConfigureAwait(false) && current.Status == "compacting")
             {
-                await PersistAndEmitSessionUpdatedCoreAsync(current with { Status = "idle", UpdatedAtMs = NowMs() }, NowMs(), CancellationToken.None)
+                current = current with { Status = "idle", UpdatedAtMs = NowMs() };
+                await PersistAndEmitSessionUpdatedCoreAsync(current, current.UpdatedAtMs, CancellationToken.None)
                     .ConfigureAwait(false);
             }
-            await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
+            if (_track.ClosedAtMs is not null || _closingTrack || _deletingTrack || current.ArchivedAtMs is not null)
+            {
+                ScheduleSessionRuntimeCloseCore(sessionId, revokeToken: true);
+            }
+            else
+            {
+                await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
+            }
         }
     }
 

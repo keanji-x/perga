@@ -874,6 +874,142 @@ public sealed class FlowCompactAndMailIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task CancelingFlowCompactMidProviderCallHoldsAdmissionAndBlocksDownstreamUntilChildFinishes()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+
+        var (parent, child, childLeadId) = await CreateParentAndCodexChildWithUsageAsync(
+            host, kernel, usedTokens: 760_000, windowTokens: 1_000_000, threadId: "thr_cancel_barrier", ct: ct);
+
+        var compactStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowCompactFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AgentRuntime.CompactHandler = async token =>
+        {
+            compactStarted.TrySetResult();
+            await allowCompactFinish.Task.WaitAsync(token);
+            return new NativeCompactResult(new TokenUsage(120_000, 0, 0, 1_000_000, UsedTokens: 120_000), "Compacted before cancel completed.");
+        };
+
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        var flowJson = $$"""
+            {
+              "rev": 0,
+              "nodes": [
+                {
+                  "id": "c-cancel",
+                  "do": { "kind": "compact", "trackId": "{{child.Id}}", "minContextUsageRatio": 0.5 }
+                },
+                {
+                  "id": "after-any",
+                  "when": { "after": [{ "node": "c-cancel", "on": "any" }] },
+                  "do": { "kind": "mail", "toTrackId": "{{child.Id}}", "summary": "After cancel", "body": "Must not run during compaction." }
+                }
+              ]
+            }
+            """;
+
+        var commit = await CallAsync<FlowCommitResultDto>(host, caller.Token, KernelMcpToolNames.FlowCommit,
+            new { content = flowJson, expectedFlowRev = 0 }, ct);
+        Assert.True(commit.Ok, string.Join(Environment.NewLine, commit.Diagnostics));
+
+        await compactStarted.Task.WaitAsync(ct);
+
+        var cancelTask = CallAsync<JsonElement>(host, caller.Token, KernelMcpToolNames.TaskCancel,
+            new { taskKey = "c-cancel", reason = "Stop mid-compaction" }, ct);
+
+        // Give cancellation a moment to propagate; it must NOT settle or release admission while child compacts.
+        await Task.Delay(250, ct);
+        Assert.False(cancelTask.IsCompleted);
+        Assert.True(kernel.DispatchAdmission.ActiveDispatches > 0);
+        Assert.Empty(await kernel.ListMailsAsync(child.Id, ct: ct));
+
+        allowCompactFinish.TrySetResult();
+        await cancelTask.WaitAsync(ct);
+
+        await WaitUntilAsync(async () =>
+        {
+            var flow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+            return flow.Projection.Archived.Any(a => a.Id == "c-cancel");
+        }, ct);
+        await kernel.WaitForTrackIdleAsync(parent.Track.Id, ct);
+        await kernel.WaitForTrackIdleAsync(child.Id, ct);
+
+        var finalFlow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+        var archivedCancel = Assert.Single(finalFlow.Projection.Archived, a => a.Id == "c-cancel");
+        Assert.Equal("canceled", archivedCancel.Status);
+        Assert.Empty(await kernel.ListMailsAsync(child.Id, ct: ct));
+
+        var childAgg = await kernel.GetTrackAggregateAsync(child.Id, ct);
+        var childLead = Assert.Single(childAgg.Sessions, s => s.Id == childLeadId);
+        Assert.Equal("idle", childLead.Status);
+        Assert.Equal(0, kernel.DispatchAdmission.ActiveDispatches);
+    }
+
+    [Fact]
+    public async Task ClosingChildTrackDuringCompactionClosesRuntimeAndSettlesCompactBlocked()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+
+        var (parent, child, childLeadId) = await CreateParentAndCodexChildWithUsageAsync(
+            host, kernel, usedTokens: 760_000, windowTokens: 1_000_000, threadId: "thr_close_mid", ct: ct);
+
+        var compactStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowCompactFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AgentRuntime.CompactHandler = async token =>
+        {
+            compactStarted.TrySetResult();
+            await allowCompactFinish.Task.WaitAsync(token);
+            return new NativeCompactResult(new TokenUsage(100_000, 0, 0, 1_000_000, UsedTokens: 100_000), "Compacted while closing.");
+        };
+
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        var flowJson = $$"""
+            {
+              "rev": 0,
+              "nodes": [
+                {
+                  "id": "c-close",
+                  "do": { "kind": "compact", "trackId": "{{child.Id}}", "minContextUsageRatio": 0.5 }
+                }
+              ]
+            }
+            """;
+
+        var commit = await CallAsync<FlowCommitResultDto>(host, caller.Token, KernelMcpToolNames.FlowCommit,
+            new { content = flowJson, expectedFlowRev = 0 }, ct);
+        Assert.True(commit.Ok, string.Join(Environment.NewLine, commit.Diagnostics));
+
+        await compactStarted.Task.WaitAsync(ct);
+
+        // Deleting a Track while compaction is active must fail closed with Conflict.
+        var deleteEx = await Assert.ThrowsAsync<KernelException>(() => kernel.DeleteTrackAsync(child.Id, ct));
+        Assert.Equal(KernelErrorCode.Conflict, deleteEx.Code);
+
+        // Close the child Track while compaction is in progress.
+        await kernel.CloseTrackAsync(child.Id, childLeadId, ct);
+        allowCompactFinish.TrySetResult();
+
+        await WaitUntilAsync(async () =>
+        {
+            var flow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+            return flow.Projection.Archived.Any(a => a.Id == "c-close");
+        }, ct);
+        await kernel.WaitForTrackIdleAsync(parent.Track.Id, ct);
+        await WaitUntilAsync(() => Task.FromResult(host.AgentRuntime.DisposedSessions.Count > 0), ct);
+
+        var finalFlow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+        var archived = Assert.Single(finalFlow.Projection.Archived, a => a.Id == "c-close");
+        Assert.Equal("blocked", archived.Outcome);
+        Assert.NotEmpty(host.AgentRuntime.DisposedSessions);
+    }
+
     private static async Task<(TrackAggregateSnapshot Parent, TrackDto Child, string ChildLeadId)> CreateParentAndCodexChildWithUsageAsync(
         PergaHostTestCluster host,
         IPergaKernel kernel,

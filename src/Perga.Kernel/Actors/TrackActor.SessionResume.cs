@@ -344,6 +344,7 @@ public sealed partial class TrackActor
                 await _runtimes.Get(sessionId).CloseAsync(_options.SessionStartupTimeout, ct).ConfigureAwait(false);
 
                 // 3 & 4. Update Epoch = Epoch + 1, NativeThreadId = null, clear context usage -> seed fresh IAgentSession with latest Report + handover summary!
+                var persistCt = _actorShutdownCts.Token;
                 var handover = await EnqueueAsync(async _ =>
                 {
 
@@ -382,19 +383,19 @@ public sealed partial class TrackActor
                         LastNotifiableTurnAtMs = Math.Max(current.LastNotifiableTurnAtMs ?? 0, now),
                         UpdatedAtMs = now
                     };
-                    await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
-                    await _store.RecordTurnAndItemsAsync(handoverTurn, handoverItems, compacted, ct).ConfigureAwait(false);
+                    await _eventHub.EnsureInitializedFromStoreAsync(_store, persistCt).ConfigureAwait(false);
+                    await _store.RecordTurnAndItemsAsync(handoverTurn, handoverItems, compacted, persistCt).ConfigureAwait(false);
                     _sessions[sessionId] = compacted;
-                    await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, ct).ConfigureAwait(false);
+                    await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, persistCt).ConfigureAwait(false);
 
                     var latestReportMarkdown = _reportEngine.RenderMarkdown(_reports.Document, withMarkers: true);
                     var seedPrompt = BuildEpochSeedSystemPrompt(compacted, latestReportMarkdown, handoverSummary);
                     _reports.ObserveRead(sessionId, _reports.CreateReadAnchor());
 
                     return (Session: compacted, SeedPrompt: seedPrompt);
-                }, ct).ConfigureAwait(false);
+                }, persistCt).ConfigureAwait(false);
                 await GetOrOpenAgentSessionCoreAsync(handover.Session, handover.SeedPrompt, ct).ConfigureAwait(false);
-                return await EnqueueAsync(_ => Task.FromResult(RequireSessionCore(sessionId)), ct).ConfigureAwait(false);
+                return await EnqueueAsync(_ => Task.FromResult(RequireSessionCore(sessionId)), persistCt).ConfigureAwait(false);
             }
             catch (OperationCanceledException ex) when (!_actorShutdownCts.IsCancellationRequested &&
                 (deadline.IsCancellationRequested || ex is NativeCompactionTimeoutException))
@@ -416,8 +417,14 @@ public sealed partial class TrackActor
             _scheduler.EndCompacting(sessionId);
             var current = RequireSessionCore(sessionId);
             if (!await MarkShutdownUnconfirmedIfNeededAsync(sessionId).ConfigureAwait(false) && current.Status == "compacting")
-                await PersistAndEmitSessionUpdatedCoreAsync(current with { Status = "idle", UpdatedAtMs = NowMs() }, NowMs(), CancellationToken.None).ConfigureAwait(false);
-            await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
+            {
+                current = current with { Status = "idle", UpdatedAtMs = NowMs() };
+                await PersistAndEmitSessionUpdatedCoreAsync(current, current.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
+            }
+            if (_track.ClosedAtMs is not null || _closingTrack || _deletingTrack || current.ArchivedAtMs is not null)
+                ScheduleSessionRuntimeCloseCore(sessionId, revokeToken: true);
+            else
+                await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
         }
     }
 
@@ -442,6 +449,9 @@ public sealed partial class TrackActor
             ? "Context compacted."
             : nativeResult.Summary.Trim();
 
+        // Once provider compaction returns, persist its completed state without allowing the
+        // compaction timeout deadline to cancel local storage writes and misclassify the session.
+        var persistCt = _actorShutdownCts.Token;
         var compacted = await EnqueueAsync(async _ =>
         {
             var current = RequireSessionCore(sessionId);
@@ -484,14 +494,14 @@ public sealed partial class TrackActor
                 LastNotifiableTurnAtMs = Math.Max(current.LastNotifiableTurnAtMs ?? 0, now),
                 UpdatedAtMs = now
             };
-            await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
-            await _store.RecordTurnAndItemsAsync(compactTurn, compactItems, compactedSession, ct).ConfigureAwait(false);
+            await _eventHub.EnsureInitializedFromStoreAsync(_store, persistCt).ConfigureAwait(false);
+            await _store.RecordTurnAndItemsAsync(compactTurn, compactItems, compactedSession, persistCt).ConfigureAwait(false);
             _sessions[sessionId] = compactedSession;
             ResetMemoryInjection(sessionId);
-            await PersistAndEmitSessionUpdatedCoreAsync(compactedSession, now, ct).ConfigureAwait(false);
+            await PersistAndEmitSessionUpdatedCoreAsync(compactedSession, now, persistCt).ConfigureAwait(false);
 
             return compactedSession;
-        }, ct).ConfigureAwait(false);
+        }, persistCt).ConfigureAwait(false);
 
         return (compacted, compactSummary);
     }

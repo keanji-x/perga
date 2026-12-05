@@ -11,7 +11,7 @@ internal static class FlowCompactAction
         return action with
         {
             TrackId = resolve(action.TrackId)?.Trim(),
-            MinIdle = resolve(action.MinIdle)?.Trim()
+            MinIdle = action.MinIdle?.Trim()
         };
     }
 
