@@ -275,18 +275,21 @@ export type FlowAction =
           /** Supported by the selected provider/model. Must match an explicitly reused session. */
           reasoningEffort?: string;
           /** Native permission mode supported by the selected provider. Must match an explicitly reused session. */
-          permissionMode?: string }
-      | { cmd: string; prompt?: never; session?: never; role?: never; provider?: never; model?: never; reasoningEffort?: never; permissionMode?: never }
+          permissionMode?: string; into?: never }
+      | { cmd: string; into?: { path?: string; mode?: "merge" } | { path: string; mode: "replace" };
+          prompt?: never; session?: never; role?: never; provider?: never; model?: never; reasoningEffort?: never; permissionMode?: never }
     ))
   | { kind: "wake"; session: "lead" | `ses_${string}`; prompt: string;
       run?: never; wake?: never; watch?: never; cmd?: never; reuseSession?: never;
       role?: never; access?: never; provider?: never; model?: never; gate?: never; acceptance?: never;
-      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; repeat?: never; reasoningEffort?: never; permissionMode?: never }
+      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; repeat?: never; reasoningEffort?: never; permissionMode?: never;
+      into?: never }
   | ({ kind: "watch"; interval?: string;
       /** Overall timeout (e.g. "60m", "7d", "never"). Defaults to "never" with repeat, otherwise "60m". */
       timeout?: string;
       run?: never; wake?: never; watch?: never; prompt?: never; session?: never; reuseSession?: never;
-      role?: never; access?: never; provider?: never; model?: never; gate?: never; acceptance?: never; reasoningEffort?: never; permissionMode?: never } & (
+      role?: never; access?: never; provider?: never; model?: never; gate?: never; acceptance?: never; reasoningEffort?: never; permissionMode?: never;
+      into?: never } & (
       | { prChecks: number; cmd?: never; repo?: string; headSha?: string; repeat?: never }
       | { cmd: string; prChecks?: never; repo?: never; headSha?: never;
           /** Re-arm after a successful probe and completion of the downstream wave. */
@@ -296,7 +299,7 @@ export type FlowAction =
       title?: string; area?: string; cwd?: string; workspaceDriver?: string; executionTargetId?: string;
       run?: never; wake?: never; watch?: never; track?: never; reuseSession?: never;
       session?: never; role?: never; access?: never; gate?: never; cmd?: never; acceptance?: never;
-      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; repeat?: never } & (
+      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; repeat?: never; into?: never } & (
       | { template: string; templateInputs?: Record<string, unknown> }
       | { template?: never; templateInputs?: never }
     ));

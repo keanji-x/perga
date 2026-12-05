@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Perga.Contracts;
 
 namespace Perga.PolicyVm;
 
@@ -6,7 +8,7 @@ namespace Perga.PolicyVm;
 /// Single authoritative validator for <c>perga-block widget</c> payloads and template references,
 /// shared by compile-time validation (PolicyVm) and runtime report commits/reads (Kernel).
 /// </summary>
-public static class WidgetPayloadValidator
+public static partial class WidgetPayloadValidator
 {
     public const double MinHeightPixels = 48;
     public const double MaxHeightPixels = 2400;
@@ -47,8 +49,19 @@ public static class WidgetPayloadValidator
             return false;
         }
 
-        if (!TryValidateBinding(obj, use, out view, out error))
+        var declarative = obj.TryGetProperty("from", out var from);
+        if (declarative)
+        {
+            error = "Only builtin:table supports 'from', and 'from' cannot be combined with 'view' or 'data'.";
+            if (use != "builtin:table" || obj.TryGetProperty("view", out _) || obj.TryGetProperty("data", out _))
+                return false;
+            if (!ValidateTable(obj, from, out error))
+                return false;
+        }
+        else if (!TryValidateBinding(obj, use, out view, out error))
+        {
             return false;
+        }
 
         error = $"'height' must be a number between {MinHeightPixels} and {MaxHeightPixels} pixels.";
         if (obj.TryGetProperty("height", out var height) && height.ValueKind != JsonValueKind.Null &&
@@ -76,7 +89,8 @@ public static class WidgetPayloadValidator
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in obj.EnumerateObject())
         {
-            if (property.Name is not ("use" or "view" or "data" or "height" or "chrome" or "title") ||
+            if ((property.Name is not ("use" or "view" or "data" or "height" or "chrome" or "title") &&
+                 !(declarative && property.Name is ("from" or "columns" or "summary"))) ||
                 !seen.Add(property.Name))
             {
                 return false;
@@ -93,7 +107,7 @@ public static class WidgetPayloadValidator
         IReadOnlyCollection<string>? declaredViews,
         IReadOnlySet<string>? widgetAssets)
     {
-        // A validated inline payload returns an empty view instead of a template identifier.
+        // A validated inline or declarative payload returns an empty view instead of a template identifier.
         if (view.Length == 0 && SupportsInlineData(use))
             return [];
 
@@ -161,6 +175,80 @@ public static class WidgetPayloadValidator
         return InlineWidgetDataValidator.IsValid(use, data);
     }
 
+    private static bool ValidateTable(JsonElement obj, JsonElement from, out string error)
+    {
+        error = "'from' must be a safe val: or data: path of at most 256 characters.";
+        if (!IsBindingPath(from))
+            return false;
+
+        error = "'columns' must contain 1 to 12 columns.";
+        if (!obj.TryGetProperty("columns", out var columns) || columns.ValueKind != JsonValueKind.Array ||
+            columns.GetArrayLength() is < 1 or > 12)
+            return false;
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        error = "Each column requires a unique safe 'key', a 'label', and valid display options.";
+        foreach (var col in columns.EnumerateArray())
+        {
+            if (col.ValueKind != JsonValueKind.Object ||
+                !TryReadIdentifier(col, "key", out var key) || key.Length > 64 ||
+                key is "__proto__" or "constructor" or "prototype" || !keys.Add(key) ||
+                !col.TryGetProperty("label", out var label) || label.ValueKind != JsonValueKind.String ||
+                label.GetString() is not { Length: > 0 } labelText || !FitsTextLimit(labelText) ||
+                !ValidateOptionalString(col, "align", value => value is "left" or "right" or "center") ||
+                !ValidateDisplayOptions(col) ||
+                col.EnumerateObject().Any(p => p.Name is not ("key" or "label" or "align" or "format" or "sign" or "tone")))
+                return false;
+        }
+
+        if (obj.TryGetProperty("summary", out var summary))
+        {
+            error = "'summary' must map declared column keys to text or a valid binding.";
+            if (summary.ValueKind != JsonValueKind.Object)
+                return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var cell in summary.EnumerateObject())
+            {
+                if (!keys.Contains(cell.Name) || !seen.Add(cell.Name))
+                    return false;
+                if (cell.Value.ValueKind == JsonValueKind.String)
+                {
+                    if (!FitsTextLimit(cell.Value.GetString()!))
+                        return false;
+                    continue;
+                }
+                if (cell.Value.ValueKind != JsonValueKind.Object ||
+                    !cell.Value.TryGetProperty("from", out var binding) || !IsBindingPath(binding) ||
+                    !ValidateDisplayOptions(cell.Value) ||
+                    cell.Value.EnumerateObject().Any(p => p.Name is not ("from" or "format" or "sign" or "tone")))
+                    return false;
+            }
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool IsBindingPath(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: <= 256 } path)
+            return false;
+        var colon = path.IndexOf(':');
+        return colon >= 0 && path[..colon] is ("val" or "data") &&
+            path[(colon + 1)..].Split('.').All(segment => DataPath.IsValidSegment(segment, 256));
+    }
+
+    private static bool ValidateDisplayOptions(JsonElement obj) =>
+        ValidateOptionalString(obj, "format", value => FormatPattern().IsMatch(value)) &&
+        ValidateOptionalString(obj, "sign", value => value is "auto" or "always") &&
+        ValidateOptionalString(obj, "tone", value => value is "sign" or "neutral" or "good" or "warn" or "bad" or "accent");
+
+    private static bool ValidateOptionalString(JsonElement obj, string key, Func<string, bool> predicate) =>
+        !obj.TryGetProperty(key, out var value) ||
+        (value.ValueKind == JsonValueKind.String && predicate(value.GetString()!));
+
+    [GeneratedRegex(@"\A(?:currency:[A-Z]{3}|percent|number)(?::[0-6])?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex FormatPattern();
     private static bool TryReadIdentifier(JsonElement obj, string key, out string value)
     {
         value = obj.TryGetProperty(key, out var element) && element.ValueKind == JsonValueKind.String

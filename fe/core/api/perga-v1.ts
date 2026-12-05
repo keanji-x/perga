@@ -138,6 +138,7 @@ export const compiledTemplateManifestDtoSchema = z.object({
   flow: z.array(z.record(z.string(), z.unknown())).default([]),
   extends: z.string().nullish(),
   hasHeaderView: z.boolean().default(false),
+  hasBefore: z.boolean().default(false),
   initialReportMarkdown: z.string().nullish().transform((v) => v ?? ''),
   routing: z.array(z.unknown()).nullish(),
   viewNames: z.array(z.string()).nullish(),
@@ -220,6 +221,8 @@ export const trackDtoSchema = z.object({
   templateInputs: z.unknown().default({}),
   data: z.record(z.string(), z.unknown()).default({}),
   dataRev: z.number().int().nonnegative().default(0),
+  computeRev: z.number().int().nonnegative(),
+  hasCompute: z.boolean(),
   flowRev: z.number().int().nonnegative().default(0),
   flowSpecJson: z.string().nullish(),
   flowFileSha256: z.string().nullish(),
@@ -235,6 +238,13 @@ export const trackDtoSchema = z.object({
   originTrackId: z.string().nullish(),
 });
 export type TrackDto = z.infer<typeof trackDtoSchema>;
+
+// Persisted track.updated events can predate Track compute support.
+export const trackUpdatedPayloadSchema = z.object({
+  ...trackDtoSchema.shape,
+  computeRev: trackDtoSchema.shape.computeRev.default(0),
+  hasCompute: trackDtoSchema.shape.hasCompute.default(false),
+});
 
 export const gateStepSpecDtoSchema = z.object({
   name: z.string(),
@@ -980,7 +990,7 @@ export function decodePergaEventEnvelope(input: unknown): PergaEventDecodeResult
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: parsed.data.trackId, payload: parsed.data, createdAtMs } };
     }
     case 'track.updated': {
-      const parsed = trackDtoSchema.safeParse(payload);
+      const parsed = trackUpdatedPayloadSchema.safeParse(payload);
       if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid track.updated payload', cause: parsed.error } };
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea ?? parsed.data.areaId, trackId: resolvedTrack ?? parsed.data.id, payload: parsed.data, createdAtMs } };
     }

@@ -92,6 +92,10 @@ public partial interface IPergaKernel : IAsyncDisposable
     Task<TemplateViewsProjection> GetTrackViewsAsync(string trackId, CancellationToken ct = default);
     Task<FlowSnapshotDto> GetTrackFlowAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
     Task<FlowCommitResultDto> CommitTrackFlowAsync(string trackId, bool dryRun, long? expectedFlowRev, InteropPrincipal caller, CancellationToken ct = default, string? content = null);
+    Task<TrackComputeSnapshot> ReadTrackComputeAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
+    Task<TrackComputeResult> SetTrackComputeAsync(string trackId, string? code = null,
+        bool clear = false, long? expectedComputeRev = null, string? callerSessionId = null,
+        CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
     Task<TrackDataPatchResult> PatchTrackDataAsync(string trackId, JsonElement patch, string source, string? callerSessionId = null, CancellationToken ct = default, long? expectedDataRev = null, string? expectedPolicyGeneration = null, InteropPrincipal.Session? authorization = null);
     Task<IReadOnlyList<ReportBlock>> GetReportRevisionBlocksAsync(string trackId, int docRev, CancellationToken ct = default);
     Task<ReportReadResult> CommitReportAsync(string trackId, string callerSessionId, ReportCommitRequest req,

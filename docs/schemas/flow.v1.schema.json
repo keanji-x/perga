@@ -145,6 +145,20 @@
               "minLength": 1,
               "description": "0-token shell command: exit 0=ok, non-zero=attention."
             },
+            "into": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": ["string", "null"],
+                  "pattern": "^(?:(?!(__proto__|prototype|constructor|_meta)([.]|$))[A-Za-z0-9_-]{1,64})(?:[.](?!(__proto__|prototype|constructor|_meta)([.]|$))[A-Za-z0-9_-]{1,64})*$"
+                },
+                "mode": { "enum": ["merge", "replace"], "default": "merge" }
+              },
+              "if": { "required": ["mode"], "properties": { "mode": { "const": "replace" } } },
+              "then": { "required": ["path"], "properties": { "path": { "type": "string" } } },
+              "description": "Apply a successful command's stdout JSON to Track data."
+            },
             "acceptance": { "type": "string" }
           }
         },

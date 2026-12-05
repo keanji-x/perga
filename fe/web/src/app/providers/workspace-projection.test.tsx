@@ -96,7 +96,7 @@ it('keeps a loaded Area usable while another read is pending and then fails', as
   const pending = new Promise<never>((_, reject) => { fail = () => reject(new Error('Area b unavailable')); });
   const transport: ApiTransportPort = { send: request => request.path.includes('/b/tracks') ? pending : Promise.resolve({
     status: 200, statusText: 'OK', body: [{ workspaceDriver: 'direct', workspaceSpec: {}, id: 'one', areaId: 'a', title: 'One', sortOrder: 0, cwd: '/tmp',
-      pinnedAtMs: null, closedAtMs: null, createdAtMs: 1, updatedAtMs: 1 }],
+      hasCompute: false, computeRev: 0, pinnedAtMs: null, closedAtMs: null, createdAtMs: 1, updatedAtMs: 1 }],
   }) };
   const unauthorized = createUnauthorizedChannel({ enqueue: task => task() });
   const view = renderHook(() => useWorkspace(transport, unauthorized), {

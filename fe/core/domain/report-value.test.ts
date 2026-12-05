@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import { builtinTableViewSchema } from './report-editorial.js';
+import { parseMessageWithRefs, parsePergaRef } from './perga-ref.js';
+import { parseReportLink } from './report.js';
+import { parseReportSourceLink } from './report-source.js';
+import { formatLiveValue, parseReportValueLink, projectDeclarativeTable, resolveReportValue } from './report-value.js';
+import { templateViewsProjectionSchema, widgetBlockPayloadSchema } from './report-widget.js';
+
+describe('parseReportValueLink', () => {
+  it('parses same-track facts and computed values with standard encoded query parameters', () => {
+    const destination = 'perga://val/byId.tick-er.pnl_pct?fmt=percent%3A2&sign=always&tone=sign';
+    expect(parseReportValueLink(destination)).toEqual({
+      valid: true, destination, root: 'val', path: 'byId.tick-er.pnl_pct',
+      options: { format: 'percent:2', sign: 'always', tone: 'sign' },
+    });
+    expect(parseReportValueLink('perga://data/holdings.0.shares')).toMatchObject({
+      valid: true, root: 'data', path: 'holdings.0.shares', options: {},
+    });
+  });
+
+  it.each([
+    'perga://val/',
+    'perga://data/a..b',
+    'perga://data/holdings/0',
+    'perga://data/holdings[0]',
+    'perga://data/holdings.%5F%5Fproto%5F%5F',
+    'perga://data/__proto__.value',
+    'perga://val/holdings.prototype.value',
+    'perga://val/holdings.constructor',
+    'perga://val/a#b',
+    'perga://val/a?fmt=number#b',
+    'perga://val/a?fmt=number:7',
+    'perga://val/a?fmt=currency:usd',
+    'perga://val/a?fmt=currency:USD:01',
+    'perga://val/a?fmt=number%0A',
+    'perga://val/a?sign=+',
+    'perga://val/a?tone=red',
+    'perga://val/a?format=number',
+    'perga://val/a?fmt=number&fmt=percent',
+    'perga://val/a?fmt=number&',
+    'perga://val/a??fmt=number',
+    'perga://val/a?',
+  ])('keeps malformed live references visible (%s)', (destination) => {
+    expect(parseReportValueLink(destination)).toEqual({ valid: false, destination });
+  });
+
+  it('is independent of Track and source links', () => {
+    expect(parseReportValueLink('perga://wave/trk_test')).toBeNull();
+    expect(parseReportValueLink('perga://source/src_0123abcd#q1')).toBeNull();
+    expect(parseReportValueLink('https://example.test/data/value')).toBeNull();
+    expect(parseReportLink('perga://val/total')).toBeNull();
+    expect(parseReportSourceLink('perga://data/total')).toBeNull();
+  });
+
+  it.each(['perga://val/total?fmt=number', 'perga://data/holdings.0.shares'])('keeps %s out of Composer references', (destination) => {
+    expect(parseReportValueLink(destination)?.valid).toBe(true);
+    expect(parsePergaRef(destination)).toBeNull();
+    const quote = `> [Value](${destination}) "42"\n\nReview this value.`;
+    expect(parseMessageWithRefs(quote)).toEqual({ refs: [], body: quote });
+  });
+});
+
+describe('resolveReportValue', () => {
+  it('uses nearest metadata for facts and snapshot revisions for computed values with the same path', () => {
+    const projection = templateViewsProjectionSchema.parse({
+      dataRev: 12, computeRev: 3,
+      data: {
+        _meta: { updatedAt: '2026-12-01T00:00:00Z', source: 'root' },
+        quotes: {
+          _meta: { updatedAt: '2026-12-02T00:00:00Z', source: 'quote feed' },
+          items: [{ price: 10, _meta: { source: 'exchanges' } }],
+        },
+      },
+      computed: { quotes: { items: [{ price: 20, _meta: { source: 'ignored' } }] } },
+    });
+    expect(resolveReportValue({ root: 'val', path: 'quotes.items.0.price' }, projection)).toEqual({
+      status: 'ready', rawValue: 20,
+      provenance: { kind: 'snapshot', dataRev: 12, computeRev: 3 },
+    });
+    expect(resolveReportValue({ root: 'data', path: 'quotes.items.0.price' }, projection)).toEqual({
+      status: 'ready', rawValue: 10,
+      provenance: { kind: 'fact', updatedAt: '2026-12-02T00:00:00Z', source: 'exchanges' },
+    });
+  });
+
+  it('rejects forbidden, inherited, missing and non-index array properties', () => {
+    const row: unknown = Object.assign(Object.create({ inherited: 2 }), { own: null, blank: undefined });
+    const projection = templateViewsProjectionSchema.parse({ data: { rows: [row] } });
+    for (const path of ['rows.length', 'rows.01.own', 'rows.2', 'rows.0.inherited']) {
+      expect(resolveReportValue({ root: 'data', path }, projection).status).toBe('missing');
+    }
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      expect(resolveReportValue({ root: 'data', path: `rows.0.${key}` }, projection).status).toBe('error');
+    }
+    expect(resolveReportValue({ root: 'data', path: 'rows.0.own' }, projection)).toMatchObject({ status: 'ready', rawValue: null });
+    expect(resolveReportValue({ root: 'data', path: 'rows.0.blank' }, projection)).toMatchObject({ status: 'ready', rawValue: undefined });
+  });
+
+  it('reports compute errors and keeps facts available', () => {
+    const projection = templateViewsProjectionSchema.parse({
+      data: { price: 23 }, diagnostics: [{ view: '$compute', message: 'Quote calculation failed.' }],
+    });
+    expect(resolveReportValue({ root: 'val', path: 'total' }, projection)).toEqual({
+      status: 'error', message: 'Quote calculation failed.',
+    });
+    expect(resolveReportValue({ root: 'data', path: 'price' }, projection)).toMatchObject({
+      status: 'ready', rawValue: 23,
+    });
+  });
+});
+
+describe('formatLiveValue', () => {
+  it('uses locale grouping, fixed precision when requested, and explicit signs', () => {
+    expect(formatLiveValue(1250, { format: 'currency:USD' }).text).toBe('$1,250.00');
+    expect(formatLiveValue(1250, { format: 'currency:JPY:0' }).text).toBe('¥1,250');
+    expect(formatLiveValue(0.1256, { format: 'percent:1', sign: 'always', tone: 'sign' }))
+      .toEqual({ text: '+12.6%', tone: 'good' });
+    expect(formatLiveValue(-1234.5, { format: 'number:2', sign: 'auto', tone: 'sign' }))
+      .toEqual({ text: '-1,234.50', tone: 'bad' });
+    expect(formatLiveValue(2.1, { format: 'number:6', tone: 'accent' })).toEqual({ text: '2.100000', tone: 'accent' });
+    expect(formatLiveValue(0, { format: 'percent:0', tone: 'sign' })).toEqual({ text: '0%', tone: 'neutral' });
+  });
+
+  it('keeps non-numeric values literal and handles nullish values', () => {
+    expect(formatLiveValue('123', { format: 'currency:USD', tone: 'sign' })).toEqual({ text: '123', tone: 'neutral' });
+    expect(formatLiveValue(false).text).toBe('false');
+    expect(formatLiveValue({ id: 'abc' }).text).toBe('{"id":"abc"}');
+    expect(formatLiveValue(null, { tone: 'sign' })).toEqual({ text: '—', tone: 'neutral' });
+    expect(formatLiveValue(undefined, { tone: 'warn' })).toEqual({ text: '—', tone: 'warn' });
+  });
+});
+
+function parseTable(value: unknown) {
+  const payload = widgetBlockPayloadSchema.parse(value);
+  if (!('from' in payload)) throw new Error('Expected a declarative table');
+  return payload;
+}
+
+describe('declarative table', () => {
+  it('validates exclusive bindings and strict display options while accepting view-based widgets', () => {
+    const valid = { use: 'builtin:table', from: 'data:holdings', columns: [{ key: 'value', label: 'Value' }] };
+    expect(widgetBlockPayloadSchema.parse(valid)).toEqual(valid);
+    expect(widgetBlockPayloadSchema.parse({ use: 'builtin:table', view: 'values' })).toEqual({ use: 'builtin:table', view: 'values' });
+    for (const invalid of [
+      { ...valid, view: 'values' },
+      { ...valid, use: 'builtin:list' },
+      { ...valid, from: 'data:a.constructor' },
+      { ...valid, from: `data:${'a'.repeat(252)}` },
+      { ...valid, columns: [] },
+      { ...valid, columns: [...valid.columns, ...valid.columns] },
+      { ...valid, columns: [{ key: 'prototype', label: 'Value' }] },
+      { ...valid, columns: [{ key: '  ', label: 'Value' }] },
+      { ...valid, columns: [{ key: 'value', label: 'x'.repeat(2049) }] },
+      { ...valid, columns: [{ ...valid.columns[0], format: 'number:9' }] },
+      { ...valid, columns: [{ ...valid.columns[0], tone: 'cyan' }] },
+      { ...valid, columns: [{ ...valid.columns[0], align: 'middle' }] },
+      { ...valid, summary: null },
+      { ...valid, summary: { unknown: 'Total' } },
+      { ...valid, summary: { ['__proto__']: 'Total' } },
+      { ...valid, summary: { value: { from: 'total' } } },
+      { ...valid, summary: { value: { from: 'val:total', extra: true } } },
+    ]) {
+      expect(widgetBlockPayloadSchema.safeParse(invalid).success, JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  it('projects ordered columns, formatted own cells and a mixed summary into the native table contract', () => {
+    const payload = parseTable({
+      use: 'builtin:table', from: 'val:positions', title: 'Positions',
+      columns: [
+        { key: 'id', label: 'Ticker' },
+        { key: 'price', label: 'Price', format: 'currency:USD', align: 'right' },
+        { key: 'pnl', label: 'PnL', format: 'percent:1', sign: 'always', tone: 'sign' },
+      ],
+      summary: { id: 'Total', pnl: { from: 'data:portfolio.result', format: 'percent:1', tone: 'sign' } },
+    });
+    const projection = templateViewsProjectionSchema.parse({
+      data: { portfolio: { result: -0.015 } },
+      computed: { positions: [{ id: 'NVDA', price: 142.8, pnl: 0.04, ignored: true }, { id: 'AAPL', price: null }] },
+    });
+    const result = projectDeclarativeTable(payload, projection);
+    expect(result.status).toBe('ready');
+    if (result.status !== 'ready') throw new Error(result.message);
+    expect(builtinTableViewSchema.parse(result.table)).toEqual({
+      title: 'Positions',
+      columns: [
+        { key: 'id', label: 'Ticker' },
+        { key: 'price', label: 'Price', align: 'right' },
+        { key: 'pnl', label: 'PnL' },
+      ],
+      rows: [
+        { id: { text: 'NVDA' }, price: { text: '$142.80' }, pnl: { text: '+4.0%', tone: 'good' } },
+        { id: { text: 'AAPL' }, price: { text: '—' }, pnl: { text: '—', tone: 'neutral' } },
+        { id: 'Total', pnl: { text: '-1.5%', tone: 'bad' } },
+      ],
+    });
+  });
+
+  it('bounds table rows, preserves the summary, and reports invalid source data', () => {
+    const payload = parseTable({
+      use: 'builtin:table', from: 'data:positions', columns: [{ key: 'id', label: 'ID' }], summary: { id: 'Total' },
+    });
+    const rows = Array.from({ length: 101 }, (_, id) => ({ id }));
+    const result = projectDeclarativeTable(payload, templateViewsProjectionSchema.parse({ data: { positions: rows } }));
+    if (result.status !== 'ready') throw new Error(result.message);
+    expect(result.table.rows).toHaveLength(100);
+    expect(result.table.rows.at(-1)).toEqual({ id: 'Total' });
+    expect(projectDeclarativeTable(payload, templateViewsProjectionSchema.parse({ data: { positions: {} } })))
+      .toEqual({ status: 'error', message: 'Expected an array at data:positions.' });
+  });
+
+  it('reports compute diagnostics for a derived array or summary binding', () => {
+    const projection = templateViewsProjectionSchema.parse({
+      data: { positions: [] }, diagnostics: [{ view: '$compute', message: 'Bad compute result' }],
+    });
+    const payload = parseTable({ use: 'builtin:table', from: 'data:positions', columns: [{ key: 'id', label: 'ID' }] });
+    expect(projectDeclarativeTable(payload, projection)).toMatchObject({ status: 'ready', table: { rows: [] } });
+    const error = { status: 'error', message: 'Bad compute result' };
+    expect(projectDeclarativeTable({ ...payload, from: 'val:positions' }, projection)).toEqual(error);
+    expect(projectDeclarativeTable({ ...payload, summary: { id: { from: 'val:total' } } }, projection)).toEqual(error);
+  });
+});

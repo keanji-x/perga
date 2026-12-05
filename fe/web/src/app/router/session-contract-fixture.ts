@@ -2,8 +2,11 @@ import type { SessionSearchItemDto } from '../../../../core/api/generated/wire.t
 import type { BootstrapDto, AgentSessionDto, ReportDocumentDto, SessionCreationReceipt, TrackAggregateSnapshotDto, TrackDto } from '../../../../core/api/perga-v1.ts';
 
 export function fixtureTrack(id: string, overrides: Partial<TrackDto> = {}): TrackDto {
-  return { id, areaId: 'daily-area', title: 'Track', cwd: '/tmp', workspaceDriver: 'direct', workspaceSpec: {},
-    templateInputs: {}, data: {}, dataRev: 0, flowRev: 0, enabledPlugins: [], sortOrder: 0, createdAtMs: 1, updatedAtMs: 2, ...overrides };
+  return {
+    id, areaId: 'daily-area', title: 'Track', cwd: '/tmp', workspaceDriver: 'direct', workspaceSpec: {},
+    templateInputs: {}, data: {}, dataRev: 0, hasCompute: false, computeRev: 0, flowRev: 0,
+    enabledPlugins: [], sortOrder: 0, createdAtMs: 1, updatedAtMs: 2, ...overrides,
+  };
 }
 
 export function fixtureSession(id: string, trackId: string, overrides: Partial<AgentSessionDto> = {}): AgentSessionDto {

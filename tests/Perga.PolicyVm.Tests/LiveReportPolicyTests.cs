@@ -1,0 +1,130 @@
+using System.Text.Json;
+using Perga.Contracts;
+
+namespace Perga.PolicyVm.Tests;
+
+public sealed class LiveReportPolicyTests
+{
+    private readonly PolicyVm _vm = new();
+    private static JsonElement Json(string json) => JsonSerializer.Deserialize<JsonElement>(json);
+    private static readonly JsonElement Empty = Json("{}");
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(", before() { return Allow(); }", true)]
+    [InlineData(", setup() { return {}; }", true)]
+    public void HookManifestConservativelyTracksSetup(string fields, bool expected)
+    {
+        var manifest = _vm.Compile("export default { id: 'test', title: 'Test'" + fields + " };").Manifest;
+        Assert.Equal(expected, manifest.HasBefore);
+    }
+
+    [Fact]
+    public void SchemalessPatchesMergeKeyedArraysAndDeduplicate()
+    {
+        var seed = _vm.PatchSchemalessData(Empty, Json("""{"items":[{"id":"a","price":3},{"id":"b"}]}"""), "first", "seed");
+        var patch = Json("""{"items":{"$upsert":[{"id":"a","shares":4}],"$delete":["b"]}}""");
+        var next = _vm.PatchSchemalessData(seed.NextData, patch, "second", "feed");
+        Assert.True(next.Valid);
+        var item = Assert.Single(next.NextData.GetProperty("items").EnumerateArray());
+        Assert.Equal(3, item.GetProperty("price").GetInt32());
+        Assert.Equal(4, item.GetProperty("shares").GetInt32());
+        Assert.Equal("feed", item.GetProperty("_meta").GetProperty("source").GetString());
+        Assert.True(JsonElement.DeepEquals(next.NextData,
+            _vm.PatchSchemalessData(next.NextData, patch, "later", "feed").NextData));
+        Assert.False(_vm.PatchSchemalessData(next.NextData, Json("""{"quotes":{"constructor":{}}}"""), "later", "feed").Valid);
+    }
+
+    [Fact]
+    public void NestedReplacementRemovesStaleKeysAndKeepsSiblingNamespaces()
+    {
+        var data = Json("""{"market":{"quotes":{"sticky":1,"stale":2},"status":"open"},"holdings":[1]}""");
+        var route = new FlowDataIntoSpecDto("market.quotes", "replace");
+        var next = _vm.PatchSchemalessData(data, Json("""{"sticky":3}"""), "now", "flow:quotes", route);
+        Assert.True(next.Valid);
+        var market = next.NextData.GetProperty("market");
+        Assert.Equal("open", market.GetProperty("status").GetString());
+        Assert.Equal(1, next.NextData.GetProperty("holdings")[0].GetInt32());
+        var quotes = market.GetProperty("quotes");
+        Assert.False(quotes.TryGetProperty("stale", out _));
+        Assert.Equal(3, quotes.GetProperty("sticky").GetInt32());
+        Assert.Equal("now", quotes.GetProperty("_meta").GetProperty("updatedAt").GetString());
+        Assert.True(JsonElement.DeepEquals(next.NextData,
+            _vm.PatchSchemalessData(next.NextData, Json("""{"sticky":3}"""), "later", "flow:quotes", route).NextData));
+    }
+
+    [Theory]
+    [InlineData("merge", "[1]")]
+    [InlineData("merge", "null")]
+    [InlineData("merge", "3")]
+    [InlineData("replace", "[1]")]
+    [InlineData("replace", "null")]
+    [InlineData("replace", "3")]
+    public void NestedRoutesRejectExistingNonObjectAncestors(string mode, string holdings)
+    {
+        var data = Json($$$"""{"market":{"holdings":{{{holdings}}} }}""");
+        var result = _vm.PatchSchemalessData(data, Json("""{"A":4}"""), "now", "flow:quotes",
+            new FlowDataIntoSpecDto("market.holdings.prices", mode));
+
+        Assert.False(result.Valid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal("market.holdings", error.Path);
+        Assert.Contains("object", error.Message);
+        Assert.True(JsonElement.DeepEquals(data, result.NextData));
+    }
+
+    [Fact]
+    public void ComputeCanReadMetadataWithoutEnumeratingIt()
+    {
+        var data = Json("""
+            {"quotes":{"A":4,"_meta":{"updatedAt":"now"}},"positions":[{"id":"A","_meta":{"source":"feed"}}],"_meta":{"source":"root"}}
+            """);
+        var result = _vm.EvaluateCompute("""
+            export function compute(data, kernel, inputs) {
+              return { quotes: {...data.quotes}, rootKeys: Object.keys(data),
+                total: Object.entries(data.quotes).reduce((s, [key, v]) => s + v, 0),
+                position: Object.keys(data.positions[0]), time: data.quotes._meta.updatedAt,
+                frozen: Object.isFrozen(inputs), count: kernel.count };
+            }
+            """, data, Json("""{"count":2}"""), Empty);
+        Assert.True(result.Ok, result.Error);
+        var computed = result.Computed!.Value;
+        Assert.False(computed.GetProperty("quotes").TryGetProperty("_meta", out _));
+        Assert.Equal(2, computed.GetProperty("rootKeys").GetArrayLength());
+        Assert.Equal(4, computed.GetProperty("total").GetInt32());
+        Assert.Equal("id", computed.GetProperty("position")[0].GetString());
+        Assert.Equal("now", computed.GetProperty("time").GetString());
+        Assert.True(computed.GetProperty("frozen").GetBoolean());
+        Assert.Equal(2, computed.GetProperty("count").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("export default function (", "JavaScript error")]
+    [InlineData("export default () => { throw new Error('broken'); };", "broken")]
+    [InlineData("export default () => 3;", "JSON object")]
+    [InlineData("export default async () => ({});", "JSON object")]
+    [InlineData("export default () => { while (true) {} };", "sandbox")]
+    [InlineData("import './other.js'; export default () => ({});", "module")]
+    [InlineData("export default () => { const x = {}; x.self = x; return x; };", "nesting")]
+    public void ComputeFailureReturnsADiagnostic(string source, string diagnostic)
+    {
+        var result = _vm.EvaluateCompute(source, Empty, Empty, Empty);
+        Assert.False(result.Ok);
+        Assert.Null(result.Computed);
+        Assert.Contains(diagnostic, result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("""{"use":"builtin:table","from":"data:quotes","columns":[{"key":"p","label":"Price","format":"currency:USD:2"}],"summary":{"p":{"from":"val:total","format":"number:1","sign":"always","tone":"sign"}}}""", true)]
+    [InlineData("""{"use":"builtin:table","view":"legacy"}""", true)]
+    [InlineData("""{"use":"builtin:list","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","view":"legacy","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"data:quotes.__proto__","columns":[{"key":"x","label":"X"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X","format":"percent:7"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X"},{"key":"x","label":"Y"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X"}],"summary":{"unknown":"Total"}}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X","sign":"+"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X","tone":"red"}]}""", false)]
+    public void DeclarativeTableContractIsStrict(string json, bool valid) =>
+        Assert.Equal(valid, WidgetPayloadValidator.TryValidatePayload(Json(json), out _, out _, out _));
+}

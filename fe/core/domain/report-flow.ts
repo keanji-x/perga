@@ -56,6 +56,11 @@ export const flowWatchProgressSchema = z.object({
 });
 export type FlowWatchProgress = z.infer<typeof flowWatchProgressSchema>;
 
+const flowDataIntoSchema = z.object({
+  path: z.string().nullish(),
+  mode: z.enum(['merge', 'replace']).default('merge'),
+});
+
 export const flowNodeProjectionSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -75,6 +80,7 @@ export const flowNodeProjectionSchema = z.object({
   permissionMode: z.string().nullish(),
   prompt: z.string().nullish(),
   cmd: z.string().nullish(),
+  into: flowDataIntoSchema.nullish(),
   gate: z.string().nullish(),
   canceled: z.boolean().default(false),
   status: flowNodeStatusSchema.default('pending'),

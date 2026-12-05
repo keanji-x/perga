@@ -19,6 +19,13 @@ const wakeWithCommand: FlowAction = { kind: "wake", session: "lead", prompt: "Ch
 const runWithChecks = { kind: "run" as const, cmd: "build", prChecks: 1 };
 // @ts-expect-error a run cannot accept a watch probe
 const invalidRun: FlowAction = runWithChecks;
+const outputRoute = { into: { path: "quotes", mode: "replace" as const } };
+// @ts-expect-error replace requires a data path
+const replaceWithoutPath: FlowAction = { kind: "run", cmd: "fetch", into: { mode: "replace" } };
+// @ts-expect-error prompt runs cannot route command output
+const promptWithOutputRoute: FlowAction = { kind: "run", prompt: "Review", ...outputRoute };
+// @ts-expect-error command watches cannot route command output
+const watchWithOutputRoute: FlowAction = { kind: "watch", cmd: "verify", ...outputRoute };
 const prompt = { prompt: "Check" };
 // @ts-expect-error a spread cannot add prompt to watch
 const watchWithPrompt: FlowAction = { kind: "watch", prChecks: 1, ...prompt };
@@ -53,6 +60,7 @@ const triggers: FlowWhen[] = [
 ];
 const actions: FlowAction[] = [
   { kind: "run", cmd: "verify" },
+  { kind: "run", cmd: "fetch", ...outputRoute },
   { kind: "run", prompt: "Review", session: "new", reasoningEffort: "high", permissionMode: "full" },
   { kind: "wake", session: "lead", prompt: "Check progress" },
   { kind: "watch", prChecks: 1, repo: "example/project", timeout: "7d" },

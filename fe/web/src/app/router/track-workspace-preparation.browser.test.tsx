@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
+import { fixtureTrack } from './session-contract-fixture.ts';
 
 afterEach(() => {
   cleanup();
@@ -23,7 +24,7 @@ it.each([1280, 390])('keeps a saved first message and an editable composer durin
         status: 'queued', contextUsage: null, createdAtMs: 1, updatedAtMs: 1,
       };
       if (request.path === '/api/v1/tracks/daily' || request.path === '/api/v1/tracks' && request.method === 'POST') return ok({
-        track: { id: 'daily', areaId: 'project-area', title: 'Real Track', leadSessionId: session.id, createdAtMs: 1, updatedAtMs: 1 },
+        track: fixtureTrack('daily', { areaId: 'project-area', title: 'Real Track', leadSessionId: session.id, updatedAtMs: 1 }),
         report: {}, sessions: [session], workspacePreparation: workspace,
       });
       if (request.method === 'POST' && request.path === '/api/v1/sessions/ses_lead/messages') return ok({

@@ -26,7 +26,7 @@ public static class TrackFlowParser
     private static readonly HashSet<string> DoProperties = new(StringComparer.Ordinal)
     {
         "kind", "session", "role", "access", "provider", "model", "gate",
-        "prompt", "acceptance", "cmd", "prChecks", "repo", "headSha", "interval", "timeout", "repeat", "reasoningEffort", "permissionMode"
+        "prompt", "acceptance", "cmd", "prChecks", "repo", "headSha", "interval", "timeout", "repeat", "reasoningEffort", "permissionMode", "into"
     };
 
     private static readonly HashSet<string> TrackDoProperties = new(StringComparer.Ordinal)
@@ -552,8 +552,24 @@ public static class TrackFlowParser
                 """Use "read_only" or "read_write"."""));
         }
 
+        FlowDataIntoSpecDto? into = null;
+        if (doEl.TryGetProperty("into", out var intoEl))
+        {
+            if (intoEl.ValueKind != JsonValueKind.Object)
+                errors.Add(new($"{path}.into", "'into' must be a JSON object."));
+            else
+            {
+                foreach (var prop in intoEl.EnumerateObject())
+                    if (prop.Name is not ("path" or "mode"))
+                        errors.Add(new($"{path}.into.{prop.Name}", $"Unknown field '{prop.Name}' in 'into'."));
+                into = new(
+                    ReadOptionalString(intoEl, "path", $"{path}.into.path", errors),
+                    ReadOptionalString(intoEl, "mode", $"{path}.into.mode", errors, allowNull: false) ?? "merge");
+            }
+        }
+
         var action = new FlowDoSpecDto(kind, session, role, access, provider, model, gate, prompt,
-            acceptance, cmd, prChecks, repo, headSha, interval, timeout, repeat, effort, permissionMode);
+            acceptance, cmd, prChecks, repo, headSha, interval, timeout, repeat, effort, permissionMode, Into: into);
         FlowSyntax.ValidateActionOptions(action, path, errors);
         switch (kind)
         {

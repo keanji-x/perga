@@ -13,7 +13,7 @@ it.each(['light', 'dark'])('keeps the protocol on one line in %s and toggles rul
   await page.viewport(390, 800);
   document.documentElement.setAttribute('data-theme', theme);
   const track = toTrack(trackDtoSchema.parse({ id: 't', areaId: 'a', title: 'Report', sortOrder: 0,
-    workspaceDriver: 'managed', workspaceSpec: {}, createdAtMs: 1, updatedAtMs: 1,
+    workspaceDriver: 'managed', workspaceSpec: {}, hasCompute: false, computeRev: 0, createdAtMs: 1, updatedAtMs: 1,
     templateId: 'dev', templateTitle: 'Dev',
     templateHeaderView: {
       badges: Array.from({ length: 8 }, (_, i) => ({ label: `Badge ${i}`, tone: 'success' })),

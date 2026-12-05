@@ -13,7 +13,7 @@ import type { ReportPergaRef } from '../../../../../core/domain/perga-ref.ts';
 import type { ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import { type ReportBlock, type ReportLinkTarget, type TrackReport } from '../../../../../core/domain/report.ts';
 import { type ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
-import { type TemplateViewsProjection, type TemplateViewsState } from '../../../../../core/domain/report-widget.ts';
+import { isTemplateViewsState, type TemplateViewsProjection, type TemplateViewsState } from '../../../../../core/domain/report-widget.ts';
 import type { FlowProjection } from '../../../../../core/domain/report-flow.ts';
 import {
   type ReportFileLinkTarget,
@@ -67,7 +67,7 @@ export type ReportDocumentProps = Readonly<{
   arrivalAnchorId?: string | null;
   /** App-composed rows shared with the task inventory when execution evidence is loaded. */
   taskRows?: readonly ReportTaskRow[];
-  /** Projected template views & bundled HTML widgets for Scheme B `widget` blocks. */
+  /** Live facts, computed values, template views, and bundled widgets. */
   templateViews?: TemplateViewsProjection | TemplateViewsState;
   /** Whether to auto-inject `builtin:flow` when the Track has flow nodes but no explicit flow widget. Defaults to true. */
   allowAutoFlow?: boolean;
@@ -84,12 +84,10 @@ function resolveAutoFlow(
   templateViews: TemplateViewsProjection | TemplateViewsState | undefined,
   blocks: readonly ReportBlock[] | null,
 ): FlowProjection | null {
-  if (templateViews === undefined) return null;
-  const projection = 'status' in templateViews
-    ? (templateViews.status === 'ready' ? templateViews.projection : null)
+  const projection = isTemplateViewsState(templateViews)
+    ? (templateViews.status === 'ready' ? templateViews.projection : undefined)
     : templateViews;
-  if (projection === null) return null;
-  const flow = projection.flow;
+  const flow = projection?.flow;
   if (flow == null || (flow.nodes.length === 0 && flow.archived.length === 0)) return null;
   const hasExplicitFlowWidget = (blocks ?? []).some(
     (block) => block.kind === 'widget' && block.payload.use === 'builtin:flow',
@@ -115,7 +113,7 @@ export function ReportDocument({
 
   const autoFlow = allowAutoFlow ? resolveAutoFlow(templateViews, report?.blocks ?? null) : null;
   const autoFlowNode = autoFlow === null ? null : (() => {
-    const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview };
+    const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
     return (
       <div className={styles.row} data-nc-auto-flow="">
         <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="">
@@ -160,6 +158,7 @@ export function ReportDocument({
                 fileRoot={fileRoot}
                 fileBasePath={fileBasePath}
                 linkPreview={linkPreview}
+                templateViews={templateViews}
               />
             </div>
           </div>
@@ -251,6 +250,7 @@ function BlockSlot({
               fileRoot={fileRoot}
               fileBasePath={fileBasePath}
               linkPreview={linkPreview}
+              templateViews={templateViews}
             />
           )
           : <BlockBody trackId={trackId} block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink}
@@ -287,7 +287,7 @@ function BlockBody({
   templateViews?: ReportDocumentProps['templateViews'];
   flowArrival?: FlowArrival;
 }): ReactNode {
-  const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview };
+  const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
   const renderText = (text: string) => <PlainReportText text={text} context={textContext} />;
   switch (block.kind) {
     case 'widget':

@@ -707,7 +707,8 @@ internal static class TrackFlowReconciler
                         {
                             flowNode = true,
                             flowSource = node.Source,
-                            title = node.Title ?? node.Id
+                            title = node.Title ?? node.Id,
+                            into = d.Into
                         }));
                 }
 

@@ -1,0 +1,2 @@
+ALTER TABLE tracks ADD COLUMN compute_source TEXT;
+ALTER TABLE tracks ADD COLUMN compute_rev INTEGER NOT NULL DEFAULT 0;

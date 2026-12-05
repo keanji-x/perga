@@ -8,6 +8,7 @@ it('patches the lead session and decodes the real Track receipt without a synthe
     method: 'PATCH', path: '/api/v1/tracks/a%2Fb', body: { leadSessionId: 'session-new' },
   });
   expect(operation.responseSchema.parse({ id: 'a/b', areaId: 'area', leadSessionId: 'session-new',
+    hasCompute: false, computeRev: 0,
     createdAtMs: 1, updatedAtMs: 2 })).toMatchObject({ id: 'a/b', leadSessionId: 'session-new' });
   expect(operation.responseSchema.safeParse({ track_id: 'a/b', planner_card_id: 'session-new',
     demoted_card_id: 'session-old', planner_revision: 8 }).success).toBe(false);

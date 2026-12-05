@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 function track(template: Partial<Track> = {}): Track {
   return { ...toTrack(trackDtoSchema.parse({ id: 't', areaId: 'a', title: 'Report', sortOrder: 0,
-    workspaceDriver: 'managed', workspaceSpec: {}, createdAtMs: 1, updatedAtMs: 1 })), ...template };
+    workspaceDriver: 'managed', workspaceSpec: {}, hasCompute: false, computeRev: 0, createdAtMs: 1, updatedAtMs: 1 })), ...template };
 }
 
 describe('TemplateProtocolBar', () => {

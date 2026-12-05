@@ -5,6 +5,8 @@ import { type ReportLinkTarget } from '../../../../../core/domain/report.ts';
 import { parsePergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { parseReportFileLink, reportFileNavigationPath, type ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
 import { type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
+import { parseReportValueLink } from '../../../../../core/domain/report-value.ts';
+import type { TemplateViewsProjection, TemplateViewsState } from '../../../../../core/domain/report-widget.ts';
 import { reportTextReferences, qualifiedReportFileReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import { isImagePath, useFileResource } from '../../../systems/fs-viewers/public.tsx';
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
@@ -12,6 +14,7 @@ import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public
 import { MarkdownBlocks } from '../../../ui/markdown/public.tsx';
 import { ReportLinkPreview, ReportSourceLinkPreview, externalPreviewUrl, type ReportLinkPreviewResources, type PreviewDestination } from '../link-preview/public.tsx';
 import type { ReportSourceInsertion } from '../source/placement.ts';
+import { LiveValue } from './live-value.tsx';
 import styles from './document.module.css';
 
 type ProseOptions = Omit<ReportTextContext, 'referenceRepository'> & Readonly<{
@@ -37,7 +40,7 @@ function PreviewProse({ markdown, referenceContext, ...options }: ProseOptions &
 /** The rendered half consumes prepared syntax; admission and live callbacks remain current. */
 export function PreparedProseBlock({
   prepared, trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
-  referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines,
+  referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines, templateViews,
 }: ProseOptions & Readonly<{ prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange }>) {
   const { result } = prepared;
   const highlightStart = highlightLines?.start;
@@ -58,7 +61,7 @@ export function PreparedProseBlock({
   const { ast, headingIds } = result;
   if (ast.children.length === 0) return sourceInsertion?.content ?? null;
   const context: ReportTextContext = { trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
-    linkPreview, referenceRepository, destinationMode };
+    linkPreview, referenceRepository, destinationMode, templateViews };
   const last = ast.children.length - 1;
   const selected = Math.min(sourceInsertion?.position?.markdownBlock ?? last, last);
   const needsBlockDecorator = onOpenSourceLink !== undefined || highlightSelection !== null;
@@ -112,6 +115,7 @@ export type ReportTextContext = Readonly<{
   fileRoot?: string;
   fileBasePath?: string;
   linkPreview?: ReportLinkPreviewResources;
+  templateViews?: TemplateViewsProjection | TemplateViewsState;
 }>;
 
 type BlockContext = ReportTextContext & Readonly<{
@@ -186,9 +190,13 @@ function Destination({ destination, label, body, image = false, context }: {
   destination: string; label: string; body: ReactNode; image?: boolean; context: ReportTextContext;
 }) {
   if (context.destinationMode === 'inert') return body;
-  const { onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview } = context;
+  const { templateViews, ...previewContext } = context;
+  const valueTarget = image ? null : parseReportValueLink(destination);
+  if (valueTarget !== null) return <LiveValue target={valueTarget} label={label} body={body} templateViews={templateViews} />;
+
+  const { onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview } = previewContext;
   const renderMarkdown = (destination: PreviewDestination, text: string, basePath?: string) => <PreviewProse
-    markdown={text} {...context} referenceContext={destination.kind === 'reference' ? linkPreview?.report ?? null : 'self'}
+    markdown={text} {...previewContext} referenceContext={destination.kind === 'reference' ? linkPreview?.report ?? null : 'self'}
     fileBasePath={basePath ?? fileBasePath} />;
   const wrap = (destination: PreviewDestination, trigger: (activate: () => void, dismiss: () => void) => ReactNode, onOpen?: () => void) => (
     <ReportLinkPreview destination={destination} resources={linkPreview} label={label}

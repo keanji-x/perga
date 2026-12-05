@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Perga.Contracts;
 using Perga.ReportDoc;
 using Perga.VcsKit;
@@ -15,6 +16,7 @@ public sealed record TrackAggregateSnapshot(
     string? WorkspacePreparation = null)
 {
     public IReadOnlyList<ApprovalDto> PendingApprovals { get; init; } = [];
+    [JsonIgnore] public string? ComputeSource { get; init; }
 }
 
 public sealed record TemplateReportSeed(
@@ -123,6 +125,8 @@ public interface ITrackReadStore
         => Task.FromResult<IReadOnlyList<StoredExecutionTarget>>([]);
 }
 
+public sealed record TrackDataWrite(TrackDto Track, EventEnvelopeDto Event);
+
 public interface ITrackStore : ITrackReadStore, IMemoryTrackStore
 {
     Task<StoredExecutionTarget> UpsertExecutionTargetAsync(StoredExecutionTarget target, CancellationToken ct = default)
@@ -145,6 +149,7 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore
     Task<IReadOnlyList<string>> RecoverWorkspacePreparationsAsync(CancellationToken ct);
     Task<bool> TryClaimWorkspacePreparationAsync(string trackId, WorkspacePreparationPhase expected, WorkspacePreparation claimed, CancellationToken ct);
     Task SaveWorkspacePreparationAsync(string trackId, WorkspacePreparation preparation, TrackDto? readyTrack, EventEnvelopeDto? evt, CancellationToken ct);
+    Task UpdateTrackComputeAndEmitAsync(TrackDto track, string? source, EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null);
     Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null);
     Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
         CancellationToken ct, Action? beforeWrite);
@@ -178,7 +183,7 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore
         SessionMessage? initialMessage = null, bool writeNewRunBoundary = false);
     Task<TaskSettlementResult> SettleTaskAsync(TaskDto task, EventEnvelopeDto? evt, CancellationToken ct,
         string? interruptOwnedSessionId = null, string? wakePrompt = null, bool suppressDefaultWake = false,
-        string? wakeCoalesceKey = null);
+        string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null);
     Task<bool> HasSessionTurnAsync(string sessionId, string turnId, CancellationToken ct);
     Task<IReadOnlyList<SessionTurnDto>> ListSessionTurnsAsync(string sessionId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<SessionTurnDto>>([]);

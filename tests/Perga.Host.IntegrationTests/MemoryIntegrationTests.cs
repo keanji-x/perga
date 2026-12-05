@@ -286,6 +286,43 @@ public sealed partial class MemoryIntegrationTests
     }
 
     [Fact]
+    public async Task MemoryComputeUsesDurableFactsWhileTemplateViewsServeEntryBodies()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var host = new PergaHostTestCluster(configureHostOptions: options => options.TemplatesDirectory = "");
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var planner = await EnsureAsync(host, "/global/track", ct);
+        var directory = Directory.CreateDirectory(Path.Combine(host.DataDir, "memory", "global"));
+        const string body = "# Release checklist\n\nVerify the release candidate against the runbook.";
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "release.md"), body, ct);
+        var caller = await kernel.OpenMcpCallerAsync(planner.LeadSessionId, ct);
+        const string code = "export default data => ({ entryCount: data.entries?.length ?? 0 });";
+
+        var set = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ComputeSet,
+            JsonSerializer.SerializeToElement(new { code }), ct);
+        var read = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ComputeRead,
+            JsonSerializer.SerializeToElement(new { }), ct);
+        var views = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{planner.TrackId}/views", ct);
+        var durable = (await store.GetTrackAsync(planner.TrackId, ct))!;
+        foreach (var result in new[] { set, read, views })
+        {
+            Assert.Equal(1, result.GetProperty("computeRev").GetInt64());
+            Assert.Equal(0, result.GetProperty("computed").GetProperty("entryCount").GetInt32());
+        }
+        foreach (var result in new[] { read, views })
+        {
+            Assert.Equal(durable.DataRev, result.GetProperty("dataRev").GetInt64());
+            Assert.True(JsonElement.DeepEquals(durable.Data, result.GetProperty("data")));
+            Assert.False(result.GetProperty("data").TryGetProperty("entries", out _));
+        }
+
+        var entry = Assert.Single(views.GetProperty("views").GetProperty("topics").GetProperty("entries").EnumerateArray());
+        Assert.Equal(body, entry.GetProperty("body").GetString());
+    }
+
+    [Fact]
     public async Task MemoryWidgetViewsPreserveAllPinnedAndTopicEntriesAndFullBodies()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));

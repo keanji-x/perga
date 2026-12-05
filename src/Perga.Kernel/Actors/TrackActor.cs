@@ -375,6 +375,7 @@ public sealed partial class TrackActor : IAsyncDisposable
                        ?? throw KernelException.NotFound($"Track '{TrackId}' not found.");
 
         _track = snapshot.Track;
+        _computeSource = snapshot.ComputeSource;
         await HydrateMemoryScopeCoreAsync(ct).ConfigureAwait(false);
         _executionTargetId = _track.ExecutionTargetId;
         _reports.Hydrate(snapshot.Report);

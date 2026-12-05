@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { memoryUpdatedPayloadSchema } from '../domain/memory.js';
 import type { SettingsFieldDto, SettingsFieldOptionDto, SettingsSectionDto, SettingsSnapshotDto } from './generated/wire.js';
-import { areaDtoSchema, agentSessionDtoSchema, askDtoSchema, decodePergaEventEnvelope, mailDtoSchema, readReceiptDtoSchema, sessionRuntimeStatusPayloadSchema, sessionTaskProgressPayloadSchema, sessionTextDeltaPayloadSchema, sessionThinkingDeltaPayloadSchema, sessionToolProgressPayloadSchema, sessionTurnDtoSchema, systemUpgradeReceiptSchema, systemUpgradeStatusPayloadSchema, terminalDtoSchema, trackDtoSchema, workspaceFileOpenRequestedSchema, type PergaStreamDelta } from './perga-v1.js';
+import { areaDtoSchema, agentSessionDtoSchema, askDtoSchema, decodePergaEventEnvelope, mailDtoSchema, readReceiptDtoSchema, sessionRuntimeStatusPayloadSchema, sessionTaskProgressPayloadSchema, sessionTextDeltaPayloadSchema, sessionThinkingDeltaPayloadSchema, sessionToolProgressPayloadSchema, sessionTurnDtoSchema, systemUpgradeReceiptSchema, systemUpgradeStatusPayloadSchema, terminalDtoSchema, trackUpdatedPayloadSchema, workspaceFileOpenRequestedSchema, type PergaStreamDelta } from './perga-v1.js';
 import type { ApiDecodeFailure } from './types.js';
 
 export const agentProviderSchema = z.string().min(1);
@@ -60,7 +60,7 @@ export const areaDeletedSchema = z.object({
 
 export const trackUpdatedSchema = z.object({
   ev: z.literal('track.updated'),
-  data: trackDtoSchema,
+  data: trackUpdatedPayloadSchema,
 });
 
 export const trackDeletedSchema = z.object({

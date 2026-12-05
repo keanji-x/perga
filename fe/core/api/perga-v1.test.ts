@@ -6,6 +6,7 @@ import { sessionContextUsage } from '../domain/session-context-usage.js';
 import { trackTemplatesOperation } from '../domain/track.js';
 import { bootstrapOperation,whoamiOperation } from './auth.js';
 import openapi from './generated/openapi.json';
+import type { TrackDto as WireTrackDto } from './generated/wire.js';
 import hostPayloads from './fixtures/unified-host-payloads.json';
 import { taskDtoSchema } from './perga-v1.js';
 
@@ -61,6 +62,7 @@ describe('Perga /api/v1 protocol contracts', () => {
     };
     const track = trackDtoSchema.parse({
       id: 'track', areaId: 'area', createdAtMs: 0, updatedAtMs: 0,
+      hasCompute: false, computeRev: 0,
       templateTitle: 'Research', templateHeaderView: header,
     });
     expect(track.templateTitle).toBe('Research');
@@ -258,26 +260,42 @@ describe('Perga /api/v1 protocol contracts', () => {
     expect(deleteAreaOperation('area_1')).toMatchObject({ method: 'DELETE', path: '/api/v1/areas/area_1' });
   });
 
-  it('decodes business data revisions from the patch receipt and views endpoint', () => {
+  it('decodes data and compute revisions from the Track, patch receipt, and views endpoint', () => {
     const receipt = { ok: true, dataRev: 2, data: { records: [{ id: 'a' }] } };
     expect(trackDataPatchResultSchema.parse(receipt)).toEqual(receipt);
     expect(trackDataPatchResultSchema.safeParse({ ...receipt, dataRev: -1 }).success).toBe(false);
 
-    const track = trackDtoSchema.parse({
-      id: 'trk_1', areaId: 'area_1', createdAtMs: 0, updatedAtMs: 0,
-      data: receipt.data, dataRev: receipt.dataRev,
-    });
+    const trackWire: WireTrackDto = hostPayloads.track;
+    const track = trackDtoSchema.parse(trackWire);
+    expect(track).toEqual(trackWire);
     expect(track.data).toEqual(receipt.data);
     expect(track.dataRev).toBe(2);
-    expect(trackDtoSchema.safeParse({
-      id: 'trk_1', areaId: 'area_1', createdAtMs: 0, updatedAtMs: 0, dataRev: -1,
-    }).success).toBe(false);
+    expect(track.computeRev).toBe(3);
+    expect(track.hasCompute).toBe(true);
+    expect(trackDtoSchema.parse({ ...trackWire, computeSource: 'export default () => ({})' })).toEqual(track);
+    expect(trackDtoSchema.safeParse({ ...trackWire, computeRev: undefined }).success).toBe(false);
+    expect(trackDtoSchema.safeParse({ ...trackWire, hasCompute: undefined }).success).toBe(false);
+    expect(trackDtoSchema.safeParse({ ...track, computeRev: -1 }).success).toBe(false);
+    expect(trackDtoSchema.safeParse({ ...track, hasCompute: 42 }).success).toBe(false);
+    expect(trackDtoSchema.safeParse({ ...trackWire, dataRev: -1 }).success).toBe(false);
+    expect(decodeWireEvent({ eventId: 1, kind: 'track.updated', payload: trackWire, createdAtMs: 2 }))
+      .toMatchObject({ status: 'ready', value: { ev: 'track.updated', data: track } });
 
     const operation = readTrackViewsOperation('trk_1');
-    const views = operation.responseSchema.parse({ templateId: 'demo', dataRev: 2, views: { ledger: receipt.data } });
+    const views = operation.responseSchema.parse({
+      templateId: 'demo', dataRev: 2, views: { ledger: receipt.data },
+      data: receipt.data, computed: { total: 1 }, computeRev: 3,
+    });
     expect(operation.path).toBe('/api/v1/tracks/trk_1/views');
     expect(views.dataRev).toBe(receipt.dataRev);
     expect(views.views.ledger).toEqual(receipt.data);
+    expect(views.data).toEqual(receipt.data);
+    expect(views.computed).toEqual({ total: 1 });
+    expect(views.computeRev).toBe(3);
+    expect(operation.responseSchema.parse({ data: null, computed: null })).toMatchObject({
+      data: null, computed: null, computeRev: 0,
+    });
+    expect(operation.responseSchema.safeParse({ computeRev: '3' }).success).toBe(false);
 
     const reportOp = readTrackReportOperation('trk_1');
     const report = reportOp.responseSchema.parse({
@@ -298,6 +316,8 @@ describe('Perga /api/v1 protocol contracts', () => {
         leadSessionId: 'ses_lead',
         templateId: 'feature-dev',
         templateInputs: {},
+        hasCompute: false,
+        computeRev: 0,
         enabledPlugins: ['github'],
         closedAtMs: null,
         pinnedAtMs: 1500,
@@ -587,7 +607,7 @@ describe('Perga /api/v1 protocol contracts', () => {
       createdAtMs: 2500,
     });
     expect(trackUpdatedEvt).toMatchObject({ status: 'ready', value: {
-      ev: 'track.updated', data: { areaId: 'area_1', workspaceDriver: 'vcs-workspace',
+      ev: 'track.updated', data: { areaId: 'area_1', workspaceDriver: 'vcs-workspace', hasCompute: false, computeRev: 0,
         workspaceSpec: { logicalRoot: '/repo', mergedCwd: '/repo/.worktrees/trk_1' } },
     } });
   });

@@ -320,6 +320,9 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     public Task<TrackAggregateSnapshot?> LoadTrackAggregateAsync(string trackId, CancellationToken ct) =>
         _trackReadRepository.LoadTrackAggregateAsync(trackId, ct);
 
+    public Task UpdateTrackComputeAndEmitAsync(TrackDto track, string? source, EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null) =>
+        _trackUpdateRepository.UpdateTrackComputeAndEmitAsync(track, source, evt, ct, beforeWrite);
+
     public Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null) =>
         _trackUpdateRepository.UpdateTrackAndEmitAsync(track, evt, ct, writeData, beforeWrite);
 
@@ -377,8 +380,8 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
 
     public Task<TaskSettlementResult> SettleTaskAsync(TaskDto task, EventEnvelopeDto? evt, CancellationToken ct,
         string? interruptOwnedSessionId = null, string? wakePrompt = null, bool suppressDefaultWake = false,
-        string? wakeCoalesceKey = null) =>
-        _taskRepository.SettleTaskAsync(task, evt, ct, interruptOwnedSessionId, wakePrompt, suppressDefaultWake, wakeCoalesceKey);
+        string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null) =>
+        _taskRepository.SettleTaskAsync(task, evt, ct, interruptOwnedSessionId, wakePrompt, suppressDefaultWake, wakeCoalesceKey, dataWrite);
 
     public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct) =>
         _sessionRepository.UpsertSessionAsync(session, evt, ct);

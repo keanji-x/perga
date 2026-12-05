@@ -364,6 +364,20 @@ public static class ApiV1Endpoints
             return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
         }).WithMetadata(new JsonRequestContract(typeof(JsonElement), IsOptional: false));
 
+        v1.MapPut("/tracks/{trackId}/compute", async (string trackId, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
+        {
+            var body = await ReadRequiredJsonBodyAsync<TrackComputeRequest>(ctx, ct, SessionJsonOptions).ConfigureAwait(false);
+            var result = await kernel.SetTrackComputeAsync(trackId, body.Code,
+                expectedComputeRev: body.ExpectedComputeRev, ct: ct).ConfigureAwait(false);
+            return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
+        }).Produces<TrackComputeResult>().WithMetadata(new JsonRequestContract(typeof(TrackComputeRequest), IsOptional: false), new StrictRequest());
+
+        v1.MapDelete("/tracks/{trackId}/compute", async (string trackId, IPergaKernel kernel, CancellationToken ct) =>
+        {
+            var result = await kernel.SetTrackComputeAsync(trackId, clear: true, ct: ct).ConfigureAwait(false);
+            return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
+        }).Produces<TrackComputeResult>();
+
         v1.MapPost("/tracks/{trackId}/tasks/{taskKey}/cancel", async (string trackId, string taskKey, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
             var body = await ReadOptionalJsonBodyAsync(ctx, () => new CancelTaskHttpBody(), ct).ConfigureAwait(false);

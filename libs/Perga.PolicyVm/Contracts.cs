@@ -29,7 +29,12 @@ public sealed record TemplateViewsProjection(
     IReadOnlyList<TemplateViewDiagnostic> Diagnostics,
     long DataRev = 0,
     long FlowRev = 0,
-    JsonElement? Flow = null);
+    JsonElement? Flow = null,
+    JsonElement? Data = null,
+    JsonElement? Computed = null,
+    long ComputeRev = 0);
+
+public sealed record ComputeEvaluationResult(bool Ok, JsonElement? Computed, string? Error);
 
 public sealed record CompiledTemplateManifest(
     string Id,
@@ -48,7 +53,8 @@ public sealed record CompiledTemplateManifest(
     string? Extends = null,
     bool HasHeaderView = false,
     string InitialReportMarkdown = "",
-    IReadOnlyList<string>? ViewNames = null);
+    IReadOnlyList<string>? ViewNames = null,
+    bool HasBefore = false);
 
 public sealed record CompiledPolicy(
     string TemplateId,
@@ -109,6 +115,9 @@ public interface IPolicyVm
         policy.Manifest.ViewNames ?? [];
     void ValidateInputs(CompiledPolicy policy, JsonElement inputs);
     string InterpolateInputs(CompiledPolicy policy, string text, JsonElement inputs);
+    ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs);
+    DataPatchValidationResult PatchSchemalessData(JsonElement currentData, JsonElement patch, string nowIso, string source,
+        Perga.Contracts.FlowDataIntoSpecDto? into = null);
     DataPatchValidationResult ValidateAndPatchData(
         CompiledPolicy policy,
         JsonElement inputs,
@@ -116,7 +125,8 @@ public interface IPolicyVm
         JsonElement patch,
         IReadOnlyList<string>? knownTaskKeys,
         string nowIso,
-        string source);
+        string source,
+        Perga.Contracts.FlowDataIntoSpecDto? into = null);
     TemplateViewsProjection ProjectViews(
         CompiledPolicy policy,
         JsonElement inputs,

@@ -21,6 +21,40 @@ internal sealed class TrackUpdateRepository
         _reportRepository = reportRepository;
     }
 
+    internal static async Task UpdateDataInternalAsync(SqliteConnection conn, SqliteTransaction tx, TrackDto track, CancellationToken ct)
+    {
+        var expectedRev = checked(track.DataRev - 1);
+        var updated = await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE tracks SET data_json = @DataJson, data_rev = @DataRev, updated_at_ms = @UpdatedAtMs
+            WHERE id = @Id AND data_rev = @ExpectedDataRev;
+            """,
+            new { DataJson = SqliteJsonUpcaster.SerializeElement(track.Data), track.DataRev, track.Id, track.UpdatedAtMs, ExpectedDataRev = expectedRev },
+            tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (updated == 0)
+            throw KernelException.Conflict($"Data revision conflict: expected {expectedRev}, but the track data was modified concurrently.");
+    }
+
+    public Task UpdateTrackComputeAndEmitAsync(TrackDto track, string? source, EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite)
+    {
+        _context.EnsureInitialized();
+        return _context.Writer.EnqueueAsync(async (conn, tx, token) =>
+        {
+            beforeWrite?.Invoke();
+            var expectedRev = checked(track.ComputeRev - 1);
+            var updated = await conn.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE tracks SET compute_source = @ComputeSource, compute_rev = @ComputeRev, updated_at_ms = @UpdatedAtMs
+                WHERE id = @Id AND compute_rev = @ExpectedRev AND closed_at_ms IS NULL;
+                """,
+                new { track.Id, ComputeSource = source, track.ComputeRev, track.UpdatedAtMs, ExpectedRev = expectedRev },
+                tx, cancellationToken: token)).ConfigureAwait(false);
+            if (updated == 0)
+                throw KernelException.Conflict($"Track compute revision conflict or Track closed (expected revision {expectedRev}).");
+            await EventRepository.InsertEventInternalAsync(conn, tx, evt, token).ConfigureAwait(false);
+        }, ct);
+    }
+
     public Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null) =>
         UpdateTrackCoreAsync(track, null, evt, ct, writeData: writeData, beforeWrite: beforeWrite);
 
@@ -157,7 +191,6 @@ internal sealed class TrackUpdateRepository
 
         var workspaceSpecJson = SqliteJsonUpcaster.SerializeElement(track.WorkspaceSpec);
         var templateInputsJson = SqliteJsonUpcaster.SerializeElement(track.TemplateInputs);
-        var dataJson = writeData ? SqliteJsonUpcaster.SerializeElement(track.Data) : null;
         var enabledPluginsJson = SqliteJsonUpcaster.SerializeStringList(track.EnabledPlugins);
 
         return _context.Writer.EnqueueAsync(
@@ -165,14 +198,7 @@ internal sealed class TrackUpdateRepository
             {
                 beforeWrite?.Invoke();
                 if (writeData)
-                {
-                    var expectedRev = checked(track.DataRev - 1);
-                    var updated = await conn.ExecuteAsync(new CommandDefinition(
-                        "UPDATE tracks SET data_json = @DataJson, data_rev = @DataRev WHERE id = @Id AND data_rev = @ExpectedDataRev;",
-                        new { DataJson = dataJson, track.DataRev, track.Id, ExpectedDataRev = expectedRev }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
-                    if (updated == 0)
-                        throw KernelException.Conflict($"Data revision conflict: expected {expectedRev}, but the track data was modified concurrently.");
-                }
+                    await UpdateDataInternalAsync(conn, tx, track, innerCt).ConfigureAwait(false);
 
                 var updatedTrack = await conn.ExecuteAsync(
                     new CommandDefinition(

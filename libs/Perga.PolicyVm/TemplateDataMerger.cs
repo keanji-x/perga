@@ -1,3 +1,4 @@
+using Perga.Contracts;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using static Perga.PolicyVm.ResourceBudget;
@@ -11,7 +12,19 @@ internal static partial class TemplateDataValidator
         JsonElement patch,
         string nowIso,
         string source,
-        bool stampUnchanged = false)
+        bool stampUnchanged = false,
+        FlowDataIntoSpecDto? into = null)
+    {
+        if (into is { Path: { } path })
+            return MergeAtPath(prevData, patch, path.Split('.'), into.Mode == "replace", nowIso, source);
+        if (into?.Mode == "replace")
+            return (false, prevData, [new("$", "A replacement requires an explicit path.")]);
+        return MergeObjectAndStamp(prevData, patch, nowIso, source, stampUnchanged);
+    }
+
+    private static (bool Ok, JsonElement Data, IReadOnlyList<DataValidationError> Errors) MergeObjectAndStamp(
+        JsonElement prevData, JsonElement patch, string nowIso, string source, bool stampUnchanged = false,
+        bool replaceField = false)
     {
         if (patch.ValueKind != JsonValueKind.Object)
         {
@@ -49,7 +62,7 @@ internal static partial class TemplateDataValidator
                 continue;
             }
 
-            if (prop.Value.ValueKind == JsonValueKind.Object &&
+            if (!replaceField && prop.Value.ValueKind == JsonValueKind.Object &&
                 (prop.Value.TryGetProperty("$upsert", out _) || prop.Value.TryGetProperty("$delete", out _)))
             {
                 JsonElement previous = default;
@@ -76,7 +89,7 @@ internal static partial class TemplateDataValidator
             {
                 touchedKeys.Add(prop.Name);
                 JsonObject mergedNested;
-                if (prevData.ValueKind == JsonValueKind.Object &&
+                if (!replaceField && prevData.ValueKind == JsonValueKind.Object &&
                     prevData.TryGetProperty(prop.Name, out var existing) &&
                     existing.ValueKind == JsonValueKind.Object)
                 {
@@ -117,6 +130,57 @@ internal static partial class TemplateDataValidator
         }
         nextObj["_meta"] = BuildMetaObject(nowIso, source);
 
+        return (true, SerializeMergedData(nextObj), []);
+    }
+
+    private static (bool Ok, JsonElement Data, IReadOnlyList<DataValidationError> Errors) MergeAtPath(
+        JsonElement previous, JsonElement value, string[] path, bool replace, string nowIso, string source)
+    {
+        if (path.Length > MaxDepth || path.Any(segment => segment == "_meta" || !DataPath.IsValidSegment(segment, 64)))
+            return (false, previous, [new("$", "Invalid target path.")]);
+
+        var parent = previous;
+        var ancestors = new JsonElement[path.Length - 1];
+        for (var i = 0; i < ancestors.Length; i++)
+        {
+            ancestors[i] = parent;
+            parent = parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(path[i], out var child)
+                ? child : default;
+            if (parent.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined))
+                return (false, previous, [new(string.Join('.', path, 0, i + 1), "Target path ancestor must be a JSON object.")]);
+        }
+
+        var patch = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [path[^1]] = value });
+        var (ok, updatedParent, errors) = MergeObjectAndStamp(parent, patch, nowIso, source, replaceField: replace);
+        if (!ok)
+            return (false, previous, errors);
+        if (parent.ValueKind != JsonValueKind.Undefined && JsonElement.DeepEquals(parent, updatedParent))
+            return (true, previous, []);
+        if (ancestors.Length == 0)
+            return (true, updatedParent, []);
+
+        var budget = ResourceBudget.Create();
+        var updated = JsonNode.Parse(updatedParent.GetRawText());
+        for (var i = ancestors.Length - 1; i >= 0; i--)
+        {
+            var ancestor = new JsonObject();
+            if (ancestors[i].ValueKind == JsonValueKind.Object)
+                foreach (var property in ancestors[i].EnumerateObject())
+                {
+                    budget.ConsumeNode("merge");
+                    if (property.Name != path[i] && !ForbiddenKeys.Contains(property.Name))
+                        ancestor[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+                }
+            ancestor[path[i]] = updated;
+            ancestor["_meta"] = BuildMetaObject(nowIso, source);
+            updated = ancestor;
+        }
+
+        return (true, SerializeMergedData(updated!), []);
+    }
+
+    private static JsonElement SerializeMergedData(JsonNode nextObj)
+    {
         var serialized = nextObj.ToJsonString();
         if (serialized.Length > MaxTotalStringChars)
         {
@@ -124,7 +188,7 @@ internal static partial class TemplateDataValidator
         }
 
         using var doc = JsonDocument.Parse(serialized);
-        return (true, doc.RootElement.Clone(), []);
+        return doc.RootElement.Clone();
     }
 
     private static bool AnyTouchedKeyChanged(

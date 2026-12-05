@@ -28,6 +28,7 @@ export const EDITORIAL_CHECK_STATUSES = Object.freeze(['pass', 'running', 'fail'
 export type EditorialCheckStatus = (typeof EDITORIAL_CHECK_STATUSES)[number];
 
 export const EDITORIAL_TONES = Object.freeze(['neutral', 'good', 'warn', 'bad', 'accent'] as const);
+export const BUILTIN_TABLE_MAX_ROWS = 100;
 
 export const tableColumnSchema = z.strictObject({
   key: z.string().min(1).max(64).refine((value) => value !== '__proto__', 'Column key cannot be __proto__'),
@@ -54,7 +55,7 @@ export type TableCell = z.infer<typeof tableCellSchema>;
 
 export const builtinTableViewSchema = z.strictObject({
   columns: z.array(z.preprocess(rejectPrototypeField, tableColumnSchema)).min(1).max(12),
-  rows: z.array(z.record(z.string(), z.unknown())).max(100),
+  rows: z.array(z.record(z.string(), z.unknown())).max(BUILTIN_TABLE_MAX_ROWS),
   title: max2048CodePoints(z.string()).nullish(),
   summary: max2048CodePoints(z.string()).nullish(),
 }).transform((view, ctx) => {

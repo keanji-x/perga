@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import type { ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
 import type { ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
-import type {
-  TemplateViewsProjection,
-  TemplateViewsState,
-  WidgetBlockPayload,
+import {
+  isTemplateViewsState,
+  type TemplateViewsProjection,
+  type TemplateViewsState,
+  type WidgetBlockPayload,
 } from '../../../../../core/domain/report-widget.ts';
+import { projectDeclarativeTable } from '../../../../../core/domain/report-value.ts';
 import {
   parseBuiltinListView,
   parseBuiltinTableView,
@@ -22,13 +24,6 @@ import { EditorialTable } from '../editorial/table.tsx';
 import { SeamlessHtmlWidget } from './seamless-html.tsx';
 import styles from './widget.module.css';
 
-function isTemplateViewsState(
-  value: TemplateViewsProjection | TemplateViewsState | undefined,
-): value is TemplateViewsState {
-  return value !== undefined && 'status' in value
-    && (value.status === 'loading' || value.status === 'error' || value.status === 'ready');
-}
-
 function WidgetContractError({
   payload,
   issues,
@@ -38,7 +33,7 @@ function WidgetContractError({
 }>) {
   return (
     <div className={styles.diagnostic} role="alert">
-      <div className={styles.diagnosticTitle}>Widget contract validation failed: {payload.use} ({payload.view ?? 'inline data'})</div>
+      <div className={styles.diagnosticTitle}>Widget contract validation failed: {payload.use} ({'from' in payload ? payload.from : payload.view ?? 'inline data'})</div>
       <div>{issues.map((issue) => `${issue.path.map(String).join('.') || '$'}: ${issue.message}`).join('; ')}</div>
     </div>
   );
@@ -65,32 +60,46 @@ export function ReportWidgetBlock({
   onOpenWorker?: (sessionId: string) => void;
   onOpenTrack?: (trackId: string) => void;
 }>) {
-  let viewData: unknown = payload.data;
+  let viewData: unknown = 'data' in payload ? payload.data : undefined;
   let projection: TemplateViewsProjection | undefined;
-  const view = payload.view;
-  const title = payload.title?.trim() || view;
+  const binding = 'from' in payload ? payload.from : payload.view;
+  const view = 'view' in payload ? payload.view : undefined;
+  const title = payload.title?.trim() || binding;
   if (viewData === undefined) {
     const state = isTemplateViewsState(rawProjection) ? rawProjection : undefined;
     if (state?.status === 'loading') {
-      return <div className={styles.diagnostic} role="status">Loading view {view}…</div>;
+      return <div className={styles.diagnostic} role="status">Loading view {binding}…</div>;
     }
     if (state?.status === 'error') {
       return (
         <div className={styles.diagnostic} role="alert">
-          <div className={styles.diagnosticTitle}>Failed to load view: {view}</div>
+          <div className={styles.diagnosticTitle}>Failed to load view: {binding}</div>
           <div>{state.message}</div>
         </div>
       );
     }
 
     projection = state?.projection ?? (isTemplateViewsState(rawProjection) ? undefined : rawProjection);
-    if (projection === undefined || view === undefined) {
+    if (projection === undefined || binding === undefined) {
       return (
         <div className={styles.emptyNote} role="note">
           <div>Live view: {title}</div>
           <div>Open the Track page to see the full view projection.</div>
         </div>
       );
+    }
+
+    if ('from' in payload) {
+      const result = projectDeclarativeTable(payload, projection);
+      if (result.status === 'error') {
+        return (
+          <div className={styles.diagnostic} role="alert">
+            <div className={styles.diagnosticTitle}>Table binding failed: {payload.title ?? payload.from}</div>
+            <div>{result.message}</div>
+          </div>
+        );
+      }
+      return <EditorialTable payload={result.table} title={payload.from} />;
     }
 
     // Flow reads directly from the kernel projection, independent of template diagnostics.
@@ -127,7 +136,7 @@ export function ReportWidgetBlock({
       );
     }
 
-    viewData = Object.hasOwn(projection.views, view) ? projection.views[view] : undefined;
+    viewData = view !== undefined && Object.hasOwn(projection.views, view) ? projection.views[view] : undefined;
     if (viewData === undefined) {
       return (
         <div className={styles.diagnostic} role="note">

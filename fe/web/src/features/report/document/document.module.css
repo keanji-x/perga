@@ -348,6 +348,43 @@
     text-underline-offset: 0.2em;
   }
 
+  .liveValue {
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .liveValueLoading { color: var(--text-2); }
+  .liveValue[data-nc-tone="good"] { color: var(--success-text); }
+  .liveValue[data-nc-tone="warn"] { color: var(--warn-text); }
+  .liveValue[data-nc-tone="bad"] { color: var(--error-text); }
+  .liveValue[data-nc-tone="accent"] { color: var(--accent); }
+
+  .liveValueBadge {
+    margin-inline-start: var(--space-1);
+    vertical-align: middle;
+  }
+
+  .liveValueDetails {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    max-inline-size: var(--measure-reading);
+    overflow-wrap: anywhere;
+  }
+
+  .liveValueDetails dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    margin: var(--space-2) 0 0;
+  }
+
+  .liveValueDetails dt {
+    font: var(--type-label);
+    color: var(--text-2);
+  }
+
+  .liveValueDetails dd { margin: 0; }
+  .liveValueDetails code { font-family: var(--font-mono); }
   /*
    * A periodical chapter heading: subordinate to the article masthead,
    * pairing a quiet inline tabular numeral (`01`, `02`, ...) with sculptural

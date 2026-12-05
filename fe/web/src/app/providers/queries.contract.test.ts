@@ -51,7 +51,7 @@ const userArea = { id: 'c1', name: 'Work', color: '#5B8DEF', sortOrder: 2, kind:
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
 const baseTrackWire = { workspaceDriver: 'direct', workspaceSpec: {},
   id: 'w1', areaId: 'c1', title: 'Ship it', sortOrder: 1, cwd: '/tmp',
-  pinnedAtMs: null, closedAtMs: null, createdAtMs: 1, updatedAtMs: 2,
+  hasCompute: false, computeRev: 0, pinnedAtMs: null, closedAtMs: null, createdAtMs: 1, updatedAtMs: 2,
 };
 
 afterEach(() => { cleanup(); onlineManager.setOnline(true); });
@@ -145,8 +145,7 @@ describe('failure channel', () => {
   });
 
   it('keeps neutral tracks readable while exporting an overlay failure', async () => {
-    const track = { workspaceDriver: 'direct', workspaceSpec: {}, id: 'w1', areaId: 'c1', title: 'Task', sortOrder: 1, cwd: '/tmp',
-      pinnedAtMs: null, closedAtMs: null, createdAtMs: 1, updatedAtMs: 1 };
+    const track = { ...baseTrackWire, title: 'Task', updatedAtMs: 1 };
     const { transport } = recordingTransport((request) => {
       if (request.path === '/api/v1/areas') return ok([userArea]);
       if (request.path === '/api/v1/areas/c1/tracks?includeClosed=true') return ok([track]);
@@ -505,7 +504,7 @@ describe('a delete answered done drops its cache entry like a success', () => {
 
   it.each([['done', notFound, false], ['unknown', lost, true]] as const)('track delete answered %s', async (_name, answer, kept) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(queryKeys.trackDetail('w1'), { track: { id: 'w1', areaId: 'c1', createdAtMs: 1, updatedAtMs: 2 }, report: {}, sessions: [], tasks: [], openAsks: [] });
+    client.setQueryData(queryKeys.trackDetail('w1'), { track: baseTrackWire, report: {}, sessions: [], tasks: [], openAsks: [] });
     const transport: ApiTransportPort = { send: (request) => (request.method === 'GET' ? new Promise(() => undefined) : answer()) };
     const { result } = renderHook(() => useTrackMutations(transport, unauthorized), { wrapper: wrapper(client) });
     await act(() => expect(result.current.remove('w1', 'c1')).rejects.toBeInstanceOf(ApiError));
@@ -634,7 +633,7 @@ describe('input metadata mutation reconciliation', () => {
           await Promise.resolve();
           paths.push(request.path);
           if (request.path === '/api/v1/tracks/w1') return ok({
-            track: { id: 'w1', areaId: 'c1', createdAtMs: 1, updatedAtMs: 2 }, report: {}, tasks: [], openAsks: [],
+            track: baseTrackWire, report: {}, tasks: [], openAsks: [],
             sessions: [{ id: 'card-1', trackId: 'w1', title, isLead: true, provider: 'codex', status: 'idle', contextUsage: null, createdAtMs: 1, updatedAtMs: 2 }],
           });
           title = 'Edited';
