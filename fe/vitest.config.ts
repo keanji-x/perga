@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { defineBrowserProvider } from '@vitest/browser';
 import { playwright } from '@vitest/browser-playwright';
 
+import { pdfAssets } from './tools/pdf/vite-assets.ts';
 import { OPTIMIZED_DEPENDENCIES } from './tools/vitest/optimized-dependencies.ts';
 
 // Each of these no-ops where it does not apply, so the one list feeds every project.
@@ -56,6 +57,7 @@ export default defineConfig({
       {
         resolve: { alias: markdownRuntimeAliases() },
         server: { fs: { allow: [...readmeFixtureFiles, ...rangeAxisFixtureFiles] } },
+        plugins: [pdfAssets()],
         optimizeDeps: {
           // Browser projects are isolated Vite configs and do not inherit the
           // root list, so use the complete roster rather than a partial copy.
@@ -138,6 +140,7 @@ export default defineConfig({
          `contextOptions.viewport` sizes the page; `browser.viewport` sizes the iframe, which is what `@media (width < 60rem)` is evaluated against. */
       {
         resolve: { alias: markdownRuntimeAliases() },
+        plugins: [pdfAssets()],
         optimizeDeps: {
           include: [...OPTIMIZED_DEPENDENCIES],
         },

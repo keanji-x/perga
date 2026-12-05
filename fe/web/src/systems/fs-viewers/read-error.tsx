@@ -4,11 +4,12 @@ import { FILE_READ_FAILURES, type FileReadClass } from '../../../../core/domain/
 import { readFailureText } from '../../../../core/domain/read-failure.ts';
 import { ErrorBox } from '../../ui/error-box/public.tsx';
 
-type FileReadResource = 'file' | 'image';
+export type FileReadResource = 'file' | 'image' | 'pdf';
 
 const UNREADABLE: Readonly<Record<FileReadResource, string>> = Object.freeze({
   file: 'Could not load this file.',
   image: 'Could not read this image.',
+  pdf: 'Could not open this PDF.',
 });
 
 /** Each class's sentence and what the reader can do about it; `other` says what could not be read. */

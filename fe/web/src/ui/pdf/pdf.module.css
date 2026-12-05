@@ -1,0 +1,153 @@
+@layer ui {
+  .reader {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+  }
+
+  .toolbar,
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-2);
+    padding-block: var(--space-1) var(--space-2);
+    border-block-end: var(--rule-h) solid var(--hairline);
+    color: var(--text-2);
+    font: var(--type-ui);
+  }
+
+  .pageInput {
+    inline-size: 5ch;
+    min-block-size: var(--control-h-sm);
+    border: var(--rule-h) solid var(--hairline);
+    border-radius: var(--radius-sm);
+    padding-inline: var(--space-half);
+    background: var(--surface-chip);
+    color: var(--text);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  @media (pointer: coarse) {
+    .pageInput {
+      min-block-size: var(--control-h-touch);
+    }
+  }
+
+  .scrollport {
+    position: relative;
+    min-block-size: 0;
+    flex: 1 1 auto;
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .sheets {
+    display: grid;
+    justify-items: center;
+    min-inline-size: max-content;
+    gap: var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  .paper {
+    position: relative;
+    overflow: clip;
+    margin: 0;
+    outline: var(--rule-h) solid var(--hairline);
+    outline-offset: calc(-1 * var(--rule-h));
+    box-shadow: var(--shadow-sheet);
+  }
+
+  .rendered {
+    position: absolute;
+    inset: 0;
+  }
+
+  .rendered > canvas {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .preview {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+  }
+
+  .preview > p,
+  .notice > p,
+  .paper > p {
+    margin: 0;
+    color: var(--text-2);
+    font: var(--type-ui);
+  }
+
+  .notice {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+  }
+
+  /* PDF.js sets the glyph geometry and scale on the TextLayer elements. */
+  .textLayer {
+    --min-font-size: 1;
+    --scale-round-x: 1px;
+    --scale-round-y: 1px;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    direction: ltr;
+    text-align: initial;
+    line-height: 1;
+    letter-spacing: normal;
+    word-spacing: normal;
+    -webkit-text-size-adjust: none;
+    text-size-adjust: none;
+    transform-origin: 0 0;
+  }
+
+  .textLayer[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+  .textLayer[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+  .textLayer[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+
+  .textLayer :is(span, br) {
+    position: absolute;
+    color: transparent;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0 0;
+    user-select: text;
+  }
+
+  .textLayer span:not([class~='markedContent']) {
+    --font-height: 0;
+    --rotate: 0deg;
+    --scale-x: 1;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size)));
+  }
+
+  .textLayer [class~='markedContent'] {
+    display: contents;
+  }
+
+  .textLayer ::selection {
+    background: var(--accent-soft);
+    color: transparent;
+  }
+
+  .textLayer br::selection {
+    background: transparent;
+  }
+}

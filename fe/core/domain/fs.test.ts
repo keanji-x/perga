@@ -78,4 +78,19 @@ describe('Track-scoped workspace file operations', () => {
     expect(trackWorkspaceRawFileUrl('trk_1', 'img/a&b.png'))
       .toBe('/api/v1/tracks/trk_1/files/raw?path=img%2Fa%26b.png');
   });
+
+  it('requests attachment delivery only when downloading', () => {
+    expect(trackWorkspaceRawFileUrl('track/1', 'docs/a & b.pdf', { download: true }))
+      .toBe('/api/v1/tracks/track%2F1/files/raw?path=docs%2Fa%20%26%20b.pdf&download=true');
+    expect(trackWorkspaceRawFileUrl('track/1', 'docs/a & b.pdf', { download: false }))
+      .toBe('/api/v1/tracks/track%2F1/files/raw?path=docs%2Fa%20%26%20b.pdf');
+  });
+
+  it('preserves the Host binary flag and decodes text when the flag is absent', () => {
+    const { responseSchema } = readTrackWorkspaceFileOperation('t', 'docs/file');
+    expect(responseSchema.parse({ relativePath: 'docs/file.zip', isDirectory: false, isBinary: true, content: null }))
+      .toEqual({ path: 'docs/file.zip', isBinary: true, size: 0, text: '', truncated: false });
+    expect(responseSchema.parse({ relativePath: 'docs/file.txt', isDirectory: false, content: 'text' }))
+      .toEqual({ path: 'docs/file.txt', isBinary: false, size: 4, text: 'text', truncated: false });
+  });
 });

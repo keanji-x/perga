@@ -108,10 +108,10 @@ export function useDomSelectionAction<T>(
     });
   }, [active, containerRef, setPending]);
 
-  const dismiss = () => {
+  const dismiss = useCallback(() => {
     setPending(null);
     window.getSelection()?.removeAllRanges();
-  };
+  }, [setPending]);
 
   return { pending: active ? pending : null, dismiss };
 }

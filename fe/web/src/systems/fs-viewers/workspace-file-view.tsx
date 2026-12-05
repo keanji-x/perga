@@ -4,9 +4,11 @@ import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
 import type { LineRange } from '../../../../core/domain/markdown-line-target.ts';
 import { compactRefQuote, type FilePergaRef } from '../../../../core/domain/perga-ref.ts';
 import { fileParentDirectory } from '../../../../core/domain/report-file.ts';
+import { ButtonLink } from '../../ui/button/public.tsx';
 import { ReadOnlyCode, type ReadOnlyCodeSelection } from '../../ui/code/public.tsx';
 import { usePortalLightbox } from '../../ui/lightbox/public.tsx';
 import { LoadingStatus } from '../../ui/loading-status/public.tsx';
+import { PdfViewer, type PdfSelection } from '../../ui/pdf/public.tsx';
 import { SelectionActionPopover } from '../../ui/selection-action/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { useCoarsePointer, useCompactViewport } from '../../ui/viewport/public.ts';
@@ -41,7 +43,7 @@ export function WorkspaceFileView({
   const coarsePointer = useCoarsePointer();
   const resource = useFileResource(path, files, { renderPage: full, live, resolveImagePath, onOpened });
   const highlightLines = useMemo(() => line === undefined ? undefined : { start: line, end: endLine ?? line }, [line, endLine]);
-  const ready = resource.kind !== 'loading' && resource.kind !== 'error';
+  const ready = resource.kind !== 'loading' && resource.kind !== 'error' && (resource.kind !== 'pdf' || resource.ready);
 
   const jumpKey = JSON.stringify([path, line, endLine, openRequest]);
   const [markdownSourceKey, setMarkdownSourceKey] = useState<string | null>(() => initialSourceMode === true ? jumpKey : null);
@@ -82,17 +84,26 @@ export function WorkspaceFileView({
   const layout = full ? `${styles.body} ${showMarkdown ? styles.bodyProse : ''}` : styles.preview;
   return <div className={layout}
     data-nc-workspace-file-ready={ready ? '' : undefined}
+    data-nc-workspace-file-pdf={full && resource.kind === 'pdf' ? '' : undefined}
     data-nc-workspace-file-line-jump={full && !showMarkdown && highlightLines !== undefined ? '' : undefined}>
     {resource.kind === 'loading' && (full
       ? <p className={styles.state} role="status">Loading file…</p>
       : <LoadingStatus>Loading file…</LoadingStatus>)}
     {resource.kind === 'error' && <div className={styles.error}>
-      <FileReadError failure={resource.failure} resource={full ? resource.resource : 'file'} onRetry={resource.retry} />
+      <FileReadError failure={resource.failure} resource={full || resource.resource === 'pdf' ? resource.resource : 'file'}
+        onRetry={resource.retry} />
     </div>}
     {resource.kind === 'image' && (full
       ? <InspectableImage image={resource} />
       : <img className={styles.previewImage} src={resource.url} alt={resource.path}
         onLoad={resource.onLoad} onError={resource.onError} />)}
+    {resource.kind === 'pdf' && <WorkspacePdf key={resource.path} pdf={resource} mode={mode}
+      onQuoteSelection={full && !compactViewport && !coarsePointer ? onQuoteSelection : undefined} />}
+    {resource.kind === 'binary' && <div className={styles.binary}>
+      {full && <p className={styles.notice}>{resource.path}</p>}
+      <p className={styles.notice}>Binary file cannot be previewed.</p>
+      <ButtonLink variant="secondary" size="sm" href={resource.downloadUrl} download>Download</ButtonLink>
+    </div>}
     {resource.kind === 'html' && <HtmlFileView key={jumpKey} page={resource} highlightLines={highlightLines}
       restoreScroll={restoreScroll} initialSourceMode={initialSourceMode} onSourceModeChange={onSourceModeChange} />}
     {resource.kind === 'loaded' && <div className={showMarkdown ? styles.markdown : styles.sourceWrap}>
@@ -124,6 +135,24 @@ export function WorkspaceFileView({
         }}
       />
     )}
+  </div>;
+}
+
+function WorkspacePdf({ pdf, mode, onQuoteSelection }: Readonly<{
+  pdf: Extract<FileResource, { kind: 'pdf' }>;
+  mode: 'full' | 'preview';
+  onQuoteSelection?: (ref: FilePergaRef) => void;
+}>) {
+  const [selection, setSelection] = useState<PdfSelection | null>(null);
+  return <div className={mode === 'full' ? styles.pdfWrap : undefined}>
+    <PdfViewer url={pdf.url} downloadUrl={pdf.downloadUrl} title={pdf.path} mode={mode}
+      onLoad={pdf.onLoad} onError={pdf.onError} onSelectionChange={onQuoteSelection === undefined ? undefined : setSelection} />
+    {selection !== null && onQuoteSelection !== undefined && <SelectionActionPopover
+      rect={selection.rect} label="Comment" meta={`p.${selection.page}`} onDismiss={selection.clear}
+      onAction={() => {
+        selection.clear();
+        onQuoteSelection({ kind: 'file', path: pdf.path, quote: compactRefQuote(selection.text) });
+      }} />}
   </div>;
 }
 

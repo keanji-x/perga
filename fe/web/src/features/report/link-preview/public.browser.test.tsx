@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
 import { trackReportLinkUrl, type TrackReport } from '../../../../../core/domain/report.ts';
+import { pdfFixture } from '../../../../../tools/vitest/pdf-fixture.ts';
 import { ReportDocument } from '../document/public.tsx';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -42,6 +43,30 @@ describe('report preview admission and rendering', () => {
     expect(files.readFile).toHaveBeenCalledExactlyOnceWith('docs/notes.md');
     expect(await screen.findByRole('heading', { name: 'File contents' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'sibling' }).title).toBe('docs/other.txt');
+  });
+
+  it('shows only the first PDF page in a Report hover preview', async () => {
+    const url = URL.createObjectURL(new Blob([pdfFixture(['First page', 'Second page'])], { type: 'application/pdf' }));
+    const onOpen = vi.fn();
+    const path = 'docs/guide.pdf';
+    const report: TrackReport = { summary: '', body: '[Guide](./docs/guide.pdf)', blocks: null };
+    const view = render(<ReportDocument report={report} empty={null} fileRoot="/repo"
+      linkPreview={{ files: { readFile: () => Promise.resolve({ path, text: '', size: 0, truncated: false }),
+        rawUrl: () => url }, trackId: 't1', report }} onOpenFileLink={onOpen} />);
+    try {
+      await hover('Guide');
+      const preview = within(screen.getByRole('dialog', { name: 'Preview: Guide' }));
+      expect(await preview.findByRole('img', { name: 'PDF page 1' }, { timeout: 5000 })).toBeTruthy();
+      expect(preview.getByText('2 pages')).toBeTruthy();
+      expect(preview.queryByRole('img', { name: 'PDF page 2' })).toBeNull();
+      expect(preview.queryByRole('group', { name: 'PDF controls' })).toBeNull();
+      expect(preview.queryByText('First page')).toBeNull();
+      fireEvent.click(preview.getByRole('button', { name: 'Open in workspace' }));
+      expect(onOpen).toHaveBeenCalledOnce();
+    } finally {
+      view.unmount();
+      URL.revokeObjectURL(url);
+    }
   });
   it('never loads an external resource on hover or continued hovering', async () => {
     mount('![diagram](https://example.com/diagram.png)');

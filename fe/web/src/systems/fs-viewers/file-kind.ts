@@ -14,6 +14,11 @@ export function isMarkdownPath(path: string): boolean {
   return lower.endsWith('.md') || lower.endsWith('.markdown');
 }
 
+export function isPdfPath(path: string): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return name.length > 4 && name.toLowerCase().endsWith('.pdf');
+}
+
 export function isHtmlPath(path: string): boolean {
   return isHtmlPagePath(path);
 }

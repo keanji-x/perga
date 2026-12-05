@@ -452,6 +452,32 @@ public sealed class ExecutionTargetIntegrationTests
     }
 
     [Fact]
+    public async Task SshRawPdf_StreamsTheCompleteFileWhenAClientRequestsARange()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var fixture = new RemoteSshFixture();
+        await fixture.WriteSshAsync("for arg do last=$arg; done\nexec sh -c \"$last\"");
+        var bytes = "%PDF-1.7\n\0PDF test bytes\n%%EOF\n"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(fixture.Root, "notes.pdf"), bytes);
+
+        var files = new SshExecutionFileSystem(fixture.Config);
+        var (path, content) = await files.OpenWorkspaceRawFileAsync(fixture.Root, "notes.pdf");
+        Assert.Equal("notes.pdf", path);
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Request.Method = "GET";
+        context.Request.Headers.Range = "bytes=0-15";
+        using var responseBody = new MemoryStream();
+        context.Response.Body = responseBody;
+
+        await Results.File(content, "application/pdf", enableRangeProcessing: true).ExecuteAsync(context);
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.False(context.Response.Headers.ContainsKey("Accept-Ranges"));
+        Assert.False(context.Response.Headers.ContainsKey("Content-Range"));
+        Assert.Equal(bytes, responseBody.ToArray());
+    }
+
+    [Fact]
     public async Task SshAdapters_StreamFiles_AndCleanUpCommandGroups()
     {
         if (OperatingSystem.IsWindows()) return;

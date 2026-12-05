@@ -45,6 +45,7 @@ export function createTrackWorkspaceFilesPort(
       unauthorized,
     ),
     rawUrl: (path) => trackWorkspaceRawFileUrl(trackId, path),
+    downloadUrl: (path) => trackWorkspaceRawFileUrl(trackId, path, { download: true }),
     watch: (path, onChange) => watchTrackFiles(client, trackId, onChange, trackWorkspaceFileWatchUrl(trackId, path)),
   });
 }

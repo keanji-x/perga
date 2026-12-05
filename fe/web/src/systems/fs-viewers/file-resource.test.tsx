@@ -17,6 +17,9 @@ function Probe({ path, files, onOpened, live = false, resolveImagePath = false }
 }) {
   const resource = useFileResource(path, files, { onOpened, live, resolveImagePath, renderPage: true });
   if (resource.kind === 'image') return <img alt={path} src={resource.url} onError={resource.onError} onLoad={resource.onLoad} />;
+  if (resource.kind === 'pdf') return <button data-url={resource.url} data-download={resource.downloadUrl}
+    onClick={resource.onLoad}>PDF</button>;
+  if (resource.kind === 'binary') return <a href={resource.downloadUrl} download>Binary</a>;
   return <div data-url={resource.kind === 'html' ? resource.url : undefined} data-kind={resource.kind} data-format={resource.kind === 'loaded' ? resource.format : ''}>
     {resource.kind === 'loaded' ? resource.text : resource.kind}
   </div>;
@@ -176,6 +179,44 @@ describe('useFileResource', () => {
     await act(() => Promise.resolve().then(() => changed()));
     expect(screen.getByText('html')).toBe(page);
     expect(page.dataset.url).toBe('/raw?path=a.html&v=1');
+  });
+
+  it('resolves the PDF path, opens it on successful load, and refreshes only its URL', async () => {
+    const path = '~/guide.PDF';
+    const resolvedPath = '/home/owner/guide.PDF';
+    const onOpened = vi.fn();
+    const readFile = vi.fn<WorkspaceFilePort['readFile']>().mockResolvedValue({
+      path: resolvedPath, size: 8, text: '%PDF-1.7', truncated: false,
+    });
+    const rawUrl = (path: string) => `/raw?path=${encodeURIComponent(path)}`;
+    let changed = () => {};
+    render(<Probe path={path} live onOpened={onOpened} files={{
+      readFile, rawUrl, downloadUrl: path => `${rawUrl(path)}&download=true`,
+      watch: (_, onChange) => { changed = onChange; return () => {}; },
+    }} />);
+
+    const pdf = await screen.findByRole('button', { name: 'PDF' });
+    expect(pdf.dataset.url).toBe(rawUrl(resolvedPath));
+    expect(pdf.dataset.download).toBe(`${rawUrl(resolvedPath)}&download=true`);
+    expect(onOpened).not.toHaveBeenCalled();
+    act(() => pdf.click());
+    await act(() => Promise.resolve().then(changed));
+    expect(screen.getByRole('button', { name: 'PDF' })).toBe(pdf);
+    expect(pdf.dataset.url).toBe(`${rawUrl(resolvedPath)}&v=1`);
+    await act(() => Promise.resolve().then(changed));
+    expect(pdf.dataset.url).toBe(`${rawUrl(resolvedPath)}&v=2`);
+    act(() => pdf.click());
+    expect(readFile).toHaveBeenCalledExactlyOnceWith(path);
+    expect(onOpened).toHaveBeenCalledExactlyOnceWith(resolvedPath);
+  });
+
+  it('classifies a binary result before trying to show it as source or an HTML page', async () => {
+    render(<Probe path="package.html" files={{
+      readFile: () => Promise.resolve({ path: 'docs/package.html', size: 0, text: '', truncated: false, isBinary: true }),
+      rawUrl: path => `/raw/${path}`,
+    }} />);
+    const binary = await screen.findByRole('link', { name: 'Binary' });
+    expect(binary.getAttribute('href')).toBe('/raw/docs/package.html');
   });
 
   it('does not let a stale read replace the new path', async () => {

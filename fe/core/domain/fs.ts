@@ -56,12 +56,12 @@ export function listDirectoryOperation(
   };
 }
 
-/** `GET /api/fs/readfile`. Text only: the kernel answers 400 for a binary or non-UTF-8 file. */
 const readFileWireSchema = z.object({
   path: z.string(),
   size: z.number(),
   text: z.string(),
   truncated: z.boolean(),
+  isBinary: z.boolean().optional(),
 });
 export type ReadFileWire = z.infer<typeof readFileWireSchema>;
 
@@ -79,6 +79,7 @@ export function readTrackWorkspaceFileOperation(
         size: (dto.content ?? '').length,
         text: dto.content ?? '',
         truncated: dto.truncated,
+        isBinary: dto.isBinary,
       })),
       readFileWireSchema,
     ]),
@@ -136,12 +137,14 @@ export function listTrackWorkspaceDirectoryOperation(
   };
 }
 
-/** Raw image counterpart to {@link readTrackWorkspaceFileOperation}. */
+/** Raw byte stream counterpart to {@link readTrackWorkspaceFileOperation}. */
 export function trackWorkspaceRawFileUrl(
   trackId: string,
   path: string,
+  options?: Readonly<{ download?: boolean }>,
 ): string {
-  return `/api/v1/tracks/${encodeURIComponent(trackId)}/files/raw?path=${encodeURIComponent(path)}`;
+  const download = options?.download === true ? '&download=true' : '';
+  return `/api/v1/tracks/${encodeURIComponent(trackId)}/files/raw?path=${encodeURIComponent(path)}${download}`;
 }
 
 export function trackWorkspaceFileWatchUrl(trackId: string, path: string): string {
@@ -152,6 +155,7 @@ export function trackWorkspaceFileWatchUrl(trackId: string, path: string): strin
 export type WorkspaceFilePort = Readonly<{
   readFile: (path: string) => Promise<ReadFileWire>;
   rawUrl: (path: string) => string;
+  downloadUrl?: (path: string) => string;
   watch?: (path: string, onChange: () => void) => () => void;
 }>;
 

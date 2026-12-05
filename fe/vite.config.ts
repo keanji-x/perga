@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 
+import { pdfAssets } from './tools/pdf/vite-assets.ts';
 import { pwaManifestLink } from './tools/pwa/vite-plugin.ts';
 import { cascadeLayerOrderPlugin } from './tools/styles/vite-cascade-order.ts';
 import { OPTIMIZED_DEPENDENCIES } from './tools/vitest/optimized-dependencies.ts';
@@ -49,7 +50,7 @@ const entryCssPath = fileURLToPath(new URL('./web/src/styles/entry.css', import.
 const PLATFORMS: Readonly<Record<Platform, PlatformDelivery>> = Object.freeze({
   web: Object.freeze({
     publicDir: 'public',
-    plugins: () => [react(), pwaManifestLink(), cascadeLayerOrderPlugin(entryCssPath)],
+    plugins: () => [react(), pwaManifestLink(), cascadeLayerOrderPlugin(entryCssPath), pdfAssets()],
     target: undefined,
     version: () => version,
   }),
