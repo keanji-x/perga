@@ -508,6 +508,7 @@ public sealed partial class TrackActor
                 UnknownReason = outcome.Status == "unknown" ? (actor._runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" : active.Control.StopTimedOut ? "stop_timeout" : "stream_lost") : null,
                 UnknownTurnId = outcome.Status == "unknown" ? active.TurnDto.Id : null,
                 UnknownLastError = null, ReconnectInvalidated = false,
+                ContextUsageBinding = outcome.Status == "unknown" ? null : currentSession.ContextUsageBinding,
                 UpdatedAtMs = endNow,
                 LastNotifiableTurnAtMs = outcome.Status is "completed" or "failed"
                     ? Math.Max(currentSession.LastNotifiableTurnAtMs ?? 0, endNow)

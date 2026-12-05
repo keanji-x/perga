@@ -86,7 +86,11 @@ public sealed class FlowCompactAndMailStorageTests
             }
 
             await store.UpsertSessionAsync(new AgentSessionDto("ses_parent", "trk_parent", true, "Lead", "codex", "gpt-5", "thr_p", 1, "idle", null, 1, 1), null, CancellationToken.None);
-            await store.UpsertSessionAsync(new AgentSessionDto("ses_child", "trk_child", true, "Lead", "codex", "gpt-5", "thr_c", 1, "compacting", null, 1, 1), null, CancellationToken.None);
+            await store.UpsertSessionAsync(
+                new AgentSessionDto("ses_child", "trk_child", true, "Lead", "codex", "gpt-5", "thr_c", 1, "compacting", null, 1, 1,
+                    ContextUsage: new SessionContextUsage(600_000, 1_000_000, 1),
+                    ContextUsageBinding: new SessionContextUsageBinding("codex", "thr_c", "gpt-5", null, 1)),
+                null, CancellationToken.None);
 
             var flowCtx = JsonSerializer.SerializeToElement(new { flowNode = true });
             var compactTask = new TaskDto("tsk_compact", "trk_parent", FlowConstants.MakeBlockId("compact"), "compact", 1,
@@ -114,6 +118,7 @@ public sealed class FlowCompactAndMailStorageTests
             var childSession = Assert.Single((await store.LoadTrackAggregateAsync("trk_child", CancellationToken.None))!.Sessions);
             Assert.Equal("unknown", childSession.Status);
             Assert.Equal("host_restarted", childSession.UnknownReason);
+            Assert.Null(childSession.ContextUsageBinding);
         }
         finally
         {

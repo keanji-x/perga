@@ -11,6 +11,7 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
         Func<string, string, int, CancellationToken, Task<bool>> onCompactionReserved,
         CancellationToken ct)
     {
+        if (Actors.IsShuttingDown) throw new OperationCanceledException(ct);
         var targetTrackId = action.TrackId?.Trim();
         if (string.IsNullOrWhiteSpace(targetTrackId) || string.Equals(targetTrackId, parent.Id, StringComparison.Ordinal))
         {
@@ -42,6 +43,7 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
         bool checkCompletedTurn,
         CancellationToken ct)
     {
+        if (Actors.IsShuttingDown) throw new OperationCanceledException(ct);
         var target = await _store.GetTrackAsync(targetTrackId, ct).ConfigureAwait(false);
         if (target is null || !string.Equals(target.OriginTrackId, parentTrackId, StringComparison.Ordinal) || target.ClosedAtMs is not null)
         {
@@ -62,6 +64,7 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
         FlowDoSpecDto action,
         CancellationToken ct)
     {
+        if (Actors.IsShuttingDown) throw new OperationCanceledException(ct);
         var toTrackId = action.ToTrackId?.Trim();
         if (string.IsNullOrWhiteSpace(toTrackId))
             throw KernelException.InvalidArgument("Flow mail requires a non-blank 'toTrackId'.");

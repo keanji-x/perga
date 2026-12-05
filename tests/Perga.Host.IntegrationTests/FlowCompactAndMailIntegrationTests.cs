@@ -1010,6 +1010,174 @@ public sealed class FlowCompactAndMailIntegrationTests
         Assert.NotEmpty(host.AgentRuntime.DisposedSessions);
     }
 
+    [Fact]
+    public async Task ReconnectAfterUnknownInvalidatesContextUsageBindingForSubsequentFlowCompact()
+    {
+        await using var host = new PergaHostTestCluster(configureHostOptions: o => o.SessionCompactionTimeout = TimeSpan.FromMilliseconds(200));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+
+        var (parent, child, childLeadId) = await CreateParentAndCodexChildWithUsageAsync(
+            host, kernel, usedTokens: 760_000, windowTokens: 1_000_000, threadId: "thr_unknown_invalidate", ct: ct);
+
+        var compactCalls = 0;
+        var neverCompletes = new TaskCompletionSource<NativeCompactResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AgentRuntime.CompactHandler = async token =>
+        {
+            Interlocked.Increment(ref compactCalls);
+            return await neverCompletes.Task.WaitAsync(token);
+        };
+
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        var firstFlow = $$"""
+            {
+              "rev": 0,
+              "nodes": [
+                {
+                  "id": "c-timeout",
+                  "do": { "kind": "compact", "trackId": "{{child.Id}}", "minContextUsageRatio": 0.5 }
+                }
+              ]
+            }
+            """;
+        var commit1 = await CallAsync<FlowCommitResultDto>(host, caller.Token, KernelMcpToolNames.FlowCommit,
+            new { content = firstFlow, expectedFlowRev = 0 }, ct);
+        Assert.True(commit1.Ok, string.Join(Environment.NewLine, commit1.Diagnostics));
+
+        await WaitUntilAsync(async () =>
+        {
+            var agg = await kernel.GetTrackAggregateAsync(child.Id, ct);
+            return agg.Sessions.Single(s => s.Id == childLeadId).Status == "unknown";
+        }, ct);
+
+        // Recover via reconnect (same epoch, no new turn usage yet).
+        var childBeforeReconnect = (await kernel.GetTrackAggregateAsync(child.Id, ct)).Sessions.Single(s => s.Id == childLeadId);
+        Assert.Null(childBeforeReconnect.ContextUsageBinding);
+
+        await kernel.ControlSessionAsync(childLeadId, new SessionControlRequest("reconnect"), new InteropPrincipal.Human(), ct);
+        await WaitUntilAsync(async () =>
+        {
+            var flow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+            return flow.Projection.Archived.Any(a => a.Id == "c-timeout");
+        }, ct);
+
+        var childAfterReconnect = (await kernel.GetTrackAggregateAsync(child.Id, ct)).Sessions.Single(s => s.Id == childLeadId);
+        Assert.Equal("idle", childAfterReconnect.Status);
+        Assert.Null(childAfterReconnect.ContextUsageBinding);
+
+        // Subsequent flow_compact with minContextUsageRatio must skip as unverified/invalidated rather than trusting pre-unknown usage.
+        host.AgentRuntime.CompactHandler = _ =>
+        {
+            Interlocked.Increment(ref compactCalls);
+            return Task.FromResult(new NativeCompactResult());
+        };
+        var rev = (await kernel.GetTrackFlowAsync(parent.Track.Id, ct)).FlowRev;
+        var secondFlow = $$"""
+            {
+              "rev": {{rev}},
+              "nodes": [
+                {
+                  "id": "c-after-reconnect",
+                  "do": { "kind": "compact", "trackId": "{{child.Id}}", "minContextUsageRatio": 0.5 }
+                }
+              ]
+            }
+            """;
+        var commit2 = await CallAsync<FlowCommitResultDto>(host, caller.Token, KernelMcpToolNames.FlowCommit,
+            new { content = secondFlow, expectedFlowRev = rev }, ct);
+        Assert.True(commit2.Ok, string.Join(Environment.NewLine, commit2.Diagnostics));
+
+        await WaitUntilAsync(async () =>
+        {
+            var flow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+            return flow.Projection.Archived.Any(a => a.Id == "c-after-reconnect");
+        }, ct);
+
+        var finalFlow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+        var archived = Assert.Single(finalFlow.Projection.Archived, a => a.Id == "c-after-reconnect");
+        Assert.Equal("ok", archived.Outcome);
+        Assert.Contains("unavailable or invalidated", archived.OutcomeSummary, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, Volatile.Read(ref compactCalls));
+    }
+
+    [Fact]
+    public async Task CancelingFlowCompactExceedingSessionStartupTimeoutStillCompletesAndUnblocksParent()
+    {
+        await using var host = new PergaHostTestCluster(configureHostOptions: o =>
+        {
+            o.SessionStartupTimeout = TimeSpan.FromMilliseconds(300);
+            o.SessionCompactionTimeout = TimeSpan.FromSeconds(3);
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var ct = timeout.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+
+        var (parent, child, _) = await CreateParentAndCodexChildWithUsageAsync(
+            host, kernel, usedTokens: 760_000, windowTokens: 1_000_000, threadId: "thr_cancel_longer_than_startup", ct: ct);
+
+        var compactStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AgentRuntime.CompactHandler = async token =>
+        {
+            compactStarted.TrySetResult();
+            // Longer than SessionStartupTimeout (300ms), well within SessionCompactionTimeout (3s).
+            await Task.Delay(TimeSpan.FromMilliseconds(550), token);
+            return new NativeCompactResult(new TokenUsage(120_000, 0, 0, 1_000_000, UsedTokens: 120_000), "Compacted.");
+        };
+
+        var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+        var flow1 = $$"""
+            {
+              "rev": 0,
+              "nodes": [
+                {
+                  "id": "c-slow-cancel",
+                  "do": { "kind": "compact", "trackId": "{{child.Id}}", "minContextUsageRatio": 0.5 }
+                }
+              ]
+            }
+            """;
+        var commit1 = await CallAsync<FlowCommitResultDto>(host, caller.Token, KernelMcpToolNames.FlowCommit,
+            new { content = flow1, expectedFlowRev = 0 }, ct);
+        Assert.True(commit1.Ok, string.Join(Environment.NewLine, commit1.Diagnostics));
+
+        await compactStarted.Task.WaitAsync(ct);
+
+        // Must NOT throw TimeoutException at 150ms and must NOT leak Settling state in _activeTasks.
+        await CallAsync<JsonElement>(host, caller.Token, KernelMcpToolNames.TaskCancel,
+            new { taskKey = "c-slow-cancel", reason = "Cancel slow compact" }, ct);
+
+        await WaitUntilAsync(async () =>
+        {
+            var flow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+            return flow.Projection.Archived.Any(a => a.Id == "c-slow-cancel");
+        }, ct);
+        Assert.Equal(0, kernel.DispatchAdmission.ActiveDispatches);
+
+        // Follow-up workspace Flow task on the parent must schedule and complete (proving no leaked Settling run).
+        var rev = (await kernel.GetTrackFlowAsync(parent.Track.Id, ct)).FlowRev;
+        var flow2 = $$"""
+            {
+              "rev": {{rev}},
+              "nodes": [
+                {
+                  "id": "post-cancel-work",
+                  "do": { "kind": "run", "cmd": "true" }
+                }
+              ]
+            }
+            """;
+        var commit2 = await CallAsync<FlowCommitResultDto>(host, caller.Token, KernelMcpToolNames.FlowCommit,
+            new { content = flow2, expectedFlowRev = rev }, ct);
+        Assert.True(commit2.Ok, string.Join(Environment.NewLine, commit2.Diagnostics));
+
+        await WaitUntilAsync(async () =>
+        {
+            var flow = await kernel.GetTrackFlowAsync(parent.Track.Id, ct);
+            return flow.Projection.Archived.Any(a => a.Id == "post-cancel-work" && a.Outcome == "ok");
+        }, ct);
+    }
+
     private static async Task<(TrackAggregateSnapshot Parent, TrackDto Child, string ChildLeadId)> CreateParentAndCodexChildWithUsageAsync(
         PergaHostTestCluster host,
         IPergaKernel kernel,

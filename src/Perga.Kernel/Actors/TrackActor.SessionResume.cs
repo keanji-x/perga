@@ -30,6 +30,7 @@ public sealed partial class TrackActor
             UnknownReason = reason,
             ReconnectInvalidated = reconnectInvalidated ?? session.ReconnectInvalidated,
             UnknownLastError = lastError ?? session.UnknownLastError,
+            ContextUsageBinding = null,
             UpdatedAtMs = now
         };
         RevokeSessionRuntime(session.Id);
@@ -161,7 +162,7 @@ public sealed partial class TrackActor
                             Epoch = mode == "reset_context" ? checked(session.Epoch + 1) : session.Epoch,
                             NativeThreadId = mode == "reset_context" ? null : session.NativeThreadId,
                             ContextUsage = mode == "reset_context" ? null : session.ContextUsage,
-                            ContextUsageBinding = mode == "reset_context" ? null : session.ContextUsageBinding,
+                            ContextUsageBinding = null,
                             HasItems = session.HasItems || mode == "reset_context" };
                         var unknown = session.Status == "unknown"
                             ? await _store.SessionInputs.FindUnresolvedAsync(sessionId, CancellationToken.None).ConfigureAwait(false) : null;
@@ -205,11 +206,13 @@ public sealed partial class TrackActor
                 {
                     var session = RequireSessionCore(sessionId);
                     if (session.Epoch != opEpoch) return;
+                    var nextStatus = _runtimes.IsShutdownUnconfirmed(sessionId) || error is ProviderSessionNotFoundException ? "unknown" : session.Status;
                     var updated = session with { UnknownLastError = error.Message,
-                        Status = _runtimes.IsShutdownUnconfirmed(sessionId) || error is ProviderSessionNotFoundException ? "unknown" : session.Status,
+                        Status = nextStatus,
                         UnknownReason = _runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" :
                             error is ProviderSessionNotFoundException ? "session_lost" : session.UnknownReason,
                         ReconnectInvalidated = session.ReconnectInvalidated || error is ProviderSessionNotFoundException,
+                        ContextUsageBinding = nextStatus == "unknown" ? null : session.ContextUsageBinding,
                         UpdatedAtMs = NowMs() };
                     await PersistAndEmitSessionUpdatedCoreAsync(updated, updated.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
                 }, CancellationToken.None).ConfigureAwait(false);
@@ -478,12 +481,16 @@ public sealed partial class TrackActor
             };
 
             var boundThreadId = current.NativeThreadId ?? oldAgentSession.NativeThreadId;
-            var compactedSession = current with { NativeThreadId = boundThreadId };
+            var compactedSession = current with
+            {
+                NativeThreadId = boundThreadId,
+                ContextUsage = null,
+                ContextUsageBinding = null
+            };
             if (IsCurrentContextBindingCore(compactedSession, oldAgentSession, contextBinding))
             {
-                compactedSession = nativeResult.Usage is { } usage
-                    ? ApplyContextUsageCore(compactedSession, oldAgentSession, contextBinding, nativeResult.ContextUsageRevision, usage, now, boundThreadId)
-                    : compactedSession with { ContextUsage = null, ContextUsageBinding = null };
+                if (nativeResult.Usage is { } usage)
+                    compactedSession = ApplyContextUsageCore(compactedSession, oldAgentSession, contextBinding, nativeResult.ContextUsageRevision, usage, now, boundThreadId);
                 compactedSession = ApplyTrailingContextUsageCore(compactedSession, oldAgentSession, contextBinding, nativeResult.CompletedPromptId, now, boundThreadId);
             }
             compactedSession = compactedSession with

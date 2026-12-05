@@ -197,6 +197,8 @@ public sealed class TrackActorRegistry : IAsyncDisposable
             _appSettings);
     }
 
+    public bool IsShuttingDown => _disposed;
+
     public async ValueTask DisposeAsync()
     {
         if (_disposed)
@@ -211,12 +213,21 @@ public sealed class TrackActorRegistry : IAsyncDisposable
             await _evictionTimer.DisposeAsync().ConfigureAwait(false);
         }
 
+        // Signal shutdown across all actors first so cross-actor operations observe host shutdown
+        // regardless of disposal order and leave resumable Flow nodes Running for boot recovery.
+        var actors = new List<TrackActor>();
         foreach (var kvp in _actors.ToArray())
         {
             if (_actors.TryRemove(kvp.Key, out var actor))
             {
-                await actor.DisposeAsync().ConfigureAwait(false);
+                actor.SignalShutdown();
+                actors.Add(actor);
             }
+        }
+
+        foreach (var actor in actors)
+        {
+            await actor.DisposeAsync().ConfigureAwait(false);
         }
     }
 }

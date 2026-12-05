@@ -59,6 +59,7 @@ public sealed partial class TrackActor : IAsyncDisposable
     private readonly Dictionary<string, int> _nextTurnIndexBySession = new(StringComparer.Ordinal);
     private readonly SessionRuntimeRegistry _runtimes;
     private readonly object _disposeSync = new();
+    private bool _shutdownSignaled;
     private Task? _disposeTask;
     private readonly TerminalLifecycle _terminalLifecycle;
     private readonly TrackInteractions _interactions;
@@ -513,6 +514,16 @@ public sealed partial class TrackActor : IAsyncDisposable
         Volatile.Write(ref _lastActivityAtMs, NowMs());
     }
 
+    internal void SignalShutdown()
+    {
+        lock (_disposeSync)
+        {
+            if (_shutdownSignaled) return;
+            _shutdownSignaled = true;
+            _actorShutdownCts.Cancel();
+        }
+    }
+
     public ValueTask DisposeAsync()
     {
         lock (_disposeSync)
@@ -522,8 +533,8 @@ public sealed partial class TrackActor : IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         _disposed = true;
+        SignalShutdown();
         _mailbox.Writer.TryComplete();
-        _actorShutdownCts.Cancel();
         SetApprovalAdmissionClosed(true);
 
         try

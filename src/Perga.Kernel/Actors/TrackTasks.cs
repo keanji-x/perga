@@ -1150,7 +1150,7 @@ public sealed partial class TrackActor
             if (active.SessionId is not { } sessionId)
             {
                 if (active.Execution is { } execution)
-                    await execution.WaitAsync(actor._options.SessionStartupTimeout).ConfigureAwait(false);
+                    await execution.WaitAsync(active.CancelWaitTimeout ?? actor._options.SessionStartupTimeout).ConfigureAwait(false);
                 return;
             }
             try
@@ -1316,7 +1316,8 @@ public sealed partial class TrackActor
             string taskId,
             int runCount,
             string? sessionId,
-            CancellationTokenSource cts)
+            CancellationTokenSource cts,
+            TimeSpan? cancelWaitTimeout = null)
         {
             public string TaskId { get; } = taskId;
             public Task? Execution { get; set; }
@@ -1324,6 +1325,7 @@ public sealed partial class TrackActor
             public string? SessionId { get; } = sessionId;
             public CancellationTokenSource Cts { get; } = cts;
             public CancellationToken Token { get; } = cts.Token;
+            public TimeSpan? CancelWaitTimeout { get; } = cancelWaitTimeout;
             public bool Paused { get; private set; }
             public bool VerificationWriteFailed { get; set; }
             public void SetPaused(bool paused) => Paused = paused;
