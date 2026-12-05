@@ -9,6 +9,21 @@ namespace Perga.Kernel.Mcp;
 
 internal static class KernelMcpReadProjections
 {
+    internal static JsonElement ProjectTrackStatus(TrackStatusDto status) => JsonHelpers.ToElement(new
+    {
+        status.Track,
+        Sessions = status.Sessions.Where(session => session.ArchivedAtMs is null)
+            .Select(session => session with { SystemPrompt = null }),
+        Tasks = status.Tasks.Where(task => task.ArchivedAtMs is null)
+            .Select(task => ProjectTask(task, includeResult: false)),
+        status.OpenAsks,
+        status.Terminals,
+        status.UnreadMailCount,
+        status.PendingApprovals,
+        ArchivedSessionCount = status.Sessions.Count(session => session.ArchivedAtMs is not null),
+        ArchivedTaskCount = status.Tasks.Count(task => task.ArchivedAtMs is not null)
+    });
+
     internal sealed record TaskListArgs(string? TaskKey, bool IncludeArchived, string Detail);
 
     internal static TaskListArgs ParseTaskListArgs(JsonElement args)

@@ -241,14 +241,14 @@ public static class KernelMcpCatalog
                 Schema("""{"type":"object","properties":{"unreadOnly":{"type":"boolean"}}}"""), readOnlyLocal),
             new(KernelMcpToolNames.MailRead, "Read a specific mail by ID and mark it as read.",
                 Schema("""{"type":"object","required":["mailId"],"properties":{"mailId":{"type":"string"}}}"""), localIdempotentWrite),
-            new(KernelMcpToolNames.TrackStatus, "Inspect track status, active sessions, tasks, open asks, terminals, and unread mail count.",
+            new(KernelMcpToolNames.TrackStatus, "Inspect track status, active sessions, active task summaries, archived counts, open asks, terminals, pending approvals, and unread mail count.",
                 Schema("""{"type":"object","properties":{}}"""), readOnlyLocal),
             new(KernelMcpToolNames.ProviderList, "List providers, models, supported reasoning efforts, and permission modes for this Track. " +
                 "If permissionCatalogSource is dynamic and permissionModes is empty, the Track has no observed modes for that provider yet. Omit permissionMode to use its workspace default.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
                   "provider":{"type":"string","description":"Filter to one provider, including if unavailable. Accepts canonical IDs and aliases such as agy or opencode."},
-                  "refresh":{"type":"boolean","description":"Bypass the 60-second probe cache. Defaults to false."},
+                  "refresh":{"type":"boolean","description":"Bypass the probe cache (60s available, 5s unavailable). Defaults to false."},
                   "includeUnavailable":{"type":"boolean","description":"Include unavailable providers and their diagnostic reasons. Defaults to false."}
                 }}
                 """), readOnlyLocal),
@@ -275,9 +275,9 @@ public static class KernelMcpCatalog
                 "- Use Host do.gate for builds and tests that need loopback sockets restricted in the Worker sandbox.\n" +
                 "- do.kind='wake': { kind:'wake', session:'lead'|'ses_...', prompt }\n" +
                 "- do.kind='track': { kind:'track', prompt, title?, area?, template?, templateInputs?, cwd?, workspaceDriver?, executionTargetId?, provider?, model?, reasoningEffort?, permissionMode? }. area is an ID or exact name. Settles when the new Track exists and its first Lead prompt is durably queued.\n" +
-                "- do.kind='watch' (0-token): { kind:'watch', prChecks, repo?, headSha?, interval?, timeout? } OR { kind:'watch', cmd, interval?, timeout?, repeat? } (exit 0=ok, 75=wait, other=attention). Default interval is 60s. Timeout accepts 'never' or a duration (e.g. '60m', '7d'), defaulting to 'never' with repeat:true and '60m' otherwise. Repeating command watches re-arm after downstream tasks settle.\n" +
+                "- do.kind='watch' (0-token): { kind:'watch', prChecks, repo?, headSha?, interval?, timeout? } OR { kind:'watch', cmd, interval?, timeout?, repeat? } (exit 0=ok, 75=wait, other=attention). Default interval is 60s. Timeout accepts 'never' or a duration (e.g. '60m', '7d'), defaulting to 'never' with repeat:true and '60m' otherwise. Repeating command watches re-arm after downstream tasks settle. A settled watch wakes Lead when no non-canceled downstream node matches its outcome.\n" +
                 "- Reusing an existing ses_... preserves NativeThreadId & context.\n" +
-                "- Set canceled:true before removing active nodes, cron nodes, or repeating watches. Terminal orphan one-shot nodes are archived by background GC.\n" +
+                "- Set canceled:true before removing active nodes, cron nodes, or repeating watches. Terminal orphan one-shot nodes are archived by background GC. Archived one-shot node IDs may be reused when committing against the current flowRev.\n" +
                 "- Pass dryRun:true first to inspect plan diff & diagnostics with zero side effects.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
@@ -575,7 +575,7 @@ public static class KernelMcpDispatcher
             case KernelMcpToolNames.TrackStatus:
             {
                 var status = await kernel.GetTrackStatusAsync(caller.TrackId, ct).ConfigureAwait(false);
-                return JsonHelpers.ToElement(status);
+                return KernelMcpReadProjections.ProjectTrackStatus(status);
             }
 
             case KernelMcpToolNames.ProviderList:

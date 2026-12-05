@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Perga.Contracts;
+using Perga.Kernel.Internal;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Tests.Fakes;
 
@@ -7,6 +8,80 @@ namespace Perga.Kernel.Tests;
 
 public sealed class KernelMcpReadProjectionsTests
 {
+    [Fact]
+    public async Task TrackStatusReturnsActiveSessionsAndBoundedTaskSummariesWithArchivedCounts()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+
+        var lead = Assert.Single(snapshot.Sessions) with { SystemPrompt = "Lead system prompt" };
+        var archivedSession = lead with { Id = "archived-worker", IsLead = false, ArchivedAtMs = 10 };
+        await ctx.Store.UpsertSessionAsync(lead, null, default);
+        await ctx.Store.UpsertSessionAsync(archivedSession, null, default);
+
+        var outcomeSummary = new string('s', 1024);
+        var activeTask = new TaskDto("active", trackId, "flow:review", "review", 1, "agent", null, AccessMode.ReadOnly,
+            false, [], "Review prompt", null, null, null, TaskRunStatus.Pending, null, SemanticVerdict.None, null, 1, 1,
+            WorkerResult: TestJson.Parse("""{"findings":["Finding"]}"""),
+            GateVerdict: TestJson.Parse("""{"passed":true}"""), OutcomeSummary: outcomeSummary);
+        var archivedTask = activeTask with
+        {
+            Id = "archived", BlockId = "flow:previous", TaskKey = "previous", Status = TaskRunStatus.Done, ArchivedAtMs = 10
+        };
+        await ctx.Store.UpsertTaskAsync(activeTask, null, default);
+        await ctx.Store.UpsertTaskAsync(archivedTask, null, default);
+        await ctx.Store.UpsertTaskAsync(archivedTask with
+        {
+            Id = "archived-older", BlockId = "flow:older", TaskKey = "older", ArchivedAtMs = 5
+        }, null, default);
+
+        var caller = await ctx.OpenMcpCallerAsync(lead.Id);
+        var status = await KernelMcpDispatcher.ExecuteGuardedAsync(
+            ctx.Kernel, caller, KernelMcpToolNames.TrackStatus, TestJson.Parse("{}"));
+
+        var session = Assert.Single(status.GetProperty("sessions").EnumerateArray());
+        Assert.Equal(lead.Id, session.GetProperty("id").GetString());
+        Assert.False(session.TryGetProperty("systemPrompt", out _));
+        Assert.Equal(1, status.GetProperty("archivedSessionCount").GetInt32());
+
+        var task = Assert.Single(status.GetProperty("tasks").EnumerateArray());
+        Assert.Equal(activeTask.Id, task.GetProperty("id").GetString());
+        Assert.False(task.TryGetProperty("goalOrCmd", out _));
+        Assert.False(task.TryGetProperty("workerResult", out _));
+        Assert.False(task.TryGetProperty("gateVerdict", out _));
+        Assert.Equal(outcomeSummary[..397] + "...", task.GetProperty("outcomeSummary").GetString());
+        Assert.Equal(2, status.GetProperty("archivedTaskCount").GetInt32());
+    }
+
+    [Fact]
+    public void TrackStatusPreservesTrackAsksTerminalsApprovalsAndUnreadMailCount()
+    {
+        var track = new TrackDto("trk_1", "area_1", "Review Track", "/workspace/demo", "direct",
+            JsonHelpers.EmptyObject, "ses_1", null, JsonHelpers.EmptyObject, [], null, null, 0, 1, 1);
+        var ask = new AskDto("ask_1", track.Id, AskStatus.Open, [new("Proceed?", ["Yes", "No"])],
+            null, 1, null, AskDelivery.Hold);
+        var terminal = new TerminalDto("term_1", track.Id, track.LeadSessionId, null, "Build", null,
+            track.Cwd, TerminalStatus.Running, null, 1, null);
+        var approval = new ApprovalDto("approval_1", "exec_1", "ses_1", null, "Approve build?",
+            [new("approve", "Approve", true)], 1);
+        var status = new TrackStatusDto(track, [], [], [ask], [terminal], UnreadMailCount: 3)
+        {
+            PendingApprovals = [approval]
+        };
+
+        var projection = KernelMcpReadProjections.ProjectTrackStatus(status);
+
+        Assert.True(JsonElement.DeepEquals(JsonHelpers.ToElement(status.Track), projection.GetProperty("track")));
+        Assert.True(JsonElement.DeepEquals(JsonHelpers.ToElement(status.OpenAsks), projection.GetProperty("openAsks")));
+        Assert.True(JsonElement.DeepEquals(JsonHelpers.ToElement(status.Terminals), projection.GetProperty("terminals")));
+        Assert.True(JsonElement.DeepEquals(JsonHelpers.ToElement(status.PendingApprovals), projection.GetProperty("pendingApprovals")));
+        Assert.Equal(3, projection.GetProperty("unreadMailCount").GetInt32());
+        Assert.Equal(0, projection.GetProperty("archivedSessionCount").GetInt32());
+        Assert.Equal(0, projection.GetProperty("archivedTaskCount").GetInt32());
+    }
+
     [Fact]
     public async Task TaskListPrefersTheActiveMatchAndCanReadArchivedGenerations()
     {
