@@ -9,7 +9,7 @@
     background: var(--report-surface, var(--bg));
   }
 
-  .layer:has(> [data-nc-workspace-file-line-jump]) {
+  .layer:has(> :is([data-nc-workspace-file-line-jump], [data-nc-workspace-file-pdf])) {
     container-type: size;
   }
 

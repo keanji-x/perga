@@ -268,7 +268,7 @@ public static class ApiV1Endpoints
             return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
         });
 
-        v1.MapGet("/tracks/{trackId}/files/raw", async (string trackId, string? path, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
+        v1.MapGet("/tracks/{trackId}/files/raw", async (string trackId, string? path, bool? download, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
             ctx.Response.Headers.CacheControl = "no-cache";
             var (resolvedPath, stream) = await kernel.OpenWorkspaceRawFileAsync(trackId, path, ct).ConfigureAwait(false);
@@ -283,7 +283,9 @@ public static class ApiV1Endpoints
                 ctx.Response.Headers["Content-Security-Policy"] = "sandbox";
             }
 
-            return TypedResults.File(stream, contentType, enableRangeProcessing: true);
+            return TypedResults.File(stream, contentType,
+                fileDownloadName: download == true ? Path.GetFileName(resolvedPath) : null,
+                enableRangeProcessing: true);
         }).WithMetadata(new ResponseHeader(200, "Cache-Control"));
 
         v1.MapGet("/tracks/{trackId}/files/watch", async Task<Results<ServerSentEventsResult<WorkspaceFileChange>, NoContent, UnauthorizedHttpResult>> (
@@ -641,6 +643,7 @@ public static class ApiV1Endpoints
         provider.Mappings[".svg"] = "image/svg+xml";
         provider.Mappings[".webp"] = "image/webp";
         provider.Mappings[".avif"] = "image/avif";
+        provider.Mappings[".pdf"] = "application/pdf";
         provider.Mappings[".md"] = "text/markdown; charset=utf-8";
         provider.Mappings[".ts"] = "text/plain; charset=utf-8";
         provider.Mappings[".tsx"] = "text/plain; charset=utf-8";

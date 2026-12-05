@@ -199,6 +199,12 @@ static void MapWebAndEndpoints(WebApplication app, ReleaseSnapshotManager releas
 {
     var contentTypeProvider = new FileExtensionContentTypeProvider();
     contentTypeProvider.Mappings[".webmanifest"] = "application/manifest+json";
+    contentTypeProvider.Mappings[".mjs"] = "text/javascript";
+    contentTypeProvider.Mappings[".bcmap"] = "application/octet-stream";
+    contentTypeProvider.Mappings[".pfb"] = "application/octet-stream";
+    contentTypeProvider.Mappings[".ttf"] = "font/ttf";
+    contentTypeProvider.Mappings[".icc"] = "application/octet-stream";
+    contentTypeProvider.Mappings[".wasm"] = "application/wasm";
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = releases, RequestPath = string.Empty });
     app.UseStaticFiles(new StaticFileOptions
     {

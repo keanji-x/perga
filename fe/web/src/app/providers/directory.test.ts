@@ -107,6 +107,8 @@ describe('createTrackWorkspaceFilesPort', () => {
     });
     expect(files.rawUrl('img/a.png'))
       .toBe('/api/v1/tracks/track%2F1/files/raw?path=img%2Fa.png');
+    expect(files.downloadUrl?.('docs/a.pdf'))
+      .toBe('/api/v1/tracks/track%2F1/files/raw?path=docs%2Fa.pdf&download=true');
   });
 });
 

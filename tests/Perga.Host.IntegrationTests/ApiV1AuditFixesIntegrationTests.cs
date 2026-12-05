@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -170,6 +171,8 @@ public sealed class ApiV1AuditFixesIntegrationTests
         var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x02, 0xFF };
         await File.WriteAllBytesAsync(Path.Combine(gitRepo, "logo.png"), pngBytes);
         await File.WriteAllTextAsync(Path.Combine(gitRepo, "xss.html"), "<script>alert(1)</script>");
+        var pdfBytes = "%PDF-1.7\nPDF test bytes\n%%EOF\n"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(gitRepo, "reader notes.PDF"), pdfBytes);
 
         const string externalHtml = "<p>External file</p>";
         var externalFile = Path.Combine(cluster.DataDir, "external.html");
@@ -204,6 +207,28 @@ public sealed class ApiV1AuditFixesIntegrationTests
         Assert.Equal("image/png", rawPngResp.Content.Headers.ContentType?.MediaType);
         Assert.Equal("nosniff", rawPngResp.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal(pngBytes, await rawPngResp.Content.ReadAsByteArrayAsync());
+
+        var pdfUrl = $"/api/v1/tracks/{trackId}/files/raw?path=reader%20notes.PDF";
+        using var inlinePdf = await client.GetAsync(pdfUrl);
+        Assert.Equal(HttpStatusCode.OK, inlinePdf.StatusCode);
+        Assert.Equal("application/pdf", inlinePdf.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("nosniff", Assert.Single(inlinePdf.Headers.GetValues("X-Content-Type-Options")));
+        Assert.False(inlinePdf.Headers.Contains("Content-Security-Policy"));
+        Assert.Null(inlinePdf.Content.Headers.ContentDisposition);
+        Assert.Equal(pdfBytes, await inlinePdf.Content.ReadAsByteArrayAsync());
+
+        using var rangeRequest = new HttpRequestMessage(HttpMethod.Get, pdfUrl);
+        rangeRequest.Headers.Range = new RangeHeaderValue(0, 15);
+        using var partialPdf = await client.SendAsync(rangeRequest);
+        Assert.Equal(HttpStatusCode.PartialContent, partialPdf.StatusCode);
+        Assert.Equal($"bytes 0-15/{pdfBytes.Length}", partialPdf.Content.Headers.ContentRange?.ToString());
+        Assert.Equal(pdfBytes[..16], await partialPdf.Content.ReadAsByteArrayAsync());
+
+        using var downloadPdf = await client.GetAsync($"{pdfUrl}&download=true");
+        Assert.Equal(HttpStatusCode.OK, downloadPdf.StatusCode);
+        Assert.Equal("attachment", downloadPdf.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("reader notes.PDF", downloadPdf.Content.Headers.ContentDisposition?.FileNameStar);
+        Assert.Equal(pdfBytes, await downloadPdf.Content.ReadAsByteArrayAsync());
 
         using var rawHtmlResp = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw?path=xss.html");
         Assert.Equal(HttpStatusCode.OK, rawHtmlResp.StatusCode);

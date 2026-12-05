@@ -31,3 +31,17 @@ it('shows Markdown source when the host has no Markdown renderer', async () => {
   expect(screen.getByText('Showing the first 2 MiB of this file.')).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Markdown view' })).toBeNull();
 });
+
+it('shows a download link for a binary file', async () => {
+  const path = 'docs/archive.zip';
+  const files = {
+    rawUrl: () => '/raw',
+    downloadUrl: () => '/raw?download=true',
+    readFile: () => Promise.resolve({ path, text: '', size: 0, truncated: false, isBinary: true }),
+  };
+  render(<WorkspaceFileView path={path} files={files} />);
+  expect(await screen.findByText('Binary file cannot be previewed.')).toBeTruthy();
+  expect(screen.getByText(path)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/raw?download=true');
+  expect(screen.queryByRole('textbox', { name: 'Code' })).toBeNull();
+});
