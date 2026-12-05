@@ -6,6 +6,57 @@ namespace Perga.Kernel.Tests;
 public sealed class ShellCommandRunnerTests
 {
     [Fact]
+    public async Task RunAsync_AppendsLocalToolchainsAndPreservesExplicitPathOverride()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var home = Directory.CreateTempSubdirectory();
+        var previousHome = Environment.GetEnvironmentVariable("HOME");
+        var previousPath = Environment.GetEnvironmentVariable("PATH");
+        try
+        {
+            foreach (var path in new[] { ".local/bin", ".dotnet", ".opencode/bin",
+                         ".nvm/versions/node/v9.0.0/bin", ".nvm/versions/node/v20.11.0/bin",
+                         ".nvm/versions/node/v22.2.0/bin", ".nvm/versions/node/v23.0.0" })
+                home.CreateSubdirectory(path);
+            var pathEntries = new[] { "/explicit/bin", Path.Combine(home.FullName, ".dotnet"), "/usr/local/bin" };
+            Environment.SetEnvironmentVariable("HOME", home.FullName);
+            Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, pathEntries));
+            var runner = new ProcessShellCommandRunner();
+            var request = new ShellCommandRequest("""printf '%s' "$PATH" """, home.FullName, TimeSpan.FromSeconds(5));
+
+            var result = await runner.RunAsync(request);
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(pathEntries.Concat(new[] { ".local/bin", ".opencode/bin", ".nvm/versions/node/v22.2.0/bin" }
+                .Select(path => Path.Combine(home.FullName, path))), result.Stdout.Split(Path.PathSeparator));
+
+            var overridden = await runner.RunAsync(request with
+            {
+                Environment = new Dictionary<string, string> { ["PATH"] = "/request/bin" }
+            });
+            Assert.Equal(0, overridden.ExitCode);
+            Assert.Equal("/request/bin", overridden.Stdout);
+
+            Environment.SetEnvironmentVariable("PATH", null);
+            var withoutInheritedPath = await runner.RunAsync(request with
+            {
+                Command = """command -v ls >/dev/null && printf '%s' "$PATH" """
+            });
+            Assert.Equal(0, withoutInheritedPath.ExitCode);
+            Assert.Contains(Path.Combine(home.FullName, ".dotnet"), withoutInheritedPath.Stdout.Split(Path.PathSeparator));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HOME", previousHome);
+            Environment.SetEnvironmentVariable("PATH", previousPath);
+            home.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_StripsHostEnvironmentAndPreservesDeveloperAndExplicitValues()
     {
         if (OperatingSystem.IsWindows())

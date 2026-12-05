@@ -47,7 +47,8 @@ internal sealed partial class InMemoryTrackStore : ITrackWakeStore
         lock (_gate)
         {
             var now = NowMs();
-            var expectedState = reason == TrackWakeReasons.SupersededByFlowWake ? TrackWakeStates.Pending : TrackWakeStates.Delivering;
+            var expectedState = reason is TrackWakeReasons.SupersededByFlowWake or TrackWakeReasons.ObservedByParent
+                ? TrackWakeStates.Pending : TrackWakeStates.Delivering;
             for (var i = 0; i < _trackWakes.Count; i++)
                 if (_trackWakes[i] is { } w && w.State == expectedState && batch.Any(b => b.Id == w.Id))
                     _trackWakes[i] = w with { State = state, Reason = reason, TurnId = turnId ?? w.TurnId, UpdatedAtMs = now };
