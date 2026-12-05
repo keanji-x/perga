@@ -359,10 +359,32 @@
     flex: none;
     min-inline-size: 0;
     padding: 0 var(--nc-card-inset, var(--space-2)) var(--nc-card-inset, var(--space-2));
+    --nc-composer-input-max-h: min(38dvh, 16.5rem);
   }
 
   [data-nc-embedded-reading] .composer { --nc-card-inset: var(--space-0); }
   .composer:focus-visible { outline: none; }
+
+  /* Context-aware auto-grow ceilings: keep split companion panes balanced and give centered empty drafts room to breathe. */
+  [data-nc-drawer-split] .composer {
+    --nc-composer-input-max-h: min(22dvh, 8.25rem);
+  }
+
+  [data-nc-centered-footer] .composer {
+    --nc-composer-input-max-h: min(42dvh, 22rem);
+  }
+
+  /* Lower specificity than mobile-composer's `.input [data-nc-composer-editor]` so mobile keeps its tighter ceiling. */
+  :where(.composer) [data-nc-composer-editor] {
+    max-block-size: var(--nc-composer-input-max-h);
+  }
+
+  /* Inside a Drawer card, clamp against the live card height so SplitEdge resizing never clips Send. */
+  @container nc-drawer (block-size > 0px) {
+    :where(.composer) [data-nc-composer-editor] {
+      max-block-size: min(var(--nc-composer-input-max-h), max(2rem, calc(100cqb - 10rem)));
+    }
+  }
 
   .queueSend {
     font: var(--type-metadata);

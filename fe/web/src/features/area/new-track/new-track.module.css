@@ -39,6 +39,10 @@
     text-overflow: ellipsis;
   }
 
+  [data-nc-new-track-message] [data-nc-composer-editor] {
+    max-block-size: min(42dvh, 22rem);
+  }
+
   .modelControls {
     display: contents;
   }

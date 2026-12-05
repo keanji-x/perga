@@ -632,7 +632,6 @@ export function ChatComposer({
             <ComposerInput
               wrapperRef={messageInputRef}
               className={mobile ? mobileStyles.input : undefined}
-              maxRows={3}
               value={draft} onChange={setDraft} onSubmit={submit} onEscape={editing?.onCancel}
               disabled={disabled}
               onFiles={onFiles}

@@ -20,6 +20,8 @@
     pointer-events: auto;
     display: flex;
     flex-direction: column;
+    container-name: nc-drawer;
+    container-type: size;
     inline-size: 100%;
     block-size: 100%;
     opacity: 1;
