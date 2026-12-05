@@ -124,4 +124,36 @@ public sealed class McpAnnotationsAndPermissionGuidanceTests
         Assert.Contains("user_ask", childLaunch.LaunchSpec.SystemPrompt!, StringComparison.Ordinal);
         Assert.Contains("permissionMode", childLaunch.LaunchSpec.SystemPrompt!, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task BoundWorkerWithHostGateReceivesGateGuidanceInBothPrompts()
+    {
+        await using var ctx = new KernelTestContext(policyVm: new Perga.PolicyVm.PolicyVm());
+        ctx.Kernel.Templates.RegisterTemplate("""
+            export default defineTemplate({
+              id: "host-gate",
+              title: "Host Gate",
+              inputs: { testProject: { type: "string", default: "Perga.Kernel.Tests" } }
+            });
+            """);
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync(templateId: "host-gate");
+        await FlowFixture.AddAsync(ctx.Kernel, snapshot.Track.Id,
+            FlowFixture.Worker("gated-worker", "Implement the change", gate: "dotnet test tests/${inputs.testProject}"));
+        await ctx.Kernel.WaitForTrackIdleAsync(snapshot.Track.Id);
+
+        var workerLaunch = Assert.Single(ctx.AgentRuntime.OpenedSessions, s =>
+            s.LaunchSpec.SystemPrompt?.Contains("Contract Subagent", StringComparison.Ordinal) == true);
+        var initialPrompt = Assert.Single(workerLaunch.RecordedInputs).Prompt;
+        foreach (var prompt in new[] { workerLaunch.LaunchSpec.SystemPrompt!, initialPrompt })
+        {
+            Assert.Contains("The Host automatically runs the configured Host verification gate outside the sandbox after you call `task_done`.", prompt, StringComparison.Ordinal);
+            Assert.Contains("do not call `task_fail` for those checks", prompt, StringComparison.Ordinal);
+            Assert.Contains("call `task_done` so the Host gate can verify them", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("If blocked by missing permissions or sandbox restrictions", prompt, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("## Host Verification Gate", initialPrompt, StringComparison.Ordinal);
+        Assert.Contains("dotnet test tests/Perga.Kernel.Tests", initialPrompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("${inputs.testProject}", initialPrompt, StringComparison.Ordinal);
+    }
 }

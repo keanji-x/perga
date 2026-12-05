@@ -153,6 +153,8 @@ public sealed partial class TrackActor
 
         const string unboundGovernanceNote =
             "Use session_list/create/read/update/send/withdraw/control/respond to manage child conversations. Use session_create for collaborators and reuse requestKey for retries. Declare formal tasks in Flow and have Workers submit task_done with an outcome. Use provider_list to discover available providers, models, reasoning efforts, and permission modes. Only control your direct children; the Lead can also manage other sessions. Never stop, reset or archive yourself. Answer delegated asks and approvals with session_respond; the human can always take over.";
+        const string boundGovernanceNote =
+            "Use session_list/read to observe conversations. Submit your task with task_done (optional outcome: ok|attention|blocked, summary) or task_fail; bound Workers cannot spawn or control sessions. ";
         var boundTask = _taskCoordinator.TryGetActiveOwningTaskCore(session.Id);
         var role = boundTask is not null
             ? $"Contract Subagent (BoundTaskId={boundTask.Id})"
@@ -160,7 +162,9 @@ public sealed partial class TrackActor
 
         var sessionNote = boundTask is null
             ? unboundGovernanceNote + " If blocked by missing permissions or sandbox restrictions (such as EPERM, blocked local ports/network, or denied actions), do not loop or silently skip checks: report the exact permission gap in your reply so your parent/Lead can adjust permissionMode via session_update (takes effect on the next turn) or run the restricted step; only call user_ask when pausing for explicit human/parent input (it does not auto-wake an idle parent)."
-            : "Use session_list/read to observe conversations. Submit your task with task_done (optional outcome: ok|attention|blocked, summary) or task_fail; bound Workers cannot spawn or control sessions. If blocked by missing permissions or sandbox restrictions (such as EPERM, blocked local ports/network, or denied actions), do not loop or silently skip required checks: call task_fail (which settles the task) with the exact permission gap so Flow wake rules or the Lead can re-dispatch with higher permissionMode or run the restricted check via Host do.gate (note: borrowed sessions with notifyParent=\"none\" or Flows with explicit join wakes may not auto-wake an idle Lead on settlement), or end the turn without calling task_done/task_fail only when an active operator/Lead is observing via session_read to adjust permissionMode via session_update (ending a turn without settling does not auto-wake an idle Lead); call user_ask only when waiting for explicit human/parent input (it does not auto-wake an idle parent).";
+            : boundGovernanceNote + (HasHostGate(boundTask)
+                ? BuildHostGateGuidance(boundTask)
+                : "If blocked by missing permissions or sandbox restrictions (such as EPERM, blocked local ports/network, or denied actions), do not loop or silently skip required checks: call task_fail (which settles the task) with the exact permission gap so Flow wake rules or the Lead can re-dispatch with higher permissionMode or run the restricted check via Host do.gate (note: borrowed sessions with notifyParent=\"none\" or Flows with explicit join wakes may not auto-wake an idle Lead on settlement), or end the turn without calling task_done/task_fail only when an active operator/Lead is observing via session_read to adjust permissionMode via session_update (ending a turn without settling does not auto-wake an idle Lead); call user_ask only when waiting for explicit human/parent input (it does not auto-wake an idle parent).");
         return $"You are operating in Perga Track '{_track.Title}' ({TrackId}) as {role}.\n\n{sessionNote}\n\n## Current Report\n{reportMd}{templateDataSection}";
     }
 
@@ -311,8 +315,31 @@ public sealed partial class TrackActor
         }
 
         sb.AppendLine();
+        if (HasHostGate(task))
+        {
+            sb.AppendLine(BuildHostGateGuidance(task, includeCommands: true));
+            return sb.ToString();
+        }
+
         sb.AppendLine("When finished, call `task_done` with your structured result, or `task_fail` if blocked. If blocked by missing permissions or sandbox restrictions (e.g. `EPERM`, blocked local ports, or denied tool calls), do not loop or silently skip checks: call `task_fail` (which settles the task) with the exact permission gap so Flow wake rules or the Lead can re-dispatch with higher `permissionMode` or run the restricted check via Host `do.gate` (note: borrowed sessions with `notifyParent=\"none\"` or Flows with explicit join wakes may not immediately wake an idle Lead), or end the turn without calling `task_done`/`task_fail` only when an operator is actively observing to adjust `permissionMode` via `session_update` (ending a turn without settling does not auto-wake an idle Lead); call `user_ask` only when waiting for explicit human/parent input.");
         return sb.ToString();
+    }
+
+    private static bool HasHostGate(TaskDto? task) => task?.Gate is { Steps.Count: > 0 };
+
+    private static string BuildHostGateGuidance(TaskDto task, bool includeCommands = false)
+    {
+        const string guidance = """
+            The Host automatically runs the configured Host verification gate outside the sandbox after you call `task_done`.
+            If sandbox restrictions such as `EPERM` or blocked loopback or local ports prevent you from running the configured checks locally, do not call `task_fail` for those checks. Finish the implementation and any checks you can run in the sandbox, note the skipped checks in your summary or structured result, and call `task_done` so the Host gate can verify them.
+            Call `task_fail` only for blockers the Host gate cannot resolve, such as denied code edits, missing required dependencies, or conflicting requirements. Report the exact blocker. Call `user_ask` only when waiting for explicit human or parent input (it does not auto-wake an idle parent).
+            """;
+
+        if (!includeCommands)
+            return guidance;
+
+        var commands = string.Join("\n", task.Gate!.Steps.Select(step => $"- `{step.Cmd}`"));
+        return $"## Host Verification Gate\n{commands}\n\n{guidance}";
     }
 
     private static string FormatAccessModeForPolicy(AccessMode mode) =>
