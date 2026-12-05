@@ -296,6 +296,16 @@ public sealed partial class TrackActor
             {
                 if (!providerCompactionAttempted)
                 {
+                    var sessionUnknown = await EnqueueAsync(_ =>
+                    {
+                        var current = _sessions.GetValueOrDefault(sessionId);
+                        return Task.FromResult(current?.Status == "unknown" || _runtimes.IsShutdownUnconfirmed(sessionId));
+                    }, CancellationToken.None).ConfigureAwait(false);
+                    if (sessionUnknown)
+                    {
+                        return FlowCompactResult.AwaitingRecovery(TrackId, sessionId, session.Epoch,
+                            "Compaction timed out while preparing target session; waiting for target session recovery.");
+                    }
                     return FlowCompactResult.Failed(TrackId, sessionId,
                         "Compaction timed out before starting provider compaction.", session.Epoch);
                 }
@@ -358,7 +368,6 @@ public sealed partial class TrackActor
         string targetSessionId,
         int recordedEpoch,
         long? taskStartedAtMs,
-        bool checkCompletedTurn,
         CancellationToken ct) =>
         EnqueueAsync(async _ =>
         {
@@ -402,13 +411,7 @@ public sealed partial class TrackActor
                     "Target session native compaction completed.");
             }
 
-            if (checkCompletedTurn)
-            {
-                return new FlowCompactRecoveryInspection(FlowCompactRecoveryStatus.NotStartedIdle,
-                    "Target session compaction had not started before restart.");
-            }
-
             return new FlowCompactRecoveryInspection(FlowCompactRecoveryStatus.RecoveredReconnected,
-                "Compaction timed out; target session reconnected without confirmed compaction.");
+                "Target session reconnected or returned to idle without confirmed compaction.");
         }, ct);
 }

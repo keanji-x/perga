@@ -37,7 +37,6 @@ public sealed record FlowCompactResult(
 public enum FlowCompactRecoveryStatus
 {
     StillUnknown,
-    NotStartedIdle,
     RecoveredResetContext,
     RecoveredCompacted,
     RecoveredReconnected,
@@ -63,7 +62,6 @@ public interface IFlowCrossTrackActions
         string targetSessionId,
         int recordedEpoch,
         long? taskStartedAtMs,
-        bool checkCompletedTurn,
         CancellationToken ct);
 
     Task<MailDto> SendMailAsync(

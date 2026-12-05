@@ -580,7 +580,7 @@ public sealed partial class TrackActor
                             var session = actor.RequireSessionCore(active.SessionId);
                             if (!work.IsDurable)
                             {
-                                var unknown = session with { Status = "unknown", UnknownReason = "stream_lost", UnknownTurnId = active.TurnDto.Id, UpdatedAtMs = actor.NowMs() };
+                                var unknown = session with { Status = "unknown", UnknownReason = "stream_lost", UnknownTurnId = active.TurnDto.Id, ContextUsageBinding = null, UpdatedAtMs = actor.NowMs() };
                                 actor.RevokeSessionRuntime(session.Id);
                                 await actor.PersistAndEmitSessionUpdatedCoreAsync(unknown, unknown.UpdatedAtMs, CancellationToken.None)
                                     .ConfigureAwait(false);

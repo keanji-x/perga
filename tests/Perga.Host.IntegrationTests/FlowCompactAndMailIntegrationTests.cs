@@ -1178,6 +1178,121 @@ public sealed class FlowCompactAndMailIntegrationTests
         }, ct);
     }
 
+    [Fact]
+    public async Task RestartWhileCompactingAndChildReconnectedBeforeParentResumesSettlesAttention()
+    {
+        var dataDir = Directory.CreateTempSubdirectory("perga-compact-phase-reconnect-");
+        try
+        {
+            string parentId;
+            string childId;
+            string childLeadId;
+
+            await using (var host = new PergaHostTestCluster(explicitDataDir: dataDir.FullName))
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                var ct = timeout.Token;
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+
+                var (parent, child, childLead) = await CreateParentAndCodexChildWithUsageAsync(
+                    host, kernel, usedTokens: 760_000, windowTokens: 1_000_000, threadId: "thr_compacting_crash", ct: ct);
+                parentId = parent.Track.Id;
+                childId = child.Id;
+                childLeadId = childLead;
+
+                var caller = await kernel.OpenMcpCallerAsync(parent.Track.LeadSessionId!, ct);
+                var flowJson = $$"""
+                    {
+                      "rev": 0,
+                      "nodes": [
+                        { "id": "compact", "do": { "kind": "compact", "trackId": "{{childId}}", "minContextUsageRatio": 0.5 } },
+                        { "id": "mail-ok", "when": { "after": [{ "node": "compact", "on": "ok" }] }, "do": { "kind": "mail", "toTrackId": "{{childId}}", "summary": "OkOnly", "body": "Should not fire" } },
+                        { "id": "mail-any", "when": { "after": [{ "node": "compact", "on": "any" }] }, "do": { "kind": "mail", "toTrackId": "{{childId}}", "summary": "Fallback", "body": "Allowed on attention" } }
+                      ]
+                    }
+                    """;
+
+                // Pause dispatch and persist crash-time state: parent in Phase="compacting", child Lead in Status="compacting".
+                kernel.DispatchAdmission.SetDraining(true);
+                var commit = await CallAsync<FlowCommitResultDto>(host, caller.Token, KernelMcpToolNames.FlowCommit,
+                    new { content = flowJson, expectedFlowRev = 0 }, ct);
+                Assert.True(commit.Ok, string.Join(Environment.NewLine, commit.Diagnostics));
+
+                var store = host.Services.GetRequiredService<ITrackStore>();
+                var parentAgg = await store.LoadTrackAggregateAsync(parentId, ct);
+                var compactTask = Assert.Single(parentAgg!.Tasks, t => t.TaskKey == "compact");
+                var childAgg = await store.LoadTrackAggregateAsync(childId, ct);
+                var leadSession = Assert.Single(childAgg!.Sessions, s => s.Id == childLeadId);
+                var compactAction = new FlowDoSpecDto("compact", TrackId: childId, MinContextUsageRatio: 0.5);
+                var compactingMeta = JsonSerializer.SerializeToElement(
+                    new
+                    {
+                        phase = "compacting",
+                        action = compactAction,
+                        targetTrackId = childId,
+                        targetSessionId = childLeadId,
+                        targetEpoch = leadSession.Epoch
+                    },
+                    PergaJsonDefaults.ApiOptions);
+                await store.UpsertTaskAsync(
+                    compactTask with
+                    {
+                        RunCount = 1,
+                        Status = TaskRunStatus.Running,
+                        Meta = compactingMeta,
+                        StartedAtMs = leadSession.UpdatedAtMs + 1,
+                        UpdatedAtMs = leadSession.UpdatedAtMs + 1
+                    },
+                    new EventEnvelopeDto(null, parent.Track.AreaId, parentId, "task.updated", JsonSerializer.SerializeToElement(new { }), leadSession.UpdatedAtMs + 1),
+                    ct);
+                await store.UpsertSessionAsync(
+                    leadSession with { Status = "compacting", UpdatedAtMs = leadSession.UpdatedAtMs + 1 },
+                    null,
+                    ct);
+            }
+
+            // Reopen host: BootRecoveryRepository marks child unknown and clears context_usage_*.
+            // Reconnect child BEFORE parent's flow_compact resumes.
+            await using (var reopened = new PergaHostTestCluster(explicitDataDir: dataDir.FullName))
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                var ct = timeout.Token;
+                var kernel = reopened.Services.GetRequiredService<IPergaKernel>();
+
+                // Wait for boot recovery + reconnect child (even if parent already entered awaiting_recovery or is still resuming,
+                // either path must settle compact as attention, never ok/Skipped).
+                await WaitUntilAsync(async () =>
+                {
+                    var agg = await kernel.GetTrackAggregateAsync(childId, ct);
+                    return agg.Sessions.Single(s => s.Id == childLeadId).Status == "unknown";
+                }, ct);
+
+                await kernel.ControlSessionAsync(childLeadId, new SessionControlRequest("reconnect"), new InteropPrincipal.Human(), ct);
+
+                await WaitUntilAsync(async () =>
+                {
+                    var flow = await kernel.GetTrackFlowAsync(parentId, ct);
+                    return flow.Projection.Archived.Any(a => a.Id == "compact");
+                }, ct);
+                await kernel.WaitForTrackIdleAsync(parentId, ct);
+                await kernel.WaitForTrackIdleAsync(childId, ct);
+
+                var finalFlow = await kernel.GetTrackFlowAsync(parentId, ct);
+                var archivedCompact = Assert.Single(finalFlow.Projection.Archived, a => a.Id == "compact");
+                Assert.Equal("attention", archivedCompact.Outcome);
+
+                var mails = await kernel.ListMailsAsync(childId, ct: ct);
+                var onlyMail = Assert.Single(mails);
+                Assert.Equal("Fallback", onlyMail.Summary);
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            dataDir.Delete(recursive: true);
+        }
+    }
+
     private static async Task<(TrackAggregateSnapshot Parent, TrackDto Child, string ChildLeadId)> CreateParentAndCodexChildWithUsageAsync(
         PergaHostTestCluster host,
         IPergaKernel kernel,

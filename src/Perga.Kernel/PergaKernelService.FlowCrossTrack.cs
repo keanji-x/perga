@@ -1,4 +1,5 @@
 using Perga.Contracts;
+using Perga.Kernel.Actors;
 using Perga.Kernel.Ports;
 
 namespace Perga.Kernel;
@@ -30,8 +31,10 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
                 $"Track '{targetTrackId}' is not a direct child of Track '{parent.Id}'.");
         }
 
-        var targetActor = Actors.GetOrActivate(targetTrackId);
-        return await targetActor.CompactLeadForParentFlowAsync(parent.Id, action, onCompactionReserved, ct).ConfigureAwait(false);
+        return await InvokeTargetActorAsync(
+            targetTrackId,
+            actor => actor.CompactLeadForParentFlowAsync(parent.Id, action, onCompactionReserved, ct),
+            ct).ConfigureAwait(false);
     }
 
     async Task<FlowCompactRecoveryInspection> IFlowCrossTrackActions.InspectChildCompactionAsync(
@@ -40,7 +43,6 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
         string targetSessionId,
         int recordedEpoch,
         long? taskStartedAtMs,
-        bool checkCompletedTurn,
         CancellationToken ct)
     {
         if (Actors.IsShuttingDown) throw new OperationCanceledException(ct);
@@ -51,9 +53,11 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
                 $"Target Track '{targetTrackId}' is closed, deleted, or no longer a direct child of Track '{parentTrackId}'.");
         }
 
-        var targetActor = Actors.GetOrActivate(targetTrackId);
-        return await targetActor.InspectChildCompactionForParentFlowAsync(
-            parentTrackId, targetSessionId, recordedEpoch, taskStartedAtMs, checkCompletedTurn, ct).ConfigureAwait(false);
+        return await InvokeTargetActorAsync(
+            targetTrackId,
+            actor => actor.InspectChildCompactionForParentFlowAsync(
+                parentTrackId, targetSessionId, recordedEpoch, taskStartedAtMs, ct),
+            ct).ConfigureAwait(false);
     }
 
     async Task<MailDto> IFlowCrossTrackActions.SendMailAsync(
@@ -89,7 +93,29 @@ public sealed partial class PergaKernelService : IFlowCrossTrackActions
         if (await _store.GetTrackAsync(toTrackId, ct).ConfigureAwait(false) is null)
             throw KernelException.NotFound($"Target Track '{toTrackId}' was not found.");
 
-        var targetActor = Actors.GetOrActivate(toTrackId);
-        return await targetActor.ReceiveMailAsync(mail, ct, authorizeDelivery: null, creationKey: creationKey).ConfigureAwait(false);
+        return await InvokeTargetActorAsync(
+            toTrackId,
+            actor => actor.ReceiveMailAsync(mail, ct, authorizeDelivery: null, creationKey: creationKey),
+            ct).ConfigureAwait(false);
+    }
+
+    private async Task<T> InvokeTargetActorAsync<T>(string targetTrackId, Func<TrackActor, Task<T>> action, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (Actors.IsShuttingDown) throw new OperationCanceledException(ct);
+            var targetActor = Actors.GetOrActivate(targetTrackId);
+            try
+            {
+                return await action(targetActor).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (attempt == 0 && !Actors.IsShuttingDown && !ct.IsCancellationRequested &&
+                ex is ObjectDisposedException or OperationCanceledException)
+            {
+                // Target actor raced with idle eviction between GetOrActivate and mailbox entry; re-activate once.
+            }
+        }
+
+        throw new OperationCanceledException(ct);
     }
 }

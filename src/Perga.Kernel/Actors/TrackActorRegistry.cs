@@ -208,13 +208,10 @@ public sealed class TrackActorRegistry : IAsyncDisposable
 
         _disposed = true;
         _mcpBridge.KernelMcpHandshakeRecorded -= OnKernelMcpHandshakeRecorded;
-        if (_evictionTimer is not null)
-        {
-            await _evictionTimer.DisposeAsync().ConfigureAwait(false);
-        }
 
-        // Signal shutdown across all actors first so cross-actor operations observe host shutdown
-        // regardless of disposal order and leave resumable Flow nodes Running for boot recovery.
+        // Signal shutdown across all actors synchronously before any async disposal (including
+        // _evictionTimer) so cross-actor operations observe host shutdown immediately and leave
+        // resumable Flow nodes Running for boot recovery.
         var actors = new List<TrackActor>();
         foreach (var kvp in _actors.ToArray())
         {
@@ -223,6 +220,11 @@ public sealed class TrackActorRegistry : IAsyncDisposable
                 actor.SignalShutdown();
                 actors.Add(actor);
             }
+        }
+
+        if (_evictionTimer is not null)
+        {
+            await _evictionTimer.DisposeAsync().ConfigureAwait(false);
         }
 
         foreach (var actor in actors)

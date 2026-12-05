@@ -116,7 +116,7 @@ public sealed partial class TrackActor
                 state.TargetEpoch is { } prevEpoch)
             {
                 var inspection = await _flowCrossTrackActions.InspectChildCompactionAsync(
-                    parent.Id, prevTrackId, prevSessionId, prevEpoch, running.StartedAtMs, checkCompletedTurn: true, ct)
+                    parent.Id, prevTrackId, prevSessionId, prevEpoch, running.StartedAtMs, ct)
                     .ConfigureAwait(false);
                 switch (inspection.Status)
                 {
@@ -142,8 +142,6 @@ public sealed partial class TrackActor
                         await AwaitChildRecoveryAndSettleAsync(parent, running, waitingState, ct).ConfigureAwait(false);
                         return;
                     }
-                    case FlowCompactRecoveryStatus.NotStartedIdle:
-                        break;
                 }
             }
 
@@ -256,7 +254,7 @@ public sealed partial class TrackActor
         while (!ct.IsCancellationRequested && !_actorShutdownCts.IsCancellationRequested)
         {
             var inspection = await _flowCrossTrackActions.InspectChildCompactionAsync(
-                parent.Id, targetTrackId, targetSessionId, recordedEpoch, running.StartedAtMs, checkCompletedTurn: false, ct)
+                parent.Id, targetTrackId, targetSessionId, recordedEpoch, running.StartedAtMs, ct)
                 .ConfigureAwait(false);
 
             switch (inspection.Status)
