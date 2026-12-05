@@ -19,6 +19,8 @@ public sealed record AgentRuntimeOptions
 
     public TimeSpan ProbeCacheTtl { get; init; } = TimeSpan.FromSeconds(60);
 
+    public TimeSpan NegativeProbeCacheTtl { get; init; } = TimeSpan.FromSeconds(5);
+
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;

@@ -231,6 +231,34 @@ public sealed class SessionLaunchValidationTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 60)]
+    [InlineData(false, 5)]
+    public async Task DiscoveryCacheExpiresAccordingToProviderAvailability(bool available, int ttlSeconds)
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var codex = new ProviderStatus("codex", true, "1", null, []);
+        var claude = new ProviderStatus("claude", available, "1", null, []);
+        ctx.AgentRuntime.Providers = [codex, claude];
+
+        var discovery = await ctx.Kernel.ListProvidersForTrackAsync(trackId, "claude");
+        Assert.Equal(available, Assert.Single(discovery.Providers).Available);
+        var probeCalls = ctx.AgentRuntime.ProviderProbeCalls;
+
+        ctx.AgentRuntime.Providers = [codex, claude with { Available = !available }];
+        ctx.Time.Advance(TimeSpan.FromSeconds(ttlSeconds - 1));
+        var cached = await ctx.Kernel.ListProvidersForTrackAsync(trackId, "claude");
+        Assert.Equal(available, Assert.Single(cached.Providers).Available);
+        Assert.Equal(probeCalls, ctx.AgentRuntime.ProviderProbeCalls);
+
+        ctx.Time.Advance(TimeSpan.FromSeconds(1));
+        var refreshed = await ctx.Kernel.ListProvidersForTrackAsync(trackId, "claude");
+        Assert.Equal(!available, Assert.Single(refreshed.Providers).Available);
+        Assert.Equal(probeCalls + 1, ctx.AgentRuntime.ProviderProbeCalls);
+    }
+
     [Fact]
     public async Task HumanCanCreateAndUpdateAnIdleDraftForAnUnavailableProvider()
     {

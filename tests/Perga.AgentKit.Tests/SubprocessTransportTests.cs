@@ -125,16 +125,69 @@ public sealed class SubprocessTransportTests
         Assert.Equal(4, transport.Requests.Count(request => request.Method == "probe"));
     }
 
-    private sealed class RecordingRemoteTransport : ISubprocessTransport
+    [Fact]
+    public async Task ProviderProbeCacheRefreshesOnlyExpiredProviders()
+    {
+        var time = new ManualTimeProvider();
+        var claudeAvailable = false;
+        var transport = new RecordingRemoteTransport(provider => provider != "claude" || claudeAvailable);
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            SubprocessTransport = transport,
+            TimeProvider = time
+        });
+
+        var initial = await runtime.ProbeProvidersAsync(CancellationToken.None);
+        var unavailable = Assert.Single(initial, provider => !provider.Available);
+        Assert.Equal("claude", unavailable.Provider);
+        Assert.Equal(initial.Count, transport.Requests.Count);
+
+        claudeAvailable = true;
+        time.Advance(TimeSpan.FromSeconds(4));
+        Assert.Same(initial, await runtime.ProbeProvidersAsync(CancellationToken.None));
+        Assert.Equal(initial.Count, transport.Requests.Count);
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        var recovered = await runtime.ProbeProvidersAsync(CancellationToken.None);
+        Assert.All(recovered, provider => Assert.True(provider.Available));
+        Assert.Equal(initial.Select(provider => provider.Provider), recovered.Select(provider => provider.Provider));
+        Assert.Equal("claude", Assert.Single(transport.Requests.Skip(initial.Count)).Runtime);
+
+        time.Advance(TimeSpan.FromSeconds(53));
+        Assert.Same(recovered, await runtime.ProbeProvidersAsync(CancellationToken.None));
+        Assert.Equal(initial.Count + 1, transport.Requests.Count);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        var renewed = await runtime.ProbeProvidersAsync(CancellationToken.None);
+        Assert.Equal(initial.Count - 1, transport.Requests.Skip(initial.Count + 1).Count());
+        Assert.DoesNotContain(transport.Requests.Skip(initial.Count + 1), request => request.Runtime == "claude");
+
+        var beforeForceRefresh = transport.Requests.Count;
+        var refreshed = await runtime.ProbeProvidersAsync(forceRefresh: true);
+        Assert.NotSame(renewed, refreshed);
+        Assert.Equal(initial.Count, transport.Requests.Count - beforeForceRefresh);
+        Assert.Same(refreshed, await runtime.ProbeProvidersAsync(CancellationToken.None));
+    }
+
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan elapsed) => _now += elapsed;
+    }
+
+    private sealed class RecordingRemoteTransport(Func<string, bool>? isAvailable = null) : ISubprocessTransport
     {
         public ConcurrentQueue<CommandInvocation> StartedInvocations { get; } = new();
-        public ConcurrentQueue<(string Method, JsonElement ShellEnvironment)> Requests { get; } = new();
+        public ConcurrentQueue<(string Method, JsonElement ShellEnvironment, string Runtime)> Requests { get; } = new();
         public bool IsLocal => false;
 
         public ISubprocessHandle StartInteractive(CommandInvocation invocation)
         {
             StartedInvocations.Enqueue(invocation);
-            return new FakeOarRpcHandle(Requests);
+            return new FakeOarRpcHandle(Requests, isAvailable);
         }
 
         public ValueTask<ShellEnvironmentOptions?> GetShellEnvironmentAsync(
@@ -150,7 +203,9 @@ public sealed class SubprocessTransportTests
         public bool DirectoryExists(string path) => path == "/home/jasper/repo";
     }
 
-    private sealed class FakeOarRpcHandle(ConcurrentQueue<(string Method, JsonElement ShellEnvironment)> requests) : ISubprocessHandle
+    private sealed class FakeOarRpcHandle(
+        ConcurrentQueue<(string Method, JsonElement ShellEnvironment, string Runtime)> requests,
+        Func<string, bool>? isAvailable) : ISubprocessHandle
     {
         private readonly System.Threading.Channels.Channel<string> _stdout =
             System.Threading.Channels.Channel.CreateUnbounded<string>();
@@ -170,7 +225,20 @@ public sealed class SubprocessTransportTests
                 var method = methodElem.GetString();
                 var idRaw = idElem.GetRawText();
                 if (method is "session/open" or "probe")
-                    requests.Enqueue((method, root.GetProperty("params").GetProperty("shellEnv").Clone()));
+                {
+                    var parameters = root.GetProperty("params");
+                    var runtime = parameters.GetProperty("runtime").GetString()!;
+                    requests.Enqueue((method, parameters.GetProperty("shellEnv").Clone(), runtime));
+                    if (method == "probe")
+                    {
+                        var available = isAvailable?.Invoke(runtime) ?? false;
+                        _stdout.Writer.TryWrite(JsonSerializer.Serialize(new
+                        {
+                            jsonrpc = "2.0", id = idElem, result = new { available }
+                        }));
+                        return;
+                    }
+                }
                 if (method == "session/open")
                 {
                     _stdout.Writer.TryWrite(

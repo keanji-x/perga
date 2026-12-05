@@ -146,6 +146,7 @@ public partial interface IPergaKernel : IAsyncDisposable
 public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
 {
     private const long ProviderProbeCacheTtlMs = 60_000L;
+    private const long ProviderNegativeProbeCacheTtlMs = 5_000L;
     private static readonly string ProcessDbInstanceId = Guid.NewGuid().ToString("N");
 
     private readonly ISystemUpgradeController? _systemUpgradeController;
@@ -372,6 +373,9 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
         return env.Files.ListDirectoryAsync(path, ct, literal);
     }
 
+    private static long ProviderCacheTtlMs(ProviderObservation observation) =>
+        observation.Providers.Any(p => !p.Available) ? ProviderNegativeProbeCacheTtlMs : ProviderProbeCacheTtlMs;
+
     private async Task<ProviderObservation> GetCachedOrProbeProvidersAsync(
         string targetId,
         bool forceRefresh,
@@ -379,10 +383,25 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     {
         var env = _executionEnvironments.GetRequired(targetId);
         var cacheKey = env.Descriptor.Id;
+        if (env.AgentRuntime is AgentRuntime agentRuntime)
+        {
+            var statuses = await agentRuntime.ProbeProvidersAsync(forceRefresh, ct).ConfigureAwait(false);
+            if (!forceRefresh &&
+                _cachedProvidersByTarget.TryGetValue(cacheKey, out var existing) &&
+                ReferenceEquals(existing.Providers, statuses))
+            {
+                return existing;
+            }
+
+            var observed = new ProviderObservation(statuses, NowMs());
+            _cachedProvidersByTarget[cacheKey] = observed;
+            return observed;
+        }
+
         var nowMs = NowMs();
         if (!forceRefresh &&
             _cachedProvidersByTarget.TryGetValue(cacheKey, out var cached) &&
-            (nowMs - cached.ObservedAtMs) < ProviderProbeCacheTtlMs)
+            (nowMs - cached.ObservedAtMs) < ProviderCacheTtlMs(cached))
         {
             return cached;
         }
@@ -394,7 +413,7 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
             nowMs = NowMs();
             if (!forceRefresh &&
                 _cachedProvidersByTarget.TryGetValue(cacheKey, out var cachedInside) &&
-                (nowMs - cachedInside.ObservedAtMs) < ProviderProbeCacheTtlMs)
+                (nowMs - cachedInside.ObservedAtMs) < ProviderCacheTtlMs(cachedInside))
             {
                 return cachedInside;
             }
