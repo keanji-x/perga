@@ -89,12 +89,7 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
   const titleId = useId();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const seamRef = useRef<HTMLDivElement | null>(null);
-  const readingPorts = useMemo(
-    () => inline
-      ? { key: 'drawer', surface: panelRef, scroll: scrollRef }
-      : { key: 'drawer', navigation: seamRef, surface: panelRef, scroll: scrollRef },
-    [inline],
-  );
+  const readingPorts = useMemo(() => ({ key: 'drawer', navigation: seamRef }), []);
   const captureReadingHost = useReadingHostRef(readingPorts, panelRef);
 
   const parentResizeGroup = suppliedResizeGroup;
@@ -105,10 +100,7 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
   const companionSurfaceRef = useRef<HTMLDivElement | null>(null);
   const companionSeamFrameRef = useRef<HTMLDivElement | null>(null);
   const companionSeamRef = useRef<HTMLDivElement | null>(null);
-  const companionReadingPorts = useMemo(
-    () => ({ key: 'drawer', navigation: companionSeamRef, surface: companionSurfaceRef }),
-    [],
-  );
+  const companionReadingPorts = useMemo(() => ({ key: 'drawer', navigation: companionSeamRef }), []);
   const captureCompanionReadingHost = useReadingHostRef(companionReadingPorts, companionSurfaceRef);
 
   const [panes] = useState(() => new Set<HTMLElement>());
@@ -324,7 +316,7 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
       hidden={!primaryPresent}
       inert={!open}
       aria-hidden={!open || undefined}
-      ref={captureReadingHost}
+      ref={inline ? panelRef : captureReadingHost}
       className={`${styles.drawer} ${closing ? styles.drawerClosing : ''}`}
       role={inline ? 'region' : 'complementary'}
       data-nc-drawer={!inline && primaryPresent ? '' : undefined}

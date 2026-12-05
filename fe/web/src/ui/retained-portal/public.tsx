@@ -3,20 +3,6 @@ import { createPortal } from 'react-dom';
 import { restoreDrawerFocus } from '../drawer/restore-focus.ts';
 import { useState } from '../state/public.ts';
 
-const RETAINED_PORTAL_MOVE_EVENT = 'nc-retained-portal-move';
-type RetainedPortalHostElement = HTMLElement & { ncRetainedPortalHost?: true };
-
-/** Subscribe to destination changes on the nearest enclosing `RetainedPortal` host. */
-export function subscribeRetainedPortalMove(inside: Element | null, onMove: () => void): () => void {
-  for (let node = inside; node !== null; node = node.parentElement) {
-    if ((node as RetainedPortalHostElement).ncRetainedPortalHost === true) {
-      node.addEventListener(RETAINED_PORTAL_MOVE_EVENT, onMove);
-      return () => { node.removeEventListener(RETAINED_PORTAL_MOVE_EVENT, onMove); };
-    }
-  }
-  return () => {};
-}
-
 type RetainedPortalProps = Readonly<{
   destination: HTMLElement | null;
   active: boolean;
@@ -60,9 +46,8 @@ function restoreFocus(host: HTMLElement, { element, selection }: FocusSnapshot) 
 
 export function RetainedPortal({ destination, active, mounted = active, preserveFocus = true, children }: RetainedPortalProps) {
   const [host] = useState(() => {
-    const node = document.createElement('div') as RetainedPortalHostElement;
+    const node = document.createElement('div');
     node.style.display = 'contents';
-    node.ncRetainedPortalHost = true;
     return node;
   });
   const [readyToMount, setReadyToMount] = useState(false);
@@ -77,7 +62,6 @@ export function RetainedPortal({ destination, active, mounted = active, preserve
       if (retaining) pendingFocus.current ??= beforeCommit ?? captureFocus(host);
       if (destination === null) host.remove();
       else destination.append(host);
-      host.dispatchEvent(new Event(RETAINED_PORTAL_MOVE_EVENT));
     }
     // Delay the first child mount until attachment so mount-time focus can take.
     // Keep children alive across a gap while the next slot's ref is resolving.

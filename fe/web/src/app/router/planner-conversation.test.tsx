@@ -231,11 +231,8 @@ it('offers the exact Planner conversation controls, including the title rename t
     expect([...names].sort()).toEqual([
       'Attach an image', 'Close conversation', 'Model: Default', 'Planner chat', 'Save to memory', 'Send', 'Session actions',
     ]);
-    /* One shell resize edge and one composer vertical splitter serve the conversation layout. */
-    expect(screen.getAllByRole('separator').map((edge) => edge.getAttribute('aria-label'))).toEqual([
-      'Resize message input',
-      'Resize conversation',
-    ]);
+    /* One shell contract and one shared host edge serve the conversation layout. */
+    expect(screen.getAllByRole('separator').map((edge) => edge.getAttribute('aria-label'))).toEqual(['Resize conversation']);
     expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
   });
 
