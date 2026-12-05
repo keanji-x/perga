@@ -472,7 +472,7 @@ public sealed class TemplateBindingToolsTests
             When: new(At: "2099-01-01T00:00:00Z")));
         await Call(ctx, track, KernelMcpToolNames.TemplateUpdateInputs, new { inputs = new { unit = "m" } });
 
-        var tasks = await Call(ctx, track, KernelMcpToolNames.TaskList, new { });
+        var tasks = await Call(ctx, track, KernelMcpToolNames.TaskList, new { detail = "full" });
         Assert.Equal("Check m", tasks[0].GetProperty("goalOrCmd").GetString());
         Assert.Equal("Verify m", tasks[0].GetProperty("acceptance").GetString());
 
@@ -487,7 +487,8 @@ public sealed class TemplateBindingToolsTests
             anchor = report.GetProperty("anchor"),
             ops = new[] { new { op = "upsert", blockKind = "prose", markdown = "# Notes\n\nVerified." } }
         });
-        foreach (var response in new[] { report, blocks, receipt })
+        Assert.False(receipt.TryGetProperty("tasks", out _));
+        foreach (var response in new[] { report, blocks })
         {
             var task = Assert.Single(response.GetProperty("tasks").EnumerateArray());
             Assert.Equal(kernelTask.Id, task.GetProperty("id").GetString());

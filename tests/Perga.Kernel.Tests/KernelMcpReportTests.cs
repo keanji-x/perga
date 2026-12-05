@@ -55,7 +55,7 @@ public sealed class KernelMcpReportTests
             upsert.GetProperty("properties").GetProperty("position").GetProperty("description").GetString());
         var includeDocument = commitProps.GetProperty("includeDocument");
         Assert.Equal("boolean", includeDocument.GetProperty("type").GetString());
-        Assert.Equal("Defaults to false (compact receipt with docRev, summary, anchor, changes, active tasks, diagnostics). Set true to include renderedMarkdown, blocks, and a whole-document anchor.",
+        Assert.Equal("Defaults to false (compact receipt with docRev, summary, anchor, changes, diagnostics). Set true to include renderedMarkdown, blocks, and a whole-document anchor.",
             includeDocument.GetProperty("description").GetString());
 
         var readSchema = tools[KernelMcpToolNames.ReportRead].InputSchema;
@@ -235,7 +235,7 @@ public sealed class KernelMcpReportTests
         Assert.True(compact.TryGetProperty("anchor", out var anchor1));
         Assert.True(compact.TryGetProperty("changes", out var changes));
         Assert.True(changes.GetArrayLength() >= 1);
-        Assert.True(compact.TryGetProperty("tasks", out _));
+        Assert.False(compact.TryGetProperty("tasks", out _));
         Assert.True(compact.TryGetProperty("diagnostics", out _));
         Assert.False(compact.TryGetProperty("renderedMarkdown", out _));
         Assert.False(compact.TryGetProperty("blocks", out _));
@@ -264,6 +264,7 @@ public sealed class KernelMcpReportTests
         Assert.Equal(3, withDoc.GetProperty("docRev").GetInt32());
         Assert.Contains("Revised details.", withDoc.GetProperty("renderedMarkdown").GetString());
         Assert.Equal(2, withDoc.GetProperty("blocks").GetArrayLength());
+        Assert.False(withDoc.TryGetProperty("tasks", out _));
         var fullAnchor = withDoc.GetProperty("anchor");
         Assert.True(fullAnchor.GetProperty("wholeDocumentRead").GetBoolean());
         Assert.Equal(2, fullAnchor.GetProperty("knownBlockRevs").EnumerateObject().Count());
@@ -341,7 +342,7 @@ public sealed class KernelMcpReportTests
     }
 
     [Fact]
-    public async Task SessionListOmitsPromptsAndBoundsErrorsInMcpReceipts()
+    public async Task SessionListAndReadOmitPromptsAndBoundTurnErrors()
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -361,10 +362,19 @@ public sealed class KernelMcpReportTests
         var summary = Assert.Single(receipt.EnumerateArray(),
             entry => entry.GetProperty("session").GetProperty("id").GetString() == session.Id);
         Assert.False(summary.GetProperty("session").TryGetProperty("systemPrompt", out _));
-        var lastTurn = summary.GetProperty("lastTurn");
-        Assert.Equal(turn.Id, lastTurn.GetProperty("id").GetString());
-        Assert.Empty(lastTurn.GetProperty("input").EnumerateObject());
-        Assert.Equal(error[..397] + "...", lastTurn.GetProperty("errorText").GetString());
+        var page = await Call(ctx, caller, KernelMcpToolNames.SessionRead, new { sessionId = session.Id });
+        Assert.False(page.GetProperty("session").TryGetProperty("systemPrompt", out _));
+        foreach (var projected in new[]
+        {
+            summary.GetProperty("lastTurn"),
+            page.GetProperty("lastTurn"),
+            Assert.Single(page.GetProperty("turns").EnumerateArray())
+        })
+        {
+            Assert.Equal(turn.Id, projected.GetProperty("id").GetString());
+            Assert.Empty(projected.GetProperty("input").EnumerateObject());
+            Assert.Equal(error[..397] + "...", projected.GetProperty("errorText").GetString());
+        }
 
         var full = Assert.Single(await ctx.Kernel.ListSessionsAsync(snapshot.Track.Id, new(), human, default),
             entry => entry.Session.Id == session.Id);
@@ -374,7 +384,7 @@ public sealed class KernelMcpReportTests
     }
 
     [Fact]
-    public async Task ReportReceiptsOmitArchivedTasksWhileTaskListIncludesThem()
+    public async Task ReportReadShowsActiveTasksAndCommitOmitsTasks()
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -398,15 +408,14 @@ public sealed class KernelMcpReportTests
             anchor = read.GetProperty("anchor"),
             ops = new[] { new { op = "replace_section", sectionH1 = "Overview", markdown = "Progress." } }
         });
-        foreach (var report in new[] { read, receipt })
-        {
-            var task = Assert.Single(report.GetProperty("tasks").EnumerateArray());
-            Assert.Equal(active.Id, task.GetProperty("id").GetString());
-            Assert.False(task.TryGetProperty("archivedAtMs", out _));
-        }
+        var task = Assert.Single(read.GetProperty("tasks").EnumerateArray());
+        Assert.Equal(active.Id, task.GetProperty("id").GetString());
+        Assert.False(receipt.TryGetProperty("tasks", out _));
         var tasks = await Call(ctx, caller, KernelMcpToolNames.TaskList, new { });
-        Assert.Equal(2, tasks.GetArrayLength());
-        var history = Assert.Single(tasks.EnumerateArray(), task => task.GetProperty("id").GetString() == archived.Id);
+        Assert.Equal(active.Id, Assert.Single(tasks.EnumerateArray()).GetProperty("id").GetString());
+        var all = await Call(ctx, caller, KernelMcpToolNames.TaskList, new { includeArchived = true });
+        Assert.Equal(2, all.GetArrayLength());
+        var history = Assert.Single(all.EnumerateArray(), task => task.GetProperty("id").GetString() == archived.Id);
         Assert.Equal(archived.ArchivedAtMs, history.GetProperty("archivedAtMs").GetInt64());
     }
 

@@ -91,16 +91,18 @@ public interface ITrackReadStore
     Task<IReadOnlyList<ReportBlock>> GetReportRevisionBlocksAsync(string trackId, int docRev, CancellationToken ct);
     Task<IReadOnlyList<SessionSearchItemDto>> ReadSessionSearchItemsAsync(string? areaId, string? trackId,
         (long UpdatedAtMs, string SessionId)? before, int? limit, CancellationToken ct);
-    Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(string sessionId, long afterId = 0, int limit = 100, CancellationToken ct = default, bool latest = false, long? beforeId = null);
+    Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(string sessionId, long afterId = 0, int limit = 100,
+        CancellationToken ct = default, bool latest = false, long? beforeId = null, IReadOnlyList<string>? kinds = null);
     async Task<(IReadOnlyList<SessionItemDto> Items, bool HasMoreBefore)> ListSessionItemsPageAsync(
         string sessionId,
         long afterId = 0,
         int limit = 100,
         CancellationToken ct = default,
         bool latest = false,
-        long? beforeId = null)
+        long? beforeId = null,
+        IReadOnlyList<string>? kinds = null)
     {
-        var items = await ListSessionItemsAsync(sessionId, afterId, limit + 1, ct, latest, beforeId).ConfigureAwait(false);
+        var items = await ListSessionItemsAsync(sessionId, afterId, limit + 1, ct, latest, beforeId, kinds).ConfigureAwait(false);
         var reverse = latest || beforeId is not null;
         if (reverse && items.Count > limit)
         {

@@ -127,7 +127,7 @@ internal static class KernelMcpReportSupport
             "commitMessage": { "type": "string" },
             "includeDocument": {
               "type": "boolean",
-              "description": "Defaults to false (compact receipt with docRev, summary, anchor, changes, active tasks, diagnostics). Set true to include renderedMarkdown, blocks, and a whole-document anchor."
+              "description": "Defaults to false (compact receipt with docRev, summary, anchor, changes, diagnostics). Set true to include renderedMarkdown, blocks, and a whole-document anchor."
             }
           }
         }
@@ -449,7 +449,6 @@ internal static class KernelMcpReportSupport
             Summary: res.Summary,
             Anchor: res.Anchor,
             Changes: res.Changes ?? [],
-            Tasks: SummarizeTasks(res.Tasks),
             Diagnostics: res.Diagnostics,
             RenderedMarkdown: includeDocument ? res.RenderedMarkdown : null,
             Blocks: includeDocument ? res.Blocks : null);
@@ -698,7 +697,6 @@ internal static class KernelMcpReportSupport
         string Summary,
         ReadAnchor Anchor,
         IReadOnlyList<BlockChangeRecord> Changes,
-        IReadOnlyList<McpReportTaskSummary> Tasks,
         IReadOnlyList<ReportDiagnosticDto> Diagnostics,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenderedMarkdown,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ReportBlock>? Blocks);

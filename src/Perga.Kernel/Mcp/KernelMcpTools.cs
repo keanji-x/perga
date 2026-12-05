@@ -200,7 +200,7 @@ public static class KernelMcpCatalog
                 Schema(KernelMcpReportSupport.ReportReadSchemaJson), readOnlyLocal),
             new(KernelMcpToolNames.ReportCommit,
                 $$"""
-                Atomically apply block operations to the Track Report. Returns a compact commit receipt by default.
+                Atomically apply block operations to the Track Report. The compact receipt includes the revision, summary, anchor, changes, and diagnostics.
                 Cheatsheet:
                 - anchor is optional. The kernel uses this session's latest observed Report revision when omitted. Commits containing only edit_block and no summary can proceed without a recorded revision. Call report_read to inspect text or resolve a conflict.
                 - ops (non-empty array):
@@ -226,8 +226,15 @@ public static class KernelMcpCatalog
                   "expectedComputeRev":{"type":"integer","minimum":0}
                 }}
                 """), localWrite),
-            new(KernelMcpToolNames.TaskList, "List all tasks declared in the track.",
-                Schema("""{"type":"object","properties":{}}"""), readOnlyLocal),
+            new(KernelMcpToolNames.TaskList,
+                "List active task summaries by default. Pass taskKey (a task key, task ID, or Flow node ID) for the active or latest archived result. Set includeArchived to include archived runs. Choose detail summary, result, or full.",
+                Schema("""
+                {"type":"object","additionalProperties":false,"properties":{
+                  "taskKey":{"type":"string","minLength":1},
+                  "includeArchived":{"type":"boolean","default":false},
+                  "detail":{"type":"string","enum":["summary","result","full"]}
+                }}
+                """), readOnlyLocal),
             new(KernelMcpToolNames.UserAsk, "Suspend and ask the human user one or more structured multiple-choice questions.",
                 Schema(KernelMcpReportSupport.UserAskSchemaJson), localWrite),
             new(KernelMcpToolNames.MailList, "List cross-track mails delivered to this track.",
@@ -251,8 +258,13 @@ public static class KernelMcpCatalog
                 Schema(KernelMcpReportSupport.TerminalReadSchemaJson), readOnlyOpenWorld),
             new(KernelMcpToolNames.TerminalInput, "Send text, keys, paste, or submit action to a terminal.",
                 Schema(KernelMcpReportSupport.TerminalInputSchemaJson), openWorldDestructive),
-            new(KernelMcpToolNames.FlowRead, "Read the current Flow revision and Host file path (Lead only). Use format 'summary' (default) for live status, 'spec' for the committed JSON to edit, or 'full' for both with prompts and gate output.",
-                Schema("""{"type":"object","additionalProperties":false,"properties":{"format":{"type":"string","enum":["summary","spec","full"]}}}"""), readOnlyLocal),
+            new(KernelMcpToolNames.FlowRead, "Read the current Flow revision and Host file path (Lead only). Use format 'summary' (default) for live status, 'spec' for the committed JSON to edit, or 'full' for both with prompts and gate output. Archived nodes are included by default in full only. Override with includeArchived.",
+                Schema("""
+                {"type":"object","additionalProperties":false,"properties":{
+                  "format":{"type":"string","enum":["summary","spec","full"]},
+                  "includeArchived":{"type":"boolean"}
+                }}
+                """), readOnlyLocal),
             new(KernelMcpToolNames.FlowCommit,
                 "Validate and commit a flow JSON draft supplied as content or read from the Host's flow.json (Lead only).\n" +
                 "Cheatsheet:\n" +
@@ -318,6 +330,7 @@ public static class KernelMcpCatalog
                   "beforeId":{"type":"integer","description":"Read history items older than this item ID."},
                   "afterId":{"type":"integer","description":"Read history items newer than this item ID, or omit to page backward from the latest items."},
                   "limit":{"type":"integer","minimum":1,"maximum":100,"description":"Maximum history items to return, defaulting to 20."},
+                  "kinds":{"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":"Filter history by item kind, for example user, assistant_text, or turn_outcome."},
                   "activityTurnId":{"type":"string","description":"ID of the active turn whose activity you last observed."},
                   "afterSequence":{"type":"integer","minimum":0,"description":"Last activity sequence observed for activityTurnId, used to request incremental updates."},
                   "waitMs":{"type":"integer","minimum":0,"maximum":10000,"description":"Wait up to this many milliseconds for a relevant update when the current state permits waiting."}
@@ -515,8 +528,10 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.TaskList:
             {
+                RejectUnknownArgs(args, ToolSchema(toolName));
+                var query = KernelMcpReadProjections.ParseTaskListArgs(args);
                 var tasks = await kernel.ListTasksAsync(caller.TrackId, ct).ConfigureAwait(false);
-                return JsonHelpers.ToElement(tasks);
+                return KernelMcpReadProjections.ProjectTasks(tasks, query);
             }
 
             case KernelMcpToolNames.UserAsk:
@@ -565,7 +580,7 @@ public static class KernelMcpDispatcher
             {
                 var sessions = await kernel.ListSessionsAsync(caller.TrackId,
                     ParseToolArgs<SessionListFilter>(args, toolName), authorization, ct).ConfigureAwait(false);
-                return JsonHelpers.ToElement(SlimSessionList(sessions));
+                return JsonHelpers.ToElement(KernelMcpReadProjections.SlimSessionList(sessions));
             }
 
             case KernelMcpToolNames.SessionCreate:
@@ -583,9 +598,11 @@ public static class KernelMcpDispatcher
                 var query = new SessionReadQuery(IntegerArg(args, "afterId", 0, long.MaxValue) ?? 0,
                     IntegerArg(args, "beforeId", 0, long.MaxValue), (int)(IntegerArg(args, "limit", 1, 100) ?? 20),
                     !args.TryGetProperty("afterId", out _), OptionalTypedStringArg(args, ["activityTurnId"]),
-                    IntegerArg(args, "afterSequence", 0, long.MaxValue), (int)(IntegerArg(args, "waitMs", 0, 10000) ?? 0));
-                return JsonHelpers.ToElement(await kernel.GetSessionItemsAsync(RequireStringArg(args, ["sessionId"]),
-                    query, authorization, ct).ConfigureAwait(false));
+                    IntegerArg(args, "afterSequence", 0, long.MaxValue), (int)(IntegerArg(args, "waitMs", 0, 10000) ?? 0),
+                    KernelMcpReadProjections.ReadSessionKinds(args));
+                var page = await kernel.GetSessionItemsAsync(RequireStringArg(args, ["sessionId"]),
+                    query, authorization, ct).ConfigureAwait(false);
+                return JsonHelpers.ToElement(KernelMcpReadProjections.SlimSessionRead(page));
             }
 
             case KernelMcpToolNames.SessionUpdate:
@@ -650,19 +667,9 @@ public static class KernelMcpDispatcher
             case KernelMcpToolNames.FlowRead:
             {
                 RejectUnknownArgs(args, ToolSchema(toolName));
-                var format = args.TryGetProperty("format", out var value)
-                    ? (value.ValueKind == JsonValueKind.String ? value.GetString() : null)
-                    : "summary";
-                if (format is not ("summary" or "spec" or "full"))
-                    throw KernelException.InvalidArgument("Argument 'format' must be one of: summary, spec, full.");
-
+                var (format, includeArchived) = KernelMcpReadProjections.ParseFlowReadArgs(args);
                 var snapshot = await kernel.GetTrackFlowAsync(caller.TrackId, ct, authorization).ConfigureAwait(false);
-                return format switch
-                {
-                    "summary" => JsonHelpers.ToElement(new { snapshot.FlowRev, FlowPath = snapshot.FilePath, Projection = SlimFlowProjection(snapshot.Projection) }),
-                    "spec" => JsonHelpers.ToElement(new { snapshot.FlowRev, FlowPath = snapshot.FilePath, snapshot.Spec }),
-                    _ => JsonHelpers.ToElement(new { snapshot.FlowRev, FlowPath = snapshot.FilePath, snapshot.Spec, snapshot.Projection })
-                };
+                return KernelMcpReadProjections.ProjectFlow(snapshot, format, includeArchived);
             }
 
             case KernelMcpToolNames.FlowCommit:
@@ -688,7 +695,7 @@ public static class KernelMcpDispatcher
                     res.FlowRev,
                     res.Plan,
                     res.Diagnostics,
-                    Flow = new { res.Flow.Rev, res.Flow.FilePath, Nodes = SlimFlowNodes(res.Flow.Nodes) }
+                    Flow = new { res.Flow.Rev, res.Flow.FilePath, Nodes = KernelMcpReadProjections.SlimFlowNodes(res.Flow.Nodes) }
                 });
             }
 
@@ -834,34 +841,6 @@ public static class KernelMcpDispatcher
             throw KernelException.InvalidArgument($"'{name}' must be an integer between {min} and {max}.");
         return number;
     }
-
-    private static IReadOnlyList<SessionSummaryDto> SlimSessionList(IReadOnlyList<SessionSummaryDto> sessions) =>
-        sessions.Select(summary => summary with
-        {
-            Session = summary.Session with { SystemPrompt = null },
-            LastTurn = summary.LastTurn is { } lastTurn ? lastTurn with
-            {
-                Input = JsonHelpers.EmptyObject,
-                ErrorText = KernelMcpReportSupport.BoundMcpSummary(lastTurn.ErrorText)
-            } : null
-        }).ToArray();
-
-    private static FlowProjectionDto SlimFlowProjection(FlowProjectionDto projection) => projection with
-    {
-        Nodes = SlimFlowNodes(projection.Nodes),
-        Archived = projection.Archived.Select(archived => archived with
-        {
-            OutcomeSummary = KernelMcpReportSupport.BoundMcpSummary(archived.OutcomeSummary)
-        }).ToArray()
-    };
-
-    private static IReadOnlyList<FlowNodeProjectionDto> SlimFlowNodes(IReadOnlyList<FlowNodeProjectionDto> nodes) =>
-        nodes.Select(node => node with
-        {
-            Prompt = null,
-            OutcomeSummary = KernelMcpReportSupport.BoundMcpSummary(node.OutcomeSummary),
-            Gates = node.Gates.Select(gate => gate with { Output = null }).ToArray()
-        }).ToArray();
 
     private static JsonElement ToolSchema(string toolName) =>
         KernelMcpCatalog.GetAllTools().Single(tool => tool.Name == toolName).InputSchema;

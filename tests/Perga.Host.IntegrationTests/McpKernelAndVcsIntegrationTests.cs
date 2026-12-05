@@ -329,7 +329,8 @@ public sealed class McpKernelAndVcsIntegrationTests
             new("work-cancel", new("run", Prompt: "Draft task to cancel", Access: "read_only"),
                 When: new(At: "2099-01-01T00:00:00Z")));
 
-        var (taskListText, taskListErr) = await CallToolAsync(cluster, "/mcp/kernel", leadToken, KernelMcpToolNames.TaskList, new { }, ct);
+        var (taskListText, taskListErr) = await CallToolAsync(cluster, "/mcp/kernel", leadToken, KernelMcpToolNames.TaskList,
+            new { taskKey = "work-1", detail = "full" }, ct);
         Assert.False(taskListErr);
         Assert.Contains("\"access\":\"read_write\"", taskListText, StringComparison.Ordinal);
 

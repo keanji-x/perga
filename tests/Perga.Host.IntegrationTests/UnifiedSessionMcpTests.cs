@@ -24,6 +24,87 @@ public sealed class UnifiedSessionMcpTests
     private static readonly InteropPrincipal Human = new InteropPrincipal.Human();
 
     [Fact]
+    public async Task SessionReadFiltersSqliteHistoryBeforeApplyingCursorsAndLimits()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var (_, lead) = await host.CreateTrackAsync();
+        var caller = await kernel.OpenMcpCallerAsync(lead, ct);
+        var child = await Success<SessionCreationReceipt>(host, caller.Token, KernelMcpToolNames.SessionCreate,
+            new { title = "History" }, ct);
+        var sessionId = child.Session.Id;
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var payload = JsonSerializer.SerializeToElement(new { v = 1 });
+        var items = new[] { "tool_call", "assistant_text", "tool_result", "turn_outcome", "assistant_text", "tool_result" };
+        var now = child.Session.CreatedAtMs;
+        var turn = new SessionTurnDto("history-turn", sessionId, 1, child.Session.Epoch, "user",
+            payload, "completed", null, null, now, now);
+        var (_, ids) = await store.RecordTurnAndItemsWithIdsAsync(turn,
+            items.Select(kind => new SessionItemDto(0, sessionId, turn.Id, kind, payload, now)).ToArray(),
+            updatedSession: null, ct);
+        var kinds = new[] { "assistant_text", "turn_outcome" };
+
+        var latest = await Read(new { sessionId, kinds, limit = 2 });
+        Assert.Equal([ids[3], ids[4]], latest.Items.Select(item => item.Id));
+        Assert.True(latest.HasMoreBefore);
+
+        var older = await Read(new { sessionId, kinds, limit = 1, beforeId = latest.Items[0].Id });
+        Assert.Equal(ids[1], Assert.Single(older.Items).Id);
+        Assert.False(older.HasMoreBefore);
+
+        var newer = await Read(new { sessionId, kinds, limit = 2, afterId = ids[1] });
+        Assert.Equal([ids[3], ids[4]], newer.Items.Select(item => item.Id));
+        Assert.False(newer.HasMoreBefore);
+        var unfiltered = await Read(new { sessionId, limit = 1 });
+        Assert.Equal(ids[5], Assert.Single(unfiltered.Items).Id);
+
+        await Error(host, caller.Token, KernelMcpToolNames.SessionRead,
+            new { sessionId, kinds = Array.Empty<string>() }, "invalid_argument", ct);
+        await Error(host, caller.Token, KernelMcpToolNames.SessionRead,
+            new { sessionId, kinds = new[] { "" } }, "invalid_argument", ct);
+
+        Task<SessionItemsPageDto> Read(object args) =>
+            Success<SessionItemsPageDto>(host, caller.Token, KernelMcpToolNames.SessionRead, args, ct);
+    }
+
+    [Fact]
+    public async Task SessionReadKeepsCoalescedTextAndToolProgressDuringActiveTurn()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var (trackId, lead) = await host.CreateTrackAsync();
+        var caller = await kernel.OpenMcpCallerAsync(lead, ct);
+        host.AgentRuntime.SetTurnHandler(WithActivity);
+        var worker = await FlowFixture.StartWorkerAsync(kernel, trackId, "activity", "Observe live progress", ct);
+        var sessionId = worker.Session.Id;
+        var full = await WaitPage(kernel, sessionId,
+            page => page.Activity?.Events.Any(evt => evt.Kind == KernelEventKinds.SessionToolProgress) == true, ct);
+        var page = await Success<SessionItemsPageDto>(host, caller.Token, KernelMcpToolNames.SessionRead, new { sessionId }, ct);
+
+        Assert.NotEmpty(full.ActiveTurn!.Input.EnumerateObject());
+        Assert.Empty(page.ActiveTurn!.Input.EnumerateObject());
+        Assert.Equal(full.ActiveTurn.Id, page.ActiveTurn.Id);
+        Assert.Equal("Working", page.Activity!.Text);
+        Assert.Equal(full.Activity!.Sequence, page.Activity.Sequence);
+        Assert.Contains(full.Activity.Events, evt => evt.Kind == KernelEventKinds.SessionTextDelta);
+        Assert.Contains(full.Activity.Events, evt => evt.Kind == KernelEventKinds.SessionThinkingDelta);
+        Assert.Equal(KernelEventKinds.SessionToolProgress, Assert.Single(page.Activity.Events).Kind);
+
+        static async IAsyncEnumerable<UnifiedAgentEvent> WithActivity(HarnessLaunchSpec spec, TurnInput input,
+            [EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new UnifiedAgentEvent.ThinkingDelta("Planning");
+            yield return new UnifiedAgentEvent.TextDelta("Working");
+            yield return new UnifiedAgentEvent.ToolCallStarted("read", "perga:task_list", JsonSerializer.SerializeToElement(new { }));
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+    }
+
+    [Fact]
     public async Task BackgroundRuntimeWritesTranscriptAndGovernanceThroughHost()
     {
         await using var host = new PergaHostTestCluster();
