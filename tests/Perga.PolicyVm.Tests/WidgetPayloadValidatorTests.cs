@@ -68,6 +68,23 @@ public sealed class WidgetPayloadValidatorTests
     }
 
     [Theory]
+    [InlineData("pinned")]
+    [InlineData("topics")]
+    public void MemoryWidgetsRequireADefinedTemplateView(string view)
+    {
+        using var document = JsonDocument.Parse($$"""{"use":"builtin:memory","view":"{{view}}"}""");
+        Assert.True(WidgetPayloadValidator.TryValidatePayload(document.RootElement, out var use, out var actualView, out var error), error);
+        Assert.Equal(view, actualView);
+        Assert.Empty(WidgetPayloadValidator.ValidateReferences(use, actualView, [view], null));
+        Assert.Equal("unknown_widget_view", Assert.Single(
+            WidgetPayloadValidator.ValidateReferences(use, actualView, [], null)).Code);
+    }
+
+    [Theory]
+    [InlineData("""{"use":"builtin:memory"}""")]
+    [InlineData("""{"use":"builtin:memory","view":"other"}""")]
+    [InlineData("""{"use":"builtin:memory","view":"pinned","data":{}}""")]
+    [InlineData("""{"use":"builtin:memory","from":"data:entries","columns":[{"key":"title","label":"Title"}]}""")]
     [InlineData("""{"use":"builtin:metrics"}""")]
     [InlineData("""{"use":"builtin:table","view":null,"data":{}}""")]
     [InlineData("""{"use":"builtin:list","view":"overview","data":{"items":[]}}""")]

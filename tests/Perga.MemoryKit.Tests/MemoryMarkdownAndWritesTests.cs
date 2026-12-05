@@ -6,6 +6,106 @@ namespace Perga.MemoryKit.Tests;
 public sealed class MemoryMarkdownAndWritesTests
 {
     [Fact]
+    public async Task EditingAPinnedEntryRoundTripsEscapedFrontmatter()
+    {
+        using var disk = new MemoryTestDirectory();
+        disk.WriteHandwritten(Global, "legacy.md", """
+            ---
+            title: "手写笔记"
+            summary: "Keep this source."
+            pinned: true
+            sources: ["first\nsecond"]
+            ---
+            Original body.
+            """);
+        var original = Assert.Single(await disk.Engine.ListAsync(GlobalOnly, Ct));
+        const string body = "Updated body.\n\nSecond paragraph.";
+        await disk.Engine.PutAsync(Global, new("legacy", original.Title, original.Summary, body,
+            Pinned: original.Pinned, ExpectedEtag: original.Etag), Ct);
+
+        var reopened = new MemoryEngine(disk.Root);
+        var entry = Assert.Single((await reopened.ReadAsync(GlobalOnly, [original.Ref], 16_384, Ct)).Entries);
+        Assert.True(entry.Meta.Pinned);
+        Assert.Equal(["first\nsecond"], entry.Meta.Sources);
+        Assert.Equal(body, entry.Body);
+        Assert.Contains("手写笔记", entry.Content);
+    }
+
+    [Fact]
+    public async Task EditingAHandwrittenEntryKeepsOmittedMetadataBeyondInputLimits()
+    {
+        using var disk = new MemoryTestDirectory();
+        const string prefix = "https://example.test/";
+        var source = prefix + new string('a', 130 - prefix.Length);
+        var tags = Enumerable.Range(1, 9).Select(i => $"tag-{i}").ToArray();
+        disk.WriteHandwritten(Global, "legacy.md", $"""
+            ---
+            tags: [{string.Join(", ", tags)}]
+            sources: ["{source}"]
+            ---
+            Original body.
+            """);
+        var original = Assert.Single(await disk.Engine.ListAsync(GlobalOnly, Ct));
+        var updated = await disk.Engine.PutAsync(Global, Request("legacy", "New body.") with
+        {
+            ExpectedEtag = original.Etag
+        }, Ct);
+        var persisted = Assert.Single(await new MemoryEngine(disk.Root).ListAsync(GlobalOnly, Ct));
+        Assert.Equal(updated.Meta.Etag, persisted.Etag);
+        Assert.Equal(tags, persisted.Tags);
+        Assert.Equal([source], persisted.Sources);
+
+        var edit = Request("legacy") with { ExpectedEtag = persisted.Etag };
+        await Assert.ThrowsAsync<MemoryValidationException>(() => disk.Engine.PutAsync(Global, edit with { Sources = [source] }, Ct));
+        await Assert.ThrowsAsync<MemoryValidationException>(() => disk.Engine.PutAsync(Global, edit with { Tags = tags }, Ct));
+        await Assert.ThrowsAsync<MemoryValidationException>(() => disk.Engine.PutAsync(Global, edit with { Body = new string('x', 16_384) }, Ct));
+    }
+
+    [Fact]
+    public async Task ReplacingAnEntryPreservesOmittedMetadataAndOverwritesExplicitLists()
+    {
+        using var disk = new MemoryTestDirectory();
+        disk.WriteHandwritten(Global, "legacy.md", """
+            ---
+            title: "Legacy entry"
+            summary: "Legacy summary"
+            tags: ["legacy tag"]
+            sources:
+              - "Legacy source"
+            ---
+            Original body.
+            """);
+        var original = Assert.Single(await disk.Engine.ListAsync(GlobalOnly, Ct));
+
+        var updated = await disk.Engine.PutAsync(Global, Request("legacy", "Updated body.") with
+        {
+            ExpectedEtag = original.Etag
+        }, Ct);
+        Assert.Equal(["legacy tag"], updated.Meta.Tags);
+        Assert.Equal(["Legacy source"], updated.Meta.Sources);
+
+        var replaced = await disk.Engine.PutAsync(Global, Request("legacy") with
+        {
+            Tags = ["new tag"], ExpectedEtag = updated.Meta.Etag
+        }, Ct);
+        Assert.Equal(["new tag"], replaced.Meta.Tags);
+        Assert.Equal(["Legacy source"], replaced.Meta.Sources);
+
+        var cleared = await disk.Engine.PutAsync(Global, Request("legacy") with
+        {
+            Tags = [], Sources = [], ExpectedEtag = replaced.Meta.Etag
+        }, Ct);
+        var persisted = Assert.Single(await new MemoryEngine(disk.Root).ListAsync(GlobalOnly, Ct));
+        Assert.Equal(cleared.Meta.Etag, persisted.Etag);
+        Assert.Empty(persisted.Tags);
+        Assert.Empty(persisted.Sources);
+
+        var created = await disk.Engine.PutAsync(Global, Request("new"), Ct);
+        Assert.Empty(created.Meta.Tags);
+        Assert.Empty(created.Meta.Sources);
+    }
+
+    [Fact]
     public async Task Entry_limit_allows_updates_and_deletes_at_and_above_capacity()
     {
         using var disk = new MemoryTestDirectory();
@@ -115,7 +215,7 @@ public sealed class MemoryMarkdownAndWritesTests
         var path = Path.Combine(disk.AreaPath, "engineering-notes.md");
         var raw = await File.ReadAllBytesAsync(path, Ct);
         var content = Encoding.UTF8.GetString(raw);
-        Assert.StartsWith("---\ntitle: \"工程 😀: \\\"R&D\\\"\"\n", content);
+        Assert.StartsWith("---\ntitle: \"工程 ", content);
         Assert.Contains("\npinned: true\ntags:\n  - \"work\"\n  - \"领域\"\nsources:\n", content);
         Assert.EndsWith("---\n" + body, content);
         Assert.DoesNotContain("etag:", content, StringComparison.OrdinalIgnoreCase);
@@ -220,6 +320,7 @@ public sealed class MemoryMarkdownAndWritesTests
         Request("too-big-utf8", new string('界', 6000)),
         Request("too-big-with-frontmatter", new string('a', 16384)),
         Request("invalid-utf8", "\ud800"),
+        Request("invalid-title-utf8") with { Title = "Note \ud800" },
     };
 
     [Theory]

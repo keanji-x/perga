@@ -1,7 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Perga.Contracts;
+using Perga.Kernel.Events;
 using Perga.Kernel.Internal;
 using Perga.Kernel.Ports;
 using Perga.Kernel.Templates;
+using Perga.PolicyVm;
+using Perga.ReportDoc;
 
 namespace Perga.Kernel.Actors;
 
@@ -46,24 +51,57 @@ public sealed partial class TrackActor
         EnqueueAsync(async _ =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
-            if (_memoryBinding is null)
-                throw KernelException.Forbidden("This Track is not bound to a Memory scope.");
-            var policy = MemoryTemplate.Resolve(_templateCatalog);
-            var alreadyBound = _track.TemplateId == MemoryTemplate.Id;
-            if (alreadyBound && _templateSnapshotSource == policy.JsSource) return _track;
-
-            var leadId = _track.LeadSessionId
-                ?? throw KernelException.PreconditionFailed("The Memory Planner Track needs a Lead conversation.");
-            var next = _track with
-            {
-                TemplateId = policy.TemplateId,
-                TemplateInputs = JsonHelpers.EmptyObject,
-                UpdatedAtMs = NowMs()
-            };
-            var report = alreadyBound ? null : PrepareTemplateReportSeedCore(next, policy, null, leadId, preserveExisting: true);
-            return (await ApplyTemplateBindingCoreAsync(next, policy, false, ct, null, "preserve", [], report, null)
-                .ConfigureAwait(false)).Track;
+            return await EnsureMemoryTemplateCoreAsync(ct).ConfigureAwait(false);
         }, ct);
+
+    private async Task<TrackDto> EnsureMemoryTemplateCoreAsync(CancellationToken ct)
+    {
+        if (_memoryBinding is null)
+            throw KernelException.Forbidden("This Track is not bound to a Memory scope.");
+        var policy = MemoryTemplate.Resolve(_templateCatalog);
+        var alreadyBound = _track.TemplateId == MemoryTemplate.Id;
+        if (alreadyBound && _templateSnapshotSource == policy.JsSource) return _track;
+
+        var leadId = _track.LeadSessionId
+            ?? throw KernelException.PreconditionFailed("The Memory Planner Track needs a Lead conversation.");
+        var next = _track with
+        {
+            TemplateId = policy.TemplateId,
+            TemplateInputs = JsonHelpers.EmptyObject,
+            UpdatedAtMs = NowMs()
+        };
+        var report = alreadyBound ? null : PrepareTemplateReportSeedCore(next, policy, null, leadId, preserveExisting: true);
+        if (alreadyBound && UpgradeMemoryReportCore() is { NextDocument: var document, Changes: var changes })
+        {
+            var evt = new EventEnvelopeDto(null, next.AreaId, TrackId, KernelEventKinds.ReportUpdated,
+                JsonHelpers.ToElement(new { document.DocRev, document.Summary, changes }), next.UpdatedAtMs);
+            report = new(document, _reportEngine.CompressZstd(document.Blocks), leadId, evt) { RequireBlankReport = false };
+        }
+        return (await ApplyTemplateBindingCoreAsync(next, policy, false, ct, null, "preserve", [], report, null)
+            .ConfigureAwait(false)).Track;
+    }
+
+    private ReportCommitResult? UpgradeMemoryReportCore()
+    {
+        var current = _reports.Document;
+        var blocks = current.Blocks.ToArray();
+        var changes = new List<BlockChangeRecord>();
+        for (var i = 0; i < blocks.Length; i++)
+        {
+            var block = blocks[i];
+            if (block.Kind != ReportBlockKind.Widget || ReportWidgetValidator.ExtractPayload(block) is not { } payload ||
+                !WidgetPayloadValidator.TryValidatePayload(payload, out var use, out var view, out _) ||
+                use != "./widgets/entries.html" || view is not ("pinned" or "topics"))
+                continue;
+
+            var updated = JsonObject.Create(payload)!;
+            updated["use"] = "builtin:memory";
+            var next = block with { Rev = checked(block.Rev + 1), Markdown = null, Payload = JsonSerializer.SerializeToElement(updated) };
+            blocks[i] = next;
+            changes.Add(new(block.Id, block.Kind, block.Rev, next.Rev, i, false));
+        }
+        return changes.Count == 0 ? null : new(current with { DocRev = checked(current.DocRev + 1), Blocks = blocks }, changes);
+    }
 
     private void RequireMutableTemplateCore()
     {

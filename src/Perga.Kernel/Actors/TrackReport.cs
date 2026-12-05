@@ -84,7 +84,7 @@ public sealed partial class TrackActor
                 await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
                 actor.RequireSessionCore(authorization.SessionId);
                 var result = ReadReportCore();
-                var views = result.Blocks.Any(b => b.Kind == ReportBlockKind.Widget)
+                var views = actor._memoryBinding is null && result.Blocks.Any(b => b.Kind == ReportBlockKind.Widget)
                     ? await actor.GetTemplateViewsCoreAsync(ct).ConfigureAwait(false)
                     : null;
                 var response = KernelMcpReportSupport.FormatReportReadResponse(

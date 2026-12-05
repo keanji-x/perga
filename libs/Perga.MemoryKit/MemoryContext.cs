@@ -56,11 +56,8 @@ internal static class MemoryContext
             sourceEntryCount, sourceEntryCount - files.Count);
     }
 
-    private static Line RenderIndex(MemoryEntryMeta meta)
-    {
-        var tags = meta.Tags.Count > 0 ? $" [{string.Join(", ", meta.Tags)}]" : "";
-        return new Line(meta.Ref.Kind, $"{meta.Ref} — {meta.Summary}{tags}\n");
-    }
+    private static Line RenderIndex(MemoryEntryMeta meta) =>
+        new(meta.Ref.Kind, $"{meta.Ref} — {meta.Summary}\n");
 
     private static List<Line> Fit(IEnumerable<Line> lines, int limit, out int remaining)
     {

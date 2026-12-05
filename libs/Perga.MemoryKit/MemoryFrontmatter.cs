@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace Perga.MemoryKit;
@@ -7,6 +8,11 @@ namespace Perga.MemoryKit;
 // Accept common handwritten forms as well as the quoted form produced here.
 internal sealed class MemoryFrontmatter
 {
+    private static readonly JsonSerializerOptions QuoteJsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     internal string? Title { get; private set; }
     internal string? Summary { get; private set; }
     internal bool Pinned { get; private set; }
@@ -40,8 +46,12 @@ internal sealed class MemoryFrontmatter
             output.Append("  - ").Append(Quote(value)).Append('\n');
     }
 
-    private static string Quote(string value) =>
-        "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    private static string Quote(string value)
+    {
+        // JSON serialization can replace an invalid surrogate before the file's strict UTF-8 check.
+        _ = MemoryMarkdown.Utf8.GetByteCount(value);
+        return JsonSerializer.Serialize(value, QuoteJsonOptions);
+    }
 
     internal static MemoryFrontmatter Read(string content, out string body)
     {

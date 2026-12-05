@@ -1,7 +1,11 @@
 import { useCallback, useState } from 'react';
+import { parse, sanitizeAstPolicy } from '../../fe/core/markdown/public.ts';
 import { ReportFlowBlock } from '../../fe/web/src/features/report/flow/public.tsx';
 import { EditorialChronicle } from '../../fe/web/src/features/report/editorial/chronicle.tsx';
+import { EditorialMemory } from '../../fe/web/src/features/report/editorial/memory.tsx';
 import pergaMarkUrl from '../../fe/web/src/ui/brand/perga-mark.svg';
+import { MarkdownBlocks } from '../../fe/web/src/ui/markdown/public.tsx';
+import { Prose, proseClasses } from '../../fe/web/src/ui/prose/public.tsx';
 import { WidgetFrame } from './WidgetFrame.tsx';
 import {
   DEV_DELIVERY_FLOW,
@@ -15,6 +19,14 @@ import {
 type TrackTab = 'walkthrough' | 'delivery' | 'invest';
 
 const INSTALL_COMMAND = 'curl -fsSL https://keanji-x.github.io/perga/install.sh | bash';
+
+function renderMemoryMarkdown(markdown: string) {
+  const parsed = parse(markdown);
+  return <Prose density="compact">{parsed.status === 'ready'
+    ? <MarkdownBlocks blocks={sanitizeAstPolicy(parsed.value, { rawHtml: 'drop' }).children}
+        presentation={{ classes: proseClasses }} />
+    : markdown}</Prose>;
+}
 
 const TRACK_TABS: ReadonlyArray<Readonly<{
   id: TrackTab;
@@ -80,11 +92,10 @@ export function App() {
   const handleWidgetIntent = useCallback((intent: Record<string, unknown>) => {
     if (intent.kind === 'open_file' && typeof intent.path === 'string') {
       showNotice(`Opens local file: ${intent.path}`);
-    } else if (intent.kind === 'open_track' && typeof intent.trackId === 'string') {
-      showNotice(`Opens source Track: ${intent.trackId}`);
     }
   }, [showNotice]);
 
+  const openMemorySource = (trackId: string) => showNotice(`Opens source Track: ${trackId}`);
   const currentTrack = TRACK_TABS.find((t) => t.id === trackTab) ?? TRACK_TABS[0];
 
   return (
@@ -301,21 +312,9 @@ export function App() {
               <span className="site-sheet-title">Project Memory</span>
               <span className="site-sheet-badge">PLAIN MARKDOWN · SHARED ACROSS ALL CLI WORKERS</span>
             </div>
-            <WidgetFrame
-              src="./widgets/entries.html"
-              title="Perga pinned project rule"
-              data={MEMORY_PINNED_DATA}
-              initialHeight={180}
-              onIntent={handleWidgetIntent}
-            />
+            <EditorialMemory payload={MEMORY_PINNED_DATA} renderMarkdown={renderMemoryMarkdown} onOpenTrack={openMemorySource} />
             <div className="site-memory-divider" />
-            <WidgetFrame
-              src="./widgets/entries.html"
-              title="Perga expandable project notes"
-              data={MEMORY_TOPICS_DATA}
-              initialHeight={148}
-              onIntent={handleWidgetIntent}
-            />
+            <EditorialMemory payload={MEMORY_TOPICS_DATA} renderMarkdown={renderMemoryMarkdown} onOpenTrack={openMemorySource} />
           </div>
         </section>
 

@@ -13,12 +13,17 @@ internal static class MemoryMarkdown
     internal const int MaxFileBytes = 16 * 1024;
     internal static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    internal static (byte[] Bytes, MemoryFile File) Prepare(MemoryRef reference, MemoryPutRequest request)
+    internal static (byte[] Bytes, MemoryFile File) Prepare(
+        MemoryRef reference, MemoryPutRequest request, bool validateTags, bool validateSources)
     {
         var title = RequireLine(request.Title, "Title", 80);
         var summary = RequireLine(request.Summary, "Summary", 140);
-        var tags = NormalizeTags(ValidateList(request.Tags, "Tags", 8, 32, nonEmpty: true));
-        var sources = ValidateList(request.Sources, "Sources", 16, 128, nonEmpty: false);
+        var tags = validateTags
+            ? NormalizeTags(ValidateList(request.Tags, "Tags", 8, 32, nonEmpty: true))
+            : request.Tags ?? [];
+        var sources = validateSources
+            ? ValidateList(request.Sources, "Sources", 16, 128, nonEmpty: false)
+            : request.Sources ?? [];
         if (request.Body is null)
             throw new MemoryValidationException("A Markdown body is required.");
 

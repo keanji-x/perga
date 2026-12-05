@@ -51,10 +51,15 @@ const FILE_EXTENSION_PATTERN = /\.[A-Za-z0-9]{1,12}$/;
 const EMPTY_REFS: readonly PergaRef[] = Object.freeze([]);
 const DEFAULT_MAX_QUOTE_LENGTH = 160;
 
+function normalizeRefText(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
 export function compactRefQuote(raw: string, maxLength = DEFAULT_MAX_QUOTE_LENGTH): string {
-  const normalized = raw.replace(/\s+/g, ' ').trim();
-  if (normalized.length <= maxLength) return normalized;
-  return `${normalized.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
+  const normalized = normalizeRefText(raw);
+  const chars = Array.from(normalized);
+  if (chars.length <= maxLength) return normalized;
+  return `${chars.slice(0, Math.max(1, maxLength - 1)).join('').trimEnd()}…`;
 }
 
 export function parseReportShorthandLink(destination: string): Readonly<{ blockId: string }> | null {
@@ -138,6 +143,8 @@ export function formatPergaRefDestination(ref: PergaRef): string {
 export function pergaRefKey(ref: PergaRef): string {
   const dest = formatPergaRefDestination(ref);
   const quote = 'quote' in ref && ref.quote !== undefined ? compactRefQuote(ref.quote) : '';
+  const heading = ref.kind === 'report' && ref.heading !== undefined ? normalizeRefText(ref.heading) : '';
+  if (heading !== '') return JSON.stringify([ref.kind, dest, quote, heading]);
   return `${ref.kind}:${dest}:${quote}`;
 }
 

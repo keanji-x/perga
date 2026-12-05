@@ -51,6 +51,10 @@ const projectedWidgetSchema = z.strictObject({
 }).superRefine(({ use, view }, ctx) => {
   if (use === 'builtin:flow') {
     if (view !== 'flow') ctx.addIssue({ code: 'custom', path: ['view'], message: 'Expected view flow' });
+  } else if (use === 'builtin:memory') {
+    if (view !== 'pinned' && view !== 'topics') {
+      ctx.addIssue({ code: 'custom', path: ['view'], message: 'Expected view pinned or topics' });
+    }
   } else if (!INLINE_WIDGET_USES.some((builtin) => builtin === use) && !isHtmlWidget(use)) {
     ctx.addIssue({ code: 'custom', path: ['use'], message: 'Expected a supported built-in or ./widgets/*.html' });
   }

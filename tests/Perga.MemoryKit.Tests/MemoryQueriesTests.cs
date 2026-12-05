@@ -183,7 +183,10 @@ public sealed class MemoryQueriesTests
         var globalBytes = borrowing == MemoryScopeKind.Global ? 1600 : 400;
         await WritePin(Area, "shared", areaBytes);
         await WritePin(Global, "shared", globalBytes);
-        await disk.Engine.PutAsync(Area, Request("topic") with { Summary = "Area form", Tags = ["First", "Other"] }, Ct);
+        await disk.Engine.PutAsync(Area, Request("topic") with
+        {
+            Summary = "Area form", Tags = ["First", "Other"], Sources = ["internal source"]
+        }, Ct);
         await disk.Engine.PutAsync(Global, Request("topic") with { Summary = "Global form" }, Ct);
         var snapshot = await disk.Engine.GetContextSnapshotAsync("work", new MemoryContextBudget(), Ct);
 
@@ -195,7 +198,7 @@ public sealed class MemoryQueriesTests
         Assert.StartsWith("<memory_context>\nCurrent Area takes precedence over Global.\n", snapshot.Content);
         Assert.EndsWith("</memory_context>\n", snapshot.Content);
         Assert.Equal(areaBytes + globalBytes, Bytes(Section(snapshot.Content, "## Pinned\n", "## Topic Index\n")));
-        Assert.Equal("area/topic — Area form [first, other]\nglobal/topic — Global form\n",
+        Assert.Equal("area/topic — Area form\nglobal/topic — Global form\n",
             Section(snapshot.Content, "## Topic Index\n", "</memory_context>\n"));
         Assert.True(snapshot.Content.IndexOf("### area/shared", StringComparison.Ordinal)
             < snapshot.Content.IndexOf("### global/shared", StringComparison.Ordinal));
@@ -208,7 +211,10 @@ public sealed class MemoryQueriesTests
         {
             var reference = new MemoryRef(scope.Kind, key);
             var body = new string('x', byteCount - Bytes($"### {reference} — Title\n界\n")) + "界\n";
-            await disk.Engine.PutAsync(scope, Request(key, body) with { Pinned = true }, Ct);
+            await disk.Engine.PutAsync(scope, Request(key, body) with
+            {
+                Pinned = true, Tags = ["hidden-pin-tag"], Sources = ["hidden-pin-source"]
+            }, Ct);
         }
     }
 

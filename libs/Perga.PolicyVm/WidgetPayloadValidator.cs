@@ -44,7 +44,7 @@ public static partial class WidgetPayloadValidator
         }
 
         error = "Invalid 'use'. Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, or ./widgets/*.html.";
-        if (use != "builtin:flow" && !SupportsInlineData(use) && !IsHtmlAssetPath(use))
+        if (use is not ("builtin:flow" or "builtin:memory") && !SupportsInlineData(use) && !IsHtmlAssetPath(use))
         {
             return false;
         }
@@ -144,6 +144,12 @@ public static partial class WidgetPayloadValidator
             error = "Expected a non-empty 'view' string of at most 2048 characters.";
             if (!TryReadIdentifier(obj, "view", out view))
                 return false;
+
+            if (use == "builtin:memory")
+            {
+                error = "builtin:memory requires view 'pinned' or 'topics'.";
+                return view is "pinned" or "topics";
+            }
 
             error = "builtin:flow requires view 'flow'.";
             return use != "builtin:flow" || view == "flow";

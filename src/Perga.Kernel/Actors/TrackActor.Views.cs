@@ -19,6 +19,8 @@ public sealed partial class TrackActor
     private async Task<TemplateViewsProjection> GetTemplateViewsCoreAsync(CancellationToken ct)
     {
         await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+        if (_memoryBinding is not null)
+            await EnsureMemoryTemplateCoreAsync(ct).ConfigureAwait(false);
         var flow = await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false);
         var facts = BuildViewFactsCore(flow);
         TemplateViewsProjection projection;
@@ -79,6 +81,7 @@ public sealed partial class TrackActor
         long? expectedComputeRev, string? callerSessionId, InteropPrincipal.Session? authorization)
     {
         RequireMcpAuthorizationCore(authorization);
+        RequireMutableTemplateCore();
         if ((authorization?.SessionId ?? callerSessionId) is { } sessionId)
         {
             var caller = RequireGovernanceSessionCore(sessionId, KernelMcpToolNames.ComputeSet);

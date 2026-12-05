@@ -389,7 +389,6 @@ ${entries}
 function copyCanonicalAssetsAndBuildEditorialPages() {
   const assetCopies = [
     ['templates/equity-research/widgets/range-axis.html', 'widgets/range-axis.html'],
-    ['src/Perga.Kernel/Templates/Memory/widgets/entries.html', 'widgets/entries.html'],
     ['docs/assets/hero.png', 'assets/hero.png'],
     ['docs/assets/walkthrough.mp4', 'assets/walkthrough.mp4'],
     ['fe/web/src/ui/brand/perga-app.svg', 'favicon.svg'],

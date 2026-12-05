@@ -1,5 +1,6 @@
 import type { FlowProjection } from '../../fe/core/domain/report-flow.ts';
 import type { EditorialListItem } from '../../fe/core/domain/report-editorial.ts';
+import type { BuiltinMemoryView } from '../../fe/core/domain/report-memory.ts';
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -307,7 +308,7 @@ export const EQUITY_CHRONICLE_ITEMS: readonly EditorialListItem[] = [
   },
 ];
 
-export const MEMORY_PINNED_DATA = {
+export const MEMORY_PINNED_DATA: BuiltinMemoryView = {
   kind: 'pinned',
   entries: [
     {
@@ -322,7 +323,7 @@ export const MEMORY_PINNED_DATA = {
   ],
 };
 
-export const MEMORY_TOPICS_DATA = {
+export const MEMORY_TOPICS_DATA: BuiltinMemoryView = {
   kind: 'topics',
   entries: [
     {
