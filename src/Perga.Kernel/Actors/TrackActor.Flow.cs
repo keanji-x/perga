@@ -86,6 +86,7 @@ public sealed partial class TrackActor
 
             RequirePolicyAvailableCore();
             string? draftSha = null;
+            var expectedRev = expectedFlowRev;
             FlowSpecDto? parsedSpec;
             IReadOnlyList<FlowValidationErrorDto> errors;
             if (opsJson is { } patch)
@@ -93,7 +94,7 @@ public sealed partial class TrackActor
                 if (content is not null)
                     throw KernelException.InvalidArgument("'content' and 'ops' are mutually exclusive.");
                 draftSha = _track.FlowFileSha256;
-                (parsedSpec, errors) = BuildFlowPatchCore(patch, expectedFlowRev ??
+                (parsedSpec, errors) = BuildFlowPatchCore(patch, expectedRev ??
                     throw KernelException.InvalidArgument("'expectedFlowRev' is required when using 'ops'."));
             }
             else
@@ -105,9 +106,9 @@ public sealed partial class TrackActor
                 (parsedSpec, errors) = TrackFlowParser.Parse(rawText);
                 if (parsedSpec is not null)
                 {
-                    var expectedRev = expectedFlowRev ?? parsedSpec.Rev;
+                    expectedRev ??= parsedSpec.Rev;
                     if (expectedRev != _track.FlowRev)
-                        parsedSpec = ReconcileFlowDraftAfterGcCore(parsedSpec, expectedRev);
+                        parsedSpec = ReconcileFlowDraftAfterGcCore(parsedSpec, expectedRev.Value);
                 }
             }
 
@@ -117,7 +118,8 @@ public sealed partial class TrackActor
                     parsedSpec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(), _sessions,
                     _track.LeadSessionId, _policy, _policyVm, _track.TemplateInputs, _scheduleCronEvaluator, _timeProvider,
                     workerCatalog: await GetFlowWorkerCatalogCoreAsync(parsedSpec, _policy, _track.TemplateInputs, ct).ConfigureAwait(false),
-                    defaultProvider: GetDefaultProviderCore());
+                    defaultProvider: GetDefaultProviderCore(),
+                    allowArchivedReuse: expectedRev == _track.FlowRev && (opsJson is not null || parsedSpec.Rev == _track.FlowRev));
                 RequireMcpAuthorizationCore(authorization);
                 if (errors.Count == 0)
                 {
@@ -209,9 +211,10 @@ public sealed partial class TrackActor
         FlowSpecDto proposed, bool dryRun, string? sourceSha, CancellationToken ct,
         string? canceledTaskId = null, string? cancellationReason = null, InteropPrincipal.Session? authorization = null)
     {
+        var allTasks = _taskCoordinator.Snapshot();
         // A targeted cancellation commits the node's canceled flag. Normal GC can archive it later.
         var prunedIds = canceledTaskId is null
-            ? TrackFlowReconciler.ComputeGcEligibleNodeIds(proposed, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore())
+            ? TrackFlowReconciler.ComputeGcEligibleNodeIds(proposed, allTasks, CollectActiveFlowTaskIdsCore())
             : [];
         var plan = TrackFlowReconciler.ComputePlanDiff(_flowSpec, proposed, prunedIds);
         var nextSpec = new FlowSpecDto(
@@ -219,20 +222,20 @@ public sealed partial class TrackActor
             proposed.Nodes.Where(n => !prunedIds.Contains(n.Id)).ToArray(),
             FlowConstants.SchemaPointer);
         var canceledNodes = proposed.Nodes.Where(n => n.Canceled).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
-        var canceledRuns = _taskCoordinator.Snapshot().Where(t => canceledNodes.Contains(t.TaskKey) && _taskCoordinator.HasActiveRun(t.Id))
+        var canceledRuns = allTasks.Where(t => canceledNodes.Contains(t.TaskKey) && _taskCoordinator.HasActiveRun(t.Id))
             .Select(t => _taskCoordinator.GetActiveRun(t.Id)).ToArray();
         _taskCoordinator.RequireTasksOutsideVerification(canceledRuns, allowFailedSettlement: true);
 
         if (dryRun)
         {
             var preview = TrackFlowProjector.BuildProjection(
-                nextSpec, _flowFileStore.GetFlowFilePath(TrackId), _taskCoordinator.Snapshot(), _sessions,
+                nextSpec, _flowFileStore.GetFlowFilePath(TrackId), allTasks, _sessions,
                 await ListTrackSchedulesSafeCoreAsync(ct).ConfigureAwait(false), _activeWatches, InterpolateFlowTextCore);
             return (new FlowCommitResultDto(true, true, _track.FlowRev, plan, [], preview), Task.CompletedTask);
         }
 
         var now = NowMs();
-        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot());
+        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(allTasks);
         var proposedById = proposed.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         var activeIds = nextSpec.Nodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
         var archivedIds = _flowSpec.Nodes.Select(n => n.Id).Where(id => !activeIds.Contains(id)).Concat(prunedIds)
@@ -240,23 +243,21 @@ public sealed partial class TrackActor
         var upsertedTasks = new List<TaskDto>();
         foreach (var id in archivedIds)
         {
-            if (tasksByKey.TryGetValue(id, out var existingArchived))
+            if (tasksByKey.TryGetValue(id, out var existing) && existing.ArchivedAtMs is null)
             {
-                if (existingArchived.ArchivedAtMs is null)
-                {
-                    var archived = proposedById.TryGetValue(id, out var canceled) && canceled.Canceled
-                        ? TrackFlowReconciler.BuildOrUpdateTaskForNode(TrackId, canceled, existingArchived, now)
-                        : existingArchived;
-                    upsertedTasks.Add(TrackFlowReconciler.ArchiveTaskForGc(archived, now));
-                }
+                var archived = proposedById.TryGetValue(id, out var canceled) && canceled.Canceled
+                    ? TrackFlowReconciler.BuildOrUpdateTaskForNode(TrackId, canceled, existing, now)
+                    : existing;
+                upsertedTasks.Add(TrackFlowReconciler.ArchiveTaskForGc(archived, now));
             }
             else if (proposedById.TryGetValue(id, out var prunedNewNode))
             {
-                var created = TrackFlowReconciler.BuildOrUpdateTaskForNode(TrackId, prunedNewNode, null, now, ResolveFlowTaskAccessCore(prunedNewNode));
+                var created = CreateTaskForNode(prunedNewNode, existing);
                 upsertedTasks.Add(TrackFlowReconciler.ArchiveTaskForGc(created, now));
             }
         }
         var schedules = new List<TrackScheduleDto>();
+        var resetClockIds = new HashSet<string>(StringComparer.Ordinal);
         var canceledClocks = archivedIds.Select(FlowConstants.MakeScheduleId).ToList();
         var previousNodes = _flowSpec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
         foreach (var node in nextSpec.Nodes)
@@ -268,8 +269,10 @@ public sealed partial class TrackActor
             if (existing is not null && previous is not null &&
                 !TrackFlowValidator.WhenEquals(previous.When, node.When))
                 existing = existing with { Ready = false, TriggerRunKey = null };
-            var updated = TrackFlowReconciler.BuildOrUpdateTaskForNode(TrackId, node, existing, now, ResolveFlowTaskAccessCore(node), previous);
-            if (existing is not null && TaskSessionOwnership.OwnsSessionLifecycle(existing) &&
+            var updated = existing is not { ArchivedAtMs: null }
+                ? CreateTaskForNode(node, existing)
+                : TrackFlowReconciler.BuildOrUpdateTaskForNode(TrackId, node, existing, now, ResolveFlowTaskAccessCore(node), previous);
+            if (existing is { ArchivedAtMs: null } && TaskSessionOwnership.OwnsSessionLifecycle(existing) &&
                 TaskSessionOwnership.UsesBorrowedSession(updated))
             {
                 // Keep the old worker's durable ownership evidence when this node switches to borrowing.
@@ -280,9 +283,13 @@ public sealed partial class TrackActor
             upsertedTasks.Add(updated);
             var schedule = TrackFlowReconciler.BuildScheduleForNode(TrackId, node, now, _scheduleCronEvaluator, _timeProvider);
             if (schedule is not null)
+            {
+                if (existing?.ArchivedAtMs is not null)
+                    resetClockIds.Add(schedule.Id);
                 schedules.Add(node.Source == "template" && _policy is not null
                     ? TemplateFlow.ResolveClockText(schedule, _track with { UpdatedAtMs = now }, _policy, _policyVm)
                     : schedule);
+            }
             else
                 canceledClocks.Add(FlowConstants.MakeScheduleId(node.Id));
         }
@@ -292,7 +299,7 @@ public sealed partial class TrackActor
             var index = upsertedTasks.FindIndex(task => task.Id == canceledTaskId);
             if (index >= 0) upsertedTasks[index] = upsertedTasks[index] with { StatusDetail = cancellationReason };
         }
-        var events = await PersistFlowCoreAsync(nextSpec, sourceSha, upsertedTasks, schedules, canceledClocks, now, ct, authorization)
+        var events = await PersistFlowCoreAsync(nextSpec, sourceSha, upsertedTasks, schedules, canceledClocks, now, ct, authorization, resetClockIds)
             .ConfigureAwait(false);
         MarkSemanticFlowRevisionCore(nextSpec.Rev);
         var cleanup = BeginFlowCancellationCore(canceledRuns, canceledNodes);
@@ -305,6 +312,20 @@ public sealed partial class TrackActor
         await TryPokeLeadForPendingWakesCoreAsync().ConfigureAwait(false);
         var projection = await BuildFlowProjectionCoreAsync(CancellationToken.None).ConfigureAwait(false);
         return (new FlowCommitResultDto(true, false, _track.FlowRev, plan, [], projection), cleanup);
+
+        TaskDto CreateTaskForNode(FlowNodeSpecDto node, TaskDto? archived)
+        {
+            var created = TrackFlowReconciler.BuildOrUpdateTaskForNode(TrackId, node, null, now, ResolveFlowTaskAccessCore(node));
+            if (archived is null)
+                return created;
+
+            var blockId = FlowConstants.MakeBlockId(node.Id);
+            var nextGeneration = allTasks.Where(t => t.BlockId == blockId || t.TaskKey == node.Id)
+                .Select(t => t.Generation).DefaultIfEmpty(0).Max() + 1;
+            // Free the unique task key before the replacement upsert can delete the archived row.
+            upsertedTasks.Add(archived with { TaskKey = FlowConstants.MakeArchivedTaskKey(archived.Id) });
+            return created with { Generation = nextGeneration };
+        }
     }
 
     private Task BeginFlowCancellationCore(TrackTasks.ActiveTaskRunState[] runs, IEnumerable<string> nodeIds)
@@ -372,7 +393,8 @@ public sealed partial class TrackActor
         IReadOnlyList<string> canceledClocks,
         long now,
         CancellationToken ct,
-        InteropPrincipal.Session? authorization = null)
+        InteropPrincipal.Session? authorization = null,
+        IReadOnlySet<string>? resetClockIds = null)
     {
         // Persist the accepted source hash before projecting the canonical file. Hydration can
         // finish an interrupted write only while the file still contains those accepted bytes.
@@ -392,7 +414,7 @@ public sealed partial class TrackActor
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
         var settled = await _store.CommitTrackFlowAsync(nextTrack, _track.FlowRev, tasks, schedules, canceledClocks, events, ct,
             beforeWrite: CaptureMcpWriteFenceCore(authorization),
-            settlingTasks: _taskCoordinator.FlowSettlementsCore(tasks)).ConfigureAwait(false);
+            settlingTasks: _taskCoordinator.FlowSettlementsCore(tasks), resetClockIds: resetClockIds).ConfigureAwait(false);
         _track = nextTrack;
         _flowSpec = nextSpec;
         foreach (var task in tasks)
@@ -536,7 +558,7 @@ public sealed partial class TrackActor
             return false;
         }
 
-        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot());
+        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot(), includeArchived: false);
         var now = NowMs();
         var armedAny = false;
 
@@ -547,7 +569,7 @@ public sealed partial class TrackActor
                 continue;
             }
 
-            if (!tasksByKey.TryGetValue(node.Id, out var task) || task.ArchivedAtMs is not null)
+            if (!tasksByKey.TryGetValue(node.Id, out var task))
             {
                 continue;
             }

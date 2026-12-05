@@ -31,10 +31,10 @@ internal static class FlowFixture
     }
 
     internal static async Task<(AgentSessionDto Session, TaskDto Task)> StartWorkerAsync(IPergaKernel kernel,
-        string trackId, string id, string prompt, CancellationToken ct = default, string? role = null)
+        string trackId, string id, string prompt, CancellationToken ct = default, string? role = null, string? gate = null)
     {
         await AddAsync(kernel, trackId, new FlowNodeSpecDto(id,
-            new("run", Prompt: prompt, Access: "read_only", Role: role)));
+            new("run", Prompt: prompt, Access: "read_only", Role: role, Gate: gate)));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         while (true)

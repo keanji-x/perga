@@ -86,7 +86,8 @@ internal sealed class TrackUpdateRepository
         IReadOnlyList<EventEnvelopeDto> events,
         CancellationToken ct,
         Action? beforeWrite = null,
-        IReadOnlyDictionary<string, string?>? settlingTasks = null)
+        IReadOnlyDictionary<string, string?>? settlingTasks = null,
+        IReadOnlySet<string>? resetClockIds = null)
     {
         ArgumentNullException.ThrowIfNull(track);
         ArgumentNullException.ThrowIfNull(upsertedTasks);
@@ -100,7 +101,7 @@ internal sealed class TrackUpdateRepository
             {
                 beforeWrite?.Invoke();
                 var settled = await CommitTrackFlowInternalAsync(conn, tx, track, expectedFlowRev, upsertedTasks,
-                    activeFlowSchedules, canceledFlowScheduleIds, innerCt, settlingTasks: settlingTasks).ConfigureAwait(false);
+                    activeFlowSchedules, canceledFlowScheduleIds, innerCt, resetClockIds, settlingTasks).ConfigureAwait(false);
                 foreach (var evt in events)
                 {
                     await EventRepository.InsertEventInternalAsync(conn, tx, evt, innerCt).ConfigureAwait(false);

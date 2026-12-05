@@ -161,6 +161,10 @@ public sealed partial class TrackFlowTests
         var trackId = snapshot.Track.Id;
         await FlowFixture.AddAsync(ctx.Kernel, trackId, new FlowNodeSpecDto("finished", new("run", Cmd: "once")));
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+        await ctx.Store.UpsertTaskAsync(new("tsk_legacy", trackId, "legacy-block", "legacy", 1, "agent", null,
+            AccessMode.ReadOnly, false, [], "Legacy task", null, null, null,
+            TaskRunStatus.Done, null, SemanticVerdict.None, null, 1, 1), null, default);
 
         ctx.CommandRunner.Handler = (_, _) => Task.FromResult(new ShellCommandResult(0, "Gate output", "", false, 20));
         var worker = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId,
@@ -204,10 +208,11 @@ public sealed partial class TrackFlowTests
             {
                 dryRun,
                 expectedFlowRev = expectedRev,
-                content = $$$"""{"rev":{{{expectedRev}}},"nodes":[{"id":"finished","do":{"kind":"run","cmd":"dup"}}]}"""
+                ops = TestJson.Parse("""[{"op":"upsert","node":{"id":"legacy","do":{"kind":"run","cmd":"dup"}}}]""")
             }));
         Assert.False(rejected.GetProperty("ok").GetBoolean());
-        Assert.NotEmpty(rejected.GetProperty("diagnostics").EnumerateArray());
+        Assert.Contains(rejected.GetProperty("diagnostics").EnumerateArray(), diagnostic =>
+            diagnostic.GetProperty("message").GetString() == "Node ID 'legacy' already belongs to another task or archived run.");
         Assert.False(rejected.GetProperty("flow").TryGetProperty("archived", out _));
     }
 

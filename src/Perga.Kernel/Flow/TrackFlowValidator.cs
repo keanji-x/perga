@@ -68,7 +68,8 @@ internal static class TrackFlowValidator
         TimeProvider timeProvider,
         IReadOnlySet<string>? replacedTemplateNodeIds = null,
         WorkerCatalog? workerCatalog = null,
-        string? defaultProvider = null)
+        string? defaultProvider = null,
+        bool allowArchivedReuse = false)
     {
         var errors = new List<FlowValidationErrorDto>();
         var nextById = nextSpec.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
@@ -86,7 +87,7 @@ internal static class TrackFlowValidator
             if (replacedTemplateNodeIds?.Contains(node.Id) == true)
                 continue;
             if (tasksByKey.TryGetValue(node.Id, out var task) &&
-                (!FlowConstants.IsFlowTask(task) || task.ArchivedAtMs is not null))
+                (!FlowConstants.IsFlowTask(task) || (task.ArchivedAtMs is not null && !allowArchivedReuse)))
             {
                 errors.Add(new($"$.nodes[{i}].id", $"Node ID '{node.Id}' already belongs to another task or archived run.",
                     "Choose a new node ID."));
