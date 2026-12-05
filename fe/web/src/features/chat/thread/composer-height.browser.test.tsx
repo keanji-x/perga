@@ -212,20 +212,26 @@ it('supports real pointer drag resize, drag-down reset, double-click expand/rese
   expect(composerEl().hasAttribute('data-nc-composer-resized')).toBe(false);
 
   // Double-click expands strictly above resting height; second double-click resets.
+  expect(handle.getAttribute('title')).toBe('Drag to resize · double-click to expand');
   await userEvent.dblClick(handle);
   await expect.poll(() => composerEl().hasAttribute('data-nc-composer-resized')).toBe(true);
   await expect.poll(() => field.getBoundingClientRect().height).toBeGreaterThan(before + 80);
+  expect(handle.getAttribute('title')).toBe('Drag to resize · double-click to reset');
 
   await userEvent.dblClick(handle);
   await expect.poll(() => composerEl().hasAttribute('data-nc-composer-resized')).toBe(false);
   await expect.poll(() => Math.abs(field.getBoundingClientRect().height - before)).toBeLessThan(4);
 
-  // Keyboard ArrowUp expands, Home resets.
+  // Keyboard ArrowUp expands, Home resets; Enter toggles expand/reset.
   handle.focus();
   await userEvent.keyboard('{ArrowUp}');
   await expect.poll(() => composerEl().hasAttribute('data-nc-composer-resized')).toBe(true);
   await expect.poll(() => field.getBoundingClientRect().height).toBeGreaterThan(before + 30);
   await userEvent.keyboard('{Home}');
+  await expect.poll(() => composerEl().hasAttribute('data-nc-composer-resized')).toBe(false);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => composerEl().hasAttribute('data-nc-composer-resized')).toBe(true);
+  await userEvent.keyboard('{Enter}');
   await expect.poll(() => composerEl().hasAttribute('data-nc-composer-resized')).toBe(false);
 
   // Sending resets manual height back to auto-grow.
@@ -316,6 +322,8 @@ it('tracks SplitEdge resizing so shrinking never clips Send and enlarging unlock
     const sendRect = screen.getByRole('button', { name: 'Send' }).getBoundingClientRect();
     return drawerRect.height < 250 && sendRect.bottom <= drawerRect.bottom + 1;
   }).toBe(true);
+  // Already capped at the cramped pane's ceiling: tooltip must not advertise double-click to expand.
+  await expect.poll(() => composerHandle.getAttribute('title')).toBe('Drag to resize');
 
   // Expanding the composer manually inside a cramped split pane still keeps Send inside the card.
   composerHandle.focus();
@@ -346,24 +354,36 @@ it('tracks SplitEdge resizing so shrinking never clips Send and enlarging unlock
   }).toBeLessThanOrEqual(2);
 });
 
-it('rebinds ResizeObserver and bounds when RetainedPortal moves a mounted ChatComposer across hosts', async () => {
+it('rebinds ResizeObserver and bounds when RetainedPortal moves a mounted ChatComposer across real ReadingHost surfaces', async () => {
   function Scene() {
     const [surface, setSurface] = useState<'embedded' | 'drawer'>('embedded');
-    const [drawerHeight, setDrawerHeight] = useState(360);
+    const [drawerHeight, setDrawerHeight] = useState(460);
     const [embeddedSlot, setEmbeddedSlot] = useState<HTMLDivElement | null>(null);
     const [drawerSlot, setDrawerSlot] = useState<HTMLDivElement | null>(null);
 
     return (
       <div>
         <button type="button" onClick={() => setSurface('drawer')}>Move to drawer</button>
-        <button type="button" onClick={() => setDrawerHeight(240)}>Shrink drawer</button>
-        <div data-nc-embedded-reading="" hidden={surface !== 'embedded'} style={{ width: 640, height: 860, display: 'flex', flexDirection: 'column' }}>
-          <div style={{ flex: 1 }} />
-          <div ref={setEmbeddedSlot} />
+        <button type="button" onClick={() => setDrawerHeight(300)}>Shrink drawer</button>
+        <div style={{ width: 640, height: 860, display: surface === 'embedded' ? 'flex' : 'none', flexDirection: 'column' }}>
+          <EmbeddedReadingHost
+            id="embedded-host"
+            label="Conversation"
+            hidden={surface !== 'embedded'}
+            footer={<div ref={setEmbeddedSlot} />}
+          >
+            <p>Transcript</p>
+          </EmbeddedReadingHost>
         </div>
-        <div data-nc-drawer="" hidden={surface !== 'drawer'} style={{ width: 640, height: drawerHeight, display: 'flex', flexDirection: 'column' }}>
-          <div data-nc-drawer-scroll="" style={{ flex: 1 }} />
-          <div ref={setDrawerSlot} />
+        <div style={{ position: 'relative', width: 960, height: drawerHeight }}>
+          <Drawer
+            open={surface === 'drawer'}
+            title="Lead"
+            onClose={vi.fn()}
+            footer={<div ref={setDrawerSlot} />}
+          >
+            <p>Transcript</p>
+          </Drawer>
         </div>
         <RetainedPortal active destination={surface === 'embedded' ? embeddedSlot : drawerSlot}>
           <ChatComposer onSend={vi.fn()} draft={{ text: lines(12), onChange: vi.fn() }} />
@@ -377,10 +397,101 @@ it('rebinds ResizeObserver and bounds when RetainedPortal moves a mounted ChatCo
   await expect.poll(() => Number(handle.getAttribute('aria-valuemax'))).toBeGreaterThan(450);
 
   await userEvent.click(screen.getByRole('button', { name: 'Move to drawer' }));
-  await expect.poll(() => Number(handle.getAttribute('aria-valuemax'))).toBeLessThanOrEqual(240);
+  await expect.poll(() => Number(handle.getAttribute('aria-valuemax'))).toBeLessThanOrEqual(260);
 
   // Live resizes of the new host must immediately flow through the rebound ResizeObserver.
   await userEvent.click(screen.getByRole('button', { name: 'Shrink drawer' }));
-  await expect.poll(() => Number(handle.getAttribute('aria-valuemax'))).toBeLessThanOrEqual(160);
-  await expect.poll(() => editableEl().getBoundingClientRect().height).toBeLessThanOrEqual(160);
+  await expect.poll(() => Number(handle.getAttribute('aria-valuemax'))).toBeLessThanOrEqual(140);
+  await expect.poll(() => editableEl().getBoundingClientRect().height).toBeLessThanOrEqual(140);
+});
+
+it('tracks inline companion Drawer geometry across SplitEdge resizes without clipping Side Conversation Send', async () => {
+  function Scene() {
+    return (
+      <div data-testid="side-split-stage" style={{ position: 'relative', width: 960, height: 800 }}>
+        <Drawer
+          open
+          stacked
+          companionVisible
+          title="Lead"
+          onClose={vi.fn()}
+          companion={() => (
+            <Drawer
+              open
+              inline
+              title="Side Conversation"
+              onClose={vi.fn()}
+              footer={<ChatComposer onSend={vi.fn()} draft={{ text: lines(14), onChange: vi.fn() }} />}
+            >
+              <p>Side transcript</p>
+            </Drawer>
+          )}
+        >
+          <p>Lead transcript</p>
+        </Drawer>
+      </div>
+    );
+  }
+
+  render(<Scene />);
+  const splitEdge = screen.getByRole('separator', { name: 'Resize panel split' });
+  const sideCard = screen.getByRole('region', { name: 'Side Conversation' });
+  const composerHandle = screen.getByRole('separator', { name: 'Resize message input' });
+  const stage = screen.getByTestId('side-split-stage');
+  const stageBox = stage.getBoundingClientRect();
+
+  // Drag SplitEdge downward so the inline companion card shrinks near MIN_RATIO (~25%).
+  const initialSplitBox = splitEdge.getBoundingClientRect();
+  await userEvent.dragAndDrop(splitEdge, stage, {
+    sourcePosition: { x: initialSplitBox.width / 2, y: initialSplitBox.height / 2 },
+    targetPosition: { x: initialSplitBox.left + initialSplitBox.width / 2 - stageBox.left, y: 610 },
+    force: true,
+    steps: 6,
+  });
+
+  await expect.poll(() => {
+    const cardRect = sideCard.getBoundingClientRect();
+    const sendRect = screen.getByRole('button', { name: 'Send' }).getBoundingClientRect();
+    return cardRect.height < 250 && sendRect.bottom <= cardRect.bottom + 1;
+  }).toBe(true);
+  await expect.poll(() => Number(composerHandle.getAttribute('aria-valuemax'))).toBeLessThanOrEqual(140);
+
+  // Drag SplitEdge upward to enlarge the companion card: aria-valuemax unlocks cleanly.
+  const lowSplitBox = splitEdge.getBoundingClientRect();
+  await userEvent.dragAndDrop(splitEdge, stage, {
+    sourcePosition: { x: lowSplitBox.width / 2, y: lowSplitBox.height / 2 },
+    targetPosition: { x: lowSplitBox.left + lowSplitBox.width / 2 - stageBox.left, y: 200 },
+    force: true,
+    steps: 6,
+  });
+
+  await expect.poll(() => Number(composerHandle.getAttribute('aria-valuemax'))).toBeGreaterThan(280);
+});
+
+it('cancels an active drag cleanly when ChatComposer becomes disabled mid-drag', async () => {
+  function Scene() {
+    const [disabled, setDisabled] = useState(false);
+    return (
+      <div style={{ width: 640, height: 800, display: 'flex', flexDirection: 'column' }}>
+        <button type="button" onClick={() => setDisabled(true)}>Disable composer</button>
+        <div style={{ flex: 1 }} />
+        <ChatComposer disabled={disabled} onSend={vi.fn()} draft={{ text: lines(4), onChange: vi.fn() }} />
+      </div>
+    );
+  }
+
+  render(<Scene />);
+  const handle = screen.getByRole('separator', { name: 'Resize message input' });
+  const box = handle.getBoundingClientRect();
+  fireEvent.pointerDown(handle, { pointerId: 12, button: 0, clientX: box.left + 20, clientY: box.top + 4 });
+  fireEvent.pointerMove(handle, { pointerId: 12, clientX: box.left + 20, clientY: box.top - 40 });
+  await expect.poll(() => handle.hasAttribute('data-nc-resizing')).toBe(true);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Disable composer' }));
+  await expect.poll(() => handle.hasAttribute('data-nc-resizing')).toBe(false);
+  expect(handle.getAttribute('aria-disabled')).toBe('true');
+
+  // Trailing pointerup from the cancelled pointer must not re-commit a drag height.
+  fireEvent.pointerUp(handle, { pointerId: 12, clientX: box.left + 20, clientY: box.top - 80 });
+  expect(handle.hasAttribute('data-nc-resizing')).toBe(false);
 });

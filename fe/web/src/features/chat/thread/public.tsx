@@ -13,13 +13,13 @@ import mobileStyles from './mobile-composer.module.css';
 // The conversation itself: a transcript and the box you write into. The unit is the
 // exchange — one thing you said and everything that came back.
 
-import { Fragment, memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type Ref, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { Composer } from '../../../ui/composer/public.tsx';
 import { ComposerInput } from '../../../ui/composer/input.tsx';
 import type { ComposerTrigger } from '../../../ui/composer/trigger.ts';
 import { Divider } from '../../../ui/divider/public.tsx';
-import { COMPOSER_LINE_HEIGHT_PX, ComposerResizeHandle } from './composer-resize-handle.tsx';
+import { ComposerResizeHandle } from './composer-resize-handle.tsx';
 
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { LoadingIndicator } from '../../../ui/activity-indicator/loading-indicator.tsx';
@@ -365,21 +365,12 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
 
 /** How far from the bottom still counts as reading the newest turn: 2.6 lines of the reply's 24.75px line box. */
 const FOLLOW_BOTTOM_SLACK_PX = 64;
-/** `ComposerInput` maps `maxRows` to `--nc-composer-max-rows`; keep it high enough that CSS container/viewport caps and manual drag govern the visible ceiling. */
-const DESKTOP_AUTO_MAX_ROWS = 32;
-const MOBILE_MAX_ROWS = 8;
 
 function isComposerInputOverflowing(container: HTMLElement | null): boolean {
   if (container === null) return false;
   const editable = container.querySelector<HTMLElement>('[data-nc-composer-editor]');
   return editable !== null && editable.scrollHeight > editable.clientHeight + 2;
 }
-
-
-
-
-
-
 
 /** Compose a conversation message, queue entry, or edit using the same draft. */
 export type ComposerFocusHandle = Readonly<{ ownsFocus: () => boolean; focus: () => void }>;
@@ -469,24 +460,20 @@ export function ChatComposer({
   const [manualHeight, setManualHeight] = useState<{ identity: typeof feedbackIdentity; px: number } | null>(null);
   const manualHeightPx = layout === 'standard' && manualHeight !== null && manualHeight.identity === feedbackIdentity ? manualHeight.px : null;
   const setManualHeightPx = (px: number | null) => {
-    setManualHeight(px === null ? null : { identity: feedbackIdentity, px });
+    setManualHeight(previous => {
+      if (px === null) return null;
+      if (previous !== null && previous.identity === feedbackIdentity && previous.px === px) return previous;
+      return { identity: feedbackIdentity, px };
+    });
   };
   const [overflowing, setOverflowing] = useState(false);
-  useEffect(() => {
-    if (layout !== 'standard') return;
-    const container = messageInputRef.current;
-    if (container === null || typeof ResizeObserver === 'undefined') return;
-    const measure = () => { setOverflowing(isComposerInputOverflowing(container)); };
-    const observer = new ResizeObserver(measure);
-    observer.observe(container);
-    const editable = container.querySelector<HTMLElement>('[data-nc-composer-editor]');
-    if (editable !== null) observer.observe(editable);
-    return () => { observer.disconnect(); };
-  }, [layout, disabled]);
-  useEffect(() => {
-    if (layout !== 'standard') return;
+  const syncOverflow = useCallback(() => {
     setOverflowing(isComposerInputOverflowing(messageInputRef.current));
-  }, [layout, draft, manualHeightPx, disabled]);
+  }, []);
+  useEffect(() => {
+    if (layout !== 'standard') return;
+    syncOverflow();
+  }, [layout, draft, manualHeightPx, disabled, syncOverflow]);
   const wantsFieldFocus = useRef(focusOnMount);
   /** The element this component last put focus on; `null` while no restore is in flight. */
   const parkedFocus = useRef<Element | null>(null);
@@ -611,11 +598,6 @@ export function ChatComposer({
     >{mobile ? <Icon name="arrow-up" /> : sendDoorLabel}</button>
   ) : undefined;
 
-  const inputMaxRows = mobile
-    ? MOBILE_MAX_ROWS
-    : manualHeightPx === null
-      ? DESKTOP_AUTO_MAX_ROWS
-      : Math.max(DESKTOP_AUTO_MAX_ROWS, Math.ceil(manualHeightPx / COMPOSER_LINE_HEIGHT_PX) + 2);
   const composerStyle = !mobile && manualHeightPx !== null
     ? ({ '--nc-composer-manual-h': `${manualHeightPx}px` } as CSSProperties)
     : undefined;
@@ -681,7 +663,6 @@ export function ChatComposer({
             <ComposerInput
               wrapperRef={messageInputRef}
               className={mobile ? mobileStyles.input : styles.input}
-              maxRows={inputMaxRows}
               value={draft} onChange={setDraft} onSubmit={submit} onEscape={editing?.onCancel}
               disabled={disabled}
               onFiles={onFiles}
@@ -696,6 +677,7 @@ export function ChatComposer({
                   manualHeightPx={manualHeightPx}
                   disabled={disabled}
                   onHeightChange={setManualHeightPx}
+                  onLayoutChange={syncOverflow}
                   className={styles.resizeHandle}
                 />
               )}

@@ -19,4 +19,5 @@ the destination and owns its visibility, semantics, and dismissal.
   dialog being entered to open. The destination owner drives both native
   lifecycles.
 - The host uses `display: contents`. The destination owns sizing, hit testing,
-  and any animation.
+  and any animation. Descendants can use `subscribeRetainedPortalMove()` to
+  react when the portal moves to a different mount slot without polling layout.

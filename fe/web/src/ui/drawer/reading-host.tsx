@@ -9,7 +9,37 @@ export type ReadingHostPorts = Readonly<{
   key: string;
   navigation?: RefObject<HTMLElement | null>;
   overlay?: RefObject<HTMLElement | null>;
+  /** Owning layout host and its scroll viewport, used to measure footer height budgets without cross-layer DOM probing. */
+  surface?: RefObject<HTMLElement | null>;
+  scroll?: RefObject<HTMLElement | null>;
 }>;
+
+export type ReadingHostFrame = Readonly<{
+  surface: HTMLElement;
+  height: number;
+  reservedAbove: number;
+}>;
+
+/** Measure the owning reading host's height and vertical space above `footerItem`
+ * (header plus any notices or controls between the scroll viewport and `footerItem`). */
+export function measureReadingHostFrame(
+  ports: ReadingHostPorts | null,
+  footerItem: HTMLElement | null,
+): ReadingHostFrame | null {
+  const surface = ports?.surface?.current ?? null;
+  if (surface === null) return null;
+  const surfaceRect = surface.getBoundingClientRect();
+  if (surfaceRect.height <= 0) return null;
+  const scroll = ports?.scroll?.current ?? null;
+  const scrollRect = scroll?.getBoundingClientRect() ?? null;
+  const hasScroll = scrollRect !== null && scrollRect.width > 0;
+  const headerHeight = hasScroll ? Math.max(0, Math.round(scrollRect.top - surfaceRect.top)) : 0;
+  const itemRect = footerItem?.getBoundingClientRect() ?? null;
+  const footerLeading = hasScroll && itemRect !== null && itemRect.height > 0
+    ? Math.max(0, Math.round(itemRect.top - scrollRect.bottom))
+    : 0;
+  return { surface, height: surfaceRect.height, reservedAbove: headerHeight + footerLeading };
+}
 type ReadingHostElement = HTMLElement & { ncReadingHost?: ReadingHostPorts };
 
 /** A local registration belongs to this DOM host, so nested/side readers resolve
@@ -20,11 +50,31 @@ export function registerReadingHost(node: HTMLElement, ports: ReadingHostPorts):
   return () => { if (host.ncReadingHost === ports) delete host.ncReadingHost; };
 }
 export function readingHostAround(inside: Element | null): ReadingHostPorts | null {
+  let resolved: ReadingHostPorts | null = null;
   for (let node = inside; node !== null; node = node.parentElement) {
     const ports = (node as ReadingHostElement).ncReadingHost;
-    if (ports !== undefined) return ports;
+    if (ports === undefined) continue;
+    if (resolved === null) {
+      resolved = ports;
+      continue;
+    }
+    if (ports.key !== resolved.key) break;
+    if (
+      (resolved.navigation === undefined && ports.navigation !== undefined)
+      || (resolved.overlay === undefined && ports.overlay !== undefined)
+      || (resolved.surface === undefined && ports.surface !== undefined)
+      || (resolved.scroll === undefined && ports.scroll !== undefined)
+    ) {
+      resolved = {
+        key: resolved.key,
+        navigation: resolved.navigation ?? ports.navigation,
+        overlay: resolved.overlay ?? ports.overlay,
+        surface: resolved.surface ?? ports.surface,
+        scroll: resolved.scroll ?? ports.scroll,
+      };
+    }
   }
-  return null;
+  return resolved;
 }
 export function useReadingHostRef<T extends HTMLElement>(ports: ReadingHostPorts, observed?: RefObject<T | null>) {
   return useCallback((node: T | null) => {
@@ -42,8 +92,9 @@ export function EmbeddedReadingHost({ id, label, hidden, children, footer, cente
 }>) {
   const navigation = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
-  const ports = useMemo(() => ({ key: 'embedded', navigation, overlay }), []);
+  const scroll = useRef<HTMLDivElement>(null);
   const region = useRef<HTMLElement>(null);
+  const ports = useMemo(() => ({ key: 'embedded', navigation, overlay, surface: region, scroll }), []);
   const hostRef = useReadingHostRef(ports, region);
   const wasHidden = useRef(hidden);
   useLayoutEffect(() => {
@@ -60,7 +111,7 @@ export function EmbeddedReadingHost({ id, label, hidden, children, footer, cente
   return <section ref={hostRef} className={`${styles.host} ${centeredFooter ? `${styles.centered} ${centeredStyles.page}` : ''}`} data-nc-centered-footer={centeredFooter ? '' : undefined} aria-label={label} tabIndex={-1} hidden={hidden} data-nc-embedded-reading="" data-nc-conversation-region={hidden ? undefined : id}>
       <h2 className={styles.title}>{label}</h2>
       <div className={`${styles.viewport} ${centeredFooter ? centeredStyles.column : ''}`}>
-        <div className={styles.scroll} data-nc-drawer-scroll={hidden ? undefined : ''}><div className={styles.column}>{children}</div></div>
+        <div ref={scroll} className={styles.scroll} data-nc-drawer-scroll={hidden ? undefined : ''}><div className={styles.column}>{children}</div></div>
         <div ref={overlay} className={styles.overlay} data-nc-chat-scroll-overlay={hidden ? undefined : ''} />
       </div>
       <div className={`${styles.footer} ${centeredStyles.composer} ${centeredFooter ? centeredStyles.column : centeredStyles.compact}`}>{footer}</div>
