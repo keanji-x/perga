@@ -23,6 +23,7 @@ public sealed partial class TrackActor : IAsyncDisposable
 {
     private readonly ITrackStore _store;
     private readonly IFlowTrackSpawner _flowTrackSpawner;
+    private readonly IFlowCrossTrackActions _flowCrossTrackActions;
     private readonly IReportDocEngine _reportEngine;
     private readonly IPolicyVm _policyVm;
     private readonly ITemplateCatalog _templateCatalog;
@@ -41,7 +42,7 @@ public sealed partial class TrackActor : IAsyncDisposable
     private IShellCommandRunner EffectiveCommandRunner => Env.Shell;
 
     private readonly Channel<Func<TrackActor, Task>> _mailbox;
-    private readonly CancellationTokenSource _actorShutdownCts = new();
+    private readonly CancellationTokenSource _actorShutdownCts;
     private readonly Task _mailboxLoopTask;
 
     // Actor-owned mutable state (mutated strictly on the single-writer mailbox loop)
@@ -76,6 +77,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         string trackId,
         ITrackStore store,
         IFlowTrackSpawner flowTrackSpawner,
+        IFlowCrossTrackActions flowCrossTrackActions,
         IReportDocEngine reportEngine,
         IPolicyVm policyVm,
         ITemplateCatalog templateCatalog,
@@ -86,9 +88,13 @@ public sealed partial class TrackActor : IAsyncDisposable
         TimeProvider timeProvider,
         IScheduleCronEvaluator? scheduleCronEvaluator,
         IMemoryContextProvider? memoryContext = null,
-        AppSettingsService? appSettings = null)
+        AppSettingsService? appSettings = null,
+        CancellationToken registryShutdownToken = default)
     {
         TrackId = trackId;
+        _actorShutdownCts = registryShutdownToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(registryShutdownToken)
+            : new CancellationTokenSource();
         _terminalLifecycle = new TerminalLifecycle(this);
         _interactions = new TrackInteractions(this);
         _reports = new TrackReport(this);
@@ -97,6 +103,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         _turnRunner = new SessionTurnRunner(this);
         _store = store;
         _flowTrackSpawner = flowTrackSpawner;
+        _flowCrossTrackActions = flowCrossTrackActions;
         _scheduleCronEvaluator = scheduleCronEvaluator;
         _memoryContext = memoryContext ?? NoMemoryContextProvider.Instance;
         _flowFileStore = new TrackFlowFileStore(options);
@@ -519,8 +526,8 @@ public sealed partial class TrackActor : IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         _disposed = true;
-        _mailbox.Writer.TryComplete();
         _actorShutdownCts.Cancel();
+        _mailbox.Writer.TryComplete();
         SetApprovalAdmissionClosed(true);
 
         try

@@ -128,7 +128,7 @@ public static class TaskGraphScheduler
             return false;
         }
 
-        if (task.Kind is "flow_wake" or "flow_track")
+        if (task.Kind is "flow_wake" or "flow_track" or "flow_compact" or "flow_mail")
         {
             return true;
         }

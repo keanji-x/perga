@@ -28,6 +28,7 @@ public sealed partial class TrackActor
         public bool HasDispatchingInputs => _sessions.Values.Any(s => Volatile.Read(ref s.DispatchInputId) is not null);
 
         public bool HasRecoveringSessions => _sessions.Values.Any(s => s.Recovering);
+        public bool HasCompactingSessions => _sessions.Values.Any(s => s.Compacting);
         public bool HasActiveWork => actor._runtimes.HasActiveWork || _sessions.Values.Any(s => !IsIdle(s));
 
         public bool IsIdleForRuntimeClose(string id, string? allowDispatchInputId = null) =>

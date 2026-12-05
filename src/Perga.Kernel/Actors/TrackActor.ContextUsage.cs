@@ -17,7 +17,7 @@ public sealed partial class TrackActor
         ReferenceEquals(state, open.ContextUsage);
 
     private AgentSessionDto ApplyContextUsageCore(
-        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? revision, TokenUsage usage, long atMs)
+        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? revision, TokenUsage usage, long atMs, string? nativeThreadId = null)
     {
         if (!IsCurrentContextBindingCore(session, provider, state) ||
             revision is null || provider.ContextUsageRevision != revision ||
@@ -26,14 +26,23 @@ public sealed partial class TrackActor
             return session;
         }
 
+        _runtimes.TryGetOpen(session.Id, out var open);
         state.WindowTokens = usage.ContextWindowTokens ?? (provider.CanReuseContextWindow && state.Revision == revision ? state.WindowTokens : null);
         state.Revision = revision;
         state.Latest = new SessionContextUsage(usage.EffectiveUsedTokens, state.WindowTokens, atMs);
-        return session with { ContextUsage = state.Latest, UpdatedAtMs = atMs };
+        var binding = open is not null
+            ? new SessionContextUsageBinding(
+                SessionLaunchValidator.NormalizeProvider(open.LaunchSpec.Provider),
+                nativeThreadId ?? provider.NativeThreadId ?? session.NativeThreadId,
+                session.Model,
+                session.ReasoningEffort,
+                session.Epoch)
+            : null;
+        return session with { ContextUsage = state.Latest, ContextUsageBinding = binding, UpdatedAtMs = atMs };
     }
 
     private AgentSessionDto ApplyTrailingContextUsageCore(
-        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? completedPromptId, long atMs)
+        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? completedPromptId, long atMs, string? nativeThreadId = null)
     {
         var trailing = state.Trailing;
         var window = state.TrailingWithWindow;
@@ -42,8 +51,8 @@ public sealed partial class TrackActor
         if (completedPromptId is null || trailing is null || trailing.CompletedPromptId != completedPromptId)
             return session;
         if (window is not null && window.CompletedPromptId == completedPromptId && !ReferenceEquals(window, trailing))
-            session = ApplyContextUsageCore(session, provider, state, window.ContextUsageRevision, window.Usage, atMs);
-        return ApplyContextUsageCore(session, provider, state, trailing.ContextUsageRevision, trailing.Usage, atMs);
+            session = ApplyContextUsageCore(session, provider, state, window.ContextUsageRevision, window.Usage, atMs, nativeThreadId ?? window.NativeThreadId);
+        return ApplyContextUsageCore(session, provider, state, trailing.ContextUsageRevision, trailing.Usage, atMs, nativeThreadId ?? trailing.NativeThreadId);
     }
 
     private void InvalidateContextBindingCore(string sessionId) => _runtimes.Get(sessionId).InvalidateContextUsage();
@@ -55,6 +64,40 @@ public sealed partial class TrackActor
         state.Revision == provider.Agent.ContextUsageRevision && ReferenceEquals(session.ContextUsage, state.Latest)
             ? state.Latest?.Ratio
             : null;
+
+    private double? ResolveVerifiedCompactionContextUsageRatioCore(AgentSessionDto session)
+    {
+        if (session.ContextUsage is not { Ratio: { } ratio } ||
+            session.ContextUsageBinding is not { } binding ||
+            string.IsNullOrWhiteSpace(session.NativeThreadId) ||
+            session.ReconnectInvalidated ||
+            !EffectiveAgentRuntime.CanResumeSession(session.Provider))
+        {
+            return null;
+        }
+
+        var normalizedProvider = SessionLaunchValidator.NormalizeProvider(session.Provider);
+        if (!string.Equals(binding.Provider, normalizedProvider, StringComparison.Ordinal) ||
+            !string.Equals(binding.NativeThreadId, session.NativeThreadId, StringComparison.Ordinal) ||
+            !string.Equals(binding.Model, session.Model, StringComparison.Ordinal) ||
+            !string.Equals(binding.ReasoningEffort, session.ReasoningEffort, StringComparison.Ordinal) ||
+            binding.Epoch != session.Epoch)
+        {
+            return null;
+        }
+
+        if (_runtimes.TryGetOpen(session.Id, out var open))
+        {
+            if (!HasCurrentContextConfigurationCore(session, open))
+                return null;
+            if (open.ContextUsage.Latest is not null &&
+                (open.ContextUsage.Revision != open.Agent.ContextUsageRevision ||
+                 !ReferenceEquals(session.ContextUsage, open.ContextUsage.Latest)))
+                return null;
+        }
+
+        return ratio;
+    }
 
     private async Task RegisterOpenAgentSessionCoreAsync(
         AgentSessionDto session,
@@ -192,7 +235,7 @@ public sealed partial class TrackActor
             return false;
 
         updated = ApplyContextUsageCore(current, expectedSession, openSession.ContextUsage,
-            idleUsage.ContextUsageRevision, idleUsage.Usage, NowMs());
+            idleUsage.ContextUsageRevision, idleUsage.Usage, NowMs(), idleUsage.NativeThreadId);
         return !ReferenceEquals(updated, current);
     }
 }
