@@ -153,7 +153,7 @@ public static class TrackFlowParser
                 var idx = 0;
                 foreach (var nodeEl in nodesEl.EnumerateArray())
                 {
-                    var node = ParseNode(nodeEl, idx, seenIds, errors);
+                    var node = ParseNode(nodeEl, $"$.nodes[{idx}]", errors, seenIds);
                     if (node is not null)
                     {
                         nodes.Add(node);
@@ -180,13 +180,12 @@ public static class TrackFlowParser
         return spec;
     }
 
-    private static FlowNodeSpecDto? ParseNode(
+    public static FlowNodeSpecDto? ParseNode(
         JsonElement nodeEl,
-        int index,
-        HashSet<string> seenIds,
-        List<FlowValidationErrorDto> errors)
+        string path,
+        List<FlowValidationErrorDto> errors,
+        HashSet<string>? seenIds = null)
     {
-        var path = $"$.nodes[{index}]";
         if (nodeEl.ValueKind != JsonValueKind.Object)
         {
             errors.Add(new FlowValidationErrorDto(path, "Each node must be a JSON object."));
@@ -218,8 +217,9 @@ public static class TrackFlowParser
                 $"{path}.id",
                 $"Node id '{id}' does not match pattern '^[a-z0-9][a-z0-9._:-]{{0,63}}$'.",
                 "Use lowercase ASCII letters, digits, '.', '_', ':', or '-', starting with a letter or digit."));
+            id = null;
         }
-        else if (!seenIds.Add(id))
+        else if (seenIds is not null && !seenIds.Add(id))
         {
             errors.Add(new FlowValidationErrorDto(
                 $"{path}.id",

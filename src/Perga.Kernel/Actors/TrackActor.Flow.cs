@@ -73,7 +73,8 @@ public sealed partial class TrackActor
         long? expectedFlowRev,
         InteropPrincipal caller,
         CancellationToken ct = default,
-        string? content = null)
+        string? content = null,
+        JsonElement? opsJson = null)
     {
         var authorization = caller as InteropPrincipal.Session;
         var (result, cleanup) = await EnqueueAsync<(FlowCommitResultDto, Task)>(async _ =>
@@ -84,16 +85,34 @@ public sealed partial class TrackActor
                 throw KernelException.Conflict("Cannot commit flow on a closed Track.");
 
             RequirePolicyAvailableCore();
-            var (rawText, draftSha) = content is null
-                ? _flowFileStore.ReadFlowFile(TrackId)
-                : (content.TrimStart('\uFEFF'), (string?)null);
-            var (parsedSpec, errors) = TrackFlowParser.Parse(rawText);
+            string? draftSha = null;
+            FlowSpecDto? parsedSpec;
+            IReadOnlyList<FlowValidationErrorDto> errors;
+            if (opsJson is { } patch)
+            {
+                if (content is not null)
+                    throw KernelException.InvalidArgument("'content' and 'ops' are mutually exclusive.");
+                draftSha = _track.FlowFileSha256;
+                (parsedSpec, errors) = BuildFlowPatchCore(patch, expectedFlowRev ??
+                    throw KernelException.InvalidArgument("'expectedFlowRev' is required when using 'ops'."));
+            }
+            else
+            {
+                var (rawText, fileSha) = content is null
+                    ? _flowFileStore.ReadFlowFile(TrackId)
+                    : (content.TrimStart('\uFEFF'), (string?)null);
+                draftSha = fileSha;
+                (parsedSpec, errors) = TrackFlowParser.Parse(rawText);
+                if (parsedSpec is not null)
+                {
+                    var expectedRev = expectedFlowRev ?? parsedSpec.Rev;
+                    if (expectedRev != _track.FlowRev)
+                        parsedSpec = ReconcileFlowDraftAfterGcCore(parsedSpec, expectedRev);
+                }
+            }
+
             if (parsedSpec is not null)
             {
-                var expectedRev = expectedFlowRev ?? parsedSpec.Rev;
-                if (expectedRev != _track.FlowRev)
-                    parsedSpec = ReconcileFlowDraftAfterGcCore(parsedSpec, expectedRev);
-
                 errors = TrackFlowValidator.Validate(
                     parsedSpec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(), _sessions,
                     _track.LeadSessionId, _policy, _policyVm, _track.TemplateInputs, _scheduleCronEvaluator, _timeProvider,
@@ -102,7 +121,7 @@ public sealed partial class TrackActor
                 RequireMcpAuthorizationCore(authorization);
                 if (errors.Count == 0)
                 {
-                    // An explicit submission replaces the current Host draft. Keep its hash
+                    // An explicit full-content submission replaces the current Host draft. Keep its hash
                     // so projection and restart recovery still preserve any newer file edit.
                     if (content is not null && !dryRun)
                         draftSha = _flowFileStore.TryReadFlowFile(TrackId)?.Sha256;
@@ -119,22 +138,39 @@ public sealed partial class TrackActor
         return result;
     }
 
+    private (FlowSpecDto? Spec, IReadOnlyList<FlowValidationErrorDto> Errors) BuildFlowPatchCore(JsonElement patch, long expectedRev)
+    {
+        var (ops, errors) = TrackFlowPatcher.ParseOps(patch);
+        if (ops is null)
+            return (null, errors);
+
+        if (expectedRev != _track.FlowRev &&
+            (expectedRev < _lastSemanticFlowRev || expectedRev > _track.FlowRev || ops.Any(ReferencesGcArchivedNode)))
+            throw FlowRevisionConflict(expectedRev);
+
+        return TrackFlowPatcher.Apply(_flowSpec, ops);
+
+        bool ReferencesGcArchivedNode(FlowPatchOp op) => _gcArchivedSinceSemantic.ContainsKey(op.Id) ||
+            (op is FlowPatchOp.Upsert upsert &&
+             upsert.Node.When?.After?.Any(dep => _gcArchivedSinceSemantic.ContainsKey(dep.Node)) == true);
+    }
+
     private FlowSpecDto ReconcileFlowDraftAfterGcCore(FlowSpecDto draft, long expectedRev)
     {
         if (expectedRev < _lastSemanticFlowRev || expectedRev >= _track.FlowRev)
-            throw RevisionConflict();
+            throw FlowRevisionConflict(expectedRev);
 
         var remainingNodes = draft.Nodes.Where(node =>
             !_gcArchivedSinceSemantic.TryGetValue(node.Id, out var archived) ||
             !TrackFlowReconciler.NodeSpecEquals(archived, node)).ToArray();
         if (remainingNodes.Any(node => node.When?.After?.Any(dep => _gcArchivedSinceSemantic.ContainsKey(dep.Node)) == true))
-            throw RevisionConflict();
+            throw FlowRevisionConflict(expectedRev);
 
         return draft with { Nodes = remainingNodes };
-
-        KernelException RevisionConflict() => KernelException.Conflict(
-            $"Flow revision conflict: expected {expectedRev}, current {_track.FlowRev}. Read the current flow using flow_read with format 'spec' or flow.json and retry.");
     }
+
+    private KernelException FlowRevisionConflict(long expectedRev) => KernelException.Conflict(
+        $"Flow revision conflict: expected {expectedRev}, current {_track.FlowRev}. Read the current flow using flow_read with format 'spec' or flow.json and retry.");
 
     private void MarkSemanticFlowRevisionCore(long rev)
     {
