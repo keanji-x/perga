@@ -630,11 +630,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         IReadOnlyList<EventEnvelopeDto> events,
         CancellationToken ct,
         Action? beforeWrite = null,
-        IReadOnlyDictionary<string, string?>? settlingTasks = null)
+        IReadOnlyDictionary<string, string?>? settlingTasks = null,
+        IReadOnlySet<string>? resetClockIds = null)
     {
         OnBeforeCommitTrackFlow?.Invoke(track, expectedFlowRev);
         return Task.FromResult(CommitTrackFlow(track, expectedFlowRev, upsertedTasks, activeFlowSchedules, canceledFlowScheduleIds, events,
-            beforeWrite: beforeWrite, settlingTasks: settlingTasks));
+            resetClockIds, beforeWrite, settlingTasks));
     }
 
     private IReadOnlyDictionary<string, TaskSettlementResult> CommitTrackFlow(

@@ -80,7 +80,7 @@ public sealed partial class TrackActor
         var descendants = TrackFlowReconciler.DownstreamClosure(watchNodeId, downstream);
         if (descendants.Count == 0)
             return false;
-        var tasks = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot());
+        var tasks = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot(), includeArchived: false);
         var activeIds = CollectActiveFlowTaskIdsCore();
         foreach (var id in descendants)
         {

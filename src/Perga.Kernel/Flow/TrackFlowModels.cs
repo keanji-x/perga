@@ -14,9 +14,7 @@ public static partial class FlowConstants
     public static partial Regex InputInterpolationRegex();
 
     public static bool IsFlowTask(TaskDto task) =>
-        (task.BlockId == MakeBlockId(task.TaskKey) ||
-         (task.ArchivedAtMs is not null && task.TaskKey == MakeArchivedTaskKey(task.Id) &&
-          task.BlockId.StartsWith(FlowBlockIdPrefix, StringComparison.Ordinal))) &&
+        task.BlockId == MakeBlockId(NodeIdForTask(task)) &&
         task.Context is { ValueKind: JsonValueKind.Object } context &&
         context.TryGetProperty("flowNode", out var marker) && marker.ValueKind == JsonValueKind.True;
 
@@ -29,6 +27,11 @@ public static partial class FlowConstants
     public static string MakeBlockId(string nodeId) => FlowBlockIdPrefix + nodeId;
     public static string MakeScheduleId(string nodeId) => FlowScheduleIdPrefix + nodeId;
     internal static string MakeArchivedTaskKey(string taskId) => "@archived:" + taskId;
+
+    public static string NodeIdForTask(TaskDto task) =>
+        task.ArchivedAtMs is not null && task.TaskKey == MakeArchivedTaskKey(task.Id) &&
+        task.BlockId.StartsWith(FlowBlockIdPrefix, StringComparison.Ordinal)
+            ? task.BlockId[FlowBlockIdPrefix.Length..] : task.TaskKey;
 
     public static string FormatOutcome(FlowOutcome outcome) => outcome switch
     {
@@ -54,7 +57,8 @@ public static partial class FlowConstants
             ? timeout.TotalSeconds : null;
 
     internal static string? SatisfiedWaveKey(IReadOnlyList<FlowAfterRefDto> dependencies, Dictionary<string, TaskDto> tasks) =>
-        dependencies.All(dep => tasks.TryGetValue(dep.Node, out var upstream) && OutcomeMatchesCondition(upstream, dep.On))
+        dependencies.All(dep => tasks.TryGetValue(dep.Node, out var upstream) &&
+            upstream.ArchivedAtMs is null && OutcomeMatchesCondition(upstream, dep.On))
             ? ComputeWaveTriggerKey(dependencies, tasks) : null;
 
     public static bool TryParseOutcome(string? raw, out FlowOutcome outcome)

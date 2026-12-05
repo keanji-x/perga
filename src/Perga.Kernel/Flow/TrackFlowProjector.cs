@@ -29,12 +29,13 @@ internal static class TrackFlowProjector
         foreach (var node in spec.Nodes)
         {
             tasksByKey.TryGetValue(node.Id, out var task);
+            schedulesByNode.TryGetValue(node.Id, out var sched);
             if (task?.ArchivedAtMs is not null)
             {
                 task = null;
+                sched = null;
             }
 
-            schedulesByNode.TryGetValue(node.Id, out var sched);
             var boundSession = task?.SessionId is { } sid && sessions.TryGetValue(sid, out var s) ? s : null;
             var watchState = task is not null && activeWatches.TryGetValue(task.Id, out var aw) ? aw : null;
 
@@ -116,9 +117,10 @@ internal static class TrackFlowProjector
                     "flow_track" => "track",
                     _ => "run"
                 };
-                var title = JsonHelpers.GetStringProperty(t.Context, "title") ?? t.TaskKey;
+                var nodeId = FlowConstants.NodeIdForTask(t);
+                var title = JsonHelpers.GetStringProperty(t.Context, "title") ?? nodeId;
                 return new FlowArchivedNodeProjectionDto(
-                    Id: t.TaskKey,
+                    Id: nodeId,
                     Title: title,
                     DoKind: doKind,
                     Status: t.Status.ToString().ToLowerInvariant(),
@@ -200,6 +202,7 @@ internal static class TrackFlowProjector
         foreach (var dep in after)
         {
             if (!tasksByKey.TryGetValue(dep.Node, out var depTask) ||
+                depTask.ArchivedAtMs is not null ||
                 !FlowConstants.OutcomeMatchesCondition(depTask, dep.On))
             {
                 waiting.Add(dep.Node);

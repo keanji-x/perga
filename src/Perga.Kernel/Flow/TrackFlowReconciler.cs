@@ -105,7 +105,8 @@ internal static class TrackFlowReconciler
         {
             if ((node.When?.Cron is not null || node.When?.At is not null) && !activeClocks.Contains(node.Id))
                 inactiveSources.Add(node.Id);
-            if (FlowConstants.IsRepeatingWatch(node) && tasksByKey.TryGetValue(node.Id, out var watch) && FlowConstants.IsWatchPaused(watch))
+            if (FlowConstants.IsRepeatingWatch(node) && tasksByKey.TryGetValue(node.Id, out var watch) &&
+                watch.ArchivedAtMs is null && FlowConstants.IsWatchPaused(watch))
                 inactiveSources.Add(node.Id);
         }
 
@@ -201,7 +202,7 @@ internal static class TrackFlowReconciler
         }
 
         var nodesById = spec.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
-        var tasksByKey = BuildTasksByKey(tasks);
+        var tasksByKey = BuildTasksByKey(tasks, includeArchived: false);
 
         var downstream = BuildDownstreamIndex(spec);
 
@@ -736,11 +737,13 @@ internal static class TrackFlowReconciler
         }
     }
 
-    internal static Dictionary<string, TaskDto> BuildTasksByKey(IReadOnlyList<TaskDto> tasks)
+    internal static Dictionary<string, TaskDto> BuildTasksByKey(IReadOnlyList<TaskDto> tasks, bool includeArchived = true)
     {
         var map = new Dictionary<string, TaskDto>(StringComparer.Ordinal);
         foreach (var task in tasks)
         {
+            if (!includeArchived && task.ArchivedAtMs is not null)
+                continue;
             if (!map.TryGetValue(task.TaskKey, out var existing) ||
                 (existing.ArchivedAtMs is not null && task.ArchivedAtMs is null))
             {
