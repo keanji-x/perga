@@ -161,6 +161,7 @@ public sealed class SqliteMigratorTests
             Assert.Equal("0033_track_origin.sql", migrator.Migrations[32].Name);
             Assert.Equal("0034_assistant_preview_index.sql", migrator.Migrations[33].Name);
             Assert.Equal("0035_notifiable_turn_watermark_index.sql", migrator.Migrations[34].Name);
+            Assert.Equal("0036_track_compute.sql", migrator.Migrations[35].Name);
             await migrator.MigrateAsync(dbPath);
 
             // Idempotent re-run on already-initialized v1 database must not create a spurious backup.

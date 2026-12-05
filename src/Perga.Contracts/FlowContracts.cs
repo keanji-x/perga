@@ -26,6 +26,10 @@ public sealed record FlowWhenSpecDto(
     int? MaxOccurrences = null,
     string? At = null);
 
+public sealed record FlowDataIntoSpecDto(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path = null,
+    string Mode = "merge");
+
 public sealed record FlowDoSpecDto(
     string Kind,
     string? Session = null,
@@ -61,7 +65,9 @@ public sealed record FlowDoSpecDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? WorkspaceDriver = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ExecutionTargetId = null);
+    string? ExecutionTargetId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    FlowDataIntoSpecDto? Into = null);
 
 public sealed record FlowNodeSpecDto(
     string Id,
@@ -146,7 +152,9 @@ public sealed record FlowNodeProjectionDto(
     string? ReasoningEffort = null,
     string? PermissionMode = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ChildTrackId = null);
+    string? ChildTrackId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    FlowDataIntoSpecDto? Into = null);
 
 public sealed record FlowArchivedNodeProjectionDto(
     string Id,

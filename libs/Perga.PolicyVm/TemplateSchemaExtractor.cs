@@ -82,10 +82,10 @@ internal static class TemplateSchemaExtractor
     /// <summary>
     /// Extracts a plain JSON value directly from Jint own enumerable properties without invoking JS prototypes or toJSON.
     /// </summary>
-    public static JsonElement ExtractDataElement(JsValue value)
+    public static JsonElement ExtractDataElement(JsValue value, bool strictJson = false)
     {
         var budget = ResourceBudget.Create();
-        return SerializeDataNode(ExtractJsonNode(value, depth: 0, ref budget));
+        return SerializeDataNode(ExtractJsonNode(value, depth: 0, ref budget, strictJson));
     }
 
     private static JsonElement SerializeDataNode(JsonNode? node)

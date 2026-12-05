@@ -87,7 +87,9 @@ public sealed record TrackDto(
     long FlowRev = 0,
     string? FlowSpecJson = null,
     string? FlowFileSha256 = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginTrackId = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginTrackId = null,
+    bool HasCompute = false,
+    long ComputeRev = 0)
 {
     private static readonly JsonElement EmptyData = JsonSerializer.SerializeToElement(new { });
 
@@ -318,3 +320,9 @@ public sealed record ReadReceiptsResponseDto(long BaselineMs, IReadOnlyList<Read
 public sealed record MarkReadRequest(long? ReadThroughMs = null);
 
 public sealed record TrackDataPatchResult(bool Ok, long DataRev, JsonElement Data);
+
+public sealed record TrackComputeRequest(string? Code = null, long? ExpectedComputeRev = null);
+
+public sealed record TrackComputeResult(bool Ok, long ComputeRev, bool HasCompute, JsonElement? Computed = null, string? Diagnostic = null);
+public sealed record TrackComputeSnapshot(long ComputeRev, string? Source, JsonElement Data, long DataRev,
+    JsonElement? Computed = null, string? Diagnostic = null);

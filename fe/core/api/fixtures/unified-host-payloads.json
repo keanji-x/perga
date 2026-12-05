@@ -1,4 +1,31 @@
 {
+  "track": {
+    "id": "track",
+    "areaId": "area",
+    "title": "Computed report",
+    "cwd": "/workspace",
+    "workspaceDriver": "direct",
+    "workspaceSpec": {},
+    "leadSessionId": "session",
+    "templateId": null,
+    "templateInputs": {},
+    "data": { "records": [{ "id": "a" }] },
+    "dataRev": 2,
+    "computeRev": 3,
+    "hasCompute": true,
+    "flowRev": 0,
+    "flowSpecJson": null,
+    "flowFileSha256": null,
+    "templateTitle": null,
+    "templateHeaderView": null,
+    "enabledPlugins": [],
+    "closedAtMs": null,
+    "pinnedAtMs": null,
+    "sortOrder": 0,
+    "createdAtMs": 1,
+    "updatedAtMs": 2,
+    "executionTargetId": "local"
+  },
   "creation": {
     "session": {
       "id": "session",
@@ -323,6 +350,7 @@
       "routing": [],
       "extends": null,
       "hasHeaderView": false,
+      "hasBefore": false,
       "initialReportMarkdown": "",
       "viewNames": null
     },

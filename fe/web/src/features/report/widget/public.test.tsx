@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  templateViewsProjectionSchema,
   widgetBlockPayloadSchema,
   type TemplateViewsProjection,
 } from '../../../../../core/domain/report-widget.ts';
@@ -11,6 +12,36 @@ import { ReportWidgetBlock } from './public.tsx';
 afterEach(() => { cleanup(); });
 
 describe('ReportWidgetBlock', () => {
+  it('renders inline, template, and bound tables together from their own inputs', () => {
+    const columns = [{ key: 'value', label: 'Value' }];
+    const inline = widgetBlockPayloadSchema.parse({
+      use: 'builtin:table', title: 'Inline table', data: { columns, rows: [{ value: '42' }] },
+    });
+    const projected = widgetBlockPayloadSchema.parse({ use: 'builtin:table', title: 'Template table', view: 'rows' });
+    const bound = widgetBlockPayloadSchema.parse({ use: 'builtin:table', title: 'Bound table', from: 'val:rows', columns });
+    const projection = templateViewsProjectionSchema.parse({
+      views: { rows: { columns, rows: [{ value: '58' }] } },
+      computed: { rows: [{ value: 73 }] },
+    });
+    const renderText = (value: string) => value;
+    const { rerender } = render(<>
+      <ReportWidgetBlock payload={inline} projection={{ status: 'loading' }} renderText={renderText} />
+      <ReportWidgetBlock payload={projected} projection={{ status: 'loading' }} renderText={renderText} />
+      <ReportWidgetBlock payload={bound} projection={{ status: 'loading' }} renderText={renderText} />
+    </>);
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.getAllByRole('status')).toHaveLength(2);
+
+    rerender(<>
+      <ReportWidgetBlock payload={inline} projection={projection} renderText={renderText} />
+      <ReportWidgetBlock payload={projected} projection={projection} renderText={renderText} />
+      <ReportWidgetBlock payload={bound} projection={projection} renderText={renderText} />
+    </>);
+    for (const [name, value] of [['Inline table', '42'], ['Template table', '58'], ['Bound table', '73']]) {
+      expect(within(screen.getByRole('table', { name })).getByRole('cell', { name: value })).toBeTruthy();
+    }
+  });
+
   it('renders inline metrics before a pending or failed template projection', () => {
     const payload = widgetBlockPayloadSchema.parse({
       use: 'builtin:metrics',
@@ -120,6 +151,7 @@ describe('ReportWidgetBlock', () => {
       widgets: {},
       diagnostics: [],
       dataRev: 1,
+      computeRev: 0,
       flowRev: 0,
     };
     const { rerender } = render(
@@ -178,6 +210,7 @@ describe('ReportWidgetBlock', () => {
       },
       widgets: {},
       dataRev: 0,
+      computeRev: 0,
       flowRev: 0,
       diagnostics: [],
     };
@@ -265,6 +298,7 @@ describe('ReportWidgetBlock', () => {
       },
       widgets: {},
       dataRev: 1,
+      computeRev: 0,
       flowRev: 0,
       diagnostics: [],
     };
@@ -318,6 +352,7 @@ describe('ReportWidgetBlock', () => {
         './widgets/range-axis.html': '<!doctype html><html><body>axis</body></html>',
       },
       dataRev: 0,
+      computeRev: 0,
       flowRev: 0,
       diagnostics: [],
     };
@@ -376,7 +411,7 @@ describe('ReportWidgetBlock', () => {
         <ReportWidgetBlock
           payload={{ use: './widget.html', view: 'test' }}
           projection={{ templateId: 'demo', views: { test: {} }, widgets: { './widget.html': '<p>Widget</p>' },
-            dataRev: 0, flowRev: 0, diagnostics: [] }}
+            dataRev: 0, computeRev: 0, flowRev: 0, diagnostics: [] }}
           renderText={(text) => text}
           onOpenTrack={onOpenTrack}
         />,
@@ -412,7 +447,7 @@ describe('ReportWidgetBlock', () => {
       <ReportWidgetBlock
         payload={{ use: './widget.html', view: 'test' }}
         projection={{ templateId: 'demo', views: { test: {} }, widgets: { './widget.html': '<p>Widget</p>' },
-          dataRev: 0, flowRev: 0, diagnostics: [] }}
+          dataRev: 0, computeRev: 0, flowRev: 0, diagnostics: [] }}
         renderText={(text) => text}
       />,
     );
@@ -469,6 +504,7 @@ describe('ReportWidgetBlock', () => {
       },
       widgets: {},
       dataRev: 4,
+      computeRev: 0,
       flowRev: 0,
       diagnostics: [{ view: 'brokenView', message: 'boom' }],
     };
@@ -536,6 +572,7 @@ describe('ReportWidgetBlock', () => {
       views: {},
       widgets: {},
       dataRev: 0,
+      computeRev: 0,
       flowRev: 2,
       flow: {
         rev: 2,
@@ -589,6 +626,7 @@ describe('ReportWidgetBlock', () => {
       views: {},
       widgets: {},
       dataRev: 0,
+      computeRev: 0,
       flowRev: 1,
       flow: {
         rev: 1,

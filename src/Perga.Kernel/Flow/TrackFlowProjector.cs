@@ -98,7 +98,8 @@ internal static class TrackFlowProjector
                 Repeat: FlowConstants.IsRepeatingWatch(node),
                 ReasoningEffort: boundSession?.ReasoningEffort ?? node.Do.ReasoningEffort,
                 PermissionMode: boundSession is not null ? boundSession.PermissionMode : node.Do.PermissionMode,
-                ChildTrackId: JsonHelpers.GetStringProperty(task?.Meta, "childTrackId")));
+                ChildTrackId: JsonHelpers.GetStringProperty(task?.Meta, "childTrackId"),
+                Into: node.Do.Into));
         }
 
         var archived = tasks

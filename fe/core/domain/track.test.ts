@@ -34,6 +34,7 @@ type Track
 
 const baseWire = { workspaceDriver: 'direct', workspaceSpec: {},
   id: 'w1', areaId: 'c1', title: 'Ship it', sortOrder: 1,
+  hasCompute: false, computeRev: 0,
   createdAtMs: 1_000, updatedAtMs: 1_000,
 };
 
@@ -51,7 +52,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 describe('track aggregate HTTP decode', () => {
   it('returns the authoritative DTO without synthesizing cards or revision metadata', async () => {
-    const body = { track: { id: 'w1', areaId: 'c1', createdAtMs: 1, updatedAtMs: 2 },
+    const body = { track: baseWire,
       report: { docRev: 7, blocks: [] }, sessions: [], tasks: [], openAsks: [] };
     const result = await performApiRequest({
       send: () => Promise.resolve({ status: 200, statusText: 'OK', body }),
@@ -525,7 +526,7 @@ describe('template report projection', () => {
     templateId: 'dev', templateTitle: 'Dev', templateInputs: { repository: 'perga' },
     templateHeaderView: { badges: [{ label: 'Ready', tone: 'success' }], rules: [{ label: 'Review', text: 'Check tests' }] },
   };
-  const dto = () => trackDtoSchema.parse({ id: 'w1', areaId: 'c1', createdAtMs: 1, updatedAtMs: 2, ...template });
+  const dto = () => trackDtoSchema.parse({ ...baseWire, ...template });
 
   it('preserves every template field through the production HTTP projection', () => {
     expect(toTrack(dto())).toMatchObject(template);

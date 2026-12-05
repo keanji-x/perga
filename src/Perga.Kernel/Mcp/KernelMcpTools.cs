@@ -20,6 +20,8 @@ public static class KernelMcpToolNames
     public const string ReportRead = "report_read";
     public const string ReportCommit = "report_commit";
     public const string DataPatch = "data_patch";
+    public const string ComputeRead = "compute_read";
+    public const string ComputeSet = "compute_set";
     public const string TaskList = "task_list";
     public const string UserAsk = "user_ask";
     public const string MailList = "mail_list";
@@ -63,6 +65,8 @@ public static class KernelMcpToolNames
         ReportRead,
         ReportCommit,
         DataPatch,
+        ComputeRead,
+        ComputeSet,
         TaskList,
         UserAsk,
         MailList,
@@ -130,7 +134,7 @@ public static class KernelMcpCatalog
     }
 
     public static bool IsGovernanceOnly(string toolName) => toolName is
-        KernelMcpToolNames.FileOpen or
+        KernelMcpToolNames.FileOpen or KernelMcpToolNames.ComputeSet or
         KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or
         KernelMcpToolNames.TaskCancel or
         KernelMcpToolNames.SessionCreate or KernelMcpToolNames.SessionUpdate or KernelMcpToolNames.SessionSend or
@@ -150,6 +154,7 @@ public static class KernelMcpCatalog
         KernelMcpToolNames.TaskFail;
 
     public static bool IsLeadOnly(string toolName) => toolName is
+        KernelMcpToolNames.ComputeSet or
         KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or
         KernelMcpToolNames.TrackSet or KernelMcpToolNames.TemplateUpdateInputs or
         KernelMcpToolNames.SystemUpgradeCheck or KernelMcpToolNames.SystemUpgradeApply or KernelMcpToolNames.SystemUpgradeRollback;
@@ -209,8 +214,18 @@ public static class KernelMcpCatalog
                 - Inline editorial widgets (no template needed): upsert(blockKind:"widget", payload:{use,data}) for builtin:metrics ({items:[{label,value,delta?,tone?,note?,sparkline?}]}), builtin:scale ({current?,points:[{value,label?,display?,emphasis?,tone?,note?}]}), builtin:table ({columns,rows}), builtin:list ({items}). Use sparingly when structured metrics/scales/tables genuinely sharpen readability; call report_read(includeContract:true) for full schema.
                 """,
                 Schema(KernelMcpReportSupport.ReportCommitSchemaJson), localWrite),
-            new(KernelMcpToolNames.DataPatch, "Patch the track's structured template data (validated Fail-Closed against template data.schema and stamped with _meta.updatedAt/source).",
+            new(KernelMcpToolNames.DataPatch, "Patch structured data on any Track. An active template's schema applies when present. Changed data is stamped with _meta.updatedAt/source.",
                 Schema("""{"type":"object","required":["patch"],"properties":{"patch":{"type":"object","description":"Partial JSON object; array fields accept {$upsert: [{id|code, ...}], $delete: [key]}."},"expectedDataRev":{"type":"integer","minimum":0}}}"""), localWrite),
+            new(KernelMcpToolNames.ComputeRead, "Read the Track's compute source, current data, and evaluated values or diagnostic.",
+                Schema("""{"type":"object","additionalProperties":false}"""), readOnlyLocal),
+            new(KernelMcpToolNames.ComputeSet, "Set or clear the saved JavaScript compute function (Track Lead only).",
+                Schema("""
+                {"type":"object","additionalProperties":false,"properties":{
+                  "code":{"type":"string","description":"ES module with a default or named compute export."},
+                  "clear":{"type":"boolean"},
+                  "expectedComputeRev":{"type":"integer","minimum":0}
+                }}
+                """), localWrite),
             new(KernelMcpToolNames.TaskList, "List all tasks declared in the track.",
                 Schema("""{"type":"object","properties":{}}"""), readOnlyLocal),
             new(KernelMcpToolNames.UserAsk, "Suspend and ask the human user one or more structured multiple-choice questions.",
@@ -487,6 +502,17 @@ public static class KernelMcpDispatcher
                 return JsonHelpers.ToElement(nextData);
             }
 
+            case KernelMcpToolNames.ComputeRead:
+                return JsonHelpers.ToElement(await kernel.ReadTrackComputeAsync(caller.TrackId, ct, authorization).ConfigureAwait(false));
+
+            case KernelMcpToolNames.ComputeSet:
+            {
+                var request = ParseToolArgs<ComputeSetArgs>(args, toolName);
+                var result = await kernel.SetTrackComputeAsync(caller.TrackId, request.Code, request.Clear,
+                    request.ExpectedComputeRev, caller.SessionId, ct, authorization).ConfigureAwait(false);
+                return JsonHelpers.ToElement(result);
+            }
+
             case KernelMcpToolNames.TaskList:
             {
                 var tasks = await kernel.ListTasksAsync(caller.TrackId, ct).ConfigureAwait(false);
@@ -528,7 +554,7 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.ProviderList:
             {
-                var query = ParseSessionArgs<ProviderListArgs>(args, toolName);
+                var query = ParseToolArgs<ProviderListArgs>(args, toolName);
                 if (query.Provider is null && JsonHelpers.TryGetPropertyIgnoreCase(args, ["provider"], out _))
                     throw KernelException.InvalidArgument("'provider' must be a string.");
                 return JsonHelpers.ToElement(await kernel.ListProvidersForTrackAsync(caller.TrackId, query.Provider,
@@ -538,13 +564,13 @@ public static class KernelMcpDispatcher
             case KernelMcpToolNames.SessionList:
             {
                 var sessions = await kernel.ListSessionsAsync(caller.TrackId,
-                    ParseSessionArgs<SessionListFilter>(args, toolName), authorization, ct).ConfigureAwait(false);
+                    ParseToolArgs<SessionListFilter>(args, toolName), authorization, ct).ConfigureAwait(false);
                 return JsonHelpers.ToElement(SlimSessionList(sessions));
             }
 
             case KernelMcpToolNames.SessionCreate:
             {
-                var request = ParseSessionArgs<CreateSessionRequest>(args, toolName);
+                var request = ParseToolArgs<CreateSessionRequest>(args, toolName);
                 var created = await kernel.CreateSessionAsync(caller.TrackId, request,
                     OptionalTypedStringArg(args, ["requestKey"]) ?? Guid.NewGuid().ToString("N"),
                     authorization, ct).ConfigureAwait(false);
@@ -564,12 +590,12 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.SessionUpdate:
                 return JsonHelpers.ToElement(await kernel.UpdateSessionAsync(RequireStringArg(args, ["sessionId"]),
-                    ParseSessionArgs<UpdateSessionRequest>(args, toolName),
+                    ParseToolArgs<UpdateSessionRequest>(args, toolName),
                     authorization, ct).ConfigureAwait(false));
 
             case KernelMcpToolNames.SessionSend:
                 return JsonHelpers.ToElement(await kernel.SendSessionMessageAsync(RequireStringArg(args, ["sessionId"]),
-                    ParseSessionArgs<SendSessionMessageRequest>(args, toolName),
+                    ParseToolArgs<SendSessionMessageRequest>(args, toolName),
                     authorization, ct).ConfigureAwait(false));
 
             case KernelMcpToolNames.SessionWithdraw:
@@ -580,12 +606,12 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.SessionControl:
                 return JsonHelpers.ToElement(await kernel.ControlSessionAsync(RequireStringArg(args, ["sessionId"]),
-                    ParseSessionArgs<SessionControlRequest>(args, toolName),
+                    ParseToolArgs<SessionControlRequest>(args, toolName),
                     authorization, ct).ConfigureAwait(false));
 
             case KernelMcpToolNames.SessionRespond:
                 return JsonHelpers.ToElement(await kernel.RespondInteractionAsync(RequireStringArg(args, ["sessionId"]),
-                    RequireStringArg(args, ["interactionId"]), ParseSessionArgs<RespondInteractionRequest>(args, toolName), authorization, ct).ConfigureAwait(false));
+                    RequireStringArg(args, ["interactionId"]), ParseToolArgs<RespondInteractionRequest>(args, toolName), authorization, ct).ConfigureAwait(false));
 
             case KernelMcpToolNames.TerminalOpen:
             {
@@ -790,9 +816,11 @@ public static class KernelMcpDispatcher
         }
     }
 
+    private sealed record ComputeSetArgs(string? Code = null, bool Clear = false, long? ExpectedComputeRev = null);
+
     private sealed record ProviderListArgs(string? Provider = null, bool Refresh = false, bool IncludeUnavailable = false);
 
-    private static T ParseSessionArgs<T>(JsonElement args, string toolName)
+    private static T ParseToolArgs<T>(JsonElement args, string toolName)
     {
         RejectUnknownArgs(args, ToolSchema(toolName));
         try { return JsonHelpers.Deserialize<T>(args) ?? throw KernelException.InvalidArgument("Tool arguments are required."); }

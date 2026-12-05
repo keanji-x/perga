@@ -62,7 +62,8 @@ public sealed class NotifiableTurnWatermarkTests
 
             await migrator.MigrateAsync(dbPath);
             await conn.OpenAsync();
-            Assert.Equal(35, await conn.ExecuteScalarAsync<int>("SELECT MAX(version) FROM schema_migrations;"));
+            Assert.Equal(SqliteMigrator.CurrentSchemaVersion,
+                await conn.ExecuteScalarAsync<int>("SELECT MAX(version) FROM schema_migrations;"));
             Assert.Equal(1, await conn.ExecuteScalarAsync<int>(
                 "SELECT partial FROM pragma_index_list('session_turns') WHERE name = 'idx_turns_session_notifiable_completed';"));
             Assert.Equal(historicalTurns,

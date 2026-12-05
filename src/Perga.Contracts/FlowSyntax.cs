@@ -26,6 +26,19 @@ public static partial class FlowSyntax
         if (action.PermissionMode is { } permissionMode && (!supportsAgentOptions || string.IsNullOrWhiteSpace(permissionMode)))
             errors.Add(new($"{path}.permissionMode", "'permissionMode' must be non-blank and is only valid for agent runs and Track spawns."));
 
+        if (action.Into is { } into)
+        {
+            if (action.Kind != "run" || !hasCommand || !string.IsNullOrWhiteSpace(action.Prompt))
+                errors.Add(new($"{path}.into", "'into' is only valid for command runs."));
+            if (into.Mode is not ("merge" or "replace"))
+                errors.Add(new($"{path}.into.mode", "'mode' must be 'merge' or 'replace'."));
+            if (into.Path is { } target &&
+                target.Split('.').Any(segment => segment == "_meta" || !DataPath.IsValidSegment(segment, 64)))
+                errors.Add(new($"{path}.into.path", "'path' must contain safe dot-separated segments of 1 to 64 characters."));
+            if (into.Path is null && into.Mode == "replace")
+                errors.Add(new($"{path}.into.path", "'replace' requires an explicit 'path'."));
+        }
+
         if (action.Kind == "track")
         {
             if (string.IsNullOrWhiteSpace(action.Prompt))

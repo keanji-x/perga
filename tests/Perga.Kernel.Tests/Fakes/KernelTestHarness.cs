@@ -66,6 +66,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
     private readonly Dictionary<string, MemoryTrackBinding> _memoryBindings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ReportDocument> _reports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _templateSnapshots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _computeSources = new(StringComparer.Ordinal);
     private readonly Dictionary<(string TrackId, int DocRev), byte[]> _revisions = new();
     private readonly Dictionary<string, List<TaskDto>> _tasksByTrack = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AgentSessionDto> _sessions = new(StringComparer.Ordinal);
@@ -264,7 +265,10 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             _templateSnapshots.TryGetValue(trackId, out var snap);
 
             return Task.FromResult<TrackAggregateSnapshot?>(
-                new TrackAggregateSnapshot(track, report, tasks, sessions, openAsks, snap));
+                new TrackAggregateSnapshot(track, report, tasks, sessions, openAsks, snap)
+                {
+                    ComputeSource = _computeSources.GetValueOrDefault(trackId)
+                });
         }
     }
 
@@ -527,6 +531,29 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
+    public Task UpdateTrackComputeAndEmitAsync(TrackDto track, string? source, EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null)
+    {
+        lock (_gate)
+        {
+            beforeWrite?.Invoke();
+            var existing = _tracks[track.Id];
+            if (existing.ComputeRev != track.ComputeRev - 1 || existing.ClosedAtMs is not null)
+                throw KernelException.Conflict("Track compute revision conflict or Track closed.");
+            _tracks[track.Id] = existing with
+            {
+                HasCompute = source is not null,
+                ComputeRev = track.ComputeRev,
+                UpdatedAtMs = track.UpdatedAtMs
+            };
+            if (source is not null)
+                _computeSources[track.Id] = source;
+            else
+                _computeSources.Remove(track.Id);
+            AppendEventLocked(evt);
+            return Task.CompletedTask;
+        }
+    }
+
     public Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null)
     {
         lock (_gate)
@@ -536,6 +563,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             {
                 if (!writeData)
                     track = track with { Data = existing.Data, DataRev = existing.DataRev };
+                track = track with { HasCompute = existing.HasCompute, ComputeRev = existing.ComputeRev };
                 track = track with { FlowRev = existing.FlowRev, FlowSpecJson = existing.FlowSpecJson, FlowFileSha256 = existing.FlowFileSha256 };
             }
             _tracks[track.Id] = track;
@@ -809,10 +837,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
     public Task<TaskSettlementResult> SettleTaskAsync(TaskDto task, EventEnvelopeDto? evt, CancellationToken ct,
         string? interruptOwnedSessionId = null, string? wakePrompt = null, bool suppressDefaultWake = false,
-        string? wakeCoalesceKey = null)
+        string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null)
     {
         lock (_gate)
         {
+            if (dataWrite is { Track: var track, Event: var trackEvent })
+                UpdateTrackAndEmitAsync(track, trackEvent, ct, writeData: true).GetAwaiter().GetResult();
             UpsertTaskAsync(task, null, ct).GetAwaiter().GetResult();
             var result = interruptOwnedSessionId is { } sessionId
                 ? InterruptUnstartedOwnedSessionWorkLocked(sessionId, task.UpdatedAtMs)
@@ -1207,6 +1237,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
     private void DeleteTrackLocked(string trackId)
     {
         _tracks.Remove(trackId);
+        _computeSources.Remove(trackId);
         _reports.Remove(trackId);
         _templateSnapshots.Remove(trackId);
         _tasksByTrack.Remove(trackId);
@@ -1325,6 +1356,12 @@ internal sealed class ConfigurableFakePolicyVm : IPolicyVm
     public void ValidateInputs(CompiledPolicy policy, JsonElement inputs) => new PolicyVm.PolicyVm().ValidateInputs(policy, inputs);
     public string InterpolateInputs(CompiledPolicy policy, string text, JsonElement inputs) => new PolicyVm.PolicyVm().InterpolateInputs(policy, text, inputs);
 
+    public ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs) =>
+        new PolicyVm.PolicyVm().EvaluateCompute(jsModuleSource, data, kernelSnapshot, inputs);
+
+    public DataPatchValidationResult PatchSchemalessData(JsonElement currentData, JsonElement patch, string nowIso, string source,
+        FlowDataIntoSpecDto? into = null) => new PolicyVm.PolicyVm().PatchSchemalessData(currentData, patch, nowIso, source, into);
+
     public DataPatchValidationResult ValidateAndPatchData(
         CompiledPolicy policy,
         JsonElement inputs,
@@ -1332,8 +1369,9 @@ internal sealed class ConfigurableFakePolicyVm : IPolicyVm
         JsonElement patch,
         IReadOnlyList<string>? knownTaskKeys,
         string nowIso,
-        string source) =>
-        new(true, patch.EnumerateObject().Any() ? patch.Clone() : currentData.Clone(), []);
+        string source, FlowDataIntoSpecDto? into = null) =>
+        into is not null ? PatchSchemalessData(currentData, patch, nowIso, source, into)
+            : new(true, patch.EnumerateObject().Any() ? patch.Clone() : currentData.Clone(), []);
 
     public TemplateViewsProjection ProjectViews(
         CompiledPolicy policy,

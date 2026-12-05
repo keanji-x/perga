@@ -145,7 +145,8 @@ public sealed partial class PolicyVm : IPolicyVm
                 Extends: ReadOptionalString(rawDef, "extends", "template.extends"),
                 HasHeaderView: !def.Get("headerView").IsUndefined(),
                 InitialReportMarkdown: initialReportMarkdown,
-                ViewNames: viewNames.Count > 0 ? viewNames : null);
+                ViewNames: viewNames.Count > 0 ? viewNames : null,
+                HasBefore: rawDef.Get("before") is Function || rawDef.Get("setup") is Function);
 
             var policy = new CompiledPolicy(id, jsModuleSource, manifest, bundle.WidgetAssetPaths());
             PolicyBundles.Add(policy, bundle);

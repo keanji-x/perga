@@ -86,6 +86,22 @@ describe('report-flow domain contracts', () => {
     expect(parsed.nodes[1].permissionMode).toBe('full');
   });
 
+  it('preserves command output routing in Flow projections', () => {
+    const parsed = flowProjectionSchema.parse({
+      nodes: [
+        { id: 'merge', title: 'Merge', into: { path: null, mode: 'merge' } },
+        { id: 'replace', title: 'Replace', into: { path: 'quotes', mode: 'replace' } },
+        { id: 'default', title: 'Default merge', into: { path: 'quotes' } },
+      ],
+    });
+
+    expect(parsed.nodes.map((node) => node.into)).toEqual([
+      { path: null, mode: 'merge' },
+      { path: 'quotes', mode: 'replace' },
+      { path: 'quotes', mode: 'merge' },
+    ]);
+  });
+
   it('preserves child Track IDs in the live views projection and archive', () => {
     const projection = templateViewsProjectionSchema.parse({
       flow: {

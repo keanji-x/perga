@@ -548,6 +548,15 @@ public sealed partial class TrackActor
         }
 
         public const int TaskOutputTailChars = 4096;
+        private const int FlowDataOutputTailChars = 262_144;
+
+        private static string TaskOutputTail(string output)
+        {
+            if (output.Length <= TaskOutputTailChars)
+                return output;
+            var start = output.Length - TaskOutputTailChars;
+            return output[(char.IsLowSurrogate(output[start]) ? start + 1 : start)..];
+        }
 
         public async Task RunCommandTaskInBackgroundAsync(
             string taskId,
@@ -557,52 +566,65 @@ public sealed partial class TrackActor
         {
             try
             {
+                var into = FlowConstants.IsFlowTask(task) &&
+                    task.Context is { ValueKind: JsonValueKind.Object } context &&
+                    context.TryGetProperty("into", out var route) && route.ValueKind == JsonValueKind.Object
+                    ? JsonHelpers.Deserialize<FlowDataIntoSpecDto>(route)
+                    : null;
                 var timeoutSecs = task.Gate?.TimeoutSecs ?? actor._options.DefaultHookTimeoutSecs;
                 var cmdRes = await actor.EffectiveCommandRunner.RunAsync(
                     new ShellCommandRequest(task.GoalOrCmd, workspaceCwd, TimeSpan.FromSeconds(Math.Max(1, timeoutSecs)),
-                        OutputTailChars: TaskOutputTailChars),
+                        OutputTailChars: into is null ? TaskOutputTailChars : FlowDataOutputTailChars),
                     ct).ConfigureAwait(false);
 
+                var stdout = TaskOutputTail(cmdRes.Stdout);
+                var stderr = TaskOutputTail(cmdRes.Stderr);
                 var payload = JsonHelpers.ToElement(new
                 {
                     exitCode = cmdRes.ExitCode,
-                    stdout = cmdRes.Stdout,
-                    stderr = cmdRes.Stderr,
-                    stdoutTruncated = cmdRes.StdoutTruncated,
-                    stderrTruncated = cmdRes.StderrTruncated,
+                    stdout,
+                    stderr,
+                    stdoutTruncated = cmdRes.StdoutTruncated || stdout.Length < cmdRes.Stdout.Length,
+                    stderrTruncated = cmdRes.StderrTruncated || stderr.Length < cmdRes.Stderr.Length,
                     timedOut = cmdRes.TimedOut,
                     durationMs = cmdRes.DurationMs
                 });
 
                 if (FlowConstants.IsFlowTask(task))
                 {
-                    var tail = FlowConstants.ExtractTailLine(cmdRes.Stdout, cmdRes.Stderr);
+                    var tail = FlowConstants.ExtractTailLine(stdout, stderr);
                     if (cmdRes.TimedOut)
                     {
                         await CompleteTaskDoneByTaskIdAsync(taskId, payload, ct, outcome: FlowOutcome.Blocked,
-                            summary: $"Command timed out after {timeoutSecs}s.").ConfigureAwait(false);
+                            summary: $"Command timed out after {timeoutSecs}s.", expectedRunCount: task.RunCount).ConfigureAwait(false);
                     }
                     else if (cmdRes.ExitCode == 0)
                     {
-                        await CompleteTaskDoneByTaskIdAsync(taskId, payload, ct, outcome: FlowOutcome.Ok,
-                            summary: tail).ConfigureAwait(false);
+                        var patch = default(JsonElement);
+                        var error = into is null ? null : ReadFlowDataOutput(cmdRes, out patch);
+                        await CompleteTaskDoneByTaskIdAsync(taskId, payload, ct,
+                            outcome: error is null ? FlowOutcome.Ok : FlowOutcome.Attention,
+                            summary: error ?? (into is null ? tail : "Command output applied to Track data."),
+                            dataOutput: into is not null && error is null ? (into, patch) : null,
+                            expectedRunCount: task.RunCount).ConfigureAwait(false);
                     }
                     else
                     {
                         await CompleteTaskDoneByTaskIdAsync(taskId, payload, ct, outcome: FlowOutcome.Attention,
-                            summary: tail ?? $"Command exited with code {cmdRes.ExitCode}.").ConfigureAwait(false);
+                            summary: tail ?? $"Command exited with code {cmdRes.ExitCode}.",
+                            expectedRunCount: task.RunCount).ConfigureAwait(false);
                     }
                 }
                 else if (cmdRes.ExitCode == 0 && !cmdRes.TimedOut)
                 {
-                    await CompleteTaskDoneByTaskIdAsync(taskId, payload, ct).ConfigureAwait(false);
+                    await CompleteTaskDoneByTaskIdAsync(taskId, payload, ct, expectedRunCount: task.RunCount).ConfigureAwait(false);
                 }
                 else
                 {
                     var err = cmdRes.TimedOut
                         ? $"Command timed out after {timeoutSecs}s."
                         : $"Command exited with code {cmdRes.ExitCode}.";
-                    await CompleteTaskFailByTaskIdAsync(taskId, err, payload, ct).ConfigureAwait(false);
+                    await CompleteTaskFailByTaskIdAsync(taskId, err, payload, ct, expectedRunCount: task.RunCount).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -613,13 +635,31 @@ public sealed partial class TrackActor
             {
                 try
                 {
-                    await CompleteTaskFailByTaskIdAsync(taskId, ex.Message, null, CancellationToken.None)
+                    await CompleteTaskFailByTaskIdAsync(taskId, ex.Message, null, CancellationToken.None, expectedRunCount: task.RunCount)
                         .ConfigureAwait(false);
                 }
                 catch
                 {
                     // Ignore if already settled.
                 }
+            }
+        }
+
+        private static string? ReadFlowDataOutput(ShellCommandResult command, out JsonElement patch)
+        {
+            patch = default;
+            if (command.StdoutTruncated)
+                return "Command stdout exceeded the Flow data capture limit.";
+            if (string.IsNullOrWhiteSpace(command.Stdout))
+                return "Command stdout was empty; expected JSON for Track data.";
+            try
+            {
+                patch = JsonHelpers.ParseClone(command.Stdout);
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                return $"Command stdout was not valid JSON for Track data: {ex.Message}";
             }
         }
 
@@ -675,7 +715,9 @@ public sealed partial class TrackActor
             CancellationToken ct,
             WorkerCompletionOrigin? origin = null,
             FlowOutcome outcome = FlowOutcome.Ok,
-            string? summary = null)
+            string? summary = null,
+            (FlowDataIntoSpecDto Into, JsonElement Patch)? dataOutput = null,
+            int? expectedRunCount = null)
         {
             Interlocked.Increment(ref actor._inFlightExternalOps);
             try
@@ -685,9 +727,10 @@ public sealed partial class TrackActor
                 {
                     await actor.EnsureHydratedCoreAsync(verificationToken).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
-                    if (!_activeTasks.TryGetValue(taskId, out var active))
+                    if (!_activeTasks.TryGetValue(taskId, out var active) ||
+                        (expectedRunCount is { } runCount && active.RunCount != runCount))
                     {
-                        throw KernelException.Conflict($"Task '{taskId}' is not active on track '{actor.TrackId}'.");
+                        throw KernelException.Conflict($"Task '{taskId}' run is not active on track '{actor.TrackId}'.");
                     }
 
                     actor.CheckWorkerCompletionCore(active, origin);
@@ -818,6 +861,20 @@ public sealed partial class TrackActor
                         ? (!string.IsNullOrWhiteSpace(summary) ? summary.Trim() : ExtractSummaryFromWorkerResult(currentTask.WorkerResult))
                         : failedStepReason;
 
+                    TrackDataWrite? dataWrite = null;
+                    if (gatePassed && dataOutput is { } output)
+                    {
+                        try
+                        {
+                            dataWrite = actor.PrepareTrackDataWriteCore(output.Patch, $"flow:{currentTask.TaskKey}", output.Into);
+                        }
+                        catch (KernelException ex)
+                        {
+                            resolvedOutcome = FlowOutcome.Attention;
+                            resolvedSummary = ex.Message;
+                        }
+                    }
+
                     var settledTask = currentTask with
                     {
                         Status = gatePassed ? TaskRunStatus.Done : TaskRunStatus.Failed,
@@ -843,8 +900,9 @@ public sealed partial class TrackActor
 
                     try
                     {
-                        await PersistAndEmitTaskSettlementCoreAsync(settledTask, now, verificationToken, summarySb.ToString(), activeRun: current)
-                            .ConfigureAwait(false);
+                        await PersistAndEmitTaskSettlementCoreAsync(settledTask, now, verificationToken, summarySb.ToString(),
+                            suppressDefaultWake: dataOutput is not null && resolvedOutcome == FlowOutcome.Ok,
+                            activeRun: current, dataWrite: dataWrite).ConfigureAwait(false);
                     }
                     catch
                     {
@@ -1198,13 +1256,15 @@ public sealed partial class TrackActor
 
         public async Task PersistAndEmitTaskSettlementCoreAsync(
             TaskDto task, long now, CancellationToken ct, string? wakePrompt = null, bool suppressDefaultWake = false,
-            ActiveTaskRunState? activeRun = null, string? wakeCoalesceKey = null)
+            ActiveTaskRunState? activeRun = null, string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null)
         {
             var evt = CreateTaskUpdatedEventCore(now);
             await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
             var ownedSessionId = ReadOwnedSessionForSettlementCore(task);
-            var result = await actor._store.SettleTaskAsync(task, evt, ct, ownedSessionId, wakePrompt, suppressDefaultWake, wakeCoalesceKey)
+            var result = await actor._store.SettleTaskAsync(task, evt, ct, ownedSessionId, wakePrompt, suppressDefaultWake, wakeCoalesceKey, dataWrite)
                 .ConfigureAwait(false);
+            if (dataWrite is not null)
+                actor.ApplyTrackDataWriteCore(dataWrite);
             ReplaceTaskInMemoryCore(task);
             if (activeRun is not null)
                 RemoveActiveRun(activeRun.TaskId);

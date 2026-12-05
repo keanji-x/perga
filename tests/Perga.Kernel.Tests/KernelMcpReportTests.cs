@@ -130,7 +130,10 @@ public sealed class KernelMcpReportTests
         var builtins = contract.GetProperty("kinds").GetProperty("widget").GetProperty("builtins");
         var metrics = builtins.GetProperty("builtin:metrics");
         var scale = builtins.GetProperty("builtin:scale");
-        Assert.Contains("meter", builtins.GetProperty("builtin:table").GetProperty("notes").GetString(), StringComparison.Ordinal);
+        var table = builtins.GetProperty("builtin:table");
+        Assert.Contains("meter", table.GetProperty("notes").GetString(), StringComparison.Ordinal);
+        Assert.Contains("[label](perga://val/<path>?fmt=...&sign=...&tone=...)",
+            contract.GetProperty("kinds").GetProperty("prose").GetProperty("notes").GetString(), StringComparison.Ordinal);
 
         const string inlineList = """{"use":"builtin:list","data":{"items":[]}}""";
         const string invalidScale = """{"use":"builtin:scale","data":{"points":[{"value":0},{"value":1,"emphasis":"yes"}]}}""";
@@ -138,7 +141,8 @@ public sealed class KernelMcpReportTests
         Assert.Equal(KernelErrorCode.InvalidArgument, rejected.Code);
         Assert.Equal(0, (await Read(new { })).GetProperty("docRev").GetInt32());
 
-        var commit = await Commit(metrics.GetProperty("example").GetRawText(), scale.GetProperty("example").GetRawText(), inlineList);
+        var commit = await Commit(metrics.GetProperty("example").GetRawText(), scale.GetProperty("example").GetRawText(),
+            table.GetProperty("bindingExample").GetRawText(), inlineList);
         Assert.Equal(1, commit.GetProperty("docRev").GetInt32());
         Assert.Empty(commit.GetProperty("diagnostics").EnumerateArray());
         await Assert.ThrowsAsync<KernelException>(() => Commit(invalidScale));
@@ -159,7 +163,7 @@ public sealed class KernelMcpReportTests
 
         var persisted = await Read(new { format = "blocks" });
         Assert.Equal(1, persisted.GetProperty("docRev").GetInt32());
-        Assert.Equal(3, persisted.GetProperty("blocks").EnumerateArray().Count(block =>
+        Assert.Equal(4, persisted.GetProperty("blocks").EnumerateArray().Count(block =>
             block.GetProperty("kind").GetString() == "widget"));
         Assert.Empty(persisted.GetProperty("diagnostics").EnumerateArray());
 

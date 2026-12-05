@@ -1,0 +1,230 @@
+using System.Text.Json;
+using Perga.Contracts;
+using Perga.Kernel.Ports;
+using Perga.ReportDoc;
+using Perga.Kernel.Tests.Fakes;
+
+namespace Perga.Kernel.Tests;
+
+public sealed class LiveReportBackendTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FactUpdatesPreserveExistingAuthorizationWithoutABeforeHook(bool template)
+    {
+        await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
+        if (template)
+            ctx.Kernel.Templates.RegisterTemplate("export default { id: 'report', title: 'Report' };");
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync(templateId: template ? "report" : null);
+        var caller = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
+        var authorization = await ctx.AuthorizeAsync(caller);
+
+        await ctx.Kernel.PatchTrackDataAsync(caller.TrackId, TestJson.Parse("""{"price":42}"""), "flow:quotes");
+        var followup = await ctx.Kernel.PatchTrackDataAsync(caller.TrackId, TestJson.Parse("""{"shares":2}"""), "session",
+            caller.SessionId, expectedDataRev: 1, expectedPolicyGeneration: authorization.AuthorizedPolicyGeneration,
+            authorization: authorization);
+        Assert.Equal(2, followup.DataRev);
+        Assert.Equal(42, followup.Data.GetProperty("price").GetInt32());
+    }
+
+    [Fact]
+    public async Task SchemalessDataKeepsRevisionClosedAndReadOnlyGuards()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var track = snapshot.Track;
+        var facts = TestJson.Parse("""{"positions":{"$upsert":[{"id":"a","shares":2}]}}""");
+        var initial = await ctx.Kernel.PatchTrackDataAsync(track.Id, facts, "test", expectedDataRev: 0);
+        Assert.Equal(1, initial.DataRev);
+        Assert.Equal(1, (await ctx.Kernel.PatchTrackDataAsync(track.Id, facts, "test", expectedDataRev: 1)).DataRev);
+        Assert.Equal(KernelErrorCode.Conflict, (await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.PatchTrackDataAsync(track.Id, facts, "test", expectedDataRev: 0))).Code);
+
+        var worker = await FlowFixture.StartWorkerAsync(ctx.Kernel, track.Id, FlowFixture.Worker("worker", "Read", "read_only"));
+        Assert.Equal(KernelErrorCode.PolicyDenied, (await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.PatchTrackDataAsync(track.Id, facts, "test", worker.Session.Id))).Code);
+
+        await ctx.Kernel.WaitForTrackIdleAsync(track.Id).WaitAsync(TimeSpan.FromSeconds(10));
+        await ctx.Kernel.CompleteTaskDoneAsync(track.Id, worker.Session.Id);
+        await ctx.Kernel.WaitForTrackIdleAsync(track.Id).WaitAsync(TimeSpan.FromSeconds(10));
+        await ctx.Kernel.CloseTrackAsync(track.Id, track.LeadSessionId!);
+        Assert.Equal(KernelErrorCode.Conflict, (await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.PatchTrackDataAsync(track.Id, facts, "test"))).Code);
+        Assert.Equal(KernelErrorCode.Conflict, (await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.SetTrackComputeAsync(track.Id, code: "export default () => ({});"))).Code);
+    }
+
+    [Fact]
+    public async Task DeclarativeTableCommitsOnAPlainTrack()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var id = snapshot.Track.Id;
+        var report = await ctx.Kernel.ReadReportAsync(id);
+        var widget = TestJson.Parse("""{"use":"builtin:table","from":"data:rows","columns":[{"key":"price","label":"Price"}]}""");
+        await ctx.Kernel.CommitReportAsync(id, snapshot.Track.LeadSessionId!,
+            new(report.Anchor, [new BlockOp.UpsertBlockOp("live", ReportBlockKind.Widget, null, widget)]));
+        var saved = await ctx.Kernel.ReadReportAsync(id);
+        Assert.Contains(saved.Blocks, block => block.Kind == ReportBlockKind.Widget);
+        Assert.Empty(saved.Diagnostics);
+    }
+
+    [Fact]
+    public async Task InvalidFlowOutputCannotBypassAnActiveTemplateSchema()
+    {
+        await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
+        ctx.Kernel.Templates.RegisterTemplate("""
+            export default { id: 'market', title: 'Market',
+                data: { schema: t => ({ quotes: t.object({ price: t.number() }) }),
+                    initial: () => ({ quotes: { price: 5 } }) } };
+            """);
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync(templateId: "market");
+        var id = snapshot.Track.Id;
+        ctx.CommandRunner.Handler = (_, _) => Task.FromResult(new ShellCommandResult(0, """{"price":"bad"}""", "", false, 1));
+        await FlowFixture.AddAsync(ctx.Kernel, id,
+            new FlowNodeSpecDto("feed", new("run", Cmd: "fetch", Into: new("quotes", "replace"))));
+        await ctx.Kernel.WaitForTrackIdleAsync(id).WaitAsync(TimeSpan.FromSeconds(10));
+        var result = Assert.Single(await ctx.Kernel.ListTasksAsync(id));
+        Assert.Equal(FlowOutcome.Attention, result.Outcome);
+        Assert.Contains("quotes.price", result.OutcomeSummary);
+        var views = await ctx.Kernel.GetTrackViewsAsync(id);
+        Assert.Equal(0, views.DataRev);
+        Assert.Equal(5, views.Data!.Value.GetProperty("quotes").GetProperty("price").GetInt32());
+    }
+
+    [Fact]
+    public async Task SetComputeFencesInvalidChangesAndViewsReportRuntimeErrors()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync(cwd: ctx.DataDir);
+        var id = snapshot.Track.Id;
+        var patch = await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"price":6}"""), "test");
+        var docRev = (await ctx.Kernel.ReadReportAsync(id)).DocRev;
+        const string code = """
+            export default (data) => {
+                if (!data.price) throw new Error('Missing price');
+                return { total: 7 * data.price };
+            };
+            """;
+        var set = await ctx.Kernel.SetTrackComputeAsync(id, code: code, expectedComputeRev: 0);
+        Assert.Equal(1, set.ComputeRev);
+        Assert.Equal(42, set.Computed!.Value.GetProperty("total").GetInt32());
+        var events = await ctx.Store.ListEventsSinceAsync(0, id, 100, default);
+        var update = Assert.Single(events, evt => evt.Kind == "track.updated" &&
+            evt.Payload.TryGetProperty("computeRev", out var rev) && rev.GetInt64() == 1);
+        Assert.True(update.Payload.GetProperty("hasCompute").GetBoolean());
+        Assert.DoesNotContain(events, evt => evt.Kind == "track.updated" && evt.Payload.TryGetProperty("computeSource", out _));
+        Assert.Equal(KernelErrorCode.InvalidArgument, (await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.SetTrackComputeAsync(id, code: "export default () => [];"))).Code);
+        Assert.Equal(KernelErrorCode.Conflict, (await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.SetTrackComputeAsync(id, clear: true, expectedComputeRev: 0))).Code);
+        Assert.Equal(code, (await ctx.Kernel.ReadTrackComputeAsync(id)).Source);
+
+        await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"price":null}"""), "test", expectedDataRev: patch.DataRev);
+        var views = await ctx.Kernel.GetTrackViewsAsync(id);
+        Assert.Equal(JsonValueKind.Null, views.Data!.Value.GetProperty("price").ValueKind);
+        Assert.Null(views.Computed);
+        Assert.Equal(1, views.ComputeRev);
+        var diagnostic = Assert.Single(views.Diagnostics);
+        Assert.Equal("$compute", diagnostic.View);
+        Assert.Contains("Missing price", diagnostic.Message);
+        Assert.Equal(docRev, (await ctx.Kernel.ReadReportAsync(id)).DocRev);
+
+        var updated = await ctx.Kernel.SetTrackComputeAsync(id, code: "export const compute = () => ({ fixed: 4 });", expectedComputeRev: 1);
+        Assert.Equal(2, updated.ComputeRev);
+        Assert.Equal(4, updated.Computed!.Value.GetProperty("fixed").GetInt32());
+        Assert.False((await ctx.Kernel.SetTrackComputeAsync(id, clear: true, expectedComputeRev: 2)).HasCompute);
+        Assert.Null((await ctx.Kernel.GetTrackViewsAsync(id)).Computed);
+    }
+
+    [Theory]
+    [InlineData("merge")]
+    [InlineData("replace")]
+    public async Task FlowOutputSettlesAsAttentionWhenRouteCrossesArray(string mode)
+    {
+        await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var id = snapshot.Track.Id;
+        var seed = await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"holdings":[{"id":"A","shares":3}]}"""), "seed");
+        ctx.CommandRunner.Handler = (_, _) => Task.FromResult(new ShellCommandResult(0, """{"A":4}""", "", false, 1));
+        await FlowFixture.AddAsync(ctx.Kernel, id,
+            new FlowNodeSpecDto("feed", new("run", Cmd: "fetch", Into: new("holdings.prices", mode)),
+                When: new(Cron: "0 * * * *", Tz: "UTC")));
+        var eventCount = ctx.Store.PersistedEvents.Count(evt => evt.TrackId == id && evt.Kind == "track.updated");
+        ctx.Time.Advance(TimeSpan.FromHours(1));
+        Assert.Single(await ctx.Kernel.FireDueTrackSchedulesAsync(ctx.Time.GetUtcNow().ToUnixTimeMilliseconds()));
+        await ctx.Kernel.WaitForTrackIdleAsync(id).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var persisted = (await ctx.Store.GetTrackAsync(id, default))!;
+        var task = Assert.Single(await ctx.Kernel.ListTasksAsync(id));
+        Assert.Equal(FlowOutcome.Attention, task.Outcome);
+        Assert.Contains("holdings: Target path ancestor must be a JSON object.", task.OutcomeSummary);
+        Assert.Equal(seed.DataRev, persisted.DataRev);
+        Assert.True(JsonElement.DeepEquals(seed.Data, persisted.Data));
+        Assert.Equal(eventCount, ctx.Store.PersistedEvents.Count(evt => evt.TrackId == id && evt.Kind == "track.updated"));
+    }
+
+    [Theory]
+    [InlineData("merge", "ok")]
+    [InlineData("replace", "ok")]
+    [InlineData("merge", "invalid")]
+    [InlineData("merge", "truncated")]
+    [InlineData("merge", "exit")]
+    [InlineData("merge", "timeout")]
+    [InlineData("merge", "gate")]
+    public async Task FlowOutputCommitsOnlyACompleteSuccessfulRun(string mode, string result)
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var id = snapshot.Track.Id;
+        await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"market":{"quotes":{"old":1},"provider":"demo"}}"""), "seed");
+        var stdout = result == "invalid" ? "{bad}" : JsonSerializer.Serialize(new { latest = new string('x', 6000) });
+        ctx.CommandRunner.Handler = (request, _) => Task.FromResult(request.Command == "check"
+            ? new ShellCommandResult(1, "", "Gate failed", false, 1)
+            : new ShellCommandResult(result == "exit" ? 2 : 0, stdout, "", result == "timeout", 1,
+                StdoutTruncated: result == "truncated"));
+        await FlowFixture.AddAsync(ctx.Kernel, id, new FlowNodeSpecDto("feed",
+            new("run", Cmd: "fetch", Gate: result == "gate" ? "check" : null, Into: new("market.quotes", mode))));
+        await ctx.Kernel.WaitForTrackIdleAsync(id).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var task = Assert.Single(await ctx.Kernel.ListTasksAsync(id));
+        var persisted = await ctx.Kernel.GetTrackViewsAsync(id);
+        var market = persisted.Data!.Value.GetProperty("market");
+        var quotes = market.GetProperty("quotes");
+        Assert.Equal("demo", market.GetProperty("provider").GetString());
+        Assert.Equal(262_144, ctx.CommandRunner.ExecutedCommands.First().OutputTailChars);
+        var leadTurns = await ctx.Store.ListSessionTurnsAsync(snapshot.Track.LeadSessionId!, default);
+        if (result == "ok")
+        {
+            Assert.Equal(FlowOutcome.Ok, task.Outcome);
+            Assert.Equal(2, persisted.DataRev);
+            Assert.Equal(6000, quotes.GetProperty("latest").GetString()!.Length);
+            Assert.Equal(mode == "merge", quotes.TryGetProperty("old", out _));
+            Assert.Equal(4096, task.WorkerResult!.Value.GetProperty("stdout").GetString()!.Length);
+            Assert.True(task.WorkerResult.Value.GetProperty("stdoutTruncated").GetBoolean());
+            Assert.Empty(leadTurns);
+        }
+        else
+        {
+            Assert.Equal(result == "timeout" ? FlowOutcome.Blocked : FlowOutcome.Attention, task.Outcome);
+            Assert.Equal(1, persisted.DataRev);
+            Assert.Equal(1, quotes.GetProperty("old").GetInt32());
+            Assert.NotEmpty(leadTurns);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices..today"}}""")]
+    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices.constructor"}}""")]
+    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices._meta"}}""")]
+    [InlineData("""{"kind":"run","cmd":"fetch","into":{"mode":"replace"}}""")]
+    [InlineData("""{"kind":"watch","cmd":"fetch","into":{}}""")]
+    [InlineData("""{"kind":"run","prompt":"fetch","into":{}}""")]
+    public void FlowParserRejectsInvalidRoutes(string action)
+    {
+        var (spec, errors) = TrackFlowParser.Parse($$"""{"rev":0,"nodes":[{"id":"feed","do":{{action}}}]}""");
+        Assert.Null(spec);
+        Assert.Contains(errors, error => error.Path.Contains(".do.into", StringComparison.Ordinal));
+    }
+}

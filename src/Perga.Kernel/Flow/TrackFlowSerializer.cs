@@ -131,6 +131,13 @@ public static class TrackFlowSerializer
         if (!string.IsNullOrWhiteSpace(action.Prompt)) obj["prompt"] = action.Prompt;
         if (!string.IsNullOrWhiteSpace(action.Acceptance)) obj["acceptance"] = action.Acceptance;
         if (!string.IsNullOrWhiteSpace(action.Cmd)) obj["cmd"] = action.Cmd;
+        if (action.Into is { } into)
+        {
+            var route = new JsonObject();
+            if (into.Path is not null) route["path"] = into.Path;
+            if (into.Mode != "merge") route["mode"] = into.Mode;
+            obj["into"] = route;
+        }
         if (action.PrChecks.HasValue) obj["prChecks"] = action.PrChecks.Value;
         if (!string.IsNullOrWhiteSpace(action.Repo)) obj["repo"] = action.Repo;
         if (!string.IsNullOrWhiteSpace(action.HeadSha)) obj["headSha"] = action.HeadSha;

@@ -62,11 +62,17 @@ internal sealed class TaskRepository
 
     public Task<TaskSettlementResult> SettleTaskAsync(
         TaskDto task, EventEnvelopeDto? evt, CancellationToken ct,
-        string? interruptOwnedSessionId, string? wakePrompt, bool suppressDefaultWake, string? wakeCoalesceKey = null)
+        string? interruptOwnedSessionId, string? wakePrompt, bool suppressDefaultWake, string? wakeCoalesceKey = null,
+        TrackDataWrite? dataWrite = null)
     {
         _context.EnsureInitialized();
         return _context.Writer.EnqueueAsync(async (conn, tx, innerCt) =>
         {
+            if (dataWrite is { Track: var track, Event: var trackEvent })
+            {
+                await TrackUpdateRepository.UpdateDataInternalAsync(conn, tx, track, innerCt).ConfigureAwait(false);
+                await EventRepository.InsertEventInternalAsync(conn, tx, trackEvent, innerCt).ConfigureAwait(false);
+            }
             var result = await SettleTaskInternalAsync(conn, tx, task, interruptOwnedSessionId, wakePrompt,
                 suppressDefaultWake, innerCt, wakeCoalesceKey).ConfigureAwait(false);
             if (evt is not null)

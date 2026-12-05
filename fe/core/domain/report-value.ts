@@ -1,0 +1,166 @@
+import { BUILTIN_TABLE_MAX_ROWS, type BuiltinTableView, type EDITORIAL_TONES, type TableCell } from './report-editorial.js';
+import {
+  isReportValuePath, isSafeReportValueKey, liveValueOptionsSchema, parseReportValueBinding,
+  type LiveValueOptions, type ReportValuePath,
+} from './report-value-syntax.js';
+import type { DeclarativeTablePayload, TemplateViewsProjection } from './report-widget.js';
+
+// URLSearchParams is available on web and Node. Core's TypeScript library is ES-only.
+declare const URLSearchParams: new (query: string) => {
+  readonly size: number;
+  get(name: string): string | null;
+  keys(): Iterable<string>;
+};
+
+export type ReportValueLinkTarget =
+  | Readonly<{ valid: false; destination: string }>
+  | Readonly<ReportValuePath & { valid: true; destination: string; options: LiveValueOptions }>;
+
+/** A malformed destination under either live-value prefix still belongs to this renderer. */
+export function parseReportValueLink(destination: string): ReportValueLinkTarget | null {
+  const root = destination.startsWith('perga://val/') ? 'val'
+    : destination.startsWith('perga://data/') ? 'data' : null;
+  if (root === null) return null;
+  const invalid = { valid: false as const, destination };
+  if (destination.includes('#')) return invalid;
+
+  const reference = destination.slice(`perga://${root}/`.length);
+  const queryStart = reference.indexOf('?');
+  const path = queryStart < 0 ? reference : reference.slice(0, queryStart);
+  if (!isReportValuePath(path)) return invalid;
+  if (queryStart < 0) return { valid: true, destination, root, path, options: {} };
+
+  const query = reference.slice(queryStart + 1);
+  const params = new URLSearchParams(reference.slice(queryStart));
+  if (params.size !== query.split('&').length || new Set(params.keys()).size !== params.size) return invalid;
+  for (const name of params.keys()) {
+    if (name !== 'fmt' && name !== 'sign' && name !== 'tone') return invalid;
+  }
+  const options = liveValueOptionsSchema.safeParse({
+    format: params.get('fmt') ?? undefined,
+    sign: params.get('sign') ?? undefined,
+    tone: params.get('tone') ?? undefined,
+  });
+  return options.success ? { valid: true, destination, root, path, options: options.data } : invalid;
+}
+
+type ValueProjection = Pick<TemplateViewsProjection, 'data' | 'computed' | 'diagnostics' | 'dataRev' | 'computeRev'>;
+type FactProvenance = Readonly<{ kind: 'fact'; updatedAt?: string; source?: string }>;
+type ValueProvenance = FactProvenance | Readonly<{ kind: 'snapshot'; dataRev: number; computeRev: number }>;
+type ValueResolution =
+  | Readonly<{ status: 'ready'; rawValue: unknown; provenance: ValueProvenance }>
+  | Readonly<{ status: 'missing'; message: string }>
+  | Readonly<{ status: 'error'; message: string }>;
+
+function hasOwnValue(value: unknown, key: string): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && isSafeReportValueKey(key)
+    && (!Array.isArray(value) || /^(?:0|[1-9][0-9]*)$/.test(key)) && Object.hasOwn(value, key);
+}
+
+function ownValue(value: unknown, key: string): unknown {
+  return hasOwnValue(value, key) ? value[key] : undefined;
+}
+
+function nearestFactProvenance(data: unknown, keys: readonly string[]): FactProvenance {
+  let updatedAt: string | undefined;
+  let source: string | undefined;
+  let value = data;
+  for (let depth = 0; depth <= keys.length; depth++) {
+    const meta = ownValue(value, '_meta');
+    const localTime = ownValue(meta, 'updatedAt');
+    const localSource = ownValue(meta, 'source');
+    if (typeof localTime === 'string') updatedAt = localTime;
+    if (typeof localSource === 'string') source = localSource;
+    if (depth === keys.length || !hasOwnValue(value, keys[depth])) break;
+    value = value[keys[depth]];
+  }
+  return { kind: 'fact', updatedAt, source };
+}
+
+/** Resolve own JSON properties with fact metadata or the revisions of the computed snapshot. */
+export function resolveReportValue(target: ReportValuePath, projection: ValueProjection): ValueResolution {
+  if (!isReportValuePath(target.path)) return { status: 'error', message: 'Invalid live value path.' };
+  if (target.root === 'val') {
+    const diagnostic = projection.diagnostics.find(({ view }) => view === '$compute');
+    if (diagnostic !== undefined) return { status: 'error', message: diagnostic.message };
+  }
+  const keys = target.path.split('.');
+  let value = target.root === 'val' ? projection.computed : projection.data;
+  for (const key of keys) {
+    if (!hasOwnValue(value, key)) {
+      return { status: 'missing', message: `Value not found at ${target.root}:${target.path}.` };
+    }
+    value = value[key];
+  }
+  const provenance: ValueProvenance = target.root === 'data'
+    ? nearestFactProvenance(projection.data, keys)
+    : { kind: 'snapshot', dataRev: projection.dataRev, computeRev: projection.computeRev };
+  return { status: 'ready', rawValue: value, provenance };
+}
+
+type FormattedLiveValue = Readonly<{ text: string; tone?: (typeof EDITORIAL_TONES)[number] }>;
+
+/** All live-value surfaces use the same locale, precision and sign conventions. */
+export function formatLiveValue(rawValue: unknown, options: LiveValueOptions = {}): FormattedLiveValue {
+  const number = typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : undefined;
+  const { format, sign, tone } = options;
+  const resolvedTone = tone === 'sign'
+    ? number === undefined || number === 0 ? 'neutral' : number > 0 ? 'good' : 'bad'
+    : tone;
+  if (number === undefined) {
+    const text = typeof rawValue === 'string' ? rawValue
+      : rawValue == null || typeof rawValue === 'number' ? '—' : JSON.stringify(rawValue) ?? '—';
+    return { text, tone: resolvedTone };
+  }
+
+  const [style, parameter, currencyPrecision] = format?.split(':') ?? [];
+  const precision = style === 'currency' ? currencyPrecision : parameter;
+  const digits = precision === undefined ? undefined : Number(precision);
+  const text = new Intl.NumberFormat('en-US', {
+    style: style === 'currency' || style === 'percent' ? style : 'decimal',
+    currency: style === 'currency' ? parameter : undefined,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    signDisplay: sign ?? 'auto',
+  }).format(Object.is(number, -0) ? 0 : number);
+  return { text, tone: resolvedTone };
+}
+
+type DeclarativeTableProjection =
+  | Readonly<{ status: 'ready'; table: BuiltinTableView }>
+  | Readonly<{ status: 'error'; message: string }>;
+
+function resolveBinding(binding: string, projection: ValueProjection): ValueResolution {
+  const target = parseReportValueBinding(binding);
+  return target === null ? { status: 'error', message: 'Invalid live value binding.' }
+    : resolveReportValue(target, projection);
+}
+
+/** Project the validated widget payload into the existing EditorialTable contract. */
+export function projectDeclarativeTable(
+  payload: DeclarativeTablePayload, projection: ValueProjection,
+): DeclarativeTableProjection {
+  const result = resolveBinding(payload.from, projection);
+  if (result.status !== 'ready') return { status: 'error', message: result.message };
+  if (!Array.isArray(result.rawValue)) return { status: 'error', message: `Expected an array at ${payload.from}.` };
+
+  const summaryRow: Record<string, TableCell> = {};
+  for (const [key, cell] of Object.entries(payload.summary ?? {})) {
+    if (typeof cell === 'string') {
+      summaryRow[key] = cell;
+    } else {
+      const value = resolveBinding(cell.from, projection);
+      if (value.status === 'error') return value;
+      summaryRow[key] = formatLiveValue(value.status === 'ready' ? value.rawValue : undefined, cell);
+    }
+  }
+  const hasSummary = Object.keys(summaryRow).length > 0;
+  // The summary occupies one row in the standard table view.
+  const rowLimit = BUILTIN_TABLE_MAX_ROWS - Number(hasSummary);
+  const rows: BuiltinTableView['rows'] = result.rawValue.slice(0, rowLimit).map((row) => Object.fromEntries(
+    payload.columns.map((column) => [column.key, formatLiveValue(ownValue(row, column.key), column)]),
+  ));
+  if (hasSummary) rows.push(summaryRow);
+  const columns = payload.columns.map(({ key, label, align }) => ({ key, label, align }));
+  return { status: 'ready', table: { columns, rows, title: payload.title } };
+}

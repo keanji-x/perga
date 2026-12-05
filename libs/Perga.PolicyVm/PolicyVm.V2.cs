@@ -26,6 +26,16 @@ public sealed partial class PolicyVm
         });
     }
 
+    public DataPatchValidationResult PatchSchemalessData(
+        JsonElement currentData, JsonElement patch, string nowIso, string source, FlowDataIntoSpecDto? into = null)
+    {
+        var normalizedCurrent = NormalizeObjectJson(currentData);
+        var (ok, data, errors) = TemplateDataValidator.MergeAndStamp(normalizedCurrent, patch, nowIso, source, into: into);
+        if (ok)
+            TemplateDataValidator.ValidateRoot(null, data, null);
+        return new(ok, data, errors);
+    }
+
     public DataPatchValidationResult ValidateAndPatchData(
         CompiledPolicy policy,
         JsonElement inputs,
@@ -33,11 +43,12 @@ public sealed partial class PolicyVm
         JsonElement patch,
         IReadOnlyList<string>? knownTaskKeys,
         string nowIso,
-        string source)
+        string source,
+        FlowDataIntoSpecDto? into = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
 
-        if (patch.ValueKind != JsonValueKind.Object)
+        if (into?.Path is null && patch.ValueKind != JsonValueKind.Object)
         {
             return new DataPatchValidationResult(
                 false,
@@ -52,7 +63,8 @@ public sealed partial class PolicyVm
                 normalizedCurrent,
                 patch,
                 nowIso,
-                source);
+                source,
+                into: into);
             if (!ok)
             {
                 return new DataPatchValidationResult(false, normalizedCurrent, safetyErrors);

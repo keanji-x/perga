@@ -128,6 +128,8 @@ internal sealed class TrackReadRepository
                    t.template_inputs_json AS TemplateInputsJson,
                    t.data_json AS DataJson,
                    t.data_rev AS DataRev,
+                   t.compute_source IS NOT NULL AS HasCompute,
+                   t.compute_rev AS ComputeRev,
                    t.flow_spec_json AS FlowSpecJson,
                    t.flow_rev AS FlowRev,
                    t.flow_file_sha256 AS FlowFileSha256,
@@ -190,7 +192,7 @@ internal sealed class TrackReadRepository
         _context.EnsureInitialized();
 
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
-        var row = await QueryTrackRowAsync(conn, tx: null, trackId, ct).ConfigureAwait(false);
+        var row = await QueryTrackRowAsync(conn, tx: null, trackId, includeComputeSource: false, ct).ConfigureAwait(false);
         return row is null ? null : MapTrack(row);
     }
 
@@ -202,7 +204,7 @@ internal sealed class TrackReadRepository
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = conn.BeginTransaction(deferred: true);
 
-        var trackRow = await QueryTrackRowAsync(conn, tx, trackId, ct).ConfigureAwait(false);
+        var trackRow = await QueryTrackRowAsync(conn, tx, trackId, includeComputeSource: true, ct).ConfigureAwait(false);
         if (trackRow is null)
         {
             return null;
@@ -314,13 +316,14 @@ internal sealed class TrackReadRepository
             Tasks: taskRows.Select(_taskRepository.MapTask).ToList(),
             Sessions: sessionRows.Select(r => SessionRepository.MapSession(r, trackDto.LeadSessionId)).ToList(),
             OpenAsks: openAskRows.Select(CorrespondenceRepository.MapAsk).ToList(),
-            TemplateSnapshotSource: trackRow.TemplateSnapshot);
+            TemplateSnapshotSource: trackRow.TemplateSnapshot) { ComputeSource = trackRow.ComputeSource };
     }
 
     private static async Task<TrackRow?> QueryTrackRowAsync(
         SqliteConnection conn,
         SqliteTransaction? tx,
         string trackId,
+        bool includeComputeSource,
         CancellationToken ct)
     {
         return await conn.QuerySingleOrDefaultAsync<TrackRow>(
@@ -338,6 +341,9 @@ internal sealed class TrackReadRepository
                        t.template_inputs_json AS TemplateInputsJson,
                        t.data_json AS DataJson,
                        t.data_rev AS DataRev,
+                       t.compute_source IS NOT NULL AS HasCompute,
+                       CASE WHEN @IncludeComputeSource THEN t.compute_source END AS ComputeSource,
+                       t.compute_rev AS ComputeRev,
                        t.flow_spec_json AS FlowSpecJson,
                        t.flow_rev AS FlowRev,
                        t.flow_file_sha256 AS FlowFileSha256,
@@ -352,7 +358,7 @@ internal sealed class TrackReadRepository
                 FROM tracks t
                 WHERE t.id = @TrackId;
                 """,
-                new { TrackId = trackId },
+                new { TrackId = trackId, IncludeComputeSource = includeComputeSource },
                 transaction: tx,
                 cancellationToken: ct)).ConfigureAwait(false);
     }
@@ -380,7 +386,9 @@ internal sealed class TrackReadRepository
             CreatedAtMs: r.CreatedAtMs,
             UpdatedAtMs: r.UpdatedAtMs,
             ExecutionTargetId: string.IsNullOrWhiteSpace(r.ExecutionTargetId) ? "local" : r.ExecutionTargetId,
-            OriginTrackId: r.OriginTrackId);
+            OriginTrackId: r.OriginTrackId,
+            HasCompute: r.HasCompute,
+            ComputeRev: r.ComputeRev);
 
     private sealed class TrackRow
     {
@@ -396,6 +404,9 @@ internal sealed class TrackReadRepository
         public string TemplateInputsJson { get; init; } = "{}";
         public string DataJson { get; init; } = "{}";
         public long DataRev { get; init; }
+        public string? ComputeSource { get; init; }
+        public bool HasCompute { get; init; }
+        public long ComputeRev { get; init; }
         public string FlowSpecJson { get; init; } = """{"rev":0,"nodes":[]}""";
         public long FlowRev { get; init; }
         public string? FlowFileSha256 { get; init; }
