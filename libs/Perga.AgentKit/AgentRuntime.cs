@@ -20,8 +20,10 @@ public sealed class AgentRuntime : IAgentRuntime
     private readonly ConcurrentDictionary<IAgentSession, byte> _activeSessions = new();
     private readonly ConcurrentDictionary<string, bool> _resumeCapabilities = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _probeLock = new(1, 1);
-    private IReadOnlyList<ProviderStatus>? _cachedProbeStatuses;
-    private DateTimeOffset _cachedProbeExpiresAt = DateTimeOffset.MinValue;
+    private sealed record ProbeCacheSnapshot(IReadOnlyList<ProviderStatus> Statuses, DateTimeOffset ExpiresAt);
+    private readonly Dictionary<string, (ProviderStatus Status, DateTimeOffset ExpiresAt)> _cachedByProvider =
+        new(StringComparer.OrdinalIgnoreCase);
+    private ProbeCacheSnapshot? _cachedProbeSnapshot;
     private int _disposed;
     private readonly object _sessionSync = new();
 
@@ -44,7 +46,7 @@ public sealed class AgentRuntime : IAgentRuntime
     public bool? GetImageSupport(string provider)
     {
         var name = NormalizeProviderName(provider);
-        return Volatile.Read(ref _cachedProbeStatuses)?
+        return Volatile.Read(ref _cachedProbeSnapshot)?.Statuses
             .FirstOrDefault(status => status.Provider.Equals(name, StringComparison.OrdinalIgnoreCase))?.SupportsImages
             ?? (OarNodeResolver.TryMapProviderToOarRuntime(name) is "codex" or "claude" ? true : null);
     }
@@ -86,31 +88,58 @@ public sealed class AgentRuntime : IAgentRuntime
         ct.ThrowIfCancellationRequested();
 
         var ttl = _options.ProbeCacheTtl;
-        if (!forceRefresh && ttl > TimeSpan.Zero &&
-            Volatile.Read(ref _cachedProbeStatuses) is { } cached &&
-            _options.TimeProvider.GetUtcNow() < _cachedProbeExpiresAt)
+        var canReuse = !forceRefresh && ttl > TimeSpan.Zero;
+        if (canReuse &&
+            Volatile.Read(ref _cachedProbeSnapshot) is { } cached &&
+            _options.TimeProvider.GetUtcNow() < cached.ExpiresAt)
         {
-            return cached;
+            return cached.Statuses;
         }
 
         await _probeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            if (!forceRefresh && ttl > TimeSpan.Zero && _cachedProbeStatuses is not null &&
-                _options.TimeProvider.GetUtcNow() < _cachedProbeExpiresAt)
+            var now = _options.TimeProvider.GetUtcNow();
+            if (canReuse && _cachedProbeSnapshot is { } cachedInside && now < cachedInside.ExpiresAt)
             {
-                return _cachedProbeStatuses;
+                return cachedInside.Statuses;
             }
 
             var providers = GetRegisteredProviderIds(_options.ProviderOverrides.Keys, _transport.IsLocal);
-            var results = await Task.WhenAll(providers.Select(p => ProbeSingleProviderAsync(p, ct))).ConfigureAwait(false);
-            if (ttl > TimeSpan.Zero)
+            var entries = await Task.WhenAll(providers.Select(async provider =>
             {
-                _cachedProbeExpiresAt = _options.TimeProvider.GetUtcNow().Add(ttl);
-                Volatile.Write(ref _cachedProbeStatuses, results);
+                if (canReuse && _cachedByProvider.TryGetValue(provider, out var entry) && now < entry.ExpiresAt)
+                {
+                    return (entry.Status, ExpiresAt: (DateTimeOffset?)entry.ExpiresAt);
+                }
+
+                var status = await ProbeSingleProviderAsync(provider, ct).ConfigureAwait(false);
+                return (Status: status, ExpiresAt: (DateTimeOffset?)null);
+            })).ConfigureAwait(false);
+            var completedAt = _options.TimeProvider.GetUtcNow();
+            var results = entries.Select(entry => entry.Status).ToArray();
+            if (ttl <= TimeSpan.Zero)
+            {
+                _cachedByProvider.Clear();
+                Volatile.Write(ref _cachedProbeSnapshot, null);
+                return results;
             }
 
+            var negativeTtl = _options.NegativeProbeCacheTtl;
+            var effectiveNegativeTtl = negativeTtl <= TimeSpan.Zero ? TimeSpan.Zero :
+                negativeTtl < ttl ? negativeTtl : ttl;
+            var earliestExpiry = DateTimeOffset.MaxValue;
+            for (var i = 0; i < providers.Count; i++)
+            {
+                var (status, cachedExpiry) = entries[i];
+                var expiresAt = cachedExpiry ?? completedAt.Add(status.Available ? ttl : effectiveNegativeTtl);
+                _cachedByProvider[providers[i]] = (status, expiresAt);
+                if (expiresAt < earliestExpiry)
+                    earliestExpiry = expiresAt;
+            }
+
+            Volatile.Write(ref _cachedProbeSnapshot, new ProbeCacheSnapshot(results, earliestExpiry));
             return results;
         }
         finally
