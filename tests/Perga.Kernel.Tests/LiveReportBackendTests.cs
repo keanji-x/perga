@@ -90,11 +90,103 @@ public sealed class LiveReportBackendTests
         var id = snapshot.Track.Id;
         var report = await ctx.Kernel.ReadReportAsync(id);
         var widget = TestJson.Parse("""{"use":"builtin:table","from":"data:rows","columns":[{"key":"price","label":"Price"}]}""");
-        await ctx.Kernel.CommitReportAsync(id, snapshot.Track.LeadSessionId!,
+        var committed = await ctx.Kernel.CommitReportAsync(id, snapshot.Track.LeadSessionId!,
             new(report.Anchor, [new BlockOp.UpsertBlockOp("live", ReportBlockKind.Widget, null, widget)]));
         var saved = await ctx.Kernel.ReadReportAsync(id);
         Assert.Contains(saved.Blocks, block => block.Kind == ReportBlockKind.Widget);
-        Assert.Empty(saved.Diagnostics);
+        var warning = Assert.Single(committed.Diagnostics);
+        Assert.Equal("warning", warning.Severity);
+        Assert.Equal("unresolved_live_value", warning.Code);
+        Assert.Equal("live", warning.BlockId);
+        Assert.Equal(warning, Assert.Single(saved.Diagnostics));
+
+        await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"rows":[{"price":42}]}"""), "test");
+        Assert.Empty((await ctx.Kernel.ReadReportAsync(id)).Diagnostics);
+    }
+
+    [Fact]
+    public async Task LiveReportReferencesSkipMarkdownCodeAndWarnOncePerDestinationPerBlock()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var id = snapshot.Track.Id;
+        await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"market":{"price":42}}"""), "test");
+        var report = await ctx.Kernel.ReadReportAsync(id);
+        var markdown = """
+            [Old path](perga://data/market.price) <perga://data/market.price>
+            [Computed](perga://val/other) <perga://ref/quote/price>
+            [Broken](perga://data/missing#fragment) <perga://data/missing#fragment>
+            ![Image](<perga://data/image>) `[example](perga://data/inline)`
+            ``nested ` <perga://val/inline>``
+
+            - ```md
+              <perga://data/bullet>
+              ```
+
+            > 1. ~~~md
+            >    [Ordered](perga://data/ordered)
+            >    ~~~
+
+            1) ~~~md
+               <perga://data/hidden-ordered>
+               ~~~
+            <perga://data/after-ordered>
+
+            - > ~~~md
+              > <perga://data/hidden-quoted>
+              > ~~~
+            <perga://data/after-quoted>
+            """;
+        var result = await ctx.Kernel.CommitReportAsync(id, snapshot.Track.LeadSessionId!,
+            new(report.Anchor, [new BlockOp.UpsertBlockOp("links", ReportBlockKind.Prose, markdown, null),
+                new BlockOp.UpsertBlockOp("other", ReportBlockKind.Prose, "<perga://data/market.price>", null)]));
+
+        Assert.Equal(7, result.Diagnostics.Count);
+        var links = result.Diagnostics.Where(warning => warning.BlockId == "links").ToArray();
+        Assert.Contains(links, warning => warning.Message.Contains("Did you mean 'perga://data/market/price'?", StringComparison.Ordinal));
+        Assert.Contains(links, warning => warning.Message.Contains("'perga://val/other'", StringComparison.Ordinal));
+        Assert.Contains(links, warning => warning.Message.Contains("'perga://ref/quote/price'", StringComparison.Ordinal));
+        Assert.Contains(links, warning => warning.Message.Contains("'perga://data/after-ordered'", StringComparison.Ordinal));
+        Assert.Contains(links, warning => warning.Message.Contains("'perga://data/after-quoted'", StringComparison.Ordinal));
+        Assert.Contains(links, warning => warning.Code == "invalid_live_value");
+        Assert.Equal("other", Assert.Single(result.Diagnostics, warning => warning.BlockId != "links").BlockId);
+    }
+
+    [Fact]
+    public async Task ReportCommitUsesOnlyRequiredDiagnosticSourcesAndSurvivesUnavailableMounts()
+    {
+        await using var ctx = new KernelTestContext();
+        var (area, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var hub = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id));
+        var track = snapshot.Track;
+        await ctx.Kernel.SetTrackMountsAsync(track.Id, [new("quote", hub.Track.Id)], new InteropPrincipal.Human());
+
+        var mountReads = 0;
+        ctx.Store.BeforeReadTrackFactSnapshots = () =>
+        {
+            mountReads++;
+            throw new IOException("Mount snapshots unavailable");
+        };
+        var report = await ctx.Kernel.ReadReportAsync(track.Id);
+        const string localLinks = "<perga://data/missing> <perga://val/missing>";
+        var local = await ctx.Kernel.CommitReportAsync(track.Id, track.LeadSessionId!,
+            new(report.Anchor, [new BlockOp.UpsertBlockOp("live", ReportBlockKind.Prose, localLinks, null)]));
+        Assert.Equal(0, mountReads);
+        Assert.Equal(2, local.Diagnostics.Count);
+        Assert.All(local.Diagnostics, warning => Assert.Equal("unresolved_live_value", warning.Code));
+        Assert.Contains(local.Diagnostics, warning => warning.Message.Contains("Value not found at val:missing.", StringComparison.Ordinal));
+
+        var withRef = $"{localLinks} <perga://ref/quote/last>";
+        var committed = await ctx.Kernel.CommitReportAsync(track.Id, track.LeadSessionId!,
+            new(local.Anchor, [new BlockOp.UpsertBlockOp("live", null, withRef, null)]));
+        Assert.Equal(1, mountReads);
+        Assert.Equal(local.DocRev + 1, committed.DocRev);
+        Assert.Equal(local.Diagnostics, committed.Diagnostics);
+
+        var read = await ctx.Kernel.ReadReportAsync(track.Id);
+        Assert.Equal(2, mountReads);
+        Assert.Equal(committed.DocRev, read.DocRev);
+        Assert.Equal(withRef, Assert.Single(read.Blocks).Markdown);
     }
 
     [Fact]

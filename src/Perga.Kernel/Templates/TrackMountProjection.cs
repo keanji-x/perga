@@ -85,6 +85,12 @@ internal sealed record TrackMountProjection(
         if (!DataPath.TryParseReadablePath(path, out var segments))
             return false;
 
+        return TryResolvePath(data, segments, out value);
+    }
+
+    internal static bool TryResolvePath(JsonElement data, string[] segments, out JsonElement value)
+    {
+        value = data;
         foreach (var key in segments)
         {
             if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty(key, out var child))

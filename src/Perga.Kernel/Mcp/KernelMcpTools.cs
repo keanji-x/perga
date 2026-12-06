@@ -219,13 +219,13 @@ public static class KernelMcpCatalog
                 """,
                 Schema(KernelMcpReportSupport.ReportCommitSchemaJson), localWrite),
             new(KernelMcpToolNames.DataPatch, "Patch structured data on any Track. An active template's schema applies when present. Changed data is stamped with _meta.updatedAt/source.",
-                Schema("""{"type":"object","required":["patch"],"properties":{"patch":{"type":"object","description":"Partial JSON object; array fields accept {$upsert: [{id|code, ...}], $delete: [key]}."},"expectedDataRev":{"type":"integer","minimum":0}}}"""), localWrite),
+                Schema("""{"type":"object","required":["patch"],"properties":{"patch":{"type":"object","description":"Partial JSON object. Keyed arrays accept {$upsert: [{id|code, ...}], $delete: [key]}. Object and record fields accept {$delete: [key]}."},"expectedDataRev":{"type":"integer","minimum":0}}}"""), localWrite),
             new(KernelMcpToolNames.ComputeRead, "Read the Track's compute source, current data, and evaluated values or diagnostic.",
                 Schema("""{"type":"object","additionalProperties":false}"""), readOnlyLocal),
-            new(KernelMcpToolNames.ComputeSet, "Set or clear the saved JavaScript compute function (Track Lead only).",
+            new(KernelMcpToolNames.ComputeSet, "Set or clear the saved JavaScript compute function (Track Lead only). Export (data, kernel, inputs, refs) => ({ ... }) as default or named compute.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
-                  "code":{"type":"string","description":"ES module with a default or named compute export."},
+                  "code":{"type":"string","description":"ES module with a default or named compute export: (data, kernel, inputs, refs) => ({ ... }). Data has non-enumerable _meta, kernel is an evaluation-local read-only facts snapshot, inputs is shallow-frozen, and refs holds read-only mounts in a deeply frozen null-prototype object."},
                   "clear":{"type":"boolean"},
                   "expectedComputeRev":{"type":"integer","minimum":0}
                 }}

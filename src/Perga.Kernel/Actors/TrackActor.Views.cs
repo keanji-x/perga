@@ -16,19 +16,22 @@ public sealed partial class TrackActor
     public Task<TemplateViewsProjection> GetTemplateViewsAsync(CancellationToken ct = default) =>
         EnqueueAsync(_ => GetTemplateViewsCoreAsync(ct), ct);
 
-    private async Task<TemplateViewsProjection> GetTemplateViewsCoreAsync(CancellationToken ct)
+    private async Task<TemplateViewsProjection> GetTemplateViewsCoreAsync(
+        CancellationToken ct, bool includeTemplateViews = true, bool includeCompute = true,
+        bool includeMounts = true, bool includeFlow = true)
     {
         await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
-        if (_memoryBinding is not null)
+        if (includeTemplateViews && _memoryBinding is not null)
             await EnsureMemoryTemplateCoreAsync(ct).ConfigureAwait(false);
-        var flow = await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false);
-        var facts = BuildViewFactsCore(flow);
-        var mounts = await TrackMountProjection.ResolveAsync(_store, _mounts, ct).ConfigureAwait(false);
+        var flow = includeFlow ? await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false) : null;
+        var facts = flow is not null ? BuildViewFactsCore(flow) : default;
+        var mounts = includeMounts ? await TrackMountProjection.ResolveAsync(_store, _mounts, ct).ConfigureAwait(false) : null;
+        var refs = mounts?.Refs ?? default;
         TemplateViewsProjection projection;
-        if (_policy is { } policy)
+        if (includeTemplateViews && _policy is { } policy)
         {
             var templateTrack = await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false);
-            projection = _policyVm.ProjectViews(policy, templateTrack.TemplateInputs, templateTrack.Data, facts, refs: mounts.Refs);
+            projection = _policyVm.ProjectViews(policy, templateTrack.TemplateInputs, templateTrack.Data, facts, refs: refs);
         }
         else
         {
@@ -37,8 +40,8 @@ public sealed partial class TrackActor
                 new Dictionary<string, string>(StringComparer.Ordinal), []);
         }
 
-        var compute = _computeSource is { } source ? EvaluateTrackComputeCore(source, facts, mounts.Refs) : null;
-        List<TemplateViewDiagnostic> diagnostics = [.. projection.Diagnostics, .. mounts.Diagnostics];
+        var compute = includeCompute && _computeSource is { } source ? EvaluateTrackComputeCore(source, facts, refs) : null;
+        List<TemplateViewDiagnostic> diagnostics = [.. projection.Diagnostics, .. mounts?.Diagnostics ?? []];
         if (compute?.Error is { } error)
             diagnostics.Add(new("$compute", error));
         return projection with
@@ -48,10 +51,10 @@ public sealed partial class TrackActor
             ComputeRev = _track.ComputeRev,
             Computed = compute?.Computed,
             FlowRev = _track.FlowRev,
-            Flow = JsonHelpers.ToElement(flow),
-            Refs = mounts.Refs,
-            SourceTrackIds = mounts.SourceTrackIds,
-            Mounts = mounts.Resolved,
+            Flow = includeTemplateViews && flow is not null ? JsonHelpers.ToElement(flow) : null,
+            Refs = mounts?.Refs,
+            SourceTrackIds = mounts?.SourceTrackIds,
+            Mounts = mounts?.Resolved,
             Diagnostics = diagnostics
         };
     }

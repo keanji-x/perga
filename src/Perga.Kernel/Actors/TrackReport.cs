@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -71,7 +72,8 @@ public sealed partial class TrackActor
                 await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
                 if (callerSessionId is not null)
                     actor.RequireSessionCore(callerSessionId);
-                var result = ReadReportCore();
+                var (diagnostics, _) = await DiagnoseReportCoreAsync(_report, ct).ConfigureAwait(false);
+                var result = ReadReportCore(diagnostics);
                 if (callerSessionId is not null)
                     ObserveRead(callerSessionId, result.Anchor);
                 return result;
@@ -83,10 +85,9 @@ public sealed partial class TrackActor
             {
                 await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
                 actor.RequireSessionCore(authorization.SessionId);
-                var result = ReadReportCore();
-                var views = actor._memoryBinding is null && result.Blocks.Any(b => b.Kind == ReportBlockKind.Widget)
-                    ? await actor.GetTemplateViewsCoreAsync(ct).ConfigureAwait(false)
-                    : null;
+                var includeWidgetViews = actor._memoryBinding is null && _report.Blocks.Any(b => b.Kind == ReportBlockKind.Widget);
+                var (diagnostics, views) = await DiagnoseReportCoreAsync(_report, ct, includeWidgetViews).ConfigureAwait(false);
+                var result = ReadReportCore(diagnostics);
                 var response = KernelMcpReportSupport.FormatReportReadResponse(
                     result, options, views, out var anchor);
 
@@ -97,15 +98,50 @@ public sealed partial class TrackActor
                 return response;
             }, ct);
 
-        private ReportReadResult ReadReportCore() => new(
+        private ReportReadResult ReadReportCore(IReadOnlyList<ReportDiagnosticDto> diagnostics) => new(
             DocRev: _report.DocRev,
             Summary: _report.Summary,
             RenderedMarkdown: actor._reportEngine.RenderMarkdown(_report, withMarkers: true),
             Blocks: _report.Blocks,
             Tasks: actor._taskCoordinator.Snapshot().Select(actor.ProjectFlowTaskCore).ToArray(),
             Anchor: CreateReadAnchor(),
-            Diagnostics: ReportWidgetValidator.Diagnose(_report, actor._policy, actor._policyVm, actor._track.TemplateInputs),
+            Diagnostics: diagnostics,
             DataRev: actor._policy is not null || actor._track.DataRev > 0 ? actor._track.DataRev : null);
+
+        private async Task<(IReadOnlyList<ReportDiagnosticDto> Diagnostics, TemplateViewsProjection? Views)>
+            DiagnoseReportCoreAsync(
+                ReportDocument document, CancellationToken ct, bool includeWidgetViews = false, bool isCommit = false)
+        {
+            List<ReportLiveValueDiagnostics.Binding> bindings = [];
+            var diagnostics = ReportWidgetValidator.Diagnose(
+                document, actor._policy, actor._policyVm, actor._track.TemplateInputs, isCommit ? _report : null,
+                rejectInvalidChanges: isCommit, liveBindings: bindings);
+            if (!includeWidgetViews && bindings.Count == 0)
+                return (diagnostics, null);
+
+            var needsCompute = bindings.Any(binding => binding.Root == "val") && actor._computeSource is not null;
+            var needsRef = bindings.Any(binding => binding.Root == "ref");
+            TemplateViewsProjection? projection = null;
+            if (includeWidgetViews || needsCompute || needsRef)
+            {
+                try
+                {
+                    projection = await actor.GetTemplateViewsCoreAsync(ct, includeWidgetViews,
+                        includeCompute: includeWidgetViews || needsCompute,
+                        includeMounts: includeWidgetViews || needsRef || needsCompute,
+                        includeFlow: includeWidgetViews || needsCompute).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!includeWidgetViews &&
+                    ex is (DbException or IOException or UnauthorizedAccessException or TimeoutException
+                        or InvalidOperationException or JsonException or KernelException))
+                {
+                    bindings.RemoveAll(binding => binding.Root == "ref" || (needsCompute && binding.Root == "val"));
+                }
+            }
+            if (bindings.Count != 0)
+                ReportLiveValueDiagnostics.AppendWarnings(diagnostics, bindings, actor._track.Data, projection);
+            return (diagnostics, includeWidgetViews ? projection : null);
+        }
 
         public async Task<ReportReadResult> CommitReportBySessionAsync(
             string callerSessionId,
@@ -135,7 +171,8 @@ public sealed partial class TrackActor
                             WholeDocumentRead: false);
                     }
 
-                    var (preview, editorRole, diagnostics) = PreviewReportCommitCore(callerSessionId, request, anchor);
+                    var (preview, editorRole, diagnostics) = await PreviewReportCommitCoreAsync(callerSessionId, request, anchor, ct)
+                        .ConfigureAwait(false);
                     if (hasExactEdit)
                         EnsureApprovedReportRevision(approvedReportRevision);
                     if (actor._policy is not null)
@@ -170,7 +207,8 @@ public sealed partial class TrackActor
                 return await actor.EnqueueAsync(async _ =>
                 {
                     actor.RequireMcpAuthorizationCore(authorization);
-                    var (preview, editorRole, diagnostics) = PreviewReportCommitCore(callerSessionId, request, anchor!);
+                    var (preview, editorRole, diagnostics) = await PreviewReportCommitCoreAsync(callerSessionId, request, anchor!, ct)
+                        .ConfigureAwait(false);
                     if (hasExactEdit)
                         EnsureApprovedReportRevision(evaluatedDocRev);
                     if (evaluatedInputs != BuildReportPolicyInputsCore(callerSessionId, editorRole, preview))
@@ -198,8 +236,8 @@ public sealed partial class TrackActor
                 actor._reportEngine.RenderMarkdown(preview.NextDocument, withMarkers: false),
                 actor.BuildPolicySessionContextCore(actor.RequireSessionCore(callerSessionId)));
 
-        private (ReportCommitResult Preview, string EditorRole, IReadOnlyList<ReportDiagnosticDto> Diagnostics)
-            PreviewReportCommitCore(string callerSessionId, ReportCommitRequest request, ReadAnchor anchor)
+        private async Task<(ReportCommitResult Preview, string EditorRole, IReadOnlyList<ReportDiagnosticDto> Diagnostics)>
+            PreviewReportCommitCoreAsync(string callerSessionId, ReportCommitRequest request, ReadAnchor anchor, CancellationToken ct)
         {
             var editorRole = actor.RequireSessionCore(callerSessionId).IsLead ? "lead" : "subagent";
             ReportCommitResult preview;
@@ -217,9 +255,7 @@ public sealed partial class TrackActor
             }
 
             ReportAuthoring.Validate(preview.NextDocument, _report);
-            var diagnostics = ReportWidgetValidator.Diagnose(
-                preview.NextDocument, actor._policy, actor._policyVm, actor._track.TemplateInputs, _report,
-                rejectInvalidChanges: true);
+            var (diagnostics, _) = await DiagnoseReportCoreAsync(preview.NextDocument, ct, isCommit: true).ConfigureAwait(false);
             return (preview, editorRole, diagnostics);
         }
 

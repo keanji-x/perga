@@ -99,6 +99,27 @@ public sealed class TemplateReportViewsTests
         Assert.Equal("Today", row.GetProperty("updatedAt").GetString());
     }
 
+    [Theory]
+    [InlineData("""{"quote":{"last":42.5,"label":"Live","tradeDate":"2026-12-06"}}""", 42.5, "€42.50", "Live")]
+    [InlineData("""{"quote":{"last":42.5,"label":"","tradeDate":"2026-12-06"}}""", 42.5, "€42.50", "Local (2026-12-06)")]
+    [InlineData("""{"quote":{"last":42.5,"tradeDate":"","asOf":"Latest close"}}""", 42.5, "€42.50", "Local (Latest close)")]
+    [InlineData("""{"quote":{"last":42.5}}""", 42.5, "€42.50", "Local")]
+    [InlineData("""{"quote":{"last":"42.5","label":"Ignored"}}""", 12, "€12.00", "Local")]
+    [InlineData("{}", 12, "€12.00", "Local")]
+    public void EquityResearchValuationAxisPrefersMountedQuotes(string refs, double value, string display, string label)
+    {
+        var policy = CompileBuiltin("equity-research");
+        var data = Json("""{"valuation":{"unit":"€","targets":[],"currentPrice":12,"currentLabel":"Local"}}""");
+
+        var projection = _vm.ProjectViews(policy, Json("""{"ticker":"TEST"}"""), data, EmptyKernel, refs: Json(refs));
+
+        Assert.Empty(projection.Diagnostics);
+        var current = projection.Views["valuationAxis"].GetProperty("current");
+        Assert.Equal(value, current.GetProperty("value").GetDouble());
+        Assert.Equal(display, current.GetProperty("display").GetString());
+        Assert.Equal(label, current.GetProperty("label").GetString());
+    }
+
     private CompiledPolicy CompileBuiltin(string template)
     {
         var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../templates", template));
