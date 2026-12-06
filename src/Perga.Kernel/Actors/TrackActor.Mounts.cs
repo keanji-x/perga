@@ -7,7 +7,7 @@ namespace Perga.Kernel.Actors;
 
 public sealed partial class TrackActor
 {
-    private const int MaxTrackMounts = 8;
+    private const int MaxTrackMounts = 32;
     private IReadOnlyList<TrackMountSpecDto> _mounts = [];
 
     public Task<TrackMountsResult> ReadTrackMountsAsync(CancellationToken ct, InteropPrincipal.Session? authorization) =>

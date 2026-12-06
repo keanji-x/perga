@@ -6820,6 +6820,38 @@
         ],
         "type": "object"
       },
+      "TrackMountInputDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "enum": [
+              "data",
+              "val"
+            ],
+            "type": "string"
+          },
+          "sourceTrackId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sourceTrackId"
+        ],
+        "type": "object"
+      },
       "TrackMountResolutionDto": {
         "properties": {
           "computeRev": {
@@ -6950,44 +6982,12 @@
         ],
         "type": "object"
       },
-      "TrackMountSpecDtoInput": {
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "source": {
-            "enum": [
-              "data",
-              "val"
-            ],
-            "type": "string"
-          },
-          "sourceTrackId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "sourceTrackId"
-        ],
-        "type": "object"
-      },
       "TrackMountsRequest": {
         "additionalProperties": false,
         "properties": {
           "mounts": {
             "items": {
-              "$ref": "#/components/schemas/TrackMountSpecDtoInput"
+              "$ref": "#/components/schemas/TrackMountInputDto"
             },
             "type": "array"
           }

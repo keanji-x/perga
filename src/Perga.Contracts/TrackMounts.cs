@@ -7,7 +7,17 @@ public sealed record TrackMountSpecDto(
     [property: JsonRequired] string Name,
     [property: JsonRequired] string SourceTrackId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path = null,
-    TrackMountSource Source = TrackMountSource.Data);
+    [property: JsonRequired] TrackMountSource Source = TrackMountSource.Data);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TrackMountInputDto(
+    [property: JsonRequired] string Name,
+    [property: JsonRequired] string SourceTrackId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path = null,
+    TrackMountSource Source = TrackMountSource.Data)
+{
+    public TrackMountSpecDto ToSpec() => new(Name, SourceTrackId, Path, Source);
+}
 
 public enum TrackMountSource
 {
@@ -39,4 +49,4 @@ public sealed record TrackMountResolutionDto(
 public sealed record TrackMountsResult(
     bool Ok, IReadOnlyList<TrackMountSpecDto> Mounts, IReadOnlyList<TrackMountResolutionDto> Resolved);
 
-public sealed record TrackMountsRequest([property: JsonRequired] IReadOnlyList<TrackMountSpecDto> Mounts);
+public sealed record TrackMountsRequest([property: JsonRequired] IReadOnlyList<TrackMountInputDto> Mounts);

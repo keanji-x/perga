@@ -333,7 +333,8 @@ public static class ApiV1Endpoints
         v1.MapPut("/tracks/{trackId}/mounts", async (string trackId, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
             var body = await ReadRequiredJsonBodyAsync<TrackMountsRequest>(ctx, ct, SessionJsonOptions).ConfigureAwait(false);
-            var result = await kernel.SetTrackMountsAsync(trackId, body.Mounts, AuthenticatedSession.Human(ctx), ct).ConfigureAwait(false);
+            var mounts = body.Mounts?.Select(mount => mount?.ToSpec()!).ToArray()!;
+            var result = await kernel.SetTrackMountsAsync(trackId, mounts, AuthenticatedSession.Human(ctx), ct).ConfigureAwait(false);
             return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
         }).Produces<TrackMountsResult>().WithMetadata(new JsonRequestContract(typeof(TrackMountsRequest), IsOptional: false), new StrictRequest());
 

@@ -76,6 +76,37 @@ public sealed class TrackMountIntegrationTests
     }
 
     [Fact]
+    public async Task MountsAcceptThirtyTwoEntriesAndRejectInvalidReplacements()
+    {
+        await using var host = new PergaHostTestCluster();
+        var (hub, _) = await host.CreateTrackAsync();
+        var (consumer, _) = await host.CreateTrackAsync();
+        var client = host.AuthenticatedClient;
+        var url = $"/api/v1/tracks/{consumer}/mounts";
+        var mounts = Enumerable.Range(1, 32).Select(i => new TrackMountInputDto($"mount{i}", hub)).ToArray();
+
+        using var put = await client.PutAsJsonAsync(url, new TrackMountsRequest(mounts), PergaJsonDefaults.ApiOptions);
+        put.EnsureSuccessStatusCode();
+        var accepted = await put.Content.ReadFromJsonAsync<TrackMountsResult>(PergaJsonDefaults.ApiOptions);
+        Assert.Equal(32, accepted!.Mounts.Count);
+
+        TrackMountsRequest[] invalid =
+        [
+            new([.. mounts, new("extra", hub)]),
+            new(null!),
+            new([null!])
+        ];
+        foreach (var request in invalid)
+        {
+            using var rejected = await client.PutAsJsonAsync(url, request, PergaJsonDefaults.ApiOptions);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+
+        var stored = await client.GetFromJsonAsync<TrackMountsResult>(url, PergaJsonDefaults.ApiOptions);
+        Assert.Equal(accepted.Mounts, stored!.Mounts);
+    }
+
+    [Fact]
     public async Task MountsRefreshFromDurableFactsAndSurviveRestartClosureAndDeletion()
     {
         var directory = Directory.CreateTempSubdirectory("perga-mount-host-");
@@ -85,7 +116,7 @@ public sealed class TrackMountIntegrationTests
             string hubLead;
             string child;
             string childUrl;
-            TrackMountSpecDto mount;
+            TrackMountInputDto mount;
             await using (var host = new PergaHostTestCluster(explicitDataDir: directory.FullName))
             {
                 (hub, hubLead) = await host.CreateTrackAsync();
@@ -104,7 +135,7 @@ public sealed class TrackMountIntegrationTests
                 using var put = await client.PutAsJsonAsync($"{childUrl}/mounts", new TrackMountsRequest([mount]));
                 put.EnsureSuccessStatusCode();
                 var set = await put.Content.ReadFromJsonAsync<TrackMountsResult>(PergaJsonDefaults.ApiOptions);
-                Assert.Equal(mount, Assert.Single(set!.Mounts));
+                Assert.Equal(mount.ToSpec(), Assert.Single(set!.Mounts));
                 Assert.Equal(TrackMountStatus.Ready, Assert.Single(set.Resolved).Status);
 
                 var caller = await kernel.OpenMcpCallerAsync(childLead);
@@ -133,7 +164,7 @@ public sealed class TrackMountIntegrationTests
             var reopened = restarted.AuthenticatedClient;
             var restartedKernel = restarted.Services.GetRequiredService<IPergaKernel>();
             var restored = await reopened.GetFromJsonAsync<TrackMountsResult>($"{childUrl}/mounts", PergaJsonDefaults.ApiOptions);
-            Assert.Equal(mount, Assert.Single(restored!.Mounts));
+            Assert.Equal(mount.ToSpec(), Assert.Single(restored!.Mounts));
             AssertQuote(await reopened.GetFromJsonAsync<JsonElement>($"{childUrl}/views"), hub, 61, 2);
 
             await restartedKernel.CloseTrackAsync(hub, hubLead);
