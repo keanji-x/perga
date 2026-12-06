@@ -223,7 +223,7 @@ internal static class KernelMcpReportSupport
         var report = new McpReportReadResponse(
             DocRev: snapshot.DocRev, Summary: snapshot.Summary, Sections: null, RenderedMarkdown: snapshot.RenderedMarkdown,
             Blocks: snapshot.Blocks, OutlineBlocks: null, Tasks: null, Anchor: null,
-            Diagnostics: [], BlockContract: null, TemplateViews: snapshot.TemplateViews,
+            Diagnostics: snapshot.Diagnostics, BlockContract: null, TemplateViews: snapshot.TemplateViews,
             DataRev: snapshot.DataRev, TrackId: trackId, ReadOnly: true);
         return FormatReportProjection(report, options);
     }

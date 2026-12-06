@@ -94,6 +94,7 @@ public sealed record ReportSnapshot(
     string Summary,
     string RenderedMarkdown,
     IReadOnlyList<ReportBlock> Blocks,
+    IReadOnlyList<ReportDiagnosticDto> Diagnostics,
     long? DataRev,
     IReadOnlyDictionary<string, JsonElement>? TemplateViews);
 
