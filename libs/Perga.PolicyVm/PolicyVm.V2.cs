@@ -59,18 +59,19 @@ public sealed partial class PolicyVm
         return EvaluateWithEffectiveDefinition(policy, inputs, "ValidateAndPatchData", (engine, _, def, _, tHelper) =>
         {
             var normalizedCurrent = NormalizeObjectJson(currentData);
+            var schemaNode = ExtractTemplateSchemaNode(engine, def, tHelper);
             var (ok, mergedJson, safetyErrors) = TemplateDataValidator.MergeAndStamp(
                 normalizedCurrent,
                 patch,
                 nowIso,
                 source,
-                into: into);
+                into: into,
+                schema: schemaNode);
             if (!ok)
             {
                 return new DataPatchValidationResult(false, normalizedCurrent, safetyErrors);
             }
 
-            var schemaNode = ExtractTemplateSchemaNode(engine, def, tHelper);
             mergedJson = TemplateDataValidator.MaterializeDefaults(schemaNode, mergedJson, nowIso, source, normalizedCurrent);
             var errors = TemplateDataValidator.ValidateRoot(schemaNode, mergedJson, knownTaskKeys);
             if (errors.Count > 0)
@@ -307,7 +308,7 @@ public sealed partial class PolicyVm
         }
 
         var (ok, stampedJson, safetyErrs) = TemplateDataValidator.MergeAndStamp(
-            empty, rawInitialJson, nowIso, source, stampUnchanged: hasInitial);
+            empty, rawInitialJson, nowIso, source, stampUnchanged: hasInitial, schema: schemaNode);
         if (!ok)
         {
             var safetyDetail = string.Join("; ", safetyErrs.Select(e => $"{(string.IsNullOrEmpty(e.Path) ? "$" : e.Path)}: {e.Message}"));

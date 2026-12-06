@@ -103,7 +103,7 @@ internal static partial class TemplateDataValidator
                 if (name == "_meta" || ForbiddenKeys.Contains(name))
                     continue;
                 prior.Remove(name, out var before);
-                var (childFilled, childDiffers) = FillDefaults(shape?.GetValueOrDefault(name) ?? schema?.Value,
+                var (childFilled, childDiffers) = FillDefaults(PropertySchema(schema, name),
                     child, before, depth + 1, isNew, nowIso, source, ref budget);
                 filled |= childFilled;
                 differs |= childDiffers;
@@ -125,7 +125,7 @@ internal static partial class TemplateDataValidator
             }
 
             differs |= prior.Count != 0;
-            if (filled)
+            if (filled && schema?.Kind != "record")
             {
                 if (differs)
                     obj["_meta"] = BuildMetaObject(nowIso, source);
@@ -144,7 +144,7 @@ internal static partial class TemplateDataValidator
             {
                 var before = prior.MoveNext() ? prior.Current : default;
                 // Array equality is positional, but a moved keyed item retains its own provenance.
-                if (child is JsonObject record &&
+                if (itemSchema?.Kind != "record" && child is JsonObject record &&
                     (ReadItemKeyProperty(record, itemSchema, "id") ??
                      ReadItemKeyProperty(record, itemSchema, "code")) is { } key &&
                     (before.ValueKind != JsonValueKind.Object || !TryGetItemKey(before, out var priorKey) ||

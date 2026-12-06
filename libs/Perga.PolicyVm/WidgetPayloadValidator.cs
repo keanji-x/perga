@@ -248,9 +248,17 @@ public static partial class WidgetPayloadValidator
     }
 
     private static bool ValidateDisplayOptions(JsonElement obj) =>
-        ValidateOptionalString(obj, "format", value => FormatPattern().IsMatch(value)) &&
-        ValidateOptionalString(obj, "sign", value => value is "auto" or "always") &&
-        ValidateOptionalString(obj, "tone", value => value is "sign" or "neutral" or "good" or "warn" or "bad" or "accent");
+        ValidateOptionalString(obj, "format", value => IsValidLiveValueDisplayOption("format", value)) &&
+        ValidateOptionalString(obj, "sign", value => IsValidLiveValueDisplayOption("sign", value)) &&
+        ValidateOptionalString(obj, "tone", value => IsValidLiveValueDisplayOption("tone", value));
+
+    public static bool IsValidLiveValueDisplayOption(string name, string value) => name switch
+    {
+        "format" => FormatPattern().IsMatch(value),
+        "sign" => value is "auto" or "always",
+        "tone" => value is "sign" or "neutral" or "good" or "warn" or "bad" or "accent",
+        _ => false
+    };
 
     private static bool ValidateOptionalString(JsonElement obj, string key, Func<string, bool> predicate) =>
         !obj.TryGetProperty(key, out var value) ||

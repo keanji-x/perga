@@ -13,7 +13,8 @@ internal static partial class TemplateDataValidator
         string nowIso,
         string source,
         bool stampUnchanged = false,
-        FlowDataIntoSpecDto? into = null)
+        FlowDataIntoSpecDto? into = null,
+        TemplateSchemaNode? schema = null)
     {
         string[]? segments = null;
         if (into?.Path is { } path)
@@ -40,8 +41,8 @@ internal static partial class TemplateDataValidator
         try
         {
             var result = segments is null
-                ? merger.MergeObject(prevData, patch, string.Empty, MergeMode.Merge)
-                : merger.MergeAtPath(prevData, patch, segments, into!.Mode == "replace");
+                ? merger.MergeObject(prevData, patch, string.Empty, MergeMode.Merge, schema)
+                : merger.MergeAtPath(prevData, patch, segments, into!.Mode == "replace", schema);
             return (true, result.Changed ? SerializeMergedData(result.Value!) : prevData, []);
         }
         catch (PatchMergeException ex)
@@ -50,7 +51,7 @@ internal static partial class TemplateDataValidator
         }
     }
 
-    private enum MergeMode { Merge, Replace, Recreate }
+    private enum MergeMode { Merge, Replace, Recreate, MergeShallow }
 
     // An unchanged value can be taken verbatim from the previous snapshot.
     private readonly record struct MergeResult(bool Changed, JsonNode? Value, bool Exists = true);
@@ -64,10 +65,12 @@ internal static partial class TemplateDataValidator
         private ResourceBudget _budget = ResourceBudget.Create();
         private ResourceBudget _compareBudget = ResourceBudget.Create();
 
-        public MergeResult MergeObject(JsonElement previous, JsonElement patch, string path, MergeMode mode)
+        public MergeResult MergeObject(
+            JsonElement previous, JsonElement patch, string path, MergeMode mode, TemplateSchemaNode? schema)
         {
             var deletes = new HashSet<string>(StringComparer.Ordinal);
-            if (mode != MergeMode.Replace && patch.TryGetProperty("$delete", out var delete))
+            var acceptDeletes = mode is MergeMode.Merge or MergeMode.Recreate;
+            if (acceptDeletes && patch.TryGetProperty("$delete", out var delete))
             {
                 var target = mode == MergeMode.Recreate ? default : previous.ValueKind;
                 if (target is not (JsonValueKind.Object or JsonValueKind.Undefined))
@@ -85,7 +88,7 @@ internal static partial class TemplateDataValidator
 
             var prior = ReadBusinessProperties(previous, ref _budget);
             var next = new JsonObject();
-            if (mode == MergeMode.Merge)
+            if (mode is MergeMode.Merge or MergeMode.MergeShallow)
             {
                 foreach (var (key, value) in prior)
                     if (!deletes.Contains(key))
@@ -96,15 +99,16 @@ internal static partial class TemplateDataValidator
             var incoming = ReadBusinessProperties(patch, ref _budget);
             foreach (var (key, value) in incoming)
             {
-                if (mode != MergeMode.Replace && key == "$delete")
+                if (acceptDeletes && key == "$delete")
                     continue;
                 if (key.StartsWith('$'))
                     throw new PatchMergeException(path, $"Unsupported patch operator '{key}'.");
 
                 var before = prior.GetValueOrDefault(key);
-                var childMode = mode == MergeMode.Merge && deletes.Contains(key) ? MergeMode.Recreate : mode;
+                var childMode = mode == MergeMode.MergeShallow ? MergeMode.Replace
+                    : mode == MergeMode.Merge && deletes.Contains(key) ? MergeMode.Recreate : mode;
                 var childPath = path.Length == 0 ? key : $"{path}.{key}";
-                var child = MergeValue(before, value, childPath, childMode);
+                var child = MergeValue(before, value, childPath, childMode, PropertySchema(schema, key));
                 if (child.Changed)
                 {
                     changed = true;
@@ -126,11 +130,13 @@ internal static partial class TemplateDataValidator
             if (!changed && next.Count == prior.Count)
                 return default;
 
-            next["_meta"] = BuildMetaObject(nowIso, source);
+            if (schema?.Kind != "record")
+                next["_meta"] = BuildMetaObject(nowIso, source);
             return new(true, next);
         }
 
-        public MergeResult MergeAtPath(JsonElement previous, JsonElement patch, string[] path, bool replace, int index = 0)
+        public MergeResult MergeAtPath(
+            JsonElement previous, JsonElement patch, string[] path, bool replace, TemplateSchemaNode? schema, int index = 0)
         {
             if (previous.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined))
                 throw new PatchMergeException(string.Join('/', path, 0, index), "Target path ancestor must be a JSON object.");
@@ -138,9 +144,10 @@ internal static partial class TemplateDataValidator
             var key = path[index];
             var before = previous.ValueKind == JsonValueKind.Object && previous.TryGetProperty(key, out var child)
                 ? child : default;
+            var childSchema = PropertySchema(schema, key);
             var updated = index == path.Length - 1
-                ? MergeValue(before, patch, string.Join('/', path), replace ? MergeMode.Replace : MergeMode.Merge)
-                : MergeAtPath(before, patch, path, replace, index + 1);
+                ? MergeValue(before, patch, string.Join('/', path), replace ? MergeMode.Replace : MergeMode.Merge, childSchema)
+                : MergeAtPath(before, patch, path, replace, childSchema, index + 1);
             if (!updated.Changed)
                 return default;
 
@@ -151,19 +158,22 @@ internal static partial class TemplateDataValidator
                 next[key] = updated.Value;
             else
                 next.Remove(key);
-            next["_meta"] = BuildMetaObject(nowIso, source);
+            if (schema?.Kind != "record")
+                next["_meta"] = BuildMetaObject(nowIso, source);
             return new(true, next);
         }
 
-        private MergeResult MergeValue(JsonElement previous, JsonElement patch, string path, MergeMode mode)
+        public MergeResult MergeValue(
+            JsonElement previous, JsonElement patch, string path, MergeMode mode, TemplateSchemaNode? schema)
         {
             if (patch.ValueKind == JsonValueKind.Object)
             {
                 var target = mode == MergeMode.Recreate ? default : previous;
-                if (mode != MergeMode.Replace && (patch.TryGetProperty("$upsert", out _) ||
+                if (mode is MergeMode.Merge or MergeMode.Recreate && (patch.TryGetProperty("$upsert", out _) ||
                     target.ValueKind == JsonValueKind.Array && patch.TryGetProperty("$delete", out _)))
                 {
-                    var (valid, records, changed, error) = MergeKeyedArray(target, patch, path, nowIso, source, ref _budget);
+                    var (valid, records, changed, error) = MergeKeyedArray(
+                        target, patch, path, nowIso, source, ref _budget, schema?.Item, this);
                     if (!valid)
                         throw new PatchMergeException(path, error!);
                     if (!changed || mode == MergeMode.Recreate && SameContent(previous, JsonSerializer.SerializeToElement(records)))
@@ -171,14 +181,14 @@ internal static partial class TemplateDataValidator
                     return new(true, records);
                 }
 
-                return MergeObject(previous, patch, path, mode);
+                return MergeObject(previous, patch, path, mode, schema);
             }
 
             if (SameContent(previous, patch))
                 return default;
 
             return new(true, patch.ValueKind == JsonValueKind.Array
-                ? StampItemMeta(previous, patch, path, nowIso, source, ref _budget)
+                ? StampItemMeta(previous, patch, path, nowIso, source, ref _budget, schema?.Item, this)
                 : ToSafeJsonNode(patch, ref _budget, path));
         }
 
@@ -195,6 +205,9 @@ internal static partial class TemplateDataValidator
             };
         }
     }
+
+    private static TemplateSchemaNode? PropertySchema(TemplateSchemaNode? schema, string key) =>
+        schema?.Kind == "record" ? schema.Value : schema?.Shape?.GetValueOrDefault(key);
 
     private static Dictionary<string, JsonElement> ReadBusinessProperties(
         JsonElement obj, ref ResourceBudget budget, string phase = "merge")
@@ -226,7 +239,8 @@ internal static partial class TemplateDataValidator
     }
 
     private static (bool Valid, JsonArray? Records, bool Changed, string? Error) MergeKeyedArray(
-        JsonElement previous, JsonElement delta, string path, string nowIso, string source, ref ResourceBudget budget)
+        JsonElement previous, JsonElement delta, string path, string nowIso, string source, ref ResourceBudget budget,
+        TemplateSchemaNode? itemSchema, ObjectMerger merger)
     {
         if (previous.ValueKind is not (JsonValueKind.Array or JsonValueKind.Undefined))
             return (false, null, false, "Keyed array delta must target an array.");
@@ -278,6 +292,17 @@ internal static partial class TemplateDataValidator
                 if (indexes.TryGetValue(key, out var index) && !deletes.Contains(key))
                 {
                     var prevRecord = entries[index].PrevRaw!.Value;
+                    if (itemSchema is not null)
+                    {
+                        var updated = merger.MergeValue(prevRecord, record, path, MergeMode.MergeShallow, itemSchema);
+                        if (updated.Changed)
+                        {
+                            entries[index] = (key, prevRecord, updated.Value!.AsObject());
+                            changed = true;
+                        }
+                        continue;
+                    }
+
                     var merged = JsonNode.Parse(prevRecord.GetRawText())!.AsObject();
                     CopySafeObject(record, path, ref budget, merged);
                     using var mergedDoc = JsonDocument.Parse(merged.ToJsonString());
@@ -308,8 +333,14 @@ internal static partial class TemplateDataValidator
                         }
                     }
 
-                    var fresh = CopySafeObject(record, path, ref budget);
-                    fresh["_meta"] = BuildMetaObject(nowIso, source);
+                    JsonObject fresh;
+                    if (itemSchema is not null)
+                        fresh = merger.MergeValue(default, record, path, MergeMode.Replace, itemSchema).Value!.AsObject();
+                    else
+                    {
+                        fresh = CopySafeObject(record, path, ref budget);
+                        fresh["_meta"] = BuildMetaObject(nowIso, source);
+                    }
                     entries.Add((key, null, fresh));
                     changed = true;
                 }
@@ -351,19 +382,32 @@ internal static partial class TemplateDataValidator
     }
 
     private static JsonArray StampItemMeta(
-        JsonElement prevArr, JsonElement nextArr, string path, string nowIso, string source, ref ResourceBudget budget)
+        JsonElement prevArr, JsonElement nextArr, string path, string nowIso, string source, ref ResourceBudget budget,
+        TemplateSchemaNode? itemSchema, ObjectMerger merger)
     {
         if (nextArr.GetArrayLength() > MaxArrayLength)
         {
             throw new InvalidOperationException($"Template data array length ({nextArr.GetArrayLength()}) exceeds maximum allowed ({MaxArrayLength}).");
         }
 
-        var prevByKey = IndexKeyedItems(prevArr, ref budget);
+        var recordItems = itemSchema?.Kind == "record";
+        var prevByKey = recordItems ? null : IndexKeyedItems(prevArr, ref budget);
+        var prevItems = recordItems && prevArr.ValueKind == JsonValueKind.Array ? prevArr.EnumerateArray() : default;
 
         var result = new JsonArray();
         foreach (var item in nextArr.EnumerateArray())
         {
             budget.ConsumeNode("merge");
+            var prevItem = prevItems.MoveNext() ? prevItems.Current : default;
+            if (prevByKey is not null && item.ValueKind == JsonValueKind.Object && TryGetItemKey(item, out var key))
+                prevItem = prevByKey.GetValueOrDefault(key);
+            if (itemSchema is not null)
+            {
+                var updated = merger.MergeValue(prevItem, item, path, MergeMode.Replace, itemSchema);
+                result.Add(updated.Changed ? updated.Value : JsonNode.Parse(prevItem.GetRawText()));
+                continue;
+            }
+
             if (item.ValueKind != JsonValueKind.Object)
             {
                 result.Add(ToSafeJsonNode(item, ref budget, path));
@@ -371,9 +415,7 @@ internal static partial class TemplateDataValidator
             }
 
             var copy = CopySafeObject(item, path, ref budget);
-            JsonElement prevItem = default;
-            var hasPrev = TryGetItemKey(item, out var key) && prevByKey.TryGetValue(key, out prevItem);
-            var changed = !hasPrev ||
+            var changed = prevItem.ValueKind == JsonValueKind.Undefined ||
                           !string.Equals(
                               CanonicalJsonWithoutMeta(prevItem, ref budget),
                               CanonicalJsonWithoutMeta(item, ref budget),

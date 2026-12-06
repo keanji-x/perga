@@ -7,30 +7,41 @@ namespace Perga.Kernel;
 
 internal static class ReportWidgetValidator
 {
-    internal static IReadOnlyList<ReportDiagnosticDto> Diagnose(
+    internal static List<ReportDiagnosticDto> Diagnose(
         ReportDocument document,
         CompiledPolicy? policy,
         IPolicyVm vm,
         JsonElement inputs,
         ReportDocument? previous = null,
-        bool rejectInvalidChanges = false)
+        bool rejectInvalidChanges = false,
+        List<ReportLiveValueDiagnostics.Binding>? liveBindings = null)
     {
         var priorBlocks = previous?.Blocks.ToDictionary(block => block.Id, StringComparer.Ordinal);
         IReadOnlyList<string>? declaredViews = null;
         var viewsResolved = false;
         var diagnostics = new List<ReportDiagnosticDto>();
 
-        foreach (var block in document.Blocks.Where(block => block.Kind == ReportBlockKind.Widget))
+        foreach (var block in document.Blocks)
         {
+            if (block.Kind != ReportBlockKind.Widget)
+            {
+                if (liveBindings is not null && block.Kind == ReportBlockKind.Prose && block.Markdown is { } markdown)
+                    ReportLiveValueDiagnostics.CollectProse(block.Id, markdown, liveBindings);
+                continue;
+            }
             var isUnchanged = priorBlocks?.TryGetValue(block.Id, out var prior) == true &&
                               prior.HasSameContentAs(block);
-            if (!WidgetPayloadValidator.TryValidatePayload(ExtractPayload(block), out var use, out var view, out var error))
+            var payload = ExtractPayload(block);
+            if (!WidgetPayloadValidator.TryValidatePayload(payload, out var use, out var view, out var error))
             {
                 if (rejectInvalidChanges && !isUnchanged)
                     throw KernelException.InvalidArgument($"Widget '{block.Id}': {error}");
                 diagnostics.Add(new("error", "invalid_widget_payload", error, block.Id));
                 continue;
             }
+
+            if (liveBindings is not null && use == "builtin:table")
+                ReportLiveValueDiagnostics.CollectTable(block.Id, payload!.Value, liveBindings);
 
             if (use == "builtin:memory" && policy?.TemplateId != MemoryTemplate.Id)
             {

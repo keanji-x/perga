@@ -54,11 +54,14 @@ public sealed class RecordSchemaTests
         Assert.Equal(520, details.GetProperty("low").GetInt32());
         Assert.Equal("second", UpdatedAt(details));
         Assert.Equal("second", UpdatedAt(hongKong));
-        Assert.Equal("second", UpdatedAt(quotes));
+        Assert.False(quotes.TryGetProperty("_meta", out _));
+        Assert.Equal("second", UpdatedAt(updated.NextData));
         Assert.Equal(before.GetProperty("600519.SH").GetRawText(), quotes.GetProperty("600519.SH").GetRawText());
         Assert.Equal(JsonValueKind.Null, quotes.GetProperty("BRK.B").GetProperty("note").ValueKind);
         Assert.Equal(JsonValueKind.Null, updated.NextData.GetProperty("signals").GetProperty("market / USA")
             .GetProperty("signal").ValueKind);
+        Assert.False(updated.NextData.GetProperty("signals").TryGetProperty("_meta", out _));
+        Assert.False(updated.NextData.GetProperty("signals").GetProperty("market / USA").TryGetProperty("_meta", out _));
         Assert.Equal(updated.NextData.GetRawText(), Patch(policy, updated.NextData, patch, "later").NextData.GetRawText());
     }
 
@@ -73,6 +76,7 @@ public sealed class RecordSchemaTests
         var updated = Patch(policy, initial, patch, "second", route);
         Assert.True(updated.Valid);
         var quotes = updated.NextData.GetProperty("quotes");
+        Assert.False(quotes.TryGetProperty("_meta", out _));
         Assert.False(quotes.TryGetProperty("600519.SH", out _));
         Assert.False(quotes.GetProperty("BRK.B").TryGetProperty("note", out _));
         Assert.Equal(501, quotes.GetProperty("BRK.B").GetProperty("last").GetInt32());
@@ -97,7 +101,7 @@ public sealed class RecordSchemaTests
         var initial = Patch(policy, Empty, snapshot, "first", route);
         Assert.True(initial.Valid);
         var before = initial.NextData.GetProperty("quotes");
-        Assert.Equal(700, before.EnumerateObject().Count(entry => entry.Name != "_meta"));
+        Assert.Equal(700, before.EnumerateObject().Count());
         Assert.Equal("USD", before.GetProperty("quote699").GetProperty("currency").GetString());
         Assert.Equal("first", UpdatedAt(before.GetProperty("quote699")));
 
@@ -165,6 +169,8 @@ public sealed class RecordSchemaTests
         var initial = Patch(policy, Empty, """[{"id":"a","quotes":{"A":{"last":1}}}]""", "first", route);
         Assert.True(initial.Valid);
         var before = initial.NextData.GetProperty("items")[0];
+        Assert.Equal("first", UpdatedAt(before));
+        Assert.False(before.GetProperty("quotes").TryGetProperty("_meta", out _));
         Assert.Equal("first", UpdatedAt(before.GetProperty("quotes").GetProperty("A")));
 
         var result = Patch(policy, initial.NextData, """
@@ -174,7 +180,60 @@ public sealed class RecordSchemaTests
         Assert.True(result.Valid);
         var items = result.NextData.GetProperty("items");
         Assert.Equal(before.GetRawText(), items[0].GetRawText());
+        Assert.False(items[1].GetProperty("quotes").TryGetProperty("_meta", out _));
         Assert.Equal("second", UpdatedAt(items[1].GetProperty("quotes").GetProperty("B")));
+    }
+
+    [Fact]
+    public void InitialDefaultsStampObjectsButDoNotAddKeysToRecords()
+    {
+        var policy = _vm.Compile("""
+            export default { id: 'market', title: 'Market', data: { schema: t => ({
+              market: t.object({
+                quotes: t.record(t.object({ last: t.number(), unit: t.string().default('USD') }))
+                  .default({ A: { last: 1 } })
+              }).default({}),
+              history: t.array(t.record(t.object({ last: t.number() }))).default([{ B: { last: 2 } }])
+            }) } };
+            """);
+
+        var initial = _vm.InitData(policy, Empty);
+        var market = initial.GetProperty("market");
+        var quotes = market.GetProperty("quotes");
+        var history = initial.GetProperty("history")[0];
+        Assert.NotNull(UpdatedAt(initial));
+        Assert.NotNull(UpdatedAt(market));
+        Assert.False(quotes.TryGetProperty("_meta", out _));
+        Assert.NotNull(UpdatedAt(quotes.GetProperty("A")));
+        Assert.Equal("USD", quotes.GetProperty("A").GetProperty("unit").GetString());
+        Assert.False(history.TryGetProperty("_meta", out _));
+        Assert.NotNull(UpdatedAt(history.GetProperty("B")));
+    }
+
+    [Fact]
+    public void ArrayLiteralsAndKeyedUpsertsKeepNestedRecordsPureWithoutDefaults()
+    {
+        var policy = _vm.Compile("""
+            export default { id: 'market', title: 'Market', data: { schema: t => ({
+              history: t.array(t.record(t.object({ last: t.number() }))),
+              groups: t.array(t.object({ id: t.id(), quotes: t.record(t.object({ last: t.number() })) }))
+            }) } };
+            """);
+        var initial = Patch(policy, Empty, """{"history":[{"A":{"last":1}}],"groups":[]}""", "first");
+        Assert.True(initial.Valid);
+        var record = initial.NextData.GetProperty("history")[0];
+        Assert.False(record.TryGetProperty("_meta", out _));
+        Assert.Equal("first", UpdatedAt(record.GetProperty("A")));
+
+        const string patch = """{"groups":{"$upsert":[{"id":"a","quotes":{"A":{"last":2}}}]}}""";
+        var updated = Patch(policy, initial.NextData, patch, "second");
+        Assert.True(updated.Valid);
+        var item = updated.NextData.GetProperty("groups")[0];
+        var quotes = item.GetProperty("quotes");
+        Assert.Equal("second", UpdatedAt(item));
+        Assert.False(quotes.TryGetProperty("_meta", out _));
+        Assert.Equal("second", UpdatedAt(quotes.GetProperty("A")));
+        Assert.Equal(updated.NextData.GetRawText(), Patch(policy, updated.NextData, patch, "later").NextData.GetRawText());
     }
 
     [Fact]

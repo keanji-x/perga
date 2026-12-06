@@ -558,9 +558,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
+    internal Action? BeforeReadTrackFactSnapshots { get; set; }
+
     public Task<IReadOnlyDictionary<string, TrackFactSnapshot>> ReadTrackFactSnapshotsAsync(
         IReadOnlyList<string> sourceTrackIds, CancellationToken ct)
     {
+        BeforeReadTrackFactSnapshots?.Invoke();
         lock (_gate)
         {
             IReadOnlyDictionary<string, TrackFactSnapshot> snapshots = _tracks.Values

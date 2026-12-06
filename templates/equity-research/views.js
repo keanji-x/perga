@@ -19,18 +19,28 @@ export const views = {
    * @param {Record<string, any>} data
    * @param {import("../perga-template.d.ts").KernelFactsSnapshot} _kernel
    * @param {Readonly<Record<string, any>>} inputs
+   * @param {Readonly<Record<string, any>>} [refs]
    */
-  valuationAxis(data, _kernel, inputs) {
+  valuationAxis(data, _kernel, inputs, refs) {
     const v = data.valuation || { unit: "$", targets: [] };
+    const live = refs?.quote;
+    let currentPrice = v.currentPrice;
+    let currentLabel = v.currentLabel || "现价";
+    if (typeof live?.last === "number" && Number.isFinite(live.last)) {
+      currentPrice = live.last;
+      const date = typeof live.tradeDate === "string" && live.tradeDate ? live.tradeDate : live.asOf;
+      if (typeof live.label === "string" && live.label) currentLabel = live.label;
+      else if (typeof date === "string" && date) currentLabel = `${currentLabel} (${date})`;
+    }
     /** @type {any[]} */
     const targets = Array.isArray(v.targets) ? v.targets : [];
     return {
       ticker: inputs?.ticker || data.ticker,
       unit: v.unit || "$",
-      current: typeof v.currentPrice === "number" ? {
-        value: v.currentPrice,
-        display: `${v.unit || "$"}${Number(v.currentPrice).toFixed(2)}`,
-        label: v.currentLabel || "现价",
+      current: typeof currentPrice === "number" ? {
+        value: currentPrice,
+        display: `${v.unit || "$"}${Number(currentPrice).toFixed(2)}`,
+        label: currentLabel,
       } : null,
       points: targets.map((pt) => ({
         value: pt.price,

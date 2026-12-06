@@ -144,7 +144,10 @@ public sealed class KernelMcpReportTests
         var commit = await Commit(metrics.GetProperty("example").GetRawText(), scale.GetProperty("example").GetRawText(),
             table.GetProperty("bindingExample").GetRawText(), inlineList);
         Assert.Equal(1, commit.GetProperty("docRev").GetInt32());
-        Assert.Empty(commit.GetProperty("diagnostics").EnumerateArray());
+        var bindingWarnings = commit.GetProperty("diagnostics");
+        Assert.Equal(2, bindingWarnings.GetArrayLength());
+        Assert.All(bindingWarnings.EnumerateArray(), warning =>
+            Assert.Equal("unresolved_live_value", warning.GetProperty("code").GetString()));
         await Assert.ThrowsAsync<KernelException>(() => Commit(invalidScale));
 
         var cell = string.Concat(Enumerable.Repeat("😀", 1500));
@@ -165,7 +168,7 @@ public sealed class KernelMcpReportTests
         Assert.Equal(1, persisted.GetProperty("docRev").GetInt32());
         Assert.Equal(4, persisted.GetProperty("blocks").EnumerateArray().Count(block =>
             block.GetProperty("kind").GetString() == "widget"));
-        Assert.Empty(persisted.GetProperty("diagnostics").EnumerateArray());
+        Assert.True(JsonElement.DeepEquals(bindingWarnings, persisted.GetProperty("diagnostics")));
 
         Task<JsonElement> Read(object args) => Call(ctx, caller, KernelMcpToolNames.ReportRead, args);
         Task<JsonElement> Commit(params string[] payloads) => Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
