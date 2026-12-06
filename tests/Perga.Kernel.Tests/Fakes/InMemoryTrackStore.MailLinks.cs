@@ -7,14 +7,13 @@ internal sealed partial class InMemoryTrackStore
 {
     private readonly Dictionary<string, (TrackMailLink Link, string TokenHash)> _mailLinks = new();
 
-    public Task CreateTrackMailLinkAsync(TrackMailLink link, string tokenHash, ResourceCreationKey? key, CancellationToken ct)
+    public Task CreateTrackMailLinkAsync(TrackMailLink link, string tokenHash, CancellationToken ct)
     {
         lock (_gate)
         {
-            if (key is not null && FindCreationAsync(key, ct).GetAwaiter().GetResult() is not null)
-                throw new KernelException(KernelErrorCode.IdempotencyKeyExhausted, "Token was shown once.");
+            if (_mailLinks.ContainsKey(link.Id) || _mailLinks.Values.Any(row => row.TokenHash == tokenHash))
+                throw KernelException.Conflict("Mail link ID or token already exists.");
             _mailLinks.Add(link.Id, (link, tokenHash));
-            SaveReceipt(key, link.Id);
             return Task.CompletedTask;
         }
     }
@@ -62,7 +61,7 @@ internal sealed partial class InMemoryTrackStore
     {
         lock (_gate)
         {
-            var ordered = ThreadMails(linkId).OrderBy(mail => mail.CreatedAtMs).ThenBy(mail => mail.Id, StringComparer.Ordinal).ToArray();
+            var ordered = ThreadMails(linkId).ToArray();
             var offset = after is null ? 0 : Array.FindIndex(ordered, mail => mail.Id == after) + 1;
             return Task.FromResult<IReadOnlyList<MailDto>?>(after is not null && offset == 0
                 ? null : ordered.Skip(offset).Take(limit).ToArray());

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using Perga.Contracts;
@@ -12,6 +13,9 @@ public static class TrackMailLinks
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 100;
 
+    private static readonly SearchValues<char> LowerHex = SearchValues.Create("0123456789abcdef");
+    private static readonly SearchValues<char> Base64Url = SearchValues.Create("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_");
+
     public static string HashToken(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     internal static string NewToken() => "pgm_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
@@ -19,27 +23,11 @@ public static class TrackMailLinks
 
     internal static bool IsValidLinkId(string value) =>
         value.Length == 38 && value.StartsWith("mlink_", StringComparison.Ordinal) &&
-        IsLowerHex(value.AsSpan(6));
+        !value.AsSpan(6).ContainsAnyExcept(LowerHex);
 
     internal static bool IsValidToken(string value) =>
         value.Length == 47 && value.StartsWith("pgm_", StringComparison.Ordinal) &&
-        IsBase64Url(value.AsSpan(4));
-
-    private static bool IsLowerHex(ReadOnlySpan<char> chars)
-    {
-        foreach (var ch in chars)
-            if (ch is not (>= '0' and <= '9' or >= 'a' and <= 'f'))
-                return false;
-        return true;
-    }
-
-    private static bool IsBase64Url(ReadOnlySpan<char> chars)
-    {
-        foreach (var ch in chars)
-            if (ch is not (>= '0' and <= '9' or >= 'a' and <= 'z' or >= 'A' and <= 'Z' or '-' or '_'))
-                return false;
-        return true;
-    }
+        !value.AsSpan(4).ContainsAnyExcept(Base64Url);
 
     internal static string EndpointPath(string linkId) => $"{EndpointRoot}/{linkId}";
 

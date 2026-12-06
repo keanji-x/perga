@@ -65,13 +65,7 @@ export function mintDraftMailLink(): DraftMailLink {
 
 export function isLoopbackMailHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
-  if (host === 'localhost') return true;
-
-  const ipv6 = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
-  if (ipv6 === '::1' || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(ipv6)) return true;
-
-  const ipv4 = ipv6.startsWith('::ffff:') ? ipv6.slice(7) : host;
-  const octets = ipv4.split('.');
-  return octets.length === 4 && octets[0] === '127' &&
-    octets.every(octet => /^\d{1,3}$/.test(octet) && Number(octet) <= 255);
+  if (host === 'localhost' || host === '::1' || host === '[::1]') return true;
+  const octets = host.split('.');
+  return octets.length === 4 && octets[0] === '127' && octets.every(o => /^\d{1,3}$/.test(o) && Number(o) <= 255);
 }

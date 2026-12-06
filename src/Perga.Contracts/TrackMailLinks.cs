@@ -14,8 +14,6 @@ public sealed record TrackMailLinksResponseDto(string? PublicOrigin, IReadOnlyLi
 public sealed record CreateTrackMailLinkRequest(string? Label = null, string? LinkId = null, string? Token = null);
 public sealed record CreateTrackMailLinkResponseDto(string? PublicOrigin, TrackMailLinkDto Link, string Token);
 
-public sealed record ExternalMailLinkInfoDto(string LinkId, string Label, string TrackStatus, ExternalMailEndpointsDto Endpoints);
-public sealed record ExternalMailEndpointsDto(string SendMessage, string ListMessages);
 public sealed record SendExternalMailRequest(string Summary, string Body, string? Sender = null, string? ReplyToMailId = null);
 public sealed record ExternalMailMessageDto(string Id, string Direction, string Summary, string Body, string? Sender,
     string? ReplyToMailId, long CreatedAtMs);

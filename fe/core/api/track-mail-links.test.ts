@@ -11,12 +11,11 @@ const link = Object.freeze({
 
 it('decodes list, creation and revocation against the owner endpoints', () => {
   const list = listTrackMailLinksOperation('track/1');
-  const create = createTrackMailLinkOperation('track/1', { label: 'Research' }, 'creation-key');
+  const create = createTrackMailLinkOperation('track/1', { label: 'Research' });
   const revoke = revokeTrackMailLinkOperation('track/1', 'link/1');
   expect(list).toMatchObject({ method: 'GET', path: '/api/v1/tracks/track%2F1/mail-links' });
   expect(create).toMatchObject({
-    method: 'POST', path: list.path, body: { label: 'Research' },
-    expectedStatuses: [201], headers: { 'Idempotency-Key': 'creation-key' },
+    method: 'POST', path: list.path, body: { label: 'Research' }, expectedStatuses: [201],
   });
   expect(revoke).toMatchObject({ method: 'POST', path: '/api/v1/tracks/track%2F1/mail-links/link%2F1/revoke' });
   expect(revoke).not.toHaveProperty('body');

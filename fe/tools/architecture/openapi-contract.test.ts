@@ -287,7 +287,6 @@ it('publishes effective auth security for every operation', () => {
     'GET /api/v1/auth/setup': [cookie, {}],
     'POST /api/v1/auth/setup': [cookie, {}],
     'POST /api/v1/auth/logout': [cookie, {}],
-    'GET /api/v1/mail-links/{linkId}': [mailLink],
     'GET /api/v1/mail-links/{linkId}/messages': [mailLink],
     'POST /api/v1/mail-links/{linkId}/messages': [mailLink],
     'GET /api/v1/system/info': [cookie, bearer],

@@ -29,14 +29,12 @@ internal static class MailLinkEndpoints
         owner.MapGet("/mail-links", ListLinksAsync);
         owner.MapPost("/mail-links", CreateLinkAsync).WithMetadata(
             new JsonRequestContract(typeof(CreateTrackMailLinkRequest), IsOptional: false),
-            new StrictRequest(), new SuccessStatus(201), new RequestHeader("Idempotency-Key", false),
-            new ResponseHeader(201, "Cache-Control"));
+            new StrictRequest(), new SuccessStatus(201), new ResponseHeader(201, "Cache-Control"));
         owner.MapPost("/mail-links/{linkId}/revoke", RevokeLinkAsync).WithMetadata(new NoRequestBody());
 
         var external = endpoints.MapGroup(TrackMailLinks.EndpointRoot)
             .RequireAuthorization(PergaAuthPolicies.TrackMailLinkOnly);
 
-        external.MapGet("/{linkId}", LinkInfoAsync).WithMetadata(new ResponseHeader(200, "Cache-Control"));
         external.MapPost("/{linkId}/messages", SendMessageAsync)
             .WithMetadata(new JsonRequestContract(typeof(SendExternalMailRequest), IsOptional: false),
                 new StrictRequest(), new RequestHeader("Idempotency-Key", false),
@@ -57,7 +55,7 @@ internal static class MailLinkEndpoints
     {
         context.Response.Headers.CacheControl = "no-store";
         var request = await ReadStrictJsonAsync<CreateTrackMailLinkRequest>(context.Request, ct).ConfigureAwait(false);
-        var (link, token) = await kernel.CreateTrackMailLinkAsync(trackId, request.Label, HttpIdempotency.OptionalKey(context), ct,
+        var (link, token) = await kernel.CreateTrackMailLinkAsync(trackId, request.Label, ct,
             request.LinkId, request.Token).ConfigureAwait(false);
         return TypedResults.Json(new CreateTrackMailLinkResponseDto(PublicOrigin(options), link, token), PergaJsonDefaults.ApiOptions,
             statusCode: StatusCodes.Status201Created);
@@ -66,10 +64,6 @@ internal static class MailLinkEndpoints
     private static async Task<JsonHttpResult<TrackMailLinkDto>> RevokeLinkAsync(
         string trackId, string linkId, IPergaKernel kernel, CancellationToken ct) =>
         TypedResults.Json(await kernel.RevokeTrackMailLinkAsync(trackId, linkId, ct).ConfigureAwait(false), PergaJsonDefaults.ApiOptions);
-
-    private static async Task<JsonHttpResult<ExternalMailLinkInfoDto>> LinkInfoAsync(
-        string linkId, IPergaKernel kernel, CancellationToken ct) =>
-        TypedResults.Json(await kernel.GetExternalMailLinkInfoAsync(linkId, ct).ConfigureAwait(false), PergaJsonDefaults.ApiOptions);
 
     private static async Task<IResult> SendMessageAsync(
         string linkId, HttpContext context, IPergaKernel kernel, MailLinkRateLimiter limiter, CancellationToken ct)

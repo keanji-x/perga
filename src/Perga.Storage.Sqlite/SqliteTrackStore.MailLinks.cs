@@ -5,8 +5,8 @@ namespace Perga.Storage.Sqlite;
 
 public sealed partial class SqliteTrackStore
 {
-    public Task CreateTrackMailLinkAsync(TrackMailLink link, string tokenHash, ResourceCreationKey? key, CancellationToken ct) =>
-        _mailLinkRepository.CreateAsync(link, tokenHash, key, ct);
+    public Task CreateTrackMailLinkAsync(TrackMailLink link, string tokenHash, CancellationToken ct) =>
+        _mailLinkRepository.CreateAsync(link, tokenHash, ct);
 
     public Task<IReadOnlyList<TrackMailLink>> ListTrackMailLinksAsync(string trackId, CancellationToken ct) =>
         _mailLinkRepository.ListAsync(trackId, ct);

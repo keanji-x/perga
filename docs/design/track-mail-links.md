@@ -45,7 +45,7 @@ ALTER TABLE mails ADD COLUMN direction TEXT NOT NULL DEFAULT 'internal'
     CHECK (direction IN ('internal', 'external_in', 'external_out'));
 ALTER TABLE mails ADD COLUMN sender_label TEXT;
 
-CREATE INDEX idx_mails_mail_link ON mails(mail_link_id, created_at_ms ASC, id ASC)
+CREATE INDEX idx_mails_mail_link ON mails(mail_link_id)
     WHERE mail_link_id IS NOT NULL;
 ```
 
@@ -69,8 +69,6 @@ CREATE INDEX idx_mails_mail_link ON mails(mail_link_id, created_at_ms ASC, id AS
   - `TrackMailLinksResponseDto(string? PublicOrigin, IReadOnlyList<TrackMailLinkDto> Links)`
   - `CreateTrackMailLinkRequest(string? Label = null, string? LinkId = null, string? Token = null)` (optional client-minted 256-bit `linkId` + `token` validated and hashed server-side; omitted falls back to server-side minting)
   - `CreateTrackMailLinkResponseDto(string? PublicOrigin, TrackMailLinkDto Link, string Token)`
-  - `ExternalMailLinkInfoDto(string LinkId, string Label, string TrackStatus, ExternalMailEndpointsDto Endpoints)`
-  - `ExternalMailEndpointsDto(string SendMessage, string ListMessages)`
   - `SendExternalMailRequest(string Summary, string Body, string? Sender = null, string? ReplyToMailId = null)`
   - `ExternalMailMessageDto(string Id, string Direction, string Summary, string Body, string? Sender, string? ReplyToMailId, long CreatedAtMs)` (`Direction`: `"inbound"` for external→Track, `"outbound"` for Track→external)
   - `ExternalMailMessagesPageDto(string LinkId, string TrackStatus, IReadOnlyList<ExternalMailMessageDto> Messages, bool HasMore)`
@@ -116,17 +114,16 @@ CREATE INDEX idx_mails_mail_link ON mails(mail_link_id, created_at_ms ASC, id AS
 ### Endpoints (`src/Perga.Host/Http/MailLinkEndpoints.cs`, registered in `PergaHttpEndpoints`)
 - **Owner endpoints** (`PergaAuthPolicies.UserSession`, `RequestOriginGuard.BrowserWriteApi`):
   - `GET /api/v1/tracks/{trackId}/mail-links` → `200` `TrackMailLinksResponseDto`
-  - `POST /api/v1/tracks/{trackId}/mail-links` → `201` `CreateTrackMailLinkResponseDto` (`Cache-Control: no-store`, optional `Idempotency-Key`)
+  - `POST /api/v1/tracks/{trackId}/mail-links` → `201` `CreateTrackMailLinkResponseDto` (`Cache-Control: no-store`)
   - `POST /api/v1/tracks/{trackId}/mail-links/{linkId}/revoke` → `200` `TrackMailLinkDto` (`NoRequestBody`)
 - **External AI endpoints** (`PergaAuthPolicies.TrackMailLinkOnly`, NO `BrowserWriteApi`, `Cache-Control: no-store`):
-  - `GET /api/v1/mail-links/{linkId}` → `200` `ExternalMailLinkInfoDto`
   - `POST /api/v1/mail-links/{linkId}/messages` → `202` `ExternalMailMessageDto` (optional `Idempotency-Key`, strict JSON 96 KB limit)
-  - `GET /api/v1/mail-links/{linkId}/messages` → `200` `ExternalMailMessagesPageDto` (query: `after`, `limit`, `waitMs`)
+  - `GET /api/v1/mail-links/{linkId}/messages` → `200` `ExternalMailMessagesPageDto` (query: `after`, `limit`, `waitMs`; SQLite `rowid` cursor pagination)
 
 ### Limits & Abuse Protection
-- `MailLinkRateLimiter` (in-memory sliding window):
-  - `POST /messages`: 20 requests/minute per `(linkId, remoteIp)` → `429 Too Many Requests` + `Retry-After`.
-  - Auth failures on `/api/v1/mail-links/*`: 30 failures/minute per remote IP → `429 Too Many Requests` + `Retry-After`.
+- `MailLinkRateLimiter` (`System.Threading.RateLimiting.SlidingWindowRateLimiter` with bounded partitions):
+  - `POST /messages`: 20 requests/minute per `(linkId, remoteIp)` (max 16,384 partitions) → `429 Too Many Requests` + `Retry-After`.
+  - Auth failures on `/api/v1/mail-links/*`: 30 failures/minute per remote IP (max 4,096 partitions) → `429 Too Many Requests` + `Retry-After`.
   - Long-poll waiters: max 4 concurrent per `linkId` → `429 Too Many Requests`.
 - Field limits:
   - `label`: max 80 chars.

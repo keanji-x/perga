@@ -1980,44 +1980,6 @@
         ],
         "type": "object"
       },
-      "ExternalMailEndpointsDto": {
-        "properties": {
-          "listMessages": {
-            "type": "string"
-          },
-          "sendMessage": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "listMessages",
-          "sendMessage"
-        ],
-        "type": "object"
-      },
-      "ExternalMailLinkInfoDto": {
-        "properties": {
-          "endpoints": {
-            "$ref": "#/components/schemas/ExternalMailEndpointsDto"
-          },
-          "label": {
-            "type": "string"
-          },
-          "linkId": {
-            "type": "string"
-          },
-          "trackStatus": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "endpoints",
-          "label",
-          "linkId",
-          "trackStatus"
-        ],
-        "type": "object"
-      },
       "ExternalMailMessageDto": {
         "properties": {
           "body": {
@@ -8234,54 +8196,6 @@
         }
       }
     },
-    "/api/v1/mail-links/{linkId}": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "linkId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExternalMailLinkInfoDto"
-                }
-              }
-            },
-            "description": "HTTP 200",
-            "headers": {
-              "Cache-Control": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Error mapped by Host exception handling or request guards"
-          }
-        },
-        "security": [
-          {
-            "trackMailLinkBearer": []
-          }
-        ]
-      }
-    },
     "/api/v1/mail-links/{linkId}/messages": {
       "get": {
         "parameters": [
@@ -10802,14 +10716,6 @@
             "in": "path",
             "name": "trackId",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
             "schema": {
               "type": "string"
             }

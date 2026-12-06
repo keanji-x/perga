@@ -15,5 +15,5 @@ ALTER TABLE mails ADD COLUMN direction TEXT NOT NULL DEFAULT 'internal'
     CHECK (direction IN ('internal', 'external_in', 'external_out'));
 ALTER TABLE mails ADD COLUMN sender_label TEXT;
 
-CREATE INDEX idx_mails_mail_link ON mails(mail_link_id, created_at_ms ASC, id ASC)
+CREATE INDEX idx_mails_mail_link ON mails(mail_link_id)
     WHERE mail_link_id IS NOT NULL;

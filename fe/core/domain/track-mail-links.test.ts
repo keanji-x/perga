@@ -20,21 +20,13 @@ it('provides authenticated send and cursor-based polling examples while keeping 
 it.each([
   ['localhost', true],
   ['127.0.0.1', true],
-  ['127.0.0.0', true],
   ['127.255.255.255', true],
   ['::1', true],
   ['[::1]', true],
-  ['[::ffff:127.42.0.1]', true],
-  ['::ffff:127.42.0.1', true],
-  ['[::ffff:7f00:1]', true],
-  ['[::FFFF:7FFF:FFFF]', true],
   ['localhost.example', false],
   ['127.0.0.256', false],
-  ['127.0.0.1.example', false],
   ['128.0.0.1', false],
   ['[::2]', false],
-  ['[::ffff:128.0.0.1]', false],
-  ['[::ffff:8000:1]', false],
 ])('identifies loopback hosts (%s)', (host, loopback) => {
   expect(isLoopbackMailHost(host)).toBe(loopback);
 });

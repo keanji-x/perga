@@ -1,9 +1,20 @@
 import type { TrackMailLinksResponseDto } from '../../../../../core/api/generated/wire.ts';
-import { Button } from '../../../ui/button/public.tsx';
+import { Button, IconButton } from '../../../ui/button/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
+import { useCopyText } from '../../../ui/operation-feedback/use-copy-text.ts';
 import { ContextGroup, ContextList } from '../../../ui/panel-card/context.tsx';
-import { MailLinkCopyButton } from './mail-link-copy-button.tsx';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import styles from './mail-links.module.css';
+
+function CopyUrlButton({ label, text }: { label: string; text: string }) {
+  const { copy, status } = useCopyText(text);
+  return <>
+    <IconButton size="sm" variant="ghost" label={label} tooltip={status || 'Copy URL'}
+      icon={<Icon name={status === 'Copied' ? 'check' : 'copy'} size="sm" />}
+      onClick={() => { void copy(); }} />
+    <VisuallyHidden role="status">{status}</VisuallyHidden>
+  </>;
+}
 
 export function TrackMailLinksPanel({ data, revoke }: {
   data?: TrackMailLinksResponseDto;
@@ -38,7 +49,7 @@ export function TrackMailLinksPanel({ data, revoke }: {
               {link.messageCount > 0 && <span className={styles.panelCount}>{link.messageCount}</span>}
             </span>
             <div className={styles.panelActions}>
-              <MailLinkCopyButton label={`Copy URL for ${label}`} tooltip="Copy URL" text={url} />
+              <CopyUrlButton label={`Copy URL for ${label}`} text={url} />
               <Button label="Revoke" aria-label={`Revoke ${label}`} size="sm" variant="ghost"
                 className={styles.revokeButton} busy={revoking} isDisabled={revoke.pending}
                 onClick={() => { revoke.submit(link.id); }} />

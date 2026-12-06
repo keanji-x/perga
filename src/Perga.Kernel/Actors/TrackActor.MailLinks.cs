@@ -16,7 +16,7 @@ public sealed partial class TrackActor
         }, ct);
 
     internal Task<(TrackMailLinkDto Link, string Token)> CreateTrackMailLinkAsync(
-        string label, ResourceCreationKey? key, CancellationToken ct, string? requestedLinkId = null, string? requestedToken = null) =>
+        string label, CancellationToken ct, string? requestedLinkId = null, string? requestedToken = null) =>
         EnqueueAsync(async _ =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
@@ -30,7 +30,7 @@ public sealed partial class TrackActor
             var token = requestedToken ?? TrackMailLinks.NewToken();
             var linkId = requestedLinkId ?? $"mlink_{Guid.NewGuid():N}";
             var link = new TrackMailLink(linkId, TrackId, label, token[..10], NowMs());
-            await _store.CreateTrackMailLinkAsync(link, TrackMailLinks.HashToken(token), key, ct).ConfigureAwait(false);
+            await _store.CreateTrackMailLinkAsync(link, TrackMailLinks.HashToken(token), ct).ConfigureAwait(false);
             return (TrackMailLinks.ToDto(link), token);
         }, ct);
 

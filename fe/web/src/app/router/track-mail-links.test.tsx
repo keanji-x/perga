@@ -64,7 +64,6 @@ it('creates and copies a pre-generated mail link without retaining the token in 
   expect(postBody?.label).toBe('Partner');
   expect(postBody?.linkId).toMatch(/^mlink_[0-9a-f]{32}$/);
   expect(postBody?.token).toMatch(/^pgm_[A-Za-z0-9_-]{43}$/);
-  expect(post?.headers?.['Idempotency-Key']).toBeTruthy();
   expect(writeText).toHaveBeenCalledTimes(1);
   expect(writeText.mock.calls[0]?.[0]).toContain(postBody?.token ?? '');
 

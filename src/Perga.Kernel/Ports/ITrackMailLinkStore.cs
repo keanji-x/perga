@@ -9,7 +9,7 @@ public sealed record TrackMailLinkAccess(string Id, string TrackId, string Label
 
 public interface ITrackMailLinkStore
 {
-    Task CreateTrackMailLinkAsync(TrackMailLink link, string tokenHash, ResourceCreationKey? key, CancellationToken ct);
+    Task CreateTrackMailLinkAsync(TrackMailLink link, string tokenHash, CancellationToken ct);
     Task<IReadOnlyList<TrackMailLink>> ListTrackMailLinksAsync(string trackId, CancellationToken ct);
     Task<TrackMailLink?> RevokeTrackMailLinkAsync(string trackId, string linkId, long nowMs, CancellationToken ct);
     Task<TrackMailLinkAccess?> FindActiveTrackMailLinkAsync(string linkId, CancellationToken ct);

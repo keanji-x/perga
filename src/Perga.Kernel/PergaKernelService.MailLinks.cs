@@ -8,10 +8,9 @@ public partial interface IPergaKernel
 {
     Task<IReadOnlyList<TrackMailLinkDto>> ListTrackMailLinksAsync(string trackId, CancellationToken ct = default);
     Task<(TrackMailLinkDto Link, string Token)> CreateTrackMailLinkAsync(
-        string trackId, string? label, string? creationKey, CancellationToken ct = default,
+        string trackId, string? label, CancellationToken ct = default,
         string? linkId = null, string? token = null);
     Task<TrackMailLinkDto> RevokeTrackMailLinkAsync(string trackId, string linkId, CancellationToken ct = default);
-    Task<ExternalMailLinkInfoDto> GetExternalMailLinkInfoAsync(string linkId, CancellationToken ct = default);
     Task<ExternalMailMessageDto> ReceiveExternalMailAsync(TrackMailLinkAccess access, SendExternalMailRequest request,
         string? idempotencyKey, CancellationToken ct = default);
     Task<ExternalMailMessagesPageDto> ListExternalMailAsync(string linkId, string? after, int limit, int waitMs, CancellationToken ct = default);
@@ -23,7 +22,7 @@ public sealed partial class PergaKernelService
         Actors.GetOrActivate(trackId).ListTrackMailLinksAsync(ct);
 
     public Task<(TrackMailLinkDto Link, string Token)> CreateTrackMailLinkAsync(
-        string trackId, string? label, string? creationKey, CancellationToken ct = default,
+        string trackId, string? label, CancellationToken ct = default,
         string? linkId = null, string? token = null)
     {
         if (label?.Length > 80)
@@ -35,22 +34,11 @@ public sealed partial class PergaKernelService
         if (token is not null && !TrackMailLinks.IsValidToken(token))
             throw KernelException.InvalidArgument("token must match pgm_<43 base64url characters>.");
 
-        var normalizedLabel = label?.Trim() ?? "";
-        var tokenHash = token is null ? null : TrackMailLinks.HashToken(token);
-        var key = CreateKey("track_mail_link_create", trackId, creationKey,
-            new { Label = normalizedLabel, LinkId = linkId, TokenHash = tokenHash });
-        return Actors.GetOrActivate(trackId).CreateTrackMailLinkAsync(normalizedLabel, key, ct, linkId, token);
+        return Actors.GetOrActivate(trackId).CreateTrackMailLinkAsync(label?.Trim() ?? "", ct, linkId, token);
     }
 
     public Task<TrackMailLinkDto> RevokeTrackMailLinkAsync(string trackId, string linkId, CancellationToken ct = default) =>
         Actors.GetOrActivate(trackId).RevokeTrackMailLinkAsync(linkId, ct);
-
-    public async Task<ExternalMailLinkInfoDto> GetExternalMailLinkInfoAsync(string linkId, CancellationToken ct = default)
-    {
-        var link = await RequireActiveMailLinkAsync(linkId, ct).ConfigureAwait(false);
-        var messagesPath = TrackMailLinks.EndpointPath(linkId) + "/messages";
-        return new(link.Id, link.Label, TrackStatus(link), new(messagesPath, messagesPath));
-    }
 
     public async Task<ExternalMailMessageDto> ReceiveExternalMailAsync(
         TrackMailLinkAccess access, SendExternalMailRequest request, string? idempotencyKey, CancellationToken ct = default)

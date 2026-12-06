@@ -3,7 +3,6 @@ import type { CreateTrackMailLinkResponseDto, TrackMailLinkDto, TrackMailLinksRe
 import { createTrackMailLinkOperation, listTrackMailLinksOperation, revokeTrackMailLinkOperation } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import { mintIdempotencyKey } from './idempotency-key.ts';
 import { useOnlineMutation } from './online-mutation.ts';
 import { queryKeys } from './query-keys.ts';
 import { runOperation } from './query-operation.ts';
@@ -46,7 +45,7 @@ export function useTrackMailLinkMutations(transport: ApiTransportPort, trackId: 
       const draft = readDraft();
       const { publicOrigin, link, token } = await runOperation(
         transport,
-        createTrackMailLinkOperation(trackId, { label, linkId: draft.linkId, token: draft.token }, mintIdempotencyKey()),
+        createTrackMailLinkOperation(trackId, { label, linkId: draft.linkId, token: draft.token }),
         unauthorized,
       );
       // Only the open dialog receives the plaintext. Query and mutation results hold public metadata.

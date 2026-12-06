@@ -28,41 +28,37 @@ public sealed class TrackMailLinksIntegrationTests
             options.AuthPublicOrigin = "https://mail.example.test/");
         var (trackId, _) = await host.CreateTrackAsync();
         var (otherTrackId, _) = await host.CreateTrackAsync();
-        var first = await CreateLinkAsync(host, trackId, "Review partner", "create-once");
+        var first = await CreateLinkAsync(host, trackId, "Review partner");
         var second = await CreateLinkAsync(host, trackId);
         Assert.Equal("https://mail.example.test", first.PublicOrigin);
         Assert.StartsWith("pgm_", first.Token);
         Assert.Equal($"/api/v1/mail-links/{first.Link.Id}", first.Link.EndpointPath);
         Assert.DoesNotContain(first.Token, first.Link.EndpointPath);
 
-        using var replay = await CreateRequestAsync(host, trackId, "Review partner", "create-once");
-        Assert.Equal(HttpStatusCode.Gone, replay.StatusCode);
         var ownerPath = OwnerPath(trackId);
         using var ownerWithBearer = await ExternalAsync(host, HttpMethod.Get, ownerPath, first.Token);
         Assert.Equal(HttpStatusCode.Unauthorized, ownerWithBearer.StatusCode);
-        using var externalWithOwner = await host.AuthenticatedClient.GetAsync(first.Link.EndpointPath);
+        using var externalWithOwner = await host.AuthenticatedClient.GetAsync(MessagesPath(first));
         await AssertUnauthorizedAsync(externalWithOwner);
 
-        using var missing = await host.Client.GetAsync(first.Link.EndpointPath);
-        using var invalid = await ExternalAsync(host, HttpMethod.Get, first.Link.EndpointPath, "pgm_" + new string('a', 43));
-        using var mismatch = await ExternalAsync(host, HttpMethod.Get, first.Link.EndpointPath, second.Token);
+        using var missing = await host.Client.GetAsync(MessagesPath(first));
+        using var invalid = await ExternalAsync(host, HttpMethod.Get, MessagesPath(first), "pgm_" + new string('a', 43));
+        using var mismatch = await ExternalAsync(host, HttpMethod.Get, MessagesPath(first), second.Token);
         await AssertUnauthorizedAsync(missing, invalid, mismatch);
         using var wrongTrack = await RevokeAsync(host, otherTrackId, first.Link.Id);
         Assert.Equal(HttpStatusCode.NotFound, wrongTrack.StatusCode);
 
-        using var infoResponse = await ExternalAsync(host, HttpMethod.Get, first.Link.EndpointPath, first.Token);
-        var info = await ReadAsync<ExternalMailLinkInfoDto>(infoResponse);
-        Assert.Equal(first.Link.Id, info.LinkId);
-        Assert.Equal("Review partner", info.Label);
-        Assert.Equal("open", info.TrackStatus);
-        Assert.Equal(MessagesPath(first), info.Endpoints.SendMessage);
-        Assert.Equal(MessagesPath(first), info.Endpoints.ListMessages);
+        using var initialPage = await ExternalAsync(host, HttpMethod.Get, MessagesPath(first), first.Token);
+        var initial = await ReadAsync<ExternalMailMessagesPageDto>(initialPage);
+        Assert.Equal(first.Link.Id, initial.LinkId);
+        Assert.Equal("open", initial.TrackStatus);
+        Assert.Empty(initial.Messages);
 
         using var revoked = await RevokeAsync(host, trackId, first.Link.Id);
         Assert.NotNull((await ReadAsync<TrackMailLinkDto>(revoked)).RevokedAtMs);
-        using var revokedInfo = await ExternalAsync(host, HttpMethod.Get, first.Link.EndpointPath, first.Token);
+        using var revokedRead = await ExternalAsync(host, HttpMethod.Get, MessagesPath(first), first.Token);
         using var revokedSend = await SendAsync(host, first, new("Question", "Text"));
-        await AssertUnauthorizedAsync(revokedInfo, revokedSend);
+        await AssertUnauthorizedAsync(revokedRead, revokedSend);
 
         var listedJson = await host.AuthenticatedClient.GetStringAsync(ownerPath);
         Assert.DoesNotContain(first.Token, listedJson);
@@ -268,13 +264,13 @@ public sealed class TrackMailLinksIntegrationTests
         var invalidToken = "pgm_" + new string('a', 43);
         for (var i = 0; i < 30; i++)
         {
-            using var unauthorized = await ExternalAsync(host, HttpMethod.Get, link.Link.EndpointPath, invalidToken);
+            using var unauthorized = await ExternalAsync(host, HttpMethod.Get, MessagesPath(link), invalidToken);
             Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
         }
         Assert.Equal(30, Volatile.Read(ref tokenLookups));
-        using var authLimited = await ExternalAsync(host, HttpMethod.Get, other.Link.EndpointPath, invalidToken);
+        using var authLimited = await ExternalAsync(host, HttpMethod.Get, MessagesPath(other), invalidToken);
         AssertRateLimited(authLimited);
-        using var valid = await ExternalAsync(host, HttpMethod.Get, link.Link.EndpointPath, link.Token);
+        using var valid = await ExternalAsync(host, HttpMethod.Get, MessagesPath(link), link.Token);
         AssertRateLimited(valid);
         Assert.Equal(30, Volatile.Read(ref tokenLookups));
     }
@@ -303,8 +299,8 @@ public sealed class TrackMailLinksIntegrationTests
         Assert.Equal(token, created.Token);
         Assert.Equal(token[..10], created.Link.TokenPrefix);
 
-        using var info = await ExternalAsync(host, HttpMethod.Get, created.Link.EndpointPath, token);
-        Assert.Equal(HttpStatusCode.OK, info.StatusCode);
+        using var read = await ExternalAsync(host, HttpMethod.Get, MessagesPath(created), token);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
 
         using var duplicate = await host.AuthenticatedClient.PostAsJsonAsync(OwnerPath(trackId),
             new CreateTrackMailLinkRequest("Duplicate", LinkId: linkId, Token: "pgm_" + new string('B', 43)));
@@ -345,22 +341,12 @@ public sealed class TrackMailLinksIntegrationTests
     private static string MessagesPath(CreateTrackMailLinkResponseDto link) => link.Link.EndpointPath + "/messages";
 
     private static async Task<CreateTrackMailLinkResponseDto> CreateLinkAsync(
-        PergaHostTestCluster host, string trackId, string? label = null, string? key = null)
+        PergaHostTestCluster host, string trackId, string? label = null)
     {
-        using var response = await CreateRequestAsync(host, trackId, label, key);
+        using var response = await host.AuthenticatedClient.PostAsJsonAsync(OwnerPath(trackId), new CreateTrackMailLinkRequest(label));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         return await ReadAsync<CreateTrackMailLinkResponseDto>(response);
-    }
-
-    private static async Task<HttpResponseMessage> CreateRequestAsync(PergaHostTestCluster host, string trackId, string? label, string? key)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, OwnerPath(trackId))
-        {
-            Content = JsonContent.Create(new CreateTrackMailLinkRequest(label))
-        };
-        if (key is not null) request.Headers.Add("Idempotency-Key", key);
-        return await host.AuthenticatedClient.SendAsync(request);
     }
 
     private static Task<HttpResponseMessage> RevokeAsync(PergaHostTestCluster host, string trackId, string linkId) =>

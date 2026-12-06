@@ -58,14 +58,14 @@ public sealed class TrackMailLinkStorageTests
         var first = new TrackMailLink("mlink_first", track.Id, "Reviewer", "pgm_prefix", 1);
         var second = first with { Id = "mlink_second" };
         var hash = TrackMailLinks.HashToken("first-secret");
-        await store.CreateTrackMailLinkAsync(first, hash, null, default);
+        await store.CreateTrackMailLinkAsync(first, hash, default);
         var duplicateHash = await Assert.ThrowsAsync<KernelException>(
-            () => store.CreateTrackMailLinkAsync(second, hash, null, default));
+            () => store.CreateTrackMailLinkAsync(second, hash, default));
         Assert.Equal(KernelErrorCode.Conflict, duplicateHash.Code);
         var duplicateId = await Assert.ThrowsAsync<KernelException>(
-            () => store.CreateTrackMailLinkAsync(first, TrackMailLinks.HashToken("other-secret"), null, default));
+            () => store.CreateTrackMailLinkAsync(first, TrackMailLinks.HashToken("other-secret"), default));
         Assert.Equal(KernelErrorCode.Conflict, duplicateId.Code);
-        await store.CreateTrackMailLinkAsync(second, TrackMailLinks.HashToken("second-secret"), null, default);
+        await store.CreateTrackMailLinkAsync(second, TrackMailLinks.HashToken("second-secret"), default);
 
         var inbound = new MailDto("mail_z", "external:" + first.Id, track.Id, "Question", "Incoming", null, 10,
             MailLinkId: first.Id, Direction: MailDirections.ExternalIn, SenderLabel: "Peer");
@@ -73,7 +73,8 @@ public sealed class TrackMailLinkStorageTests
             inbound.Id, first.Id, MailDirections.ExternalOut);
         await WriteMailAsync(store, inbound, requestWake: true);
         var stored = await WriteMailAsync(store, outbound, requestWake: false);
-        Assert.Equal(stored.CreatedAtMs, stored.ReadAtMs);
+        Assert.Equal(10, stored.CreatedAtMs);
+        Assert.Equal(10, stored.ReadAtMs);
         Assert.Equal(inbound, Assert.Single(await store.ListMailsAsync(track.Id)));
         Assert.Null(await store.FindReceivedMailAsync(track.Id, outbound.Id, default));
         Assert.Equal(inbound.Id, Assert.Single((await store.ListExternalMailAsync(first.Id, null, 1, default))!).Id);

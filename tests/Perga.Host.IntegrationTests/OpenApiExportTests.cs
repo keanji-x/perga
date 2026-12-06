@@ -149,7 +149,7 @@ public sealed class OpenApiExportTests
             if (anonymous) continue;
             var policy = path switch
             {
-                "/api/v1/mail-links/{linkId}" or "/api/v1/mail-links/{linkId}/messages" => "TrackMailLinkOnly",
+                "/api/v1/mail-links/{linkId}/messages" => "TrackMailLinkOnly",
                 "/api/v1/system/info" => "UserOrManagement",
                 "/api/v1/system/drain" or "/api/v1/system/reload" or "/api/v1/system/auth-status" => "SystemManagementOnly",
                 _ => "UserSession"

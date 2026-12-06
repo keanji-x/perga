@@ -682,12 +682,11 @@ export function listTrackMailLinksOperation(trackId: string): ApiOperation<Track
 }
 
 export function createTrackMailLinkOperation(
-  trackId: string, body: CreateTrackMailLinkRequest, idempotencyKey: string,
+  trackId: string, body: CreateTrackMailLinkRequest,
 ): ApiOperation<CreateTrackMailLinkResponseDto> {
   return {
     method: 'POST', path: trackMailLinksPath(trackId), body,
-    headers: { 'Idempotency-Key': idempotencyKey }, expectedStatuses: [201],
-    responseSchema: createTrackMailLinkResponseSchema,
+    expectedStatuses: [201], responseSchema: createTrackMailLinkResponseSchema,
   };
 }
 

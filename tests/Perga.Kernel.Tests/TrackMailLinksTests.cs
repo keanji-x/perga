@@ -16,7 +16,7 @@ public sealed class TrackMailLinksTests
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var trackId = snapshot.Track.Id;
         var leadId = snapshot.Track.LeadSessionId!;
-        var (link, token) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, "Review partner", null);
+        var (link, token) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, "Review partner");
         Assert.Matches("^pgm_[A-Za-z0-9_-]{43}$", token);
         Assert.Equal(token[..10], link.TokenPrefix);
         var access = await ctx.Store.FindActiveTrackMailLinkByTokenHashAsync(TrackMailLinks.HashToken(token), default);
@@ -80,7 +80,7 @@ public sealed class TrackMailLinksTests
         var trackId = snapshot.Track.Id;
         var collaborator = (await ctx.Kernel.CreateSessionAsync(trackId, new CreateSessionRequest(),
             Guid.NewGuid().ToString("N"), new InteropPrincipal.Human(), default)).Receipt.Session;
-        var (link, _) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, null, null);
+        var (link, _) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, null);
         var access = (await ctx.Store.FindActiveTrackMailLinkAsync(link.Id, default))!;
         var inbound = await ctx.Kernel.ReceiveExternalMailAsync(access, new("Question", "Body"), null);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId);
@@ -102,7 +102,7 @@ public sealed class TrackMailLinksTests
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var trackId = snapshot.Track.Id;
-        var (link, _) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, null, null);
+        var (link, _) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, null);
         using var cancel = new CancellationTokenSource();
         var waiting = ctx.Kernel.ListExternalMailAsync(link.Id, null, 1, 25_000, cancel.Token);
         try
@@ -126,11 +126,11 @@ public sealed class TrackMailLinksTests
         var (area, snapshot) = await ctx.CreateDefaultTrackAsync();
         var planner = await ctx.Kernel.GetOrEnsureMemoryTrackAsync(area.Id);
         var forbidden = await Assert.ThrowsAsync<KernelException>(() =>
-            ctx.Kernel.CreateTrackMailLinkAsync(planner.TrackId, null, null));
+            ctx.Kernel.CreateTrackMailLinkAsync(planner.TrackId, null));
         Assert.Equal(KernelErrorCode.Forbidden, forbidden.Code);
 
         var trackId = snapshot.Track.Id;
-        var (link, _) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, null, null);
+        var (link, _) = await ctx.Kernel.CreateTrackMailLinkAsync(trackId, null);
         var access = (await ctx.Store.FindActiveTrackMailLinkAsync(link.Id, default))!;
         await ctx.Kernel.PatchTrackAsync(trackId, new PatchTrackRequest(Closed: true));
         var closed = await Assert.ThrowsAsync<KernelException>(() =>

@@ -100,7 +100,6 @@ internal sealed class CorrespondenceRepository
             async (conn, tx, innerCt) =>
             {
                 var mail = candidate;
-                var evt = candidateEvent;
                 var isNew = !await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
                     "SELECT EXISTS(SELECT 1 FROM mails WHERE id=@Id);", new { mail.Id }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
                 var link = isNew && mail.MailLinkId is { } linkId
@@ -114,21 +113,6 @@ internal sealed class CorrespondenceRepository
                     return row is not null
                         ? MapMail(row)
                         : throw new KernelException(KernelErrorCode.IdempotencyKeyExhausted, "The created mail was deleted.");
-                }
-
-                if (link is not null)
-                {
-                    // Keep new messages ahead of every published cursor, even within one clock tick.
-                    var nextTime = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
-                        """
-                        SELECT MAX(@CreatedAtMs, COALESCE(MAX(created_at_ms) + 1, @CreatedAtMs))
-                        FROM mails WHERE mail_link_id = @MailLinkId;
-                        """, new { mail.CreatedAtMs, mail.MailLinkId }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
-                    if (nextTime != mail.CreatedAtMs)
-                    {
-                        mail = mail with { CreatedAtMs = nextTime, ReadAtMs = mail.ReadAtMs is null ? null : nextTime };
-                        evt = evt with { CreatedAtMs = nextTime, Payload = JsonSerializer.SerializeToElement(mail, JsonSerializerOptions.Web) };
-                    }
                 }
 
                 beforeWrite?.Invoke();
@@ -165,7 +149,7 @@ internal sealed class CorrespondenceRepository
                 if (requestWake && isNew)
                     await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.Mail(mail, link?.Label), mail.CreatedAtMs, innerCt).ConfigureAwait(false);
                 await CreationRepository.InsertResourceReceiptAsync(conn, tx, creationKey, mail.Id, mail.CreatedAtMs, null, innerCt).ConfigureAwait(false);
-                await EventRepository.InsertEventInternalAsync(conn, tx, evt, innerCt).ConfigureAwait(false);
+                await EventRepository.InsertEventInternalAsync(conn, tx, candidateEvent, innerCt).ConfigureAwait(false);
                 return mail;
             },
             ct);
@@ -255,7 +239,7 @@ internal sealed class CorrespondenceRepository
     {
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
         const string scope = " WHERE mail_link_id = @linkId";
-        const string order = " ORDER BY created_at_ms, id LIMIT @limit;";
+        const string order = " ORDER BY rowid LIMIT @limit;";
         if (after is null)
         {
             var firstPage = await conn.QueryAsync<MailRow>(new CommandDefinition(MailSelect + scope + order,
@@ -263,15 +247,15 @@ internal sealed class CorrespondenceRepository
             return firstPage.Select(MapMail).ToArray();
         }
 
-        var afterTime = await conn.ExecuteScalarAsync<long?>(new CommandDefinition(
-            "SELECT created_at_ms FROM mails WHERE mail_link_id = @linkId AND id = @after;",
+        var afterRowId = await conn.ExecuteScalarAsync<long?>(new CommandDefinition(
+            "SELECT rowid FROM mails WHERE mail_link_id = @linkId AND id = @after;",
             new { linkId, after }, cancellationToken: ct)).ConfigureAwait(false);
-        if (afterTime is null)
+        if (afterRowId is null)
             return null;
 
         var rows = await conn.QueryAsync<MailRow>(new CommandDefinition(
-            MailSelect + scope + " AND (created_at_ms, id) > (@afterTime, @after)" + order,
-            new { linkId, afterTime, after, limit }, cancellationToken: ct)).ConfigureAwait(false);
+            MailSelect + scope + " AND rowid > @afterRowId" + order,
+            new { linkId, afterRowId, limit }, cancellationToken: ct)).ConfigureAwait(false);
         return rows.Select(MapMail).ToArray();
     }
 

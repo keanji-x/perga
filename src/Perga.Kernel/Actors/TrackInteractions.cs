@@ -276,8 +276,6 @@ public sealed partial class TrackActor
                 {
                     if (persisted.MailLinkId is { } linkId)
                         actor._mailLinkWaiters.NotifyMessage(linkId);
-                    if (persisted.CreatedAtMs != mail.CreatedAtMs)
-                        evt = evt with { Payload = JsonHelpers.ToElement(persisted), CreatedAtMs = persisted.CreatedAtMs };
                     await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, CancellationToken.None).ConfigureAwait(false);
                 }
                 return (persisted, requestWake);

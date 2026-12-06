@@ -35,14 +35,9 @@ internal sealed class TrackMailLinkRepository(SqliteStoreContext context)
         WHERE l.revoked_at_ms IS NULL
         """;
 
-    public Task CreateAsync(TrackMailLink link, string tokenHash, ResourceCreationKey? key, CancellationToken ct) =>
+    public Task CreateAsync(TrackMailLink link, string tokenHash, CancellationToken ct) =>
         context.Writer.EnqueueAsync(async (conn, tx, token) =>
         {
-            if (await CreationRepository.FindCreationInternalAsync(conn, tx, key, token).ConfigureAwait(false) is not null)
-                throw new KernelException(KernelErrorCode.IdempotencyKeyExhausted,
-                    "This request already created a mail link. Its token was shown once.",
-                    "List this Track's mail links to find or revoke the previously created link.");
-
             try
             {
                 await conn.ExecuteAsync(new CommandDefinition(
@@ -57,7 +52,6 @@ internal sealed class TrackMailLinkRepository(SqliteStoreContext context)
             {
                 throw KernelException.Conflict("Mail link ID or token already exists.");
             }
-            await CreationRepository.InsertResourceReceiptAsync(conn, tx, key, link.Id, link.CreatedAtMs, null, token).ConfigureAwait(false);
         }, ct);
 
     public async Task<IReadOnlyList<TrackMailLink>> ListAsync(string trackId, CancellationToken ct)
