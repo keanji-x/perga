@@ -279,6 +279,7 @@ it('publishes effective auth security for every operation', () => {
   };
   const cookie = { pergaSessionCookie: [] };
   const bearer = { systemManagementBearer: [] };
+  const mailLink = { trackMailLinkBearer: [] };
   const overrides = {
     'GET /healthz': [],
     'POST /api/v1/auth/login': [],
@@ -286,6 +287,8 @@ it('publishes effective auth security for every operation', () => {
     'GET /api/v1/auth/setup': [cookie, {}],
     'POST /api/v1/auth/setup': [cookie, {}],
     'POST /api/v1/auth/logout': [cookie, {}],
+    'GET /api/v1/mail-links/{linkId}/messages': [mailLink],
+    'POST /api/v1/mail-links/{linkId}/messages': [mailLink],
     'GET /api/v1/system/info': [cookie, bearer],
     'GET /api/v1/system/auth-status': [bearer],
     'POST /api/v1/system/drain': [bearer],
@@ -296,6 +299,7 @@ it('publishes effective auth security for every operation', () => {
   expect(document.components.securitySchemes).toMatchObject({
     pergaSessionCookie: { type: 'apiKey', in: 'cookie', name: 'perga_session' },
     systemManagementBearer: { type: 'http', scheme: 'bearer' },
+    trackMailLinkBearer: { type: 'http', scheme: 'bearer' },
   });
   const explicit = [];
   for (const [path, operations] of Object.entries(document.paths)) {

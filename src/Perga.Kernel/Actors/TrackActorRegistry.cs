@@ -73,6 +73,8 @@ public sealed class TrackActorRegistry : IAsyncDisposable
         _mcpBridge.KernelMcpHandshakeRecorded += OnKernelMcpHandshakeRecorded;
     }
 
+    internal TrackMailLinkWaiterHub MailLinkWaiters { get; } = new();
+
     public int ActiveActorCount => _actors.Count;
 
     public bool IsTrackActiveInMemory(string trackId) => _actors.ContainsKey(trackId);
@@ -187,6 +189,7 @@ public sealed class TrackActorRegistry : IAsyncDisposable
             _mcpBridge,
             _eventHub,
             _options,
+            MailLinkWaiters,
             _timeProvider,
             _scheduleCronEvaluator,
             _memoryContext,

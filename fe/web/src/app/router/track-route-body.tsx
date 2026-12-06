@@ -39,6 +39,7 @@ import { ReportOutline } from '../../features/report/outline/public.tsx';
 import { reportSourcePosition,type ReportSourcePosition } from '../../features/report/source/placement.ts';
 import { TrackPage } from '../../features/track/page/public.tsx';
 import { DELETE_TERMINAL_COPY } from '../../features/track/delete-copy.ts';
+import type { DialogOrigin } from '../../ui/dialog/public.tsx';
 import { DeleteConfirmDialog,useDeleteConfirm } from '../../ui/operation-feedback/public.tsx';
 import type { ReturnFocusKey } from '../../ui/return-focus/public.ts';
 import { useCommandShortcut } from '../../ui/shortcut/public.ts';
@@ -77,6 +78,7 @@ import { ReportSourceInDocument,ReportSourcePreview } from './report-source.tsx'
 import { useTrackTemplateViews } from './report-views.ts';
 
 import { useConversationPanel } from './conversation-panel.tsx';
+import { useTrackMailLinksRoute } from './track-mail-links-dialog.tsx';
 export function TrackRouteBody({
   transport, unauthorized, snapshot, snapshotReady = true, memoryAreaId, trackPath, showWorkspaceIsolation = true, recentFiles, reportEvidence, reportHeader, reportEmpty, panelContent, mobileReportIntro, mobileReportTitleOnScroll, prepareReport, center, workspaceWaiting = false, workspaceNotice,
 }: {
@@ -109,6 +111,8 @@ export function TrackRouteBody({
   const sessionArrival = useSessionOpenIntent(snapshot, sessionSearchEnabled, snapshotReady);
   const canReopenTrack = !isMemoryTrack && snapshot.track.closedAtMs != null;
   const canCloseTrack = !isMemoryTrack && !canReopenTrack;
+  const canManageMailLinks = !isMemoryTrack && memoryAreaId !== null && memoryAreaId !== false;
+  const [mailLinksOrigin, setMailLinksOrigin] = useState<DialogOrigin>();
   const mobileAreaId = isMemoryTrack ? (typeof memoryAreaId === 'string' ? memoryAreaId : null) : track.areaId;
   const areasQuery = useQuery({ ...areaListQueryOptions(transport, unauthorized), enabled: mobileAreaId !== null && memoryAreaId !== false });
   const areas = visibleAreas(areasQuery.data ?? []);
@@ -145,6 +149,10 @@ export function TrackRouteBody({
   const routePanel = useRoutePanel();
   /* Whether `?panel=` describes anything at all on this viewport. */
   const compactViewport = useCompactViewport();
+  const mailLinks = useTrackMailLinksRoute({
+    transport, unauthorized, trackId: track.id, enabled: canManageMailLinks && !compactViewport,
+    dialogOrigin: mailLinksOrigin, onCloseDialog: () => setMailLinksOrigin(undefined),
+  });
   const mobilePanel = renderedMobilePanel(routePanel, {
     compact: compactViewport,
     overlayOpen: fileViewer.path !== null,
@@ -409,10 +417,11 @@ export function TrackRouteBody({
       fillReading={centerActive}
       articleMasthead={effectiveCenter === undefined && !reportHidden}
       hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && terminals.length === 0
-        && !hasPanelActivity && tasks.length === 0 && fileViewer.recent === undefined}
+        && !hasPanelActivity && tasks.length === 0 && fileViewer.recent === undefined && !mailLinks.hasActiveLinks}
       reportHidden={reportHidden}
       showWorkspaceIsolation={showWorkspaceIsolation}
-      shareLinks={undefined}
+      shareLinks={mailLinks.panel}
+      onCreateMailLink={canManageMailLinks && track.closedAt == null ? setMailLinksOrigin : undefined}
       progressDisclosure={progressDisclosure}
       panelHeader={panelContent !== undefined ? <div className={dailyStyles.calendarPanel}>{panelContent}</div> : undefined}
       panelContent={defaultCenterActive && hasTrackReportContent ? <div className={dailyStyles.reportPanel}><PanelModule title="Daily report" icon="file">{reportRegion}</PanelModule></div> : undefined}
@@ -486,6 +495,7 @@ export function TrackRouteBody({
       onDeleteTrack={isMemoryTrack ? undefined : (signal) => trackMutations.remove(track.id, track.areaId, signal)}
       onTrackDeleted={() => go({ name: 'today' })}
     />
+    {mailLinks.dialog}
     {fileViewer.dialog}
     <DeleteConfirmDialog confirm={terminalDeletion} copy={DELETE_TERMINAL_COPY} />
     <div data-nc-conversation-drawer-host="">

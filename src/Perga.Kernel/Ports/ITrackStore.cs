@@ -129,7 +129,7 @@ public interface ITrackReadStore
 
 public sealed record TrackDataWrite(TrackDto Track, EventEnvelopeDto Event);
 
-public interface ITrackStore : ITrackReadStore, IMemoryTrackStore
+public interface ITrackStore : ITrackReadStore, IMemoryTrackStore, ITrackMailLinkStore
 {
     Task<StoredExecutionTarget> UpsertExecutionTargetAsync(StoredExecutionTarget target, CancellationToken ct = default)
         => throw new NotSupportedException("Execution target persistence is not supported by this store.");

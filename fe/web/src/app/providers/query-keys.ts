@@ -42,6 +42,7 @@ export const queryKeys = Object.freeze({
   tracksInArea,
   trackDetail,
   trackTools: (trackId: string) => [...trackDetail(trackId), 'tools'] as const,
+  trackMailLinks: (trackId: string) => ['track-mail-links', trackId] as const,
   trackBacklinksPrefix,
   trackBacklinks,
   trackViews,

@@ -27,6 +27,7 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     private readonly TaskRepository _taskRepository;
     private readonly SessionRepository _sessionRepository;
     private readonly CorrespondenceRepository _correspondenceRepository;
+    private readonly TrackMailLinkRepository _mailLinkRepository;
     private readonly TerminalRepository _terminalRepository;
     private readonly EventRepository _eventRepository;
     private readonly OverlayRepository _overlayRepository;
@@ -67,6 +68,7 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         _readReceiptsRepository = new ReadReceiptsRepository(_context);
         _sessionMessagesRepository = new SessionMessagesRepository(_context, _sessionRepository);
         _correspondenceRepository = new CorrespondenceRepository(_context);
+        _mailLinkRepository = new TrackMailLinkRepository(_context);
         _systemUpgradeRepository = new SystemUpgradeRepository(_context, _correspondenceRepository);
         _executionTargetsRepository = new ExecutionTargetsRepository(_context);
         _sessionResumeRepository = new SessionResumeRepository(_context, _sessionRepository);

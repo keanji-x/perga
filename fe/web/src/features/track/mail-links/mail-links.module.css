@@ -1,0 +1,142 @@
+@layer features {
+  .content {
+    display: grid;
+    gap: var(--space-3);
+    color: var(--text);
+    font: var(--type-ui);
+  }
+
+  .error, .panelError {
+    margin: 0;
+    color: var(--error-text);
+    font: var(--type-metadata);
+  }
+
+  .credentials {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-highlight);
+    border-inline-start: var(--rule-h) solid var(--accent);
+    background: var(--surface-companion);
+  }
+
+  .credentialRow {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .credentialKey {
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+  }
+
+  .credentialValue {
+    margin: 0;
+    min-inline-size: 0;
+  }
+
+  .secret {
+    display: block;
+    color: var(--text);
+    font: var(--type-code);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: var(--rule-hairline) solid var(--hairline);
+  }
+
+  .footerMeta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+  }
+
+  .footerActions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-shrink: 0;
+  }
+
+  .loopbackNote {
+    color: var(--warn-text);
+  }
+
+  /* Single-line companion panel rows */
+  .panelItem {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .panelRow {
+    display: grid;
+    grid-template-columns: var(--glyph-sm) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--row-h);
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-highlight);
+  }
+
+  .panelRow:hover {
+    background: var(--overlay-hover);
+  }
+
+  .panelIcon {
+    display: inline-grid;
+    place-items: center;
+    color: var(--text-3);
+  }
+
+  .panelLabel {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .panelName {
+    color: var(--text);
+    font: var(--type-companion);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .panelCount {
+    color: var(--text-3);
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+  .panelActions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-half);
+    flex-shrink: 0;
+  }
+
+  .revokeButton {
+    color: var(--text-3);
+  }
+
+  .revokeButton:hover {
+    color: var(--error-text);
+  }
+}

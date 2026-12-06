@@ -99,6 +99,7 @@ export type TrackPageProps = Readonly<{
   onMarkAllConversationsRead?: () => void;
   shareLinks?: ReactNode;
   onShareTrack?: (origin: DialogOrigin) => void;
+  onCreateMailLink?: (origin: DialogOrigin) => void;
   /** The Terminals module head's `+`, composed by `app/router`. */
   cardsAction?: ReactNode;
   /** Browser-local file history, composed by the report feature through app. */
@@ -169,7 +170,7 @@ function rowModule(view: TrackPageView, key: RowModuleView['key']): RowModuleVie
 
 export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, reportHidden = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
   panelHeader, panelContent, progressDisclosure, onRevealActivitySource, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
-  shareLinks, onShareTrack, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
+  shareLinks, onShareTrack, onCreateMailLink, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
   cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
   panel = null, onOpenPanel, onClosePanel,
   mobileBackLabel = 'Workspace', mobileSurfaceBackLabel = 'Report', onMobileBack, mobileHeaderActionsHost = null, mobileHeaderTitleHost, areaName, onOpenMobileArea, mobileReportTitleOnScroll = false, mobileTitleReadView,
@@ -254,7 +255,14 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   const trackMutationActions = [
     ...(onRenamePrimaryConversation === undefined ? [] : [{ label: 'Rename Primary conversation', onClick: onRenamePrimaryConversation }]),
     ...trackWorkActions,
-    ...(!compactViewport && onShareTrack !== undefined ? [{ label: 'Share track', onClick: () => onShareTrack({ kind: 'anchor', anchor: { ref: desktopSourceRef }, unavailable: 'surface-center' }) }] : []),
+    ...(!compactViewport && onCreateMailLink !== undefined ? [{ label: 'New mail link', onClick: () => {
+      desktopActionsRef.current?.focus({ preventScroll: true });
+      onCreateMailLink({ kind: 'anchor', anchor: { ref: desktopSourceRef }, unavailable: 'surface-center' });
+    } }] : []),
+    ...(!compactViewport && onShareTrack !== undefined ? [{ label: 'Share track', onClick: () => {
+      desktopActionsRef.current?.focus({ preventScroll: true });
+      onShareTrack({ kind: 'anchor', anchor: { ref: desktopSourceRef }, unavailable: 'surface-center' });
+    } }] : []),
     ...(trackWorkActions.length > 0 && onDeleteTrack !== undefined ? [{ type: 'divider' as const }] : []),
     ...(onDeleteTrack === undefined ? [] : [deleteTrackAction({ kind: 'anchor', anchor: { ref: desktopSourceRef }, unavailable: 'surface-center' })]),
   ];

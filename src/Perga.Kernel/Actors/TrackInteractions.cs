@@ -194,12 +194,18 @@ public sealed partial class TrackActor
                 if ((toTrackId is null) == (replyToMailId is null) ||
                     string.IsNullOrWhiteSpace(toTrackId ?? replyToMailId))
                     throw KernelException.InvalidArgument("Specify exactly one of toTrackId and replyToMailId.");
+                string? externalLinkId = null;
                 if (replyToMailId is not null)
                 {
                     var parent = await actor._store.FindReceivedMailAsync(actor.TrackId, replyToMailId, ct).ConfigureAwait(false)
                         ?? throw KernelException.NotFound("Original mail was not found in this Track's inbox.");
-                    toTrackId = parent.FromTrackId;
+                    externalLinkId = parent.Direction == MailDirections.ExternalIn ? parent.MailLinkId : null;
+                    toTrackId = externalLinkId is null ? parent.FromTrackId : actor.TrackId;
                 }
+
+                const string externalReplyForbidden = "Only the current Track Lead may reply to external mail.";
+                if (externalLinkId is not null && actor._track.LeadSessionId != callerSessionId)
+                    throw KernelException.Forbidden(externalReplyForbidden);
 
                 var open = authorization is null ? null : actor.RequireRuntimeBindingCore(authorization);
                 var originatingTurn = authorization is not null && actor._scheduler.TryGetActive(authorization.SessionId, out var active)
@@ -211,16 +217,23 @@ public sealed partial class TrackActor
                     ToTrackId: toTrackId!,
                     Summary: summary,
                     Body: body,
-                    ReadAtMs: null,
+                    ReadAtMs: externalLinkId is null ? null : now,
                     CreatedAtMs: now,
-                    ReplyToMailId: replyToMailId);
+                    ReplyToMailId: replyToMailId,
+                    MailLinkId: externalLinkId,
+                    Direction: externalLinkId is null ? MailDirections.Internal : MailDirections.ExternalOut);
                 return (mail, open is null ? null : () =>
                 {
+                    if (externalLinkId is not null && actor._mcpBridge.ResolveToken(authorization!.Token)?.IsLead != true)
+                        throw KernelException.Forbidden(externalReplyForbidden);
                     if (requireLead && actor._mcpBridge.ResolveToken(authorization!.Token)?.IsLead != true)
                         throw KernelException.Forbidden("Only the current Track Lead may propose memory.");
                     actor.RequireRuntimeWriteFence(authorization!, open, originatingTurn: originatingTurn);
                 });
             }, ct).ConfigureAwait(false);
+
+            if (mail.Direction == MailDirections.ExternalOut)
+                return await ReceiveMailAsync(mail, ct, authorizeDelivery).ConfigureAwait(false);
 
             await deliverToTargetTrack(mail, authorizeDelivery, ct).ConfigureAwait(false);
             return mail;
@@ -232,7 +245,14 @@ public sealed partial class TrackActor
             var (stored, shouldWake) = await actor.EnqueueAsync(async _ =>
             {
                 ct.ThrowIfCancellationRequested();
-                await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+                }
+                catch (KernelException ex) when (mail.Direction == MailDirections.ExternalIn && ex.Code == KernelErrorCode.NotFound)
+                {
+                    throw TrackMailLinks.Unauthorized();
+                }
                 var evt = new EventEnvelopeDto(
                     EventId: null,
                     AreaId: actor._track.AreaId,
@@ -242,7 +262,8 @@ public sealed partial class TrackActor
                     CreatedAtMs: mail.CreatedAtMs);
 
                 await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
-                var requestWake = actor._track.ClosedAtMs is null && actor._track.LeadSessionId is not null;
+                var requestWake = mail.Direction != MailDirections.ExternalOut &&
+                    actor._track.ClosedAtMs is null && actor._track.LeadSessionId is not null;
                 var persisted = await actor._store.UpsertMailAsync(
                     mail, evt, ct, requestWake,
                     beforeWrite: () =>
@@ -252,7 +273,11 @@ public sealed partial class TrackActor
                     },
                     creationKey: creationKey).ConfigureAwait(false);
                 if (persisted.Id == mail.Id)
+                {
+                    if (persisted.MailLinkId is { } linkId)
+                        actor._mailLinkWaiters.NotifyMessage(linkId);
                     await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, CancellationToken.None).ConfigureAwait(false);
+                }
                 return (persisted, requestWake);
             }, CancellationToken.None).ConfigureAwait(false);
 

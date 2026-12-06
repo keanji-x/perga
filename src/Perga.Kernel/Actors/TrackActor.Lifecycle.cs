@@ -249,7 +249,7 @@ public sealed partial class TrackActor
 
     private async Task DeleteTrackCoreAsync(Action reserve, Action committed, CancellationToken ct, Func<CancellationToken, Task> delete)
     {
-        await EnqueueAsync(async _ =>
+        var mailLinks = await EnqueueAsync(async _ =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
 
@@ -265,6 +265,7 @@ public sealed partial class TrackActor
             _taskCoordinator.RequireTasksOutsideVerification(_taskCoordinator.ActiveRuns);
             if (_scheduler.HasRecoveringSessions)
                 throw KernelException.Conflict("Wait for provider recovery before deleting this Track.");
+            var links = await _store.ListTrackMailLinksAsync(TrackId, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             _deletingTrack = true;
             foreach (var sessionId in _sessions.Keys) RevokeSessionRuntime(sessionId);
@@ -279,6 +280,7 @@ public sealed partial class TrackActor
 
             // 2. Cancel pending ask waiters
             _interactions.CancelWaitersCore(ct);
+            return links;
         }, CancellationToken.None).ConfigureAwait(false);
 
         await _taskCoordinator.CancelAllInFlightTasksAsync("Track deleted.", ct).ConfigureAwait(false);
@@ -335,6 +337,8 @@ public sealed partial class TrackActor
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
         await delete(ct).ConfigureAwait(false);
         committed();
+        foreach (var link in mailLinks)
+            _mailLinkWaiters.NotifyRevoked(link.Id);
 
         if (teardownInfo.Spec is not null && teardownInfo.Driver is not null)
         {
