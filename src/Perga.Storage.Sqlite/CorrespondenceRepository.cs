@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Dapper;
+using Microsoft.Data.Sqlite;
 using Perga.Contracts;
 using Perga.Kernel;
 using Perga.Kernel.Ports;
@@ -88,15 +90,22 @@ internal sealed class CorrespondenceRepository
         return row is null ? null : MapAsk(row);
     }
 
-    public Task<MailDto> UpsertMailAsync(MailDto mail, EventEnvelopeDto evt, CancellationToken ct, bool requestWake = true, Action? beforeWrite = null, ResourceCreationKey? creationKey = null)
+    public Task<MailDto> UpsertMailAsync(MailDto candidate, EventEnvelopeDto candidateEvent, CancellationToken ct, bool requestWake = true, Action? beforeWrite = null, ResourceCreationKey? creationKey = null)
     {
-        ArgumentNullException.ThrowIfNull(mail);
-        ArgumentNullException.ThrowIfNull(evt);
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(candidateEvent);
         _context.EnsureInitialized();
 
         return _context.Writer.EnqueueAsync(
             async (conn, tx, innerCt) =>
             {
+                var mail = candidate;
+                var evt = candidateEvent;
+                var isNew = !await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
+                    "SELECT EXISTS(SELECT 1 FROM mails WHERE id=@Id);", new { mail.Id }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
+                var link = isNew && mail.MailLinkId is { } linkId
+                    ? await ValidateExternalDeliveryAsync(conn, tx, linkId, mail, innerCt).ConfigureAwait(false)
+                    : null;
                 if (creationKey is not null &&
                     await CreationRepository.FindCreationInternalAsync(conn, tx, creationKey, innerCt).ConfigureAwait(false) is { } replayId)
                 {
@@ -107,14 +116,29 @@ internal sealed class CorrespondenceRepository
                         : throw new KernelException(KernelErrorCode.IdempotencyKeyExhausted, "The created mail was deleted.");
                 }
 
-                var isNew = !await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
-                    "SELECT EXISTS(SELECT 1 FROM mails WHERE id=@Id);", new { mail.Id }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
+                if (link is not null)
+                {
+                    // Keep new messages ahead of every published cursor, even within one clock tick.
+                    var nextTime = await conn.ExecuteScalarAsync<long>(new CommandDefinition(
+                        """
+                        SELECT MAX(@CreatedAtMs, COALESCE(MAX(created_at_ms) + 1, @CreatedAtMs))
+                        FROM mails WHERE mail_link_id = @MailLinkId;
+                        """, new { mail.CreatedAtMs, mail.MailLinkId }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
+                    if (nextTime != mail.CreatedAtMs)
+                    {
+                        mail = mail with { CreatedAtMs = nextTime, ReadAtMs = mail.ReadAtMs is null ? null : nextTime };
+                        evt = evt with { CreatedAtMs = nextTime, Payload = JsonSerializer.SerializeToElement(mail, JsonSerializerOptions.Web) };
+                    }
+                }
+
                 beforeWrite?.Invoke();
                 await conn.ExecuteAsync(
                     new CommandDefinition(
                         """
-                        INSERT INTO mails (id, from_track_id, to_track_id, summary, body, read_at_ms, created_at_ms, reply_to_mail_id, wake_pending)
-                        VALUES (@Id, @FromTrackId, @ToTrackId, @Summary, @Body, @ReadAtMs, @CreatedAtMs, @ReplyToMailId, 0)
+                        INSERT INTO mails (id, from_track_id, to_track_id, summary, body, read_at_ms, created_at_ms, reply_to_mail_id,
+                                           wake_pending, mail_link_id, direction, sender_label)
+                        VALUES (@Id, @FromTrackId, @ToTrackId, @Summary, @Body, @ReadAtMs, @CreatedAtMs, @ReplyToMailId,
+                                0, @MailLinkId, @Direction, @SenderLabel)
                         ON CONFLICT(id) DO UPDATE SET
                             summary = excluded.summary,
                             body = excluded.body,
@@ -124,25 +148,50 @@ internal sealed class CorrespondenceRepository
                         new
                         {
                             mail.Id,
-                            RequestWake = requestWake,
                             mail.ReplyToMailId,
                             mail.FromTrackId,
                             mail.ToTrackId,
                             mail.Summary,
                             mail.Body,
                             mail.ReadAtMs,
-                            mail.CreatedAtMs
+                            mail.CreatedAtMs,
+                            mail.MailLinkId,
+                            mail.Direction,
+                            mail.SenderLabel
                         },
                         transaction: tx,
                         cancellationToken: innerCt)).ConfigureAwait(false);
 
                 if (requestWake && isNew)
-                    await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.Mail(mail), mail.CreatedAtMs, innerCt).ConfigureAwait(false);
+                    await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.Mail(mail, link?.Label), mail.CreatedAtMs, innerCt).ConfigureAwait(false);
                 await CreationRepository.InsertResourceReceiptAsync(conn, tx, creationKey, mail.Id, mail.CreatedAtMs, null, innerCt).ConfigureAwait(false);
                 await EventRepository.InsertEventInternalAsync(conn, tx, evt, innerCt).ConfigureAwait(false);
                 return mail;
             },
             ct);
+    }
+
+    private static async Task<TrackMailLinkAccess> ValidateExternalDeliveryAsync(
+        SqliteConnection conn, SqliteTransaction tx, string linkId, MailDto mail, CancellationToken ct)
+    {
+        var inbound = mail.Direction == MailDirections.ExternalIn;
+        var link = await TrackMailLinkRepository.FindActiveByIdAsync(conn, tx, linkId, ct).ConfigureAwait(false);
+        if (link is null || link.TrackId != mail.ToTrackId)
+            throw inbound ? TrackMailLinks.Unauthorized() : KernelException.Conflict("This external mail link has been revoked.");
+
+        if (inbound)
+        {
+            if (link.ClosedAtMs is not null)
+                throw TrackMailLinks.Closed();
+            if (mail.ReplyToMailId is { } parentId &&
+                !await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
+                    "SELECT EXISTS(SELECT 1 FROM mails WHERE id = @parentId AND mail_link_id = @linkId);",
+                    new { parentId, linkId }, tx, cancellationToken: ct)).ConfigureAwait(false))
+                throw KernelException.InvalidArgument("replyToMailId must refer to a message in this mail link.");
+            await TrackMailLinkRepository.TouchAsync(conn, tx, linkId, mail.CreatedAtMs, ct).ConfigureAwait(false);
+        }
+
+        return link;
     }
 
     public Task MarkMailReadAsync(string mailId, long readAtMs, CancellationToken ct = default)
@@ -180,7 +229,8 @@ internal sealed class CorrespondenceRepository
     private const string MailSelect = """
         SELECT id AS Id, from_track_id AS FromTrackId, to_track_id AS ToTrackId,
                summary AS Summary, body AS Body, read_at_ms AS ReadAtMs,
-               created_at_ms AS CreatedAtMs, reply_to_mail_id AS ReplyToMailId
+               created_at_ms AS CreatedAtMs, reply_to_mail_id AS ReplyToMailId,
+               mail_link_id AS MailLinkId, direction AS Direction, sender_label AS SenderLabel
         FROM mails
         """;
 
@@ -189,7 +239,7 @@ internal sealed class CorrespondenceRepository
         _context.EnsureInitialized();
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
         var row = await conn.QuerySingleOrDefaultAsync<MailRow>(new CommandDefinition(
-            MailSelect + " WHERE id = @mailId AND to_track_id = @trackId;",
+            MailSelect + " WHERE id = @mailId AND to_track_id = @trackId AND direction != 'external_out';",
             new { trackId, mailId }, cancellationToken: ct)).ConfigureAwait(false);
         return row is null ? null : MapMail(row);
     }
@@ -198,7 +248,31 @@ internal sealed class CorrespondenceRepository
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
         var filter = unreadOnly ? " AND read_at_ms IS NULL" : "";
-        return QueryMailsAsync(" WHERE to_track_id = @trackId" + filter + " ORDER BY created_at_ms DESC, id;", new { trackId }, ct);
+        return QueryMailsAsync(" WHERE to_track_id = @trackId AND direction != 'external_out'" + filter + " ORDER BY created_at_ms DESC, id;", new { trackId }, ct);
+    }
+
+    public async Task<IReadOnlyList<MailDto>?> ListExternalMailAsync(string linkId, string? after, int limit, CancellationToken ct)
+    {
+        await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        const string scope = " WHERE mail_link_id = @linkId";
+        const string order = " ORDER BY created_at_ms, id LIMIT @limit;";
+        if (after is null)
+        {
+            var firstPage = await conn.QueryAsync<MailRow>(new CommandDefinition(MailSelect + scope + order,
+                new { linkId, limit }, cancellationToken: ct)).ConfigureAwait(false);
+            return firstPage.Select(MapMail).ToArray();
+        }
+
+        var afterTime = await conn.ExecuteScalarAsync<long?>(new CommandDefinition(
+            "SELECT created_at_ms FROM mails WHERE mail_link_id = @linkId AND id = @after;",
+            new { linkId, after }, cancellationToken: ct)).ConfigureAwait(false);
+        if (afterTime is null)
+            return null;
+
+        var rows = await conn.QueryAsync<MailRow>(new CommandDefinition(
+            MailSelect + scope + " AND (created_at_ms, id) > (@afterTime, @after)" + order,
+            new { linkId, afterTime, after, limit }, cancellationToken: ct)).ConfigureAwait(false);
+        return rows.Select(MapMail).ToArray();
     }
 
     private async Task<IReadOnlyList<MailDto>> QueryMailsAsync(string clause, object? parameters, CancellationToken ct)
@@ -232,7 +306,10 @@ internal sealed class CorrespondenceRepository
             Body: r.Body,
             ReadAtMs: r.ReadAtMs,
             CreatedAtMs: r.CreatedAtMs,
-            ReplyToMailId: r.ReplyToMailId);
+            ReplyToMailId: r.ReplyToMailId,
+            MailLinkId: r.MailLinkId,
+            Direction: r.Direction,
+            SenderLabel: r.SenderLabel);
 
     internal sealed class AskRow
     {
@@ -251,6 +328,9 @@ internal sealed class CorrespondenceRepository
 
     private sealed class MailRow
     {
+        public string? MailLinkId { get; init; }
+        public string Direction { get; init; } = MailDirections.Internal;
+        public string? SenderLabel { get; init; }
         public string? ReplyToMailId { get; init; }
         public string Id { get; init; } = string.Empty;
         public string FromTrackId { get; init; } = string.Empty;

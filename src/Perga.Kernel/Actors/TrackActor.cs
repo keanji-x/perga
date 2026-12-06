@@ -83,6 +83,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         IMcpSessionBridge mcpBridge,
         EventHub eventHub,
         KernelOptions options,
+        TrackMailLinkWaiterHub mailLinkWaiters,
         TimeProvider timeProvider,
         IScheduleCronEvaluator? scheduleCronEvaluator,
         IMemoryContextProvider? memoryContext = null,
@@ -107,6 +108,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         _mcpBridge = mcpBridge;
         _eventHub = eventHub;
         _options = options;
+        _mailLinkWaiters = mailLinkWaiters;
         _appSettings = appSettings;
         _timeProvider = timeProvider;
         _runtimes = new(timeProvider, PrepareRuntimeCloseAsync, (id, binding) => _mcpBridge.RevokeSession(id, binding));

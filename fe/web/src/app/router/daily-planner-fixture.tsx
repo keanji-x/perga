@@ -68,6 +68,7 @@ export function renderDailyFixture({ history, identity, shareScope, routeProbe, 
     if (request.path === '/api/v1/tracks/daily') return ok(fixtureSnapshot(track, sessions, report));
     if (request.path === '/api/v1/tracks/daily/sessions') return ok(sessions);
     if (request.path === '/api/v1/tracks/project') return ok(fixtureSnapshot(project, [], fixtureReport('# Project result\n\nRelease is ready.\n')));
+    if (request.path.endsWith('/mail-links')) return ok({ publicOrigin: null, links: [] });
     if (request.path.startsWith('/api/v1/today/report-changes')) return failChanges
       ? { status: 500, statusText: 'Error', body: { error: 'Report history unavailable' } }
       : ok({ date: '2026-10-03', timezone: 'Asia/Shanghai', throughEventId: 42, nextCursor: null, changes: [{ trackId: project.id, trackTitle: project.title, areaId: projectArea.id, areaName: projectArea.name, editCount: 2, firstEventId: 10, lastEventId: 42, summaryBefore: 'In progress', summaryAfter: 'Ready', patch: '--- a/report.md\n+++ b/report.md\n@@ -1 +1 @@\n-Building\n+Release is ready.\n', patchTruncated: false }] });

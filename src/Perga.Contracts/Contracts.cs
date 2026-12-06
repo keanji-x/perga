@@ -268,7 +268,10 @@ public sealed record MailDto(
     string Body,
     long? ReadAtMs,
     long CreatedAtMs,
-    string? ReplyToMailId = null);
+    string? ReplyToMailId = null,
+    string? MailLinkId = null,
+    string Direction = MailDirections.Internal,
+    string? SenderLabel = null);
 
 public sealed record TerminalDto(
     string Id,

@@ -10,6 +10,7 @@ internal static class OpenApiAuthorization
 {
     private const string Cookie = "pergaSessionCookie";
     private const string Management = "systemManagementBearer";
+    private const string MailLink = "trackMailLinkBearer";
 
     public static JsonArray CookieSecurity() => new(new JsonObject { [Cookie] = new JsonArray() });
 
@@ -30,6 +31,7 @@ internal static class OpenApiAuthorization
             {
                 PergaAuthSchemes.WebSession => Cookie,
                 PergaAuthSchemes.SystemManagement => Management,
+                PergaAuthSchemes.TrackMailLink => MailLink,
                 _ => throw new InvalidOperationException($"Unsupported published authentication scheme: {scheme}")
             };
             result.Add(new JsonObject { [key] = new JsonArray() });
@@ -49,7 +51,8 @@ internal static class OpenApiAuthorization
             [Cookie] = new JsonObject { ["type"] = "apiKey", ["in"] = "cookie",
                 ["name"] = WebSessionCookie.Name(http, options),
                 ["description"] = $"HTTP session cookie; HTTPS uses {WebSessionCookie.Name(https, options)}." },
-            [Management] = new JsonObject { ["type"] = "http", ["scheme"] = "bearer" }
+            [Management] = new JsonObject { ["type"] = "http", ["scheme"] = "bearer" },
+            [MailLink] = new JsonObject { ["type"] = "http", ["scheme"] = "bearer" }
         };
     }
 }

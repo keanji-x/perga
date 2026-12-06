@@ -6,8 +6,11 @@ import { z } from 'zod';
 import { formatFileLine, isFilePath } from '../domain/report-file.js';
 import { flowOutcomeSchema } from '../domain/report-flow.js';
 import { memoryUpdatedPayloadSchema } from '../domain/memory.js';
-import type { SessionSearchItemDto, SessionSearchPageDto, TrackOverlayDto } from './generated/wire.js';
-import type { ApiDecodeFailure } from './types.js';
+import type {
+  CreateTrackMailLinkRequest, CreateTrackMailLinkResponseDto, SessionSearchItemDto, SessionSearchPageDto,
+  TrackMailLinkDto, TrackMailLinksResponseDto, TrackOverlayDto,
+} from './generated/wire.js';
+import type { ApiDecodeFailure, ApiOperation } from './types.js';
 
 export const systemInfoDtoSchema = z.object({
   releaseId: z.string(),
@@ -641,8 +644,59 @@ export const mailDtoSchema = z.object({
   body: z.string(),
   readAtMs: z.number().nullish(),
   createdAtMs: z.number(),
+  mailLinkId: z.string().nullish(),
+  direction: z.enum(['internal', 'external_in', 'external_out']).optional(),
+  senderLabel: z.string().nullish(),
 });
 export type MailDto = z.infer<typeof mailDtoSchema>;
+
+export const trackMailLinkDtoSchema = z.object({
+  id: z.string(),
+  trackId: z.string(),
+  label: z.string(),
+  tokenPrefix: z.string(),
+  endpointPath: z.string(),
+  createdAtMs: z.number().int(),
+  lastUsedAtMs: z.number().int().nullable(),
+  revokedAtMs: z.number().int().nullable(),
+  messageCount: z.number().int().nonnegative(),
+}) satisfies z.ZodType<TrackMailLinkDto>;
+
+export const trackMailLinksResponseSchema = z.object({
+  publicOrigin: z.string().nullable(),
+  links: z.array(trackMailLinkDtoSchema),
+}) satisfies z.ZodType<TrackMailLinksResponseDto>;
+
+export const createTrackMailLinkResponseSchema = z.object({
+  publicOrigin: z.string().nullable(),
+  link: trackMailLinkDtoSchema,
+  token: z.string(),
+}) satisfies z.ZodType<CreateTrackMailLinkResponseDto>;
+
+function trackMailLinksPath(trackId: string): string {
+  return `/api/v1/tracks/${encodeURIComponent(trackId)}/mail-links`;
+}
+
+export function listTrackMailLinksOperation(trackId: string): ApiOperation<TrackMailLinksResponseDto> {
+  return { method: 'GET', path: trackMailLinksPath(trackId), responseSchema: trackMailLinksResponseSchema };
+}
+
+export function createTrackMailLinkOperation(
+  trackId: string, body: CreateTrackMailLinkRequest, idempotencyKey: string,
+): ApiOperation<CreateTrackMailLinkResponseDto> {
+  return {
+    method: 'POST', path: trackMailLinksPath(trackId), body,
+    headers: { 'Idempotency-Key': idempotencyKey }, expectedStatuses: [201],
+    responseSchema: createTrackMailLinkResponseSchema,
+  };
+}
+
+export function revokeTrackMailLinkOperation(trackId: string, linkId: string): ApiOperation<TrackMailLinkDto> {
+  return {
+    method: 'POST', path: `${trackMailLinksPath(trackId)}/${encodeURIComponent(linkId)}/revoke`,
+    responseSchema: trackMailLinkDtoSchema,
+  };
+}
 
 export const dbMaintenanceStatsDtoSchema = z.object({
   prunedEvents: z.number().int(), thinnedRevisions: z.number().int(), compactedItems: z.number().int(),

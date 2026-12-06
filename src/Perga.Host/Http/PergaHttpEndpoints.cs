@@ -26,5 +26,6 @@ public static class PergaHttpEndpoints
         app.MapPergaSystem();
         app.MapTodayEndpoints();
         app.MapMemoryEndpoints();
+        app.MapMailLinkEndpoints();
     }
 }

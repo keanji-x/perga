@@ -149,6 +149,7 @@ public sealed class OpenApiExportTests
             if (anonymous) continue;
             var policy = path switch
             {
+                "/api/v1/mail-links/{linkId}" or "/api/v1/mail-links/{linkId}/messages" => "TrackMailLinkOnly",
                 "/api/v1/system/info" => "UserOrManagement",
                 "/api/v1/system/drain" or "/api/v1/system/reload" or "/api/v1/system/auth-status" => "SystemManagementOnly",
                 _ => "UserSession"
@@ -165,6 +166,14 @@ public sealed class OpenApiExportTests
             .GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json")
             .GetProperty("schema").GetProperty("$ref").GetString()!.Split('/').Last());
         Assert.False(paths.GetProperty("/api/v1/auth/logout").GetProperty("post").TryGetProperty("requestBody", out _));
+        var mailScheme = document.RootElement.GetProperty("components").GetProperty("securitySchemes").GetProperty("trackMailLinkBearer");
+        Assert.Equal("bearer", mailScheme.GetProperty("scheme").GetString());
+        var messages = paths.GetProperty("/api/v1/mail-links/{linkId}/messages");
+        foreach (var method in new[] { "get", "post" })
+            Assert.True(Assert.Single(messages.GetProperty(method).GetProperty("security").EnumerateArray())
+                .TryGetProperty("trackMailLinkBearer", out _));
+        Assert.True(messages.GetProperty("post").GetProperty("responses").TryGetProperty("202", out _));
+        Assert.False(paths.GetProperty("/api/v1/tracks/{trackId}/mail-links").GetProperty("post").TryGetProperty("security", out _));
     }
 
     [Theory]

@@ -320,7 +320,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 return Task.FromResult<IReadOnlyList<MailDto>>([]);
             }
 
-            var q = unreadOnly ? list.Where(m => m.ReadAtMs is null) : list;
+            var q = list.Where(m => m.Direction != MailDirections.ExternalOut && (!unreadOnly || m.ReadAtMs is null));
             return Task.FromResult<IReadOnlyList<MailDto>>(q.OrderByDescending(m => m.CreatedAtMs).ToArray());
         }
     }
@@ -1079,13 +1079,15 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
     public Task<MailDto?> FindReceivedMailAsync(string trackId, string mailId, CancellationToken ct)
     {
         lock (_gate)
-            return Task.FromResult(_mailsByToTrack.GetValueOrDefault(trackId)?.Find(mail => mail.Id == mailId));
+            return Task.FromResult(_mailsByToTrack.GetValueOrDefault(trackId)?.Find(mail => mail.Id == mailId && mail.Direction != MailDirections.ExternalOut));
     }
 
     public Task<MailDto> UpsertMailAsync(MailDto mail, EventEnvelopeDto evt, CancellationToken ct, bool requestWake = true, Action? beforeWrite = null, ResourceCreationKey? creationKey = null)
     {
         lock (_gate)
         {
+            var isNew = _mailsByToTrack.GetValueOrDefault(mail.ToTrackId)?.Exists(existing => existing.Id == mail.Id) != true;
+            var link = isNew && mail.MailLinkId is { } linkId ? ValidateExternalMail(mail, linkId) : null;
             if (creationKey is not null && FindCreationAsync(creationKey, ct).Result is { } replay)
             {
                 var existing = _mailsByToTrack.Values.SelectMany(items => items).FirstOrDefault(item => item.Id == replay)
@@ -1094,6 +1096,19 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             }
 
             beforeWrite?.Invoke();
+            if (link is not null)
+            {
+                var row = _mailLinks[link.Id];
+                if (mail.Direction == MailDirections.ExternalIn)
+                    _mailLinks[link.Id] = (row.Link with { LastUsedAtMs = mail.CreatedAtMs }, row.TokenHash);
+                var nextTime = Math.Max(mail.CreatedAtMs, ThreadMails(link.Id).Select(m => m.CreatedAtMs + 1).DefaultIfEmpty().Max());
+                if (nextTime != mail.CreatedAtMs)
+                {
+                    mail = mail with { CreatedAtMs = nextTime, ReadAtMs = mail.ReadAtMs is null ? null : nextTime };
+                    evt = evt with { CreatedAtMs = nextTime, Payload = JsonSerializer.SerializeToElement(mail, JsonSerializerOptions.Web) };
+                }
+            }
+
             if (!_mailsByToTrack.TryGetValue(mail.ToTrackId, out var list))
             {
                 list = [];
@@ -1109,7 +1124,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             {
                 list.Add(mail);
                 if (requestWake)
-                    EnqueueWakeLocked(TrackWakeRequests.Mail(mail), once: true);
+                    EnqueueWakeLocked(TrackWakeRequests.Mail(mail, link?.Label), once: true);
             }
 
             SaveReceipt(creationKey, mail.Id);
@@ -1260,6 +1275,8 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
 
         _mailsByToTrack.Remove(trackId);
+        foreach (var linkId in _mailLinks.Values.Where(row => row.Link.TrackId == trackId).Select(row => row.Link.Id).ToArray())
+            _mailLinks.Remove(linkId);
         _trackSchedules.RemoveAll(s => s.TrackId == trackId);
         _trackWakes.RemoveAll(w => w.TrackId == trackId);
         foreach (var term in _terminals.Values.Where(t => t.TrackId == trackId).ToArray())

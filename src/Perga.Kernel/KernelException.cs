@@ -18,7 +18,10 @@ public enum KernelErrorCode
     PayloadTooLarge,
     AttachmentsUnsupported,
     AttachmentUnavailable,
-    PathNotFound
+    PathNotFound,
+    Unauthorized,
+    TrackClosed,
+    RateLimited
 }
 
 public sealed class KernelException : Exception
