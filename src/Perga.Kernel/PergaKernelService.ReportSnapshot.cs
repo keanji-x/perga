@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Data.Common;
 using System.Text.Json;
 using Perga.Contracts;
 using Perga.Kernel.Flow;
@@ -26,49 +27,90 @@ public sealed partial class PergaKernelService
             };
         }
 
-        var views = includeTemplateViews && snapshot.Track.TemplateId != MemoryTemplate.Id
-            ? await ProjectSnapshotViewsAsync(snapshot, report.Blocks, ct).ConfigureAwait(false)
-            : null;
+        var track = snapshot.Track;
+        var hasWidgets = report.Blocks.Any(block => block.Kind == ReportBlockKind.Widget);
+        var policy = hasWidgets ? LoadSnapshotPolicy(snapshot) : null;
+        List<ReportLiveValueDiagnostics.Binding> bindings = [];
+        var diagnostics = ReportWidgetValidator.Diagnose(report, policy, _policyVm, track.TemplateInputs, liveBindings: bindings);
+
+        var viewNames = includeTemplateViews && track.TemplateId != MemoryTemplate.Id && policy is not null
+            ? ReportBlockSelection.GetReferencedViews(report.Blocks)
+            : [];
+        var needsViews = viewNames.Count > 0;
+        var needsCompute = bindings.Any(binding => binding.Root == "val") && snapshot.ComputeSource is not null;
+        var needsRef = bindings.Any(binding => binding.Root == "ref");
+        var needsMounts = needsViews || needsCompute || needsRef;
+        var needsFacts = needsViews || needsCompute;
+        TemplateViewsProjection? projection = null;
+        if (needsMounts)
+        {
+            try
+            {
+                var mounts = await _store.ReadTrackMountsAsync(track.Id, ct).ConfigureAwait(false);
+                var mounted = await TrackMountProjection.ResolveAsync(_store, mounts, ct).ConfigureAwait(false);
+                var facts = needsFacts
+                    ? await BuildSnapshotFactsAsync(snapshot, hasWidgets ? policy : LoadSnapshotPolicy(snapshot), ct).ConfigureAwait(false)
+                    : default;
+                var views = needsViews
+                    ? _policyVm.ProjectViews(policy!, track.TemplateInputs, track.Data, facts, viewNames, mounted.Refs).Views
+                    : ReadOnlyDictionary<string, JsonElement>.Empty;
+                var compute = needsCompute && snapshot.ComputeSource is { } source
+                    ? _policyVm.EvaluateCompute(source, track.Data, facts, track.TemplateInputs, mounted.Refs)
+                    : null;
+                projection = new TemplateViewsProjection(track.TemplateId ?? string.Empty, views,
+                    ReadOnlyDictionary<string, string>.Empty, compute?.Error is { } error ? [new("$compute", error)] : [],
+                    Computed: compute?.Computed, Refs: mounted.Refs, Mounts: mounted.Resolved);
+            }
+            catch (Exception ex) when (!needsViews &&
+                ex is (DbException or IOException or UnauthorizedAccessException or TimeoutException
+                    or InvalidOperationException or JsonException or KernelException))
+            {
+                bindings.RemoveAll(binding => binding.Root == "ref" || (needsCompute && binding.Root == "val"));
+            }
+        }
+        if (bindings.Count > 0)
+            ReportLiveValueDiagnostics.AppendWarnings(diagnostics, bindings, track.Data, projection);
+
         return new ReportSnapshot(
             report.DocRev,
             report.Summary,
             _reportEngine.RenderMarkdown(report, withMarkers: true),
             report.Blocks,
-            snapshot.Track.TemplateId is not null || snapshot.Track.DataRev > 0 ? snapshot.Track.DataRev : null,
-            views);
+            diagnostics,
+            track.TemplateId is not null || track.DataRev > 0 ? track.DataRev : null,
+            projection is { Views.Count: > 0 } ? projection.Views : null);
     }
 
-    private async Task<IReadOnlyDictionary<string, JsonElement>?> ProjectSnapshotViewsAsync(
-        TrackAggregateSnapshot snapshot, IReadOnlyList<ReportBlock> blocks, CancellationToken ct)
+    private CompiledPolicy? LoadSnapshotPolicy(TrackAggregateSnapshot snapshot)
     {
-        var names = ReportBlockSelection.GetReferencedViews(blocks);
-        if (names.Count == 0 || string.IsNullOrWhiteSpace(snapshot.TemplateSnapshotSource))
+        if (string.IsNullOrWhiteSpace(snapshot.TemplateSnapshotSource))
             return null;
 
-        CompiledPolicy policy;
         try
         {
-            policy = Templates.GetOrCompileSnapshot(snapshot.TemplateSnapshotSource);
+            return Templates.GetOrCompileSnapshot(snapshot.TemplateSnapshotSource);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The report remains readable if the stored template cannot be loaded.
             System.Diagnostics.Trace.TraceWarning("Could not load report template for Track {0}: {1}", snapshot.Track.Id, ex.Message);
             return null;
         }
+    }
 
+    private async Task<JsonElement> BuildSnapshotFactsAsync(
+        TrackAggregateSnapshot snapshot, CompiledPolicy? policy, CancellationToken ct)
+    {
         var track = snapshot.Track;
         var sessions = snapshot.Sessions.ToDictionary(session => session.Id,
             session => session with { IsLead = session.Id == track.LeadSessionId }, StringComparer.Ordinal);
         var spec = TrackFlowParser.ParsePersisted(track.FlowSpecJson, track.FlowRev);
-        // The committed spec and task facts are sufficient for snapshot views.
-        var flow = TrackFlowProjector.BuildProjection(spec, filePath: null, snapshot.Tasks, sessions, [],
+        var schedules = _store.TrackSchedules is { } scheduleStore
+            ? await scheduleStore.ListForTrackAsync(track.Id, includeTerminal: true, ct).ConfigureAwait(false)
+            : [];
+        var flow = TrackFlowProjector.BuildProjection(spec, filePath: null, snapshot.Tasks, sessions, schedules,
             ReadOnlyDictionary<string, ActiveWatchState>.Empty,
             text => TemplateFlow.Interpolate(text, track.TemplateInputs, policy, _policyVm));
-        var facts = KernelFactsSnapshot.BuildKernelFactsSnapshot(track.Id, snapshot.Tasks, sessions, flow);
-        var mounts = await _store.ReadTrackMountsAsync(track.Id, ct).ConfigureAwait(false);
-        var projection = await TrackMountProjection.ResolveAsync(_store, mounts, ct).ConfigureAwait(false);
-        var views = _policyVm.ProjectViews(policy, track.TemplateInputs, track.Data, facts, names, projection.Refs).Views;
-        return views.Count > 0 ? views : null;
+        return KernelFactsSnapshot.BuildKernelFactsSnapshot(track.Id, snapshot.Tasks, sessions, flow);
     }
 }

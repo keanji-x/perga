@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Perga.Contracts;
+using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
 using Perga.ReportDoc;
 using Perga.Kernel.Tests.Fakes;
@@ -153,7 +154,88 @@ public sealed class LiveReportBackendTests
     }
 
     [Fact]
-    public async Task ReportCommitUsesOnlyRequiredDiagnosticSourcesAndSurvivesUnavailableMounts()
+    public async Task CrossTrackReportReadDiagnosesOnlySelectedBlocksWithoutActivatingTarget()
+    {
+        await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
+        var (area, source) = await ctx.CreateDefaultTrackAsync();
+        ctx.Kernel.Templates.RegisterTemplate("""
+            export default defineTemplate({
+              id: 'report-diagnostics', title: 'Report diagnostics',
+              inputs: { enabled: { type: 'boolean', default: true } },
+              setup: inputs => inputs.enabled ? { report: { views: { summary: () => ({ items: [] }) } } } : {}
+            });
+            """);
+        var target = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id, TemplateId: "report-diagnostics"));
+        var trackId = target.Track.Id;
+        var leadId = target.Track.LeadSessionId!;
+        await ctx.Kernel.PatchTrackDataAsync(source.Track.Id, TestJson.Parse("""{"last":42}"""), "test");
+        await ctx.Kernel.SetTrackMountsAsync(trackId, [new("quote", source.Track.Id)], new InteropPrincipal.Human());
+        await ctx.Kernel.PatchTrackDataAsync(trackId, TestJson.Parse("""{"market":{"price":7}}"""), "test");
+        await FlowFixture.AddAsync(ctx.Kernel, trackId,
+            new FlowNodeSpecDto("refresh", new("run", Cmd: "refresh"), When: new(Cron: "0 * * * *", Tz: "UTC")));
+        await ctx.Kernel.SetTrackComputeAsync(trackId,
+            code: """
+                export default (_, kernel, inputs, refs) => {
+                    const live = { currentPrice: refs.quote.last };
+                    const nextFireAtMs = kernel.flow.nodes.find(node => node.id === "refresh").nextFireAtMs;
+                    if (typeof nextFireAtMs === "number") live.nextFireAtMs = nextFireAtMs;
+                    return { live };
+                };
+                """);
+
+        var report = await ctx.Kernel.ReadReportAsync(trackId);
+        await ctx.Kernel.CommitReportAsync(trackId, leadId, new(report.Anchor,
+        [
+            new BlockOp.UpsertBlockOp("valid", ReportBlockKind.Prose,
+                """
+                <perga://val/live/currentPrice> <perga://data/market/price> <perga://ref/quote/last>
+                [Next refresh](perga://val/live/nextFireAtMs)
+                """, null, SectionH1: "Current"),
+            new BlockOp.UpsertBlockOp("legacy", ReportBlockKind.Prose, "<perga://val/live.currentPrice>", null,
+                SectionH1: "Legacy"),
+            new BlockOp.UpsertBlockOp("widget", ReportBlockKind.Widget, null,
+                TestJson.Parse("""{"use":"builtin:list","view":"summary"}"""), SectionH1: "Summary")
+        ]));
+
+        var targetCaller = await ctx.OpenMcpCallerAsync(leadId);
+        await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, targetCaller, KernelMcpToolNames.TemplateUpdateInputs,
+            TestJson.FromObject(new { inputs = new { enabled = false } }));
+        var local = await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, targetCaller, KernelMcpToolNames.ReportRead,
+            TestJson.FromObject(new { format = "full" }));
+        Assert.DoesNotContain(local.GetProperty("diagnostics").EnumerateArray(),
+            diagnostic => diagnostic.GetProperty("blockId").GetString() == "valid");
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId);
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+
+        var sourceCaller = await ctx.OpenMcpCallerAsync(source.Track.LeadSessionId!);
+        Assert.Empty((await ReadDiagnosticsAsync(new { trackId, sectionH1 = "Current" })).EnumerateArray());
+
+        var full = await ReadDiagnosticsAsync(new { trackId, format = "full" });
+        Assert.Equal(2, full.GetArrayLength());
+        Assert.True(JsonElement.DeepEquals(local.GetProperty("diagnostics"), full));
+
+        var legacy = Assert.Single((await ReadDiagnosticsAsync(new { trackId, sectionH1 = "Legacy" })).EnumerateArray());
+        Assert.Equal("legacy", legacy.GetProperty("blockId").GetString());
+        Assert.Equal("warning", legacy.GetProperty("severity").GetString());
+        Assert.Equal("unresolved_live_value", legacy.GetProperty("code").GetString());
+        Assert.Contains("Did you mean 'perga://val/live/currentPrice'?", legacy.GetProperty("message").GetString());
+
+        var widget = Assert.Single((await ReadDiagnosticsAsync(new { trackId, blockIds = new[] { "widget" } })).EnumerateArray());
+        Assert.Equal("widget", widget.GetProperty("blockId").GetString());
+        Assert.Equal("unknown_widget_view", widget.GetProperty("code").GetString());
+
+        async Task<JsonElement> ReadDiagnosticsAsync(object args)
+        {
+            Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
+            var response = await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, sourceCaller, KernelMcpToolNames.ReportRead,
+                TestJson.FromObject(args));
+            Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
+            return response.GetProperty("diagnostics");
+        }
+    }
+
+    [Fact]
+    public async Task ReportReadsAndCommitsUseOnlyRequiredDiagnosticSourcesAndSurviveUnavailableMounts()
     {
         await using var ctx = new KernelTestContext();
         var (area, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -187,6 +269,15 @@ public sealed class LiveReportBackendTests
         Assert.Equal(2, mountReads);
         Assert.Equal(committed.DocRev, read.DocRev);
         Assert.Equal(withRef, Assert.Single(read.Blocks).Markdown);
+
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(track.Id);
+        var caller = await ctx.OpenMcpCallerAsync(hub.Track.LeadSessionId!);
+        var crossTrack = await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, caller, KernelMcpToolNames.ReportRead,
+            TestJson.FromObject(new { trackId = track.Id, format = "full" }));
+        Assert.Equal(3, mountReads);
+        Assert.Equal(read.Diagnostics, crossTrack.GetProperty("diagnostics")
+            .Deserialize<ReportDiagnosticDto[]>(JsonSerializerOptions.Web));
+        Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(track.Id));
     }
 
     [Fact]
