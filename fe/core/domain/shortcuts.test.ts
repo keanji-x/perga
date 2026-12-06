@@ -10,7 +10,7 @@ import {
   keyChordEquals,
   matchesCommandEntry,
   matchesEffectiveBindings,
-  normalizeKeyboardEventChord,
+  normalizeKeyboardEvent,
   parseKeyChord,
   parseShortcutOverrides,
   resetAllShortcuts,
@@ -90,54 +90,58 @@ describe('key chord parsing and serialization', () => {
   });
 });
 
-describe('normalizeKeyboardEventChord', () => {
+describe('normalizeKeyboardEvent', () => {
   it('ignores bare modifier, non-Alt dead keys, and AltGraph text-entry events', () => {
     for (const key of ['Control', 'Shift', 'Alt', 'Meta', 'OS', 'AltGraph', 'Dead', 'Unidentified', 'Process']) {
-      expect(normalizeKeyboardEventChord({ key, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false })).toBeNull();
+      expect(normalizeKeyboardEvent({ key, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false })).toBeNull();
     }
-    expect(normalizeKeyboardEventChord({
+    expect(normalizeKeyboardEvent({
       key: '@', code: 'KeyQ', ctrlKey: true, altKey: true, shiftKey: false, metaKey: false, altGraph: true,
+    })).toBeNull();
+    expect(normalizeKeyboardEvent({
+      key: '@', code: 'KeyQ', ctrlKey: true, altKey: true, shiftKey: false, metaKey: false,
+      getModifierState: (mod) => mod === 'AltGraph',
     })).toBeNull();
   });
 
   it('normalizes letters, digits, function keys, navigation keys, and punctuation', () => {
-    expect(normalizeKeyboardEventChord({ key: 'k', code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: 'k', code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }))
       .toEqual(ctrlK);
-    expect(normalizeKeyboardEventChord({ key: ' ', code: 'Space', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: ' ', code: 'Space', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: true, alt: false, shift: false, meta: false, key: 'Space' });
-    expect(normalizeKeyboardEventChord({ key: 'f8', code: 'F8', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: 'f8', code: 'F8', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: false, alt: false, shift: false, meta: false, key: 'F8' });
-    expect(normalizeKeyboardEventChord({ key: '+', code: 'Equal', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: '+', code: 'Equal', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false }))
       .toEqual({ ctrl: true, alt: false, shift: true, meta: false, key: 'Plus' });
-    expect(normalizeKeyboardEventChord({ key: 'ArrowUp', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: 'ArrowUp', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: false, alt: true, shift: false, meta: false, key: 'ArrowUp' });
   });
 
   it('handles macOS Option+Letter/Digit/Punctuation/Dead while preserving non-QWERTY Alt+Letter', () => {
     // macOS Option+K -> '˚', Option+1 -> '¡', Option+/ -> '÷', Option+E -> 'Dead'
-    expect(normalizeKeyboardEventChord({ key: '˚', code: 'KeyK', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: '˚', code: 'KeyK', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: false, alt: true, shift: false, meta: false, key: 'K' });
-    expect(normalizeKeyboardEventChord({ key: '¡', code: 'Digit1', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: '¡', code: 'Digit1', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: false, alt: true, shift: false, meta: false, key: '1' });
-    expect(normalizeKeyboardEventChord({ key: '÷', code: 'Slash', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: '÷', code: 'Slash', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: false, alt: true, shift: false, meta: false, key: '/' });
-    expect(normalizeKeyboardEventChord({ key: 'Dead', code: 'KeyE', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: 'Dead', code: 'KeyE', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: false, alt: true, shift: false, meta: false, key: 'E' });
 
     // Non-QWERTY AZERTY Alt+A (physical KeyQ emits 'a') preserves 'A'.
-    expect(normalizeKeyboardEventChord({ key: 'a', code: 'KeyQ', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: 'a', code: 'KeyQ', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: false, alt: true, shift: false, meta: false, key: 'A' });
   });
 
   it('normalizes Shift+Digit on US layouts while preserving Shift+7 -> / on non-US layouts', () => {
-    expect(normalizeKeyboardEventChord({ key: '!', code: 'Digit1', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: '!', code: 'Digit1', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false }))
       .toEqual({ ctrl: true, alt: false, shift: true, meta: false, key: '1' });
-    expect(normalizeKeyboardEventChord({ key: '/', code: 'Digit7', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: '/', code: 'Digit7', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false }))
       .toEqual({ ctrl: true, alt: false, shift: true, meta: false, key: '/' });
   });
 
   it('respects non-QWERTY event.key when Alt is not held', () => {
-    expect(normalizeKeyboardEventChord({ key: 't', code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }))
+    expect(normalizeKeyboardEvent({ key: 't', code: 'KeyK', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }))
       .toEqual({ ctrl: true, alt: false, shift: false, meta: false, key: 'T' });
   });
 });
@@ -244,6 +248,10 @@ describe('matching, formatting, resolution, and conflict mutations', () => {
 
     expect(formatChordForDisplay({ ctrl: false, alt: true, shift: true, meta: true, key: 'Space' }, 'apple')).toBe('⌥⇧⌘Space');
     expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'Plus' }, 'other')).toBe('Ctrl++');
+    expect(formatChordForDisplay({ ctrl: false, alt: false, shift: false, meta: true, key: 'Enter' }, 'apple')).toBe('⌘↵');
+    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'Enter' }, 'other')).toBe('Ctrl+Enter');
+    expect(formatChordForDisplay({ ctrl: false, alt: false, shift: false, meta: true, key: 'PageUp' }, 'apple')).toBe('⌘⇞');
+    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'PageUp' }, 'other')).toBe('Ctrl+PgUp');
 
     expect(formatBindingsDisplay([], 'apple')).toBeNull();
     expect(formatBindingsDisplay([], 'other')).toBeNull();
@@ -279,5 +287,34 @@ describe('matching, formatting, resolution, and conflict mutations', () => {
     const afterResetAll = resetAllShortcuts(withUnknown, sampleCatalog);
     expect(hasShortcutCustomizations(sampleCatalog, afterResetAll)).toBe(false);
     expect(afterResetAll['plugin.extra']).toEqual([ctrlShiftK]);
+  });
+
+  it('restores dual-modifier default bindings when re-recording either Ctrl or Meta half, including conflict detection and Replace', () => {
+    // Re-recording Ctrl+K or Meta+K on an already-default or customized search.open restores [ctrlK, metaK] with no override.
+    for (const half of [ctrlK, metaK]) {
+      const fromDefault = applyShortcutBinding(sampleCatalog, {}, 'search.open', half);
+      expect(fromDefault['search.open']).toBeUndefined();
+      expect(hasShortcutCustomizations(sampleCatalog, fromDefault)).toBe(false);
+
+      const customized = applyShortcutBinding(sampleCatalog, {}, 'search.open', ctrlShiftK);
+      const restored = applyShortcutBinding(sampleCatalog, customized, 'search.open', half);
+      expect(restored['search.open']).toBeUndefined();
+      const entry = resolveShortcutEntries(sampleCatalog, restored).find((item) => item.command.id === 'search.open')!;
+      expect(entry.isCustomized).toBe(false);
+      expect(entry.effectiveBindings).toEqual([ctrlK, metaK]);
+    }
+
+    // If another command stole Meta+K while search.open was unbound, re-recording Ctrl+K on search.open
+    // detects the conflict on the paired half too, and Replace clears the thief and restores both defaults.
+    const stolenMetaK = applyShortcutBinding(sampleCatalog, {}, 'files.quickOpen', metaK, { replaceConflicts: true });
+    expect(stolenMetaK['search.open']).toEqual([]);
+    expect(findShortcutConflicts(sampleCatalog, stolenMetaK, 'search.open', ctrlK).map((e) => e.command.id))
+      .toEqual(['files.quickOpen']);
+    const afterReplace = applyShortcutBinding(sampleCatalog, stolenMetaK, 'search.open', ctrlK, { replaceConflicts: true });
+    expect(afterReplace['search.open']).toBeUndefined();
+    expect(afterReplace['files.quickOpen']).toEqual([]);
+    const searchEntry = resolveShortcutEntries(sampleCatalog, afterReplace).find((item) => item.command.id === 'search.open')!;
+    expect(searchEntry.isCustomized).toBe(false);
+    expect(searchEntry.effectiveBindings).toEqual([ctrlK, metaK]);
   });
 });

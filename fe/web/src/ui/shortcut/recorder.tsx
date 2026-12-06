@@ -4,17 +4,6 @@ import { isImeKeyEvent } from '../utils/public.ts';
 import { VisuallyHidden } from '../visually-hidden/public.tsx';
 import styles from './recorder.module.css';
 
-const IGNORED_MODIFIER_KEYS: Readonly<Record<string, true>> = Object.freeze({
-  Control: true,
-  Shift: true,
-  Alt: true,
-  Meta: true,
-  OS: true,
-  AltGraph: true,
-  Unidentified: true,
-  Process: true,
-});
-
 export type ShortcutRecorderProps = Readonly<{
   ariaLabel: string;
   displayValue: string | null;
@@ -27,7 +16,8 @@ export type ShortcutRecorderProps = Readonly<{
   buttonRef?: Ref<HTMLButtonElement>;
   onStartRecording: () => void;
   onCancelRecording: () => void;
-  onCaptureEvent: (event: KeyboardEvent) => void;
+  /** Returns `true` when the keydown event was consumed as a chord, `false` when ignored. */
+  onCaptureEvent: (event: KeyboardEvent) => boolean;
 }>;
 
 /** Business-agnostic key-chord recorder button. Captures keydown in capture phase while recording. */
@@ -62,7 +52,7 @@ export function ShortcutRecorder({
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (isImeKeyEvent(event)) return;
-      if (typeof event.getModifierState === 'function' && event.getModifierState('AltGraph')) return;
+      if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -70,13 +60,11 @@ export function ShortcutRecorder({
         if (!event.repeat) onCancelRecording();
         return;
       }
-      if (Object.hasOwn(IGNORED_MODIFIER_KEYS, event.key)) return;
-      if (event.key === 'Dead' && !event.altKey) return;
-      if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-      onCaptureEvent(event);
+      if (onCaptureEvent(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+      }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);

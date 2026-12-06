@@ -2,7 +2,7 @@ import '../../styles/entry.css';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { platformShortcutLabel } from '../../ui/shortcut/public.ts';
+import { detectShortcutPlatform } from '../../ui/shortcut/public.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
 import { fixtureReport, fixtureSession, fixtureSessionSearchItem, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
@@ -74,7 +74,7 @@ it('opens same- and cross-Track transcripts from the file reader via the sidebar
   expect(iconCenter(searchRow)).toBeCloseTo(iconCenter(todayRow), 0);
   await expect.element(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K');
   const label = trigger.getByText('Search', { exact: true });
-  const shortcut = trigger.getByText(platformShortcutLabel('K'), { exact: true });
+  const shortcut = trigger.getByText(detectShortcutPlatform() === 'apple' ? '⌘K' : 'Ctrl+K', { exact: true });
   await expect.element(shortcut).toHaveAttribute('aria-hidden', 'true');
   for (const part of [label, shortcut]) {
     await expect.element(part).toBeVisible();

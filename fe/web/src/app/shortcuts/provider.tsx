@@ -13,7 +13,7 @@ import {
   formatBindingsDisplay,
   formatBindingsForAria,
   matchesCommandEntry,
-  normalizeKeyboardEventChord,
+  normalizeKeyboardEvent,
   type KeyChord,
   type ResolvedShortcutEntry,
   type ShortcutPlatform,
@@ -101,15 +101,7 @@ export function ShortcutProvider({ store, platform, children }: ShortcutProvider
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isImeKeyEvent(event) || activeRecordingsRef.current.size > 0) return;
-      const chord = normalizeKeyboardEventChord({
-        key: event.key,
-        code: event.code,
-        ctrlKey: event.ctrlKey,
-        altKey: event.altKey,
-        shiftKey: event.shiftKey,
-        metaKey: event.metaKey,
-        altGraph: typeof event.getModifierState === 'function' && event.getModifierState('AltGraph'),
-      });
+      const chord = normalizeKeyboardEvent(event);
       if (chord === null) return;
       if (event.ctrlKey && !event.metaKey && document.activeElement?.closest(preserveCtrlShortcutsSelector)) {
         return;

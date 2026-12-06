@@ -58,11 +58,11 @@ const catalog: readonly ShortcutCommandDescriptor[] = [
 function Harness({
   initialOverrides = {},
   platform = 'other',
-  onRecordingChange = vi.fn(),
+  onBeginRecording = () => () => undefined,
 }: Readonly<{
   initialOverrides?: ShortcutOverrides;
   platform?: 'apple' | 'other';
-  onRecordingChange?: (recording: boolean) => void;
+  onBeginRecording?: () => () => void;
 }>) {
   const [overrides, setOverrides] = useState<ShortcutOverrides>(initialOverrides);
   const entries = resolveShortcutEntries(catalog, overrides);
@@ -77,7 +77,7 @@ function Harness({
       onUnbind={(id) => setOverrides((prev) => unbindShortcut(catalog, prev, id))}
       onReset={(id, options) => setOverrides((prev) => resetShortcut(prev, id, { catalog, replaceConflicts: options?.replaceConflicts }))}
       onResetAll={() => setOverrides((prev) => resetAllShortcuts(prev, catalog))}
-      onRecordingChange={onRecordingChange}
+      onBeginRecording={onBeginRecording}
     />
   );
 }
@@ -95,13 +95,21 @@ describe('ShortcutsPane', () => {
   });
 
   it('validates invalid keys, records valid chords, supports Clear/Reset/Reset all, and restores focus', async () => {
-    const onRecordingChange = vi.fn();
-    render(<Harness onRecordingChange={onRecordingChange} />);
+    const releaseRecording = vi.fn();
+    const onBeginRecording = vi.fn(() => releaseRecording);
+    render(<Harness onBeginRecording={onBeginRecording} />);
 
     const searchRecorder = screen.getByRole('button', { name: 'Search conversations shortcut' });
     await userEvent.click(searchRecorder);
     expect(searchRecorder.textContent).toBe('Press shortcut…');
-    expect(onRecordingChange).toHaveBeenLastCalledWith(true);
+    expect(onBeginRecording).toHaveBeenCalledTimes(1);
+    expect(releaseRecording).not.toHaveBeenCalled();
+
+    // Bare modifier keys are ignored without preventing default or exiting recording mode.
+    const bareCtrl = new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => { window.dispatchEvent(bareCtrl); });
+    expect(bareCtrl.defaultPrevented).toBe(false);
+    expect(searchRecorder.textContent).toBe('Press shortcut…');
 
     // Unmodified letter is rejected inline while remaining in recording mode.
     fireEvent.keyDown(window, { key: 'j', code: 'KeyJ' });
@@ -110,12 +118,19 @@ describe('ShortcutsPane', () => {
     expect(searchRecorder.getAttribute('aria-describedby')).toBe(alert.id);
     expect(searchRecorder.textContent).toBe('Press shortcut…');
 
-    // Valid chord commits and clears error.
+    // Valid chord commits, releases recording lock, and clears error.
     fireEvent.keyDown(window, { key: 'k', code: 'KeyK', ctrlKey: true, shiftKey: true });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(searchRecorder.textContent).toBe('Ctrl+Shift+K');
-    expect(onRecordingChange).toHaveBeenLastCalledWith(false);
+    expect(releaseRecording).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Reset all' })).toBeTruthy();
+
+    // Re-recording the default Ctrl+K half restores default cleanly (no Reset button).
+    await userEvent.click(searchRecorder);
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', ctrlKey: true });
+    expect(searchRecorder.textContent).toBe('Ctrl+K');
+    expect(screen.queryByRole('button', { name: 'Reset Search conversations shortcut' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset all' })).toBeNull();
 
     // Clear unbinds, hides Clear button, and restores focus to the row's recorder.
     await userEvent.click(screen.getByRole('button', { name: 'Clear Search conversations shortcut' }));
@@ -175,15 +190,34 @@ describe('ShortcutsPane', () => {
     expect(searchRecorder.textContent).toBe('Ctrl+K');
     expect(fileRecorder.textContent).toBe('Not set');
     expect(document.activeElement).toBe(searchRecorder);
+
+    // Paired-half conflict: Open a file steals Meta+K, then user re-records Ctrl+K on Search conversations.
+    // Banner must accurately name Open a file (Meta+K) rather than claiming Ctrl+K is assigned to it.
+    await userEvent.click(fileRecorder);
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(fileRecorder.textContent).toBe('Meta+K');
+    expect(searchRecorder.textContent).toBe('Not set');
+
+    await userEvent.click(searchRecorder);
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', ctrlKey: true });
+    expect(screen.getByText(/Default shortcut \(Ctrl\+K\) conflicts with Open a file \(Meta\+K\)\./)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(searchRecorder.textContent).toBe('Ctrl+K');
+    expect(fileRecorder.textContent).toBe('Not set');
+    expect(screen.queryByRole('button', { name: 'Reset Search conversations shortcut' })).toBeNull();
+    expect(document.activeElement).toBe(searchRecorder);
   });
 
   it('cancels recording on Escape and releases recording state on unmount', async () => {
-    const onRecordingChange = vi.fn();
-    const view = render(<Harness onRecordingChange={onRecordingChange} />);
+    const releaseRecording = vi.fn();
+    const onBeginRecording = vi.fn(() => releaseRecording);
+    const view = render(<Harness onBeginRecording={onBeginRecording} />);
     const recorder = screen.getByRole('button', { name: 'Search conversations shortcut' });
 
     await userEvent.click(recorder);
     expect(recorder.textContent).toBe('Press shortcut…');
+    expect(onBeginRecording).toHaveBeenCalledTimes(1);
 
     const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     act(() => {
@@ -191,12 +225,12 @@ describe('ShortcutsPane', () => {
     });
     expect(esc.defaultPrevented).toBe(true);
     expect(recorder.textContent).toBe('Ctrl+K');
-    expect(onRecordingChange).toHaveBeenLastCalledWith(false);
+    expect(releaseRecording).toHaveBeenCalledTimes(1);
 
     // Unmounting while recording must release recording state.
     await userEvent.click(recorder);
-    expect(onRecordingChange).toHaveBeenLastCalledWith(true);
+    expect(onBeginRecording).toHaveBeenCalledTimes(2);
     view.unmount();
-    expect(onRecordingChange).toHaveBeenLastCalledWith(false);
+    expect(releaseRecording).toHaveBeenCalledTimes(2);
   });
 });

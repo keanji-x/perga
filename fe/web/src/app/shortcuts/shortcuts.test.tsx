@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useCallback, useEffect, useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShortcutCommandDescriptor } from '../../../../core/domain/shortcuts.ts';
 import { SHORTCUTS_KEY } from '../../../../core/keys/storage.ts';
@@ -55,20 +54,6 @@ function pressKey(init: KeyboardEventInit, target: EventTarget = window) {
 
 function ConnectedShortcutsPane() {
   const shortcuts = useShortcutSettings();
-  const { beginRecording } = shortcuts;
-  const releaseRef = useRef<(() => void) | null>(null);
-  const handleRecordingChange = useCallback((recording: boolean) => {
-    if (recording) {
-      if (releaseRef.current === null) releaseRef.current = beginRecording();
-    } else {
-      releaseRef.current?.();
-      releaseRef.current = null;
-    }
-  }, [beginRecording]);
-  useEffect(() => () => {
-    releaseRef.current?.();
-    releaseRef.current = null;
-  }, []);
   return (
     <ShortcutsPane
       entries={shortcuts.entries}
@@ -80,7 +65,7 @@ function ConnectedShortcutsPane() {
       onUnbind={shortcuts.unbind}
       onReset={shortcuts.reset}
       onResetAll={shortcuts.resetAll}
-      onRecordingChange={handleRecordingChange}
+      onBeginRecording={shortcuts.beginRecording}
     />
   );
 }
@@ -196,21 +181,68 @@ describe('shortcut auto-discovery, dispatcher, and persistence', () => {
     );
 
     expect(pressKey({ key: '/', code: 'Slash', ctrlKey: true }).defaultPrevented).toBe(true);
-    // Non-US keyboard layout where Shift+7 produces '/'.
+    // Non-US keyboard layout where Shift+7 produces '/', while Shift+? passes through.
+    expect(pressKey({ key: '?', code: 'Slash', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
     expect(pressKey({ key: '/', code: 'Digit7', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
     expect(onToggleReport).toHaveBeenCalledTimes(2);
 
-    // With modal open and overrideBrowserShortcut: false, default is NOT prevented.
+    // With modal open and overrideBrowserShortcut: false, default is NOT prevented; hiding modal restores it.
     const modal = appendVisibleAriaModal();
     expect(pressKey({ key: '/', code: 'Slash', ctrlKey: true }).defaultPrevented).toBe(false);
     expect(onToggleReport).toHaveBeenCalledTimes(2);
+    modal.hidden = true;
+    expect(pressKey({ key: '/', code: 'Slash', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(onToggleReport).toHaveBeenCalledTimes(3);
     modal.remove();
 
     // Custom rebind to Alt+R replaces Ctrl+/ cleanly.
     act(() => store.bind('track.toggleReport', { ctrl: false, alt: true, shift: false, meta: false, key: 'R' }));
     expect(pressKey({ key: '/', code: 'Slash', ctrlKey: true }).defaultPrevented).toBe(false);
     expect(pressKey({ key: 'r', code: 'KeyR', altKey: true }).defaultPrevented).toBe(true);
-    expect(onToggleReport).toHaveBeenCalledTimes(3);
+    expect(onToggleReport).toHaveBeenCalledTimes(4);
+  });
+
+  it('delivers original event with repeat, captures over stopPropagation, and passes through non-matching modifiers', () => {
+    const store = createShortcutStore({ catalog: SHORTCUT_COMMANDS });
+    const received: KeyboardEvent[] = [];
+
+    function SearchCommand() {
+      useShortcutAction('search.open', (event) => { received.push(event); });
+      return null;
+    }
+
+    render(
+      <ShortcutProvider store={store} platform="other">
+        <SearchCommand />
+      </ShortcutProvider>,
+    );
+
+    // Uppercase Meta+K and repeated Ctrl+K both invoke and pass the original event.
+    expect(pressKey({ key: 'K', code: 'KeyK', metaKey: true }).defaultPrevented).toBe(true);
+    const repeated = pressKey({ key: 'k', code: 'KeyK', ctrlKey: true, repeat: true });
+    expect(repeated.defaultPrevented).toBe(true);
+    expect(received).toHaveLength(2);
+    expect(received[0]?.repeat).toBe(false);
+    expect(received[1]).toBe(repeated);
+    expect(received[1]?.repeat).toBe(true);
+
+    // Non-matching unmodified, different key, Alt, and Shift chords pass through untouched.
+    for (const init of [
+      { key: 'k', code: 'KeyK' },
+      { key: 'x', code: 'KeyX', ctrlKey: true },
+      { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true },
+      { key: 'k', code: 'KeyK', ctrlKey: true, shiftKey: true },
+    ]) {
+      expect(pressKey(init).defaultPrevented).toBe(false);
+    }
+    expect(received).toHaveLength(2);
+
+    // Capture phase runs even when the focused target stops propagation.
+    const target = document.createElement('input');
+    document.body.append(target);
+    target.addEventListener('keydown', (event) => event.stopPropagation());
+    expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true }, target).defaultPrevented).toBe(true);
+    expect(received).toHaveLength(3);
   });
 
   it('preserves Ctrl in terminal host, skips IME and AltGraph events, and enforces modal preventDefault / allowOverSingleModal', () => {
@@ -241,7 +273,8 @@ describe('shortcut auto-discovery, dispatcher, and persistence', () => {
     expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true }, textarea).defaultPrevented).toBe(false);
     expect(onSearch).not.toHaveBeenCalled();
     expect(pressKey({ key: 'k', code: 'KeyK', metaKey: true }, textarea).defaultPrevented).toBe(true);
-    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true, metaKey: true }, textarea).defaultPrevented).toBe(true);
+    expect(onSearch).toHaveBeenCalledTimes(2);
     textarea.blur();
     terminal.remove();
 
@@ -253,18 +286,24 @@ describe('shortcut auto-discovery, dispatcher, and persistence', () => {
     vi.spyOn(altGrEvent, 'getModifierState').mockImplementation((key) => key === 'AltGraph');
     act(() => { window.dispatchEvent(altGrEvent); });
     expect(altGrEvent.defaultPrevented).toBe(false);
-    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onSearch).toHaveBeenCalledTimes(2);
 
     // Reset back to defaults and test dual-modifier Ctrl+Meta+K + modal gating.
     act(() => store.resetAll());
     expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true, metaKey: true }).defaultPrevented).toBe(true);
-    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(onSearch).toHaveBeenCalledTimes(3);
 
     const modal1 = appendVisibleAriaModal();
     expect(pressKey({ key: 'p', code: 'KeyP', ctrlKey: true }).defaultPrevented).toBe(true);
     expect(onQuickOpen).not.toHaveBeenCalled();
     expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(onSearch).toHaveBeenCalledTimes(3);
+
+    // Hiding the modal restores invocation.
+    modal1.hidden = true;
+    expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(onSearch).toHaveBeenCalledTimes(4);
+    modal1.hidden = false;
 
     view.rerender(
       <ShortcutProvider store={store} platform="other">
@@ -272,11 +311,11 @@ describe('shortcut auto-discovery, dispatcher, and persistence', () => {
       </ShortcutProvider>,
     );
     expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(onSearch).toHaveBeenCalledTimes(3);
+    expect(onSearch).toHaveBeenCalledTimes(5);
 
     const modal2 = appendVisibleAriaModal();
     expect(pressKey({ key: 'k', code: 'KeyK', ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(onSearch).toHaveBeenCalledTimes(3);
+    expect(onSearch).toHaveBeenCalledTimes(5);
     modal1.remove();
     modal2.remove();
   });

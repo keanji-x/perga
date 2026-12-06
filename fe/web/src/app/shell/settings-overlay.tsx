@@ -3,7 +3,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -221,24 +221,6 @@ function AppearancePaneHost() {
 
 function ShortcutsPaneHost() {
   const shortcuts = useShortcutSettings();
-  const { beginRecording } = shortcuts;
-  const releaseRecordingRef = useRef<(() => void) | null>(null);
-  const handleRecordingChange = useCallback((recording: boolean) => {
-    if (recording) {
-      if (releaseRecordingRef.current === null) {
-        releaseRecordingRef.current = beginRecording();
-      }
-    } else {
-      releaseRecordingRef.current?.();
-      releaseRecordingRef.current = null;
-    }
-  }, [beginRecording]);
-
-  useEffect(() => () => {
-    releaseRecordingRef.current?.();
-    releaseRecordingRef.current = null;
-  }, []);
-
   return (
     <ShortcutsPane
       entries={shortcuts.entries}
@@ -250,7 +232,7 @@ function ShortcutsPaneHost() {
       onUnbind={shortcuts.unbind}
       onReset={shortcuts.reset}
       onResetAll={shortcuts.resetAll}
-      onRecordingChange={handleRecordingChange}
+      onBeginRecording={shortcuts.beginRecording}
     />
   );
 }
