@@ -37,7 +37,7 @@ async function setup({ newlyCreated = false, previewReady }: { newlyCreated?: bo
   const destinationReport = fixtureReport(`[Nested conversation](${sessionLinkUrl(foreign.id)})`);
   const activeItems = [
     sessionItem(active.id, 1, `> [Archive reference](${sessionLinkUrl(archived.id)})\n\nA reference for later.`, 'user'),
-    sessionItem(active.id, 2, `[Chat conversation](${sessionLinkUrl(foreign.id)}) · [Chat Track](${trackReportLinkUrl(destination.id)}) · \`${minted.id}\` · ${destination.id}`),
+    sessionItem(active.id, 2, `[Chat conversation](${sessionLinkUrl(foreign.id)}) · [Chat Track](${trackReportLinkUrl(destination.id)}) · \`${minted.id}\` · ${destination.id} · src/main.ts`),
   ];
   const foreignItems = [
     sessionItem(foreign.id, 1, 'An older message.'),
@@ -229,6 +229,7 @@ it('opens conversation links and reference chips from Chat', async () => {
   await expect.element(drawer('Minted conversation')).toBeVisible();
   await link('Open local').click();
   await expect.element(chat.getByRole('button', { name: fixture.destination.id, exact: true })).toBeVisible();
+  await expect.element(chat.getByRole('button', { name: 'src/main.ts', exact: true })).not.toBeInTheDocument();
   await chat.getByRole('button', { name: 'Chat Track', exact: true }).click();
   await expect.poll(() => fixture.router.state.location.pathname).toBe(`/track/${fixture.destination.id}`);
 });

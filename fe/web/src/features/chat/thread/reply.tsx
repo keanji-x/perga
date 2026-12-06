@@ -7,7 +7,7 @@ import { GitHubPreviewLink, useGitHubPreviewsEnabled } from '../../../systems/gi
 
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
 import { parseReportFileLink, reportFileNavigationPath } from '../../../../../core/domain/report-file.ts';
-import { barePergaIdDestination, reportTextReferences } from '../../../../../core/domain/report-references.ts';
+import { barePergaIdDestination, barePergaIdReferences } from '../../../../../core/domain/report-references.ts';
 import { useState } from '../../../ui/state/public.ts';
 import styles from './reply.module.css';
 
@@ -77,9 +77,11 @@ export const Reply = memo(function Reply({ text, density = 'compact', imageFiles
       className: depth === 1 ? proseClasses.chapter : depth === 2 ? proseClasses.section : proseClasses.minor,
     }, children),
     text: (value, inLink) => {
-      if (inLink || renderLink === undefined || (!value.includes('trk_') && !value.includes('ses_'))) return value;
-      return reportTextReferences(value, null).map(({ text, destination }, index) => (
-        destination === null || destination === text ? text
+      if (inLink || renderLink === undefined) return value;
+      const parts = barePergaIdReferences(value);
+      if (parts.length === 1 && parts[0]?.destination === null) return value;
+      return parts.map(({ text, destination }, index) => (
+        destination === null ? text
           : <Fragment key={index}>{renderLink({ href: destination, children: text })}</Fragment>
       ));
     },
