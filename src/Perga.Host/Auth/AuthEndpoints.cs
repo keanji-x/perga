@@ -1,7 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Perga.Contracts;
@@ -17,12 +14,6 @@ namespace Perga.Host.Auth;
 internal static partial class AuthEndpoints
 {
     private const int AuthBodyLimit = 16_384;
-    private static readonly JsonSerializerOptions AuthJson = new(PergaJsonDefaults.ApiOptions)
-    {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        PropertyNameCaseInsensitive = false,
-        AllowDuplicateProperties = false
-    };
 
     public static void MapPergaAuth(this IEndpointRouteBuilder endpoints)
     {
@@ -171,27 +162,16 @@ internal static partial class AuthEndpoints
 
     private static async Task<(T? Request, IResult? Error)> ReadRequestAsync<T>(HttpContext context, string name) where T : class
     {
-        if (!RequestOriginGuard.HasApplicationJson(context.Request))
-            return (null, Error(415, "unsupported_media_type", "The request requires application/json."));
-        if (context.Request.ContentLength > AuthBodyLimit)
-            return (null, BodyTooLarge());
-
-        var buffer = new byte[AuthBodyLimit + 1];
-        try
+        var result = await StrictJsonRequest.TryReadAsync<T>(context.Request, AuthBodyLimit, context.RequestAborted, zeroMemory: true)
+            .ConfigureAwait(false);
+        return result.Status switch
         {
-            var length = await context.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, context.RequestAborted);
-            return length > AuthBodyLimit
-                ? (null, BodyTooLarge())
-                : (JsonSerializer.Deserialize<T>(buffer.AsSpan(0, length), AuthJson), null);
-        }
-        catch (JsonException)
-        {
-            return (null, HttpErrorHandling.BadRequest("invalid_json", $"Invalid {name} request."));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(buffer);
-        }
+            StrictJsonReadStatus.Ok => (result.Value, null),
+            StrictJsonReadStatus.NullBody => (null, null),
+            StrictJsonReadStatus.UnsupportedMediaType => (null, Error(415, "unsupported_media_type", "The request requires application/json.")),
+            StrictJsonReadStatus.PayloadTooLarge => (null, BodyTooLarge()),
+            _ => (null, HttpErrorHandling.BadRequest("invalid_json", $"Invalid {name} request."))
+        };
     }
 
     private static (string Cookie, NewAuthSession Session) CreateOwnerSession(

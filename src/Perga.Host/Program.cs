@@ -115,6 +115,7 @@ app.UseWebSockets(new WebSocketOptions
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 // Fail closed on unauthenticated synthetic 405 endpoints under /api and /mcp.
 app.Use(async (context, next) =>
 {

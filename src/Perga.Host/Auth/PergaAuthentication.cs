@@ -57,7 +57,7 @@ internal static class PergaAuthentication
         services.AddOptions<LoginRateLimitOptions>();
         services.TryAddSingleton<IAuthPasswordHasher, AuthPasswordHasher>();
         services.TryAddSingleton<LoginRateLimiter>();
-        services.TryAddSingleton<MailLinkRateLimiter>();
+        MailLinkRateLimiter.ConfigureServices(services);
         services.TryAddSingleton<LocalSessionManager>();
         services.AddHostedService<LocalAuthStartup>();
         services.TryAddSingleton<AuthWebSocketRegistry>();
