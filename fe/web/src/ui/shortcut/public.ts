@@ -1,4 +1,5 @@
 export const PRESERVE_CTRL_SHORTCUTS_ATTR = 'data-nc-preserve-ctrl-shortcuts';
+export const RECORDING_SHORTCUT_ATTR = 'data-nc-shortcut-recording';
 
 export { ShortcutRecorder, type ShortcutRecorderProps } from './recorder.tsx';
 

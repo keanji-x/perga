@@ -1,81 +1,35 @@
-import { useEffect, useRef, type Ref } from 'react';
+import type { Ref } from 'react';
+import { Button } from '../button/public.tsx';
 import { Kbd } from '../kbd/public.tsx';
 import { isImeKeyEvent } from '../utils/public.ts';
 import { VisuallyHidden } from '../visually-hidden/public.tsx';
-import styles from './recorder.module.css';
 
 export type ShortcutRecorderProps = Readonly<{
-  ariaLabel: string;
-  displayValue: string | null;
-  emptyLabel?: string;
-  recordingLabel?: string;
-  recording: boolean;
-  statusMessage?: string | null;
-  invalid?: boolean;
-  describedBy?: string;
-  buttonRef?: Ref<HTMLButtonElement>;
-  onStartRecording: () => void;
-  onCancelRecording: () => void;
-  /** Returns `true` when the keydown event was consumed as a chord, `false` when ignored. */
-  onCaptureEvent: (event: KeyboardEvent) => boolean;
+  ariaLabel: string; displayValue: string | null; recording: boolean; statusMessage?: string | null;
+  describedBy?: string; buttonRef?: Ref<HTMLButtonElement>;
+  onStartRecording: () => void; onCancelRecording: () => void; onCaptureEvent: (event: KeyboardEvent) => boolean;
 }>;
 
-function consume(event: KeyboardEvent): void {
-  event.preventDefault();
-  event.stopPropagation();
-  event.stopImmediatePropagation();
-}
-
-/** Business-agnostic key-chord recorder button. Captures keydown in capture phase while recording. */
 export function ShortcutRecorder({
-  ariaLabel, displayValue, emptyLabel = 'Not set', recordingLabel = 'Press shortcut…',
-  recording, statusMessage, invalid = false, describedBy, buttonRef,
-  onStartRecording, onCancelRecording, onCaptureEvent,
+  ariaLabel, displayValue, recording, statusMessage, describedBy, buttonRef, onStartRecording, onCancelRecording, onCaptureEvent,
 }: ShortcutRecorderProps) {
-  const localRef = useRef<HTMLButtonElement | null>(null);
-
-  const assignRef = (node: HTMLButtonElement | null) => {
-    localRef.current = node;
-    if (typeof buttonRef === 'function') buttonRef(node);
-    else if (buttonRef !== undefined && buttonRef !== null) buttonRef.current = node;
-  };
-
-  useEffect(() => {
-    if (!recording) return;
-    if (document.activeElement !== localRef.current) localRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isImeKeyEvent(event)) return;
-      if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;
-      if (event.key === 'Escape') {
-        consume(event);
-        if (!event.repeat) onCancelRecording();
-        return;
-      }
-      if (onCaptureEvent(event)) consume(event);
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [recording, onCancelRecording, onCaptureEvent]);
-
   return (
-    <span className={styles.wrap}>
-      <button
-        ref={assignRef}
-        type="button"
-        className={[styles.recorder, recording && styles.recording, invalid && styles.invalid].filter(Boolean).join(' ')}
-        aria-label={ariaLabel}
-        aria-pressed={recording}
-        aria-describedby={describedBy}
-        data-nc-shortcut-recording={recording ? '' : undefined}
-        data-nc-shortcut-invalid={invalid ? '' : undefined}
-        onClick={() => (recording ? onCancelRecording() : onStartRecording())}
+    <>
+      <Button
+        ref={buttonRef} variant={recording || displayValue === null ? 'secondary' : 'ghost'} size="sm" label={ariaLabel}
+        aria-pressed={recording} aria-describedby={describedBy} data-nc-shortcut-recording={recording ? '' : undefined}
+        onClick={(e) => { if (recording) onCancelRecording(); else { e.currentTarget.focus(); onStartRecording(); } }}
         onBlur={() => { if (recording) onCancelRecording(); }}
+        onKeyDown={(e) => {
+          if (!recording || isImeKeyEvent(e.nativeEvent)) return;
+          if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) onCancelRecording(); return; }
+          if (onCaptureEvent(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); }
+        }}
       >
-        {recording ? <span className={styles.prompt}>{recordingLabel}</span>
-          : displayValue !== null ? <Kbd>{displayValue}</Kbd>
-          : <span className={styles.empty}>{emptyLabel}</span>}
-      </button>
+        {recording ? 'Press shortcut…' : displayValue !== null ? <Kbd>{displayValue}</Kbd> : 'Not set'}
+      </Button>
       <VisuallyHidden role="status" aria-live="polite">{statusMessage ?? ''}</VisuallyHidden>
-    </span>
+    </>
   );
 }

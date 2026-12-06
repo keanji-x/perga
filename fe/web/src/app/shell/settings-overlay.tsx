@@ -220,14 +220,6 @@ function AppearancePaneHost() {
 }
 
 function ShortcutsPaneHost() {
-  const { store, snapshot, platform, beginRecording } = useShortcutSettings();
-  return (
-    <ShortcutsPane
-      entries={snapshot.entries}
-      hasCustomizations={snapshot.hasCustomizations}
-      platform={platform}
-      actions={store}
-      onBeginRecording={beginRecording}
-    />
-  );
+  const { store, snapshot, platform } = useShortcutSettings();
+  return <ShortcutsPane entries={snapshot.entries} hasCustomizations={snapshot.hasCustomizations} platform={platform} actions={store} />;
 }

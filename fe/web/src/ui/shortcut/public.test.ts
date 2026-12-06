@@ -1,8 +1,11 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { modalIsOpen, openModalDialogs } from '../layer/public.tsx';
-import { detectShortcutPlatform } from './public.ts';
+import { detectShortcutPlatform, ShortcutRecorder } from './public.ts';
 
 afterEach(() => {
+  cleanup();
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -65,5 +68,32 @@ describe('modal dialog detection', () => {
     expect(modalIsOpen(other)).toBe(true);
     expect(openModalDialogs()).toEqual([]);
     expect(modalIsOpen()).toBe(false);
+  });
+});
+
+describe('ShortcutRecorder', () => {
+  it('cancels on blur and Escape (suppressing repeats) while passing through bare Tab', () => {
+    const onCancel = vi.fn();
+    const onCapture = vi.fn(() => true);
+    render(createElement(ShortcutRecorder, {
+      ariaLabel: 'Search shortcut', displayValue: 'Ctrl+K', recording: true,
+      onStartRecording: vi.fn(), onCancelRecording: onCancel, onCaptureEvent: onCapture,
+    }));
+    const button = screen.getByRole('button', { name: 'Search shortcut' });
+    fireEvent.keyDown(button, { key: 'Tab' });
+    expect(onCapture).not.toHaveBeenCalled();
+
+    const escRepeat = new KeyboardEvent('keydown', { key: 'Escape', repeat: true, bubbles: true, cancelable: true });
+    button.dispatchEvent(escRepeat);
+    expect(escRepeat.defaultPrevented).toBe(true);
+    expect(onCancel).not.toHaveBeenCalled();
+
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    button.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(true);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    fireEvent.blur(button);
+    expect(onCancel).toHaveBeenCalledTimes(2);
   });
 });

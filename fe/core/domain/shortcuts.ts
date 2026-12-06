@@ -1,280 +1,154 @@
-import {
-  formatForAria, formatForDisplay, formatHotkey, hasNonModifierKey,
-  isModifierKey, normalizeKeyName, parseHotkey, PUNCTUATION_CODE_MAP, validateHotkey,
-} from '@tanstack/hotkeys';
-import { z } from 'zod';
-
 export type ShortcutPlatform = 'apple' | 'other';
-export type ShortcutScope = 'global' | 'track';
 export type KeyChord = Readonly<{ ctrl: boolean; alt: boolean; shift: boolean; meta: boolean; key: string }>;
-export type ShortcutOverrides = Readonly<Record<string, readonly KeyChord[]>>;
-export type ChordValidationResult = Readonly<{ ok: true }> | Readonly<{ ok: false; reason: string }>;
-export type MatchEffectiveBindingsOptions = Readonly<{ allowShift?: boolean }>;
-
 export type ShortcutCommandDescriptor = Readonly<{
-  id: string;
-  label: string;
-  description?: string;
-  category: string;
-  scope: ShortcutScope;
-  defaultBindings: readonly KeyChord[];
-  /** When true, uncustomized defaults also accept Shift if the key matches (e.g. non-US Shift+7 -> `/`). */
-  allowShiftForDefault?: boolean;
+  id: string; label: string; description?: string; category: string; defaultKey?: string; allowShiftForDefault?: boolean;
 }>;
-type ShortcutCatalog = readonly ShortcutCommandDescriptor[];
-
-export type ResolvedShortcutEntry = Readonly<{
-  command: ShortcutCommandDescriptor;
-  effectiveBindings: readonly KeyChord[];
-  isCustomized: boolean;
+export type ShortcutCatalog = readonly ShortcutCommandDescriptor[];
+export type EffectiveBinding = Readonly<{ kind: 'default'; key: string; allowShift: boolean }> | Readonly<{ kind: 'custom'; chord: KeyChord }> | null;
+export type ShortcutOverrides = Readonly<Record<string, KeyChord | null>>;
+export type ResolvedShortcutEntry = Readonly<{ command: ShortcutCommandDescriptor; binding: EffectiveBinding; isCustomized: boolean }>;
+type KeyEventLike = Readonly<{
+  key: string; code?: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean; getModifierState?: (key: string) => boolean;
 }>;
 
-export type KeyboardEventChordInput = Readonly<{
-  key: string;
-  code?: string;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-  metaKey: boolean;
-  altGraph?: boolean;
-  getModifierState?: (key: string) => boolean;
-}>;
-
-const SYSTEM_KEY_RE = /^(dead|unidentified|process|altgraph)$/i;
-const FUNCTION_KEY_RE = /^f([1-9]|1[0-2])$/i;
-const NAMED_OR_FN_KEY_RE = /^(?:F(?:[1-9]|1[0-2])|[A-Z][a-z][A-Za-z\d]*)$/;
+const FN_RE = /^F([1-9]|1[0-2])$/i;
+const IGNORED_RE = /^(?:control|shift|alt|meta|os|altgraph|unidentified|process|dead)$/i;
 const EMPTY_OVERRIDES: ShortcutOverrides = Object.freeze({});
-const EMPTY_CHORDS: readonly KeyChord[] = Object.freeze([]);
-const EMPTY_ENTRIES: readonly ResolvedShortcutEntry[] = Object.freeze([]);
-const storageEnvelopeSchema = z.object({ version: z.literal(1), bindings: z.record(z.string(), z.unknown()) });
+const NAMED: Readonly<Record<string, string>> = Object.freeze({
+  escape: 'Escape', enter: 'Enter', tab: 'Tab', backspace: 'Backspace', delete: 'Delete', home: 'Home', end: 'End',
+  pageup: 'PageUp', pagedown: 'PageDown', space: 'Space', plus: 'Plus', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight',
+});
+const CODE_PUNCT: Readonly<Record<string, string>> = Object.freeze({
+  Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/', Space: 'Space',
+});
+const MODS: Readonly<Record<string, 'ctrl' | 'alt' | 'shift' | 'meta'>> = Object.freeze({
+  control: 'ctrl', ctrl: 'ctrl', alt: 'alt', option: 'alt', shift: 'shift', meta: 'meta', cmd: 'meta', command: 'meta', super: 'meta',
+});
+const DISPLAY_KEY: Readonly<Record<string, string>> = Object.freeze({
+  Space: '␣', Enter: '↵', Escape: 'Esc', Backspace: '⌫', Delete: 'Del', Tab: '⇥', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Plus: '+',
+});
 
-const isValidCommandId = (id: string): boolean =>
-  id.length > 0 && id !== '__proto__' && id !== 'constructor' && id !== 'prototype';
-const isPrintableAscii = (value: string): boolean =>
-  value.length === 1 && value.charCodeAt(0) >= 0x21 && value.charCodeAt(0) <= 0x7e;
-const toRawChord = (c: KeyChord) => ({ key: c.key, ctrl: c.ctrl, alt: c.alt, shift: c.shift, meta: c.meta });
-
-function deriveKeyFromCode(code: string): string | null {
-  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
-  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
-  return Object.hasOwn(PUNCTUATION_CODE_MAP, code) ? PUNCTUATION_CODE_MAP[code] : null;
-}
+export const mayBeShortcutEvent = (e: Pick<KeyEventLike, 'key' | 'ctrlKey' | 'altKey' | 'metaKey'>): boolean =>
+  e.ctrlKey || e.metaKey || e.altKey || FN_RE.test(e.key);
 
 function canonicalizeKey(raw: string): string | null {
-  const fn = FUNCTION_KEY_RE.exec(raw);
+  if (raw === ' ' || raw === '+') return raw === ' ' ? 'Space' : 'Plus';
+  if (!raw || IGNORED_RE.test(raw)) return null;
+  const fn = FN_RE.exec(raw);
   if (fn !== null) return `F${fn[1]}`;
-  const normalized = raw === '+' ? 'Plus' : normalizeKeyName(raw);
-  if (normalized.length === 0 || SYSTEM_KEY_RE.test(normalized) || isModifierKey(normalized)) return null;
-  return isPrintableAscii(normalized) || NAMED_OR_FN_KEY_RE.test(normalized) ? normalized : null;
+  if (raw.length === 1) return /^[a-z]$/i.test(raw) ? raw.toUpperCase() : raw.charCodeAt(0) >= 0x21 && raw.charCodeAt(0) <= 0x7e ? raw : null;
+  const low = raw.toLowerCase();
+  return Object.hasOwn(NAMED, low) ? NAMED[low] : null;
 }
 
-export function normalizeKeyboardEvent(event: KeyboardEventChordInput): KeyChord | null {
-  // Never hijack Windows/European AltGr text entry (Ctrl+Alt typing '@', '€', '~', etc.).
-  const isAltGraph = event.altGraph ?? (typeof event.getModifierState === 'function' && event.getModifierState('AltGraph'));
-  if (isAltGraph || event.key.length === 0 || isModifierKey(event.key)) return null;
-
-  const isDead = event.key.toLowerCase() === 'dead';
-  if (isDead ? !event.altKey : SYSTEM_KEY_RE.test(event.key)) return null;
-
-  const code = event.code ?? '';
-  let resolvedKey: string | null = null;
-  if (event.altKey) {
-    // Keep logical ASCII letters/digits on non-QWERTY layouts; fall back to physical code for macOS Option+composed/Dead.
-    if (/^[a-z0-9]$/i.test(event.key)) resolvedKey = event.key.toUpperCase();
-    else if (isDead || !isPrintableAscii(event.key)) resolvedKey = deriveKeyFromCode(code);
+export function normalizeKeyboardEvent(e: KeyEventLike): KeyChord | null {
+  if (e.getModifierState?.('AltGraph') || !e.key || (e.key.toLowerCase() === 'dead' && !e.altKey)) return null;
+  const code = e.code ?? '';
+  let key = e.shiftKey && e.key !== '/' && /^Digit[0-9]$/.test(code) ? code.slice(5) : canonicalizeKey(e.key);
+  if (key === null && e.altKey) {
+    key = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit[0-9]$/.test(code) ? code.slice(5) : Object.hasOwn(CODE_PUNCT, code) ? CODE_PUNCT[code] : null;
   }
-  // Normalize Shift+Digit ('!' -> '1') while keeping '/' so non-US Shift+7 -> '/' still matches Ctrl+/.
-  if (resolvedKey === null && event.shiftKey && event.key !== '/' && /^Digit[0-9]$/.test(code)) {
-    resolvedKey = code.slice(5);
-  }
-
-  const key = canonicalizeKey(resolvedKey ?? event.key);
-  return key === null ? null : Object.freeze({
-    ctrl: Boolean(event.ctrlKey), alt: Boolean(event.altKey), shift: Boolean(event.shiftKey), meta: Boolean(event.metaKey), key,
-  });
+  return key === null ? null : { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, key };
 }
 
-export const serializeKeyChord = (chord: KeyChord): string => formatHotkey(parseHotkey(toRawChord(chord), 'linux'));
+export const serializeKeyChord = (c: KeyChord): string =>
+  [c.ctrl && 'Control', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Meta', c.key].filter(Boolean).join('+');
 
 export function parseKeyChord(raw: string): KeyChord | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0 || !validateHotkey(trimmed).valid) return null;
-  const parsed = parseHotkey(trimmed, 'linux');
-  if (parsed.code !== undefined || !hasNonModifierKey(parsed)) return null;
-  const modCount = trimmed === '+' ? 0 : trimmed.replace(/\+\+$/, '+Plus').split('+').length - 1;
-  if (modCount !== parsed.modifiers.length) return null;
-  const key = canonicalizeKey(parsed.key);
-  return key === null ? null : Object.freeze({ ctrl: parsed.ctrl, alt: parsed.alt, shift: parsed.shift, meta: parsed.meta, key });
+  const parts = raw.trim().split('+');
+  const key = parts.some((p) => !p) ? null : canonicalizeKey(parts[parts.length - 1]);
+  if (key === null) return null;
+  const m = { ctrl: false, alt: false, shift: false, meta: false };
+  for (let i = 0; i < parts.length - 1; i++) {
+    const t = parts[i].toLowerCase();
+    if (!Object.hasOwn(MODS, t) || m[MODS[t]]) return null;
+    m[MODS[t]] = true;
+  }
+  return { ...m, key };
 }
 
-export const keyChordEquals = (a: KeyChord, b: KeyChord): boolean =>
+export const chordsEqual = (a: KeyChord, b: KeyChord): boolean =>
   a.ctrl === b.ctrl && a.alt === b.alt && a.shift === b.shift && a.meta === b.meta && a.key === b.key;
+export const validateCustomChord = (c: KeyChord): Readonly<{ ok: true }> | Readonly<{ ok: false; reason: string }> =>
+  c.key === 'Escape' ? { ok: false, reason: 'Escape is reserved for canceling and closing dialogs.' }
+    : c.ctrl || c.alt || c.meta || FN_RE.test(c.key) ? { ok: true }
+      : { ok: false, reason: 'Include Ctrl, Alt, or Cmd/Meta, or use a function key (F1–F12).' };
+export const defaultBindingOf = (cmd: ShortcutCommandDescriptor): EffectiveBinding =>
+  cmd.defaultKey === undefined ? null : { kind: 'default', key: cmd.defaultKey, allowShift: cmd.allowShiftForDefault === true };
+export const isCommandDefaultChord = (cmd: ShortcutCommandDescriptor | undefined, c: KeyChord): boolean =>
+  cmd?.defaultKey !== undefined && c.key === cmd.defaultKey && !c.alt && (!c.shift || cmd.allowShiftForDefault === true) && c.ctrl !== c.meta;
+export const matchesBinding = (c: KeyChord, b: EffectiveBinding): boolean =>
+  b === null ? false : b.kind === 'custom' ? chordsEqual(c, b.chord) : c.key === b.key && !c.alt && (c.ctrl || c.meta) && (!c.shift || b.allowShift);
+export const bindingsConflict = (a: EffectiveBinding, b: EffectiveBinding): boolean =>
+  a === null || b === null ? false : a.kind === 'custom' ? matchesBinding(a.chord, b) : b.kind === 'custom' ? matchesBinding(b.chord, a) : a.key === b.key;
 
-function findDualModifierPair(bindings: readonly KeyChord[]): Readonly<{ ctrl: KeyChord; meta: KeyChord }> | null {
-  if (bindings.length !== 2) return null;
-  const ctrl = bindings.find((b) => b.ctrl && !b.meta);
-  const meta = bindings.find((b) => b.meta && !b.ctrl);
-  return ctrl !== undefined && meta !== undefined && ctrl.key === meta.key && ctrl.alt === meta.alt && ctrl.shift === meta.shift
-    ? { ctrl, meta } : null;
+export function formatBindingDisplay(binding: EffectiveBinding, platform: ShortcutPlatform): string | null {
+  if (binding === null) return null;
+  const k = (s: string) => (Object.hasOwn(DISPLAY_KEY, s) ? DISPLAY_KEY[s] : s);
+  if (binding.kind === 'default') return platform === 'apple' ? `⌘${k(binding.key)}` : `Ctrl+${k(binding.key)}`;
+  const c = binding.chord;
+  return platform === 'apple'
+    ? `${c.ctrl ? '⌃' : ''}${c.alt ? '⌥' : ''}${c.shift ? '⇧' : ''}${c.meta ? '⌘' : ''}${k(c.key)}`
+    : [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Meta', k(c.key)].filter(Boolean).join('+');
 }
+export const formatBindingAria = (b: EffectiveBinding): string | undefined =>
+  b === null ? undefined : b.kind === 'default' ? `Control+${b.key} Meta+${b.key}` : serializeKeyChord(b.chord);
 
-export function isDefaultRestoreChord(command: ShortcutCommandDescriptor | undefined, chord: KeyChord): boolean {
-  if (command === undefined) return false;
-  if (command.defaultBindings.length === 1) return keyChordEquals(chord, command.defaultBindings[0]);
-  return findDualModifierPair(command.defaultBindings) !== null
-    && command.defaultBindings.some((binding) => keyChordEquals(binding, chord));
-}
-
-export function validateCustomChord(chord: KeyChord): ChordValidationResult {
-  if (chord.key === 'Escape') return Object.freeze({ ok: false, reason: 'Escape is reserved for canceling and closing dialogs.' });
-  if (/^F([1-9]|1[0-2])$/.test(chord.key) || chord.ctrl || chord.meta || chord.alt) return Object.freeze({ ok: true });
-  return Object.freeze({ ok: false, reason: 'Include Ctrl, Alt, or Cmd/Meta, or use a function key (F1–F12).' });
-}
-
-export const scopesOverlap = (a: ShortcutScope, b: ShortcutScope): boolean => a === 'global' || b === 'global' || a === b;
-
-export function parseShortcutOverrides(raw: string | null | undefined): ShortcutOverrides {
-  if (typeof raw !== 'string' || raw.trim().length === 0) return EMPTY_OVERRIDES;
-  let decoded: unknown;
-  try { decoded = JSON.parse(raw); } catch { return EMPTY_OVERRIDES; }
-  const envelope = storageEnvelopeSchema.safeParse(decoded);
-  if (!envelope.success) return EMPTY_OVERRIDES;
-
-  const result: Record<string, readonly KeyChord[]> = {};
-  for (const [commandId, candidate] of Object.entries(envelope.data.bindings)) {
-    if (!isValidCommandId(commandId) || !Array.isArray(candidate)) continue;
-    if (candidate.length === 0) { result[commandId] = EMPTY_CHORDS; continue; }
-    const chords: KeyChord[] = [];
-    for (const item of candidate) {
-      if (typeof item !== 'string') continue;
-      const parsed = parseKeyChord(item);
-      if (parsed !== null && validateCustomChord(parsed).ok && !chords.some((existing) => keyChordEquals(existing, parsed))) {
-        chords.push(parsed);
-      }
-    }
-    if (chords.length > 0) result[commandId] = Object.freeze(chords);
+export function parseShortcutOverrides(raw: string | null | undefined, catalog: ShortcutCatalog): ShortcutOverrides {
+  if (typeof raw !== 'string' || !raw.trim()) return EMPTY_OVERRIDES;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return EMPTY_OVERRIDES; }
+  const obj = typeof parsed === 'object' && parsed !== null ? parsed as { version?: unknown; bindings?: unknown } : null;
+  if (obj?.version !== 1 || typeof obj.bindings !== 'object' || obj.bindings === null || Array.isArray(obj.bindings)) return EMPTY_OVERRIDES;
+  const result: Record<string, KeyChord | null> = {};
+  for (const [id, val] of Object.entries(obj.bindings as Record<string, unknown>)) {
+    const cmd = catalog.find((c) => c.id === id);
+    if (cmd === undefined) continue;
+    if (val === null) { if (cmd.defaultKey !== undefined) result[id] = null; continue; }
+    const chord = typeof val === 'string' ? parseKeyChord(val) : null;
+    if (chord !== null && validateCustomChord(chord).ok) result[id] = chord;
   }
-  return Object.freeze(result);
+  return result;
 }
+export const serializeShortcutOverrides = (overrides: ShortcutOverrides): string => JSON.stringify({
+  version: 1, bindings: Object.fromEntries(Object.entries(overrides).map(([id, c]) => [id, c === null ? null : serializeKeyChord(c)])),
+});
+export const overridesEqual = (a: ShortcutOverrides, b: ShortcutOverrides): boolean => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && (a[k] === null ? b[k] === null : b[k] !== null && chordsEqual(a[k], b[k])));
+};
 
-export function serializeShortcutOverrides(overrides: ShortcutOverrides): string {
-  const bindings: Record<string, string[]> = {};
-  for (const [commandId, chords] of Object.entries(overrides)) {
-    if (isValidCommandId(commandId)) bindings[commandId] = chords.map(serializeKeyChord);
+export const resolveShortcutEntries = (catalog: ShortcutCatalog, overrides: ShortcutOverrides): readonly ResolvedShortcutEntry[] =>
+  catalog.map((command) => {
+    if (!Object.hasOwn(overrides, command.id)) return { command, binding: defaultBindingOf(command), isCustomized: false };
+    const value = overrides[command.id];
+    return { command, binding: value === null ? null : { kind: 'custom', chord: value }, isCustomized: !(value === null && command.defaultKey === undefined) };
+  });
+export const findEntryConflicts = (entries: readonly ResolvedShortcutEntry[], id: string, target: EffectiveBinding): readonly ResolvedShortcutEntry[] =>
+  target === null ? [] : entries.filter((e) => e.command.id !== id && bindingsConflict(target, e.binding));
+export const findConflicts = (catalog: ShortcutCatalog, overrides: ShortcutOverrides, id: string, target: EffectiveBinding): readonly ResolvedShortcutEntry[] =>
+  findEntryConflicts(resolveShortcutEntries(catalog, overrides), id, target);
+
+function mutate(catalog: ShortcutCatalog, overrides: ShortcutOverrides, id: string, target: EffectiveBinding, replace: boolean, del: boolean): ShortcutOverrides {
+  const next: Record<string, KeyChord | null> = { ...overrides };
+  if (replace) for (const { command } of findConflicts(catalog, overrides, id, target)) {
+    if (command.defaultKey === undefined) delete next[command.id]; else next[command.id] = null;
   }
-  return JSON.stringify({ version: 1, bindings });
+  if (del) delete next[id]; else next[id] = target?.kind === 'custom' ? target.chord : null;
+  return next;
 }
-
-export function resolveShortcutEntries(catalog: ShortcutCatalog, overrides: ShortcutOverrides): readonly ResolvedShortcutEntry[] {
-  return Object.freeze(catalog.map((command) => {
-    const hasOverride = Object.hasOwn(overrides, command.id);
-    const effectiveBindings = hasOverride ? overrides[command.id] : command.defaultBindings;
-    const isCustomized = hasOverride && !(
-      effectiveBindings.length === command.defaultBindings.length
-      && effectiveBindings.every((chord, index) => keyChordEquals(chord, command.defaultBindings[index]))
-    );
-    return Object.freeze({ command, effectiveBindings, isCustomized });
-  }));
-}
-
-export function matchesEffectiveBindings(
-  chord: KeyChord, bindings: readonly KeyChord[], options: MatchEffectiveBindingsOptions = {},
-): boolean {
-  // Preserve dual-modifier compatibility: when both Control+<k> and Meta+<k> are active, match Control+Meta+<k>.
-  const matchesSingle = (c: KeyChord): boolean =>
-    bindings.some((b) => keyChordEquals(c, b))
-    || (c.ctrl && c.meta
-      && bindings.some((b) => keyChordEquals(b, { ...c, meta: false }))
-      && bindings.some((b) => keyChordEquals(b, { ...c, ctrl: false })));
-  return matchesSingle(chord) || (options.allowShift === true && chord.shift && matchesSingle({ ...chord, shift: false }));
-}
-
-export const matchesCommandEntry = (chord: KeyChord, entry: ResolvedShortcutEntry): boolean =>
-  matchesEffectiveBindings(chord, entry.effectiveBindings, { allowShift: !entry.isCustomized && entry.command.allowShiftForDefault === true });
-
-export const formatChordForDisplay = (chord: KeyChord, platform: ShortcutPlatform): string =>
-  formatForDisplay(toRawChord(chord), { platform: platform === 'apple' ? 'mac' : 'linux', separatorToken: platform === 'apple' ? '' : '+' });
-
-export function formatBindingsDisplay(bindings: readonly KeyChord[], platform: ShortcutPlatform): string | null {
-  if (bindings.length === 0) return null;
-  const pair = findDualModifierPair(bindings);
-  return formatChordForDisplay(pair !== null ? (platform === 'apple' ? pair.meta : pair.ctrl) : bindings[0], platform);
-}
-
-export const formatBindingsForAria = (bindings: readonly KeyChord[]): string | undefined =>
-  bindings.map((b) => formatForAria(toRawChord(b), { platform: 'linux' })).filter((v): v is string => v !== undefined).join(' ') || undefined;
-
-function findConflictsForBindings(
-  catalog: ShortcutCatalog, overrides: ShortcutOverrides, target: ShortcutCommandDescriptor,
-  candidateBindings: readonly KeyChord[], candidateIsCustomized: boolean,
-): readonly ResolvedShortcutEntry[] {
-  if (candidateBindings.length === 0) return EMPTY_ENTRIES;
-  const candidateEntry: ResolvedShortcutEntry = { command: target, effectiveBindings: candidateBindings, isCustomized: candidateIsCustomized };
-  return Object.freeze(resolveShortcutEntries(catalog, overrides).filter((entry) =>
-    entry.command.id !== target.id && scopesOverlap(target.scope, entry.command.scope)
-    && (candidateBindings.some((chord) => matchesCommandEntry(chord, entry))
-      || entry.effectiveBindings.some((chord) => matchesCommandEntry(chord, candidateEntry)))));
-}
-
-export function findShortcutConflicts(
-  catalog: ShortcutCatalog, overrides: ShortcutOverrides, targetCommandId: string, candidateChord: KeyChord,
-): readonly ResolvedShortcutEntry[] {
-  const target = catalog.find((c) => c.id === targetCommandId);
-  if (target === undefined) return EMPTY_ENTRIES;
-  const restoringDefault = isDefaultRestoreChord(target, candidateChord);
-  return findConflictsForBindings(catalog, overrides, target, restoringDefault ? target.defaultBindings : [candidateChord], !restoringDefault);
-}
-
-export function findShortcutResetConflicts(
-  catalog: ShortcutCatalog, overrides: ShortcutOverrides, targetCommandId: string,
-): readonly ResolvedShortcutEntry[] {
-  const target = catalog.find((c) => c.id === targetCommandId);
-  return target === undefined ? EMPTY_ENTRIES : findConflictsForBindings(catalog, overrides, target, target.defaultBindings, false);
-}
-
-function unbindInMap(next: Record<string, readonly KeyChord[]>, commandId: string, command: ShortcutCommandDescriptor | undefined): void {
-  if (command !== undefined && command.defaultBindings.length === 0) delete next[commandId];
-  else next[commandId] = EMPTY_CHORDS;
-}
-
-export function applyShortcutBinding(
-  catalog: ShortcutCatalog, overrides: ShortcutOverrides, commandId: string, chord: KeyChord,
-  options: Readonly<{ replaceConflicts?: boolean }> = {},
-): ShortcutOverrides {
-  const next: Record<string, readonly KeyChord[]> = { ...overrides };
-  if (options.replaceConflicts) {
-    for (const { command } of findShortcutConflicts(catalog, overrides, commandId, chord)) unbindInMap(next, command.id, command);
-  }
-  if (isDefaultRestoreChord(catalog.find((item) => item.id === commandId), chord)) delete next[commandId];
-  else next[commandId] = Object.freeze([chord]);
-  return Object.freeze(next);
-}
-
-export function unbindShortcut(catalog: ShortcutCatalog, overrides: ShortcutOverrides, commandId: string): ShortcutOverrides {
-  const next: Record<string, readonly KeyChord[]> = { ...overrides };
-  unbindInMap(next, commandId, catalog.find((item) => item.id === commandId));
-  return Object.freeze(next);
-}
-
-export function resetShortcut(
-  overrides: ShortcutOverrides, commandId: string,
-  options: Readonly<{ catalog?: ShortcutCatalog; replaceConflicts?: boolean }> = {},
-): ShortcutOverrides {
-  const conflicts = options.replaceConflicts === true && options.catalog !== undefined
-    ? findShortcutResetConflicts(options.catalog, overrides, commandId) : EMPTY_ENTRIES;
-  if (!Object.hasOwn(overrides, commandId) && conflicts.length === 0) return overrides;
-  const next: Record<string, readonly KeyChord[]> = { ...overrides };
-  for (const { command } of conflicts) unbindInMap(next, command.id, command);
-  delete next[commandId];
-  return Object.freeze(next);
-}
-
-export function resetAllShortcuts(overrides: ShortcutOverrides, catalog?: ShortcutCatalog): ShortcutOverrides {
-  if (catalog === undefined) return EMPTY_OVERRIDES;
-  const next: Record<string, readonly KeyChord[]> = { ...overrides };
-  for (const command of catalog) delete next[command.id];
-  return Object.freeze(next);
-}
-
-export const hasShortcutCustomizations = (catalog: ShortcutCatalog, overrides: ShortcutOverrides): boolean =>
-  resolveShortcutEntries(catalog, overrides).some((entry) => entry.isCustomized);
+export const applyBinding = (catalog: ShortcutCatalog, overrides: ShortcutOverrides, id: string, chord: KeyChord, replace = false): ShortcutOverrides => {
+  const cmd = catalog.find((c) => c.id === id);
+  if (cmd === undefined) return overrides;
+  const restore = isCommandDefaultChord(cmd, chord);
+  return mutate(catalog, overrides, id, restore ? defaultBindingOf(cmd) : { kind: 'custom', chord }, replace, restore);
+};
+export const unbindCommand = (catalog: ShortcutCatalog, overrides: ShortcutOverrides, id: string): ShortcutOverrides => {
+  const cmd = catalog.find((c) => c.id === id);
+  return cmd === undefined ? overrides : mutate(catalog, overrides, id, null, false, cmd.defaultKey === undefined);
+};
+export const resetCommand = (catalog: ShortcutCatalog, overrides: ShortcutOverrides, id: string, replace = false): ShortcutOverrides => {
+  const cmd = catalog.find((c) => c.id === id);
+  return cmd === undefined ? overrides : mutate(catalog, overrides, id, defaultBindingOf(cmd), replace, true);
+};
+export { EMPTY_OVERRIDES };
