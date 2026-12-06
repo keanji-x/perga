@@ -1,32 +1,70 @@
+/// <reference types="vite/client" />
+
 import { describe, expect, it } from 'vitest';
+import fixture from '../../../docs/schemas/live-report-conformance.json?raw';
 import { builtinTableViewSchema } from './report-editorial.js';
 import { parseMessageWithRefs, parsePergaRef } from './perga-ref.js';
 import { parseReportLink } from './report.js';
 import { parseReportSourceLink } from './report-source.js';
 import { formatLiveValue, parseReportValueLink, projectDeclarativeTable, resolveReportValue } from './report-value.js';
+import { parseReportValueBinding, parseReportValuePath } from './report-value-syntax.js';
 import { templateViewsProjectionSchema, widgetBlockPayloadSchema } from './report-widget.js';
+
+type PathCase = { path: string; valid: boolean };
+// Read the wire JSON directly so literal __proto__ fields remain own properties.
+const conformance = JSON.parse(fixture) as {
+  readablePaths: PathCase[];
+  writablePaths: PathCase[];
+  declarativeTables: Array<{ payload: unknown; valid: boolean }>;
+  tableCells: Array<{ cell: unknown; valid: boolean }>;
+};
+
+describe('shared Live Report conformance', () => {
+  it.each(conformance.readablePaths)('checks readable path $path', ({ path, valid }) => {
+    expect(parseReportValuePath(path)).toEqual(valid ? path.split('/') : null);
+    expect(parseReportValueBinding(`data:${path}`)).toEqual(valid ? { root: 'data', path } : null);
+    expect(parseReportValueLink(`perga://data/${path}`)?.valid).toBe(valid);
+  });
+
+  it.each(conformance.writablePaths)('checks writable path $path', ({ path, valid }) => {
+    expect(parseReportValuePath(path, true)).toEqual(valid ? path.split('/') : null);
+  });
+
+  it.each(conformance.declarativeTables)('checks declarative table %#', ({ payload, valid }) => {
+    expect(widgetBlockPayloadSchema.safeParse(payload).success).toBe(valid);
+  });
+
+  it.each(conformance.tableCells)('checks editorial and projected table cell %#', ({ cell, valid }) => {
+    const columns = [{ key: 'last', label: 'Last' }];
+    const rows = [{ last: cell }];
+    expect(builtinTableViewSchema.safeParse({ columns, rows }).success).toBe(valid);
+    const payload = parseTable({ use: 'builtin:table', from: 'val:quotes/BRK.B/history', columns });
+    const projection = templateViewsProjectionSchema.parse({ computed: { quotes: { 'BRK.B': { history: rows } } } });
+    expect(projectDeclarativeTable(payload, projection).status).toBe(valid ? 'ready' : 'error');
+  });
+});
 
 describe('parseReportValueLink', () => {
   it('parses same-track facts and computed values with standard encoded query parameters', () => {
-    const destination = 'perga://val/byId.tick-er.pnl_pct?fmt=percent%3A2&sign=always&tone=sign';
+    const destination = 'perga://val/byId/tick-er/pnl_pct?fmt=percent%3A2&sign=always&tone=sign';
     expect(parseReportValueLink(destination)).toEqual({
-      valid: true, destination, root: 'val', path: 'byId.tick-er.pnl_pct',
+      valid: true, destination, root: 'val', path: 'byId/tick-er/pnl_pct',
       options: { format: 'percent:2', sign: 'always', tone: 'sign' },
     });
-    expect(parseReportValueLink('perga://data/holdings.0.shares')).toMatchObject({
-      valid: true, root: 'data', path: 'holdings.0.shares', options: {},
+    expect(parseReportValueLink('perga://data/holdings/0/shares')).toMatchObject({
+      valid: true, root: 'data', path: 'holdings/0/shares', options: {},
     });
   });
 
   it.each([
     'perga://val/',
-    'perga://data/a..b',
-    'perga://data/holdings/0',
+    'perga://data/a/../b',
+    'perga://data/holdings//0',
     'perga://data/holdings[0]',
-    'perga://data/holdings.%5F%5Fproto%5F%5F',
-    'perga://data/__proto__.value',
-    'perga://val/holdings.prototype.value',
-    'perga://val/holdings.constructor',
+    'perga://data/holdings/%5F%5Fproto%5F%5F',
+    'perga://data/__proto__/value',
+    'perga://val/holdings/prototype/value',
+    'perga://val/holdings/constructor',
     'perga://val/a#b',
     'perga://val/a?fmt=number#b',
     'perga://val/a?fmt=number:7',
@@ -52,7 +90,7 @@ describe('parseReportValueLink', () => {
     expect(parseReportSourceLink('perga://data/total')).toBeNull();
   });
 
-  it.each(['perga://val/total?fmt=number', 'perga://data/holdings.0.shares'])('keeps %s out of Composer references', (destination) => {
+  it.each(['perga://val/total?fmt=number', 'perga://data/holdings/0/shares'])('keeps %s out of Composer references', (destination) => {
     expect(parseReportValueLink(destination)?.valid).toBe(true);
     expect(parsePergaRef(destination)).toBeNull();
     const quote = `> [Value](${destination}) "42"\n\nReview this value.`;
@@ -61,6 +99,23 @@ describe('parseReportValueLink', () => {
 });
 
 describe('resolveReportValue', () => {
+  it('resolves dotted keys verbatim and uses each quote’s own provenance', () => {
+    const projection = templateViewsProjectionSchema.parse({
+      data: { quotes: {
+        '0700.HK': { last: 541, _meta: { source: 'Hong Kong' } },
+        '600519.SH': { last: 1420, _meta: { source: 'Shanghai' } },
+        'BRK.B': { last: 500, _meta: { source: 'New York' } },
+      } },
+    });
+    expect(resolveReportValue({ root: 'data', path: 'quotes/0700.HK/last' }, projection))
+      .toMatchObject({ rawValue: 541, provenance: { source: 'Hong Kong' } });
+    expect(resolveReportValue({ root: 'data', path: 'quotes/600519.SH/last' }, projection))
+      .toMatchObject({ rawValue: 1420, provenance: { source: 'Shanghai' } });
+    expect(resolveReportValue({ root: 'data', path: 'quotes/BRK.B/last' }, projection))
+      .toMatchObject({ rawValue: 500, provenance: { source: 'New York' } });
+    expect(resolveReportValue({ root: 'data', path: 'quotes.BRK.B.last' }, projection).status).toBe('missing');
+  });
+
   it('uses nearest metadata for facts and snapshot revisions for computed values with the same path', () => {
     const projection = templateViewsProjectionSchema.parse({
       dataRev: 12, computeRev: 3,
@@ -73,11 +128,11 @@ describe('resolveReportValue', () => {
       },
       computed: { quotes: { items: [{ price: 20, _meta: { source: 'ignored' } }] } },
     });
-    expect(resolveReportValue({ root: 'val', path: 'quotes.items.0.price' }, projection)).toEqual({
+    expect(resolveReportValue({ root: 'val', path: 'quotes/items/0/price' }, projection)).toEqual({
       status: 'ready', rawValue: 20,
       provenance: { kind: 'snapshot', dataRev: 12, computeRev: 3 },
     });
-    expect(resolveReportValue({ root: 'data', path: 'quotes.items.0.price' }, projection)).toEqual({
+    expect(resolveReportValue({ root: 'data', path: 'quotes/items/0/price' }, projection)).toEqual({
       status: 'ready', rawValue: 10,
       provenance: { kind: 'fact', updatedAt: '2026-12-02T00:00:00Z', source: 'exchanges' },
     });
@@ -86,14 +141,14 @@ describe('resolveReportValue', () => {
   it('rejects forbidden, inherited, missing and non-index array properties', () => {
     const row: unknown = Object.assign(Object.create({ inherited: 2 }), { own: null, blank: undefined });
     const projection = templateViewsProjectionSchema.parse({ data: { rows: [row] } });
-    for (const path of ['rows.length', 'rows.01.own', 'rows.2', 'rows.0.inherited']) {
+    for (const path of ['rows/length', 'rows/01/own', 'rows/2', 'rows/0/inherited']) {
       expect(resolveReportValue({ root: 'data', path }, projection).status).toBe('missing');
     }
     for (const key of ['__proto__', 'constructor', 'prototype']) {
-      expect(resolveReportValue({ root: 'data', path: `rows.0.${key}` }, projection).status).toBe('error');
+      expect(resolveReportValue({ root: 'data', path: `rows/0/${key}` }, projection).status).toBe('error');
     }
-    expect(resolveReportValue({ root: 'data', path: 'rows.0.own' }, projection)).toMatchObject({ status: 'ready', rawValue: null });
-    expect(resolveReportValue({ root: 'data', path: 'rows.0.blank' }, projection)).toMatchObject({ status: 'ready', rawValue: undefined });
+    expect(resolveReportValue({ root: 'data', path: 'rows/0/own' }, projection)).toMatchObject({ status: 'ready', rawValue: null });
+    expect(resolveReportValue({ root: 'data', path: 'rows/0/blank' }, projection)).toMatchObject({ status: 'ready', rawValue: undefined });
   });
 
   it('reports compute errors and keeps facts available', () => {
@@ -144,7 +199,7 @@ describe('declarative table', () => {
     for (const invalid of [
       { ...valid, view: 'values' },
       { ...valid, use: 'builtin:list' },
-      { ...valid, from: 'data:a.constructor' },
+      { ...valid, from: 'data:a/constructor' },
       { ...valid, from: `data:${'a'.repeat(252)}` },
       { ...valid, columns: [] },
       { ...valid, columns: [...valid.columns, ...valid.columns] },
@@ -172,7 +227,7 @@ describe('declarative table', () => {
         { key: 'price', label: 'Price', format: 'currency:USD', align: 'right' },
         { key: 'pnl', label: 'PnL', format: 'percent:1', sign: 'always', tone: 'sign' },
       ],
-      summary: { id: 'Total', pnl: { from: 'data:portfolio.result', format: 'percent:1', tone: 'sign' } },
+      summary: { id: 'Total', pnl: { from: 'data:portfolio/result', format: 'percent:1', tone: 'sign' } },
     });
     const projection = templateViewsProjectionSchema.parse({
       data: { portfolio: { result: -0.015 } },

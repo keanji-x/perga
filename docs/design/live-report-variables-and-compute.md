@@ -70,7 +70,7 @@ Extend `do` on `kind: "run"` with `cmd` (rejected on prompt runs, `wake`, `watch
   - Validation rules:
     - `into` is only valid when `do.kind == "run"` and `do.cmd` is non-empty.
     - `mode` must be `"merge"` (default) or `"replace"`.
-    - `path` (optional): if provided, dot-separated segments where each segment matches `^[A-Za-z0-9_-]{1,64}$` and is not `__proto__`, `prototype`, `constructor`, or `_meta`.
+    - `path` (optional): if provided, a slash-separated writable path, as specified in [the Live Report path contract](record-schema-and-slash-paths.md#2-unified-slash-path-contract).
     - When `path` is null/omitted and `mode == "replace"`, reject at validation time (replacing root `tracks.data` wholesale risks wiping unrelated namespaces; require explicit `path` for `"replace"`).
 - **Clean Stdout JSON Capture (Zero SSH Transport Coupling in Phase 1)**:
   - Keep `IShellCommandRunner`, `ProcessShellCommandRunner`, and `SshShellCommandRunner` untouched — **no `$PERGA_OUTPUT_FILE` or SSH stdout sentinel framing in Phase 1**.
@@ -172,7 +172,7 @@ Extend `perga-block widget` validation (`libs/Perga.PolicyVm/WidgetPayloadValida
 - **New domain module `fe/core/domain/report-value.ts`** (sibling of `report-source.ts`; does not touch `parseReportLink`, `parseReportSourceLink`, or `fe/core/markdown/public.ts`):
   - `parseReportValueLink(destination: string)`:
     - Matches `perga://val/<path>[?<query>]` (`root: 'val'`) or `perga://data/<path>[?<query>]` (`root: 'data'`).
-    - Strictly validates path segments (non-empty `[A-Za-z0-9_-]+`, forbidding `__proto__`, `prototype`, `constructor`) and query parameters (`fmt`, `sign=auto|always`, `tone=sign|neutral|good|warn|bad|accent`).
+    - Validates [slash-separated paths](record-schema-and-slash-paths.md#2-unified-slash-path-contract) and query parameters (`fmt`, `sign=auto|always`, `tone=sign|neutral|good|warn|bad|accent`).
     - Note: explicitly uses `sign=always` rather than `+` in query strings to avoid `URLSearchParams` decoding `+` as space.
     - Returns structured `ReportValueLinkTarget` (including `valid: false` on malformed under-prefix URI so bad references stay visible just like `perga://source/`).
   - `resolveReportValue(target, projection)`:

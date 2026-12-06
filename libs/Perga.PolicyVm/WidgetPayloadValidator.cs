@@ -239,11 +239,12 @@ public static partial class WidgetPayloadValidator
 
     private static bool IsBindingPath(JsonElement value)
     {
-        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: <= 256 } path)
+        if (value.ValueKind != JsonValueKind.String)
             return false;
+        var path = value.GetString()!;
         var colon = path.IndexOf(':');
         return colon >= 0 && path[..colon] is ("val" or "data") &&
-            path[(colon + 1)..].Split('.').All(segment => DataPath.IsValidSegment(segment, 256));
+            DataPath.TryParseReadablePath(path[(colon + 1)..], out _);
     }
 
     private static bool ValidateDisplayOptions(JsonElement obj) =>

@@ -225,6 +225,7 @@ export interface SchemaBuilder {
   enum(values: readonly string[]): SchemaNode;
   ref(kind: "task" | "file"): SchemaNode;
   array(item: SchemaNode): SchemaNode;
+  record(value: SchemaNode): SchemaNode;
   object(shape: Record<string, SchemaNode>): SchemaNode;
 }
 
@@ -323,7 +324,7 @@ export interface PergaTemplateSetupResult<TInputs = Record<string, any>, TData =
   /** Initial flow.v1 nodes with runtime interpolation in supported text fields. */
   flow?: FlowNode[];
   data?: {
-    schema?: ((t: SchemaBuilder) => Record<string, SchemaNode>) | SchemaNode;
+    schema?: ((t: SchemaBuilder) => Record<string, SchemaNode> | SchemaNode) | SchemaNode;
     initial?: TData | ((inputs: TInputs) => TData);
   };
   report?: ({

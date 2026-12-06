@@ -39,7 +39,7 @@ public sealed class LiveReportPolicyTests
     public void NestedReplacementRemovesStaleKeysAndKeepsSiblingNamespaces()
     {
         var data = Json("""{"market":{"quotes":{"sticky":1,"stale":2},"status":"open"},"holdings":[1]}""");
-        var route = new FlowDataIntoSpecDto("market.quotes", "replace");
+        var route = new FlowDataIntoSpecDto("market/quotes", "replace");
         var next = _vm.PatchSchemalessData(data, Json("""{"sticky":3}"""), "now", "flow:quotes", route);
         Assert.True(next.Valid);
         var market = next.NextData.GetProperty("market");
@@ -64,13 +64,62 @@ public sealed class LiveReportPolicyTests
     {
         var data = Json($$$"""{"market":{"holdings":{{{holdings}}} }}""");
         var result = _vm.PatchSchemalessData(data, Json("""{"A":4}"""), "now", "flow:quotes",
-            new FlowDataIntoSpecDto("market.holdings.prices", mode));
+            new FlowDataIntoSpecDto("market/holdings/prices", mode));
 
         Assert.False(result.Valid);
         var error = Assert.Single(result.Errors);
-        Assert.Equal("market.holdings", error.Path);
+        Assert.Equal("market/holdings", error.Path);
         Assert.Contains("object", error.Message);
         Assert.True(JsonElement.DeepEquals(data, result.NextData));
+    }
+
+    [Fact]
+    public void TemplateViewsOnlyEnumerateBusinessKeysEvenDuringCompilation()
+    {
+        var policy = _vm.Compile("""
+            export default {
+              id: 'market', title: 'Market',
+              data: { initial: () => ({ quotes: { '0700.HK': 9 } }) },
+              report: { views: { quote(data) {
+                const keys = Object.keys(data.quotes);
+                const entries = Object.entries(data.quotes);
+                if (keys.join() !== '0700.HK' || entries.length !== 1 || !data.quotes._meta.updatedAt)
+                  throw new Error('Quote metadata leaked or was lost');
+                return { value: entries[0][1], time: data.quotes._meta.updatedAt };
+              } } }
+            };
+            """);
+        var data = Json("""{"quotes":{"0700.HK":9,"_meta":{"updatedAt":"now"}}}""");
+        var projection = _vm.ProjectViews(policy, Empty, data, Empty);
+        Assert.Empty(projection.Diagnostics);
+        Assert.Equal(9, projection.Views["quote"].GetProperty("value").GetInt32());
+        Assert.Equal("now", projection.Views["quote"].GetProperty("time").GetString());
+    }
+
+    [Fact]
+    public void TemplateHooksReadMetadataWithoutEnumeratingIt()
+    {
+        var policy = _vm.Compile("""
+            function describe(data) {
+              const keys = Object.keys(data.quotes).join();
+              const entries = Object.entries(data.quotes).map(([key]) => key).join();
+              return keys + ':' + entries + ':' + data.quotes._meta.updatedAt;
+            }
+            export default {
+              id: 'market', title: 'Market',
+              headerView: ({data}) => ({ badges: [{ label: describe(data) }] }),
+              turnContext: ({data}) => describe(data),
+              before(action, {data}) {
+                return describe(data) === 'BRK.B:BRK.B:now' ? Allow() : Deny('Unexpected quote data');
+              }
+            };
+            """);
+        var data = Json("""{"quotes":{"BRK.B":{"last":500},"_meta":{"updatedAt":"now"}}}""");
+        var view = _vm.EvaluateHeaderView(policy, new("track", Empty), data);
+        Assert.Equal("BRK.B:BRK.B:now", Assert.Single(view!.Badges!).Label);
+        var turn = _vm.PrepareTurn(policy, new("track", "session", true, null, 0, Empty), data);
+        Assert.Equal("BRK.B:BRK.B:now", turn.Context);
+        Assert.IsType<GuardDecision.Allow>(turn.Decision);
     }
 
     [Fact]
@@ -119,7 +168,7 @@ public sealed class LiveReportPolicyTests
     [InlineData("""{"use":"builtin:table","view":"legacy"}""", true)]
     [InlineData("""{"use":"builtin:list","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
     [InlineData("""{"use":"builtin:table","view":"legacy","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
-    [InlineData("""{"use":"builtin:table","from":"data:quotes.__proto__","columns":[{"key":"x","label":"X"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"data:quotes/__proto__","columns":[{"key":"x","label":"X"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X","format":"percent:7"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X"},{"key":"x","label":"Y"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X"}],"summary":{"unknown":"Total"}}""", false)]

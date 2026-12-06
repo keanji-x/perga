@@ -15,168 +15,202 @@ internal static partial class TemplateDataValidator
         bool stampUnchanged = false,
         FlowDataIntoSpecDto? into = null)
     {
-        if (into is { Path: { } path })
-            return MergeAtPath(prevData, patch, path.Split('.'), into.Mode == "replace", nowIso, source);
-        if (into?.Mode == "replace")
-            return (false, prevData, [new("$", "A replacement requires an explicit path.")]);
-        return MergeObjectAndStamp(prevData, patch, nowIso, source, stampUnchanged);
-    }
-
-    private static (bool Ok, JsonElement Data, IReadOnlyList<DataValidationError> Errors) MergeObjectAndStamp(
-        JsonElement prevData, JsonElement patch, string nowIso, string source, bool stampUnchanged = false,
-        bool replaceField = false)
-    {
-        if (patch.ValueKind != JsonValueKind.Object)
+        string[]? segments = null;
+        if (into?.Path is { } path)
         {
-            return (false, prevData, [new DataValidationError("$", "Patch payload must be a JSON object.")]);
+            if (!DataPath.TryParseWritablePath(path, out segments))
+                return (false, prevData, [new("$", "Invalid target path.")]);
+        }
+        else
+        {
+            if (into?.Mode == "replace")
+                return (false, prevData, [new("$", "A replacement requires an explicit path.")]);
+            if (patch.ValueKind != JsonValueKind.Object)
+                return (false, prevData, [new("$", "Patch payload must be a JSON object.")]);
         }
 
         var safetyBudget = ResourceBudget.Create();
         var safetyErrors = new List<DataValidationError>();
-        ScanPatchSafety(patch, string.Empty, safetyErrors, depth: 0, ref safetyBudget);
+        ScanPatchSafety(patch, segments is null ? string.Empty : string.Join('/', segments),
+            safetyErrors, depth: segments?.Length ?? 0, ref safetyBudget);
         if (safetyErrors.Count > 0)
-        {
             return (false, prevData, safetyErrors);
-        }
 
-        var budget = ResourceBudget.Create();
-
-        var nextObj = new JsonObject();
-        if (prevData.ValueKind == JsonValueKind.Object)
+        var merger = new ObjectMerger(nowIso, source, stampUnchanged);
+        try
         {
-            foreach (var prop in prevData.EnumerateObject())
-            {
-                if (ForbiddenKeys.Contains(prop.Name)) continue;
-                nextObj[prop.Name] = JsonNode.Parse(prop.Value.GetRawText());
-            }
+            var result = segments is null
+                ? merger.MergeObject(prevData, patch, string.Empty, MergeMode.Merge)
+                : merger.MergeAtPath(prevData, patch, segments, into!.Mode == "replace");
+            return (true, result.Changed ? SerializeMergedData(result.Value!) : prevData, []);
         }
-        var touchedKeys = new HashSet<string>(StringComparer.Ordinal);
-        var mutated = false;
-
-        foreach (var prop in patch.EnumerateObject())
+        catch (PatchMergeException ex)
         {
-            budget.ConsumeNode("merge");
-            budget.ConsumeChars(prop.Name.Length, "merge");
-            if (ForbiddenKeys.Contains(prop.Name))
-            {
-                continue;
-            }
-
-            if (!replaceField && prop.Value.ValueKind == JsonValueKind.Object &&
-                (prop.Value.TryGetProperty("$upsert", out _) || prop.Value.TryGetProperty("$delete", out _)))
-            {
-                JsonElement previous = default;
-                if (prevData.ValueKind == JsonValueKind.Object) prevData.TryGetProperty(prop.Name, out previous);
-                var (valid, records, changed, error) = MergeKeyedArray(previous, prop.Value, nowIso, source, ref budget);
-                if (!valid) return (false, prevData, [new DataValidationError(prop.Name, error!)]);
-                if (changed)
-                {
-                    nextObj[prop.Name] = records;
-                    mutated = true;
-                }
-            }
-            else if (prop.Value.ValueKind == JsonValueKind.Array)
-            {
-                touchedKeys.Add(prop.Name);
-                JsonElement? prevArr = prevData.ValueKind == JsonValueKind.Object &&
-                                       prevData.TryGetProperty(prop.Name, out var existing) &&
-                                       existing.ValueKind == JsonValueKind.Array
-                    ? existing
-                    : null;
-                nextObj[prop.Name] = StampItemMeta(prevArr, prop.Value, nowIso, source, ref budget);
-            }
-            else if (prop.Value.ValueKind == JsonValueKind.Object)
-            {
-                touchedKeys.Add(prop.Name);
-                JsonObject mergedNested;
-                if (!replaceField && prevData.ValueKind == JsonValueKind.Object &&
-                    prevData.TryGetProperty(prop.Name, out var existing) &&
-                    existing.ValueKind == JsonValueKind.Object)
-                {
-                    mergedNested = CopySafeObject(existing, ref budget);
-                }
-                else
-                {
-                    mergedNested = new JsonObject();
-                }
-
-                foreach (var childProp in prop.Value.EnumerateObject())
-                {
-                    budget.ConsumeNode("merge");
-                    if (ForbiddenKeys.Contains(childProp.Name))
-                    {
-                        continue;
-                    }
-
-                    mergedNested[childProp.Name] = ToSafeJsonNode(childProp.Value, ref budget);
-                }
-
-                mergedNested["_meta"] = BuildMetaObject(nowIso, source);
-                nextObj[prop.Name] = mergedNested;
-            }
-            else
-            {
-                touchedKeys.Add(prop.Name);
-                nextObj[prop.Name] = ToSafeJsonNode(prop.Value, ref budget);
-            }
+            return (false, prevData, [ex.Error]);
         }
-
-        // Empty and idempotent writes preserve both metadata and the durable revision.
-        if (!stampUnchanged && !mutated)
-        {
-            var compareBudget = ResourceBudget.Create();
-            if (!AnyTouchedKeyChanged(prevData, nextObj, touchedKeys, ref compareBudget))
-                return (true, prevData.Clone(), []);
-        }
-        nextObj["_meta"] = BuildMetaObject(nowIso, source);
-
-        return (true, SerializeMergedData(nextObj), []);
     }
 
-    private static (bool Ok, JsonElement Data, IReadOnlyList<DataValidationError> Errors) MergeAtPath(
-        JsonElement previous, JsonElement value, string[] path, bool replace, string nowIso, string source)
+    private enum MergeMode { Merge, Replace, Recreate }
+
+    // An unchanged value can be taken verbatim from the previous snapshot.
+    private readonly record struct MergeResult(bool Changed, JsonNode? Value, bool Exists = true);
+    private sealed class PatchMergeException(string path, string message) : Exception(message)
     {
-        if (path.Length > MaxDepth || path.Any(segment => segment == "_meta" || !DataPath.IsValidSegment(segment, 64)))
-            return (false, previous, [new("$", "Invalid target path.")]);
+        public DataValidationError Error { get; } = new(path.Length == 0 ? "$" : path, message);
+    }
 
-        var parent = previous;
-        var ancestors = new JsonElement[path.Length - 1];
-        for (var i = 0; i < ancestors.Length; i++)
+    private sealed class ObjectMerger(string nowIso, string source, bool stampUnchanged)
+    {
+        private ResourceBudget _budget = ResourceBudget.Create();
+        private ResourceBudget _compareBudget = ResourceBudget.Create();
+
+        public MergeResult MergeObject(JsonElement previous, JsonElement patch, string path, MergeMode mode)
         {
-            ancestors[i] = parent;
-            parent = parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(path[i], out var child)
-                ? child : default;
-            if (parent.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined))
-                return (false, previous, [new(string.Join('.', path, 0, i + 1), "Target path ancestor must be a JSON object.")]);
-        }
-
-        var patch = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [path[^1]] = value });
-        var (ok, updatedParent, errors) = MergeObjectAndStamp(parent, patch, nowIso, source, replaceField: replace);
-        if (!ok)
-            return (false, previous, errors);
-        if (parent.ValueKind != JsonValueKind.Undefined && JsonElement.DeepEquals(parent, updatedParent))
-            return (true, previous, []);
-        if (ancestors.Length == 0)
-            return (true, updatedParent, []);
-
-        var budget = ResourceBudget.Create();
-        var updated = JsonNode.Parse(updatedParent.GetRawText());
-        for (var i = ancestors.Length - 1; i >= 0; i--)
-        {
-            var ancestor = new JsonObject();
-            if (ancestors[i].ValueKind == JsonValueKind.Object)
-                foreach (var property in ancestors[i].EnumerateObject())
+            var deletes = new HashSet<string>(StringComparer.Ordinal);
+            if (mode != MergeMode.Replace && patch.TryGetProperty("$delete", out var delete))
+            {
+                var target = mode == MergeMode.Recreate ? default : previous.ValueKind;
+                if (target is not (JsonValueKind.Object or JsonValueKind.Undefined))
+                    throw new PatchMergeException(path, "$delete must target an object or a keyed array.");
+                if (delete.ValueKind != JsonValueKind.Array)
+                    throw new PatchMergeException(path, "$delete must be an array of string keys.");
+                foreach (var item in delete.EnumerateArray())
                 {
-                    budget.ConsumeNode("merge");
-                    if (property.Name != path[i] && !ForbiddenKeys.Contains(property.Name))
-                        ancestor[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+                    _budget.ConsumeNode("merge");
+                    if (item.ValueKind != JsonValueKind.String || !IsRecordKey(item.GetString()!))
+                        throw new PatchMergeException(path, "$delete requires non-empty, non-reserved string keys.");
+                    deletes.Add(item.GetString()!);
                 }
-            ancestor[path[i]] = updated;
-            ancestor["_meta"] = BuildMetaObject(nowIso, source);
-            updated = ancestor;
+            }
+
+            var prior = ReadBusinessProperties(previous, ref _budget);
+            var next = new JsonObject();
+            if (mode == MergeMode.Merge)
+            {
+                foreach (var (key, value) in prior)
+                    if (!deletes.Contains(key))
+                        next[key] = JsonNode.Parse(value.GetRawText());
+            }
+
+            var changed = stampUnchanged || previous.ValueKind != JsonValueKind.Object;
+            var incoming = ReadBusinessProperties(patch, ref _budget);
+            foreach (var (key, value) in incoming)
+            {
+                if (mode != MergeMode.Replace && key == "$delete")
+                    continue;
+                if (key.StartsWith('$'))
+                    throw new PatchMergeException(path, $"Unsupported patch operator '{key}'.");
+
+                var before = prior.GetValueOrDefault(key);
+                var childMode = mode == MergeMode.Merge && deletes.Contains(key) ? MergeMode.Recreate : mode;
+                var childPath = path.Length == 0 ? key : $"{path}.{key}";
+                var child = MergeValue(before, value, childPath, childMode);
+                if (child.Changed)
+                {
+                    changed = true;
+                    if (child.Exists)
+                        next[key] = child.Value;
+                    else
+                        next.Remove(key);
+                }
+                else if (before.ValueKind != JsonValueKind.Undefined && !next.ContainsKey(key))
+                {
+                    next[key] = JsonNode.Parse(before.GetRawText());
+                }
+            }
+
+            if (next.Count == 0 && incoming.Count > 0 &&
+                (previous.ValueKind == JsonValueKind.Undefined || mode == MergeMode.Recreate))
+                return new(previous.ValueKind != JsonValueKind.Undefined, null, Exists: false);
+
+            if (!changed && next.Count == prior.Count)
+                return default;
+
+            next["_meta"] = BuildMetaObject(nowIso, source);
+            return new(true, next);
         }
 
-        return (true, SerializeMergedData(updated!), []);
+        public MergeResult MergeAtPath(JsonElement previous, JsonElement patch, string[] path, bool replace, int index = 0)
+        {
+            if (previous.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined))
+                throw new PatchMergeException(string.Join('/', path, 0, index), "Target path ancestor must be a JSON object.");
+
+            var key = path[index];
+            var before = previous.ValueKind == JsonValueKind.Object && previous.TryGetProperty(key, out var child)
+                ? child : default;
+            var updated = index == path.Length - 1
+                ? MergeValue(before, patch, string.Join('/', path), replace ? MergeMode.Replace : MergeMode.Merge)
+                : MergeAtPath(before, patch, path, replace, index + 1);
+            if (!updated.Changed)
+                return default;
+
+            var next = new JsonObject();
+            foreach (var (name, value) in ReadBusinessProperties(previous, ref _budget))
+                next[name] = JsonNode.Parse(value.GetRawText());
+            if (updated.Exists)
+                next[key] = updated.Value;
+            else
+                next.Remove(key);
+            next["_meta"] = BuildMetaObject(nowIso, source);
+            return new(true, next);
+        }
+
+        private MergeResult MergeValue(JsonElement previous, JsonElement patch, string path, MergeMode mode)
+        {
+            if (patch.ValueKind == JsonValueKind.Object)
+            {
+                var target = mode == MergeMode.Recreate ? default : previous;
+                if (mode != MergeMode.Replace && (patch.TryGetProperty("$upsert", out _) ||
+                    target.ValueKind == JsonValueKind.Array && patch.TryGetProperty("$delete", out _)))
+                {
+                    var (valid, records, changed, error) = MergeKeyedArray(target, patch, path, nowIso, source, ref _budget);
+                    if (!valid)
+                        throw new PatchMergeException(path, error!);
+                    if (!changed || mode == MergeMode.Recreate && SameContent(previous, JsonSerializer.SerializeToElement(records)))
+                        return default;
+                    return new(true, records);
+                }
+
+                return MergeObject(previous, patch, path, mode);
+            }
+
+            if (SameContent(previous, patch))
+                return default;
+
+            return new(true, patch.ValueKind == JsonValueKind.Array
+                ? StampItemMeta(previous, patch, path, nowIso, source, ref _budget)
+                : ToSafeJsonNode(patch, ref _budget, path));
+        }
+
+        private bool SameContent(JsonElement previous, JsonElement next)
+        {
+            if (previous.ValueKind != next.ValueKind)
+                return false;
+            return next.ValueKind switch
+            {
+                JsonValueKind.Array => previous.GetArrayLength() == next.GetArrayLength() &&
+                    CanonicalJsonWithoutMeta(previous, ref _compareBudget) == CanonicalJsonWithoutMeta(next, ref _compareBudget),
+                JsonValueKind.Number => previous.GetRawText() == next.GetRawText(),
+                _ => JsonElement.DeepEquals(previous, next)
+            };
+        }
+    }
+
+    private static Dictionary<string, JsonElement> ReadBusinessProperties(
+        JsonElement obj, ref ResourceBudget budget, string phase = "merge")
+    {
+        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (obj.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in obj.EnumerateObject())
+            {
+                budget.ConsumeNode(phase);
+                budget.ConsumeChars(prop.Name.Length, phase);
+                if (prop.Name != "_meta" && !ForbiddenKeys.Contains(prop.Name))
+                    properties[prop.Name] = prop.Value;
+            }
+        }
+        return properties;
     }
 
     private static JsonElement SerializeMergedData(JsonNode nextObj)
@@ -191,25 +225,8 @@ internal static partial class TemplateDataValidator
         return doc.RootElement.Clone();
     }
 
-    private static bool AnyTouchedKeyChanged(
-        JsonElement prevData, JsonObject nextObj, HashSet<string> touchedKeys, ref ResourceBudget budget)
-    {
-        foreach (var key in touchedKeys)
-        {
-            if (prevData.ValueKind != JsonValueKind.Object || !prevData.TryGetProperty(key, out var prevVal)) return true;
-            var nextNode = nextObj[key];
-            using var nextDoc = JsonDocument.Parse(nextNode?.ToJsonString() ?? "null");
-            if (!string.Equals(
-                    CanonicalJsonWithoutMeta(prevVal, ref budget),
-                    CanonicalJsonWithoutMeta(nextDoc.RootElement, ref budget),
-                    StringComparison.Ordinal))
-                return true;
-        }
-        return false;
-    }
-
     private static (bool Valid, JsonArray? Records, bool Changed, string? Error) MergeKeyedArray(
-        JsonElement previous, JsonElement delta, string nowIso, string source, ref ResourceBudget budget)
+        JsonElement previous, JsonElement delta, string path, string nowIso, string source, ref ResourceBudget budget)
     {
         if (previous.ValueKind is not (JsonValueKind.Array or JsonValueKind.Undefined))
             return (false, null, false, "Keyed array delta must target an array.");
@@ -261,9 +278,8 @@ internal static partial class TemplateDataValidator
                 if (indexes.TryGetValue(key, out var index) && !deletes.Contains(key))
                 {
                     var prevRecord = entries[index].PrevRaw!.Value;
-                    var merged = CopySafeObject(prevRecord, ref budget);
-                    foreach (var field in record.EnumerateObject())
-                        merged[field.Name] = ToSafeJsonNode(field.Value, ref budget);
+                    var merged = JsonNode.Parse(prevRecord.GetRawText())!.AsObject();
+                    CopySafeObject(record, path, ref budget, merged);
                     using var mergedDoc = JsonDocument.Parse(merged.ToJsonString());
                     if (!string.Equals(
                             CanonicalJsonWithoutMeta(prevRecord, ref budget),
@@ -292,7 +308,7 @@ internal static partial class TemplateDataValidator
                         }
                     }
 
-                    var fresh = CopySafeObject(record, ref budget);
+                    var fresh = CopySafeObject(record, path, ref budget);
                     fresh["_meta"] = BuildMetaObject(nowIso, source);
                     entries.Add((key, null, fresh));
                     changed = true;
@@ -334,25 +350,15 @@ internal static partial class TemplateDataValidator
         return (true, result, true, null);
     }
 
-    private static JsonArray StampItemMeta(JsonElement? prevArr, JsonElement nextArr, string nowIso, string source, ref ResourceBudget budget)
+    private static JsonArray StampItemMeta(
+        JsonElement prevArr, JsonElement nextArr, string path, string nowIso, string source, ref ResourceBudget budget)
     {
         if (nextArr.GetArrayLength() > MaxArrayLength)
         {
             throw new InvalidOperationException($"Template data array length ({nextArr.GetArrayLength()}) exceeds maximum allowed ({MaxArrayLength}).");
         }
 
-        var prevByKey = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        if (prevArr is { ValueKind: JsonValueKind.Array } prev)
-        {
-            foreach (var item in prev.EnumerateArray())
-            {
-                budget.ConsumeNode("merge");
-                if (item.ValueKind == JsonValueKind.Object && TryGetItemKey(item, out var key))
-                {
-                    prevByKey[key] = item;
-                }
-            }
-        }
+        var prevByKey = IndexKeyedItems(prevArr, ref budget);
 
         var result = new JsonArray();
         foreach (var item in nextArr.EnumerateArray())
@@ -360,11 +366,11 @@ internal static partial class TemplateDataValidator
             budget.ConsumeNode("merge");
             if (item.ValueKind != JsonValueKind.Object)
             {
-                result.Add(ToSafeJsonNode(item, ref budget));
+                result.Add(ToSafeJsonNode(item, ref budget, path));
                 continue;
             }
 
-            var copy = CopySafeObject(item, ref budget);
+            var copy = CopySafeObject(item, path, ref budget);
             JsonElement prevItem = default;
             var hasPrev = TryGetItemKey(item, out var key) && prevByKey.TryGetValue(key, out prevItem);
             var changed = !hasPrev ||
@@ -373,19 +379,30 @@ internal static partial class TemplateDataValidator
                               CanonicalJsonWithoutMeta(item, ref budget),
                               StringComparison.Ordinal);
 
-            if (!changed && prevItem.TryGetProperty("_meta", out var existingMeta) && existingMeta.ValueKind == JsonValueKind.Object)
-            {
-                copy["_meta"] = ToSafeJsonNode(existingMeta, ref budget);
-            }
-            else
-            {
+            if (!changed)
+                copy = JsonNode.Parse(prevItem.GetRawText())!.AsObject();
+            if (changed || !prevItem.TryGetProperty("_meta", out var meta) || meta.ValueKind != JsonValueKind.Object)
                 copy["_meta"] = BuildMetaObject(nowIso, source);
-            }
 
             result.Add(copy);
         }
 
         return result;
+    }
+
+    private static Dictionary<string, JsonElement> IndexKeyedItems(JsonElement previous, ref ResourceBudget budget)
+    {
+        var items = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (previous.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in previous.EnumerateArray())
+            {
+                budget.ConsumeNode("keyed items");
+                if (item.ValueKind == JsonValueKind.Object && TryGetItemKey(item, out var key))
+                    items[key] = item;
+            }
+        }
+        return items;
     }
 
     private static bool TryGetItemKey(JsonElement item, out string key)
@@ -457,9 +474,10 @@ internal static partial class TemplateDataValidator
         return result;
     }
 
-    private static JsonObject CopySafeObject(JsonElement obj, ref ResourceBudget budget)
+    private static JsonObject CopySafeObject(
+        JsonElement obj, string path, ref ResourceBudget budget, JsonObject? destination = null)
     {
-        var result = new JsonObject();
+        var result = destination ?? new JsonObject();
         if (obj.ValueKind != JsonValueKind.Object)
         {
             return result;
@@ -474,21 +492,24 @@ internal static partial class TemplateDataValidator
                 continue;
             }
 
-            result[prop.Name] = ToSafeJsonNode(prop.Value, ref budget);
+            if (prop.Name.StartsWith('$'))
+                throw new PatchMergeException(path, $"Unsupported patch operator '{prop.Name}'.");
+
+            result[prop.Name] = ToSafeJsonNode(prop.Value, ref budget, path);
         }
 
         return result;
     }
 
-    private static JsonNode? ToSafeJsonNode(JsonElement val, ref ResourceBudget budget)
+    private static JsonNode? ToSafeJsonNode(JsonElement val, ref ResourceBudget budget, string path = "")
     {
         budget.ConsumeNode("merge");
         switch (val.ValueKind)
         {
             case JsonValueKind.Object:
-                return CopySafeObject(val, ref budget);
+                return CopySafeObject(val, path, ref budget);
             case JsonValueKind.Array:
-                return CopySafeArray(val, ref budget);
+                return CopySafeArray(val, path, ref budget);
             case JsonValueKind.String:
             {
                 var str = val.GetString() ?? string.Empty;
@@ -506,7 +527,7 @@ internal static partial class TemplateDataValidator
         }
     }
 
-    private static JsonArray CopySafeArray(JsonElement arr, ref ResourceBudget budget)
+    private static JsonArray CopySafeArray(JsonElement arr, string path, ref ResourceBudget budget)
     {
         if (arr.GetArrayLength() > MaxArrayLength)
         {
@@ -516,7 +537,7 @@ internal static partial class TemplateDataValidator
         var result = new JsonArray();
         foreach (var item in arr.EnumerateArray())
         {
-            result.Add(ToSafeJsonNode(item, ref budget));
+            result.Add(ToSafeJsonNode(item, ref budget, path));
         }
 
         return result;

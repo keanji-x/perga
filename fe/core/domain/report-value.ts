@@ -4,7 +4,7 @@ import {
   type BuiltinTableView, type EDITORIAL_TONES, type TableCell,
 } from './report-editorial.js';
 import {
-  isReportValuePath, isSafeReportValueKey, liveValueOptionsSchema, parseReportValueBinding,
+  isReportValuePath, isSafeReportValueKey, liveValueOptionsSchema, parseReportValueBinding, parseReportValuePath,
   type LiveValueOptions, type ReportValuePath,
 } from './report-value-syntax.js';
 import type { DeclarativeTablePayload, TemplateViewsProjection } from './report-widget.js';
@@ -83,12 +83,12 @@ function nearestFactProvenance(data: unknown, keys: readonly string[]): FactProv
 
 /** Resolve own JSON properties with fact metadata or the revisions of the computed snapshot. */
 export function resolveReportValue(target: ReportValuePath, projection: ValueProjection): ValueResolution {
-  if (!isReportValuePath(target.path)) return { status: 'error', message: 'Invalid live value path.' };
+  const keys = parseReportValuePath(target.path);
+  if (keys === null) return { status: 'error', message: 'Invalid live value path.' };
   if (target.root === 'val') {
     const diagnostic = projection.diagnostics.find(({ view }) => view === '$compute');
     if (diagnostic !== undefined) return { status: 'error', message: diagnostic.message };
   }
-  const keys = target.path.split('.');
   let value = target.root === 'val' ? projection.computed : projection.data;
   for (const key of keys) {
     if (!hasOwnValue(value, key)) {

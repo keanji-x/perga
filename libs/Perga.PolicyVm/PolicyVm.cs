@@ -6,6 +6,7 @@ using Jint.Native.Function;
 using Jint.Native.Json;
 using Jint.Native.Object;
 using Jint.Runtime;
+using Jint.Runtime.Descriptors;
 using Perga.Contracts;
 
 namespace Perga.PolicyVm;
@@ -315,7 +316,7 @@ public sealed partial class PolicyVm : IPolicyVm
         var context = new JsObject(engine);
         context.Set("trackId", trackId);
         context.Set("inputs", BuildEffectiveJsInputs(engine, def, inputs));
-        context.Set("data", ParseJsJson(engine, NormalizeObjectJson(data).GetRawText()));
+        context.Set("data", PrepareSandboxedData(engine, data));
         if (session is { } sessionJson)
             context.Set("session", ParseJsJson(engine, sessionJson.GetRawText()));
         return context;
@@ -477,6 +478,33 @@ public sealed partial class PolicyVm : IPolicyVm
         }
 
         return ParseJsonObject(serialized.AsString());
+    }
+
+    internal static JsValue PrepareSandboxedData(Engine engine, JsonElement data)
+    {
+        var value = ParseJsJson(engine, NormalizeObjectJson(data).GetRawText());
+        var budget = ResourceBudget.Create();
+        HideDataMetadata(value, 0, ref budget);
+        return value;
+    }
+
+    private static void HideDataMetadata(JsValue value, int depth, ref ResourceBudget budget)
+    {
+        if (value is not ObjectInstance obj)
+            return;
+        if (depth > ResourceBudget.MaxDepth)
+            throw new InvalidOperationException("Template data exceeds the maximum nesting depth.");
+
+        var meta = obj.GetOwnProperty("_meta");
+        if (meta != PropertyDescriptor.Undefined)
+            obj.DefineOwnProperty("_meta", new PropertyDescriptor(meta.Value, writable: true, enumerable: false, configurable: true));
+
+        // Views can receive kernel projections larger than the persisted template-data budget.
+        foreach (var property in obj.GetOwnProperties())
+        {
+            budget.CheckTime("sandbox data");
+            HideDataMetadata(property.Value.Value, depth + 1, ref budget);
+        }
     }
 
     private static JsonElement NormalizeObjectJson(JsonElement value) =>

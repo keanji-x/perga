@@ -57,6 +57,12 @@ internal static class SchemaPrelude
               }
               return makeNode("array", { item: itemSchema });
             },
+            record: (valueSchema) => {
+              if (!valueSchema || valueSchema.__pergaSchema !== true) {
+                throw new TypeError("t.record(valueSchema) requires a schema node.");
+              }
+              return makeNode("record", { value: valueSchema });
+            },
             object: (shape) => {
               if (!shape || typeof shape !== "object" || isArray(shape)) {
                 throw new TypeError("t.object(shape) requires a plain object mapping field names to schemas.");

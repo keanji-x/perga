@@ -151,7 +151,8 @@
               "properties": {
                 "path": {
                   "type": ["string", "null"],
-                  "pattern": "^(?:(?!(__proto__|prototype|constructor|_meta)([.]|$))[A-Za-z0-9_-]{1,64})(?:[.](?!(__proto__|prototype|constructor|_meta)([.]|$))[A-Za-z0-9_-]{1,64})*$"
+                  "maxLength": 256,
+                  "pattern": "^(?!(?:\\.{1,2}|__proto__|prototype|constructor|_meta)(?:/|$))[A-Za-z0-9._:@+-]{1,64}(?:/(?!(?:\\.{1,2}|__proto__|prototype|constructor|_meta)(?:/|$))[A-Za-z0-9._:@+-]{1,64}){0,15}(?![\\s\\S])"
                 },
                 "mode": { "enum": ["merge", "replace"], "default": "merge" }
               },
