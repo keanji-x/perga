@@ -1,6 +1,3 @@
-using System.Buffers;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Perga.Contracts;
 using Perga.Host.Auth;
@@ -14,12 +11,6 @@ namespace Perga.Host.Http;
 internal static class MailLinkEndpoints
 {
     private const int MaxRequestBytes = 96 * 1024;
-    private static readonly JsonSerializerOptions StrictJson = new(PergaJsonDefaults.ApiOptions)
-    {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        AllowDuplicateProperties = false,
-        PropertyNameCaseInsensitive = false
-    };
 
     public static void MapMailLinkEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -36,6 +27,7 @@ internal static class MailLinkEndpoints
             .RequireAuthorization(PergaAuthPolicies.TrackMailLinkOnly);
 
         external.MapPost("/{linkId}/messages", SendMessageAsync)
+            .RequireRateLimiting(MailLinkRateLimiter.SendPolicy)
             .WithMetadata(new JsonRequestContract(typeof(SendExternalMailRequest), IsOptional: false),
                 new StrictRequest(), new RequestHeader("Idempotency-Key", false),
                 new ResponseHeader(202, "Cache-Control"), new ResponseHeader(429, "Retry-After", "integer"))
@@ -65,13 +57,10 @@ internal static class MailLinkEndpoints
         string trackId, string linkId, IPergaKernel kernel, CancellationToken ct) =>
         TypedResults.Json(await kernel.RevokeTrackMailLinkAsync(trackId, linkId, ct).ConfigureAwait(false), PergaJsonDefaults.ApiOptions);
 
-    private static async Task<IResult> SendMessageAsync(
-        string linkId, HttpContext context, IPergaKernel kernel, MailLinkRateLimiter limiter, CancellationToken ct)
+    private static async Task<JsonHttpResult<ExternalMailMessageDto>> SendMessageAsync(
+        string linkId, HttpContext context, IPergaKernel kernel, CancellationToken ct)
     {
-        var retryAfter = limiter.RecordSend(context, linkId);
-        if (retryAfter > 0)
-            return MailLinkRateLimiter.Rejected(context, retryAfter);
-
+        _ = linkId;
         var request = await ReadStrictJsonAsync<SendExternalMailRequest>(context.Request, ct).ConfigureAwait(false);
         var access = context.Features.Get<TrackMailLinkAccess>()!;
         var message = await kernel.ReceiveExternalMailAsync(access, request, HttpIdempotency.OptionalKey(context), ct)
@@ -89,28 +78,17 @@ internal static class MailLinkEndpoints
 
     private static async Task<T> ReadStrictJsonAsync<T>(HttpRequest request, CancellationToken ct) where T : class
     {
-        if (!RequestOriginGuard.HasApplicationJson(request))
-            throw new BadHttpRequestException("Content-Type must be application/json.", StatusCodes.Status415UnsupportedMediaType);
-
-        if (request.ContentLength > MaxRequestBytes)
-            throw RequestTooLarge();
-
-        var buffer = ArrayPool<byte>.Shared.Rent(MaxRequestBytes + 1);
-        try
+        var result = await StrictJsonRequest.TryReadAsync<T>(request, MaxRequestBytes, ct, zeroMemory: true).ConfigureAwait(false);
+        return result.Status switch
         {
-            var length = await request.Body.ReadAtLeastAsync(buffer.AsMemory(0, MaxRequestBytes + 1), MaxRequestBytes + 1,
-                throwOnEndOfStream: false, cancellationToken: ct).ConfigureAwait(false);
-            if (length > MaxRequestBytes)
-                throw RequestTooLarge();
-            return JsonSerializer.Deserialize<T>(buffer.AsSpan(0, length), StrictJson)
-                ?? throw KernelException.InvalidArgument("Request body must be a JSON object.");
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-        }
+            StrictJsonReadStatus.Ok => result.Value!,
+            StrictJsonReadStatus.UnsupportedMediaType =>
+                throw new BadHttpRequestException("Content-Type must be application/json.", StatusCodes.Status415UnsupportedMediaType),
+            StrictJsonReadStatus.PayloadTooLarge =>
+                throw new KernelException(KernelErrorCode.PayloadTooLarge, "The JSON request exceeds 96 KB."),
+            StrictJsonReadStatus.InvalidJson =>
+                throw KernelException.InvalidArgument("Invalid JSON request body."),
+            _ => throw KernelException.InvalidArgument("Request body must be a JSON object.")
+        };
     }
-
-    private static KernelException RequestTooLarge() =>
-        new(KernelErrorCode.PayloadTooLarge, "The JSON request exceeds 96 KB.");
 }

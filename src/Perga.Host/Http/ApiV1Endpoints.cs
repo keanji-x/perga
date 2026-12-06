@@ -27,8 +27,7 @@ public static class ApiV1Endpoints
 {
     private static readonly JsonSerializerOptions SessionJsonOptions = new(PergaJsonDefaults.ApiOptions)
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
-    private static readonly JsonSerializerOptions SettingsPatchJsonOptions = new(SessionJsonOptions)
-    { AllowDuplicateProperties = false, PropertyNameCaseInsensitive = false };
+    private static readonly JsonSerializerOptions SettingsPatchJsonOptions = StrictJsonRequest.Options;
 
     private static readonly FileExtensionContentTypeProvider RawMimeProvider = CreateMimeProvider();
 
