@@ -1,4 +1,8 @@
-import { BUILTIN_TABLE_MAX_ROWS, type BuiltinTableView, type EDITORIAL_TONES, type TableCell } from './report-editorial.js';
+import { z } from 'zod';
+import {
+  BUILTIN_TABLE_MAX_ROWS, rejectPrototypeField, tableCellContentSchema,
+  type BuiltinTableView, type EDITORIAL_TONES, type TableCell,
+} from './report-editorial.js';
 import {
   isReportValuePath, isSafeReportValueKey, liveValueOptionsSchema, parseReportValueBinding,
   type LiveValueOptions, type ReportValuePath,
@@ -130,6 +134,8 @@ type DeclarativeTableProjection =
   | Readonly<{ status: 'ready'; table: BuiltinTableView }>
   | Readonly<{ status: 'error'; message: string }>;
 
+const declarativeCellSchema = z.preprocess(rejectPrototypeField, tableCellContentSchema);
+
 function resolveBinding(binding: string, projection: ValueProjection): ValueResolution {
   const target = parseReportValueBinding(binding);
   return target === null ? { status: 'error', message: 'Invalid live value binding.' }
@@ -157,9 +163,32 @@ export function projectDeclarativeTable(
   const hasSummary = Object.keys(summaryRow).length > 0;
   // The summary occupies one row in the standard table view.
   const rowLimit = BUILTIN_TABLE_MAX_ROWS - Number(hasSummary);
-  const rows: BuiltinTableView['rows'] = result.rawValue.slice(0, rowLimit).map((row) => Object.fromEntries(
-    payload.columns.map((column) => [column.key, formatLiveValue(ownValue(row, column.key), column)]),
-  ));
+  const rows: BuiltinTableView['rows'] = [];
+  for (const [index, row] of result.rawValue.slice(0, rowLimit).entries()) {
+    const cells: Record<string, TableCell> = {};
+    for (const column of payload.columns) {
+      const raw = ownValue(row, column.key);
+      if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        const parsed = declarativeCellSchema.safeParse(raw);
+        if (!parsed.success) {
+          return {
+            status: 'error',
+            message: `Invalid table cell at ${payload.from}, row ${index + 1}, column "${column.key}": ${parsed.error.issues[0].message}`,
+          };
+        }
+        const cell = parsed.data;
+        if (cell.tone === undefined && column.tone !== undefined && column.tone !== 'sign') cell.tone = column.tone;
+        if (cell.markdown === undefined && column.markdown === true) cell.markdown = true;
+        cells[column.key] = cell;
+      } else {
+        const formatted = formatLiveValue(raw, column);
+        cells[column.key] = column.markdown === true && typeof raw === 'string'
+          ? { ...formatted, markdown: true }
+          : formatted;
+      }
+    }
+    rows.push(cells);
+  }
   if (hasSummary) rows.push(summaryRow);
   const columns = payload.columns.map(({ key, label, align }) => ({ key, label, align }));
   return { status: 'ready', table: { columns, rows, title: payload.title } };

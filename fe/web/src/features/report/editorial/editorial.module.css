@@ -169,7 +169,7 @@
   }
 
   .cellCode { color: var(--text-3); }
-  .cellTag { color: var(--accent); }
+  .cellTag { color: var(--editorial-tone, var(--accent)); }
   .cellText p { margin: 0; }
 
   .cellCheck {

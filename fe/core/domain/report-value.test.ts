@@ -209,6 +209,64 @@ describe('declarative table', () => {
       .toEqual({ status: 'error', message: 'Expected an array at data:positions.' });
   });
 
+  it('passes through rich cells and honors explicit and inherited tones', () => {
+    const payload = parseTable({
+      use: 'builtin:table', from: 'val:rows', columns: [
+        { key: 'rating', label: 'Rating', tone: 'warn' },
+        { key: 'progress', label: 'Progress', tone: 'sign' },
+      ],
+    });
+    const richCell = { text: 'Undervalued', tone: 'good', tag: 'Buy', code: 'NVDA', check: true, markdown: true, meter: 0.75 };
+    const projection = templateViewsProjectionSchema.parse({ computed: { rows: [
+      { rating: richCell, progress: { text: 'Complete', meter: 1 } },
+      { rating: { text: 'Review' }, progress: { text: 'Pending', meter: null } },
+    ] } });
+    const result = projectDeclarativeTable(payload, projection);
+    if (result.status !== 'ready') throw new Error(result.message);
+    expect(result.table.rows).toStrictEqual([
+      { rating: richCell, progress: { text: 'Complete', meter: 1 } },
+      { rating: { text: 'Review', tone: 'warn' }, progress: { text: 'Pending', meter: null } },
+    ]);
+  });
+
+  it('applies column markdown to strings and rich cells while preserving explicit false and the summary', () => {
+    const payload = parseTable({
+      use: 'builtin:table', from: 'data:rows', columns: [{ key: 'name', label: 'Name', markdown: true }],
+      summary: { name: { from: 'data:total' } },
+    });
+    const projection = templateViewsProjectionSchema.parse({ data: { rows: [
+      { name: '**NVDA**' }, { name: null }, {}, { name: ['**Array**'] },
+      { name: { text: '**Review**' } }, { name: { text: '**Literal**', markdown: false } },
+    ], total: '**Total**' } });
+    const result = projectDeclarativeTable(payload, projection);
+    if (result.status !== 'ready') throw new Error(result.message);
+    expect(result.table.rows).toStrictEqual([
+      { name: { text: '**NVDA**', tone: undefined, markdown: true } },
+      { name: { text: '—', tone: undefined } },
+      { name: { text: '—', tone: undefined } },
+      { name: { text: '["**Array**"]', tone: undefined } },
+      { name: { text: '**Review**', markdown: true } },
+      { name: { text: '**Literal**', markdown: false } },
+      { name: { text: '**Total**', tone: undefined } },
+    ]);
+  });
+
+  it.each([
+    { value: 12 },
+    { text: 'Buy', value: 12 },
+    { text: 'Buy', markdown: 'true' },
+    { text: 'Buy', meter: 1.1 },
+    { text: 'Buy', ['__proto__']: { tone: 'good' } },
+  ])('reports the row and column for an invalid rich cell %#', (rating) => {
+    const payload = parseTable({
+      use: 'builtin:table', from: 'val:rows', columns: [{ key: 'rating', label: 'Rating' }],
+    });
+    const projection = templateViewsProjectionSchema.parse({ computed: { rows: [{ rating: 'Hold' }, { rating }] } });
+    const result = projectDeclarativeTable(payload, projection);
+    if (result.status !== 'error') throw new Error('Expected an invalid table cell diagnostic');
+    expect(result.message).toContain('row 2, column "rating"');
+  });
+
   it('reports compute diagnostics for a derived array or summary binding', () => {
     const projection = templateViewsProjectionSchema.parse({
       data: { positions: [] }, diagnostics: [{ view: '$compute', message: 'Bad compute result' }],

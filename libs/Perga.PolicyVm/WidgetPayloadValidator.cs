@@ -203,7 +203,9 @@ public static partial class WidgetPayloadValidator
                 label.GetString() is not { Length: > 0 } labelText || !FitsTextLimit(labelText) ||
                 !ValidateOptionalString(col, "align", value => value is "left" or "right" or "center") ||
                 !ValidateDisplayOptions(col) ||
-                col.EnumerateObject().Any(p => p.Name is not ("key" or "label" or "align" or "format" or "sign" or "tone")))
+                col.EnumerateObject().Any(p => p.Name == "markdown"
+                    ? p.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                    : p.Name is not ("key" or "label" or "align" or "format" or "sign" or "tone")))
                 return false;
         }
 

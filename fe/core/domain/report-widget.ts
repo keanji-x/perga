@@ -67,6 +67,7 @@ const declarativeColumnSchema = z.preprocess(rejectPrototypeField, z.strictObjec
   ...tableColumnSchema.shape,
   key: tableColumnSchema.shape.key.refine((key) => key.trim() !== '' && isSafeReportValueKey(key), 'Invalid column key'),
   ...liveValueOptionsSchema.shape,
+  markdown: z.boolean().optional(),
 }));
 
 const summaryBindingSchema = z.preprocess(rejectPrototypeField, z.strictObject({ ...liveValueOptionsSchema.shape, from: valueBindingSchema }));

@@ -152,6 +152,21 @@ describe('built-in report view payloads', () => {
 
 describe('widgetBlockPayloadSchema', () => {
   it.each([
+    [true, true],
+    [false, true],
+    ['true', false],
+    [1, false],
+    [null, false],
+  ])('validates declarative table column markdown %j', (markdown, accepted) => {
+    const payload = {
+      use: 'builtin:table', from: 'val:rows', columns: [{ key: 'name', label: 'Name', markdown }],
+    };
+    const result = widgetBlockPayloadSchema.safeParse(payload);
+    expect(result.success).toBe(accepted);
+    if (result.success) expect(result.data).toEqual(payload);
+  });
+
+  it.each([
     { use: 'builtin:list' },
     { use: 'builtin:list', data: null },
     { use: 'builtin:list', data: [] },

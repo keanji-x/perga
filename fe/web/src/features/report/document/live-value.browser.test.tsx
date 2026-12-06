@@ -165,6 +165,36 @@ it('renders and refreshes a declarative table on an ordinary Track', () => {
   expect(within(screen.getByRole('alert')).getByText('Projection failed.')).toBeTruthy();
 });
 
+it('opens Track links from declarative table cells and colors rich tags by tone', async () => {
+  const onOpenLink = vi.fn();
+  const report = readTrackReportPayload({
+    blocks: [{
+      id: 'portfolio', kind: 'widget', payload: {
+        use: 'builtin:table', title: 'Positions', from: 'val:positions',
+        columns: [
+          { key: 'ticker', label: 'Ticker', markdown: true },
+          { key: 'rating', label: 'Rating' },
+        ],
+      },
+    }],
+  });
+  const projection = templateViewsProjectionSchema.parse({ computed: { positions: [{
+    ticker: '[NVDA](perga://wave/trk_nvda)', rating: { text: 'Undervalued', tag: 'Buy', tone: 'good' },
+  }] } });
+  render(<ReportDocument report={report} templateViews={projection} empty={null} onOpenLink={onOpenLink} />);
+
+  const table = within(screen.getByRole('table', { name: 'Positions' }));
+  await userEvent.click(table.getByRole('button', { name: 'NVDA' }));
+  expect(onOpenLink).toHaveBeenCalledExactlyOnceWith({ trackId: 'trk_nvda', blockId: null });
+
+  await expect.element(page.getByText('Buy', { exact: true })).toBeVisible();
+  const tag = table.getByText('Buy', { exact: true });
+  const tonedCell = tag.closest('[data-nc-tone="good"]');
+  if (!(tonedCell instanceof HTMLElement)) throw new Error('Expected the Buy tag in a good-toned cell');
+  expect(within(tonedCell).getByText('Undervalued')).toBeTruthy();
+  expect(getComputedStyle(tag).color).toBe(getComputedStyle(tonedCell).color);
+});
+
 it('quotes the displayed computed value and fact as text from their report block', async () => {
   await page.viewport(1280, 800);
   const onQuoteSelection = vi.fn<(ref: ReportPergaRef) => void>();
