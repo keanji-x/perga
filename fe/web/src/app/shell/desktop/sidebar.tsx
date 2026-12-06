@@ -24,12 +24,12 @@ DeleteConfirmDialog,
 OperationFeedback,
 useDeleteConfirm,useOperationFeedback,
 } from '../../../ui/operation-feedback/public.tsx';
-import { platformShortcutLabel } from '../../../ui/shortcut/public.ts';
 import { TypedDeleteBody,useTypedConfirm } from '../../../ui/typed-confirm/public.tsx';
 import { useReadReceipts } from '../../providers/read-receipts.tsx';
 import { useUiPreferences } from '../../providers/ui-preferences.tsx';
 import type { NavTarget } from '../../router/navigation.ts';
 import { pathFor, routeParamFromPath } from '../../router/navigation.ts';
+import { useShortcutDisplay } from '../../shortcuts/public.ts';
 import { AreaGroup } from './area-group.tsx';
 import { ConnectionIndicator } from './connection-indicator.tsx';
 import styles from './sidebar.module.css';
@@ -96,6 +96,7 @@ export function Sidebar({
   readLoading = false, onRetryRead = () => undefined,
 }: SidebarProps) {
   const preferences = useUiPreferences();
+  const searchShortcut = useShortcutDisplay('search.open');
   const createRef = useRef<HTMLSpanElement | null>(null);
   const railRef = useRef<HTMLElement | null>(null);
   const areaDisclosureRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -302,7 +303,9 @@ export function Sidebar({
         )}
         {collapsed && shareScope === null && onSearchConversations !== undefined &&
           <button type="button" data-nc-role="icon" className={styles.iconButton}
-            aria-label="Search conversations" title={`Search conversations (${platformShortcutLabel('K')})`} aria-keyshortcuts="Control+K Meta+K"
+            aria-label="Search conversations"
+            title={searchShortcut.label !== null ? `Search conversations (${searchShortcut.label})` : 'Search conversations'}
+            aria-keyshortcuts={searchShortcut.ariaKeyshortcuts}
             onClick={onSearchConversations}><Icon name="search" /></button>}
         {collapsed && <>
           <ConnectionIndicator readError={readError} activityError={activityError} loading={readLoading} onRetry={onRetryRead} />
@@ -464,12 +467,15 @@ export function Sidebar({
 
 function SearchTrigger({ onSearchConversations }: Readonly<{ onSearchConversations: () => void }>) {
   const row = navigationRowPresentation({ kind: 'entry', depth: 0 });
+  const shortcut = useShortcutDisplay('search.open');
   return <div className={`${styles.areaRowWrap} ${styles.searchTriggerWrap} ${row.className}`}>
     <button type="button" data-nc-role="row" className={`${styles.searchTrigger} ${rowLayout('content')}`}
-      aria-label="Search conversations" aria-keyshortcuts="Control+K Meta+K" onClick={onSearchConversations}>
+      aria-label="Search conversations" aria-keyshortcuts={shortcut.ariaKeyshortcuts} onClick={onSearchConversations}>
       <span className={rowLayout('leading')} aria-hidden="true"><Icon name="search" /></span>
       <span className={styles.searchTriggerLabel}>Search</span>
-      <span className={styles.searchShortcut} aria-hidden="true">{platformShortcutLabel('K')}</span>
+      {shortcut.label !== null && (
+        <span className={styles.searchShortcut} aria-hidden="true">{shortcut.label}</span>
+      )}
     </button>
   </div>;
 }

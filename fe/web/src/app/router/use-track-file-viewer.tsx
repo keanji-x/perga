@@ -18,8 +18,8 @@ import { ReportDocument, type ReportDocumentProps } from '../../features/report/
 import type { TrackPageProps } from '../../features/track/page/public.tsx';
 import type { WorkspaceFileViewProps } from '../../systems/fs-viewers/public.tsx';
 import { modalIsOpen } from '../../ui/layer/public.tsx';
-import { useCommandShortcut } from '../../ui/shortcut/public.ts';
 import { useState } from '../../ui/state/public.ts';
+import { useShortcutAction } from '../shortcuts/public.ts';
 import { useFileOpenRequests } from '../providers/connection-status.tsx';
 import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
 import { runOperation } from '../providers/query-operation.ts';
@@ -162,7 +162,7 @@ export function useTrackFileViewer({ trackId, fileRoot, alias, transport, unauth
     setDialog({ query, opener: document.activeElement });
   }, [setDialog]);
   const openEmpty = useCallback(() => showQuickOpen(''), [showQuickOpen]);
-  useCommandShortcut('p', openEmpty);
+  useShortcutAction('files.quickOpen', openEmpty);
   const requests = useFileOpenRequests();
   const receiveFileOpen = useEffectEvent((request: WorkspaceFileOpenRequested) => {
     if (modalIsOpen()) return;

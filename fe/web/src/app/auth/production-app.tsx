@@ -21,6 +21,7 @@ import { SystemUpgradeMonitor } from '../providers/system-upgrade.tsx';
 import { createFetchTransport } from '../providers/transport.ts';
 import { createUiPreferences } from '../providers/ui-preferences.tsx';
 import { createAppRouter } from '../router/public.tsx';
+import { createShortcutStore, SHORTCUT_COMMANDS } from '../shortcuts/public.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { createAuthChanges, type AuthChanges } from './auth-changes.ts';
 import { AuthGate } from './auth-gate.tsx';
@@ -94,6 +95,7 @@ export function mountProductionApp(root: HTMLElement, browserInput: Readonly<{
     idbDatabaseName: IDB_DB_NAME, storage, submittedStorage: browser.submittedStorage,
   };
   const uiPreferences = createUiPreferences(storage);
+  const shortcuts = createShortcutStore({ catalog: SHORTCUT_COMMANDS, storage, win: window });
   const completeAuth = () => { authChanges.publish(); browser.reload(); };
   const buildRouter = () => createAppRouter({
     submittedStorage: browser.submittedStorage,
@@ -103,6 +105,7 @@ export function mountProductionApp(root: HTMLElement, browserInput: Readonly<{
     client,
     recentFiles: createRecentFileHistory(storage),
     uiPreferences,
+    shortcuts,
     onOwnerSetupComplete: completeAuth,
   });
   const mounted = createRoot(root);

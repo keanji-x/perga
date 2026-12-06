@@ -24,6 +24,7 @@ createRecentFileHistory,type RecentFileHistory,
 } from '../providers/recent-files.ts';
 import { createUiPreferences,UiPreferencesProvider,type UiPreferences } from '../providers/ui-preferences.tsx';
 import { prefetchAreaList } from '../providers/workspace-queries.ts';
+import { createShortcutStore, SHORTCUT_COMMANDS, ShortcutProvider, type ShortcutStore } from '../shortcuts/public.ts';
 import { AppShell, AreaRoute, WorkspaceRoute } from '../shell/public.tsx';
 import { MathCopy } from '../../ui/markdown/public.tsx';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
@@ -51,6 +52,7 @@ export type AppRouterDeps = Readonly<{
   prepareReport: ReportPreparationPort;
   recentFiles?: RecentFileHistory;
   uiPreferences?: UiPreferences;
+  shortcuts?: ShortcutStore;
   submittedStorage?: () => Storage;
   shareScope?: unknown;
   onOwnerSetupComplete?: (() => void) | undefined;
@@ -63,6 +65,7 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
   const shareScope = deps.shareScope ?? null;
   const recentFiles = deps.recentFiles ?? createRecentFileHistory();
   const preferences = deps.uiPreferences ?? createUiPreferences();
+  const shortcuts = deps.shortcuts ?? createShortcutStore({ catalog: SHORTCUT_COMMANDS });
   const renderMemoryTrack = (snapshot: TrackAggregateSnapshotDto, areaId: string | null, snapshotReady: boolean) =>
     <TrackRouteBody key={snapshot.track.id} snapshot={snapshot} snapshotReady={snapshotReady} memoryAreaId={areaId}
       trackPath={pathFor(areaId === null ? { name: 'memory' } : { name: 'area-memory', areaId })}
@@ -70,10 +73,10 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
       prepareReport={prepareReport} transport={transport} unauthorized={unauthorized}
       recentFiles={recentFiles} />;
   const rootRoute = createRootRouteWithContext<DraftBackContext>()({ component: () => (
-    <UiPreferencesProvider preferences={preferences}><ReadReceiptsProvider transport={transport} unauthorized={unauthorized}>
+    <ShortcutProvider store={shortcuts}><UiPreferencesProvider preferences={preferences}><ReadReceiptsProvider transport={transport} unauthorized={unauthorized}>
       <MathCopy />
       <TrackViewProvider><DraftBackLifecycle><AppHistoryProvider><ShellRoute submittedStorage={deps.submittedStorage} transport={transport} unauthorized={unauthorized} shareScope={shareScope} onOwnerSetupComplete={deps.onOwnerSetupComplete} /></AppHistoryProvider></DraftBackLifecycle></TrackViewProvider>
-    </ReadReceiptsProvider></UiPreferencesProvider>
+    </ReadReceiptsProvider></UiPreferencesProvider></ShortcutProvider>
   ) });
 
   const indexRoute = createRoute({
@@ -171,6 +174,12 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
     component: renderNothing,
   });
 
+  const shortcutsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings/shortcuts',
+    component: renderNothing,
+  });
+
   const accountRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/account',
@@ -184,7 +193,7 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
   });
   return rootRoute.addChildren([
     indexRoute, newTrackRoute, trackRoute, settingsRoute,
-    plannersRoute, appearanceRoute, accountRoute, aboutRoute,
+    plannersRoute, appearanceRoute, shortcutsRoute, accountRoute, aboutRoute,
     ...(shareScope === null ? [workspaceRoute, areaRoute, globalMemoryRoute, areaMemoryRoute] : []),
   ]);
 }

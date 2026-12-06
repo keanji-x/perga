@@ -1,8 +1,14 @@
 # Command shortcuts
 
-`platformShortcutLabel(key)` formats a display label using the browser's
-platform hint, legacy platform, or user agent. It uses `⌘` for Apple platforms
-and `Ctrl+` elsewhere. The caller supplies the display key.
+`detectShortcutPlatform()` inspects the browser's platform hint, legacy platform,
+or user agent and returns `'apple'` or `'other'`. `platformShortcutLabel(key)`
+formats a display label using `⌘` for Apple platforms and `Ctrl+` elsewhere.
+
+`ShortcutRecorder` is a business-agnostic key-chord capture button. While
+`recording` is `true`, it listens for `keydown` in the window capture phase,
+stops propagation and browser defaults for captured keys, ignores IME, bare
+modifier, non-Alt `Dead`, and `AltGraph` events, cancels on `Escape` without
+dismissing surrounding dialogs, and cancels on blur.
 
 `useCommandShortcut(key, open, options?)` takes a lowercase key and an optional
 callback that receives the original `KeyboardEvent` and can inspect `event.repeat`.

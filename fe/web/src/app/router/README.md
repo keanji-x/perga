@@ -10,8 +10,10 @@ Vite and the PWA manifest. No legacy mount or compatibility redirect is installe
 | `/area/$areaId/new` | New Track in the selected Area |
 | `/track/$trackId` | Track report, inventory and conversations |
 | `/settings` | Settings landing page |
-| `/settings/planners` | Planner configuration |
 | `/settings/appearance` | Theme and appearance |
+| `/settings/shortcuts` | Local keyboard shortcut customization |
+| `/settings/planners` | Planner configuration |
+| `/settings/account` | Account and local setup |
 | `/settings/about` | Build and Host information |
 
 The index loader primes areas; the workspace's Track queries remain lazy so one

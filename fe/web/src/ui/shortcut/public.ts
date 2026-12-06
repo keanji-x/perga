@@ -6,11 +6,17 @@ export const PRESERVE_CTRL_SHORTCUTS_ATTR = 'data-nc-preserve-ctrl-shortcuts';
 // DOM query selectors must be static literals.
 const preserveCtrlShortcutsSelector: `[${typeof PRESERVE_CTRL_SHORTCUTS_ATTR}]` = '[data-nc-preserve-ctrl-shortcuts]';
 
-export function platformShortcutLabel(key: string): string {
+export { ShortcutRecorder, type ShortcutRecorderProps } from './recorder.tsx';
+
+export function detectShortcutPlatform(): 'apple' | 'other' {
   const platform = typeof navigator === 'undefined' ? '' :
     (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform
       ?? navigator.platform ?? navigator.userAgent;
-  return /mac|iphone|ipad|ipod/i.test(platform) ? `⌘${key}` : `Ctrl+${key}`;
+  return /mac|iphone|ipad|ipod/i.test(platform) ? 'apple' : 'other';
+}
+
+export function platformShortcutLabel(key: string): string {
+  return detectShortcutPlatform() === 'apple' ? `⌘${key}` : `Ctrl+${key}`;
 }
 
 export function useCommandShortcut(

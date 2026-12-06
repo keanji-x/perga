@@ -237,11 +237,53 @@
   }
 
   .command,
-  .updateControls {
+  .updateControls,
+  .shortcutControls,
+  .shortcutConflictActions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .shortcutsToolbar {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .shortcutDescriptionStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .shortcutInlineError {
+    display: block;
+    font: var(--type-metadata);
+    padding: var(--space-1) var(--space-2);
+    border-inline-start: var(--rule-h) solid var(--error);
+    border-radius: var(--radius-sm);
+    background: var(--surface-companion);
+    color: var(--error-text);
+  }
+
+  .shortcutConflict {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-inline-start: var(--rule-h) solid var(--warn);
+    border-radius: var(--radius-sm);
+    background: var(--warn-soft);
+    color: var(--warn-text);
+    font: var(--type-metadata);
+  }
+
+  .shortcutConflictText {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
   }
 
   .releaseStatus {

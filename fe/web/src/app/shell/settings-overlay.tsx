@@ -3,7 +3,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -15,9 +15,9 @@ import { AccountPane } from '../../features/settings/account.tsx';
 import { SETTINGS_SECTIONS, settingsSection, type SettingsSection } from '../../features/settings/navigation.tsx';
 import { PlannersPane } from '../../features/settings/planners.tsx';
 import {
-AboutPane,AppearancePane,
-SettingsSurface,
-type ThemeMode as SettingsThemeMode
+  AboutPane, AppearancePane,
+  SettingsSurface, ShortcutsPane,
+  type ThemeMode as SettingsThemeMode,
 } from '../../features/settings/public.tsx';
 import { Dialog } from '../../ui/dialog/public.tsx';
 import { MobileHeader } from '../../ui/mobile-header/public.tsx';
@@ -33,6 +33,7 @@ import { useCurrentUser } from '../auth/current-user.tsx';
 import { setupOwnerWithTransport } from '../auth/login.ts';
 import { mobileBackLabel } from '../router/mobile-back.ts';
 import { useAppBack,useCurrentPath,useGo,type NavTarget } from '../router/navigation.ts';
+import { useShortcutSettings } from '../shortcuts/public.ts';
 import { useTheme } from '../theme/public.tsx';
 import styles from './settings-page.module.css';
 
@@ -102,6 +103,7 @@ function SectionPane({ section, transport, unauthorized, onOwnerSetupComplete }:
 }) {
   switch (section) {
     case 'appearance': return <AppearancePaneHost />;
+    case 'shortcuts': return <ShortcutsPaneHost />;
     case 'planners': return <PergaPlannersPaneHost transport={transport} unauthorized={unauthorized} />;
     case 'account': return <AccountPaneHost transport={transport} onComplete={onOwnerSetupComplete} />;
     case 'about': return <AboutPaneHost transport={transport} unauthorized={unauthorized} />;
@@ -213,6 +215,42 @@ function AppearancePaneHost() {
       // Check the app theme mode against the Settings field's declared options.
       themeMode={theme.mode satisfies SettingsThemeMode}
       onThemeModeChange={(mode) => theme.setMode(mode)}
+    />
+  );
+}
+
+function ShortcutsPaneHost() {
+  const shortcuts = useShortcutSettings();
+  const { beginRecording } = shortcuts;
+  const releaseRecordingRef = useRef<(() => void) | null>(null);
+  const handleRecordingChange = useCallback((recording: boolean) => {
+    if (recording) {
+      if (releaseRecordingRef.current === null) {
+        releaseRecordingRef.current = beginRecording();
+      }
+    } else {
+      releaseRecordingRef.current?.();
+      releaseRecordingRef.current = null;
+    }
+  }, [beginRecording]);
+
+  useEffect(() => () => {
+    releaseRecordingRef.current?.();
+    releaseRecordingRef.current = null;
+  }, []);
+
+  return (
+    <ShortcutsPane
+      entries={shortcuts.entries}
+      hasCustomizations={shortcuts.hasCustomizations}
+      platform={shortcuts.platform}
+      findConflicts={shortcuts.findConflicts}
+      findResetConflicts={shortcuts.findResetConflicts}
+      onBind={shortcuts.bind}
+      onUnbind={shortcuts.unbind}
+      onReset={shortcuts.reset}
+      onResetAll={shortcuts.resetAll}
+      onRecordingChange={handleRecordingChange}
     />
   );
 }

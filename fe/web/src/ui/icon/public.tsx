@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Archive, Forward, Copy, Check, CheckCheck, CornerDownLeft, ChartColumn, Compass, Download, ExternalLink, Search, Square, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Folder, FolderOpen, Info, Link2, ListChecks, Maximize, Menu, MessageSquare, Minus, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pencil, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, TriangleAlert, Undo2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
+import { Archive, Forward, Copy, Check, CheckCheck, CornerDownLeft, ChartColumn, Compass, Download, ExternalLink, Search, Square, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Bot, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, File, Folder, FolderOpen, Info, Keyboard, Link2, ListChecks, Maximize, Menu, MessageSquare, Minus, Minimize, Monitor, Moon, NotebookPen, Palette, PanelLeft, PanelRight, Paperclip, Pencil, Pin, Plus, RefreshCw, RotateCcw, Shield, SlidersHorizontal, SquareTerminal, Settings, Sun, Wrench, Trash2, TriangleAlert, Undo2, X, Icon as LucideIcon, type LucideProps } from 'lucide-react';
 import { PROVIDER_GLYPHS, type GlyphNode } from './provider-glyphs.ts';
 import styles from './icon.module.css';
 
@@ -46,6 +46,7 @@ const glyphs = Object.freeze({
   'terminal': (props: LucideProps) => <SquareTerminal {...props} />,
   'settings': (props: LucideProps) => <Settings {...props} />,
   'palette': (props: LucideProps) => <Palette {...props} />,
+  'keyboard': (props: LucideProps) => <Keyboard {...props} />,
   'info': (props: LucideProps) => <Info {...props} />,
   'warning': (props: LucideProps) => <TriangleAlert {...props} />,
   'sun': (props: LucideProps) => <Sun {...props} />,
