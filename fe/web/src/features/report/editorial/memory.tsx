@@ -24,7 +24,6 @@ function EntryHeading({ entry }: Readonly<{ entry: ReportMemoryEntry }>) {
     <h3 className={styles.title}>{entry.title}</h3>
     <span className={styles.meta}>
       <code className={styles.ref}>{entry.ref}</code>
-      {entry.tags.map(tag => <span className={styles.tag} key={tag}>{tag}</span>)}
       {date !== null && <time dateTime={date}>{date}</time>}
     </span>
     {entry.summary && !repeatsSummary(entry) && <span className={styles.dek}>{entry.summary}</span>}

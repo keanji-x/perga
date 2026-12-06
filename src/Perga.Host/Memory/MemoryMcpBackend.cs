@@ -34,9 +34,9 @@ public sealed class MemoryMcpBackend(
             "properties":{"query":{"type":"string","maxLength":4096},"maxItems":{"type":"integer","minimum":1,"maximum":64},"maxBytes":{"type":"integer","minimum":1,"maximum":65536}},
             "required":["query"]
             """, readOnly: true),
-        Describe(Put, "Create or replace one Markdown entry in your bound scope. Provide the current ETag when replacing an entry. Omitted tags and sources are preserved on updates.", """
+        Describe(Put, "Create or replace one Markdown entry in your bound scope. Provide the current ETag when replacing an entry. Omitted sources are preserved on updates.", """
             "properties":{"scope":{"enum":["area","global"]},"key":{"type":"string"},"title":{"type":"string"},"summary":{"type":"string"},
-            "body":{"type":"string"},"pinned":{"type":"boolean"},"tags":{"type":"array","items":{"type":"string"}},
+            "body":{"type":"string"},"pinned":{"type":"boolean"},
             "sources":{"type":"array","items":{"type":"string"}},"expectedEtag":{"type":"string"}},
             "required":["key","title","summary","body"]
             """, destructive: true),
@@ -149,7 +149,7 @@ public sealed class MemoryMcpBackend(
         if (toolName == Put)
         {
             var request = new MemoryPutRequest(key, RequiredString(args, "title"), RequiredString(args, "summary"),
-                RequiredString(args, "body"), Flag(args, "pinned"), Strings(args, "tags"), Strings(args, "sources"), etag);
+                RequiredString(args, "body"), Flag(args, "pinned"), Strings(args, "sources"), etag);
             var result = await engine.PutAsync(scope, request, ct).ConfigureAwait(false);
             Publish("put");
             return McpToolResultFormatter.Success(result.Meta.ToMcpDto());

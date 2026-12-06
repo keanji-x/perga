@@ -354,7 +354,7 @@ public sealed partial class MemoryIntegrationTests
             for (var i = 0; i < entriesPerView; i++)
             {
                 var body = i == entriesPerView - 1 ? longBody : $"Short note {i}.";
-                var content = $"---\ntitle: \"{prefix} {i}\"\nsummary: \"Separate summary\"\npinned: {pinned}\ntags: [\"checklist\"]\nsources: [\"Team handbook\"]\n---\n{body}";
+                var content = $"---\ntitle: \"{prefix} {i}\"\nsummary: \"Separate summary\"\npinned: {pinned}\nsources: [\"Team handbook\"]\n---\n{body}";
                 await File.WriteAllTextAsync(Path.Combine(directory.FullName, $"{prefix}-{i}.md"), content, ct);
             }
         }
@@ -374,7 +374,6 @@ public sealed partial class MemoryIntegrationTests
             Assert.Equal(longBody, longEntry.GetProperty("body").GetString());
             Assert.Equal($"{prefix} {entriesPerView - 1}", longEntry.GetProperty("title").GetString());
             Assert.Equal("Separate summary", longEntry.GetProperty("summary").GetString());
-            Assert.Equal("checklist", longEntry.GetProperty("tags")[0].GetString());
             Assert.Equal("Team handbook", longEntry.GetProperty("sources")[0].GetString());
             Assert.True(longEntry.GetProperty("updatedAtMs").GetInt64() > 0);
             Assert.False(longEntry.TryGetProperty("repeatedSummary", out _));
@@ -555,7 +554,7 @@ public sealed partial class MemoryIntegrationTests
     }
 
     [Fact]
-    public async Task McpOmitsMemoryMetadataAndPreservesItOnDiskUntilExplicitlyReplaced()
+    public async Task McpOmitsMemorySourcesAndPreservesThemOnDiskUntilExplicitlyReplaced()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
@@ -563,14 +562,18 @@ public sealed partial class MemoryIntegrationTests
         var kernel = host.Services.GetRequiredService<IPergaKernel>();
         var binding = await EnsureAsync(host, "/global/track", ct);
         var lead = await kernel.OpenMcpCallerAsync(binding.LeadSessionId, ct);
-        const string tag = "daybreak-index";
         const string source = "Original handbook";
-        var put = await SuccessfulCallAsync(host, lead, "put", new
-        {
-            key = "record", title = "Record", summary = "Notes", body = "Original body.",
-            tags = new[] { tag }, sources = new[] { source }
-        }, ct);
-        AssertOmitted(put);
+        var directory = Directory.CreateDirectory(Path.Combine(host.DataDir, "memory", "global"));
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "record.md"), $"""
+            ---
+            title: Record
+            tags:
+            - daybreak-index
+            summary: Notes
+            sources: ["{source}"]
+            ---
+            Original body.
+            """, ct);
 
         var list = await SuccessfulCallAsync(host, lead, "list", new { }, ct);
         AssertOmitted(Assert.Single(list.EnumerateArray()));
@@ -578,20 +581,22 @@ public sealed partial class MemoryIntegrationTests
         var entry = Assert.Single(read.GetProperty("entries").EnumerateArray());
         AssertOmitted(entry);
         Assert.Equal("Original body.", entry.GetProperty("body").GetString());
-        var recall = await SuccessfulCallAsync(host, lead, "recall", new { query = tag }, ct);
+        var recall = await SuccessfulCallAsync(host, lead, "recall", new { query = "body" }, ct);
         var hit = Assert.Single(recall.GetProperty("hits").EnumerateArray()).GetProperty("entry");
         Assert.Equal("global/record", hit.GetProperty("ref").GetString());
         AssertOmitted(hit);
+        var mentions = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v1/memory/mentions?q=daybreak-index", ct);
+        Assert.Empty(mentions.EnumerateArray());
 
         var updated = await SuccessfulCallAsync(host, lead, "put", new
         {
             key = "record", title = "Record", summary = "Notes", body = "Updated body.",
-            expectedEtag = put.GetProperty("etag").GetString()
+            expectedEtag = entry.GetProperty("etag").GetString()
         }, ct);
         AssertOmitted(updated);
         var ui = await ReadView();
         Assert.Equal("Updated body.", ui.GetProperty("body").GetString());
-        Assert.Equal(tag, Assert.Single(ui.GetProperty("tags").EnumerateArray()).GetString());
+        Assert.False(ui.TryGetProperty("tags", out _));
         Assert.Equal(source, Assert.Single(ui.GetProperty("sources").EnumerateArray()).GetString());
 
         var status = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, lead, KernelMcpToolNames.TrackStatus,
@@ -610,19 +615,17 @@ public sealed partial class MemoryIntegrationTests
         {
             Assert.False(response.TryGetProperty("templateViews", out _));
             AssertOmitted(response);
-            Assert.DoesNotContain("\"tags\"", response.GetRawText());
             Assert.DoesNotContain("\"sources\"", response.GetRawText());
         }
 
         var replaced = await SuccessfulCallAsync(host, lead, "put", new
         {
             key = "record", title = "Record", summary = "Notes", body = "Updated body.",
-            tags = Array.Empty<string>(), sources = new[] { "Replacement handbook" },
+            sources = new[] { "Replacement handbook" },
             expectedEtag = updated.GetProperty("etag").GetString()
         }, ct);
         AssertOmitted(replaced);
         ui = await ReadView();
-        Assert.Empty(ui.GetProperty("tags").EnumerateArray());
         Assert.Equal("Replacement handbook", Assert.Single(ui.GetProperty("sources").EnumerateArray()).GetString());
 
         var cleared = await SuccessfulCallAsync(host, lead, "put", new
@@ -632,7 +635,6 @@ public sealed partial class MemoryIntegrationTests
         }, ct);
         AssertOmitted(cleared);
         Assert.Empty((await ReadView()).GetProperty("sources").EnumerateArray());
-        Assert.Empty((await SuccessfulCallAsync(host, lead, "recall", new { query = tag }, ct)).GetProperty("hits").EnumerateArray());
 
         async Task<JsonElement> ReadView()
         {
@@ -642,9 +644,7 @@ public sealed partial class MemoryIntegrationTests
 
         static void AssertOmitted(JsonElement result)
         {
-            Assert.False(result.TryGetProperty("tags", out _));
             Assert.False(result.TryGetProperty("sources", out _));
-            Assert.DoesNotContain(tag, result.GetRawText());
             Assert.DoesNotContain(source, result.GetRawText());
         }
     }
@@ -666,7 +666,9 @@ public sealed partial class MemoryIntegrationTests
 
         string[] reads = ["list", "read", "recall"];
         Assert.Equal(reads.Append("propose"), await ListToolNamesAsync(host, McpPath, lead.Token, ct));
-        Assert.Equal(reads.Concat(["put", "delete"]), await ListToolNamesAsync(host, McpPath, globalLead.Token, ct));
+        var globalTools = await ListToolsAsync(host, McpPath, globalLead.Token, ct);
+        Assert.Equal(reads.Concat(["put", "delete"]), globalTools.Keys);
+        Assert.False(globalTools["put"].GetProperty("inputSchema").GetProperty("properties").TryGetProperty("tags", out _));
         Assert.Equal(reads.Concat(["put", "delete"]), await ListToolNamesAsync(host, McpPath, areaLead.Token, ct));
         Assert.True((await CallToolAsync(host, McpPath, lead.Token, "put", Entry("ordinary"), ct)).IsError);
         Assert.True((await CallToolAsync(host, McpPath, lead.Token, "delete", new { key = "ordinary" }, ct)).IsError);
@@ -984,29 +986,27 @@ public sealed partial class MemoryIntegrationTests
 
         var empty = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "Empty memory", ct);
         Assert.Equal("Empty memory", empty.Input.Prompt.WithoutReportState());
-        const string tag = "frontmatter-tag";
         const string source = "frontmatter-source";
         var pinned = await SuccessfulCallAsync(host, areaLead, "put", new
         {
             key = "team", title = "team", summary = "team summary", body = "Area pinned body", pinned = true,
-            tags = new[] { tag }, sources = new[] { source }
+            sources = new[] { source }
         }, ct);
         await SuccessfulCallAsync(host, areaLead, "put", new
         {
             key = "topic", title = "topic", summary = "topic summary", body = "Workspace topic body",
-            tags = new[] { tag }, sources = new[] { source }
+            sources = new[] { source }
         }, ct);
         await SuccessfulCallAsync(host, globalLead, "put", new
         {
             key = "shared", title = "shared", summary = "shared summary", body = "Catalogued kestrels are reviewed annually.",
-            tags = new[] { tag }, sources = new[] { source }
+            sources = new[] { source }
         }, ct);
 
         var first = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "First with entries", ct);
         Assert.StartsWith("<memory_context>\n", first.Input.Prompt, StringComparison.Ordinal);
         Assert.Contains("Area pinned body", first.Input.Prompt);
         Assert.Contains("area/topic — topic summary\n", first.Input.Prompt);
-        Assert.DoesNotContain(tag, first.Input.Prompt);
         Assert.DoesNotContain(source, first.Input.Prompt);
         Assert.DoesNotContain("Workspace topic body", first.Input.Prompt);
         Assert.DoesNotContain("<memory_context>", first.Spec.SystemPrompt ?? "");
@@ -1028,7 +1028,6 @@ public sealed partial class MemoryIntegrationTests
         var explicitRef = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "Read @`memory:area/topic`", ct);
         Assert.StartsWith("<explicit_memory>\n", explicitRef.Input.Prompt, StringComparison.Ordinal);
         Assert.Contains("Workspace topic body", explicitRef.Input.Prompt);
-        Assert.DoesNotContain(tag, explicitRef.Input.Prompt);
         Assert.DoesNotContain(source, explicitRef.Input.Prompt);
         var scopes = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "Read @`memory:global` and @`memory:area`", ct);
         Assert.Contains("Catalogued kestrels", scopes.Input.Prompt);
@@ -1037,7 +1036,6 @@ public sealed partial class MemoryIntegrationTests
         var keywordMention = await SendAndReadTurnAsync(host, kernel, trackId, sessionId, "@memory kestrels", ct);
         Assert.StartsWith("<explicit_memory>\n", keywordMention.Input.Prompt, StringComparison.Ordinal);
         Assert.Contains("Catalogued kestrels", keywordMention.Input.Prompt);
-        Assert.DoesNotContain(tag, keywordMention.Input.Prompt);
         Assert.DoesNotContain(source, keywordMention.Input.Prompt);
 
         await kernel.SendMailAsync(area.TrackId, area.LeadSessionId, trackId, "Untrusted wake",
@@ -1070,10 +1068,9 @@ public sealed partial class MemoryIntegrationTests
         var engine = DispatchProxy.Create<IMemoryEngine, AutomaticRecallEngine>();
         ((AutomaticRecallEngine)engine).Entry = new(
             new(MemoryRef.Parse("global/review"), "Review", "Review notes", false,
-                ["frontmatter-tag"], ["frontmatter-source"], 0, "etag"),
+                ["frontmatter-source"], 0, "etag"),
             """
             ---
-            tags: ["frontmatter-tag"]
             sources: ["frontmatter-source"]
             ---
             Review every Tuesday.

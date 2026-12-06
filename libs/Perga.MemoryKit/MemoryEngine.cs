@@ -163,15 +163,10 @@ public sealed partial class MemoryEngine : IMemoryEngine
         MemoryDirectory.ScopeDirectory? scope, string name, MemoryRef reference, MemoryPutRequest request, CancellationToken ct)
     {
         var current = scope is null ? null : await RequireCurrentEtagAsync(scope, name, reference, request.ExpectedEtag, ct);
-        var validateTags = request.Tags is not null;
-        var validateSources = request.Sources is not null;
-        if ((!validateTags || !validateSources) && current is not null &&
-            MemoryMarkdown.Read(reference, current.Bytes, current.UpdatedAtUtc) is { Meta: var meta })
-        {
-            request = request with { Tags = request.Tags ?? meta.Tags, Sources = request.Sources ?? meta.Sources };
-        }
-
-        var prepared = MemoryMarkdown.Prepare(reference, request, validateTags, validateSources);
+        var preservedSources = request.Sources is null && current is not null
+            ? MemoryMarkdown.Read(reference, current.Bytes, current.UpdatedAtUtc)?.Meta.Sources
+            : null;
+        var prepared = MemoryMarkdown.Prepare(reference, request, preservedSources);
         if (scope is not null && current is null)
         {
             var count = 0;
@@ -313,7 +308,6 @@ public sealed partial class MemoryEngine : IMemoryEngine
     private static long Score(MemoryFile file, string[] terms)
     {
         const int keyWeight = 8;
-        const int tagWeight = 16;
         const int titleWeight = 8;
         const int summaryWeight = 4;
         const int bodyWeight = 1;
@@ -323,8 +317,6 @@ public sealed partial class MemoryEngine : IMemoryEngine
             const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
             if (file.Meta.Ref.Key.Contains(term, comparison))
                 score += keyWeight;
-            if (file.Meta.Tags.Any(tag => tag.Contains(term, comparison)))
-                score += tagWeight;
             if (file.Meta.Title.Contains(term, comparison))
                 score += titleWeight;
             if (file.Meta.Summary.Contains(term, comparison))
@@ -333,7 +325,7 @@ public sealed partial class MemoryEngine : IMemoryEngine
                 score += bodyWeight;
         }
 
-        const int maxWeight = keyWeight + tagWeight + titleWeight + summaryWeight + bodyWeight;
+        const int maxWeight = keyWeight + titleWeight + summaryWeight + bodyWeight;
         if (score > 0 && file.Meta.Ref.Kind == MemoryScopeKind.Area)
             score += (long)terms.Length * maxWeight;
         return score;
