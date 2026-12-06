@@ -63,6 +63,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
     private readonly object _gate = new();
     private readonly Dictionary<string, AreaDto> _areas = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TrackDto> _tracks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<TrackMountSpecDto>> _trackMounts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MemoryTrackBinding> _memoryBindings = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ReportDocument> _reports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _templateSnapshots = new(StringComparer.Ordinal);
@@ -532,6 +533,41 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             if (evt is not null)
                 AppendEventLocked(evt);
             return Task.CompletedTask;
+        }
+    }
+
+    public Task<IReadOnlyList<TrackMountSpecDto>> ReadTrackMountsAsync(string trackId, CancellationToken ct)
+    {
+        lock (_gate)
+            return Task.FromResult(_trackMounts.GetValueOrDefault(trackId) ?? []);
+    }
+
+    public async Task ReplaceTrackMountsAndEmitAsync(TrackDto track, IReadOnlyList<TrackMountSpecDto> mounts,
+        EventEnvelopeDto evt, CancellationToken ct, Func<CancellationToken, Task>? beforeWrite = null)
+    {
+        if (beforeWrite is not null)
+            await beforeWrite(ct);
+        lock (_gate)
+        {
+            var current = _tracks[track.Id];
+            if (current.ClosedAtMs is not null || current.AreaId == MemoryTrackBinding.SystemAreaId)
+                throw KernelException.Conflict("Track is no longer available for mount updates.");
+            _tracks[track.Id] = current with { UpdatedAtMs = track.UpdatedAtMs };
+            _trackMounts[track.Id] = mounts.ToArray();
+            AppendEventLocked(evt);
+        }
+    }
+
+    public Task<IReadOnlyDictionary<string, TrackFactSnapshot>> ReadTrackFactSnapshotsAsync(
+        IReadOnlyList<string> sourceTrackIds, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            IReadOnlyDictionary<string, TrackFactSnapshot> snapshots = _tracks.Values
+                .Where(track => track.AreaId != MemoryTrackBinding.SystemAreaId && sourceTrackIds.Contains(track.Id))
+                .ToDictionary(track => track.Id, track => new TrackFactSnapshot(
+                    track.Title, track.Data, track.DataRev, track.UpdatedAtMs, track.ClosedAtMs), StringComparer.Ordinal);
+            return Task.FromResult(snapshots);
         }
     }
 
@@ -1257,6 +1293,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
     private void DeleteTrackLocked(string trackId)
     {
         _tracks.Remove(trackId);
+        _trackMounts.Remove(trackId);
         _computeSources.Remove(trackId);
         _reports.Remove(trackId);
         _templateSnapshots.Remove(trackId);
@@ -1378,8 +1415,8 @@ internal sealed class ConfigurableFakePolicyVm : IPolicyVm
     public void ValidateInputs(CompiledPolicy policy, JsonElement inputs) => new PolicyVm.PolicyVm().ValidateInputs(policy, inputs);
     public string InterpolateInputs(CompiledPolicy policy, string text, JsonElement inputs) => new PolicyVm.PolicyVm().InterpolateInputs(policy, text, inputs);
 
-    public ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs) =>
-        new PolicyVm.PolicyVm().EvaluateCompute(jsModuleSource, data, kernelSnapshot, inputs);
+    public ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs, JsonElement refs = default) =>
+        new PolicyVm.PolicyVm().EvaluateCompute(jsModuleSource, data, kernelSnapshot, inputs, refs);
 
     public DataPatchValidationResult PatchSchemalessData(JsonElement currentData, JsonElement patch, string nowIso, string source,
         FlowDataIntoSpecDto? into = null) => new PolicyVm.PolicyVm().PatchSchemalessData(currentData, patch, nowIso, source, into);
@@ -1400,7 +1437,8 @@ internal sealed class ConfigurableFakePolicyVm : IPolicyVm
         JsonElement inputs,
         JsonElement currentData,
         JsonElement kernelSnapshot,
-        IReadOnlySet<string>? viewNames = null) =>
+        IReadOnlySet<string>? viewNames = null,
+        JsonElement refs = default) =>
         new(
             policy.TemplateId,
             new Dictionary<string, JsonElement>(StringComparer.Ordinal),

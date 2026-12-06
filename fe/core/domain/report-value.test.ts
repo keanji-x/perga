@@ -24,6 +24,8 @@ describe('shared Live Report conformance', () => {
     expect(parseReportValuePath(path)).toEqual(valid ? path.split('/') : null);
     expect(parseReportValueBinding(`data:${path}`)).toEqual(valid ? { root: 'data', path } : null);
     expect(parseReportValueLink(`perga://data/${path}`)?.valid).toBe(valid);
+    expect(parseReportValueBinding(`ref:${path}`)).toEqual(valid ? { root: 'ref', path } : null);
+    expect(parseReportValueLink(`perga://ref/${path}`)?.valid).toBe(valid);
   });
 
   it.each(conformance.writablePaths)('checks writable path $path', ({ path, valid }) => {
@@ -99,6 +101,29 @@ describe('parseReportValueLink', () => {
 });
 
 describe('resolveReportValue', () => {
+  it('resolves mounted facts with source revisions and the nearest metadata', () => {
+    const projection = templateViewsProjectionSchema.parse({
+      refs: { market: { '0700.HK': { last: 42, _meta: { source: 'quote feed', updatedAt: 'now' } } } },
+      sourceTrackIds: ['hub'],
+      mounts: [{ name: 'market', sourceTrackId: 'hub', status: 'ready', sourceTitle: 'Quotes',
+        sourceClosed: true, dataRev: 3, updatedAtMs: 42 }],
+    });
+    expect(resolveReportValue({ root: 'ref', path: 'market/0700.HK/last' }, projection)).toEqual({
+      status: 'ready', rawValue: 42,
+      provenance: { kind: 'mount', mountName: 'market', sourceTrackId: 'hub', sourceTitle: 'Quotes', sourceClosed: true,
+        dataRev: 3, updatedAtMs: 42, updatedAt: 'now', source: 'quote feed' },
+    });
+  });
+
+  it.each(['missing_track', 'missing_path', 'error'])('surfaces mount status %s as a diagnostic', (status) => {
+    const projection = templateViewsProjectionSchema.parse({
+      refs: {}, mounts: [{ name: 'market', sourceTrackId: 'hub', status, sourceClosed: false, diagnostic: 'Unavailable source facts.' }],
+    });
+    expect(resolveReportValue({ root: 'ref', path: 'market/price' }, projection)).toEqual({
+      status: 'error', message: 'Unavailable source facts.',
+    });
+  });
+
   it('resolves dotted keys verbatim and uses each quote’s own provenance', () => {
     const projection = templateViewsProjectionSchema.parse({
       data: { quotes: {
@@ -192,6 +217,24 @@ function parseTable(value: unknown) {
 }
 
 describe('declarative table', () => {
+  it('binds mounted rows and summary values or shows the mount diagnostic', () => {
+    const payload = parseTable({
+      use: 'builtin:table', from: 'ref:market/rows', columns: [{ key: 'price', label: 'Price' }],
+      summary: { price: { from: 'ref:market/total', format: 'number:0' } },
+    });
+    const mount = { name: 'market', sourceTrackId: 'hub', status: 'ready', sourceClosed: false };
+    const projection = templateViewsProjectionSchema.parse({
+      refs: { market: { rows: [{ price: 24 }, { price: 18 }], total: 42 } }, mounts: [mount],
+    });
+    expect(projectDeclarativeTable(payload, projection)).toMatchObject({
+      status: 'ready', table: { rows: [{ price: { text: '24' } }, { price: { text: '18' } }, { price: { text: '42' } }] },
+    });
+    const missing = templateViewsProjectionSchema.parse({
+      refs: {}, mounts: [{ ...mount, status: 'missing_track', diagnostic: 'The source was deleted.' }],
+    });
+    expect(projectDeclarativeTable(payload, missing)).toEqual({ status: 'error', message: 'The source was deleted.' });
+  });
+
   it('validates exclusive bindings and strict display options while accepting view-based widgets', () => {
     const valid = { use: 'builtin:table', from: 'data:holdings', columns: [{ key: 'value', label: 'Value' }] };
     expect(widgetBlockPayloadSchema.parse(valid)).toEqual(valid);

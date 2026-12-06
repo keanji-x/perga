@@ -74,6 +74,10 @@
     {"path": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": false}
   ],
   "declarativeTables": [
+    {"payload": {"use": "builtin:table", "from": "ref:market/0700.HK/history", "columns": [{"key": "last", "label": "Last"}], "summary": {"last": {"from": "ref:market/0700.HK/last"}}}, "valid": true},
+    {"payload": {"use": "builtin:table", "from": "ref:market", "columns": [{"key": "last", "label": "Last"}]}, "valid": true},
+    {"payload": {"use": "builtin:table", "from": "ref:market/../history", "columns": [{"key": "last", "label": "Last"}]}, "valid": false},
+    {"payload": {"use": "builtin:table", "from": "ref:market/history", "columns": [{"key": "last", "label": "Last"}], "summary": {"last": {"from": "ref:market/__proto__"}}}, "valid": false},
     {"payload": {"use": "builtin:table", "from": "dataX", "columns": [{"key": "last", "label": "Last"}]}, "valid": false},
     {"payload": {"use": "builtin:table", "columns": [{"key": "last", "label": "Last", "format": "currency:HKD:2", "markdown": false}], "from": "data:quotes/0700.HK/history", "summary": {"last": {"from": "val:totals/BRK.B/last", "format": "number:1", "sign": "always", "tone": "sign"}}}, "valid": true},
     {"payload": {"use": "builtin:table", "columns": [{"key": "last", "label": "Last", "format": "currency:HKD:2", "markdown": false}], "from": "val:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "summary": {"last": {"from": "val:totals/BRK.B/last", "format": "number:1", "sign": "always", "tone": "sign"}}}, "valid": true},

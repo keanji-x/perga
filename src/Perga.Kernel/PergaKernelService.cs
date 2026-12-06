@@ -94,6 +94,8 @@ public partial interface IPergaKernel : IAsyncDisposable
     Task<FlowCommitResultDto> CommitTrackFlowAsync(string trackId, bool dryRun, long? expectedFlowRev, InteropPrincipal caller,
         CancellationToken ct = default, string? content = null, JsonElement? opsJson = null);
     Task<TrackComputeSnapshot> ReadTrackComputeAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
+    Task<TrackMountsResult> ReadTrackMountsAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
+    Task<TrackMountsResult> SetTrackMountsAsync(string trackId, IReadOnlyList<TrackMountSpecDto> mounts, InteropPrincipal caller, CancellationToken ct = default);
     Task<TrackComputeResult> SetTrackComputeAsync(string trackId, string? code = null,
         bool clear = false, long? expectedComputeRev = null, string? callerSessionId = null,
         CancellationToken ct = default, InteropPrincipal.Session? authorization = null);

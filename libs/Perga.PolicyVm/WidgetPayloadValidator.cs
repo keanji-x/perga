@@ -183,7 +183,7 @@ public static partial class WidgetPayloadValidator
 
     private static bool ValidateTable(JsonElement obj, JsonElement from, out string error)
     {
-        error = "'from' must be a safe val: or data: path of at most 256 characters.";
+        error = "'from' must be a safe val:, data:, or ref: path of at most 256 characters.";
         if (!IsBindingPath(from))
             return false;
 
@@ -243,7 +243,7 @@ public static partial class WidgetPayloadValidator
             return false;
         var path = value.GetString()!;
         var colon = path.IndexOf(':');
-        return colon >= 0 && path[..colon] is ("val" or "data") &&
+        return colon >= 0 && path[..colon] is ("val" or "data" or "ref") &&
             DataPath.TryParseReadablePath(path[(colon + 1)..], out _);
     }
 

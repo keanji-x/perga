@@ -19,6 +19,7 @@ export type InvalidationPlan = Readonly<{
 export type InvalidationContext = Readonly<{
   findTrackOwningCard(cardId: string): string | null;
   memoryTrackIds?(): readonly string[];
+  mountedTrackIds?(sourceTrackId: string): readonly string[];
 }>;
 
 type PlannedPolicy<K extends EventKind = EventKind> = Readonly<{
@@ -58,6 +59,11 @@ function trackSnapshots(trackId: string | null): QueryKey {
   return trackId === null ? eventKeys.trackDetailPrefix() : eventKeys.trackDetail(trackId);
 }
 
+function mountedTrackViews(context: InvalidationContext, sourceTrackId: string): readonly QueryKey[] {
+  return (context.mountedTrackIds?.(sourceTrackId) ?? [])
+    .filter(id => id !== sourceTrackId).map(eventKeys.trackViews);
+}
+
 /** Session metadata lives in the aggregate. Detached stores do not fan out globally. */
 export function conversationInputMetadata(trackId: string | null): readonly QueryKey[] {
   return trackId === null ? [] : [eventKeys.trackDetail(trackId)];
@@ -81,17 +87,19 @@ function policies(): PolicyMap {
     ...((data.scope === 'global' ? context.memoryTrackIds?.() ?? [] : [])
       .filter(id => id !== data.trackId).map(eventKeys.trackDetail)),
   ])),
-'track.updated': plan((event) => result([
+'track.updated': plan((event, context) => result([
     eventKeys.overlaysByKind('track'),
     eventKeys.tracksInArea(event.data.areaId), eventKeys.trackDetail(event.data.id),
     eventKeys.trackViews(event.data.id),
+    ...mountedTrackViews(context, event.data.id),
   ])),
   'track.schedules.updated': plan((event) => result([
     eventKeys.trackViews(event.data.trackId),
   ])),
-  'track.deleted': plan((event) => result(
+  'track.deleted': plan((event, context) => result(
     [
       eventKeys.tracksInArea(event.data.area_id), eventKeys.overlaysByKind('track'),
+      ...mountedTrackViews(context, event.data.id),
     ],
     [eventKeys.trackDetail(event.data.id), eventKeys.trackViews(event.data.id)],
   )),

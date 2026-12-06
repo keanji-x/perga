@@ -480,15 +480,25 @@ public sealed partial class PolicyVm : IPolicyVm
         return ParseJsonObject(serialized.AsString());
     }
 
-    internal static JsValue PrepareSandboxedData(Engine engine, JsonElement data)
+    public const int MaxSandboxDataChars = ResourceBudget.MaxTotalStringChars;
+
+    internal static JsValue PrepareSandboxedData(Engine engine, JsonElement data, bool freeze = false)
     {
         var value = ParseJsJson(engine, NormalizeObjectJson(data).GetRawText());
+        if (freeze && value is ObjectInstance root)
+        {
+            // A literal creates a null-prototype namespace independently of template code.
+            var refsRoot = engine.Evaluate("({ __proto__: null })").AsObject();
+            foreach (var property in root.GetOwnProperties())
+                refsRoot.DefineOwnProperty(property.Key, property.Value);
+            value = refsRoot;
+        }
         var budget = ResourceBudget.Create();
-        HideDataMetadata(value, 0, ref budget);
+        HideDataMetadata(value, freeze ? -1 : 0, ref budget, freeze);
         return value;
     }
 
-    private static void HideDataMetadata(JsValue value, int depth, ref ResourceBudget budget)
+    private static void HideDataMetadata(JsValue value, int depth, ref ResourceBudget budget, bool freeze)
     {
         if (value is not ObjectInstance obj)
             return;
@@ -500,11 +510,17 @@ public sealed partial class PolicyVm : IPolicyVm
             obj.DefineOwnProperty("_meta", new PropertyDescriptor(meta.Value, writable: true, enumerable: false, configurable: true));
 
         // Views can receive kernel projections larger than the persisted template-data budget.
-        foreach (var property in obj.GetOwnProperties())
+        foreach (var property in freeze ? obj.GetOwnProperties().ToArray() : obj.GetOwnProperties())
         {
             budget.CheckTime("sandbox data");
-            HideDataMetadata(property.Value.Value, depth + 1, ref budget);
+            HideDataMetadata(property.Value.Value, depth + 1, ref budget, freeze);
+            if (freeze)
+                obj.DefineOwnProperty(property.Key, new PropertyDescriptor(
+                    property.Value.Value, writable: false, enumerable: property.Value.Enumerable, configurable: false));
         }
+
+        if (freeze)
+            obj.PreventExtensions();
     }
 
     private static JsonElement NormalizeObjectJson(JsonElement value) =>

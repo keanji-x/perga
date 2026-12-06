@@ -619,11 +619,12 @@ internal static class KernelMcpReportSupport
           },
           "kinds": {
             "prose": {
-              "notes": "Write standard Markdown, including native tables, code fences and links. Use [label](perga://val/<path>?fmt=...&sign=...&tone=...) for a computed value or perga://data/<path> for a stored fact. Separate path segments with /. Dots are part of a key. Array indexes are allowed. All query parameters are optional. The label is the fallback text. Format, sign, and tone use the live table options.",
+              "notes": "Write standard Markdown, including native tables, code fences and links. Use [label](perga://val/<path>?fmt=...&sign=...&tone=...) for a computed value, perga://data/<path> for a local fact, or perga://ref/<mount>/<path> for a mounted fact. Separate path segments with /. Dots are part of a key. Array indexes are allowed. All query parameters are optional. The label is the fallback text. Format, sign, and tone use the live table options.",
               "liveValueExamples": [
                 "[Total](perga://val/total?fmt=currency:USD:2&sign=always&tone=sign)",
                 "[Quantity](perga://data/positions/0/quantity?fmt=number:0)",
-                "[Latest quote](perga://data/quotes/0700.HK/last)"
+                "[Latest quote](perga://data/quotes/0700.HK/last)",
+                "[Mounted quote](perga://ref/market/0700.HK/last)"
               ]
             },
             "widget": {
@@ -644,7 +645,7 @@ internal static class KernelMcpReportSupport
                 "builtin:table": {
                   "viewResult": { "columns": [{ "key": "cost", "label": "Cost", "align": "right" }], "rows": [{ "cost": { "text": "$24", "tone": "good", "check": true, "meter": 0.75 } }] },
                   "bindingExample": { "use": "builtin:table", "from": "val:positions", "columns": [{ "key": "symbol", "label": "Symbol" }, { "key": "change", "label": "Change", "align": "right", "format": "currency:USD:2", "sign": "always", "tone": "sign" }], "summary": { "symbol": "Total", "change": { "from": "val:totalChange", "format": "currency:USD:2", "sign": "always", "tone": "sign" } } },
-                  "bindingNotes": "Set from to val:<path> for computed rows or data:<path> for stored rows. Separate path segments with /, e.g. data:quotes/0700.HK/history. Supply 1–12 columns with unique keys, labels, and optional align, format, sign, tone, and boolean markdown. Row cells may be scalars or standard TableCellContent objects as described below. Summary maps column keys to literal strings or objects with from and optional format, sign, and tone. Format accepts currency:<ISO code>[:0–6], percent[:0–6], or number[:0–6]. Sign accepts auto or always. Tone accepts sign, neutral, good, warn, bad, or accent.",
+                  "bindingNotes": "Set from to val:<path> for computed rows, data:<path> for local stored rows, or ref:<mount>/<path> for mounted rows. Separate path segments with /, e.g. ref:market/0700.HK/history. Supply 1–12 columns with unique keys, labels, and optional align, format, sign, tone, and boolean markdown. Row cells may be scalars or standard TableCellContent objects as described below. Summary maps column keys to literal strings or objects with from and optional format, sign, and tone. Format accepts currency:<ISO code>[:0–6], percent[:0–6], or number[:0–6]. Sign accepts auto or always. Tone accepts sign, neutral, good, warn, bad, or accent.",
                   "notes": "Required columns (1–12) and rows (0–100), optional nullable title and summary (strings up to 2048 Unicode code points). Columns have a unique key (1–64 characters, excluding __proto__), label (1–2048 Unicode code points), and optional align (left, right, center). Rows map keys to strings, null, or strict cells with required text and optional tone, code, tag, check, markdown, meter. In inline data, cell strings, text, code, and tag are limited to 2048 Unicode code points. Tone is neutral, good, warn, bad, or accent. Check and markdown are booleans. Meter is null or a finite number from 0 to 1. Missing and null cells display as an em dash. Undeclared row keys are ignored. Inline data uses the viewResult shape."
                 },
                 "builtin:list": {

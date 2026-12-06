@@ -8,7 +8,8 @@ import { flowOutcomeSchema } from '../domain/report-flow.js';
 import { memoryUpdatedPayloadSchema } from '../domain/memory.js';
 import type {
   CreateTrackMailLinkRequest, CreateTrackMailLinkResponseDto, SessionSearchItemDto, SessionSearchPageDto,
-  TrackMailLinkDto, TrackMailLinksResponseDto, TrackOverlayDto,
+  TrackMailLinkDto, TrackMailLinksResponseDto, TrackMountResolutionDto, TrackMountSpecDto, TrackMountsResult,
+  TrackOverlayDto,
 } from './generated/wire.js';
 import type { ApiDecodeFailure, ApiOperation } from './types.js';
 
@@ -66,6 +67,28 @@ export type SystemUpgradeStatusPayload = z.infer<typeof systemUpgradeStatusPaylo
 
 export const accessModeSchema = z.enum(['read_only', 'read_write']);
 export type AccessMode = z.infer<typeof accessModeSchema>;
+
+const trackMountSpecDtoSchema = z.object({
+  name: z.string(),
+  sourceTrackId: z.string(),
+  path: z.string().nullish(),
+}) satisfies z.ZodType<TrackMountSpecDto>;
+
+export const trackMountResolutionDtoSchema = z.object({
+  ...trackMountSpecDtoSchema.shape,
+  status: z.enum(['ready', 'missing_track', 'missing_path', 'error']),
+  sourceTitle: z.string().nullish(),
+  dataRev: z.number().int().nonnegative().nullish(),
+  updatedAtMs: z.number().int().nullish(),
+  sourceClosed: z.boolean(),
+  diagnostic: z.string().nullish(),
+}) satisfies z.ZodType<TrackMountResolutionDto>;
+
+export const trackMountsResultSchema = z.object({
+  ok: z.boolean(),
+  mounts: z.array(trackMountSpecDtoSchema),
+  resolved: z.array(trackMountResolutionDtoSchema),
+}) satisfies z.ZodType<TrackMountsResult>;
 
 export const taskRunStatusSchema = z.enum([
   'draft',

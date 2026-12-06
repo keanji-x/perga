@@ -23,11 +23,12 @@ public sealed partial class TrackActor
             await EnsureMemoryTemplateCoreAsync(ct).ConfigureAwait(false);
         var flow = await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false);
         var facts = BuildViewFactsCore(flow);
+        var mounts = await TrackMountProjection.ResolveAsync(_store, _mounts, ct).ConfigureAwait(false);
         TemplateViewsProjection projection;
         if (_policy is { } policy)
         {
             var templateTrack = await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false);
-            projection = _policyVm.ProjectViews(policy, templateTrack.TemplateInputs, templateTrack.Data, facts);
+            projection = _policyVm.ProjectViews(policy, templateTrack.TemplateInputs, templateTrack.Data, facts, refs: mounts.Refs);
         }
         else
         {
@@ -36,7 +37,10 @@ public sealed partial class TrackActor
                 new Dictionary<string, string>(StringComparer.Ordinal), []);
         }
 
-        var compute = _computeSource is { } source ? EvaluateTrackComputeCore(source, facts) : null;
+        var compute = _computeSource is { } source ? EvaluateTrackComputeCore(source, facts, mounts.Refs) : null;
+        List<TemplateViewDiagnostic> diagnostics = [.. projection.Diagnostics, .. mounts.Diagnostics];
+        if (compute?.Error is { } error)
+            diagnostics.Add(new("$compute", error));
         return projection with
         {
             Data = _track.Data,
@@ -45,9 +49,10 @@ public sealed partial class TrackActor
             Computed = compute?.Computed,
             FlowRev = _track.FlowRev,
             Flow = JsonHelpers.ToElement(flow),
-            Diagnostics = compute?.Error is { } error
-                ? [.. projection.Diagnostics, new("$compute", error)]
-                : projection.Diagnostics
+            Refs = mounts.Refs,
+            SourceTrackIds = mounts.SourceTrackIds,
+            Mounts = mounts.Resolved,
+            Diagnostics = diagnostics
         };
     }
 
@@ -57,7 +62,7 @@ public sealed partial class TrackActor
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
             RequireMcpAuthorizationCore(authorization);
             var compute = _computeSource is { } source
-                ? EvaluateTrackComputeCore(source, BuildViewFactsCore(await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false)))
+                ? await EvaluateMountedComputeCoreAsync(source, ct).ConfigureAwait(false)
                 : null;
             return new TrackComputeSnapshot(_track.ComputeRev, _computeSource, _track.Data, _track.DataRev,
                 compute?.Computed, compute?.Error);
@@ -103,8 +108,7 @@ public sealed partial class TrackActor
         ComputeEvaluationResult? compute = null;
         if (source is not null)
         {
-            var facts = BuildViewFactsCore(await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false));
-            compute = EvaluateTrackComputeCore(source, facts);
+            compute = await EvaluateMountedComputeCoreAsync(source, ct).ConfigureAwait(false);
             if (!compute.Ok)
                 throw KernelException.InvalidArgument($"Compute validation failed: {compute.Error}");
         }
@@ -122,8 +126,15 @@ public sealed partial class TrackActor
     private JsonElement BuildViewFactsCore(FlowProjectionDto flow) =>
         KernelFactsSnapshot.BuildKernelFactsSnapshot(TrackId, _taskCoordinator.Snapshot(), _sessions, flow);
 
-    private ComputeEvaluationResult EvaluateTrackComputeCore(string source, JsonElement facts) =>
-        _policyVm.EvaluateCompute(source, _track.Data, facts, _track.TemplateInputs);
+    private async Task<ComputeEvaluationResult> EvaluateMountedComputeCoreAsync(string source, CancellationToken ct)
+    {
+        var facts = BuildViewFactsCore(await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false));
+        var mounts = await TrackMountProjection.ResolveAsync(_store, _mounts, ct).ConfigureAwait(false);
+        return EvaluateTrackComputeCore(source, facts, mounts.Refs);
+    }
+
+    private ComputeEvaluationResult EvaluateTrackComputeCore(string source, JsonElement facts, JsonElement refs) =>
+        _policyVm.EvaluateCompute(source, _track.Data, facts, _track.TemplateInputs, refs);
 
     public Task<TrackDataPatchResult> PatchTemplateDataAsync(
         JsonElement patch,

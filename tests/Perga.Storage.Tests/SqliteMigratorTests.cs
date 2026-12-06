@@ -163,6 +163,7 @@ public sealed class SqliteMigratorTests
             Assert.Equal("0035_notifiable_turn_watermark_index.sql", migrator.Migrations[34].Name);
             Assert.Equal("0036_track_compute.sql", migrator.Migrations[35].Name);
             Assert.Equal("0037_track_mail_links.sql", migrator.Migrations[36].Name);
+            Assert.Equal("0038_track_mounts.sql", migrator.Migrations[37].Name);
             await migrator.MigrateAsync(dbPath);
 
             // Idempotent re-run on already-initialized v1 database must not create a spurious backup.
@@ -231,6 +232,7 @@ public sealed class SqliteMigratorTests
                 "system_upgrade_receipts",
                 "track_wakes",
                 "track_schedules",
+                "track_mounts",
                 "session_message_steers",
                 "track_media_refs",
                 "execution_targets",

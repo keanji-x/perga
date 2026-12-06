@@ -147,6 +147,72 @@ public sealed class LiveReportPolicyTests
         Assert.Equal(2, computed.GetProperty("count").GetInt32());
     }
 
+    [Fact]
+    public void ComputeAndViewsReceiveDeeplyFrozenMountsWithHiddenMetadata()
+    {
+        const string inspect = """
+            function inspect(data, kernel, inputs, refs) {
+              if (!Object.isFrozen(refs)) throw new Error('Mounts must be frozen.');
+              const market = refs.market;
+              if (!market) return { keys: Object.keys(refs) };
+              let blocked = false;
+              try { market.rows[0].last = 999; } catch { blocked = true; }
+              return { frozen: [refs, market, market.rows, market.rows[0], market._meta].every(Object.isFrozen),
+                keys: Object.keys(market), rowKeys: Object.keys(market.rows[0]),
+                source: market._meta.source, value: market.rows[0].last, blocked };
+            }
+            """;
+        var refs = Json("""{"market":{"rows":[{"last":42,"_meta":{"source":"row"}}],"_meta":{"source":"feed"}}}""");
+        var compute = _vm.EvaluateCompute(inspect + "\nexport default inspect;", Empty, Empty, Empty, refs);
+        Assert.True(compute.Ok, compute.Error);
+        var policy = _vm.Compile(inspect + """
+
+            export default { id: 'mounts', title: 'Mounts', report: { views: { quote: inspect } } };
+            """);
+        var views = _vm.ProjectViews(policy, Empty, Empty, Empty, refs: refs);
+        Assert.Empty(views.Diagnostics);
+        foreach (var result in new[] { compute.Computed!.Value, views.Views["quote"] })
+        {
+            Assert.True(result.GetProperty("frozen").GetBoolean());
+            Assert.True(result.GetProperty("blocked").GetBoolean());
+            Assert.Equal("rows", Assert.Single(result.GetProperty("keys").EnumerateArray()).GetString());
+            Assert.Equal("last", Assert.Single(result.GetProperty("rowKeys").EnumerateArray()).GetString());
+            Assert.Equal("feed", result.GetProperty("source").GetString());
+            Assert.Equal(42, result.GetProperty("value").GetInt32());
+        }
+    }
+
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("""{"toString":{"last":42}}""", false)]
+    public void MountNamespaceOnlyResolvesOwnNames(string json, bool missing)
+    {
+        const string inspect = """
+            function inspect(data, kernel, inputs, refs) {
+              return {
+                prototypeFree: Object.getPrototypeOf(refs) === null,
+                missing: refs.toString === undefined,
+                value: refs.toString?.last ?? null,
+              };
+            }
+            """;
+        var refs = Json(json);
+        var compute = _vm.EvaluateCompute(inspect + "\nexport default inspect;", Empty, Empty, Empty, refs);
+        Assert.True(compute.Ok, compute.Error);
+        var policy = _vm.Compile(inspect + """
+
+            export default { id: 'mounts', title: 'Mounts', report: { views: { quote: inspect } } };
+            """);
+        var views = _vm.ProjectViews(policy, Empty, Empty, Empty, refs: refs);
+        Assert.Empty(views.Diagnostics);
+        foreach (var result in new[] { compute.Computed!.Value, views.Views["quote"] })
+        {
+            Assert.Equal(missing, result.GetProperty("missing").GetBoolean());
+            Assert.True(result.GetProperty("prototypeFree").GetBoolean());
+            Assert.Equal(missing ? (int?)null : 42, result.GetProperty("value").Deserialize<int?>());
+        }
+    }
+
     [Theory]
     [InlineData("export default function (", "JavaScript error")]
     [InlineData("export default () => { throw new Error('broken'); };", "broken")]

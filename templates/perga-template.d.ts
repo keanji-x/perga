@@ -315,9 +315,9 @@ export interface FlowNode {
   canceled?: boolean;
 }
 
-/** A report view receives effective inputs, including defaults, as its third argument. */
+/** A report view receives effective inputs and read-only mounted facts. Missing mounts have no entry. */
 export type TemplateViewFn<TInputs = Record<string, any>, TData = Record<string, any>> =
-  (data: TData, kernel: KernelFactsSnapshot, inputs: Readonly<TInputs>) => unknown;
+  (data: TData, kernel: KernelFactsSnapshot, inputs: Readonly<TInputs>, refs?: Readonly<Record<string, any>>) => unknown;
 
 export interface PergaTemplateSetupResult<TInputs = Record<string, any>, TData = Record<string, any>> {
   /** Core declarations resolved for the Track's inputs. */

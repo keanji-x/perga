@@ -27,7 +27,7 @@ public sealed partial class PergaKernelService
         }
 
         var views = includeTemplateViews && snapshot.Track.TemplateId != MemoryTemplate.Id
-            ? ProjectSnapshotViews(snapshot, report.Blocks)
+            ? await ProjectSnapshotViewsAsync(snapshot, report.Blocks, ct).ConfigureAwait(false)
             : null;
         return new ReportSnapshot(
             report.DocRev,
@@ -38,8 +38,8 @@ public sealed partial class PergaKernelService
             views);
     }
 
-    private IReadOnlyDictionary<string, JsonElement>? ProjectSnapshotViews(
-        TrackAggregateSnapshot snapshot, IReadOnlyList<ReportBlock> blocks)
+    private async Task<IReadOnlyDictionary<string, JsonElement>?> ProjectSnapshotViewsAsync(
+        TrackAggregateSnapshot snapshot, IReadOnlyList<ReportBlock> blocks, CancellationToken ct)
     {
         var names = ReportBlockSelection.GetReferencedViews(blocks);
         if (names.Count == 0 || string.IsNullOrWhiteSpace(snapshot.TemplateSnapshotSource))
@@ -66,7 +66,9 @@ public sealed partial class PergaKernelService
             ReadOnlyDictionary<string, ActiveWatchState>.Empty,
             text => TemplateFlow.Interpolate(text, track.TemplateInputs, policy, _policyVm));
         var facts = KernelFactsSnapshot.BuildKernelFactsSnapshot(track.Id, snapshot.Tasks, sessions, flow);
-        var views = _policyVm.ProjectViews(policy, track.TemplateInputs, track.Data, facts, names).Views;
+        var mounts = await _store.ReadTrackMountsAsync(track.Id, ct).ConfigureAwait(false);
+        var projection = await TrackMountProjection.ResolveAsync(_store, mounts, ct).ConfigureAwait(false);
+        var views = _policyVm.ProjectViews(policy, track.TemplateInputs, track.Data, facts, names, projection.Refs).Views;
         return views.Count > 0 ? views : null;
     }
 }

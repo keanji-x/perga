@@ -46,6 +46,18 @@ describe('invalidation plan behavior', () => {
     });
   });
 
+  it.each(['track.updated', 'track.deleted'])('refreshes dependent report views on %s', (ev) => {
+    const plan = invalidationPlanFor(event({ ev, data: { id: 'hub', areaId: 'a', area_id: 'a' } }), {
+      findTrackOwningCard: () => null,
+      mountedTrackIds: id => id === 'hub' ? ['hub', 'child', 'portfolio'] : [],
+    });
+    expect(plan.invalidate).toContainEqual(['track-views', 'child']);
+    expect(plan.invalidate).toContainEqual(['track-views', 'portfolio']);
+    expect(plan.invalidate.filter(key => key[0] === 'track-views' && key[1] === 'hub'))
+      .toHaveLength(ev === 'track.updated' ? 1 : 0);
+    expect(plan.remove).not.toContainEqual(['track-views', 'child']);
+  });
+
   it('invalidates track-views on report.updated, task.updated, and track.schedules.updated', () => {
     expect(invalidationPlanFor(event({ ev: 'report.updated', data: { track_id: 'w1' } })).invalidate)
       .toEqual([['overlays', 'track'], ['track', 'w1'], ['track-views', 'w1']]);

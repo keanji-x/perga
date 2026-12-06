@@ -20,10 +20,11 @@ export type ReportValueLinkTarget =
   | Readonly<{ valid: false; destination: string }>
   | Readonly<ReportValuePath & { valid: true; destination: string; options: LiveValueOptions }>;
 
-/** A malformed destination under either live-value prefix still belongs to this renderer. */
+/** Malformed destinations under a live-value prefix still belong to this renderer. */
 export function parseReportValueLink(destination: string): ReportValueLinkTarget | null {
   const root = destination.startsWith('perga://val/') ? 'val'
-    : destination.startsWith('perga://data/') ? 'data' : null;
+    : destination.startsWith('perga://data/') ? 'data'
+    : destination.startsWith('perga://ref/') ? 'ref' : null;
   if (root === null) return null;
   const invalid = { valid: false as const, destination };
   if (destination.includes('#')) return invalid;
@@ -48,9 +49,13 @@ export function parseReportValueLink(destination: string): ReportValueLinkTarget
   return options.success ? { valid: true, destination, root, path, options: options.data } : invalid;
 }
 
-type ValueProjection = Pick<TemplateViewsProjection, 'data' | 'computed' | 'diagnostics' | 'dataRev' | 'computeRev'>;
-type FactProvenance = Readonly<{ kind: 'fact'; updatedAt?: string; source?: string }>;
-type ValueProvenance = FactProvenance | Readonly<{ kind: 'snapshot'; dataRev: number; computeRev: number }>;
+type ValueProjection = Pick<TemplateViewsProjection, 'data' | 'computed' | 'diagnostics' | 'dataRev' | 'computeRev'
+  | 'refs' | 'mounts'>;
+type FactMetadata = Readonly<{ updatedAt?: string; source?: string }>;
+type ValueProvenance = Readonly<{ kind: 'fact' } & FactMetadata>
+  | Readonly<{ kind: 'snapshot'; dataRev: number; computeRev: number }>
+  | Readonly<{ kind: 'mount'; mountName: string; sourceTrackId: string; sourceTitle?: string; dataRev?: number;
+    sourceClosed: boolean; updatedAtMs?: number } & FactMetadata>;
 type ValueResolution =
   | Readonly<{ status: 'ready'; rawValue: unknown; provenance: ValueProvenance }>
   | Readonly<{ status: 'missing'; message: string }>
@@ -65,7 +70,7 @@ function ownValue(value: unknown, key: string): unknown {
   return hasOwnValue(value, key) ? value[key] : undefined;
 }
 
-function nearestFactProvenance(data: unknown, keys: readonly string[]): FactProvenance {
+function nearestFactMetadata(data: unknown, keys: readonly string[]): FactMetadata {
   let updatedAt: string | undefined;
   let source: string | undefined;
   let value = data;
@@ -78,7 +83,7 @@ function nearestFactProvenance(data: unknown, keys: readonly string[]): FactProv
     if (depth === keys.length || !hasOwnValue(value, keys[depth])) break;
     value = value[keys[depth]];
   }
-  return { kind: 'fact', updatedAt, source };
+  return { updatedAt, source };
 }
 
 /** Resolve own JSON properties with fact metadata or the revisions of the computed snapshot. */
@@ -89,16 +94,32 @@ export function resolveReportValue(target: ReportValuePath, projection: ValuePro
     const diagnostic = projection.diagnostics.find(({ view }) => view === '$compute');
     if (diagnostic !== undefined) return { status: 'error', message: diagnostic.message };
   }
-  let value = target.root === 'val' ? projection.computed : projection.data;
+  const mount = target.root === 'ref' ? projection.mounts?.find(({ name }) => name === keys[0]) : undefined;
+  if (mount !== undefined && mount.status !== 'ready') {
+    return { status: 'error', message: mount.diagnostic ?? `Mount "${mount.name}" is unavailable.` };
+  }
+  let value = target.root === 'val' ? projection.computed : target.root === 'ref' ? projection.refs : projection.data;
   for (const key of keys) {
     if (!hasOwnValue(value, key)) {
       return { status: 'missing', message: `Value not found at ${target.root}:${target.path}.` };
     }
     value = value[key];
   }
-  const provenance: ValueProvenance = target.root === 'data'
-    ? nearestFactProvenance(projection.data, keys)
-    : { kind: 'snapshot', dataRev: projection.dataRev, computeRev: projection.computeRev };
+  let provenance: ValueProvenance;
+  if (mount !== undefined) {
+    provenance = {
+      kind: 'mount', mountName: mount.name, sourceTrackId: mount.sourceTrackId,
+      sourceTitle: mount.sourceTitle ?? undefined, dataRev: mount.dataRev ?? undefined,
+      sourceClosed: mount.sourceClosed, updatedAtMs: mount.updatedAtMs ?? undefined,
+      ...nearestFactMetadata(ownValue(projection.refs, mount.name), keys.slice(1)),
+    };
+  } else if (target.root === 'data') {
+    provenance = { kind: 'fact', ...nearestFactMetadata(projection.data, keys) };
+  } else if (target.root === 'ref') {
+    return { status: 'missing', message: `Mount "${keys[0]}" was not found.` };
+  } else {
+    provenance = { kind: 'snapshot', dataRev: projection.dataRev, computeRev: projection.computeRev };
+  }
   return { status: 'ready', rawValue: value, provenance };
 }
 

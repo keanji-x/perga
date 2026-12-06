@@ -23,6 +23,10 @@ export function LiveValue({ target, label, body, templateViews }: Readonly<{
     : templateViews;
   const resolved = target.valid && projection !== undefined ? resolveReportValue(target, projection) : undefined;
   const provenance = resolved?.status === 'ready' ? resolved.provenance : undefined;
+  const fact = provenance?.kind === 'fact' || provenance?.kind === 'mount' ? provenance : undefined;
+  const updatedAt = fact?.updatedAt ?? (provenance?.kind === 'mount' && provenance.updatedAtMs !== undefined
+    ? new Date(provenance.updatedAtMs).toUTCString()
+    : undefined);
   const error = !target.valid ? 'Invalid live value reference.'
     : state?.status === 'error' ? state.message
     : resolved?.status === 'ready' ? undefined : resolved?.message;
@@ -54,16 +58,30 @@ export function LiveValue({ target, label, body, templateViews }: Readonly<{
                     <dd>{provenance.computeRev}</dd>
                   </>
                 )}
-                {provenance?.kind === 'fact' && provenance.updatedAt !== undefined && (
+                {provenance?.kind === 'mount' && (
                   <>
-                    <dt>Updated</dt>
-                    <dd>{provenance.updatedAt}</dd>
+                    <dt>Source Track</dt>
+                    <dd>{provenance.sourceTitle ?? provenance.sourceTrackId}</dd>
+                    {provenance.dataRev !== undefined && <>
+                      <dt>Data revision</dt>
+                      <dd>{provenance.dataRev}</dd>
+                    </>}
+                    {provenance.sourceClosed && <>
+                      <dt>Status</dt>
+                      <dd>Source Track closed</dd>
+                    </>}
                   </>
                 )}
-                {provenance?.kind === 'fact' && provenance.source !== undefined && (
+                {updatedAt !== undefined && (
+                  <>
+                    <dt>Updated</dt>
+                    <dd>{updatedAt}</dd>
+                  </>
+                )}
+                {fact?.source !== undefined && (
                   <>
                     <dt>Source</dt>
-                    <dd>{provenance.source}</dd>
+                    <dd>{fact.source}</dd>
                   </>
                 )}
               </>

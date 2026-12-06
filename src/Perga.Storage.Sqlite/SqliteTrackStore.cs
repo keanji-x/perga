@@ -22,6 +22,7 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     private readonly TrackCreationRepository _trackCreationRepository;
     private readonly TrackReadRepository _trackReadRepository;
     private readonly TrackUpdateRepository _trackUpdateRepository;
+    private readonly TrackMountRepository _trackMountRepository;
     private readonly TrackDeletionRepository _trackDeletionRepository;
     private readonly ReportRepository _reportRepository;
     private readonly TaskRepository _taskRepository;
@@ -76,6 +77,7 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         _trackCreationRepository = new TrackCreationRepository(_context, _taskRepository);
         _reportRepository = new ReportRepository(_context);
         _trackUpdateRepository = new TrackUpdateRepository(_context, _taskRepository, _reportRepository);
+        _trackMountRepository = new TrackMountRepository(_context);
         _trackDeletionRepository = new TrackDeletionRepository(_context);
         _terminalRepository = new TerminalRepository(_context);
         _eventRepository = new EventRepository(_context);
@@ -324,6 +326,17 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
 
     public Task UpdateTrackComputeAndEmitAsync(TrackDto track, string? source, EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null) =>
         _trackUpdateRepository.UpdateTrackComputeAndEmitAsync(track, source, evt, ct, beforeWrite);
+
+    public Task<IReadOnlyList<TrackMountSpecDto>> ReadTrackMountsAsync(string trackId, CancellationToken ct) =>
+        _trackMountRepository.ReadAsync(trackId, ct);
+
+    public Task ReplaceTrackMountsAndEmitAsync(TrackDto track, IReadOnlyList<TrackMountSpecDto> mounts,
+        EventEnvelopeDto evt, CancellationToken ct, Func<CancellationToken, Task>? beforeWrite = null) =>
+        _trackMountRepository.ReplaceAndEmitAsync(track, mounts, evt, ct, beforeWrite);
+
+    public Task<IReadOnlyDictionary<string, TrackFactSnapshot>> ReadTrackFactSnapshotsAsync(
+        IReadOnlyList<string> sourceTrackIds, CancellationToken ct) =>
+        _trackMountRepository.ReadFactSnapshotsAsync(sourceTrackIds, ct);
 
     public Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null) =>
         _trackUpdateRepository.UpdateTrackAndEmitAsync(track, evt, ct, writeData, beforeWrite);

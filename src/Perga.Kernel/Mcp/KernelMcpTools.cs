@@ -22,6 +22,8 @@ public static class KernelMcpToolNames
     public const string DataPatch = "data_patch";
     public const string ComputeRead = "compute_read";
     public const string ComputeSet = "compute_set";
+    public const string MountList = "mount_list";
+    public const string MountSet = "mount_set";
     public const string TaskList = "task_list";
     public const string UserAsk = "user_ask";
     public const string MailList = "mail_list";
@@ -67,6 +69,8 @@ public static class KernelMcpToolNames
         DataPatch,
         ComputeRead,
         ComputeSet,
+        MountList,
+        MountSet,
         TaskList,
         UserAsk,
         MailList,
@@ -134,7 +138,7 @@ public static class KernelMcpCatalog
     }
 
     public static bool IsGovernanceOnly(string toolName) => toolName is
-        KernelMcpToolNames.FileOpen or KernelMcpToolNames.ComputeSet or
+        KernelMcpToolNames.FileOpen or KernelMcpToolNames.ComputeSet or KernelMcpToolNames.MountSet or
         KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or
         KernelMcpToolNames.TaskCancel or
         KernelMcpToolNames.SessionCreate or KernelMcpToolNames.SessionUpdate or KernelMcpToolNames.SessionSend or
@@ -154,7 +158,7 @@ public static class KernelMcpCatalog
         KernelMcpToolNames.TaskFail;
 
     public static bool IsLeadOnly(string toolName) => toolName is
-        KernelMcpToolNames.ComputeSet or
+        KernelMcpToolNames.ComputeSet or KernelMcpToolNames.MountSet or
         KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or
         KernelMcpToolNames.TrackSet or KernelMcpToolNames.TemplateUpdateInputs or
         KernelMcpToolNames.SystemUpgradeCheck or KernelMcpToolNames.SystemUpgradeApply or KernelMcpToolNames.SystemUpgradeRollback;
@@ -224,6 +228,18 @@ public static class KernelMcpCatalog
                   "code":{"type":"string","description":"ES module with a default or named compute export."},
                   "clear":{"type":"boolean"},
                   "expectedComputeRev":{"type":"integer","minimum":0}
+                }}
+                """), localWrite),
+            new(KernelMcpToolNames.MountList, "List configured read-only fact mounts and their current resolution.",
+                Schema("""{"type":"object","additionalProperties":false,"properties":{}}"""), readOnlyLocal),
+            new(KernelMcpToolNames.MountSet, "Replace the Track's read-only fact mounts (Track Lead only). Pass an empty array to clear. Use slash-separated paths or omit path to mount all stored facts.",
+                Schema("""
+                {"type":"object","additionalProperties":false,"required":["mounts"],"properties":{
+                  "mounts":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["name","sourceTrackId"],"properties":{
+                    "name":{"type":"string","minLength":1,"maxLength":64},
+                    "sourceTrackId":{"type":"string","minLength":1,"maxLength":128},
+                    "path":{"type":["string","null"],"maxLength":256}
+                  }}}
                 }}
                 """), localWrite),
             new(KernelMcpToolNames.TaskList,
@@ -529,6 +545,16 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.ComputeRead:
                 return JsonHelpers.ToElement(await kernel.ReadTrackComputeAsync(caller.TrackId, ct, authorization).ConfigureAwait(false));
+
+            case KernelMcpToolNames.MountList:
+                RejectUnknownArgs(args, ToolSchema(toolName));
+                return JsonHelpers.ToElement(await kernel.ReadTrackMountsAsync(caller.TrackId, ct, authorization).ConfigureAwait(false));
+
+            case KernelMcpToolNames.MountSet:
+            {
+                var request = ParseToolArgs<TrackMountsRequest>(args, toolName);
+                return JsonHelpers.ToElement(await kernel.SetTrackMountsAsync(caller.TrackId, request.Mounts, authorization, ct).ConfigureAwait(false));
+            }
 
             case KernelMcpToolNames.ComputeSet:
             {

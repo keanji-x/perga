@@ -6155,6 +6155,40 @@
           "flowRev": {
             "type": "integer"
           },
+          "mounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TrackMountResolutionDto"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refs": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceTrackIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "templateId": {
             "type": "string"
           },
@@ -6177,6 +6211,9 @@
           "diagnostics",
           "flow",
           "flowRev",
+          "mounts",
+          "refs",
+          "sourceTrackIds",
           "templateId",
           "views",
           "widgets"
@@ -6780,6 +6817,150 @@
         "required": [
           "links",
           "publicOrigin"
+        ],
+        "type": "object"
+      },
+      "TrackMountResolutionDto": {
+        "properties": {
+          "dataRev": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceClosed": {
+            "type": "boolean"
+          },
+          "sourceTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceTrackId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "missing_track",
+              "missing_path",
+              "error"
+            ],
+            "type": "string"
+          },
+          "updatedAtMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "sourceClosed",
+          "sourceTrackId",
+          "status"
+        ],
+        "type": "object"
+      },
+      "TrackMountSpecDto": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceTrackId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sourceTrackId"
+        ],
+        "type": "object"
+      },
+      "TrackMountsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mounts": {
+            "items": {
+              "$ref": "#/components/schemas/TrackMountSpecDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mounts"
+        ],
+        "type": "object"
+      },
+      "TrackMountsResult": {
+        "properties": {
+          "mounts": {
+            "items": {
+              "$ref": "#/components/schemas/TrackMountSpecDto"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "resolved": {
+            "items": {
+              "$ref": "#/components/schemas/TrackMountResolutionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mounts",
+          "ok",
+          "resolved"
         ],
         "type": "object"
       },
@@ -10897,6 +11078,86 @@
               }
             },
             "description": "HTTP 404"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
+      }
+    },
+    "/api/v1/tracks/{trackId}/mounts": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trackId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackMountsResult"
+                }
+              }
+            },
+            "description": "HTTP 200"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Error mapped by Host exception handling or request guards"
+          }
+        }
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trackId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackMountsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackMountsResult"
+                }
+              }
+            },
+            "description": "HTTP 200"
           },
           "default": {
             "content": {

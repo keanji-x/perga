@@ -381,6 +381,7 @@ public sealed partial class TrackActor : IAsyncDisposable
 
         _track = snapshot.Track;
         _computeSource = snapshot.ComputeSource;
+        _mounts = await _store.ReadTrackMountsAsync(TrackId, ct).ConfigureAwait(false);
         await HydrateMemoryScopeCoreAsync(ct).ConfigureAwait(false);
         _executionTargetId = _track.ExecutionTargetId;
         _reports.Hydrate(snapshot.Report);

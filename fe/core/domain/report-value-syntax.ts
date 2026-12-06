@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EDITORIAL_TONES } from './report-editorial.js';
 
-export type ReportValuePath = Readonly<{ root: 'val' | 'data'; path: string }>;
+export type ReportValuePath = Readonly<{ root: 'val' | 'data' | 'ref'; path: string }>;
 
 export function isSafeReportValueKey(key: string): boolean {
   return key !== '__proto__' && key !== 'prototype' && key !== 'constructor';
@@ -33,7 +33,7 @@ export function parseReportValueBinding(binding: string): ReportValuePath | null
   if (colon === -1) return null;
   const root = binding.slice(0, colon);
   const path = binding.slice(colon + 1);
-  return (root === 'val' || root === 'data') && isReportValuePath(path)
+  return (root === 'val' || root === 'data' || root === 'ref') && isReportValuePath(path)
     ? { root, path }
     : null;
 }
