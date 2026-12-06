@@ -1,82 +1,78 @@
 # Perga
 
-**Move multi-day AI work across Claude Code, Codex, Antigravity, OpenCode, and more out of scrolling chat tabs — living reports, multi-worker flows, enforced cross-model review, mobile PWA Focus inbox, and governed local memory.**
+**Chat drifts. Reports stay.**
 
-[Homepage](https://keanji-x.github.io/perga/) · [Essays](https://keanji-x.github.io/perga/essays/) · [Quickstart](#quickstart) · [Built-in Protocols](#built-in-protocols) · [Documentation](#documentation) · [Releases](https://github.com/keanji-x/perga/releases) · [Discord](https://discord.gg/WfBzhQenQb)
+A local-first, **report-centric** workspace for multi-day AI work. Keep conversations in the side pane while agents maintain a live, versioned, selectable report in the center — backed by zero-token live computation, real isolated workspaces, and the local CLIs you already use.
 
-![Perga desktop workspace and mobile PWA Focus home: living report with custom valuation axis, expectation chronicle, side-pane Lead steering, and mobile triage inbox](docs/assets/hero.png)
+[Homepage & 19s Walkthrough](https://keanji-x.github.io/perga/) · [Essays](https://keanji-x.github.io/perga/essays/) · [Quickstart](#quickstart) · [Optional Protocols](#optional-protocols) · [Documentation](#documentation) · [Releases](https://github.com/keanji-x/perga/releases) · [Discord](https://discord.gg/WfBzhQenQb)
 
-*Desktop workspace (living report with custom widgets, structured data tables, and margin `Lead` steering) alongside the mobile PWA `Focus` inbox (`Needs repair`, unread replies, and running tracks) synced to the same local workspace.*
+![Perga desktop workspace and mobile PWA Focus inbox: living report with structured widgets, side-pane Primary steering, and synced mobile triage feed](docs/assets/hero.png)
 
-Perga moves multi-day and multi-week work — maintaining a repository, driving engineering OKRs, or running ongoing investment research — out of drifting chat tabs. Each goal gets its own isolated **Track**: conversation stays in the side pane while the main view continuously distills a read-only living report backed by kernel-verified facts. Orchestrate parallel workers across the CLIs you already use (**Claude Code, Codex, Antigravity, OpenCode, Kimi, Qwen, Devin, Factory, Grok, CodeBuddy, Qoder**, and more) from a single local SQLite workspace — self-contained packages for **macOS Apple Silicon (`arm64`)** and **Linux `x64`** (no .NET runtime installation required).
+*Desktop workspace (living report with structured widgets and side-pane `Primary` steering) alongside the mobile PWA `Focus` inbox (`Needs repair`, unread replies, and running tracks) synced to the same local SQLite workspace.*
 
-## Key Capabilities
+## Why Report-Centric?
 
-- **Living reports over drifting chat.** Keep conversation in the margin and anchor long-running state in a read-only editorial report combining schema-validated ledgers with non-forgeable kernel facts (task status, actual model, gate exit codes, timestamps). Context limits trigger native compaction or report-anchored epoch handover.
-- **Mobile PWA `Focus` inbox over LAN or Tailscale.** Triage tracks waiting on you (`Needs repair`, pending asks, unread replies, and active runs), read distilled living reports, and steer running agents mid-turn from your phone — no cloud backend or Electron app required.
-- **Multi-worker across backends with shared control.** A single Lead coordinates parallel workers across any supported provider CLI inside the same track. Execution is structurally separated from acceptance, reviews can be enforced on a different model, and humans share the exact same live stream, steering, interrupt, and model controls as the Lead.
-- **Unified flows and zero-token watches.** A lightweight declarative `flow.json` unifies parallel dependencies, `cron`/`at` schedules, declarative child Track spawning (`do.kind: "track"`), and zero-token external probes (`prChecks` or shell commands). Nothing spends tokens while idle; state changes and exceptions wake the Lead to decide next steps.
-- **Governed shared human-AI memory.** Stop choosing between goldfish amnesia and bloated `CLAUDE.md` / auto-memory drift. Store durable knowledge as readable UTF-8 Markdown scoped by **Area** and **Global**, shared across Claude Code, Codex, and ACP. Task sessions can only read, recall, or `memory_propose` — a dedicated **Memory Planner** governs writes with ETag locking and hard byte budgets, plus one-click *Save to Memory* and `@mention` recall in chat.
-- **Real isolated workspaces, local sovereignty.** Isolate tracks via Git worktrees, Jujutsu (`jj`), Linux OverlayFS (shared prewarmed build caches), or remote SSH targets. Terminals run in a native Rust bridge (`perga-term-bridge`), and all state stays in a local SQLite database you own.
+- **Chat threads and terminal grids** work for a 20-minute PR, then bury you in scrolled tool calls by day two.
+- **Shared `SPEC.md` files** bloat for humans and turn into unverifiable checkboxes for models.
+- **Perga separates process from truth.** Every multi-day goal gets its own **Track**: conversations stay in the margin while the center holds a bounded **Living Report** combining verified facts, live computation, and editable prose across days and context resets.
 
-## Built-in Protocols
+## How It Works
 
-Start any track with a single sentence — no upfront template required. Attach a lightweight built-in protocol (27–40 lines) or ask the Lead to author one only when recurring rules and guardrails emerge:
-
-- [`agents-delivery`](templates/agents-delivery) — Zero-schema delivery protocol: `builtin:flow` orchestration, enforced read-write verification gates, and enforced read-only cross-model review routing.
-- [`okr-loop`](templates/okr-loop) — Stable Objective, four-column KR ledger (`builtin:table`) with kernel-stamped updates, daily `cron` metric collection, enforced triage routing, and `builtin:flow` tracking.
-- [`equity-research`](templates/equity-research) — Frameless valuation range axis, event expectation timeline (`builtin:list`), evergreen thesis notes, weekly `cron` valuation refresh, on-demand `at` event checks, and enforced cross-model review routing.
-- [`memory`](src/Perga.Kernel/Templates/Memory) — Dedicated Memory Planner track layout for managing pinned rules, topic index entries, and maintenance flows across an Area or Global scope.
+- **Living reports, zero boilerplate.** Start any Track with a single sentence—no upfront template required. Agents author clean Markdown alongside inline editorial widgets (`builtin:metrics`, `builtin:scale`, `builtin:table`, `builtin:list`), every block keeps full revision history, and you can open fresh side conversations around the same report without polluting the working agent's context.
+- **Select to steer (`PergaRef`).** Highlight any passage in a living report or workspace file to comment inline and send structured references straight back to the conversation—like editorial review instead of re-explaining context in chat.
+- **Zero-token live data & `compute(data)`.** Declarative `flow.json` watches (`prChecks`, `cron`/`at`, or shell commands) write fresh JSON facts into `tracks.data` at zero LLM token cost. A sandboxed ES2022 `compute(data)` function derives metrics and updates `perga://val/...` bindings across prose, Markdown tables, and widgets automatically—waking the agent only when state changes or needs attention.
+- **Built to run for weeks on your machine.** Drives the local CLIs you already use (**Claude Code, Codex, Antigravity, OpenCode, DeepSeek Harness, Kimi, Qwen, Devin, Factory, Grok, CodeBuddy, Qoder**, and more) inside isolated workspaces (Git worktrees, Jujutsu `jj`, Linux OverlayFS shared build caches, or remote SSH). Enforces read-only cross-model reviews, governs cross-CLI Markdown memory via a dedicated Memory Planner (ETag locking + byte budgets), and syncs to a mobile PWA `Focus` inbox over LAN or Tailscale. Everything stays in one local SQLite database—zero cloud backend, zero telemetry.
 
 ## Quickstart
 
 ### Prerequisites
 
-- **No .NET runtime required** — release archives are self-contained packages for macOS Apple Silicon (`arm64`) and Linux `x64` (including Windows WSL2), bundling the Host, native Rust terminal bridge, multi-backend agent bridge, and web interface.
+- **No .NET runtime required** — release archives are self-contained packages for **macOS Apple Silicon (`arm64`)** and **Linux `x64`** (including Windows WSL2), bundling the Host, native Rust terminal bridge (`perga-term-bridge`), multi-backend OAR agent bridge, and web interface.
 - **Node.js 24 or later** for the bundled OAR agent bridge.
-- At least one configured provider CLI you already use, such as `claude`, `codex`, Antigravity (`agy` standalone CLI `>= 1.5.0` via `curl -fsSL https://antigravity.google/cli/install.sh | bash`, not just the IDE app), `opencode`, `kimi`, `qwen`, `devin`, or `grok`.
+- **At least one local provider CLI** you already use, such as `claude`, `codex`, `agy`, `opencode`, `dsh`, `kimi`, `qwen`, `devin`, or `grok`.
 
-To use **DeepSeek Harness (DSH)**, install `dsh` 0.2.1-rc.5 or later and configure its model credentials on the Perga Host. Perga discovers `dsh` on the local `PATH` and marks it available when DSH reports an enabled model. Set `Perga:ProviderExecutables:dsh` to use a different executable path. DSH sessions use OAR's full-access default and run with the execution account's filesystem permissions. Perga disables DSH's optional session event-log upload when opening or resuming a session.
+<details>
+<summary>Provider CLI notes (Antigravity standalone CLI, DeepSeek Harness)</summary>
 
-If DSH is your default provider, choose a different default in **Settings › Planners** before downgrading to a build that supports planner settings but predates built-in DSH discovery.
+<br>
 
-### One-line install (macOS Apple Silicon & Linux x64)
+- **Antigravity (`agy`)**: Install the standalone CLI `>= 1.5.0` via `curl -fsSL https://antigravity.google/cli/install.sh | bash` (not just the IDE app).
+- **DeepSeek Harness (`dsh`)**: Install `dsh` `0.2.1-rc.5` or later and configure its model credentials on the Perga Host. Perga discovers `dsh` on the local `PATH` and marks it available when DSH reports an enabled model. Set `Perga:ProviderExecutables:dsh` to use a different executable path. DSH sessions use OAR's full-access default and run with the execution account's filesystem permissions. Perga disables DSH's optional session event-log upload when opening or resuming a session. If DSH is your default provider, choose a different default in **Settings › Planners** before downgrading to a build that supports planner settings but predates built-in DSH discovery.
+
+</details>
+
+### Install and launch
 
 ```sh
 curl -fsSL https://keanji-x.github.io/perga/install.sh | bash
-```
-
-The installer verifies the archive's SHA-256 checksum, installs to `~/.local/share/perga-app`, and writes the `perga` launcher to `~/.local/bin`. Set `PERGA_VERSION=v0.1.1` to pin a release, or `PERGA_INSTALL_DIR`, `PERGA_BIN_DIR`, `PERGA_DATA_DIR`, and `PERGA_DB_PATH` to choose locations.
-
-```sh
 perga
 ```
 
-Perga starts in the background and opens your browser directly into your local workspace on macOS and Linux desktops — no username or password required on `127.0.0.1` (secured by a local `0600` launch token exchanged for an `HttpOnly` cookie). If the browser doesn't open automatically, run `perga open` or visit the address printed by `perga` (default `http://127.0.0.1:4041/`).
+The installer verifies the archive's SHA-256 checksum, installs to `~/.local/share/perga-app`, and writes the `perga` launcher to `~/.local/bin`. Set `PERGA_VERSION=v0.1.6` to pin a release, or `PERGA_INSTALL_DIR`, `PERGA_BIN_DIR`, `PERGA_DATA_DIR`, and `PERGA_DB_PATH` to choose locations.
+
+`perga` starts in the background and opens your browser directly into your local workspace on macOS and Linux desktops — no username or password required on `127.0.0.1` (secured by a local `0600` launch token exchanged for an `HttpOnly` cookie). If the browser doesn't open automatically, run `perga open` or visit the address printed by `perga` (default `http://127.0.0.1:4041/`).
 
 When you want password protection for LAN, Tailscale, or mobile PWA access, set up your local owner account anytime from the bottom-left user menu (**Settings › Account**), start with `perga --require-auth` for the first-run Web setup page, or run `perga auth init-owner --username owner` (add `--password-stdin` for scripts or headless servers).
 
 The web app is installable as a PWA, and the Host starts the bundled native terminal bridge automatically when needed.
 
-### Background commands
+### Daily commands
 
 ```sh
-perga status             # show the running instance and its URL, PID, and paths
+# Background lifecycle
+perga status             # show the running instance, URL, PID, and paths
 perga logs -f            # follow the background log
 perga stop               # stop the background instance
 perga restart            # restart with the same Host arguments
 perga open               # open the running instance in your browser
 perga --foreground       # run in this terminal (also perga serve)
 perga --no-open          # start without opening a browser
-```
 
-### Upgrade, diagnostics, and uninstall
-
-```sh
+# Upgrade, diagnostics, and uninstall
 perga version            # installed version, install and data directories
 perga doctor             # package files, Node.js 24+, database, and provider CLIs
 perga doctor --deep      # probe provider CLI versions, sign-in status, and models
-perga upgrade            # latest release; or `perga upgrade v0.1.1`
+perga upgrade            # latest release; or `perga upgrade v0.1.6` (also in Settings › About)
 perga uninstall          # remove the package and launcher; data in PERGA_DATA_DIR is kept
 ```
 
@@ -175,22 +171,33 @@ For Linux-specific systemd user-unit deployment and hot upgrades, see [managed i
 
 </details>
 
+## Optional Protocols
+
+You don't need a template to use Perga—plain Tracks already support inline editorial widgets, live variables, `compute(data)`, and declarative flows. When recurring rules, schemas, or review gates emerge (in software engineering or beyond), attach a lightweight built-in protocol (27–40 lines) or ask the agent to author one:
+
+- [`agents-delivery`](templates/agents-delivery) — Zero-schema engineering delivery: `builtin:flow` orchestration, enforced read-write verification gates, and enforced read-only cross-model review routing.
+- [`okr-loop`](templates/okr-loop) — Stable Objective, four-column KR ledger (`builtin:table`) with kernel-stamped updates, daily `cron` metric collection, enforced triage routing, and `builtin:flow` tracking.
+- [`equity-research`](templates/equity-research) — Frameless valuation range axis, event expectation timeline (`builtin:list`), evergreen thesis notes, weekly `cron` valuation refresh, on-demand `at` event checks, and enforced cross-model review routing.
+- [`memory`](src/Perga.Kernel/Templates/Memory) — Dedicated Memory Planner track layout for managing pinned rules, topic index entries, and maintenance flows across an Area or Global scope.
+
 ## Documentation
 
 ### Product & Essays
+- [Stop Scrolling Chat Logs: Why I Built a Report-Centric Agent Harness](docs/essays/03-why-report-centric.md) ([web](https://keanji-x.github.io/perga/essays/why-report-centric.html)) — Why the human–AI medium must be bounded, why specs drift, and Perga's report primitives
 - [Why I Rewrote a 966k-Line AI-Built Rust Codebase in C#](docs/essays/01-rust-to-csharp-deleting-ai-slop.md) ([web](https://keanji-x.github.io/perga/essays/rust-to-csharp.html)) — Reversibility, parallel worktree build tax, and three workflow rules for AI-assisted coding
-- [Stop Scrolling Chat Logs: Why I Built a Report-Centric Agent Harness](docs/essays/03-why-report-centric.md) ([web](https://keanji-x.github.io/perga/essays/why-report-centric.html)) — Why the human–AI medium must be bounded, why specs drift, and Perga's three report primitives
 - [Vision and Fundamental Tensions (EN)](docs/product/vision.en.md) ([中文](docs/product/vision.md)) — Core premise, four orthogonal tensions, AI vs. human organizational asymmetries, and long-term vision
-- [Product Design and Prioritized Pain Points](docs/product/design.md) — Concrete `P0`–`P3` pain points, minimal solutions, deliberate trade-offs, deferred scope, and paradigm comparison
-- [Scenario Overview](docs/product/scenarios/README.md) — Progressive complexity across `agents-delivery`, `okr-loop`, and `equity-research`
-- [Software Development Scenarios](docs/product/scenarios/software-development.md) — Bottom-up user flows across 6 engineering scenarios (bug fixing, features, RFC design, module maintenance, ops, and refactoring), commonalities, differences, and design questions
+- [Product Design and Prioritized Pain Points](docs/product/design.md) — Concrete `P0`–`P3` pain points, minimal solutions, deliberate trade-offs, and paradigm comparison
+- [Scenario Overview](docs/product/scenarios/README.md) & [Software Development Scenarios](docs/product/scenarios/software-development.md) — Progressive workflows from ad-hoc tracks to multi-worker protocols
 
-### Architecture & Operations
+### Architecture, Evals & Operations
 - [Architecture Reference](DESIGN.md) — 18-project .NET topology, dependency matrix, core modules, and contracts
+- [Live Report Variables & Compute](docs/design/live-report-variables-and-compute.md) — Zero-token Flow data routing, sandboxed Jint `compute(data)`, and `perga://val` declarative bindings
 - [Unified Track Flow Architecture](docs/design/unified-track-flow-architecture.md) — Declarative `flow.json` engine and read-only `builtin:flow` projection
 - [Template Architecture](docs/design/template-architecture.md) — Composable template layers, report widgets, and schema-validated data
+- [Behavioral A/B Evals](evals/README.md) — Standalone, zero-dependency evaluation harness with offline 0-token `trace.json` replay
 - [Linux OverlayFS Workspaces](docs/track-overlayfs.md) — Prewarmed build cache sharing and namespace mount setup
 - [Self-Hosted Installation & Hot Upgrades](docs/design/install-and-upgrade.md) — Dual systemd user services and zero-downtime upgrades
+- [Contributing Guide](CONTRIBUTING.md) — Development setup, review tiers, and PR checklist
 
 <details>
 <summary>CI and Releases (maintainers)</summary>
@@ -199,13 +206,13 @@ For Linux-specific systemd user-unit deployment and hot upgrades, see [managed i
 
 Pushes to `main`, pull requests targeting `main`, and manual runs of **CI and release** run the .NET, Rust, OAR, and frontend checks. Chromium tests run in a separate advisory job. Linux `x64` uses the tested static musl terminal bridge and verifies the self-contained package without an external .NET runtime installed. The macOS `arm64` runner builds and tests its native self-contained package and bridge.
 
-Actions uploads `perga-linux-x64` and `perga-darwin-arm64`, each stamped with a `VERSION` file. Pushing a `vX.Y.Z` tag (for example `v0.1.1`) publishes both verified self-contained archives, their SHA-256 checksums, and `install.sh` to GitHub Releases, with install, pin, and upgrade commands at the top of the notes. A `vX.Y.Z-*` tag (for example `v0.2.0-rc.1`) publishes a prerelease, which `latest` installs skip.
+Actions uploads `perga-linux-x64` and `perga-darwin-arm64`, each stamped with a `VERSION` file. Pushing a `vX.Y.Z` tag (for example `v0.1.6`) publishes both verified self-contained archives, their SHA-256 checksums, and `install.sh` to GitHub Releases, with install, pin, and upgrade commands at the top of the notes. A `vX.Y.Z-*` tag (for example `v0.2.0-rc.1`) publishes a prerelease, which `latest` installs skip.
 
 Maintainers cut a release from `main` with `tools/release.sh`. It checks the tag, a clean tree, `HEAD == origin/main`, that the tag is new locally and on `origin`, and that CI passed for `HEAD`. It is a dry run unless you pass `--push`:
 
 ```sh
-bash tools/release.sh v0.1.1          # checks only
-bash tools/release.sh v0.1.1 --push   # create and push the annotated tag
+bash tools/release.sh v0.1.6          # checks only
+bash tools/release.sh v0.1.6 --push   # create and push the annotated tag
 ```
 
 </details>
