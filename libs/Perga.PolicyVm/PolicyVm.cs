@@ -189,7 +189,8 @@ public sealed partial class PolicyVm : IPolicyVm
         return System.Text.Json.JsonSerializer.SerializeToElement(fields);
     }
 
-    private static Engine CreateSandboxedEngine(int timeoutMs = ExecutionTimeoutMs, TemplateBundle? bundle = null)
+    private static Engine CreateSandboxedEngine(int timeoutMs = ExecutionTimeoutMs, TemplateBundle? bundle = null,
+        CancellationToken ct = default)
     {
         var engine = new Engine(options =>
         {
@@ -197,6 +198,8 @@ public sealed partial class PolicyVm : IPolicyVm
             options.LimitMemory(MaxMemoryBytes);
             options.MaxStatements(MaxStatementBudget);
             options.TimeoutInterval(TimeSpan.FromMilliseconds(timeoutMs));
+            if (ct.CanBeCanceled)
+                options.CancellationToken(ct);
             options.LimitRecursion(MaxRecursionDepth);
             options.Interop.Enabled = false;
             options.Interop.AllowGetType = false;

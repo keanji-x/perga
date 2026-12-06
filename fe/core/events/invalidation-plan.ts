@@ -93,8 +93,9 @@ function policies(): PolicyMap {
     eventKeys.trackViews(event.data.id),
     ...mountedTrackViews(context, event.data.id),
   ])),
-  'track.schedules.updated': plan((event) => result([
+  'track.schedules.updated': plan((event, context) => result([
     eventKeys.trackViews(event.data.trackId),
+    ...mountedTrackViews(context, event.data.trackId),
   ])),
   'track.deleted': plan((event, context) => result(
     [
@@ -109,10 +110,11 @@ function policies(): PolicyMap {
       ? [eventKeys.trackDetail(event.data.track_id), eventKeys.trackViews(event.data.track_id)]
       : [eventKeys.trackDetailPrefix(), eventKeys.trackViewsPrefix()]),
   ])),
-'task.updated': plan((event) => result([
+'task.updated': plan((event, context) => result([
     eventKeys.overlaysByKind('track'),
     ...(event.data.track_id
-      ? [eventKeys.trackDetail(event.data.track_id), eventKeys.trackViews(event.data.track_id)]
+      ? [eventKeys.trackDetail(event.data.track_id), eventKeys.trackViews(event.data.track_id),
+        ...mountedTrackViews(context, event.data.track_id)]
       : [eventKeys.trackDetailPrefix(), eventKeys.trackViewsPrefix()]),
   ])),
 'system.upgrade_result': noop('The upgrade store consumes receipts independently of query caches.'),
@@ -120,11 +122,12 @@ function policies(): PolicyMap {
   'workspace.file_open_requested': noop('Track routes consume the transient open request independently of query caches.'),
 'session.runtime_status': plan((event) => result([eventKeys.plannerRun(event.data.sessionId)])),
 'session.task_progress': plan((event) => result([eventKeys.plannerRun(event.data.sessionId)])),
-'session.updated': plan((event) => {
+'session.updated': plan((event, context) => {
     const sessionId = event.data.session?.id;
     return result([
       eventKeys.overlaysByKind('track'),
       trackSnapshots(event.data.track_id ?? null),
+      ...(event.data.track_id ? mountedTrackViews(context, event.data.track_id) : []),
       ...(sessionId ? [eventKeys.plannerRun(sessionId), eventKeys.transcript(sessionId)] : []),
     ]);
   }),

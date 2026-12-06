@@ -109,6 +109,29 @@ describe('EventBridge contracts', () => {
     }
   });
 
+  it.each([
+    { ev: 'task.updated', data: { track_id: 'publisher' } },
+    { ev: 'track.schedules.updated', data: { trackId: 'publisher' } },
+    { ev: 'session.updated', data: { track_id: 'publisher', session: { id: 'session' } } },
+  ])('refreshes mounted consumer views after $ev on the publisher', async (event) => {
+    const { stream, emit } = fakeStream();
+    const client = new QueryClient();
+    const queryKey = trackViews('consumer');
+    const queryFn = vi.fn().mockResolvedValueOnce({ sourceTrackIds: ['publisher'], refs: { total: 1 } })
+      .mockResolvedValue({ sourceTrackIds: ['publisher'], refs: { total: 2 } });
+    const observer = new QueryObserver(client, { queryKey, queryFn, staleTime: Infinity });
+    const unsubscribe = observer.subscribe(() => undefined);
+    render(<EventBridge client={client} stream={stream} syncEventVersion={1} dbInstanceId="db" cursor={memoryCursor()} />);
+    try {
+      await waitFor(() => expect(client.getQueryData(queryKey)).toMatchObject({ refs: { total: 1 } }));
+      emit(eventFrame(1, event));
+      await waitFor(() => expect(client.getQueryData(queryKey)).toMatchObject({ refs: { total: 2 } }));
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('refreshes only the affected Area memory and refreshes inherited counts on a Global change', async () => {
     const { stream, emit } = fakeStream();
     const client = new QueryClient();

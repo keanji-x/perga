@@ -164,6 +164,7 @@ public sealed class SqliteMigratorTests
             Assert.Equal("0036_track_compute.sql", migrator.Migrations[35].Name);
             Assert.Equal("0037_track_mail_links.sql", migrator.Migrations[36].Name);
             Assert.Equal("0038_track_mounts.sql", migrator.Migrations[37].Name);
+            Assert.Equal("0039_track_mount_source.sql", migrator.Migrations[38].Name);
             await migrator.MigrateAsync(dbPath);
 
             // Idempotent re-run on already-initialized v1 database must not create a spurious backup.
@@ -179,6 +180,8 @@ public sealed class SqliteMigratorTests
             await conn.OpenAsync();
 
             Assert.Equal(SqliteMigrator.CurrentSchemaVersion, await conn.ExecuteScalarAsync<long>("SELECT MAX(version) FROM schema_migrations;"));
+            Assert.Equal("'data'", await conn.ExecuteScalarAsync<string>(
+                "SELECT dflt_value FROM pragma_table_info('track_mounts') WHERE name = 'source';"));
             Assert.Equal(1L, await conn.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM pragma_table_info('tracks') WHERE name = 'origin_track_id';"));
             Assert.Equal(1L, await conn.ExecuteScalarAsync<long>("SELECT partial FROM pragma_index_list('tracks') WHERE name = 'idx_tracks_origin';"));
             Assert.Equal(1L, await conn.ExecuteScalarAsync<long>("SELECT partial FROM pragma_index_list('session_items') WHERE name = 'idx_items_session_assistant_latest';"));

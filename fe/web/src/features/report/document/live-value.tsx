@@ -24,6 +24,7 @@ export function LiveValue({ target, label, body, templateViews }: Readonly<{
   const resolved = target.valid && projection !== undefined ? resolveReportValue(target, projection) : undefined;
   const provenance = resolved?.status === 'ready' ? resolved.provenance : undefined;
   const fact = provenance?.kind === 'fact' || provenance?.kind === 'mount' ? provenance : undefined;
+  const factSource = provenance?.kind === 'mount' ? provenance.factSource : fact?.source;
   const updatedAt = fact?.updatedAt ?? (provenance?.kind === 'mount' && provenance.updatedAtMs !== undefined
     ? new Date(provenance.updatedAtMs).toUTCString()
     : undefined);
@@ -66,6 +67,10 @@ export function LiveValue({ target, label, body, templateViews }: Readonly<{
                       <dt>Data revision</dt>
                       <dd>{provenance.dataRev}</dd>
                     </>}
+                    {provenance.source === 'val' && provenance.computeRev !== undefined && <>
+                      <dt>Compute revision</dt>
+                      <dd>{provenance.computeRev}</dd>
+                    </>}
                     {provenance.sourceClosed && <>
                       <dt>Status</dt>
                       <dd>Source Track closed</dd>
@@ -78,10 +83,10 @@ export function LiveValue({ target, label, body, templateViews }: Readonly<{
                     <dd>{updatedAt}</dd>
                   </>
                 )}
-                {fact?.source !== undefined && (
+                {factSource !== undefined && (
                   <>
                     <dt>Source</dt>
-                    <dd>{fact.source}</dd>
+                    <dd>{factSource}</dd>
                   </>
                 )}
               </>

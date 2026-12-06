@@ -2,8 +2,6 @@ using System.Collections.ObjectModel;
 using System.Data.Common;
 using System.Text.Json;
 using Perga.Contracts;
-using Perga.Kernel.Flow;
-using Perga.Kernel.Ports;
 using Perga.Kernel.Templates;
 using Perga.PolicyVm;
 using Perga.ReportDoc;
@@ -29,7 +27,7 @@ public sealed partial class PergaKernelService
 
         var track = snapshot.Track;
         var hasWidgets = report.Blocks.Any(block => block.Kind == ReportBlockKind.Widget);
-        var policy = hasWidgets ? LoadSnapshotPolicy(snapshot) : null;
+        var policy = hasWidgets ? TrackSnapshotFacts.LoadPolicy(Templates, snapshot) : null;
         List<ReportLiveValueDiagnostics.Binding> bindings = [];
         var diagnostics = ReportWidgetValidator.Diagnose(report, policy, _policyVm, track.TemplateInputs, liveBindings: bindings);
 
@@ -47,10 +45,16 @@ public sealed partial class PergaKernelService
             try
             {
                 var mounts = await _store.ReadTrackMountsAsync(track.Id, ct).ConfigureAwait(false);
-                var mounted = await TrackMountProjection.ResolveAsync(_store, mounts, ct).ConfigureAwait(false);
-                var facts = needsFacts
-                    ? await BuildSnapshotFactsAsync(snapshot, hasWidgets ? policy : LoadSnapshotPolicy(snapshot), ct).ConfigureAwait(false)
-                    : default;
+                var mounted = await TrackMountProjection.ResolveAsync(_store, track.Id, mounts, _policyVm, ct).ConfigureAwait(false);
+                JsonElement facts = default;
+                if (needsFacts)
+                {
+                    var schedules = _store.TrackSchedules is { } scheduleStore
+                        ? await scheduleStore.ListForTrackAsync(track.Id, includeTerminal: true, ct).ConfigureAwait(false)
+                        : [];
+                    facts = TrackSnapshotFacts.Build(track, snapshot.Tasks, snapshot.Sessions, schedules,
+                        hasWidgets ? policy : TrackSnapshotFacts.LoadPolicy(Templates, snapshot), _policyVm, ct);
+                }
                 var views = needsViews
                     ? _policyVm.ProjectViews(policy!, track.TemplateInputs, track.Data, facts, viewNames, mounted.Refs).Views
                     : ReadOnlyDictionary<string, JsonElement>.Empty;
@@ -79,38 +83,5 @@ public sealed partial class PergaKernelService
             diagnostics,
             track.TemplateId is not null || track.DataRev > 0 ? track.DataRev : null,
             projection is { Views.Count: > 0 } ? projection.Views : null);
-    }
-
-    private CompiledPolicy? LoadSnapshotPolicy(TrackAggregateSnapshot snapshot)
-    {
-        if (string.IsNullOrWhiteSpace(snapshot.TemplateSnapshotSource))
-            return null;
-
-        try
-        {
-            return Templates.GetOrCompileSnapshot(snapshot.TemplateSnapshotSource);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // The report remains readable if the stored template cannot be loaded.
-            System.Diagnostics.Trace.TraceWarning("Could not load report template for Track {0}: {1}", snapshot.Track.Id, ex.Message);
-            return null;
-        }
-    }
-
-    private async Task<JsonElement> BuildSnapshotFactsAsync(
-        TrackAggregateSnapshot snapshot, CompiledPolicy? policy, CancellationToken ct)
-    {
-        var track = snapshot.Track;
-        var sessions = snapshot.Sessions.ToDictionary(session => session.Id,
-            session => session with { IsLead = session.Id == track.LeadSessionId }, StringComparer.Ordinal);
-        var spec = TrackFlowParser.ParsePersisted(track.FlowSpecJson, track.FlowRev);
-        var schedules = _store.TrackSchedules is { } scheduleStore
-            ? await scheduleStore.ListForTrackAsync(track.Id, includeTerminal: true, ct).ConfigureAwait(false)
-            : [];
-        var flow = TrackFlowProjector.BuildProjection(spec, filePath: null, snapshot.Tasks, sessions, schedules,
-            ReadOnlyDictionary<string, ActiveWatchState>.Empty,
-            text => TemplateFlow.Interpolate(text, track.TemplateInputs, policy, _policyVm));
-        return KernelFactsSnapshot.BuildKernelFactsSnapshot(track.Id, snapshot.Tasks, sessions, flow);
     }
 }

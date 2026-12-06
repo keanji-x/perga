@@ -55,7 +55,8 @@ type FactMetadata = Readonly<{ updatedAt?: string; source?: string }>;
 type ValueProvenance = Readonly<{ kind: 'fact' } & FactMetadata>
   | Readonly<{ kind: 'snapshot'; dataRev: number; computeRev: number }>
   | Readonly<{ kind: 'mount'; mountName: string; sourceTrackId: string; sourceTitle?: string; dataRev?: number;
-    sourceClosed: boolean; updatedAtMs?: number } & FactMetadata>;
+    source: 'data' | 'val'; computeRev?: number; sourceClosed: boolean; updatedAtMs?: number;
+    updatedAt?: string; factSource?: string }>;
 type ValueResolution =
   | Readonly<{ status: 'ready'; rawValue: unknown; provenance: ValueProvenance }>
   | Readonly<{ status: 'missing'; message: string }>
@@ -107,11 +108,13 @@ export function resolveReportValue(target: ReportValuePath, projection: ValuePro
   }
   let provenance: ValueProvenance;
   if (mount !== undefined) {
+    const { updatedAt, source: factSource } = nearestFactMetadata(ownValue(projection.refs, mount.name), keys.slice(1));
     provenance = {
       kind: 'mount', mountName: mount.name, sourceTrackId: mount.sourceTrackId,
       sourceTitle: mount.sourceTitle ?? undefined, dataRev: mount.dataRev ?? undefined,
+      source: mount.source, computeRev: mount.computeRev ?? undefined,
       sourceClosed: mount.sourceClosed, updatedAtMs: mount.updatedAtMs ?? undefined,
-      ...nearestFactMetadata(ownValue(projection.refs, mount.name), keys.slice(1)),
+      updatedAt, factSource,
     };
   } else if (target.root === 'data') {
     provenance = { kind: 'fact', ...nearestFactMetadata(projection.data, keys) };

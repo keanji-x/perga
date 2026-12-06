@@ -12,12 +12,13 @@ import { EventBridge } from './event-bridge.tsx';
 
 afterEach(cleanup);
 
-it('refreshes mounted live values and open popovers after source Track events', async () => {
+it('refreshes a derived mount and its open popover after transitive Track events', async () => {
   const client = new QueryClient();
-  const mount = { name: 'market', sourceTrackId: 'hub', sourceTitle: 'Market Hub', status: 'ready', sourceClosed: false };
-  const sourceTrackIds = ['hub'];
+  const mount = { name: 'market', sourceTrackId: 'portfolio', sourceTitle: 'Portfolio', source: 'val', status: 'ready',
+    sourceClosed: true, dataRev: 1, computeRev: 3 };
+  const sourceTrackIds = ['hub', 'portfolio'];
   let latest: unknown = {
-    sourceTrackIds, mounts: [{ ...mount, dataRev: 1 }],
+    sourceTrackIds, mounts: [mount],
     refs: { market: { last: 42, _meta: { updatedAt: '2026-12-05T10:00:00Z', source: 'Quote feed' } } },
   };
   let sink: EventStreamSink | undefined;
@@ -42,23 +43,27 @@ it('refreshes mounted live values and open popovers after source Track events', 
   </QueryClientProvider>);
   await userEvent.click(await screen.findByRole('button', { name: 'Quote: $42.00' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Quote' }));
-  expect(dialog.getByText('Market Hub')).toBeTruthy();
+  expect(dialog.getByText('Portfolio')).toBeTruthy();
   expect(dialog.getByText('Data revision').nextElementSibling?.textContent).toBe('1');
+  expect(dialog.getByText('Compute revision').nextElementSibling?.textContent).toBe('3');
   expect(dialog.getByText('2026-12-05T10:00:00Z')).toBeTruthy();
   expect(dialog.getByText('Quote feed')).toBeTruthy();
 
-  latest = { sourceTrackIds, mounts: [{ ...mount, dataRev: 2, sourceClosed: true }], refs: { market: { last: 61 } } };
+  latest = { sourceTrackIds, mounts: [mount], refs: { market: { last: 61 } } };
   if (sink === undefined) throw new Error('Report event stream did not start');
   const data = trackUpdatedPayloadSchema.parse({ id: 'hub', areaId: 'source-area', createdAtMs: 0, updatedAtMs: 1 });
   sink.frame({ type: 'event', event: { ev: 'track.updated', data },
     meta: { id: 1, eventVersion: 1 } });
   await screen.findByRole('button', { name: 'Quote: $61.00' });
-  expect(dialog.getByText('Data revision').nextElementSibling?.textContent).toBe('2');
+  expect(dialog.getByText('Data revision').nextElementSibling?.textContent).toBe('1');
+  expect(dialog.getByText('Compute revision').nextElementSibling?.textContent).toBe('3');
+  expect(dialog.getByText('Raw value').nextElementSibling?.textContent).toBe('61');
   expect(dialog.getByText('Source Track closed')).toBeTruthy();
 
-  latest = { sourceTrackIds, mounts: [{ ...mount, status: 'missing_track', diagnostic: "Mounted Track 'hub' was not found." }], refs: {} };
-  sink.frame({ type: 'event', event: { ev: 'track.deleted', data: { id: 'hub', area_id: 'source-area' } },
+  latest = { sourceTrackIds: ['portfolio'], mounts: [{ ...mount, status: 'missing_track',
+    diagnostic: "Mounted Track 'portfolio' was not found." }], refs: {} };
+  sink.frame({ type: 'event', event: { ev: 'track.deleted', data: { id: 'portfolio', area_id: 'source-area' } },
     meta: { id: 2, eventVersion: 1 } });
   await screen.findByRole('button', { name: 'Quote: unavailable' });
-  expect(dialog.getByText("Mounted Track 'hub' was not found.")).toBeTruthy();
+  expect(dialog.getByText("Mounted Track 'portfolio' was not found.")).toBeTruthy();
 });

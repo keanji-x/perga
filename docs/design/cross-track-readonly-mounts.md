@@ -1,7 +1,7 @@
-# Cross-Track Read-Only Fact Mounts (Phase 3A)
+# Cross-Track Read-Only Mounts
 
-- **Status**: Approved for implementation (Phase 3A of Live Report Evolution)
-- **Review Tier**: L2 (forward SQLite migration `0038_track_mounts.sql`, Track/Views/MCP/HTTP contracts, OpenAPI & TypeScript contract regeneration, cross-Track read boundary, frontend WS invalidation & live value rendering)
+- **Status**: Phase 3A covers stored facts. Phase 3B adds derived values.
+- **Review Tier**: L2 for the SQLite migrations, cross-Track read boundary, HTTP and MCP contracts, and live Report refresh.
 - **Scope**: Enable any Track to declare read-only mounts pointing at another Track's durable `tracks.data` facts (or a `/` subpath), consume them in `compute(data, kernel, inputs, refs)`, template `views`, `perga://ref/...` inline live values, and declarative `builtin:table(from: "ref:...")`, and automatically refresh open child Reports in the browser via existing `track.updated` / `track.deleted` WebSocket events.
 
 ---
@@ -9,13 +9,13 @@
 ## 1. Design Principles & Non-Goals
 
 1. **Single-Writer Track Sovereignty**: Every fact continues to belong to exactly one owning Track (`TrackActor`). No mutable `Area.shared_data` store and no `AreaActor`.
-2. **Read Durable Facts Only (Never Cross-Track `compute`)**: Resolving a mount reads `tracks.data` from SQLite via a read-only connection (`OpenReadConnectionAsync`). It NEVER enters an upstream `TrackActor` mailbox, NEVER wakes idle actors, and CANNOT create cross-Track deadlocks or `A -> B -> A` compute cycles.
+2. **Read Through SQLite**: Phase 3A mounts read durable `tracks.data` through a read-only connection. Phase 3B extends that same read path to derived values. Neither source enters an upstream `TrackActor` mailbox or wakes idle actors.
 3. **Pure Weak Link (Publisher-Unaware)**:
    - `track_mounts.source_track_id` has **no foreign key constraint** (`NO RESTRICT`, `NO CASCADE`). Deleting an upstream Track is completely unaware of consumers and never blocked.
    - If the upstream Track is **closed** (not deleted), its durable snapshot remains readable (`status: "ready"`, `sourceClosed: true`).
    - If the upstream Track is **deleted**, the consumer's `/views` still succeeds and surfaces an explicit mount diagnostic (`status: "missing_track"`), allowing the Report to degrade cleanly without crashing.
    - Deleting the **consumer** Track cascades its own `track_mounts` rows (`ON DELETE CASCADE`).
-4. **Explicit `trackId` in Phase 3A**: No Area alias table and no Flow `onMountChange` control-plane triggers yet (deferred to Phase 3B if proven necessary).
+4. **Explicit `trackId`**: Consumers configure each publisher directly.
 
 ---
 
@@ -43,26 +43,26 @@ CREATE TABLE track_mounts (
 ## 3. Contracts, Validation & Governance
 
 ### 3.1 DTOs (`src/Perga.Contracts`, `libs/Perga.PolicyVm/Contracts.cs`)
-- `TrackMountSpecDto(string Name, string SourceTrackId, string? Path = null)`
-- `TrackMountResolutionDto(string Name, string SourceTrackId, string? Path, TrackMountStatus Status, string? SourceTitle = null, long? DataRev = null, long? UpdatedAtMs = null, bool SourceClosed = false, string? Diagnostic = null)`
+- `TrackMountSpecDto` carries `Name`, `SourceTrackId`, optional `Path`, and `Source` (default `data`).
+- `TrackMountResolutionDto` includes the mount specification, `Status`, source title, revisions, update time, closed state, and an optional diagnostic.
   - `Status`: `"ready"` | `"missing_track"` | `"missing_path"` | `"error"`.
 - `TrackMountsResult(bool Ok, IReadOnlyList<TrackMountSpecDto> Mounts, IReadOnlyList<TrackMountResolutionDto> Resolved)`
 - Extend `TemplateViewsProjection` (`libs/Perga.PolicyVm/Contracts.cs`):
   - `JsonElement? Refs = null` (object mapping ready mount names to their resolved fact JSON, with `_meta` preserved for provenance popovers)
-  - `IReadOnlyList<string>? SourceTrackIds = null` (or non-null default `[]`, distinct configured `SourceTrackId`s)
+  - `IReadOnlyList<string>? SourceTrackIds = null` (distinct direct and transitive source Track IDs)
   - `IReadOnlyList<TrackMountResolutionDto>? Mounts = null` (or non-null default `[]`)
 
 ### 3.2 Validation Rules
 - Maximum **8** mounts per Track (`MaxTrackMounts = 8`).
 - `Name`: unique within Track, valid single segment (`DataPath.IsValidSegment(name) && name != "_meta"`, 1–64 chars).
 - `SourceTrackId`: non-empty trimmed string (1–128 chars), MUST NOT equal the consumer's own `trackId`.
-- `Path`: optional (`null`/omitted mounts the entire `source.data` object); if non-null, MUST satisfy `DataPath.TryParseReadablePath(path, out _)` (unified `/` path syntax).
+- `Path`: optional (`null`/omitted mounts the entire selected source); if non-null, MUST satisfy `DataPath.TryParseReadablePath(path, out _)` (unified `/` path syntax).
 
 ### 3.3 HTTP & MCP Surfaces
 - **Governance**: Setting mounts requires Lead session (MCP) or authenticated human (HTTP); rejected on closed Tracks and system Memory Tracks; read-only bound workers cannot modify mounts. Reading mounts (`mount_list` / `GET`) is read-only.
 - **MCP (`KernelMcpTools.cs`)**:
   - `mount_list`: returns `{ mounts, resolved }` for the current Track.
-  - `mount_set`: Lead only, `{ mounts: [{ name, sourceTrackId, path? }] }` (pass `[]` to clear), returns `TrackMountsResult`.
+  - `mount_set`: Lead only, `{ mounts: [{ name, sourceTrackId, path?, source? }] }` (pass `[]` to clear), returns `TrackMountsResult`.
 - **HTTP (`ApiV1Endpoints.cs`)**:
   - `GET /api/v1/tracks/{trackId}/mounts` -> `TrackMountsResult`
   - `PUT /api/v1/tracks/{trackId}/mounts` (`BrowserWriteApi`, body `{ mounts }`) -> `TrackMountsResult`
@@ -73,7 +73,7 @@ CREATE TABLE track_mounts (
 ## 4. Projection, PolicyVm & Report Bindings
 
 ### 4.1 Mount Resolution (`TrackActor.Views.cs`)
-During `GetTemplateViewsCoreAsync`, `ReadTrackComputeAsync`, and `PersistTrackComputeCoreAsync`:
+During `GetTemplateViewsCoreAsync`, `ReadTrackComputeAsync`, and `PersistTrackComputeCoreAsync`, stored fact mounts follow this path:
 1. Fetch all distinct `SourceTrackId`s in a single `ReadTrackFactSnapshotsAsync` SQLite read query.
 2. For each configured mount (ordered by `name`):
    - If target Track does not exist (deleted or nonexistent) or is a system Memory Track: `status = "missing_track"`, diagnostic `"Mounted Track '<sourceTrackId>' was not found."` (also emitted in `diagnostics` as `TemplateViewDiagnostic($"$mount:{mount.Name}", ...)`).
@@ -97,7 +97,7 @@ During `GetTemplateViewsCoreAsync`, `ReadTrackComputeAsync`, and `PersistTrackCo
   - `mountName = keys[0]`. Look up `mount = projection.mounts.find(m => m.name === mountName)`.
   - If `mount` exists and `mount.status !== 'ready'`, return `{ status: 'error', message: mount.diagnostic ?? ... }`.
   - Walk `projection.refs` by `keys`.
-  - Provenance returns `{ kind: 'mount', mountName, sourceTrackId, sourceTitle, dataRev, sourceClosed, updatedAt?, source? }` so `LiveValue` popover clearly displays the source Track title, revision, updatedAt, and closed status (if closed).
+  - Mount provenance carries the source kind, publisher, data revision, and optional compute revision. The `LiveValue` popover also shows update time and closed status when available.
 
 ---
 
@@ -112,16 +112,26 @@ During `GetTemplateViewsCoreAsync`, `ReadTrackComputeAsync`, and `PersistTrackCo
 
 ---
 
+## Phase 3B: Read-Only Derived Value (val) Mounts
+
+- `TrackMountSource` selects stored `data` (the default) or the published output of `compute(data, kernel, inputs, refs)` via `val`. Forward migration `0039_track_mount_source.sql` adds the source column and preserves existing mounts as `data`. Both sources accept an optional slash-separated path. Derived mount provenance includes the publisher's `computeRev`.
+- Stored facts retain the batch read path. Each derived publisher uses one read-only SQLite transaction for its data, compute source, template inputs, tasks, sessions, schedules, and mount declarations. Flow facts use persisted inputs directly. The read does not load report blocks or compile template JavaScript. Publishers remain unaware of consumers, and their TrackActors stay inactive. System Memory Tracks remain excluded. Closed publishers are readable, and deleted publishers resolve as missing.
+- Traversal starts at depth zero with the consumer in the visiting path. A repeated derived Track fails the affected mount with a cycle diagnostic. `MaxMountDepth = 2` permits Overview C → Portfolio B (`val`) → Hub A (`data` or a leaf `val`). Any additional hop fails the affected mount. Completed derived evaluations are memoized by `(trackId, depth)`. The resolution pass shares a cap of `MaxUpstreamComputeEvaluations = 16` and a 500 ms wall-clock budget for upstream derived evaluation.
+- `SourceTrackIds` includes distinct direct and transitive dependencies, ordered ordinally and excluding the consumer. Publishers without compute and publishers skipped after the deadline still contribute their directly declared dependencies within the depth limit. WebSocket Track, task, schedule, and session updates refresh dependent views.
+
+---
+
 ## 6. Verification Plan (L2)
 
 1. **SQLite Migration & Restart (`Perga.Storage.Tests`)**:
-   - Upgrade from `0037` -> `0038`, persist mounts, reopen in fresh store, confirm mounts hydrate.
+   - Upgrade a `0038` database with stored mounts to `0039`, confirm the original rows default to `data`, and reopen with both source kinds.
    - Verify deleting `source_track_id` succeeds without blocking (Pure Weak Link); verify deleting consumer `track_id` cascades its own mounts.
 2. **PolicyVm & Conformance (`Perga.PolicyVm.Tests`)**:
    - `compute(data, kernel, inputs, refs)` & `report.views` receive frozen `refs` with hidden `_meta`; `ref:` bindings validated identically in C# and TS conformance fixture.
 3. **Kernel & Host Integration (`Perga.Kernel.Tests`, `Perga.Host.IntegrationTests`)**:
    - `mount_set` / `mount_list` (MCP + HTTP `GET`/`PUT /api/v1/tracks/{id}/mounts`), governance & validation guards (self-mount, >8 mounts, invalid name/path, closed Track, read-only worker denied).
    - Live snapshot projection: Hub `data_patch` updates `quotes/0700.HK/last` -> Child `GET /views` reflects updated `refs` & `computed` without touching Child `dataRev`.
+   - Verify derived reads, transitive dependencies, publisher actor inactivity, cycle and depth diagnostics, and the shared evaluation budgets.
    - Closed Hub stays `ready` with `sourceClosed: true`; deleted Hub returns `missing_track` diagnostic cleanly without failing Child `/views`.
    - Restart recovery: reopen same SQLite DB in fresh `PergaHostTestCluster`, verify mounted `/views` still resolves cleanly.
 4. **Contract Generation & Frontend**:

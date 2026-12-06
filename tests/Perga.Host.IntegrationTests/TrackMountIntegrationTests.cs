@@ -14,6 +14,68 @@ namespace Perga.Host.IntegrationTests;
 public sealed class TrackMountIntegrationTests
 {
     [Fact]
+    public async Task DerivedMountsRoundTripOverHttpAndMcpAndExposeTransitivePublishers()
+    {
+        await using var host = new PergaHostTestCluster();
+        var (hub, _) = await host.CreateTrackAsync();
+        var (portfolio, _) = await host.CreateTrackAsync();
+        var (overview, overviewLead) = await host.CreateTrackAsync();
+        var client = host.AuthenticatedClient;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var overviewUrl = $"/api/v1/tracks/{overview}";
+        var portfolioUrl = $"/api/v1/tracks/{portfolio}";
+
+        await PatchQuoteAsync(client, hub, 42);
+        using var putData = await client.PutAsJsonAsync($"{portfolioUrl}/mounts",
+            new { mounts = new[] { new { name = "price", sourceTrackId = hub, path = "quotes/0700.HK/last" } } });
+        putData.EnsureSuccessStatusCode();
+        var data = await putData.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("data", data.GetProperty("mounts")[0].GetProperty("source").GetString());
+        Assert.Equal("data", data.GetProperty("resolved")[0].GetProperty("source").GetString());
+        Assert.False(data.GetProperty("resolved")[0].TryGetProperty("computeRev", out _));
+
+        using var compute = await client.PutAsJsonAsync($"{portfolioUrl}/compute", new TrackComputeRequest(
+            "export default (_, kernel, inputs, refs) => ({ netTotalCny: refs.price * 10 });"));
+        compute.EnsureSuccessStatusCode();
+        var request = new { mounts = new[] { new { name = "net", sourceTrackId = portfolio, source = "val", path = "netTotalCny" } } };
+        using var put = await client.PutAsJsonAsync($"{overviewUrl}/mounts", request);
+        put.EnsureSuccessStatusCode();
+        AssertDerivedMount(await put.Content.ReadFromJsonAsync<JsonElement>());
+        AssertDerivedMount(await client.GetFromJsonAsync<JsonElement>($"{overviewUrl}/mounts"));
+
+        var caller = await kernel.OpenMcpCallerAsync(overviewLead);
+        AssertDerivedMount(await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.MountSet,
+            JsonSerializer.SerializeToElement(request)));
+        AssertDerivedMount(await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.MountList,
+            JsonSerializer.SerializeToElement(new { })));
+        await kernel.Actors.RemoveAndDisposeAsync(hub);
+        await kernel.Actors.RemoveAndDisposeAsync(portfolio);
+
+        var views = await client.GetFromJsonAsync<JsonElement>($"{overviewUrl}/views");
+        Assert.Equal(new[] { hub, portfolio }.Order(StringComparer.Ordinal),
+            views.GetProperty("sourceTrackIds").EnumerateArray().Select(id => id.GetString()));
+        Assert.Equal(420, views.GetProperty("refs").GetProperty("net").GetInt32());
+        Assert.Equal(1, views.GetProperty("mounts")[0].GetProperty("computeRev").GetInt64());
+        Assert.False(kernel.Actors.TryGetActive(hub, out _));
+        Assert.False(kernel.Actors.TryGetActive(portfolio, out _));
+
+        var defaultMcp = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.MountSet,
+            JsonSerializer.SerializeToElement(new { mounts = new[] { new { name = "quote", sourceTrackId = hub } } }));
+        Assert.Equal("data", defaultMcp.GetProperty("mounts")[0].GetProperty("source").GetString());
+
+        void AssertDerivedMount(JsonElement result)
+        {
+            var spec = Assert.Single(result.GetProperty("mounts").EnumerateArray());
+            Assert.Equal("val", spec.GetProperty("source").GetString());
+            Assert.Equal(portfolio, spec.GetProperty("sourceTrackId").GetString());
+            var resolution = Assert.Single(result.GetProperty("resolved").EnumerateArray());
+            Assert.Equal("ready", resolution.GetProperty("status").GetString());
+            Assert.Equal("val", resolution.GetProperty("source").GetString());
+            Assert.Equal(1, resolution.GetProperty("computeRev").GetInt64());
+        }
+    }
+
+    [Fact]
     public async Task MountsRefreshFromDurableFactsAndSurviveRestartClosureAndDeletion()
     {
         var directory = Directory.CreateTempSubdirectory("perga-mount-host-");

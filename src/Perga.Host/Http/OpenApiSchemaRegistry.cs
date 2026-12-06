@@ -13,6 +13,7 @@ internal sealed class OpenApiSchemaRegistry(JsonSerializerOptions options)
 {
     public JsonObject Schemas { get; } = new();
     private readonly Dictionary<string, Type> _typesByName = new(StringComparer.Ordinal);
+    private readonly Dictionary<(Type Type, bool Request), string> _schemaNames = new();
     private readonly NullabilityInfoContext _nullability = new();
 
     public JsonNode Schema(Type type, NullabilityInfo? nullable = null, bool request = false)
@@ -40,10 +41,18 @@ internal sealed class OpenApiSchemaRegistry(JsonSerializerOptions options)
         var enumerable = type.GetInterfaces().Append(type).FirstOrDefault(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IEnumerable<>));
         if (enumerable is not null) return new JsonObject { ["type"] = "array",
             ["items"] = Schema(enumerable.GetGenericArguments()[0], type.IsArray ? nullable?.ElementType : nullable?.GenericTypeArguments.FirstOrDefault(), request) };
-        var name = type.Name;
+        if (_schemaNames.TryGetValue((type, request), out var registered))
+            return Reference(registered);
+
+        var primaryName = type.Name;
+        if (_typesByName.TryGetValue(primaryName, out var primaryType) && primaryType != type)
+            throw new InvalidOperationException($"Ambiguous contract schema name: {primaryName}");
+        // A shared DTO can have different required fields in each direction.
+        var name = Schemas.ContainsKey(primaryName) ? primaryName + (request ? "Input" : "Output") : primaryName;
         if (_typesByName.TryGetValue(name, out var existingType) && existingType != type)
             throw new InvalidOperationException($"Ambiguous contract schema name: {name}");
         _typesByName[name] = type;
+        _schemaNames[(type, request)] = name;
         if (!Schemas.ContainsKey(name))
         {
             Schemas[name] = new JsonObject(); // Reserve before recursion.
@@ -72,10 +81,23 @@ internal sealed class OpenApiSchemaRegistry(JsonSerializerOptions options)
             var schema = new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = required };
             if (type == typeof(MessageAttachmentDto))
                 ConstrainImageAttachment(properties);
-            Schemas[name] = schema;
+            if (name != primaryName && JsonNode.DeepEquals(schema, Schemas[primaryName]))
+            {
+                Schemas.Remove(name);
+                _typesByName.Remove(name);
+                _schemaNames[(type, request)] = name = primaryName;
+            }
+            else
+            {
+                Schemas[name] = schema;
+            }
         }
-        return new JsonObject { ["$ref"] = "#/components/schemas/" + name };
+        return Reference(name);
     }
+
+    public JsonNode RequestSchema(Type type) => Schemas[_schemaNames[(type, true)]]!;
+
+    private static JsonObject Reference(string name) => new() { ["$ref"] = "#/components/schemas/" + name };
 
     private static void ConstrainImageAttachment(JsonObject properties)
     {

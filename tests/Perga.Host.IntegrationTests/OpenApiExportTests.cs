@@ -38,6 +38,24 @@ public sealed class OpenApiExportTests
     }
 
     [Fact]
+    public async Task Published_mount_contract_allows_omitted_source_in_requests()
+    {
+        var builder = PergaHttpEndpoints.CreateBuilder([], FindRoot());
+        await using var app = builder.Build();
+        app.MapPublishedHttpEndpoints();
+        using var document = JsonDocument.Parse(OpenApiDocumentExporter.Export(app));
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var request = schemas.GetProperty("TrackMountsRequest");
+        var itemRef = request.GetProperty("properties").GetProperty("mounts").GetProperty("items").GetProperty("$ref").GetString()!;
+        var input = schemas.GetProperty(itemRef.Split('/')[^1]);
+        Assert.DoesNotContain(input.GetProperty("required").EnumerateArray(), name => name.GetString() == "source");
+        Assert.Equal(["data", "val"], input.GetProperty("properties").GetProperty("source").GetProperty("enum")
+            .EnumerateArray().Select(value => value.GetString()));
+        var output = schemas.GetProperty("TrackMountSpecDto");
+        Assert.Contains(output.GetProperty("required").EnumerateArray(), name => name.GetString() == "source");
+    }
+
+    [Fact]
     public async Task Published_image_contract_constrains_attachment_fields_and_declares_multipart_requirements()
     {
         var builder = PergaHttpEndpoints.CreateBuilder([], FindRoot());

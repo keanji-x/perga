@@ -58,7 +58,7 @@ public static class OpenApiDocumentExporter
                     throw new InvalidOperationException($"Multipart images require a JSON payload contract: {method} {route}");
                 var payload = registry.Schema(multipart.PayloadType, request: true);
                 if (multipart.StrictPayload)
-                    registry.Schemas[multipart.PayloadType.Name]!["additionalProperties"] = false;
+                    registry.RequestSchema(multipart.PayloadType)["additionalProperties"] = false;
                 body["content"]!["multipart/form-data"] = MultipartImageSchema(payload, multipart);
             }
             foreach (var parameter in endpoint.Metadata.GetRequiredMetadata<MethodInfo>().GetParameters())
@@ -87,7 +87,7 @@ public static class OpenApiDocumentExporter
             if (method is "POST" or "PATCH" or "PUT" && body is null && !endpoint.Metadata.OfType<NoRequestBody>().Any())
                 throw new InvalidOperationException($"Missing HTTP request contract: {method} {route}");
             if (accepts?.RequestType is { } strictType && endpoint.Metadata.OfType<StrictRequest>().Any())
-                registry.Schemas[strictType.Name]!["additionalProperties"] = false;
+                registry.RequestSchema(strictType)["additionalProperties"] = false;
             var responses = new JsonObject();
             var resultType = endpoint.Metadata.GetRequiredMetadata<MethodInfo>().ReturnType;
             if (resultType.IsGenericType && resultType.GetGenericTypeDefinition() == typeof(Task<>)) resultType = resultType.GetGenericArguments()[0];
