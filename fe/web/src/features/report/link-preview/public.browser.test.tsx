@@ -118,8 +118,10 @@ describe('report preview admission and rendering', () => {
     render(<ReportDocument report={report} empty={null} fileRoot="/repo" linkPreview={{ files, trackId: 't1', report }}
       onOpenFileLink={vi.fn()} onOpenLink={vi.fn()} />);
     await hover('notes');
-    await hover('reference');
-    expect(within(screen.getByRole('dialog', { name: 'Preview: reference' })).getByRole('button', { name: 'root asset' }).title).toBe('assets/chart.png');
+    const nested = await screen.findByRole('button', { name: 'reference' });
+    fireEvent.keyDown(nested, { key: 'ArrowDown' });
+    const preview = await screen.findByRole('dialog', { name: 'Preview: reference' });
+    expect(within(preview).getByRole('button', { name: 'root asset' }).title).toBe('assets/chart.png');
   });
   it('allows report reference previews when the host has no navigation callback', async () => {
     const report: TrackReport = { summary: '', body: '', blocks: [

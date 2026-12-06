@@ -1,7 +1,7 @@
 // Natural-language references. The Markdown parser and file admission keep their owners.
 import { parse, sanitizeAstPolicy, type SafeBlock, type SafeInline } from '../markdown/public.js';
 import { parseGitHubReferenceUrl, type GitHubReference } from './issue-url.js';
-import type { TrackReport } from './report.js';
+import { sessionLinkUrl, trackReportLinkUrl, type TrackReport } from './report.js';
 import { parseReportFileLink } from './report-file.js';
 
 export type ReferenceRepository = Readonly<Pick<GitHubReference, 'owner' | 'name'>>;
@@ -53,22 +53,33 @@ export function qualifiedReportFileReference(value: string): boolean {
     && parseReportFileLink(value) !== null;
 }
 
-/** Recognition preserves every character. Admission/navigation happens in the report renderer. */
-export function reportTextReferences(text: string, repository: ReferenceRepository | null): readonly ReportTextReference[] {
-  const pattern = /\b(?:issue|pr|pull request)\s*#[0-9]+\b|(?:(?:\.{1,2}|~)?\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z][A-Za-z0-9]*(?::[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)?/gi;
+const EMBEDDED_BEFORE = /[A-Za-z0-9_@/:.-]/;
+const BARE_PERGA_ID_SOURCE = String.raw`(?<![\\#?&=%])\b(?:trk|ses)_[0-9a-f]{32}\b(?![/\\@-]|\.\w)`;
+const REPORT_TEXT_REFERENCE_SOURCE = `${String.raw`\b(?:issue|pr|pull request)\s*#[0-9]+\b|(?:(?:\.{1,2}|~)?\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z][A-Za-z0-9]*(?::[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)?`}|${BARE_PERGA_ID_SOURCE}`;
+
+export function barePergaIdDestination(value: string): string | null {
+  const match = /^(trk|ses)_[0-9a-f]{32}$/.exec(value);
+  if (match === null) return null;
+  return match[1] === 'trk' ? trackReportLinkUrl(value) : sessionLinkUrl(value);
+}
+
+export function qualifiedReportInlineReference(value: string): string | null {
+  return barePergaIdDestination(value) ?? (qualifiedReportFileReference(value) ? value : null);
+}
+
+function scanTextReferences(
+  text: string,
+  pattern: RegExp,
+  resolve: (spelling: string) => string | null,
+): readonly ReportTextReference[] {
   const parts: ReportTextReference[] = [];
   let from = 0;
   for (const match of text.matchAll(pattern)) {
     const before = text[match.index - 1];
-    // Never recognize an embedded path inside a URL, email, identifier or another path.
-    if (before !== undefined && /[A-Za-z0-9_@/:.-]/.test(before)) continue;
+    // Keep references embedded in URLs, emails, identifiers and paths intact.
+    if (before !== undefined && EMBEDDED_BEFORE.test(before)) continue;
     const spelling = match[0];
-    const issue = /^(issue|pr|pull request)\s*#([0-9]+)$/i.exec(spelling);
-    let destination: string | null = null;
-    if (issue !== null && repository !== null) {
-      const collection = issue[1].toLowerCase() === 'issue' ? 'issues' : 'pull';
-      destination = parseGitHubReferenceUrl(`https://github.com/${repository.owner}/${repository.name}/${collection}/${issue[2]}`)?.url ?? null;
-    } else if (qualifiedReportFileReference(spelling)) destination = spelling;
+    const destination = resolve(spelling);
     if (destination === null) continue;
     if (match.index > from) parts.push({ text: text.slice(from, match.index), destination: null });
     parts.push({ text: spelling, destination });
@@ -76,4 +87,22 @@ export function reportTextReferences(text: string, repository: ReferenceReposito
   }
   if (from < text.length || parts.length === 0) parts.push({ text: text.slice(from), destination: null });
   return parts;
+}
+
+/** Recognizes only bare Perga-minted Track/Session IDs without activating file paths or issue shorthands. */
+export function barePergaIdReferences(text: string): readonly ReportTextReference[] {
+  if (!text.includes('trk_') && !text.includes('ses_')) return [{ text, destination: null }];
+  return scanTextReferences(text, new RegExp(BARE_PERGA_ID_SOURCE, 'g'), barePergaIdDestination);
+}
+
+/** Recognition preserves every character. Admission/navigation happens in the report renderer. */
+export function reportTextReferences(text: string, repository: ReferenceRepository | null): readonly ReportTextReference[] {
+  return scanTextReferences(text, new RegExp(REPORT_TEXT_REFERENCE_SOURCE, 'gi'), (spelling) => {
+    const issue = /^(issue|pr|pull request)\s*#([0-9]+)$/i.exec(spelling);
+    if (issue !== null && repository !== null) {
+      const collection = issue[1].toLowerCase() === 'issue' ? 'issues' : 'pull';
+      return parseGitHubReferenceUrl(`https://github.com/${repository.owner}/${repository.name}/${collection}/${issue[2]}`)?.url ?? null;
+    }
+    return qualifiedReportInlineReference(spelling);
+  });
 }

@@ -8,7 +8,7 @@ import {
 } from '../../../../core/domain/perga-ref.ts';
 import type { ReportFileLinkTarget } from '../../../../core/domain/report-file.ts';
 import type { ReportSourceLinkTarget } from '../../../../core/domain/report-source.ts';
-import type { ReportLinkTarget } from '../../../../core/domain/report.ts';
+import type { ReportLinkTarget, SessionLinkTarget } from '../../../../core/domain/report.ts';
 import { revealReportAnchor } from '../../features/report/anchor/public.ts';
 import { useCommittedCallback } from '../../ui/state/committed-callback.ts';
 import type { ConversationDraft, ConversationRegistry } from '../conversations/public.tsx';
@@ -35,6 +35,7 @@ export function useConversationComposerRefs({
   heldRefs,
   registry,
   openChatLink,
+  openSessionLink,
   openChatFile,
   openChatSource,
   openConversation,
@@ -55,6 +56,7 @@ export function useConversationComposerRefs({
   heldRefs: readonly PergaRef[];
   registry: Pick<ConversationRegistry, 'composerOf' | 'editComposer' | 'editDraft' | 'draftOf'>;
   openChatLink: (target: ReportLinkTarget) => void;
+  openSessionLink: (target: SessionLinkTarget) => void;
   openChatFile: (owner: string, target: ReportFileLinkTarget) => void;
   openChatSource: (owner: string, target: ReportSourceLinkTarget) => void;
   openConversation: (conversation: Conversation) => void;
@@ -66,6 +68,10 @@ export function useConversationComposerRefs({
   const { editComposer } = registry;
 
   const openMessageRef = useCallback((ref: PergaRef) => {
+    if (ref.kind === 'session') {
+      openSessionLink({ sessionId: ref.sessionId });
+      return;
+    }
     const ownerTrackId = imageTrackId ?? fileScopeId;
     if (ref.kind === 'report') {
       const targetTrackId = ref.trackId ?? ownerTrackId;
@@ -86,7 +92,7 @@ export function useConversationComposerRefs({
         quoteId: ref.quoteId ?? null,
       });
     }
-  }, [fileScopeId, imageTrackId, openChatFile, openChatLink, openChatSource]);
+  }, [fileScopeId, imageTrackId, openChatFile, openChatLink, openChatSource, openSessionLink]);
 
   const activeDraftRefs = draftOpen
     ? (draft?.refs ?? NO_DRAFT_REFS)

@@ -1,5 +1,5 @@
 import type { TrackSearch } from './track-search.ts';
-import { fixtureTrack, fixtureSession, fixtureSnapshot } from './session-contract-fixture.ts';
+import { fixtureTrack, fixtureSession, fixtureSnapshot, fixtureReport } from './session-contract-fixture.ts';
 import { sessionPage, sessionItem, sessionTurn } from './conversation-session-data.ts';
 import '../../styles/entry.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -36,7 +36,7 @@ async function setup({ streaming = false, historySuffix = '', narrow = false, fi
     let body: unknown = [];
     if (request.path === '/api/v1/areas') body = [{ id: 'examples', name: 'Examples', color: '#123456', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 }];
     if (request.path === '/api/v1/areas/examples/tracks?includeClosed=true') body = [track];
-    if (request.path === '/api/v1/tracks/link-preview') body = fixtureSnapshot(track, [card, other]);
+    if (request.path === '/api/v1/tracks/link-preview') body = fixtureSnapshot(track, [card, other], fixtureReport('# Chat preview report'));
     if (request.path === '/api/v1/tracks/link-preview/sessions') body = [card, other];
     if (request.path === '/api/settings') body = {};
     if (request.path.includes('/items?')) {

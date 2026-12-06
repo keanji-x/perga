@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { buildConversationTranscript, conversationItemsOperation, conversationRunOperation } from './conversation-display.js';
+import { buildConversationTranscript, conversationItemsOperation, conversationRunOperation, sessionPreviewOperation } from './conversation-display.js';
 describe('system wake projection', () => {
   it.each([
     ['system', undefined, 'system'],
@@ -25,6 +25,12 @@ it('rejects old run objects and raw arrays at the canonical run boundary', () =>
   for (const value of [[], { card_id: 'card', phase: 'idle' }]) expect(operation.responseSchema.safeParse(value).success).toBe(false);
 });
 
+it('requests a bounded window of the latest session items for link previews', () => {
+  expect(sessionPreviewOperation('a/b')).toMatchObject({
+    method: 'GET',
+    path: '/api/v1/sessions/a%2Fb/items?afterId=0&limit=12&latest=true',
+  });
+});
 
 it('preserves a nullable epoch boundary as a visible memory divider', () => {
   const page = conversationItemsOperation('session', null).responseSchema.parse({

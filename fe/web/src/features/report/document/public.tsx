@@ -11,7 +11,7 @@ export { ProseBlock, ReportTextLink } from './content.tsx';
 import type { LineRange } from '../../../../../core/domain/markdown-line-target.ts';
 import type { ReportPergaRef } from '../../../../../core/domain/perga-ref.ts';
 import type { ReferenceRepository } from '../../../../../core/domain/report-references.ts';
-import { type ReportBlock, type ReportLinkTarget, type TrackReport } from '../../../../../core/domain/report.ts';
+import type { ReportBlock, ReportLinkTarget, SessionLinkTarget, TrackReport } from '../../../../../core/domain/report.ts';
 import { type ReportTaskRow } from '../../../../../core/domain/track-task-inventory.ts';
 import { isTemplateViewsState, type TemplateViewsProjection, type TemplateViewsState } from '../../../../../core/domain/report-widget.ts';
 import type { FlowProjection } from '../../../../../core/domain/report-flow.ts';
@@ -48,8 +48,9 @@ export type ReportDocumentProps = Readonly<{
   sourceInsertion?: ReportSourceInsertion;
   /** How many backlinks land on each block, for the sidenote markers. */
   backlinkCounts?: ReadonlyMap<string, number>;
-  /** A `perga://wave/…` link was activated. Absent ⇒ links render as plain text. */
+  /** Opens the Track or report anchor targeted by a report link. */
   onOpenLink?: (target: ReportLinkTarget) => void;
+  onOpenSessionLink?: (target: SessionLinkTarget) => void;
   /** A file link admitted beneath `fileRoot` was activated. */
   onOpenFileLink?: (target: ReportFileLinkTarget) => void;
   /** Opens a Worker conversation linked from a Report widget. */
@@ -97,7 +98,7 @@ function resolveAutoFlow(
 
 /** Agent-authored destinations become admitted preview controls. Navigation stays behind typed callbacks or explicit external activation. */
 export function ReportDocument({
-  report, trackId, preparation, empty, outlineEmpty, rail, byline, sourceInsertion, backlinkCounts, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
+  report, trackId, preparation, empty, outlineEmpty, rail, byline, sourceInsertion, backlinkCounts, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
   templateViews, flowArrival, allowAutoFlow = true, authored = true, arrivalAnchorId, taskRows, highlightLines, onQuoteSelection,
 }: ReportDocumentProps) {
   const compactViewport = useCompactViewport();
@@ -113,7 +114,7 @@ export function ReportDocument({
 
   const autoFlow = allowAutoFlow ? resolveAutoFlow(templateViews, report?.blocks ?? null) : null;
   const autoFlowNode = autoFlow === null ? null : (() => {
-    const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
+    const textContext = { trackId, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
     return (
       <div className={styles.row} data-nc-auto-flow="">
         <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="">
@@ -152,7 +153,7 @@ export function ReportDocument({
                 trackId={trackId}
                 sourceInsertion={sourceInsertion}
                 highlightLines={highlightLines}
-                referenceRepository={referenceRepository} onOpenLink={onOpenLink}
+                referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
                 onOpenFileLink={onOpenFileLink}
                 onOpenSourceLink={onOpenSourceLink}
                 fileRoot={fileRoot}
@@ -171,7 +172,7 @@ export function ReportDocument({
               slot={slot}
               sourceInsertion={sourceInsertion?.position?.blockId === slot.block.id ? sourceInsertion : undefined}
               backlinks={backlinkCounts?.get(slot.block.id) ?? 0}
-              referenceRepository={referenceRepository} onOpenLink={onOpenLink}
+              referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
               onOpenFileLink={onOpenFileLink}
               onOpenWorker={onOpenWorker}
               onOpenTrack={onOpenTrack}
@@ -215,13 +216,14 @@ export function ReportDocument({
 
 /** One block, plus the sidenote that belongs to it. Reports are read-only publications. */
 function BlockSlot({
-  trackId, slot, backlinks, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, flowArrival, sourceInsertion,
+  trackId, slot, backlinks, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, flowArrival, sourceInsertion,
 }: {
   trackId?: string;
   referenceRepository: ReferenceRepository | null;
   slot: PreparedReportBlock;
   backlinks: number;
   onOpenLink?: (target: ReportLinkTarget) => void;
+  onOpenSessionLink?: (target: SessionLinkTarget) => void;
   onOpenFileLink?: (target: ReportFileLinkTarget) => void;
   onOpenWorker?: (sessionId: string) => void;
   onOpenTrack?: (trackId: string) => void;
@@ -244,7 +246,7 @@ function BlockSlot({
               prepared={prose}
               trackId={trackId}
               sourceInsertion={sourceInsertion}
-              referenceRepository={referenceRepository} onOpenLink={onOpenLink}
+              referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
               onOpenFileLink={onOpenFileLink}
               onOpenSourceLink={onOpenSourceLink}
               fileRoot={fileRoot}
@@ -253,7 +255,7 @@ function BlockSlot({
               templateViews={templateViews}
             />
           )
-          : <BlockBody trackId={trackId} block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink}
+          : <BlockBody trackId={trackId} block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
               onOpenFileLink={onOpenFileLink} onOpenWorker={onOpenWorker} onOpenTrack={onOpenTrack} fileRoot={fileRoot} fileBasePath={fileBasePath}
               onOpenSourceLink={onOpenSourceLink} linkPreview={linkPreview} templateViews={templateViews} flowArrival={flowArrival} />}
         {!prose && sourceInsertion?.content}
@@ -269,11 +271,12 @@ function BlockSlot({
 
 /** One bad block may not cost the page: an unknown kind or an unparsable payload degrades to one line. */
 function BlockBody({
-  trackId, block, taskRows, referenceRepository, onOpenLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews, flowArrival,
+  trackId, block, taskRows, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews, flowArrival,
 }: {
   trackId?: string;
   referenceRepository: ReferenceRepository | null;
   onOpenLink?: (target: ReportLinkTarget) => void;
+  onOpenSessionLink?: (target: SessionLinkTarget) => void;
   onOpenFileLink?: (target: ReportFileLinkTarget) => void;
   onOpenWorker?: (sessionId: string) => void;
   onOpenTrack?: (trackId: string) => void;
@@ -287,7 +290,7 @@ function BlockBody({
   templateViews?: ReportDocumentProps['templateViews'];
   flowArrival?: FlowArrival;
 }): ReactNode {
-  const textContext = { trackId, referenceRepository, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
+  const textContext = { trackId, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
   const renderText = (text: string) => <PlainReportText text={text} context={textContext} />;
   switch (block.kind) {
     case 'widget':

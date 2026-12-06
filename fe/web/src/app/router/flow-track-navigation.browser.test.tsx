@@ -17,7 +17,7 @@ it('opens a closed child Track from its closure record in the parent report', as
     areaId: parent.areaId, originTrackId: parent.id, closedAtMs: Date.parse('2026-12-05T12:00:00Z'),
     title: 'Review [archive]',
   });
-  const report = fixtureReport('Closed [Review \\[archive\\]](perga://wave/trk_review) · 2026-12-05 12:00:00 UTC');
+  const report = fixtureReport('Closed [Review \\[archive\\]](perga://track/trk_review) · 2026-12-05 12:00:00 UTC');
   const { router } = renderDailyFixture({ initial: '/track/project', reply: ({ path }) => {
     if (path === '/api/v1/tracks/project')
       return { status: 200, statusText: 'OK', body: fixtureSnapshot(parent, [], report) };

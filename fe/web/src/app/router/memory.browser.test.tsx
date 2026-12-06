@@ -100,7 +100,7 @@ function renderMemory(initial = '/area/project-area/memory') {
           sources: index === 100 ? [...meta.sources, provenanceTrack] : meta.sources,
           body: index === 100
             ? longBody + '\n\n<img src=x onerror=alert(1)> [unsafe](javascript:alert(1)) [handbook](https://example.com/review)' +
-              ` [Review evidence link](perga://wave/${provenanceTrack})` +
+              ` [Review evidence link](perga://track/${provenanceTrack})` +
               '\n\n| Stage | Status |\n|---|---|\n| Review | **Ready** |\n\n> Review the checklist before tagging.' +
               (updated ? '\n\nUpdated note from disk.' : '')
             : '## Subheading\n\nUse the **review checklist**.',
@@ -246,7 +246,7 @@ it('keeps the full canonical Memory ref in the Composer and the sent quote', asy
   await expect.element(planner.getByTitle(`${heading}: Use the review checklist.`)).toBeVisible();
   await planner.getByRole('button', { name: 'Send quote' }).click();
   await expect.poll(() => requests.find(request => request.path === '/api/v1/sessions/ses_area/messages')?.body)
-    .toMatchObject({ content: `> [${heading} · #topics](perga://wave/trk_area#topics) "Use the review checklist."` });
+    .toMatchObject({ content: `> [${heading} · #topics](perga://track/trk_area#topics) "Use the review checklist."` });
 });
 
 it('keeps and sends identical excerpts from two different Memory topics', async () => {
@@ -263,7 +263,7 @@ it('keeps and sends identical excerpts from two different Memory topics', async 
   await planner.getByRole('button', { name: 'Send quote' }).click();
   await expect.poll(() => requests.find(request => request.path === '/api/v1/sessions/ses_area/messages')?.body)
     .toMatchObject({
-      content: headings.map(heading => `> [${heading} · #topics](perga://wave/trk_area#topics) "Use the review checklist."`).join('\n'),
+      content: headings.map(heading => `> [${heading} · #topics](perga://track/trk_area#topics) "Use the review checklist."`).join('\n'),
     });
 });
 

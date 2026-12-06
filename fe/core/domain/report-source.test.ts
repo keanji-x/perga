@@ -50,6 +50,8 @@ describe('parseReportSourceLink', () => {
   it('is nobody else\'s scheme: not a track citation, not a file, not http', () => {
     for (const destination of [
       'perga://plugin/dev-neige-market/market.series',
+      'perga://track/trk_test#flow:review',
+      'perga://session/ses_1',
       'https://example.com/src_2c9e0a1b',
       './docs/src_2c9e0a1b.md',
       'PERGA://source/src_2c9e0a1b',

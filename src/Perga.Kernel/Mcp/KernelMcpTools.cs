@@ -214,7 +214,7 @@ public static class KernelMcpCatalog
                   - { op: "delete", id }
                   - { op: "move", id, toIndex }
                 - Optional: summary, commitMessage, includeDocument. Set includeDocument=true to add renderedMarkdown and blocks to the receipt.
-                - Report file links: {{ReportAuthoring.FileLinkGuidance}}
+                - Report links: {{ReportAuthoring.LinkGuidance}}
                 - Inline editorial widgets (no template needed): upsert(blockKind:"widget", payload:{use,data}) for builtin:metrics ({items:[{label,value,delta?,tone?,note?,sparkline?}]}), builtin:scale ({current?,points:[{value,label?,display?,emphasis?,tone?,note?}]}), builtin:table ({columns,rows}), builtin:list ({items}). Use sparingly when structured metrics/scales/tables genuinely sharpen readability; call report_read(includeContract:true) for full schema.
                 """,
                 Schema(KernelMcpReportSupport.ReportCommitSchemaJson), localWrite),

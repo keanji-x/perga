@@ -199,6 +199,14 @@ export function conversationItemsOperation(card: string, cursor: ConversationCur
   };
 }
 
+export function sessionPreviewOperation(sessionId: string): ApiOperation<SessionItemsPageDto> {
+  return {
+    method: 'GET',
+    path: `/api/v1/sessions/${encodeURIComponent(sessionId)}/items?afterId=0&limit=12&latest=true`,
+    responseSchema: sessionItemsPageDtoSchema,
+  };
+}
+
 /** Persisted identity and completion facts for live reply retirement, without provider methods or params. */
 export function nativeDisplayRows(items: readonly ConversationDisplayItem[]) {
   return items.flatMap(({ source }) => source.kind === 'entry' && source.observation !== undefined ? [source.observation] : []);

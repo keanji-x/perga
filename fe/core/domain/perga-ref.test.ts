@@ -12,9 +12,13 @@ import {
 import { isWellFormed } from './report-editorial.js';
 
 describe('perga-ref', () => {
-  it('parses report, file, source, and entity destinations through one unified entry point', () => {
+  it('parses report, conversation, file, source, and entity destinations through one unified entry point', () => {
     expect(parsePergaRef('perga://report/b_25ab')).toEqual({ kind: 'report', blockId: 'b_25ab' });
-    expect(parsePergaRef('perga://wave/trk_123#b_25ab')).toEqual({
+    expect(parsePergaRef('perga://report/flow:review')).toEqual({ kind: 'report', blockId: 'flow:review' });
+    expect(parsePergaRef('perga://report/flow:deploy:check')).toEqual({ kind: 'report', blockId: 'flow:deploy:check' });
+    expect(parsePergaRef('perga://track/trk_123#flow:review')).toEqual({ kind: 'report', trackId: 'trk_123', blockId: 'flow:review' });
+    expect(parsePergaRef('perga://report/flow:../review')).toBeNull();
+    expect(parsePergaRef('perga://track/trk_123#b_25ab')).toEqual({
       kind: 'report',
       trackId: 'trk_123',
       blockId: 'b_25ab',
@@ -35,6 +39,8 @@ describe('perga-ref', () => {
       kind: 'entity',
       id: 'lean/Main.thm_1',
     });
+    expect(parsePergaRef('perga://session/ses_123')).toEqual({ kind: 'session', sessionId: 'ses_123' });
+    expect(parsePergaRef('perga://session/ses_123#message')).toBeNull();
     expect(parsePergaRef('https://example.com/docs')).toBeNull();
   });
 
@@ -59,16 +65,21 @@ describe('perga-ref', () => {
         id: 'nvda.gross_margin',
         label: 'FY27E 毛利率',
       },
+      { kind: 'session', sessionId: 'ses_123', label: 'Review notes', quote: 'The tests passed.' },
     ];
 
     const serialized = serializeMessageWithRefs(refs, '毛利率改成 67% 再重算一遍');
-    expect(serialized).toContain('perga://wave/trk_abc#b_25ab');
+    expect(serialized).toContain('perga://track/trk_abc#b_25ab');
+    expect(serialized).toContain('> [Review notes](perga://session/ses_123) "The tests passed."');
     expect(serialized).toContain('src/model/dcf%20model.py#L42-L48');
     expect(serialized).toContain('毛利率改成 67% 再重算一遍');
 
     const parsed = parseMessageWithRefs(serialized);
     expect(parsed.body).toBe('毛利率改成 67% 再重算一遍');
     expect(parsed.refs).toEqual(refs);
+    expect(describePergaRef(parsed.refs[3])).toMatchObject({
+      tone: 'session', label: 'Review notes', meta: 'Conversation', quote: 'The tests passed.',
+    });
   });
 
   it('leaves ordinary user messages and regular blockquotes completely untouched', () => {

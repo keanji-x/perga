@@ -20,7 +20,7 @@ describe('file links', () => {
   });
 
   it.each(['', '.', 'https://example.com/x', '//example.com/x', '#section', '?download=1', 'file://hostname/x',
-    'perga://wave/w1', 'other:notes.txt', 'javascript:alert(1)', 'javascript:42', 'bad%ZZ.txt', 'bad%00.txt', 'bad\\path.txt',
+    'perga://track/w1', 'perga://track/w1#flow:review', 'perga://session/ses_1', 'other:notes.txt', 'javascript:alert(1)', 'javascript:42', 'bad%ZZ.txt', 'bad%00.txt', 'bad\\path.txt',
   ])('rejects the Markdown destination %j', (destination) => {
     expect(parseReportFileLink(destination)).toBeNull();
   });

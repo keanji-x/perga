@@ -22,6 +22,7 @@ import { useConversationStore } from '../conversations/store.ts';
 import { managedProvidersQueryOptions,useManagedProviders } from '../providers/managed-providers.ts';
 import { useConversationActionArea } from './conversation-action-area.tsx';
 import { useConversationLinks } from './conversation-links.tsx';
+import { useOpenSessionLink } from './session-reference.tsx';
 import { useConversationComposerRefs } from './conversation-refs.ts';
 import { useMemorySaveControl } from './memory-save-control.tsx';
 import { usePlannerSwitchControl } from './planner-switch-control.ts';
@@ -249,8 +250,11 @@ export function useConversationPane(
     if (owner === fileScopeId && openTrackFile !== undefined) openTrackFile(target);
     else openChatWorkspaceFile(owner, target.path, target);
   }, [openChatWorkspaceFile, fileScopeId, openTrackFile]);
+  const existingSessionIds = useMemo(() => new Set(rows.filter(row => row.trackId === source.rememberOn).map(row => row.id)),
+    [rows, source.rememberOn]);
+  const { openSessionLink, sessionLinkError } = useOpenSessionLink({ transport, unauthorized, currentTrackId: source.rememberOn, existingSessionIds });
   const chatLinks = useConversationLinks({ transport, unauthorized, conversationId: openRowId, trackId: imageTrackId,
-    root: imageRoot, files: conversationFiles, onOpenLink: openChatLink, onOpenFile: openChatFile });
+    root: imageRoot, files: conversationFiles, onOpenLink: openChatLink, onOpenSessionLink: openSessionLink, onOpenFile: openChatFile });
   const open = store.conversations.find((conversation) => conversation.id === openRowId) ?? null;
   const directChildren = compactViewport || open === null ? []
     : store.conversations.filter(conversation => conversation.parentSessionId === open.id);
@@ -400,6 +404,7 @@ export function useConversationPane(
     heldRefs,
     registry,
     openChatLink,
+    openSessionLink,
     openChatFile,
     openChatSource: chatLinks.openSource,
     openConversation,
@@ -890,6 +895,7 @@ export function useConversationPane(
             )}
           </>
         )}
+        {sessionLinkError}
         {chatLinks.sourceDrawer}
       </ConversationSurface>
       {(mobileSheet || compactComposer) && (

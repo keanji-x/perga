@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { reportReferenceRepository, reportTextReferences, qualifiedReportFileReference } from './report-references.js';
+import { barePergaIdReferences, reportReferenceRepository, reportTextReferences, qualifiedReportFileReference, qualifiedReportInlineReference } from './report-references.js';
 import { parseReportFileLink, reportFileNavigationPath } from './report-file.js';
 
 it('derives one repository only from explicit visible Markdown links', () => {
@@ -53,4 +53,41 @@ it.each(['tasks/green_shared/deliverables/productlist_pl_tianji1116/', '交付/�
 
 it.each(['foo.bar', 'api_suite', '/api/tracks', 'cargo fmt --check', 'https://evil.invalid/a/code.ts', 'javascript:bad/code.ts', 'user@folder/code.ts'])('does not turn unrelated expression %s into a file destination', text => {
   expect(reportTextReferences(text, null)).toEqual([{ text, destination: null }]);
+});
+
+it('links complete minted IDs in text and inline code', () => {
+  const track = `trk_${'a'.repeat(32)}`;
+  const session = `ses_${'0'.repeat(32)}`;
+  expect(reportTextReferences(`See (${track}) and ${session}.`, null)).toEqual([
+    { text: 'See (', destination: null },
+    { text: track, destination: `perga://track/${track}` },
+    { text: ') and ', destination: null },
+    { text: session, destination: `perga://session/${session}` },
+    { text: '.', destination: null },
+  ]);
+  expect(qualifiedReportInlineReference(track)).toBe(`perga://track/${track}`);
+  expect(qualifiedReportInlineReference(session)).toBe(`perga://session/${session}`);
+  expect(qualifiedReportInlineReference('src/main.ts')).toBe('src/main.ts');
+});
+
+it('leaves partial and embedded IDs alone', () => {
+  const id = `ses_${'a'.repeat(32)}`;
+  for (const text of [`session_${id}`, `other-${id}`, `${id}-backup`, `https://host/${id}`, `src/${id}`,
+    `https://host/?session=${id}`, `https://host/#${id}`, `src\\${id}`, `${id}/archive`, `${id}.md`, `${id}2`, id.slice(0, -1), id.toUpperCase()]) {
+    expect(reportTextReferences(text, null)).toEqual([{ text, destination: null }]);
+    expect(barePergaIdReferences(text)).toEqual([{ text, destination: null }]);
+    expect(qualifiedReportInlineReference(text)).toBeNull();
+  }
+});
+
+it('recognizes only bare Perga IDs in barePergaIdReferences while leaving file paths and PR shorthands literal', () => {
+  const session = `ses_${'1'.repeat(32)}`;
+  expect(barePergaIdReferences(`See src/main.ts, PR #12, and ${session}.`)).toEqual([
+    { text: 'See src/main.ts, PR #12, and ', destination: null },
+    { text: session, destination: `perga://session/${session}` },
+    { text: '.', destination: null },
+  ]);
+  expect(barePergaIdReferences('Plain src/main.ts text')).toEqual([
+    { text: 'Plain src/main.ts text', destination: null },
+  ]);
 });

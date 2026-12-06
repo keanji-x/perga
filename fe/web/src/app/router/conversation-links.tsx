@@ -3,13 +3,14 @@ import { Children, isValidElement, useCallback, useMemo, type ReactNode } from '
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
-import type { ReportLinkTarget } from '../../../../core/domain/report.ts';
+import type { ReportLinkTarget, SessionLinkTarget } from '../../../../core/domain/report.ts';
 import { parseReportFileLink, type ReportFileLinkTarget } from '../../../../core/domain/report-file.ts';
 import type { ReportSourceLinkTarget } from '../../../../core/domain/report-source.ts';
 import { ReportTextLink } from '../../features/report/document/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { ReportReferencePreview } from './report-reference.tsx';
 import { ReportSourceDrawer, ReportSourcePreview } from './report-source.tsx';
+import { SessionReferencePreview } from './session-reference.tsx';
 
 function linkLabel(children: ReactNode): string {
   return Children.toArray(children).map(child => typeof child === 'string' || typeof child === 'number' ? String(child)
@@ -18,10 +19,11 @@ function linkLabel(children: ReactNode): string {
 
 /** Compose the report-owned Markdown link contract into chat, without a feature-to-feature dependency.
  * One source drawer per conversation pane; hover reads mount only when the preview is visible. */
-export function useConversationLinks({ transport, unauthorized, conversationId, trackId, root, files, onOpenLink, onOpenFile }: Readonly<{
+export function useConversationLinks({ transport, unauthorized, conversationId, trackId, root, files, onOpenLink, onOpenSessionLink, onOpenFile }: Readonly<{
   transport: ApiTransportPort; unauthorized: UnauthorizedChannel;
   conversationId: string | null; trackId: string | null; root: string | null; files: WorkspaceFilePort | null;
   onOpenLink: (target: ReportLinkTarget) => void;
+  onOpenSessionLink: (target: SessionLinkTarget) => void;
   onOpenFile: (trackId: string, target: ReportFileLinkTarget) => void;
 }>) {
   const router = useRouter();
@@ -57,14 +59,15 @@ export function useConversationLinks({ transport, unauthorized, conversationId, 
     }
     if (/^(mailto:|tel:|#)/i.test(href)) return <a href={href}>{children}</a>;
     return <ReportTextLink href={href} trackId={trackId ?? undefined} referenceRepository={null} label={linkLabel(children) || href} fileRoot={root ?? undefined}
-      onOpenLink={onOpenLink} onOpenFileLink={trackId === null ? undefined : target => onOpenFile(trackId, target)}
+      onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink} onOpenFileLink={trackId === null ? undefined : target => onOpenFile(trackId, target)}
       onOpenSourceLink={trackId === null ? undefined : target => openSource(trackId, target)}
       linkPreview={trackId === null || files === null ? undefined : { trackId, files, report: null,
+        renderSession: target => <SessionReferencePreview transport={transport} unauthorized={unauthorized} target={target} />,
         renderSource: target => <ReportSourcePreview transport={transport} unauthorized={unauthorized} trackId={trackId} target={target} />,
         renderReference: target => <ReportReferencePreview transport={transport} unauthorized={unauthorized} target={target}
-          onOpenLink={onOpenLink} onOpenFile={onOpenFile} onOpenSource={openSource} />,
+          onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink} onOpenFile={onOpenFile} onOpenSource={openSource} />,
       }}>{children}</ReportTextLink>;
-  }, [router, root, trackId, files, transport, unauthorized, onOpenLink, onOpenFile, openSource]);
+  }, [router, root, trackId, files, transport, unauthorized, onOpenLink, onOpenSessionLink, onOpenFile, openSource]);
   const current = sameConversation ? state.selection : null;
   return { renderLink, openSource, sourceDrawer: current === null ? null : <ReportSourceDrawer transport={transport} unauthorized={unauthorized}
     trackId={current.trackId} target={current.target} onClose={() => setState({ conversationId, conversationTrackId: trackId, selection: null })} /> };

@@ -164,15 +164,17 @@ export function deriveReportOutline(blocks: readonly ReportBlock[] | null, readM
   return outline;
 }
 
-const TRACK_REPORT_LINK_PREFIX = 'perga://wave/';
+const TRACK_REPORT_LINK_PREFIX = 'perga://track/';
 const TRACK_REPORT_LINK_TARGET = /^([^/?#]+)(?:#([^#]+))?$/;
+const SESSION_LINK_PREFIX = 'perga://session/';
+const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export function trackReportLinkUrl(trackId: string): string {
   return `${TRACK_REPORT_LINK_PREFIX}${encodeURIComponent(trackId)}`;
 }
 
-/** Block ids the kernel mints. A link whose fragment is not one of these keeps the track and drops the fragment. */
-export const BLOCK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** Report block and Flow node anchors. Invalid fragments are dropped from Track links. */
+export const REPORT_ANCHOR_PATTERN = /^(?:flow:[a-z0-9][a-z0-9._:-]{0,63}|[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 
 export type ReportLinkTarget = Readonly<{ trackId: string; blockId: string | null }>;
 
@@ -191,6 +193,22 @@ export function parseReportLink(destination: string): ReportLinkTarget | null {
   }
   return {
     trackId: decodedTrackId,
-    blockId: blockId !== undefined && BLOCK_ID_PATTERN.test(blockId) ? blockId : null,
+    blockId: blockId !== undefined && REPORT_ANCHOR_PATTERN.test(blockId) ? blockId : null,
   };
+}
+
+export type SessionLinkTarget = Readonly<{ sessionId: string }>;
+
+export function sessionLinkUrl(sessionId: string): string {
+  return `${SESSION_LINK_PREFIX}${encodeURIComponent(sessionId)}`;
+}
+
+export function parseSessionLink(destination: string): SessionLinkTarget | null {
+  if (!destination.startsWith(SESSION_LINK_PREFIX)) return null;
+  try {
+    const sessionId = decodeURIComponent(destination.slice(SESSION_LINK_PREFIX.length));
+    return SESSION_ID_PATTERN.test(sessionId) ? { sessionId } : null;
+  } catch {
+    return null;
+  }
 }

@@ -205,7 +205,7 @@ Extend `perga-block widget` validation (`libs/Perga.PolicyVm/WidgetPayloadValida
 - **Compute runtime error**: `compute_set` is Fail-Closed (compile + dry-run against current `data`). If a later `data_patch` triggers a runtime exception inside `compute(data)`, `/views` still succeeds with `data` intact and surfaces `TemplateViewDiagnostic("$compute", message)` so Report displays an inline diagnostic without crashing.
 - **Prototype pollution / sandbox escapes**: Forbidden keys (`__proto__`, `prototype`, `constructor`) rejected in Flow `into.path`, `TemplateDataMerger`, `WidgetPayloadValidator`, and `report-value.ts` path walker. `compute(data)` runs in Jint sandbox with memory/time/statement/recursion caps.
 - **Restart recovery**: `compute_source` and `compute_rev` live in SQLite `tracks` and hydrate on `TrackActor` activation alongside `data` and `flow_spec_json`.
-- **Backwards compatibility**: Existing templates, `builtin:table` with `view`, `perga://wave/` links, `perga://source/` citations, and existing Flow nodes without `into` behave identically.
+- **Backwards compatibility**: Existing templates, `builtin:table` with `view`, `perga://track/` links, `perga://source/` citations, and existing Flow nodes without `into` behave identically.
 
 ---
 

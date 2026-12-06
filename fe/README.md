@@ -25,7 +25,7 @@ TypeScript from the registered HTTP contracts. `npm run gen:api -- --check`
 fails on drift; run it and the contract tests after changing contracts.
 
 Browser state uses the `perga` IndexedDB database and `perga:*` keys. No legacy
-browser data is imported. Report source/plugin/wave links use `perga://` and
+browser data is imported. Report source/plugin/track/session links use `perga://` and
 input forms use `<!-- perga:input-form ... -->`.
 
 ## Install in Chrome

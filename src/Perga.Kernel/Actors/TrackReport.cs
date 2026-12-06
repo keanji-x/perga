@@ -280,7 +280,7 @@ public sealed partial class TrackActor
                     @"[\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E]", @"\$&");
                 var closedAt = DateTimeOffset.FromUnixTimeMilliseconds(trackEvent.CreatedAtMs);
                 var markdown = FormattableString.Invariant(
-                    $"Closed [{title}](perga://wave/{Uri.EscapeDataString(child.Id)}) · {closedAt:yyyy-MM-dd HH:mm:ss} UTC");
+                    $"Closed [{title}](perga://track/{Uri.EscapeDataString(child.Id)}) · {closedAt:yyyy-MM-dd HH:mm:ss} UTC");
                 var commit = actor._reportEngine.ApplyCommit(_report, CreateReadAnchor(),
                     [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Prose, markdown, null)], null);
                 var reportEvent = CreateReportUpdatedEventCore(commit, actor.NowMs());

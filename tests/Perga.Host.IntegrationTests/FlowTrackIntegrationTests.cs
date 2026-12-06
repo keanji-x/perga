@@ -89,7 +89,7 @@ public sealed class FlowTrackIntegrationTests
         Assert.Equal(before.DocRev + 1, after.DocRev);
         Assert.Equal("Prior summary", after.Summary);
         Assert.Contains(before.Blocks[0], after.Blocks);
-        var link = $@"[review \[archive\]](perga://wave/{child.Id})";
+        var link = $@"[review \[archive\]](perga://track/{child.Id})";
         Assert.Contains(link, after.Blocks[^1].Markdown);
         Assert.Null((await actor.GetAggregateSnapshotAsync(ct)).Track.ClosedAtMs);
         var events = await store.ListEventsSinceAsync(eventTip, ct: ct);
@@ -109,7 +109,7 @@ public sealed class FlowTrackIntegrationTests
         var reopenedThenClosed = await actor.ReadReportAsync(ct: ct);
         Assert.Equal(after.DocRev + 1, reopenedThenClosed.DocRev);
         Assert.Contains(link, reopenedThenClosed.Blocks[^2].Markdown);
-        Assert.Contains($"[{child.Id.Replace("_", "\\_")}](perga://wave/{child.Id})", reopenedThenClosed.Blocks[^1].Markdown);
+        Assert.Contains($"[{child.Id.Replace("_", "\\_")}](perga://track/{child.Id})", reopenedThenClosed.Blocks[^1].Markdown);
     }
 
     [Fact]
@@ -187,7 +187,7 @@ public sealed class FlowTrackIntegrationTests
         var stored = (await store.LoadTrackAggregateAsync(parent.Track.Id, ct))!.Report;
         Assert.Equal(anchor.DocRev + 2, stored.DocRev);
         Assert.Contains(stored.Blocks, block => block.Markdown == "Concurrent findings");
-        Assert.Contains(stored.Blocks, block => block.Markdown?.Contains($"perga://wave/{child.Id}", StringComparison.Ordinal) == true);
+        Assert.Contains(stored.Blocks, block => block.Markdown?.Contains($"perga://track/{child.Id}", StringComparison.Ordinal) == true);
     }
 
     [Fact]
