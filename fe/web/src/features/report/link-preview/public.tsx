@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { GitHubPreviewContent } from '../../../systems/github-links/public.tsx';
 
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
-import type { ReportLinkTarget, TrackReport } from '../../../../../core/domain/report.ts';
+import type { ReportLinkTarget, SessionLinkTarget, TrackReport } from '../../../../../core/domain/report.ts';
 import type { ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { ReportSourceCitation } from '../source/citation.tsx';
 import { WorkspaceFileView } from '../../../systems/fs-viewers/public.tsx';
@@ -18,13 +18,15 @@ export type ReportLinkPreviewResources = Readonly<{
   /** The app owns the authenticated, track-scoped source query and its cache. */
   renderSource?: (target: ReportSourceLinkTarget) => ReactNode;
   renderReference?: (target: ReportLinkTarget) => ReactNode;
+  renderSession?: (target: SessionLinkTarget) => ReactNode;
 }>;
 
 export type PreviewDestination =
   | Readonly<{ kind: 'file'; path: string }>
   | Readonly<{ kind: 'web'; url: string; image: boolean }>
   | Readonly<{ kind: 'source'; destination: string; target: ReportSourceLinkTarget }>
-  | Readonly<{ kind: 'reference'; destination: string; target: ReportLinkTarget }>;
+  | Readonly<{ kind: 'reference'; destination: string; target: ReportLinkTarget }>
+  | Readonly<{ kind: 'session'; destination: string; target: SessionLinkTarget }>;
 
 /** External resources are opt-in and HTTP(S) only. Never admit credentials or
  * resolve a protocol-relative/relative URL against the authenticated app origin. */
@@ -37,13 +39,14 @@ export function externalPreviewUrl(destination: string): string | null {
   } catch { return null; }
 }
 
-export function ReportLinkPreview({ destination, resources, label, trigger, renderMarkdown, onOpen }: Readonly<{
+export function ReportLinkPreview({ destination, resources, label, trigger, renderMarkdown, onOpen, actionLabel = 'Open in workspace' }: Readonly<{
   destination: PreviewDestination;
   resources?: ReportLinkPreviewResources;
   label: string;
   trigger: (activate: () => void, dismissForNavigation: () => void) => ReactNode;
   renderMarkdown: (text: string, basePath?: string) => ReactNode;
   onOpen?: () => void;
+  actionLabel?: string;
 }>) {
   const identity = destination.kind === 'file' ? destination.path : destination.kind === 'web' ? destination.url : destination.destination;
   return <HoverPreview key={`${resources?.trackId ?? ''}:${identity}`} title={label} trigger={trigger} getReadingSurface={readingSurface} getAvoidSurfaces={() => readingAreas()}>
@@ -53,10 +56,13 @@ export function ReportLinkPreview({ destination, resources, label, trigger, rend
       : <FileContent path={destination.path} files={resources.files} renderMarkdown={renderMarkdown} />)}
     {destination.kind === 'web' && <ExternalContent key={destination.url} url={destination.url} image={destination.image} label={label} />}
     {destination.kind === 'reference' && <ReferenceContent destination={destination} resources={resources} renderMarkdown={renderMarkdown} />}
+    {destination.kind === 'session' && <div className={styles.content}>
+      {resources?.renderSession?.(destination.target) ?? <p>Open this conversation to read its messages.</p>}
+    </div>}
     {destination.kind === 'source' && (resources?.renderSource !== undefined
       ? resources.renderSource(destination.target)
       : <div className={styles.content}><p className={styles.destination}>{destination.destination}</p><p>Source preview is not available on this page. Open source details instead.</p></div>)}
-    {onOpen !== undefined && <button type="button" className={styles.action} onClick={() => { dismiss(); onOpen(); }}>Open in workspace</button>}
+    {onOpen !== undefined && <button type="button" className={styles.action} onClick={() => { dismiss(); onOpen(); }}>{actionLabel}</button>}
     </>}
   </HoverPreview>;
 }

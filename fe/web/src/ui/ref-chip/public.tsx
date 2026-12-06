@@ -1,7 +1,7 @@
 import { Icon, type IconName } from '../icon/public.tsx';
 import styles from './ref-chip.module.css';
 
-export type RefChipTone = 'report' | 'file' | 'source' | 'entity';
+export type RefChipTone = 'report' | 'file' | 'source' | 'entity' | 'session';
 
 export type RefChipItem = Readonly<{
   id: string;
@@ -13,6 +13,7 @@ export type RefChipItem = Readonly<{
 
 const TONE_ICON: Readonly<Record<RefChipTone, IconName>> = Object.freeze({
   report: 'book-open',
+  session: 'chat',
   file: 'file',
   source: 'link',
   entity: 'pin',

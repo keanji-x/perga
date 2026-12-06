@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
-import { useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import type { WorkspaceFileOpenRequested } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -90,20 +90,20 @@ function TrackQuickOpen({ trackId, transport, unauthorized, recent, initialQuery
     emptyMessage={emptyMessage} onOpen={onOpen} onClose={onClose} />;
 }
 
-type MarkdownOptions = Pick<ReportDocumentProps, 'linkPreview' | 'onOpenSourceLink' | 'sourceInsertion'> & Readonly<{
+type MarkdownOptions = Pick<ReportDocumentProps, 'linkPreview' | 'onOpenLink' | 'onOpenSessionLink' | 'onOpenSourceLink' | 'sourceInsertion'> & Readonly<{
+  linkFeedback?: ReactNode;
   onQuoteSelection?: (ref: FilePergaRef) => void;
 }>;
 type MarkdownContent = Parameters<NonNullable<WorkspaceFileViewProps['renderMarkdown']>>[0];
 
-export function WorkspaceMarkdownDocument({ text, basePath, highlightLines, filePath, onQuoteSelection, ...props }: MarkdownContent & Omit<MarkdownOptions, 'onQuoteSelection'> & Pick<ReportDocumentProps, 'fileRoot' | 'onOpenFileLink'> & Readonly<{
+export function WorkspaceMarkdownDocument({ text, basePath, highlightLines, filePath, onQuoteSelection, linkFeedback, ...props }: MarkdownContent & MarkdownOptions & Pick<ReportDocumentProps, 'fileRoot' | 'onOpenFileLink'> & Readonly<{
   filePath?: string;
-  onQuoteSelection?: (ref: FilePergaRef) => void;
 }>) {
   const report = useMemo(() => ({ summary: '', body: text, blocks: null }), [text]);
-  return <ReportDocument {...props} report={report} empty={null} fileBasePath={basePath} highlightLines={highlightLines}
+  return <>{linkFeedback}<ReportDocument {...props} report={report} empty={null} fileBasePath={basePath} highlightLines={highlightLines}
     onQuoteSelection={onQuoteSelection === undefined || filePath === undefined ? undefined : (quoted) => {
       onQuoteSelection({ kind: 'file', path: filePath, ...(quoted.quote !== undefined ? { quote: quoted.quote } : {}) });
-    }} />;
+    }} /></>;
 }
 
 export function useTrackFileViewer({ trackId, fileRoot, alias, transport, unauthorized, recentFiles }: Readonly<{

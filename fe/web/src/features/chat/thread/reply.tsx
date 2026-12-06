@@ -1,12 +1,13 @@
 import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public.tsx';
 import { MarkdownBlocks, markdownInlineText } from '../../../ui/markdown/public.tsx';
 import { parse, sanitizeAstPolicy } from '../../../../../core/markdown/public.ts';
-import { createElement, memo, useMemo, type ReactNode } from 'react';
+import { createElement, Fragment, memo, useMemo, type ReactNode } from 'react';
 import { usePortalLightbox } from '../../../ui/lightbox/public.tsx';
 import { GitHubPreviewLink, useGitHubPreviewsEnabled } from '../../../systems/github-links/public.tsx';
 
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
 import { parseReportFileLink, reportFileNavigationPath } from '../../../../../core/domain/report-file.ts';
+import { barePergaIdDestination, reportTextReferences } from '../../../../../core/domain/report-references.ts';
 import { useState } from '../../../ui/state/public.ts';
 import styles from './reply.module.css';
 
@@ -75,6 +76,17 @@ export const Reply = memo(function Reply({ text, density = 'compact', imageFiles
       id: headingIds.get(offset),
       className: depth === 1 ? proseClasses.chapter : depth === 2 ? proseClasses.section : proseClasses.minor,
     }, children),
+    text: (value, inLink) => {
+      if (inLink || renderLink === undefined || (!value.includes('trk_') && !value.includes('ses_'))) return value;
+      return reportTextReferences(value, null).map(({ text, destination }, index) => (
+        destination === null || destination === text ? text
+          : <Fragment key={index}>{renderLink({ href: destination, children: text })}</Fragment>
+      ));
+    },
+    inlineCode: (value, inLink, body) => {
+      const destination = inLink ? null : barePergaIdDestination(value);
+      return destination === null || renderLink === undefined ? body : renderLink({ href: destination, children: body });
+    },
     link: (href, _label, children) => {
       // Browsers ignore control characters within a scheme. Never turn unsafe destinations into links.
       const normalized = Array.from(href).filter(char => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127).join('').trim();

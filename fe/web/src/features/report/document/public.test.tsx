@@ -95,7 +95,7 @@ describe('ReportDocument', () => {
       const onOpenLink = vi.fn();
       const { container } = render(
         <ReportDocument
-          report={flat('See [the model](perga://wave/w-2#b-3).')}
+          report={flat('See [the model](perga://track/w-2#b-3).')}
           empty={EMPTY}
           onOpenLink={onOpenLink}
         />,
@@ -240,7 +240,7 @@ describe('ReportDocument', () => {
 
     it('renders a citation as plain text when no handler is injected', () => {
       const { container } = render(
-        <ReportDocument report={flat('See [the model](perga://wave/w-2#b-3).')} empty={EMPTY} />,
+        <ReportDocument report={flat('See [the model](perga://track/w-2#b-3).')} empty={EMPTY} />,
       );
       expect(container.querySelectorAll('button').length).toBe(0);
       expect(container.textContent).toContain('the model');

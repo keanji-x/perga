@@ -32,6 +32,7 @@ export const queryKeys = Object.freeze({
   dailyReportChanges: (date: string) => ['daily-report-changes', date] as const,
   dailyReportEdits: (date: string, trackId: string, through: number) => ['daily-report-edits', date, trackId, through] as const,
   conversationHistory: (cardId: string) => [...harnessItems(cardId), 'conversation_v1'] as const,
+  sessionPreview: (sessionId: string) => ['session-preview', sessionId] as const,
   conversationLiveRead: (cardId: string, read: number, turnId: string | null) => ['harness-live', cardId, 'conversation_v1', read, turnId] as const,
   conversationLive: (cardId: string) => ['harness-live', cardId, 'conversation_v1'] as const,
   conversationRun: (cardId: string) => [...plannerRun(cardId), 'conversation_v1'] as const,

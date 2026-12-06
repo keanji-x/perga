@@ -1,6 +1,6 @@
 import { describe,expect,it } from 'vitest';
 
-import { deriveReportOutline, parseReportLink, readTrackReportPayload } from './report.js';
+import { deriveReportOutline, parseReportLink, parseSessionLink, readTrackReportPayload, sessionLinkUrl, trackReportLinkUrl } from './report.js';
 function prose(id: string, markdown: string) {
   return { id, kind: 'prose', rev: 1, payload: { markdown } };
 }
@@ -155,30 +155,63 @@ describe('deriveReportOutline', () => {
 });
 
 describe('parseReportLink', () => {
+  it('accepts Flow anchors and drops malformed node IDs', () => {
+    expect(parseReportLink('perga://track/trk_review#flow:review-2'))
+      .toEqual({ trackId: 'trk_review', blockId: 'flow:review-2' });
+    expect(parseReportLink('perga://track/trk_1#flow:deploy:check'))
+      .toEqual({ trackId: 'trk_1', blockId: 'flow:deploy:check' });
+    expect(parseReportLink('perga://track/trk_1#flow:Deploy'))
+      .toEqual({ trackId: 'trk_1', blockId: null });
+    expect(parseReportLink('perga://track/trk_review#flow:../../etc/passwd'))
+      .toEqual({ trackId: 'trk_review', blockId: null });
+  });
+
+  it('emits and decodes canonical Track destinations', () => {
+    const destination = trackReportLinkUrl('a space');
+    expect(destination).toBe('perga://track/a%20space');
+    expect(parseReportLink(destination)).toEqual({ trackId: 'a space', blockId: null });
+  });
   it('resolves a track link with a block fragment', () => {
-    expect(parseReportLink('perga://wave/w-2#b-1')).toEqual({ trackId: 'w-2', blockId: 'b-1' });
+    expect(parseReportLink('perga://track/w-2#b-1')).toEqual({ trackId: 'w-2', blockId: 'b-1' });
   });
 
   it('resolves a track link without a fragment', () => {
-    expect(parseReportLink('perga://wave/w-2')).toEqual({ trackId: 'w-2', blockId: null });
+    expect(parseReportLink('perga://track/w-2')).toEqual({ trackId: 'w-2', blockId: null });
   });
 
   it('keeps a malformed percent escape as a usable raw track target', () => {
-    expect(() => parseReportLink('perga://wave/%E0%A4%A')).not.toThrow();
-    expect(parseReportLink('perga://wave/%E0%A4%A'))
+    expect(() => parseReportLink('perga://track/%E0%A4%A')).not.toThrow();
+    expect(parseReportLink('perga://track/%E0%A4%A'))
       .toEqual({ trackId: '%E0%A4%A', blockId: null });
   });
 
   it('drops a malformed fragment but keeps the track', () => {
-    expect(parseReportLink('perga://wave/w-2#../../etc/passwd'))
+    expect(parseReportLink('perga://track/w-2#../../etc/passwd'))
       .toEqual({ trackId: 'w-2', blockId: null });
   });
 
   it.each([
     ['a plain http url', 'https://example.com'],
-    ['another neige noun', 'perga://area/c-1'],
+    ['the removed wave scheme', 'perga://wave/w-2'],
+    ['an Area destination', 'perga://area/c-1'],
     ['a javascript url', 'javascript:alert(1)'],
   ])('reads null for %s, which the renderer then shows as plain text', (_label, url) => {
     expect(parseReportLink(url)).toBeNull();
+  });
+});
+
+describe('parseSessionLink', () => {
+  it('round-trips session destinations and decodes valid escapes', () => {
+    expect(sessionLinkUrl('ses_A-1.2')).toBe('perga://session/ses_A-1.2');
+    expect(parseSessionLink(sessionLinkUrl('ses_A-1.2'))).toEqual({ sessionId: 'ses_A-1.2' });
+    expect(parseSessionLink('perga://session/%73es_A')).toEqual({ sessionId: 'ses_A' });
+    expect(parseSessionLink(sessionLinkUrl('a'.repeat(128)))).toEqual({ sessionId: 'a'.repeat(128) });
+    expect(parseSessionLink('perga://track/ses_A')).toBeNull();
+  });
+
+  it.each(['', ' ', 'ses_a%20', 'ses_a\n', '../etc', 'ses_a/b', 'ses_a%2Fb', 'ses_a%5Cb', '..',
+    'ses_a?limit=1', 'ses_a#turn', 'ses_a%3F', 'ses_a%23', '%2573es_a', '%zz', 'a'.repeat(129),
+  ])('rejects invalid session IDs %j', id => {
+    expect(parseSessionLink(`perga://session/${id}`)).toBeNull();
   });
 });

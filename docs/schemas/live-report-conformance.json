@@ -91,7 +91,7 @@
   ],
   "tableCells": [
     {"cell": {"text": ""}, "valid": true},
-    {"cell": {"text": "[Quote](perga://wave/trk_test)", "markdown": true, "tone": "good", "code": "BRK.B", "tag": "Buy", "check": true, "meter": 0.75}, "valid": true},
+    {"cell": {"text": "[Quote](perga://track/trk_test)", "markdown": true, "tone": "good", "code": "BRK.B", "tag": "Buy", "check": true, "meter": 0.75}, "valid": true},
     {"cell": {"text": "Pending", "meter": null, "markdown": false}, "valid": true},
     {"cell": {"value": 12}, "valid": false},
     {"cell": {"text": "Quote", "value": 12}, "valid": false},

@@ -1,13 +1,13 @@
 import { cloneElement, isValidElement, useMemo, type ReactNode } from 'react';
 import { prepareProse, preparePreviewProse, type PreparedProse, type PreviewReferenceContext } from './preparation.ts';
 import { selectMarkdownBlocksForLineRange, type LineRange } from '../../../../../core/domain/markdown-line-target.ts';
-import { type ReportLinkTarget } from '../../../../../core/domain/report.ts';
+import type { ReportLinkTarget, SessionLinkTarget } from '../../../../../core/domain/report.ts';
 import { parsePergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { parseReportFileLink, reportFileNavigationPath, type ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
 import { type ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { parseReportValueLink } from '../../../../../core/domain/report-value.ts';
 import type { TemplateViewsProjection, TemplateViewsState } from '../../../../../core/domain/report-widget.ts';
-import { reportTextReferences, qualifiedReportFileReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
+import { reportTextReferences, qualifiedReportInlineReference, type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import { isImagePath, useFileResource } from '../../../systems/fs-viewers/public.tsx';
 import type { WorkspaceFilePort } from '../../../../../core/domain/fs.ts';
 import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public.tsx';
@@ -39,7 +39,7 @@ function PreviewProse({ markdown, referenceContext, ...options }: ProseOptions &
 
 /** The rendered half consumes prepared syntax; admission and live callbacks remain current. */
 export function PreparedProseBlock({
-  prepared, trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
+  prepared, trackId, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
   referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines, templateViews,
 }: ProseOptions & Readonly<{ prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange }>) {
   const { result } = prepared;
@@ -60,7 +60,7 @@ export function PreparedProseBlock({
   if (result.status === 'failed') return prose(<><pre className={proseClasses.raw}>{prepared.source}</pre>{sourceInsertion?.content}</>);
   const { ast, headingIds } = result;
   if (ast.children.length === 0) return sourceInsertion?.content ?? null;
-  const context: ReportTextContext = { trackId, onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
+  const context: ReportTextContext = { trackId, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath,
     linkPreview, referenceRepository, destinationMode, templateViews };
   const last = ast.children.length - 1;
   const selected = Math.min(sourceInsertion?.position?.markdownBlock ?? last, last);
@@ -96,8 +96,10 @@ export function PreparedProseBlock({
           </h2>
         : <h3 className={density === 'compact' ? proseClasses.minor : proseClasses.section} id={headingIds.get(offset)}>{children}</h3>,
       text: (value, inLink) => inLink ? value : <PlainReportText text={value} context={context} />,
-      inlineCode: (value, inLink, body) => inLink || !qualifiedReportFileReference(value) ? body
-        : <Destination destination={value} label={value} body={body} context={context} />,
+      inlineCode: (value, inLink, body) => {
+        const destination = inLink ? null : qualifiedReportInlineReference(value);
+        return destination === null ? body : <Destination destination={destination} label={value} body={body} context={context} />;
+      },
       link: (destination, label, body) => <Destination destination={destination} label={label} body={body} context={context} />,
       image: (destination, alt, inLink) => <ReportImage destination={destination} alt={alt} context={{ ...context, inLink }} />,
     }}
@@ -110,6 +112,7 @@ export type ReportTextContext = Readonly<{
   trackId?: string;
   referenceRepository: ReferenceRepository | null;
   onOpenLink?: (target: ReportLinkTarget) => void;
+  onOpenSessionLink?: (target: SessionLinkTarget) => void;
   onOpenFileLink?: (target: ReportFileLinkTarget) => void;
   onOpenSourceLink?: (target: ReportSourceLinkTarget) => void;
   fileRoot?: string;
@@ -194,13 +197,13 @@ function Destination({ destination, label, body, image = false, context }: {
   const valueTarget = image ? null : parseReportValueLink(destination);
   if (valueTarget !== null) return <LiveValue target={valueTarget} label={label} body={body} templateViews={templateViews} />;
 
-  const { onOpenLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview } = previewContext;
+  const { onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview } = previewContext;
   const renderMarkdown = (destination: PreviewDestination, text: string, basePath?: string) => <PreviewProse
     markdown={text} {...previewContext} referenceContext={destination.kind === 'reference' ? linkPreview?.report ?? null : 'self'}
     fileBasePath={basePath ?? fileBasePath} />;
-  const wrap = (destination: PreviewDestination, trigger: (activate: () => void, dismiss: () => void) => ReactNode, onOpen?: () => void) => (
+  const wrap = (destination: PreviewDestination, trigger: (activate: () => void, dismiss: () => void) => ReactNode, onOpen?: () => void, actionLabel?: string) => (
     <ReportLinkPreview destination={destination} resources={linkPreview} label={label}
-      trigger={trigger} onOpen={onOpen} renderMarkdown={(text, basePath) => renderMarkdown(destination, text, basePath)} />
+      trigger={trigger} onOpen={onOpen} actionLabel={actionLabel} renderMarkdown={(text, basePath) => renderMarkdown(destination, text, basePath)} />
   );
   const ref = parsePergaRef(destination);
   if (ref !== null) {
@@ -212,6 +215,12 @@ function Destination({ destination, label, body, image = false, context }: {
         return wrap({ kind: 'reference', destination, target },
           (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind="report" onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>, open);
       }
+    } else if (ref.kind === 'session' && !image && (onOpenSessionLink !== undefined || linkPreview !== undefined)) {
+      const target: SessionLinkTarget = { sessionId: ref.sessionId };
+      const open = onOpenSessionLink === undefined ? undefined : () => onOpenSessionLink(target);
+      return wrap({ kind: 'session', destination, target },
+        (activate, dismiss) => <button type="button" className={styles.link} data-nc-ref-kind="session" onClick={open === undefined ? activate : () => { dismiss(); open(); }}>{body}</button>,
+        open, 'Open conversation');
     } else if (ref.kind === 'source' && !image) {
       const sourceTarget: ReportSourceLinkTarget = {
         destination: ref.destination,

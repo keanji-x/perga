@@ -179,7 +179,7 @@ it('opens Track links from declarative table cells and colors rich tags by tone'
     }],
   });
   const projection = templateViewsProjectionSchema.parse({ computed: { positions: [{
-    ticker: '[NVDA](perga://wave/trk_nvda)', rating: { text: 'Undervalued', tag: 'Buy', tone: 'good' },
+    ticker: '[NVDA](perga://track/trk_nvda)', rating: { text: 'Undervalued', tag: 'Buy', tone: 'good' },
   }] } });
   render(<ReportDocument report={report} templateViews={projection} empty={null} onOpenLink={onOpenLink} />);
 

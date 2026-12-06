@@ -13,6 +13,50 @@ afterEach(async () => {
   await page.viewport(1280, 800);
 });
 
+it('opens Track links, Flow anchors, and conversation links', async () => {
+  const report = { summary: '', blocks: null, body: [
+    '[Canonical](perga://track/project#section)',
+    '[Track overview](perga://track/overview)',
+    '[Flow node](perga://track/project#flow:review-2)',
+    '[Local Flow node](perga://report/flow:review-3)',
+    '[Conversation](perga://session/ses_review)',
+  ].join(' · ') };
+  const onOpenLink = vi.fn();
+  const onOpenSessionLink = vi.fn();
+  render(<ReportDocument report={report} trackId="home" empty={null} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink} />);
+
+  for (const label of ['Canonical', 'Track overview', 'Flow node', 'Local Flow node', 'Conversation']) {
+    await userEvent.click(screen.getByRole('button', { name: label }));
+  }
+  expect(onOpenLink.mock.calls).toEqual([
+    [{ trackId: 'project', blockId: 'section' }],
+    [{ trackId: 'overview', blockId: null }],
+    [{ trackId: 'project', blockId: 'flow:review-2' }],
+    [{ trackId: 'home', blockId: 'flow:review-3' }],
+  ]);
+  expect(onOpenSessionLink).toHaveBeenCalledExactlyOnceWith({ sessionId: 'ses_review' });
+  expect(screen.getByRole('button', { name: 'Conversation' }).getAttribute('data-nc-ref-kind')).toBe('session');
+});
+
+it.each(['text', 'inline code'] as const)('opens bare minted IDs in %s', async mode => {
+  const trackId = `trk_${'a'.repeat(32)}`;
+  const sessionId = `ses_${'7'.repeat(32)}`;
+  const inline = (id: string) => mode === 'text' ? id : '`' + id + '`';
+  const report = { summary: '', blocks: null, body: `See ${inline(trackId)} and ${inline(sessionId)}.` };
+  const onOpenLink = vi.fn();
+  const onOpenSessionLink = vi.fn();
+  render(<ReportDocument report={report} empty={null} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink} />);
+
+  const track = screen.getByRole('button', { name: trackId });
+  const session = screen.getByRole('button', { name: sessionId });
+  expect(track.querySelector('code')?.textContent).toBe(mode === 'inline code' ? trackId : undefined);
+  expect(session.querySelector('code')?.textContent).toBe(mode === 'inline code' ? sessionId : undefined);
+  await userEvent.click(track);
+  await userEvent.click(session);
+  expect(onOpenLink).toHaveBeenCalledExactlyOnceWith({ trackId, blockId: null });
+  expect(onOpenSessionLink).toHaveBeenCalledExactlyOnceWith({ sessionId });
+});
+
 it('previews a Chinese inline-code file through the existing report file resource', async () => {
   const path = '_local/2026-11-17/交付-productlist-pl_tianji1116.md';
   const report = { summary: '', body: '`tasks/green_shared/deliverables/productlist_pl_tianji1116/`，交付 md `' + path + '`，飞书 delivery 已发。', blocks: null };
@@ -38,14 +82,16 @@ it.each([
   render(<ReportDocument report={report} fileRoot="/repo" empty={null} linkPreview={{ trackId: 't', report,
     files: { readFile: (path) => Promise.resolve({ path, text: markdown, size: markdown.length, truncated: false }), rawUrl: (path) => path },
   }} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Readme' }));
-  await screen.findByText('issue #2', { exact: true });
+  await page.getByRole('button', { name: 'Readme', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview: Readme' });
+  await expect.element(preview.getByText('issue #2', { exact: true })).toBeVisible();
+  const issue = preview.getByRole('button', { name: 'issue #2', exact: true });
   if (expected === null) {
-    expect(screen.queryByRole('button', { name: 'issue #2' })).toBeNull();
+    await expect.element(issue).not.toBeInTheDocument();
   } else {
-    await userEvent.click(screen.getByRole('button', { name: 'issue #2' }));
-    await waitFor(() => { expect(within(screen.getByRole('dialog', { name: 'Preview: issue #2' }))
-      .getByRole('link', { name: 'Open in new tab ↗' }).getAttribute('href')).toBe(expected); });
+    await issue.click();
+    await expect.element(page.getByRole('dialog', { name: 'Preview: issue #2' })
+      .getByRole('link', { name: 'Open in new tab ↗' })).toHaveAttribute('href', expected);
   }
 });
 

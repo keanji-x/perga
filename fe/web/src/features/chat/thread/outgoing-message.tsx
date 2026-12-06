@@ -53,7 +53,7 @@ export function OutgoingMessage({ text, mobile, speaker, queued = false, edited 
         {parsed.refs.map((ref, index) => {
           const summary = describePergaRef(ref);
           const actionable = onOpenRef !== undefined
-            && (ref.kind === 'report' || ref.kind === 'file' || (ref.kind === 'source' && ref.sourceId !== null));
+            && (ref.kind === 'report' || ref.kind === 'session' || ref.kind === 'file' || (ref.kind === 'source' && ref.sourceId !== null));
           return (
             <RefChip
               key={`${summary.id}:${index}`}

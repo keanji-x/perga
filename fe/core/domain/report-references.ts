@@ -1,7 +1,7 @@
 // Natural-language references. The Markdown parser and file admission keep their owners.
 import { parse, sanitizeAstPolicy, type SafeBlock, type SafeInline } from '../markdown/public.js';
 import { parseGitHubReferenceUrl, type GitHubReference } from './issue-url.js';
-import type { TrackReport } from './report.js';
+import { sessionLinkUrl, trackReportLinkUrl, type TrackReport } from './report.js';
 import { parseReportFileLink } from './report-file.js';
 
 export type ReferenceRepository = Readonly<Pick<GitHubReference, 'owner' | 'name'>>;
@@ -53,14 +53,24 @@ export function qualifiedReportFileReference(value: string): boolean {
     && parseReportFileLink(value) !== null;
 }
 
+export function barePergaIdDestination(value: string): string | null {
+  const match = /^(trk|ses)_[0-9a-f]{32}$/.exec(value);
+  if (match === null) return null;
+  return match[1] === 'trk' ? trackReportLinkUrl(value) : sessionLinkUrl(value);
+}
+
+export function qualifiedReportInlineReference(value: string): string | null {
+  return barePergaIdDestination(value) ?? (qualifiedReportFileReference(value) ? value : null);
+}
+
 /** Recognition preserves every character. Admission/navigation happens in the report renderer. */
 export function reportTextReferences(text: string, repository: ReferenceRepository | null): readonly ReportTextReference[] {
-  const pattern = /\b(?:issue|pr|pull request)\s*#[0-9]+\b|(?:(?:\.{1,2}|~)?\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z][A-Za-z0-9]*(?::[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)?/gi;
+  const pattern = /\b(?:issue|pr|pull request)\s*#[0-9]+\b|(?:(?:\.{1,2}|~)?\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z][A-Za-z0-9]*(?::[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*(?::[0-9]+)?|#L[0-9]+(?:-L?[0-9]+)?)?|(?<![\\#?&=%])\b(?:trk|ses)_[0-9a-f]{32}\b(?![/\\@-]|\.\w)/gi;
   const parts: ReportTextReference[] = [];
   let from = 0;
   for (const match of text.matchAll(pattern)) {
     const before = text[match.index - 1];
-    // Never recognize an embedded path inside a URL, email, identifier or another path.
+    // Keep references embedded in URLs, emails, identifiers and paths intact.
     if (before !== undefined && /[A-Za-z0-9_@/:.-]/.test(before)) continue;
     const spelling = match[0];
     const issue = /^(issue|pr|pull request)\s*#([0-9]+)$/i.exec(spelling);
@@ -68,7 +78,7 @@ export function reportTextReferences(text: string, repository: ReferenceReposito
     if (issue !== null && repository !== null) {
       const collection = issue[1].toLowerCase() === 'issue' ? 'issues' : 'pull';
       destination = parseGitHubReferenceUrl(`https://github.com/${repository.owner}/${repository.name}/${collection}/${issue[2]}`)?.url ?? null;
-    } else if (qualifiedReportFileReference(spelling)) destination = spelling;
+    } else destination = qualifiedReportInlineReference(spelling);
     if (destination === null) continue;
     if (match.index > from) parts.push({ text: text.slice(from, match.index), destination: null });
     parts.push({ text: spelling, destination });

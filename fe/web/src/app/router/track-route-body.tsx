@@ -7,6 +7,7 @@ import { Banner } from '../../ui/banner/public.tsx';
 import { ContextAction } from '../../ui/panel-card/context.tsx';
 import { PanelModule } from '../../ui/panel-card/public.tsx';
 import { useSessionOpenIntent } from './session-open-intent.ts';
+import { SessionReferencePreview, useOpenSessionLink } from './session-reference.tsx';
 import { trackCommandBindings } from './track-composer-command.ts';
 import { useTrackFileViewer } from './use-track-file-viewer.tsx';
 
@@ -29,7 +30,7 @@ agentSessionDtoToConversation
 } from '../../../../core/domain/conversation.ts';
 import type { ReportSourceLinkTarget } from '../../../../core/domain/report-source.ts';
 import type { FilePergaRef, ReportPergaRef } from '../../../../core/domain/perga-ref.ts';
-import type { ReportLinkTarget } from '../../../../core/domain/report.ts';
+import type { ReportLinkTarget, SessionLinkTarget } from '../../../../core/domain/report.ts';
 import { trackTaskInventory } from '../../../../core/domain/track-task-inventory.ts';
 import {
 toTrack,trackActivityFromSnapshot,trackDisplayTitle
@@ -201,6 +202,7 @@ export function TrackRouteBody({
   const reportBlocks = report?.blocks ?? null;
   const tasks = useMemo(() => trackTaskInventory(reportBlocks, snapshot.tasks), [reportBlocks, snapshot.tasks]);
   const existingSessionIds = useMemo(() => new Set(snapshot.sessions.map(session => session.id)), [snapshot.sessions]);
+  const { openSessionLink, sessionLinkError } = useOpenSessionLink({ transport, unauthorized, currentTrackId: track.id, existingSessionIds });
   const trackViews = useTrackViews();
   if (trackViews === null) throw new Error('Terminal workbench requires TrackViewProvider');
   const workbench = useTerminalWorkbench({ session: trackViews.terminals.forTrack(track.id), trackId: track.id, terminals,
@@ -335,9 +337,10 @@ export function TrackRouteBody({
   };
   const openReportSource = (target: ReportSourceLinkTarget) => { openSource(track.id, target); };
   const linkPreview = { files: fileViewer.files, trackId: track.id, report,
+    renderSession: (target: SessionLinkTarget) => <SessionReferencePreview transport={transport} unauthorized={unauthorized} target={target} />,
     renderSource: (target: ReportSourceLinkTarget) => <ReportSourcePreview transport={transport} trackId={track.id} target={target} unauthorized={unauthorized} />,
     renderReference: (target: ReportLinkTarget) => <ReportReferencePreview transport={transport} unauthorized={unauthorized} target={target}
-      onOpenLink={openReportLink} onOpenSource={openSource}
+      onOpenLink={openReportLink} onOpenSessionLink={openSessionLink} onOpenSource={openSource}
       onOpenFile={fileViewer.openForTrack} />,
   };
   const sourceInsertion = sourceSelection === null ? undefined : {
@@ -382,6 +385,7 @@ export function TrackRouteBody({
 
   const reportRegion = <>
     {!reportHidden && <TemplateProtocolBar track={track} />}
+    {fileViewer.path === null && sessionLinkError}
     {centerActive && !hasTrackReportContent ? null : (
         <TrackReportRegion
         presentation={reportPresentation}
@@ -395,6 +399,7 @@ export function TrackRouteBody({
         rail={<ReportOutline items={outline} />}
 
         onOpenLink={openReportLink}
+        onOpenSessionLink={openSessionLink}
         onOpenFileLink={fileViewer.open}
         onOpenTrack={openRelatedTrack}
         onOpenWorker={id => { if (existingSessionIds.has(id)) registry.requestOpen(id, { focusComposer: false }); }}
@@ -458,6 +463,9 @@ export function TrackRouteBody({
       fileViewer={fileViewer.overlay({
         sourceInsertion,
         linkPreview,
+        onOpenLink: openReportLink,
+        onOpenSessionLink: openSessionLink,
+        linkFeedback: sessionLinkError,
         onOpenSourceLink: openReportSource,
         onQuoteSelection: compactViewport || track.closedAt != null ? undefined : quoteFileSelection,
       })}

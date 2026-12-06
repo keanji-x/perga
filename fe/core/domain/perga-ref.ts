@@ -1,6 +1,6 @@
 import { formatFileLine, parseReportFileLink } from './report-file.js';
 import { parseReportSourceLink } from './report-source.js';
-import { BLOCK_ID_PATTERN, parseReportLink } from './report.js';
+import { parseReportLink, parseSessionLink, REPORT_ANCHOR_PATTERN, sessionLinkUrl, trackReportLinkUrl } from './report.js';
 
 export type ReportPergaRef = Readonly<{
   kind: 'report';
@@ -33,8 +33,15 @@ export type EntityPergaRef = Readonly<{
   quote?: string;
 }>;
 
+export type SessionPergaRef = Readonly<{
+  kind: 'session';
+  sessionId: string;
+  label?: string;
+  quote?: string;
+}>;
+
 /** Universal typed reference shared across Report prose, Composer quotes, and Chat messages. */
-export type PergaRef = ReportPergaRef | FilePergaRef | SourcePergaRef | EntityPergaRef;
+export type PergaRef = ReportPergaRef | FilePergaRef | SourcePergaRef | EntityPergaRef | SessionPergaRef;
 
 export type PergaRefSummary = Readonly<{
   id: string;
@@ -66,7 +73,7 @@ export function parseReportShorthandLink(destination: string): Readonly<{ blockI
   if (!destination.startsWith(REPORT_SHORTHAND_PREFIX)) return null;
   const raw = destination.slice(REPORT_SHORTHAND_PREFIX.length);
   const blockId = raw.startsWith('#') ? raw.slice(1) : raw;
-  return BLOCK_ID_PATTERN.test(blockId) ? { blockId } : null;
+  return REPORT_ANCHOR_PATTERN.test(blockId) ? { blockId } : null;
 }
 
 export function parseEntityLink(destination: string): Readonly<{ id: string }> | null {
@@ -93,6 +100,9 @@ export function parsePergaRef(destination: string): PergaRef | null {
       : { kind: 'report', trackId: report.trackId, blockId: report.blockId };
   }
 
+  const session = parseSessionLink(destination);
+  if (session !== null) return { kind: 'session', ...session };
+
   const source = parseReportSourceLink(destination);
   if (source !== null) {
     return source.quoteId === null
@@ -109,8 +119,8 @@ export function parsePergaRef(destination: string): PergaRef | null {
   return null;
 }
 
-function encodeMarkdownComponent(value: string): string {
-  return encodeURIComponent(value).replace(/[()]/g, (ch) => (ch === '(' ? '%28' : '%29'));
+function escapeMarkdownParentheses(value: string): string {
+  return value.replace(/[()]/g, (ch) => (ch === '(' ? '%28' : '%29'));
 }
 
 function encodeDestinationPath(path: string): string {
@@ -121,7 +131,7 @@ export function formatPergaRefDestination(ref: PergaRef): string {
   switch (ref.kind) {
     case 'report':
       if (ref.trackId !== undefined && ref.trackId !== '') {
-        return `perga://wave/${encodeMarkdownComponent(ref.trackId)}${ref.blockId ? `#${ref.blockId}` : ''}`;
+        return `${escapeMarkdownParentheses(trackReportLinkUrl(ref.trackId))}${ref.blockId ? `#${ref.blockId}` : ''}`;
       }
       return `${REPORT_SHORTHAND_PREFIX}${ref.blockId ?? ''}`;
     case 'file': {
@@ -135,8 +145,10 @@ export function formatPergaRefDestination(ref: PergaRef): string {
     }
     case 'source':
       return ref.destination;
+    case 'session':
+      return sessionLinkUrl(ref.sessionId);
     case 'entity':
-      return `${ENTITY_LINK_PREFIX}${encodeMarkdownComponent(ref.id)}`;
+      return `${ENTITY_LINK_PREFIX}${escapeMarkdownParentheses(encodeURIComponent(ref.id))}`;
   }
 }
 
@@ -183,6 +195,10 @@ export function describePergaRef(ref: PergaRef): PergaRefSummary {
       const label = ref.label?.trim() || ref.sourceId || ref.destination;
       const meta = ref.quoteId !== undefined ? `#${ref.quoteId}` : 'Source';
       return { id, tone: 'source', label, meta };
+    }
+    case 'session': {
+      const label = ref.label?.trim() || ref.sessionId;
+      return { id, tone: 'session', label, meta: 'Conversation', quote: ref.quote ? compactRefQuote(ref.quote) : undefined };
     }
     case 'entity': {
       const label = ref.label?.trim() || ref.id;
@@ -290,11 +306,12 @@ export function parseMessageWithRefs(text: string): ParsedMessageRefs {
       });
     } else if (parsed.kind === 'file') {
       refs.push({ ...parsed, ...(quote !== undefined ? { quote } : {}) });
-    } else if (parsed.kind === 'entity') {
+    } else if (parsed.kind === 'entity' || parsed.kind === 'session') {
       const cleanLabel = label.trim();
+      const id = parsed.kind === 'entity' ? parsed.id : parsed.sessionId;
       refs.push({
         ...parsed,
-        ...(cleanLabel !== '' && cleanLabel !== parsed.id ? { label: cleanLabel } : {}),
+        ...(cleanLabel !== '' && cleanLabel !== id ? { label: cleanLabel } : {}),
         ...(quote !== undefined ? { quote } : {}),
       });
     } else {

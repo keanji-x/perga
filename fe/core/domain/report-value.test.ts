@@ -84,8 +84,10 @@ describe('parseReportValueLink', () => {
     expect(parseReportValueLink(destination)).toEqual({ valid: false, destination });
   });
 
-  it('is independent of Track and source links', () => {
-    expect(parseReportValueLink('perga://wave/trk_test')).toBeNull();
+  it('is independent of Track, conversation, and source links', () => {
+    expect(parseReportValueLink('perga://track/trk_test')).toBeNull();
+    expect(parseReportValueLink('perga://track/trk_test#flow:review')).toBeNull();
+    expect(parseReportValueLink('perga://session/ses_1')).toBeNull();
     expect(parseReportValueLink('perga://source/src_0123abcd#q1')).toBeNull();
     expect(parseReportValueLink('https://example.test/data/value')).toBeNull();
     expect(parseReportLink('perga://val/total')).toBeNull();

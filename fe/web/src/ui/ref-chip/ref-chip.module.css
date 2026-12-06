@@ -25,7 +25,8 @@
     box-shadow: none;
   }
 
-  .chip[data-nc-ref-chip="report"] {
+  .chip[data-nc-ref-chip="report"],
+  .chip[data-nc-ref-chip="session"] {
     border-inline-start-color: var(--accent);
   }
 
@@ -79,7 +80,8 @@
     color: var(--text-3);
   }
 
-  .chip[data-nc-ref-chip="report"] .icon {
+  .chip[data-nc-ref-chip="report"] .icon,
+  .chip[data-nc-ref-chip="session"] .icon {
     color: var(--accent);
   }
 
