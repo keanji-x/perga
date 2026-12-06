@@ -10,7 +10,7 @@ Allow a Track owner to share a revocable, bidirectional **External AI Mail Link*
 ### In Scope (V1)
 - Per-Track creation, listing, and immediate revocation of independent mail links (`track_mail_links`).
 - URL and Bearer Token kept separate (token never placed in URL paths or query strings).
-- URL prefix derived from `PergaHostOptions.AuthPublicOrigin` when configured, falling back to the owner's current browser `window.location.origin`.
+- URL prefix follows the owner's current browser `window.location.origin` (supporting both public and private ingress domains), falling back to `PergaHostOptions.AuthPublicOrigin` when accessed via loopback (`localhost` / `127.*` / `::1`).
 - Bidirectional hosted mailbox protocol:
   - External AI → Track Lead via `POST /api/v1/mail-links/{linkId}/messages` (persists mail, wakes Lead AI).
   - Track Lead → External AI via existing MCP `mail_send(replyToMailId: ...)` (no new tool required).

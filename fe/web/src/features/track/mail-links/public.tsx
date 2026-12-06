@@ -1,6 +1,8 @@
 import { type FormEvent } from 'react';
 import type { CreateTrackMailLinkResponseDto } from '../../../../../core/api/generated/wire.ts';
-import { isLoopbackMailHost, mailLinkInstructions, mintDraftMailLink, type DraftMailLink } from '../../../../../core/domain/track-mail-links.ts';
+import {
+  isLoopbackMailHost, mailLinkInstructions, mintDraftMailLink, resolveMailLinkOrigin, type DraftMailLink,
+} from '../../../../../core/domain/track-mail-links.ts';
 import { Button } from '../../../ui/button/public.tsx';
 import { Dialog, type DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { TextInput } from '../../../ui/field/public.tsx';
@@ -33,7 +35,7 @@ export function NewMailLinkDialog({ origin, publicOrigin = null, initialDraft, o
   const [createdFallback, setCreatedFallback] = useState<Readonly<{ endpoint: string; token: string }>>();
   const [copyError, setCopyError] = useState(false);
 
-  const resolvedOrigin = publicOrigin ?? window.location.origin;
+  const resolvedOrigin = resolveMailLinkOrigin(window.location, publicOrigin);
   const endpoint = createdFallback?.endpoint ?? (resolvedOrigin + draft.endpointPath);
   const token = createdFallback?.token ?? draft.token;
   const loopback = isLoopbackMailHost(new URL(resolvedOrigin).hostname);
@@ -59,7 +61,7 @@ export function NewMailLinkDialog({ origin, publicOrigin = null, initialDraft, o
       label.trim(),
       () => ({ linkId: draft.linkId, token: draft.token }),
       receipt => {
-        const finalOrigin = receipt.publicOrigin ?? window.location.origin;
+        const finalOrigin = resolveMailLinkOrigin(window.location, receipt.publicOrigin);
         const finalEndpoint = finalOrigin + receipt.link.endpointPath;
         void copyAndClose(finalEndpoint, receipt.token);
       },

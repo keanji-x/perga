@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isLoopbackMailHost, mailLinkInstructions, mintDraftMailLink } from './track-mail-links.js';
+import { isLoopbackMailHost, mailLinkInstructions, mintDraftMailLink, resolveMailLinkOrigin } from './track-mail-links.js';
 
 it('provides authenticated send and cursor-based polling examples while keeping the token separate from URLs', () => {
   const endpoint = 'https://perga.example/api/v1/mail-links/mlink_example';
@@ -29,6 +29,17 @@ it.each([
   ['[::2]', false],
 ])('identifies loopback hosts (%s)', (host, loopback) => {
   expect(isLoopbackMailHost(host)).toBe(loopback);
+});
+
+it.each([
+  [{ origin: 'https://perga-public.example', hostname: 'perga-public.example' }, 'https://other.example', 'https://perga-public.example'],
+  [{ origin: 'http://perga.internal:4240', hostname: 'perga.internal' }, 'https://other.example', 'http://perga.internal:4240'],
+  [{ origin: 'http://192.168.1.10:4240', hostname: '192.168.1.10' }, 'https://other.example', 'http://192.168.1.10:4240'],
+  [{ origin: 'http://localhost:4240', hostname: 'localhost' }, 'https://perga.example', 'https://perga.example'],
+  [{ origin: 'http://127.0.0.1:4240', hostname: '127.0.0.1' }, 'https://perga.example', 'https://perga.example'],
+  [{ origin: 'http://localhost:4240', hostname: 'localhost' }, null, 'http://localhost:4240'],
+])('resolves mail link origin from browser (%j) with fallback (%s) -> %s', (location, publicOrigin, expected) => {
+  expect(resolveMailLinkOrigin(location, publicOrigin)).toBe(expected);
 });
 
 it('mints valid pre-generated draft link IDs and 256-bit Bearer tokens', () => {
