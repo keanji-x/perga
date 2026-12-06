@@ -69,3 +69,13 @@ export function isLoopbackMailHost(hostname: string): boolean {
   const octets = host.split('.');
   return octets.length === 4 && octets[0] === '127' && octets.every(o => /^\d{1,3}$/.test(o) && Number(o) <= 255);
 }
+
+/** Prefers the current browser origin (public or private); falls back to publicOrigin only on loopback. */
+export function resolveMailLinkOrigin(
+  location: Readonly<{ origin: string; hostname: string }>,
+  publicOrigin?: string | null,
+): string {
+  return publicOrigin !== undefined && publicOrigin !== null && publicOrigin !== '' && isLoopbackMailHost(location.hostname)
+    ? publicOrigin
+    : location.origin;
+}

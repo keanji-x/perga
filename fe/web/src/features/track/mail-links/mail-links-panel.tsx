@@ -1,4 +1,5 @@
 import type { TrackMailLinksResponseDto } from '../../../../../core/api/generated/wire.ts';
+import { resolveMailLinkOrigin } from '../../../../../core/domain/track-mail-links.ts';
 import { Button, IconButton } from '../../../ui/button/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useCopyText } from '../../../ui/operation-feedback/use-copy-text.ts';
@@ -28,7 +29,7 @@ export function TrackMailLinksPanel({ data, revoke }: {
   const activeLinks = data?.links.filter(link => link.revokedAtMs === null) ?? [];
   if (activeLinks.length === 0) return null;
 
-  const origin = data?.publicOrigin ?? window.location.origin;
+  const origin = resolveMailLinkOrigin(window.location, data?.publicOrigin);
 
   return <ContextGroup title="Mail links" collapsible open companion="section">
     <ContextList companion>
