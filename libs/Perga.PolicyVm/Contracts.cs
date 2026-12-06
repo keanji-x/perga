@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Perga.Contracts;
 
 namespace Perga.PolicyVm;
 
@@ -32,7 +33,10 @@ public sealed record TemplateViewsProjection(
     JsonElement? Flow = null,
     JsonElement? Data = null,
     JsonElement? Computed = null,
-    long ComputeRev = 0);
+    long ComputeRev = 0,
+    JsonElement? Refs = null,
+    IReadOnlyList<string>? SourceTrackIds = null,
+    IReadOnlyList<TrackMountResolutionDto>? Mounts = null);
 
 public sealed record ComputeEvaluationResult(bool Ok, JsonElement? Computed, string? Error);
 
@@ -115,7 +119,7 @@ public interface IPolicyVm
         policy.Manifest.ViewNames ?? [];
     void ValidateInputs(CompiledPolicy policy, JsonElement inputs);
     string InterpolateInputs(CompiledPolicy policy, string text, JsonElement inputs);
-    ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs);
+    ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs, JsonElement refs = default);
     DataPatchValidationResult PatchSchemalessData(JsonElement currentData, JsonElement patch, string nowIso, string source,
         Perga.Contracts.FlowDataIntoSpecDto? into = null);
     DataPatchValidationResult ValidateAndPatchData(
@@ -132,5 +136,6 @@ public interface IPolicyVm
         JsonElement inputs,
         JsonElement currentData,
         JsonElement kernelSnapshot,
-        IReadOnlySet<string>? viewNames = null);
+        IReadOnlySet<string>? viewNames = null,
+        JsonElement refs = default);
 }

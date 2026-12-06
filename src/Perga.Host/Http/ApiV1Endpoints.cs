@@ -13,6 +13,7 @@ using Perga.Host.WebSockets;
 using Perga.Kernel;
 using Perga.Kernel.Ports;
 using Perga.Kernel.Settings;
+using Perga.PolicyVm;
 using Perga.TermClient;
 
 namespace Perga.Host.Http;
@@ -323,7 +324,18 @@ public static class ApiV1Endpoints
         {
             var views = await kernel.GetTrackViewsAsync(trackId, ct).ConfigureAwait(false);
             return TypedResults.Json(views, PergaJsonDefaults.ApiOptions);
-        });
+        }).Produces<TemplateViewsProjection>();
+
+        v1.MapGet("/tracks/{trackId}/mounts", async (string trackId, IPergaKernel kernel, CancellationToken ct) =>
+            TypedResults.Json(await kernel.ReadTrackMountsAsync(trackId, ct).ConfigureAwait(false), PergaJsonDefaults.ApiOptions))
+            .Produces<TrackMountsResult>();
+
+        v1.MapPut("/tracks/{trackId}/mounts", async (string trackId, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
+        {
+            var body = await ReadRequiredJsonBodyAsync<TrackMountsRequest>(ctx, ct, SessionJsonOptions).ConfigureAwait(false);
+            var result = await kernel.SetTrackMountsAsync(trackId, body.Mounts, AuthenticatedSession.Human(ctx), ct).ConfigureAwait(false);
+            return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
+        }).Produces<TrackMountsResult>().WithMetadata(new JsonRequestContract(typeof(TrackMountsRequest), IsOptional: false), new StrictRequest());
 
         v1.MapGet("/tracks/{trackId}/flow", async (string trackId, IPergaKernel kernel, CancellationToken ct) =>
         {

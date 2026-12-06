@@ -16,5 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <None Include="../../docs/schemas/live-report-conformance.json"
+          Link="live-report-conformance.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

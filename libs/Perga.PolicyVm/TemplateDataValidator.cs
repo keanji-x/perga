@@ -20,6 +20,9 @@ internal static partial class TemplateDataValidator
         "prototype"
     };
 
+    private static bool IsRecordKey(string key) =>
+        key.Length > 0 && key != "_meta" && key[0] != '$' && !ForbiddenKeys.Contains(key);
+
     private static readonly Regex IdRegex = new(
         @"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -51,7 +54,7 @@ internal static partial class TemplateDataValidator
     public static void ValidateDefault(TemplateSchemaNode schema, JsonElement value, string path, ref ResourceBudget budget)
     {
         var errors = new List<DataValidationError>();
-        ScanPatchSafety(value, path, errors, depth: 0, ref budget);
+        ScanPatchSafety(value, path, errors, depth: 0, ref budget, allowOperators: false);
         if (errors.Count == 0)
             ValidateNode(schema, value, exists: true, path, knownTaskSet: null, errors, depth: 0, ref budget, allowMissingDefaults: true);
 
@@ -70,61 +73,115 @@ internal static partial class TemplateDataValidator
 
         var budget = ResourceBudget.Create();
         var root = JsonNode.Parse(data.GetRawText());
-        if (!FillDefaults(schema, root, depth: 0, isNew: false, nowIso, source, ref budget))
+        var (filled, differs) = FillDefaults(schema, root, previous ?? default,
+            depth: 0, isNew: false, nowIso, source, ref budget);
+        if (!filled)
             return data;
-
-        var serialized = root!.ToJsonString();
-        if (serialized.Length > MaxTotalStringChars)
-            throw new InvalidOperationException($"Merged template data exceeds maximum serialized size ({MaxTotalStringChars} chars).");
-
-        using var doc = JsonDocument.Parse(serialized);
-        if (previous is { } prior)
-        {
-            var compareBudget = ResourceBudget.Create();
-            var priorValue = CanonicalJsonWithoutMeta(prior, ref compareBudget);
-            compareBudget = ResourceBudget.Create();
-            if (priorValue == CanonicalJsonWithoutMeta(doc.RootElement, ref compareBudget))
-                return prior;
-        }
-
-        return doc.RootElement.Clone();
+        if (!differs && previous is { } prior)
+            return prior;
+        return SerializeMergedData(root!);
     }
 
-    private static bool FillDefaults(
-        TemplateSchemaNode schema, JsonNode? value, int depth, bool isNew, string nowIso, string source, ref ResourceBudget budget)
+    private static (bool Filled, bool DiffersFromPrevious) FillDefaults(
+        TemplateSchemaNode? schema, JsonNode? value, JsonElement previous, int depth, bool isNew,
+        string nowIso, string source, ref ResourceBudget budget)
     {
-        budget.ConsumeNode("default materialization");
+        const string phase = "default materialization";
+        budget.ConsumeNode(phase);
         if (depth > MaxDepth)
             throw new InvalidOperationException("Template data nesting exceeds maximum depth.");
 
-        var changed = isNew;
-        if (value is JsonObject obj && schema.Shape is { } shape)
+        var filled = isNew;
+        var kind = value?.GetValueKind() ?? JsonValueKind.Null;
+        var differs = kind != previous.ValueKind;
+        if (value is JsonObject obj)
         {
-            foreach (var (name, field) in shape)
+            var prior = ReadBusinessProperties(previous, ref budget, phase);
+            var shape = schema?.Shape;
+            foreach (var (name, child) in obj)
             {
-                if (obj.TryGetPropertyValue(name, out var child))
+                if (name == "_meta" || ForbiddenKeys.Contains(name))
+                    continue;
+                prior.Remove(name, out var before);
+                var (childFilled, childDiffers) = FillDefaults(shape?.GetValueOrDefault(name) ?? schema?.Value,
+                    child, before, depth + 1, isNew, nowIso, source, ref budget);
+                filled |= childFilled;
+                differs |= childDiffers;
+            }
+            if (shape is not null)
+            {
+                foreach (var (name, field) in shape)
                 {
-                    changed |= FillDefaults(field, child, depth + 1, isNew, nowIso, source, ref budget);
-                }
-                else if (field.HasDefault)
-                {
+                    if (!field.HasDefault || obj.ContainsKey(name))
+                        continue;
                     var copy = ToSafeJsonNode(field.DefaultValue!.Value, ref budget);
                     obj.Add(name, copy);
-                    FillDefaults(field, copy, depth + 1, isNew: true, nowIso, source, ref budget);
-                    changed = true;
+                    prior.Remove(name, out var before);
+                    var (_, childDiffers) = FillDefaults(field, copy, before,
+                        depth + 1, isNew: true, nowIso, source, ref budget);
+                    filled = true;
+                    differs |= childDiffers;
                 }
             }
 
-            if (changed)
-                obj["_meta"] = BuildMetaObject(nowIso, source);
+            differs |= prior.Count != 0;
+            if (filled)
+            {
+                if (differs)
+                    obj["_meta"] = BuildMetaObject(nowIso, source);
+                else if (previous.TryGetProperty("_meta", out var meta))
+                    obj["_meta"] = JsonNode.Parse(meta.GetRawText());
+                else
+                    obj.Remove("_meta");
+            }
         }
-        else if (value is JsonArray array && schema.Item is { } item)
+        else if (value is JsonArray array)
         {
+            var prior = previous.ValueKind == JsonValueKind.Array ? previous.EnumerateArray() : default;
+            var itemSchema = schema?.Item;
+            Dictionary<string, JsonElement>? previousItems = null;
             foreach (var child in array)
-                changed |= FillDefaults(item, child, depth + 1, isNew, nowIso, source, ref budget);
+            {
+                var before = prior.MoveNext() ? prior.Current : default;
+                // Array equality is positional, but a moved keyed item retains its own provenance.
+                if (child is JsonObject record &&
+                    (ReadItemKeyProperty(record, itemSchema, "id") ??
+                     ReadItemKeyProperty(record, itemSchema, "code")) is { } key &&
+                    (before.ValueKind != JsonValueKind.Object || !TryGetItemKey(before, out var priorKey) ||
+                     priorKey != key))
+                {
+                    previousItems ??= IndexKeyedItems(previous, ref budget);
+                    before = previousItems.GetValueOrDefault(key);
+                    differs = true;
+                }
+                var (childFilled, childDiffers) = FillDefaults(itemSchema, child, before,
+                    depth + 1, isNew, nowIso, source, ref budget);
+                filled |= childFilled;
+                differs |= childDiffers;
+            }
+            differs |= prior.MoveNext();
+        }
+        else if (kind == JsonValueKind.String)
+        {
+            var str = value!.GetValue<string>();
+            budget.ConsumeChars(str.Length, phase);
+            differs = differs || str != previous.GetString();
+        }
+        else if (kind == JsonValueKind.Number)
+        {
+            differs = differs || value!.ToJsonString() != previous.GetRawText();
         }
 
-        return changed;
+        return (filled, differs);
+    }
+
+    private static string? ReadItemKeyProperty(JsonObject item, TemplateSchemaNode? schema, string name)
+    {
+        if (item.TryGetPropertyValue(name, out var value))
+            return value is JsonValue scalar && scalar.TryGetValue<string>(out var key) ? key : null;
+
+        var defaultValue = schema?.Shape?.GetValueOrDefault(name)?.DefaultValue;
+        return defaultValue is { ValueKind: JsonValueKind.String } field ? field.GetString() : null;
     }
 
     private static void CountNodesBounded(JsonElement val, int depth, ref ResourceBudget budget)
@@ -155,7 +212,8 @@ internal static partial class TemplateDataValidator
         }
     }
 
-    private static void ScanPatchSafety(JsonElement val, string path, List<DataValidationError> errors, int depth, ref ResourceBudget budget)
+    private static void ScanPatchSafety(JsonElement val, string path, List<DataValidationError> errors,
+        int depth, ref ResourceBudget budget, bool allowOperators = true)
     {
         budget.ConsumeNode("safety scan");
         if (depth > MaxDepth)
@@ -174,7 +232,8 @@ internal static partial class TemplateDataValidator
             var i = 0;
             foreach (var elem in val.EnumerateArray())
             {
-                ScanPatchSafety(elem, $"{path}[{i}]", errors, depth + 1, ref budget);
+                // This includes the records inside an $upsert payload.
+                ScanPatchSafety(elem, $"{path}[{i}]", errors, depth + 1, ref budget, allowOperators: false);
                 i++;
             }
 
@@ -209,7 +268,14 @@ internal static partial class TemplateDataValidator
                 continue;
             }
 
-            ScanPatchSafety(prop.Value, childPath, errors, depth + 1, ref budget);
+            if (prop.Name.StartsWith('$') && (!allowOperators || prop.Name is not ("$delete" or "$upsert")))
+            {
+                AddBoundedError(errors, childPath, $"Unsupported patch operator '{prop.Name}'.");
+                if (errors.Count >= MaxValidationErrors) return;
+                continue;
+            }
+
+            ScanPatchSafety(prop.Value, childPath, errors, depth + 1, ref budget, allowOperators);
             if (errors.Count >= MaxValidationErrors) return;
         }
     }
@@ -239,6 +305,8 @@ internal static partial class TemplateDataValidator
             errors.Add(new DataValidationError(path, "data nesting exceeds maximum depth"));
             return;
         }
+        if (value.ValueKind == JsonValueKind.String)
+            budget.ConsumeChars(value.GetString()!.Length, "validation");
 
         if (!exists || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
@@ -371,6 +439,35 @@ internal static partial class TemplateDataValidator
                 {
                     ValidateNode(schema.Item!, item, exists: true, $"{path}[{i}]", knownTaskSet, errors, depth + 1, ref budget, allowMissingDefaults);
                     i++;
+                }
+
+                return;
+            }
+
+            case "record":
+            {
+                if (value.ValueKind != JsonValueKind.Object)
+                {
+                    AddBoundedError(errors, path, "expected record object");
+                    return;
+                }
+
+                var count = 0;
+                foreach (var prop in value.EnumerateObject())
+                {
+                    budget.ConsumeNode("validation");
+                    budget.ConsumeChars(prop.Name.Length, "validation");
+                    if (prop.Name == "_meta")
+                        continue;
+                    if (++count > MaxArrayLength)
+                        throw new InvalidOperationException($"Template data record length exceeds maximum allowed ({MaxArrayLength}).");
+
+                    var childPath = string.IsNullOrEmpty(path) ? prop.Name : $"{path}.{prop.Name}";
+                    if (!IsRecordKey(prop.Name))
+                        AddBoundedError(errors, childPath, "invalid record key");
+                    else
+                        ValidateNode(schema.Value!, prop.Value, exists: true, childPath, knownTaskSet, errors, depth + 1, ref budget, allowMissingDefaults);
+                    if (errors.Count >= MaxValidationErrors) return;
                 }
 
                 return;

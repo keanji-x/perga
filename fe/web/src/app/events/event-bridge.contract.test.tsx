@@ -81,6 +81,34 @@ function eventFrame(id: number, event: { ev: string; data: unknown }): EventFram
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('EventBridge contracts', () => {
+  it('refreshes cached consumer views for publisher updates and deletion across Areas', async () => {
+    const { stream, emit } = fakeStream();
+    const client = new QueryClient();
+    const child = trackViews('child');
+    const unrelated = trackViews('unrelated');
+    const fetchChild = vi.fn().mockResolvedValueOnce({ sourceTrackIds: ['hub'], refs: { quote: 42 } })
+      .mockResolvedValueOnce({ sourceTrackIds: ['hub'], refs: { quote: 61 } })
+      .mockResolvedValue({ sourceTrackIds: ['hub'], refs: {}, mounts: [{ status: 'missing_track' }] });
+    const fetchOther = vi.fn().mockResolvedValue({ sourceTrackIds: ['other-hub'] });
+    const childObserver = new QueryObserver(client, { queryKey: child, queryFn: fetchChild, staleTime: Infinity });
+    const otherObserver = new QueryObserver(client, { queryKey: unrelated, queryFn: fetchOther, staleTime: Infinity });
+    const stopChild = childObserver.subscribe(() => undefined);
+    const stopOther = otherObserver.subscribe(() => undefined);
+    render(<EventBridge client={client} stream={stream} syncEventVersion={1} dbInstanceId="db" cursor={memoryCursor()} />);
+    try {
+      await waitFor(() => expect(client.getQueryData(child)).toMatchObject({ refs: { quote: 42 } }));
+      emit(eventFrame(1, { ev: 'track.updated', data: { id: 'hub', areaId: 'publisher-area' } }));
+      await waitFor(() => expect(client.getQueryData(child)).toMatchObject({ refs: { quote: 61 } }));
+      emit(eventFrame(2, { ev: 'track.deleted', data: { id: 'hub', area_id: 'publisher-area' } }));
+      await waitFor(() => expect(client.getQueryData(child)).toMatchObject({ mounts: [{ status: 'missing_track' }] }));
+      expect(fetchChild).toHaveBeenCalledTimes(3);
+      expect(fetchOther).toHaveBeenCalledTimes(1);
+    } finally {
+      stopChild();
+      stopOther();
+    }
+  });
+
   it('refreshes only the affected Area memory and refreshes inherited counts on a Global change', async () => {
     const { stream, emit } = fakeStream();
     const client = new QueryClient();

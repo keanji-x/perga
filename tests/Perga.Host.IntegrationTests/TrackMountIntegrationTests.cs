@@ -1,0 +1,120 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Perga.Contracts;
+using Perga.Host.IntegrationTests.Fixtures;
+using Perga.Host.Serialization;
+using Perga.Kernel;
+using Perga.Kernel.Mcp;
+
+namespace Perga.Host.IntegrationTests;
+
+[Collection("Template policy sandbox")]
+public sealed class TrackMountIntegrationTests
+{
+    [Fact]
+    public async Task MountsRefreshFromDurableFactsAndSurviveRestartClosureAndDeletion()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-mount-host-");
+        try
+        {
+            string hub;
+            string hubLead;
+            string child;
+            string childUrl;
+            TrackMountSpecDto mount;
+            await using (var host = new PergaHostTestCluster(explicitDataDir: directory.FullName))
+            {
+                (hub, hubLead) = await host.CreateTrackAsync();
+                (child, var childLead) = await host.CreateTrackAsync();
+                var client = host.AuthenticatedClient;
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                childUrl = $"/api/v1/tracks/{child}";
+                mount = new("market", hub, "quotes/0700.HK");
+
+                using var selfMount = await client.PutAsJsonAsync($"{childUrl}/mounts",
+                    new TrackMountsRequest([mount with { SourceTrackId = child }]));
+                Assert.Equal(HttpStatusCode.BadRequest, selfMount.StatusCode);
+                var empty = await client.GetFromJsonAsync<TrackMountsResult>($"{childUrl}/mounts", PergaJsonDefaults.ApiOptions);
+                Assert.Empty(empty!.Mounts);
+                await PatchQuoteAsync(client, hub, 42);
+                using var put = await client.PutAsJsonAsync($"{childUrl}/mounts", new TrackMountsRequest([mount]));
+                put.EnsureSuccessStatusCode();
+                var set = await put.Content.ReadFromJsonAsync<TrackMountsResult>(PergaJsonDefaults.ApiOptions);
+                Assert.Equal(mount, Assert.Single(set!.Mounts));
+                Assert.Equal(TrackMountStatus.Ready, Assert.Single(set.Resolved).Status);
+
+                var caller = await kernel.OpenMcpCallerAsync(childLead);
+                var args = JsonSerializer.SerializeToElement(new { mounts = new[] { new { name = mount.Name, sourceTrackId = hub, path = mount.Path } } });
+                var mcpSet = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.MountSet, args);
+                Assert.Equal("ready", mcpSet.GetProperty("resolved")[0].GetProperty("status").GetString());
+                var mcpList = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.MountList,
+                    JsonSerializer.SerializeToElement(new { }));
+                Assert.Equal(hub, mcpList.GetProperty("mounts")[0].GetProperty("sourceTrackId").GetString());
+
+                const string code = "export default (data, kernel, inputs, refs) => ({ last: refs.market?.last ?? null });";
+                using var compute = await client.PutAsJsonAsync($"{childUrl}/compute", new TrackComputeRequest(code));
+                compute.EnsureSuccessStatusCode();
+                Assert.Equal(42, (await compute.Content.ReadFromJsonAsync<TrackComputeResult>())!.Computed!.Value.GetProperty("last").GetInt32());
+                AssertQuote(await client.GetFromJsonAsync<JsonElement>($"{childUrl}/views"), hub, 42, 1);
+                await PatchQuoteAsync(client, hub, 61);
+                await kernel.Actors.RemoveAndDisposeAsync(hub);
+                var readCompute = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ComputeRead,
+                    JsonSerializer.SerializeToElement(new { }));
+                Assert.Equal(61, readCompute.GetProperty("computed").GetProperty("last").GetInt32());
+                AssertQuote(await client.GetFromJsonAsync<JsonElement>($"{childUrl}/views"), hub, 61, 2);
+                Assert.False(kernel.Actors.TryGetActive(hub, out _));
+            }
+
+            await using var restarted = new PergaHostTestCluster(explicitDataDir: directory.FullName);
+            var reopened = restarted.AuthenticatedClient;
+            var restartedKernel = restarted.Services.GetRequiredService<IPergaKernel>();
+            var restored = await reopened.GetFromJsonAsync<TrackMountsResult>($"{childUrl}/mounts", PergaJsonDefaults.ApiOptions);
+            Assert.Equal(mount, Assert.Single(restored!.Mounts));
+            AssertQuote(await reopened.GetFromJsonAsync<JsonElement>($"{childUrl}/views"), hub, 61, 2);
+
+            await restartedKernel.CloseTrackAsync(hub, hubLead);
+            AssertQuote(await reopened.GetFromJsonAsync<JsonElement>($"{childUrl}/views"), hub, 61, 2, closed: true);
+            using var blocked = await reopened.PutAsJsonAsync($"/api/v1/tracks/{hub}/mounts", new TrackMountsRequest([]));
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+            await restartedKernel.DeleteTrackAsync(hub);
+            var missing = await reopened.GetFromJsonAsync<JsonElement>($"{childUrl}/views");
+            Assert.Equal(hub, missing.GetProperty("sourceTrackIds")[0].GetString());
+            Assert.Equal("missing_track", missing.GetProperty("mounts")[0].GetProperty("status").GetString());
+            Assert.Equal("$mount:market", missing.GetProperty("diagnostics")[0].GetProperty("view").GetString());
+            Assert.False(missing.GetProperty("refs").TryGetProperty("market", out _));
+            Assert.Equal(JsonValueKind.Null, missing.GetProperty("computed").GetProperty("last").ValueKind);
+            Assert.Equal(0, missing.GetProperty("dataRev").GetInt64());
+
+            using var clear = await reopened.PutAsJsonAsync($"{childUrl}/mounts", new TrackMountsRequest([]));
+            clear.EnsureSuccessStatusCode();
+            var cleared = await reopened.GetFromJsonAsync<JsonElement>($"{childUrl}/views");
+            Assert.Empty(cleared.GetProperty("sourceTrackIds").EnumerateArray());
+            Assert.Empty(cleared.GetProperty("mounts").EnumerateArray());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task PatchQuoteAsync(HttpClient client, string hub, int last)
+    {
+        using var patch = await client.PatchAsJsonAsync($"/api/v1/tracks/{hub}/data",
+            new { quotes = new Dictionary<string, object> { ["0700.HK"] = new { last } } });
+        patch.EnsureSuccessStatusCode();
+    }
+
+    private static void AssertQuote(JsonElement views, string hub, int quote, int revision, bool closed = false)
+    {
+        Assert.Equal(0, views.GetProperty("dataRev").GetInt64());
+        Assert.Equal(quote, views.GetProperty("refs").GetProperty("market").GetProperty("last").GetInt32());
+        Assert.Equal(quote, views.GetProperty("computed").GetProperty("last").GetInt32());
+        Assert.Equal(hub, Assert.Single(views.GetProperty("sourceTrackIds").EnumerateArray()).GetString());
+        var mount = Assert.Single(views.GetProperty("mounts").EnumerateArray());
+        Assert.Equal("ready", mount.GetProperty("status").GetString());
+        Assert.Equal(revision, mount.GetProperty("dataRev").GetInt32());
+        Assert.Equal(closed, mount.GetProperty("sourceClosed").GetBoolean());
+    }
+}

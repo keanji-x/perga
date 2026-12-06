@@ -101,7 +101,14 @@ export function ReportWidgetBlock({
           </div>
         );
       }
-      return <EditorialTable payload={result.table} title={payload.from} />;
+      return (
+        <EditorialTable
+          payload={result.table}
+          title={payload.from}
+          renderText={renderText}
+          renderMarkdown={renderMarkdown}
+        />
+      );
     }
 
     // Flow reads directly from the kernel projection, independent of template diagnostics.

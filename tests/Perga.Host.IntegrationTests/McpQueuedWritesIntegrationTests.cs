@@ -19,6 +19,7 @@ public sealed class McpQueuedWritesIntegrationTests
     [InlineData(KernelMcpToolNames.FlowCommit, nameof(ITrackStore.CommitTrackFlowAsync))]
     [InlineData(KernelMcpToolNames.ReportCommit, nameof(ITrackStore.SaveReportAsync))]
     [InlineData(KernelMcpToolNames.DataPatch, nameof(ITrackStore.UpdateTrackAndEmitAsync))]
+    [InlineData(KernelMcpToolNames.MountSet, nameof(ITrackStore.ReplaceTrackMountsAndEmitAsync))]
     public async Task RevokedRuntimeCannotCommitAnMcpWriteQueuedAtSqlite(string tool, string storeMethod, bool clear = false)
     {
         AnswerPublicationStoreProxy proxy = null!;
@@ -70,6 +71,7 @@ public sealed class McpQueuedWritesIntegrationTests
                 ops = new[] { new { op = "replace_section", sectionH1 = "Queued", markdown = "Must not persist" } }
             },
             KernelMcpToolNames.DataPatch => new { patch = new { label = "changed" } },
+            KernelMcpToolNames.MountSet => new { mounts = new[] { new { name = "market", sourceTrackId = "trk_hub" } } },
             _ => throw new ArgumentOutOfRangeException(nameof(tool))
         };
 
@@ -110,6 +112,7 @@ public sealed class McpQueuedWritesIntegrationTests
         Assert.True(JsonElement.DeepEquals(before.TemplateInputs, after.TemplateInputs));
         Assert.Equal(before.DataRev, after.DataRev);
         Assert.Equal(before.FlowRev, after.FlowRev);
+        Assert.Empty(await proxy.Inner.ReadTrackMountsAsync(trackId, ct));
         Assert.Equal(report.DocRev, (await kernel.ReadReportAsync(trackId, ct: ct)).DocRev);
     }
 }

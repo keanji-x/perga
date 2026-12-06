@@ -17,11 +17,11 @@ it('refreshes prose and GFM cells together with distinct fact and computed prove
   const report = readTrackReportPayload({
     blocks: [{
       id: 'valuation', kind: 'prose', payload: { markdown: [
-        'Portfolio value is **[Total](perga://val/holdings.total?fmt=currency:USD&tone=sign)**.',
+        'Portfolio value is **[Total](perga://val/holdings/total?fmt=currency:USD&tone=sign)**.',
         '',
         '| Asset | Price |',
         '| --- | ---: |',
-        '| NVDA | [Latest price](perga://data/quotes.0.price?fmt=currency:USD) |',
+        '| 0700.HK | [Latest price](perga://data/quotes/0700.HK/price?fmt=currency:USD) |',
       ].join('\n') },
     }],
   });
@@ -30,7 +30,7 @@ it('refreshes prose and GFM cells together with distinct fact and computed prove
     data: {
       _meta: { updatedAt: '2026-12-05T10:02:00Z', source: 'track patch' },
       holdings: { total: 12000, _meta: { source: 'Manual valuation' } },
-      quotes: [{ price: 142.8, _meta: { updatedAt: '2026-12-05T10:00:00Z', source: 'Market feed' } }],
+      quotes: { '0700.HK': { price: 142.8, _meta: { updatedAt: '2026-12-05T10:00:00Z', source: 'Market feed' } } },
     },
     computed: { holdings: { total: 14280 } },
   });
@@ -40,7 +40,7 @@ it('refreshes prose and GFM cells together with distinct fact and computed prove
   await userEvent.click(total);
   const computedDialog = await screen.findByRole('dialog', { name: 'Total' });
   const computed = within(computedDialog);
-  expect(computed.getByText('val:holdings.total')).toBeTruthy();
+  expect(computed.getByText('val:holdings/total')).toBeTruthy();
   expect(computed.getByText('Data revision').nextElementSibling?.textContent).toBe('1');
   expect(computed.getByText('Compute revision').nextElementSibling?.textContent).toBe('4');
   expect(computed.queryByText('Source')).toBeNull();
@@ -57,14 +57,14 @@ it('refreshes prose and GFM cells together with distinct fact and computed prove
   const dialog = await screen.findByRole('dialog', { name: 'Latest price' });
   const details = within(dialog);
   expect(details.getByText('Latest price')).toBeTruthy();
-  expect(details.getByText('data:quotes.0.price')).toBeTruthy();
+  expect(details.getByText('data:quotes/0700.HK/price')).toBeTruthy();
   expect(details.getByText('142.8')).toBeTruthy();
   expect(details.getByText('2026-12-05T10:00:00Z')).toBeTruthy();
   expect(details.getByText('Market feed')).toBeTruthy();
 
   const latest = templateViewsProjectionSchema.parse({
     ...first, dataRev: 2,
-    data: { quotes: [{ price: 150, _meta: { source: 'Next quote' } }] },
+    data: { quotes: { '0700.HK': { price: 150, _meta: { source: 'Next quote' } } } },
     computed: { holdings: { total: 15000 } },
   });
   rerender(<ReportDocument report={report} templateViews={{ status: 'ready', projection: latest }} empty={null} />);
@@ -163,6 +163,36 @@ it('renders and refreshes a declarative table on an ordinary Track', () => {
   rerender(<ReportDocument report={report} templateViews={failed} empty={null} />);
   expect(screen.queryByRole('table', { name: 'Positions' })).toBeNull();
   expect(within(screen.getByRole('alert')).getByText('Projection failed.')).toBeTruthy();
+});
+
+it('opens Track links from declarative table cells and colors rich tags by tone', async () => {
+  const onOpenLink = vi.fn();
+  const report = readTrackReportPayload({
+    blocks: [{
+      id: 'portfolio', kind: 'widget', payload: {
+        use: 'builtin:table', title: 'Positions', from: 'val:positions',
+        columns: [
+          { key: 'ticker', label: 'Ticker', markdown: true },
+          { key: 'rating', label: 'Rating' },
+        ],
+      },
+    }],
+  });
+  const projection = templateViewsProjectionSchema.parse({ computed: { positions: [{
+    ticker: '[NVDA](perga://wave/trk_nvda)', rating: { text: 'Undervalued', tag: 'Buy', tone: 'good' },
+  }] } });
+  render(<ReportDocument report={report} templateViews={projection} empty={null} onOpenLink={onOpenLink} />);
+
+  const table = within(screen.getByRole('table', { name: 'Positions' }));
+  await userEvent.click(table.getByRole('button', { name: 'NVDA' }));
+  expect(onOpenLink).toHaveBeenCalledExactlyOnceWith({ trackId: 'trk_nvda', blockId: null });
+
+  await expect.element(page.getByText('Buy', { exact: true })).toBeVisible();
+  const tag = table.getByText('Buy', { exact: true });
+  const tonedCell = tag.closest('[data-nc-tone="good"]');
+  if (!(tonedCell instanceof HTMLElement)) throw new Error('Expected the Buy tag in a good-toned cell');
+  expect(within(tonedCell).getByText('Undervalued')).toBeTruthy();
+  expect(getComputedStyle(tag).color).toBe(getComputedStyle(tonedCell).color);
 });
 
 it('quotes the displayed computed value and fact as text from their report block', async () => {

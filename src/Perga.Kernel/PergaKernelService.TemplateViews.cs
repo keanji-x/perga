@@ -9,6 +9,12 @@ public sealed partial class PergaKernelService
     public Task<TemplateViewsProjection> GetTrackViewsAsync(string trackId, CancellationToken ct = default) =>
         Actors.GetOrActivate(trackId).GetTemplateViewsAsync(ct);
 
+    public Task<TrackMountsResult> ReadTrackMountsAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null) =>
+        Actors.GetOrActivate(trackId).ReadTrackMountsAsync(ct, authorization);
+
+    public Task<TrackMountsResult> SetTrackMountsAsync(string trackId, IReadOnlyList<TrackMountSpecDto> mounts, InteropPrincipal caller, CancellationToken ct = default) =>
+        Actors.GetOrActivate(trackId).SetTrackMountsAsync(mounts, caller, ct);
+
     public Task<FlowSnapshotDto> GetTrackFlowAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null) =>
         Actors.GetOrActivate(trackId).GetFlowSnapshotAsync(ct, authorization);
 

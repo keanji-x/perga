@@ -55,6 +55,21 @@ public sealed class WidgetPayloadValidatorTests
     }
 
     [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", true)]
+    [InlineData("\"true\"", false)]
+    [InlineData("1", false)]
+    [InlineData("null", false)]
+    public void DeclarativeTableColumnMarkdownAcceptsOnlyBooleans(string markdown, bool expected)
+    {
+        using var document = JsonDocument.Parse($$$"""
+            {"use":"builtin:table","from":"val:rows","columns":[{"key":"name","label":"Name","markdown":{{{markdown}}}}]}
+            """);
+        var valid = WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _, out var error);
+        Assert.True(valid == expected, error);
+    }
+
+    [Theory]
     [InlineData("builtin:metrics")]
     [InlineData("builtin:scale")]
     public void EditorialBuiltinsResolveDeclaredTemplateViews(string use)

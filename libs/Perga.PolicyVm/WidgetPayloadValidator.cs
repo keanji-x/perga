@@ -183,7 +183,7 @@ public static partial class WidgetPayloadValidator
 
     private static bool ValidateTable(JsonElement obj, JsonElement from, out string error)
     {
-        error = "'from' must be a safe val: or data: path of at most 256 characters.";
+        error = "'from' must be a safe val:, data:, or ref: path of at most 256 characters.";
         if (!IsBindingPath(from))
             return false;
 
@@ -203,7 +203,9 @@ public static partial class WidgetPayloadValidator
                 label.GetString() is not { Length: > 0 } labelText || !FitsTextLimit(labelText) ||
                 !ValidateOptionalString(col, "align", value => value is "left" or "right" or "center") ||
                 !ValidateDisplayOptions(col) ||
-                col.EnumerateObject().Any(p => p.Name is not ("key" or "label" or "align" or "format" or "sign" or "tone")))
+                col.EnumerateObject().Any(p => p.Name == "markdown"
+                    ? p.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                    : p.Name is not ("key" or "label" or "align" or "format" or "sign" or "tone")))
                 return false;
         }
 
@@ -237,11 +239,12 @@ public static partial class WidgetPayloadValidator
 
     private static bool IsBindingPath(JsonElement value)
     {
-        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: <= 256 } path)
+        if (value.ValueKind != JsonValueKind.String)
             return false;
+        var path = value.GetString()!;
         var colon = path.IndexOf(':');
-        return colon >= 0 && path[..colon] is ("val" or "data") &&
-            path[(colon + 1)..].Split('.').All(segment => DataPath.IsValidSegment(segment, 256));
+        return colon >= 0 && path[..colon] is ("val" or "data" or "ref") &&
+            DataPath.TryParseReadablePath(path[(colon + 1)..], out _);
     }
 
     private static bool ValidateDisplayOptions(JsonElement obj) =>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { trackMountResolutionDtoSchema } from '../api/perga-v1.js';
 import {
   builtinMetricsViewSchema,
   builtinScaleViewSchema,
@@ -61,12 +62,13 @@ const projectedWidgetSchema = z.strictObject({
 });
 
 const valueBindingSchema = z.string().refine((binding) => parseReportValueBinding(binding) !== null,
-  'Expected a safe val: or data: path of at most 256 characters');
+  'Expected a safe val:, data:, or ref: path of at most 256 characters');
 
 const declarativeColumnSchema = z.preprocess(rejectPrototypeField, z.strictObject({
   ...tableColumnSchema.shape,
   key: tableColumnSchema.shape.key.refine((key) => key.trim() !== '' && isSafeReportValueKey(key), 'Invalid column key'),
   ...liveValueOptionsSchema.shape,
+  markdown: z.boolean().optional(),
 }));
 
 const summaryBindingSchema = z.preprocess(rejectPrototypeField, z.strictObject({ ...liveValueOptionsSchema.shape, from: valueBindingSchema }));
@@ -136,6 +138,9 @@ export const templateViewsProjectionSchema = z.object({
   dataRev: z.number().int().nonnegative().default(0),
   data: z.unknown().optional(),
   computed: z.unknown().optional(),
+  refs: z.record(z.string(), z.unknown()).nullish(),
+  sourceTrackIds: z.array(z.string()).nullish(),
+  mounts: z.array(trackMountResolutionDtoSchema).nullish(),
   computeRev: z.number().int().nonnegative().default(0),
   flowRev: z.number().int().nonnegative().default(0),
   flow: flowProjectionSchema.nullish(),

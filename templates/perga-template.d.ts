@@ -225,6 +225,7 @@ export interface SchemaBuilder {
   enum(values: readonly string[]): SchemaNode;
   ref(kind: "task" | "file"): SchemaNode;
   array(item: SchemaNode): SchemaNode;
+  record(value: SchemaNode): SchemaNode;
   object(shape: Record<string, SchemaNode>): SchemaNode;
 }
 
@@ -314,16 +315,16 @@ export interface FlowNode {
   canceled?: boolean;
 }
 
-/** A report view receives effective inputs, including defaults, as its third argument. */
+/** A report view receives effective inputs and read-only mounted facts. Missing mounts have no entry. */
 export type TemplateViewFn<TInputs = Record<string, any>, TData = Record<string, any>> =
-  (data: TData, kernel: KernelFactsSnapshot, inputs: Readonly<TInputs>) => unknown;
+  (data: TData, kernel: KernelFactsSnapshot, inputs: Readonly<TInputs>, refs?: Readonly<Record<string, any>>) => unknown;
 
 export interface PergaTemplateSetupResult<TInputs = Record<string, any>, TData = Record<string, any>> {
   /** Core declarations resolved for the Track's inputs. */
   /** Initial flow.v1 nodes with runtime interpolation in supported text fields. */
   flow?: FlowNode[];
   data?: {
-    schema?: ((t: SchemaBuilder) => Record<string, SchemaNode>) | SchemaNode;
+    schema?: ((t: SchemaBuilder) => Record<string, SchemaNode> | SchemaNode) | SchemaNode;
     initial?: TData | ((inputs: TInputs) => TData);
   };
   report?: ({

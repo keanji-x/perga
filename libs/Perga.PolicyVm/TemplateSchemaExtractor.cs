@@ -17,11 +17,12 @@ internal sealed record TemplateSchemaNode(
     IReadOnlyList<string>? EnumValues = null,
     string? RefTarget = null,
     TemplateSchemaNode? Item = null,
+    TemplateSchemaNode? Value = null,
     IReadOnlyDictionary<string, TemplateSchemaNode>? Shape = null,
     bool HasDefault = false,
     JsonElement? DefaultValue = null)
 {
-    public bool ContainsDefaults => HasDefault || Item?.ContainsDefaults == true ||
+    public bool ContainsDefaults => HasDefault || Item?.ContainsDefaults == true || Value?.ContainsDefaults == true ||
         Shape?.Values.Any(child => child.ContainsDefaults) == true;
 }
 
@@ -51,6 +52,11 @@ internal struct ResourceBudget
                 throw new InvalidOperationException($"Template {phase} exceeds maximum node budget ({MaxNodes}).");
             }
 
+            CheckTime(phase);
+        }
+
+        public void CheckTime(string phase)
+        {
             if (Stopwatch.GetTimestamp() > DeadlineTicks)
             {
                 throw new InvalidOperationException($"Template {phase} exceeded host time budget ({HostBudgetMs}ms).");
@@ -136,6 +142,10 @@ internal static class TemplateSchemaExtractor
                     "array",
                     isOptional,
                     Item: ExtractSchemaNodeCore(GetOwnDataValue(obj, "item"), $"{path}[]", depth + 1, ref budget)),
+                "record" => new TemplateSchemaNode(
+                    "record",
+                    isOptional,
+                    Value: ExtractSchemaNodeCore(GetOwnDataValue(obj, "value"), $"{path}.*", depth + 1, ref budget)),
                 "object" => ExtractObjectNode(GetOwnDataValue(obj, "shape"), isOptional, path, depth + 1, ref budget),
                 _ => throw new InvalidOperationException($"Unsupported template schema kind '{kind}'.")
             };

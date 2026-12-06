@@ -1,6 +1,10 @@
-import { BUILTIN_TABLE_MAX_ROWS, type BuiltinTableView, type EDITORIAL_TONES, type TableCell } from './report-editorial.js';
+import { z } from 'zod';
 import {
-  isReportValuePath, isSafeReportValueKey, liveValueOptionsSchema, parseReportValueBinding,
+  BUILTIN_TABLE_MAX_ROWS, rejectPrototypeField, tableCellContentSchema,
+  type BuiltinTableView, type EDITORIAL_TONES, type TableCell,
+} from './report-editorial.js';
+import {
+  isReportValuePath, isSafeReportValueKey, liveValueOptionsSchema, parseReportValueBinding, parseReportValuePath,
   type LiveValueOptions, type ReportValuePath,
 } from './report-value-syntax.js';
 import type { DeclarativeTablePayload, TemplateViewsProjection } from './report-widget.js';
@@ -16,10 +20,11 @@ export type ReportValueLinkTarget =
   | Readonly<{ valid: false; destination: string }>
   | Readonly<ReportValuePath & { valid: true; destination: string; options: LiveValueOptions }>;
 
-/** A malformed destination under either live-value prefix still belongs to this renderer. */
+/** Malformed destinations under a live-value prefix still belong to this renderer. */
 export function parseReportValueLink(destination: string): ReportValueLinkTarget | null {
   const root = destination.startsWith('perga://val/') ? 'val'
-    : destination.startsWith('perga://data/') ? 'data' : null;
+    : destination.startsWith('perga://data/') ? 'data'
+    : destination.startsWith('perga://ref/') ? 'ref' : null;
   if (root === null) return null;
   const invalid = { valid: false as const, destination };
   if (destination.includes('#')) return invalid;
@@ -44,9 +49,13 @@ export function parseReportValueLink(destination: string): ReportValueLinkTarget
   return options.success ? { valid: true, destination, root, path, options: options.data } : invalid;
 }
 
-type ValueProjection = Pick<TemplateViewsProjection, 'data' | 'computed' | 'diagnostics' | 'dataRev' | 'computeRev'>;
-type FactProvenance = Readonly<{ kind: 'fact'; updatedAt?: string; source?: string }>;
-type ValueProvenance = FactProvenance | Readonly<{ kind: 'snapshot'; dataRev: number; computeRev: number }>;
+type ValueProjection = Pick<TemplateViewsProjection, 'data' | 'computed' | 'diagnostics' | 'dataRev' | 'computeRev'
+  | 'refs' | 'mounts'>;
+type FactMetadata = Readonly<{ updatedAt?: string; source?: string }>;
+type ValueProvenance = Readonly<{ kind: 'fact' } & FactMetadata>
+  | Readonly<{ kind: 'snapshot'; dataRev: number; computeRev: number }>
+  | Readonly<{ kind: 'mount'; mountName: string; sourceTrackId: string; sourceTitle?: string; dataRev?: number;
+    sourceClosed: boolean; updatedAtMs?: number } & FactMetadata>;
 type ValueResolution =
   | Readonly<{ status: 'ready'; rawValue: unknown; provenance: ValueProvenance }>
   | Readonly<{ status: 'missing'; message: string }>
@@ -61,7 +70,7 @@ function ownValue(value: unknown, key: string): unknown {
   return hasOwnValue(value, key) ? value[key] : undefined;
 }
 
-function nearestFactProvenance(data: unknown, keys: readonly string[]): FactProvenance {
+function nearestFactMetadata(data: unknown, keys: readonly string[]): FactMetadata {
   let updatedAt: string | undefined;
   let source: string | undefined;
   let value = data;
@@ -74,27 +83,43 @@ function nearestFactProvenance(data: unknown, keys: readonly string[]): FactProv
     if (depth === keys.length || !hasOwnValue(value, keys[depth])) break;
     value = value[keys[depth]];
   }
-  return { kind: 'fact', updatedAt, source };
+  return { updatedAt, source };
 }
 
 /** Resolve own JSON properties with fact metadata or the revisions of the computed snapshot. */
 export function resolveReportValue(target: ReportValuePath, projection: ValueProjection): ValueResolution {
-  if (!isReportValuePath(target.path)) return { status: 'error', message: 'Invalid live value path.' };
+  const keys = parseReportValuePath(target.path);
+  if (keys === null) return { status: 'error', message: 'Invalid live value path.' };
   if (target.root === 'val') {
     const diagnostic = projection.diagnostics.find(({ view }) => view === '$compute');
     if (diagnostic !== undefined) return { status: 'error', message: diagnostic.message };
   }
-  const keys = target.path.split('.');
-  let value = target.root === 'val' ? projection.computed : projection.data;
+  const mount = target.root === 'ref' ? projection.mounts?.find(({ name }) => name === keys[0]) : undefined;
+  if (mount !== undefined && mount.status !== 'ready') {
+    return { status: 'error', message: mount.diagnostic ?? `Mount "${mount.name}" is unavailable.` };
+  }
+  let value = target.root === 'val' ? projection.computed : target.root === 'ref' ? projection.refs : projection.data;
   for (const key of keys) {
     if (!hasOwnValue(value, key)) {
       return { status: 'missing', message: `Value not found at ${target.root}:${target.path}.` };
     }
     value = value[key];
   }
-  const provenance: ValueProvenance = target.root === 'data'
-    ? nearestFactProvenance(projection.data, keys)
-    : { kind: 'snapshot', dataRev: projection.dataRev, computeRev: projection.computeRev };
+  let provenance: ValueProvenance;
+  if (mount !== undefined) {
+    provenance = {
+      kind: 'mount', mountName: mount.name, sourceTrackId: mount.sourceTrackId,
+      sourceTitle: mount.sourceTitle ?? undefined, dataRev: mount.dataRev ?? undefined,
+      sourceClosed: mount.sourceClosed, updatedAtMs: mount.updatedAtMs ?? undefined,
+      ...nearestFactMetadata(ownValue(projection.refs, mount.name), keys.slice(1)),
+    };
+  } else if (target.root === 'data') {
+    provenance = { kind: 'fact', ...nearestFactMetadata(projection.data, keys) };
+  } else if (target.root === 'ref') {
+    return { status: 'missing', message: `Mount "${keys[0]}" was not found.` };
+  } else {
+    provenance = { kind: 'snapshot', dataRev: projection.dataRev, computeRev: projection.computeRev };
+  }
   return { status: 'ready', rawValue: value, provenance };
 }
 
@@ -130,6 +155,8 @@ type DeclarativeTableProjection =
   | Readonly<{ status: 'ready'; table: BuiltinTableView }>
   | Readonly<{ status: 'error'; message: string }>;
 
+const declarativeCellSchema = z.preprocess(rejectPrototypeField, tableCellContentSchema);
+
 function resolveBinding(binding: string, projection: ValueProjection): ValueResolution {
   const target = parseReportValueBinding(binding);
   return target === null ? { status: 'error', message: 'Invalid live value binding.' }
@@ -157,9 +184,32 @@ export function projectDeclarativeTable(
   const hasSummary = Object.keys(summaryRow).length > 0;
   // The summary occupies one row in the standard table view.
   const rowLimit = BUILTIN_TABLE_MAX_ROWS - Number(hasSummary);
-  const rows: BuiltinTableView['rows'] = result.rawValue.slice(0, rowLimit).map((row) => Object.fromEntries(
-    payload.columns.map((column) => [column.key, formatLiveValue(ownValue(row, column.key), column)]),
-  ));
+  const rows: BuiltinTableView['rows'] = [];
+  for (const [index, row] of result.rawValue.slice(0, rowLimit).entries()) {
+    const cells: Record<string, TableCell> = {};
+    for (const column of payload.columns) {
+      const raw = ownValue(row, column.key);
+      if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+        const parsed = declarativeCellSchema.safeParse(raw);
+        if (!parsed.success) {
+          return {
+            status: 'error',
+            message: `Invalid table cell at ${payload.from}, row ${index + 1}, column "${column.key}": ${parsed.error.issues[0].message}`,
+          };
+        }
+        const cell = parsed.data;
+        if (cell.tone === undefined && column.tone !== undefined && column.tone !== 'sign') cell.tone = column.tone;
+        if (cell.markdown === undefined && column.markdown === true) cell.markdown = true;
+        cells[column.key] = cell;
+      } else {
+        const formatted = formatLiveValue(raw, column);
+        cells[column.key] = column.markdown === true && typeof raw === 'string'
+          ? { ...formatted, markdown: true }
+          : formatted;
+      }
+    }
+    rows.push(cells);
+  }
   if (hasSummary) rows.push(summaryRow);
   const columns = payload.columns.map(({ key, label, align }) => ({ key, label, align }));
   return { status: 'ready', table: { columns, rows, title: payload.title } };

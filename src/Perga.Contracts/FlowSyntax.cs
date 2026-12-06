@@ -32,9 +32,8 @@ public static partial class FlowSyntax
                 errors.Add(new($"{path}.into", "'into' is only valid for command runs."));
             if (into.Mode is not ("merge" or "replace"))
                 errors.Add(new($"{path}.into.mode", "'mode' must be 'merge' or 'replace'."));
-            if (into.Path is { } target &&
-                target.Split('.').Any(segment => segment == "_meta" || !DataPath.IsValidSegment(segment, 64)))
-                errors.Add(new($"{path}.into.path", "'path' must contain safe dot-separated segments of 1 to 64 characters."));
+            if (into.Path is { } target && !DataPath.IsValidWritablePath(target))
+                errors.Add(new($"{path}.into.path", "'path' must be at most 256 characters with 1 to 16 safe slash-separated segments of 1 to 64 characters."));
             if (into.Path is null && into.Mode == "replace")
                 errors.Add(new($"{path}.into.path", "'replace' requires an explicit 'path'."));
         }

@@ -56,6 +56,33 @@ public sealed class LiveReportBackendTests
     }
 
     [Fact]
+    public async Task RecordPatchesOnlyAdvanceTheRevisionOnAChange()
+    {
+        await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
+        ctx.Kernel.Templates.RegisterTemplate("""
+            export default { id: 'market', title: 'Market',
+              data: { schema: t => ({ quotes: t.record(t.number()) }) } };
+            """);
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync(templateId: "market");
+        var id = snapshot.Track.Id;
+        var seed = await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"quotes":{"0700.HK":541,"BRK.B":500}}"""), "seed");
+        var patch = TestJson.Parse("""{"quotes":{"$delete":["0700.HK"],"BRK.B":501}}""");
+        var updated = await ctx.Kernel.PatchTrackDataAsync(id, patch, "test", expectedDataRev: seed.DataRev);
+        Assert.Equal(seed.DataRev + 1, updated.DataRev);
+        Assert.False(updated.Data.GetProperty("quotes").TryGetProperty("0700.HK", out _));
+        var retry = await ctx.Kernel.PatchTrackDataAsync(id, patch, "retry", expectedDataRev: updated.DataRev);
+        Assert.Equal(updated.DataRev, retry.DataRev);
+        Assert.Equal(updated.Data.GetRawText(), retry.Data.GetRawText());
+
+        var invalid = TestJson.Parse("""{"quotes":{"$delete":["BRK.B"],"600519.SH":"invalid"}}""");
+        var error = await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.PatchTrackDataAsync(id, invalid, "test"));
+        Assert.Equal(KernelErrorCode.InvalidArgument, error.Code);
+        var persisted = (await ctx.Store.GetTrackAsync(id, default))!;
+        Assert.Equal(updated.DataRev, persisted.DataRev);
+        Assert.Equal(updated.Data.GetRawText(), persisted.Data.GetRawText());
+    }
+
+    [Fact]
     public async Task DeclarativeTableCommitsOnAPlainTrack()
     {
         await using var ctx = new KernelTestContext();
@@ -149,7 +176,7 @@ public sealed class LiveReportBackendTests
         var seed = await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"holdings":[{"id":"A","shares":3}]}"""), "seed");
         ctx.CommandRunner.Handler = (_, _) => Task.FromResult(new ShellCommandResult(0, """{"A":4}""", "", false, 1));
         await FlowFixture.AddAsync(ctx.Kernel, id,
-            new FlowNodeSpecDto("feed", new("run", Cmd: "fetch", Into: new("holdings.prices", mode)),
+            new FlowNodeSpecDto("feed", new("run", Cmd: "fetch", Into: new("holdings/prices", mode)),
                 When: new(Cron: "0 * * * *", Tz: "UTC")));
         var eventCount = ctx.Store.PersistedEvents.Count(evt => evt.TrackId == id && evt.Kind == "track.updated");
         ctx.Time.Advance(TimeSpan.FromHours(1));
@@ -178,20 +205,20 @@ public sealed class LiveReportBackendTests
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var id = snapshot.Track.Id;
-        await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"market":{"quotes":{"old":1},"provider":"demo"}}"""), "seed");
+        await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"market":{"quotes":{"0700.HK":{"old":1}},"provider":"demo"}}"""), "seed");
         var stdout = result == "invalid" ? "{bad}" : JsonSerializer.Serialize(new { latest = new string('x', 6000) });
         ctx.CommandRunner.Handler = (request, _) => Task.FromResult(request.Command == "check"
             ? new ShellCommandResult(1, "", "Gate failed", false, 1)
             : new ShellCommandResult(result == "exit" ? 2 : 0, stdout, "", result == "timeout", 1,
                 StdoutTruncated: result == "truncated"));
         await FlowFixture.AddAsync(ctx.Kernel, id, new FlowNodeSpecDto("feed",
-            new("run", Cmd: "fetch", Gate: result == "gate" ? "check" : null, Into: new("market.quotes", mode))));
+            new("run", Cmd: "fetch", Gate: result == "gate" ? "check" : null, Into: new("market/quotes/0700.HK", mode))));
         await ctx.Kernel.WaitForTrackIdleAsync(id).WaitAsync(TimeSpan.FromSeconds(10));
 
         var task = Assert.Single(await ctx.Kernel.ListTasksAsync(id));
         var persisted = await ctx.Kernel.GetTrackViewsAsync(id);
         var market = persisted.Data!.Value.GetProperty("market");
-        var quotes = market.GetProperty("quotes");
+        var quotes = market.GetProperty("quotes").GetProperty("0700.HK");
         Assert.Equal("demo", market.GetProperty("provider").GetString());
         Assert.Equal(262_144, ctx.CommandRunner.ExecutedCommands.First().OutputTailChars);
         var leadTurns = await ctx.Store.ListSessionTurnsAsync(snapshot.Track.LeadSessionId!, default);
@@ -215,9 +242,9 @@ public sealed class LiveReportBackendTests
     }
 
     [Theory]
-    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices..today"}}""")]
-    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices.constructor"}}""")]
-    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices._meta"}}""")]
+    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices//today"}}""")]
+    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices/constructor"}}""")]
+    [InlineData("""{"kind":"run","cmd":"fetch","into":{"path":"prices/_meta"}}""")]
     [InlineData("""{"kind":"run","cmd":"fetch","into":{"mode":"replace"}}""")]
     [InlineData("""{"kind":"watch","cmd":"fetch","into":{}}""")]
     [InlineData("""{"kind":"run","prompt":"fetch","into":{}}""")]

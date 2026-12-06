@@ -87,7 +87,8 @@ public sealed partial class PolicyVm
         JsonElement inputs,
         JsonElement currentData,
         JsonElement kernelSnapshot,
-        IReadOnlySet<string>? viewNames = null)
+        IReadOnlySet<string>? viewNames = null,
+        JsonElement refs = default)
     {
         ArgumentNullException.ThrowIfNull(policy);
 
@@ -100,8 +101,9 @@ public sealed partial class PolicyVm
             if (TryGetOptionalObject(def, "report", "template.report", out var reportObj) &&
                 TryGetOptionalObject(reportObj, "views", "template.report.views", out var viewsObj))
             {
-                var dataJs = ParseJsJson(engine, NormalizeObjectJson(currentData).GetRawText());
+                var dataJs = PrepareSandboxedData(engine, currentData);
                 var kernelJs = ParseJsJson(engine, NormalizeObjectJson(kernelSnapshot).GetRawText());
+                var refsJs = PrepareSandboxedData(engine, refs, freeze: true);
 
                 engine.Call(engine.Intrinsics.Object.Get("freeze"), [jsInputs]);
 
@@ -120,7 +122,7 @@ public sealed partial class PolicyVm
 
                     try
                     {
-                        var projected = engine.Call(fn, viewsObj, [dataJs, kernelJs, jsInputs]);
+                        var projected = engine.Call(fn, viewsObj, [dataJs, kernelJs, jsInputs, refsJs]);
                         views[viewName] = JsValueToJsonElement(engine, projected, "{}");
                     }
                     catch (Exception ex) when (ex is not TimeoutException
@@ -371,25 +373,26 @@ public sealed partial class PolicyVm
             }
         }
 
-        // 2. Validate data.initial() against data.schema(t), and trial-run every declared view against initial data + empty flow.
-        JsValue initialDataJs = ParseJsJson(engine, "{}");
+        // 2. Trial-run every view with initial data and no runtime flow or mounts.
+        JsonElement initialData = default;
         if (TryGetOptionalObject(def, "data", "template.data", out var dataObj))
         {
-            var validatedJson = InitializeAndValidateData(
+            initialData = InitializeAndValidateData(
                 engine, def, dataObj, jsInputs, knownTaskKeys: null, tHelper);
-            initialDataJs = ParseJsJson(engine, validatedJson.GetRawText());
         }
 
         if (viewNames.Count > 0 &&
             TryGetOptionalObject(def, "report", "template.report", out var reportObj) &&
             TryGetOptionalObject(reportObj, "views", "template.report.views", out var viewsObj))
         {
+            var initialDataJs = PrepareSandboxedData(engine, initialData);
             var emptyKernel = ParseJsJson(engine, "{\"tasks\":{},\"sessions\":{},\"flow\":{\"rev\":0,\"nodes\":[],\"archived\":[]}}");
+            var emptyRefs = PrepareSandboxedData(engine, default, freeze: true);
             engine.Call(engine.Intrinsics.Object.Get("freeze"), [jsInputs]);
             foreach (var name in viewNames)
             {
                 var fn = (Function)viewsObj.Get(name);
-                engine.Call(fn, viewsObj, [initialDataJs, emptyKernel, jsInputs]);
+                engine.Call(fn, viewsObj, [initialDataJs, emptyKernel, jsInputs, emptyRefs]);
             }
         }
     }

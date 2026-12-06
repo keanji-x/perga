@@ -39,7 +39,7 @@ public sealed class LiveReportPolicyTests
     public void NestedReplacementRemovesStaleKeysAndKeepsSiblingNamespaces()
     {
         var data = Json("""{"market":{"quotes":{"sticky":1,"stale":2},"status":"open"},"holdings":[1]}""");
-        var route = new FlowDataIntoSpecDto("market.quotes", "replace");
+        var route = new FlowDataIntoSpecDto("market/quotes", "replace");
         var next = _vm.PatchSchemalessData(data, Json("""{"sticky":3}"""), "now", "flow:quotes", route);
         Assert.True(next.Valid);
         var market = next.NextData.GetProperty("market");
@@ -64,13 +64,62 @@ public sealed class LiveReportPolicyTests
     {
         var data = Json($$$"""{"market":{"holdings":{{{holdings}}} }}""");
         var result = _vm.PatchSchemalessData(data, Json("""{"A":4}"""), "now", "flow:quotes",
-            new FlowDataIntoSpecDto("market.holdings.prices", mode));
+            new FlowDataIntoSpecDto("market/holdings/prices", mode));
 
         Assert.False(result.Valid);
         var error = Assert.Single(result.Errors);
-        Assert.Equal("market.holdings", error.Path);
+        Assert.Equal("market/holdings", error.Path);
         Assert.Contains("object", error.Message);
         Assert.True(JsonElement.DeepEquals(data, result.NextData));
+    }
+
+    [Fact]
+    public void TemplateViewsOnlyEnumerateBusinessKeysEvenDuringCompilation()
+    {
+        var policy = _vm.Compile("""
+            export default {
+              id: 'market', title: 'Market',
+              data: { initial: () => ({ quotes: { '0700.HK': 9 } }) },
+              report: { views: { quote(data) {
+                const keys = Object.keys(data.quotes);
+                const entries = Object.entries(data.quotes);
+                if (keys.join() !== '0700.HK' || entries.length !== 1 || !data.quotes._meta.updatedAt)
+                  throw new Error('Quote metadata leaked or was lost');
+                return { value: entries[0][1], time: data.quotes._meta.updatedAt };
+              } } }
+            };
+            """);
+        var data = Json("""{"quotes":{"0700.HK":9,"_meta":{"updatedAt":"now"}}}""");
+        var projection = _vm.ProjectViews(policy, Empty, data, Empty);
+        Assert.Empty(projection.Diagnostics);
+        Assert.Equal(9, projection.Views["quote"].GetProperty("value").GetInt32());
+        Assert.Equal("now", projection.Views["quote"].GetProperty("time").GetString());
+    }
+
+    [Fact]
+    public void TemplateHooksReadMetadataWithoutEnumeratingIt()
+    {
+        var policy = _vm.Compile("""
+            function describe(data) {
+              const keys = Object.keys(data.quotes).join();
+              const entries = Object.entries(data.quotes).map(([key]) => key).join();
+              return keys + ':' + entries + ':' + data.quotes._meta.updatedAt;
+            }
+            export default {
+              id: 'market', title: 'Market',
+              headerView: ({data}) => ({ badges: [{ label: describe(data) }] }),
+              turnContext: ({data}) => describe(data),
+              before(action, {data}) {
+                return describe(data) === 'BRK.B:BRK.B:now' ? Allow() : Deny('Unexpected quote data');
+              }
+            };
+            """);
+        var data = Json("""{"quotes":{"BRK.B":{"last":500},"_meta":{"updatedAt":"now"}}}""");
+        var view = _vm.EvaluateHeaderView(policy, new("track", Empty), data);
+        Assert.Equal("BRK.B:BRK.B:now", Assert.Single(view!.Badges!).Label);
+        var turn = _vm.PrepareTurn(policy, new("track", "session", true, null, 0, Empty), data);
+        Assert.Equal("BRK.B:BRK.B:now", turn.Context);
+        Assert.IsType<GuardDecision.Allow>(turn.Decision);
     }
 
     [Fact]
@@ -98,6 +147,72 @@ public sealed class LiveReportPolicyTests
         Assert.Equal(2, computed.GetProperty("count").GetInt32());
     }
 
+    [Fact]
+    public void ComputeAndViewsReceiveDeeplyFrozenMountsWithHiddenMetadata()
+    {
+        const string inspect = """
+            function inspect(data, kernel, inputs, refs) {
+              if (!Object.isFrozen(refs)) throw new Error('Mounts must be frozen.');
+              const market = refs.market;
+              if (!market) return { keys: Object.keys(refs) };
+              let blocked = false;
+              try { market.rows[0].last = 999; } catch { blocked = true; }
+              return { frozen: [refs, market, market.rows, market.rows[0], market._meta].every(Object.isFrozen),
+                keys: Object.keys(market), rowKeys: Object.keys(market.rows[0]),
+                source: market._meta.source, value: market.rows[0].last, blocked };
+            }
+            """;
+        var refs = Json("""{"market":{"rows":[{"last":42,"_meta":{"source":"row"}}],"_meta":{"source":"feed"}}}""");
+        var compute = _vm.EvaluateCompute(inspect + "\nexport default inspect;", Empty, Empty, Empty, refs);
+        Assert.True(compute.Ok, compute.Error);
+        var policy = _vm.Compile(inspect + """
+
+            export default { id: 'mounts', title: 'Mounts', report: { views: { quote: inspect } } };
+            """);
+        var views = _vm.ProjectViews(policy, Empty, Empty, Empty, refs: refs);
+        Assert.Empty(views.Diagnostics);
+        foreach (var result in new[] { compute.Computed!.Value, views.Views["quote"] })
+        {
+            Assert.True(result.GetProperty("frozen").GetBoolean());
+            Assert.True(result.GetProperty("blocked").GetBoolean());
+            Assert.Equal("rows", Assert.Single(result.GetProperty("keys").EnumerateArray()).GetString());
+            Assert.Equal("last", Assert.Single(result.GetProperty("rowKeys").EnumerateArray()).GetString());
+            Assert.Equal("feed", result.GetProperty("source").GetString());
+            Assert.Equal(42, result.GetProperty("value").GetInt32());
+        }
+    }
+
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("""{"toString":{"last":42}}""", false)]
+    public void MountNamespaceOnlyResolvesOwnNames(string json, bool missing)
+    {
+        const string inspect = """
+            function inspect(data, kernel, inputs, refs) {
+              return {
+                prototypeFree: Object.getPrototypeOf(refs) === null,
+                missing: refs.toString === undefined,
+                value: refs.toString?.last ?? null,
+              };
+            }
+            """;
+        var refs = Json(json);
+        var compute = _vm.EvaluateCompute(inspect + "\nexport default inspect;", Empty, Empty, Empty, refs);
+        Assert.True(compute.Ok, compute.Error);
+        var policy = _vm.Compile(inspect + """
+
+            export default { id: 'mounts', title: 'Mounts', report: { views: { quote: inspect } } };
+            """);
+        var views = _vm.ProjectViews(policy, Empty, Empty, Empty, refs: refs);
+        Assert.Empty(views.Diagnostics);
+        foreach (var result in new[] { compute.Computed!.Value, views.Views["quote"] })
+        {
+            Assert.Equal(missing, result.GetProperty("missing").GetBoolean());
+            Assert.True(result.GetProperty("prototypeFree").GetBoolean());
+            Assert.Equal(missing ? (int?)null : 42, result.GetProperty("value").Deserialize<int?>());
+        }
+    }
+
     [Theory]
     [InlineData("export default function (", "JavaScript error")]
     [InlineData("export default () => { throw new Error('broken'); };", "broken")]
@@ -119,7 +234,7 @@ public sealed class LiveReportPolicyTests
     [InlineData("""{"use":"builtin:table","view":"legacy"}""", true)]
     [InlineData("""{"use":"builtin:list","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
     [InlineData("""{"use":"builtin:table","view":"legacy","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
-    [InlineData("""{"use":"builtin:table","from":"data:quotes.__proto__","columns":[{"key":"x","label":"X"}]}""", false)]
+    [InlineData("""{"use":"builtin:table","from":"data:quotes/__proto__","columns":[{"key":"x","label":"X"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X","format":"percent:7"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X"},{"key":"x","label":"Y"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X"}],"summary":{"unknown":"Total"}}""", false)]

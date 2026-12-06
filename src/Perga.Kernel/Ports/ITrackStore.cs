@@ -19,6 +19,8 @@ public sealed record TrackAggregateSnapshot(
     [JsonIgnore] public string? ComputeSource { get; init; }
 }
 
+public sealed record TrackFactSnapshot(string Title, JsonElement Data, long DataRev, long UpdatedAtMs, long? ClosedAtMs);
+
 public sealed record TemplateReportSeed(
     ReportDocument Document, byte[] CompressedBlocks, string AuthorSessionId, EventEnvelopeDto Event)
 {
@@ -152,6 +154,10 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore, ITrackMailLin
     Task<bool> TryClaimWorkspacePreparationAsync(string trackId, WorkspacePreparationPhase expected, WorkspacePreparation claimed, CancellationToken ct);
     Task SaveWorkspacePreparationAsync(string trackId, WorkspacePreparation preparation, TrackDto? readyTrack, EventEnvelopeDto? evt, CancellationToken ct);
     Task UpdateTrackComputeAndEmitAsync(TrackDto track, string? source, EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null);
+    Task<IReadOnlyList<TrackMountSpecDto>> ReadTrackMountsAsync(string trackId, CancellationToken ct);
+    Task ReplaceTrackMountsAndEmitAsync(TrackDto track, IReadOnlyList<TrackMountSpecDto> mounts, EventEnvelopeDto evt, CancellationToken ct,
+        Func<CancellationToken, Task>? beforeWrite = null);
+    Task<IReadOnlyDictionary<string, TrackFactSnapshot>> ReadTrackFactSnapshotsAsync(IReadOnlyList<string> sourceTrackIds, CancellationToken ct);
     Task UpdateTrackAndEmitAsync(TrackDto track, EventEnvelopeDto? evt, CancellationToken ct, bool writeData = false, Action? beforeWrite = null);
     Task CloseChildTrackAndAppendReportAsync(TrackDto child, EventEnvelopeDto trackEvent, ParentReportCloseEntry report,
         CancellationToken ct, Action? beforeWrite);
