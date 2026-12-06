@@ -597,6 +597,347 @@ test("OarBridgeServer reports an unconfirmed native compaction timeout with a di
   }
 });
 
+test("OarBridgeServer surfaces non-timeout unconfirmed native compaction with code -32013", async () => {
+  const base = scriptedRuntime({ turn: async () => {} });
+  const runtime = {
+    ...base,
+    session: async (...args: Parameters<typeof base.session>) => {
+      const session = await base.session(...args);
+      const kernel = createSessionKernel("native-compact-runtime-exited");
+      return {
+        ...session,
+        compact: async () => ({
+          kind: "unconfirmed" as const,
+          code: "runtime_exited" as const,
+          reason: "Native compaction completion was not observed before the session became unavailable",
+          request: kernel.request("toRuntime", { kind: "compact" }),
+        }),
+      };
+    },
+  };
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  try {
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 1, method: "session/open",
+      params: { runtime: "codex", cwd: process.cwd() },
+    });
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 2, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    assert.equal((transport.responseFor(2).error as Record<string, unknown>).code, -32013);
+  } finally {
+    await bridge.dispose();
+  }
+});
+
+test("OarBridgeServer surfaces rejected/runtime_exited native compaction with code -32013", async () => {
+  const base = scriptedRuntime({ turn: async () => {} });
+  const runtime = {
+    ...base,
+    session: async (...args: Parameters<typeof base.session>) => {
+      const session = await base.session(...args);
+      const kernel = createSessionKernel("native-compact-rejected-runtime-exited");
+      return {
+        ...session,
+        compact: async () => {
+          const request = kernel.request("toRuntime", { kind: "compact" });
+          const response = kernel.respond(request.id, {
+            kind: "rejected",
+            code: "runtime_exited",
+            reason: "Codex app-server exited before acknowledging thread/compact/start",
+          });
+          return {
+            kind: "rejected" as const,
+            code: "runtime_exited" as const,
+            reason: "Codex app-server exited before acknowledging thread/compact/start",
+            request,
+            response,
+          };
+        },
+      };
+    },
+  };
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  try {
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 1, method: "session/open",
+      params: { runtime: "codex", cwd: process.cwd() },
+    });
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 2, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    assert.equal((transport.responseFor(2).error as Record<string, unknown>).code, -32013);
+  } finally {
+    await bridge.dispose();
+  }
+});
+
+test("OarBridgeServer only returns context usage observed strictly after the native compaction boundary", async () => {
+  const kernel = createSessionKernel("native-compact-stale-usage");
+  let usageMode: "none" | "before_boundary" | "after_boundary" = "none";
+  const runtime = defineRuntime(
+    {
+      id: "codex",
+      installation: async () => ({ kind: "available", via: "executable", command: "codex", version: "0.166.0" }),
+      session: async () => {
+        kernel.frame({
+          type: "usage",
+          native: {},
+          events: [{ kind: "usage", usage: { context: { tokens: 780_000, contextWindow: 1_000_000, percent: 78 } } }],
+        });
+        const adapter: AdapterSession = {
+          id: kernel.sessionId,
+          capabilities: { queue: { durable: false }, attribution: "opaque", images: false },
+          prompt: async (input, options) =>
+            await kernel.control(
+              { kind: "prompt", input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+              () => {
+                queueMicrotask(() => {
+                  if (input === "emit-fresh-usage") {
+                    kernel.frame({
+                      type: "usage",
+                      native: {},
+                      events: [{ kind: "usage", usage: { context: { tokens: 120_000, contextWindow: 1_000_000, percent: 12 } } }],
+                    });
+                  }
+                  kernel.frame({
+                    type: "session/prompt",
+                    native: {},
+                    events: [{ kind: "turn_ended", outcome: { kind: "completed" } }],
+                  });
+                });
+                return { kind: "accepted" };
+              },
+            ),
+          queue: async (input, options) =>
+            await kernel.control(
+              { kind: "queue", input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+              () => ({ kind: "rejected", code: "unsupported", reason: "not needed" }),
+            ),
+          abort: async () => await kernel.control({ kind: "abort" }, () => ({ kind: "accepted" })),
+          rawEvents: (observer, cursor) => kernel.rawEvents(observer, cursor),
+          records: () => kernel.records(),
+          graph: () => kernel.graph(),
+          dispose: async () => {
+            await kernel.dispose(() => {});
+          },
+        };
+        const sealed = sealSession(adapter);
+        return {
+          ...sealed,
+          compact: async () => {
+            const req = kernel.request("toRuntime", { kind: "compact" });
+            if (usageMode === "before_boundary") {
+              kernel.frame({
+                type: "usage",
+                native: {},
+                events: [{ kind: "usage", usage: { context: { tokens: 790_000, contextWindow: 1_000_000, percent: 79 } } }],
+              });
+            }
+            const frame = kernel.frame({ type: "compacted", native: {}, events: [] });
+            if (usageMode === "after_boundary") {
+              kernel.frame({
+                type: "usage",
+                native: {},
+                events: [{ kind: "usage", usage: { context: { tokens: 200_000, contextWindow: 1_000_000, percent: 20 } } }],
+              });
+            }
+            return { kind: "completed" as const, request: req, frame };
+          },
+        };
+      },
+    },
+    { execution: "process" },
+  );
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  try {
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 1, method: "session/open",
+      params: { runtime: "codex", cwd: process.cwd() },
+    });
+    // 1. Without a new usage frame during compaction, stale pre-compaction 780k must not be returned.
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 2, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    const staleResp = transport.responseFor(2).result as Record<string, unknown>;
+    assert.equal(staleResp.completed, true);
+    assert.equal(staleResp.usageFresh, false);
+    assert.equal(staleResp.usage, null);
+
+    // 1b. A follow-up prompt that emits no new usage frame must NOT return the stale pre-compaction 780k snapshot.
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 21, method: "session/prompt",
+      params: { prompt: "no-usage-turn" },
+    });
+    const noUsageTurn = transport.responseFor(21).result as Record<string, unknown>;
+    assert.equal(noUsageTurn.status, "completed");
+    assert.equal(noUsageTurn.usage, null);
+
+    // 1c. Once a follow-up prompt emits a fresh post-compaction usage frame, usage reporting resumes.
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 22, method: "session/prompt",
+      params: { prompt: "emit-fresh-usage" },
+    });
+    const freshTurn = transport.responseFor(22).result as Record<string, unknown>;
+    assert.equal(freshTurn.status, "completed");
+    assert.equal((freshTurn.usage as Record<string, unknown>).usedTokens, 120_000);
+
+    // 2. A late usage frame emitted BEFORE the compaction boundary frame must also be ignored.
+    usageMode = "before_boundary";
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 3, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    const preBoundaryResp = transport.responseFor(3).result as Record<string, unknown>;
+    assert.equal(preBoundaryResp.completed, true);
+    assert.equal(preBoundaryResp.usageFresh, false);
+    assert.equal(preBoundaryResp.usage, null);
+
+    // 3. Only a usage frame emitted strictly AFTER the compaction boundary frame is returned.
+    usageMode = "after_boundary";
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 4, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    const freshResp = transport.responseFor(4).result as Record<string, unknown>;
+    assert.equal(freshResp.completed, true);
+    assert.equal(freshResp.usageFresh, true);
+    const freshUsage = freshResp.usage as Record<string, unknown>;
+    assert.equal(freshUsage.usedTokens, 200_000);
+    assert.equal(freshUsage.contextWindowTokens, 1_000_000);
+  } finally {
+    await bridge.dispose();
+  }
+});
+
+test("OarBridgeServer preserves post-request usage for native_response-settled compaction (Factory droid order)", async () => {
+  const kernel = createSessionKernel("native-compact-factory-order");
+  let emitReadbackUsage = false;
+  const runtime = defineRuntime(
+    {
+      id: "factory",
+      installation: async () => ({ kind: "available", via: "executable", command: "droid", version: "1.12.1" }),
+      session: async () => {
+        kernel.frame({
+          type: "droid.get_context_stats",
+          native: {},
+          events: [{ kind: "usage", usage: { context: { tokens: 800_000, contextWindow: 1_000_000, percent: 80 } } }],
+        });
+        const adapter: AdapterSession = {
+          id: kernel.sessionId,
+          capabilities: { queue: { durable: false }, attribution: "opaque", images: false },
+          prompt: async (input, options) =>
+            await kernel.control(
+              { kind: "prompt", input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+              () => {
+                queueMicrotask(() => {
+                  if (input === "emit-fresh-usage") {
+                    kernel.frame({
+                      type: "usage",
+                      native: {},
+                      events: [{ kind: "usage", usage: { context: { tokens: 120_000, contextWindow: 1_000_000, percent: 12 } } }],
+                    });
+                  }
+                  kernel.frame({
+                    type: "session/prompt",
+                    native: {},
+                    events: [{ kind: "turn_ended", outcome: { kind: "completed" } }],
+                  });
+                });
+                return { kind: "accepted" };
+              },
+            ),
+          queue: async (input, options) =>
+            await kernel.control(
+              { kind: "queue", input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
+              () => ({ kind: "rejected", code: "unsupported", reason: "not needed" }),
+            ),
+          abort: async () => await kernel.control({ kind: "abort" }, () => ({ kind: "accepted" })),
+          rawEvents: (observer, cursor) => kernel.rawEvents(observer, cursor),
+          records: () => kernel.records(),
+          graph: () => kernel.graph(),
+          dispose: async () => {
+            await kernel.dispose(() => {});
+          },
+        };
+        const sealed = sealSession(adapter);
+        return {
+          ...sealed,
+          compact: async () => {
+            const req = kernel.request("toRuntime", { kind: "compact", settledBy: "native_response" });
+            if (emitReadbackUsage) {
+              kernel.frame({
+                type: "droid.get_context_stats",
+                native: {},
+                events: [{ kind: "usage", usage: { context: { tokens: 150_000, contextWindow: 1_000_000, percent: 15 } } }],
+              });
+            }
+            const frame = kernel.frame({ type: "droid.compact_session", native: {}, responseTo: req.id, events: [] });
+            return { kind: "completed" as const, request: req, frame };
+          },
+        };
+      },
+    },
+    { execution: "process" },
+  );
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  try {
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 1, method: "session/open",
+      params: { runtime: "factory", cwd: process.cwd() },
+    });
+    // Without a post-request readback frame, stale pre-call 800k must still be omitted.
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 2, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    const staleResp = transport.responseFor(2).result as Record<string, unknown>;
+    assert.equal(staleResp.completed, true);
+    assert.equal(staleResp.usageFresh, false);
+    assert.equal(staleResp.usage, null);
+
+    // 1b. A follow-up prompt that emits no new usage frame must NOT return the stale pre-compaction 780k snapshot.
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 21, method: "session/prompt",
+      params: { prompt: "no-usage-turn" },
+    });
+    const noUsageTurn = transport.responseFor(21).result as Record<string, unknown>;
+    assert.equal(noUsageTurn.status, "completed");
+    assert.equal(noUsageTurn.usage, null);
+
+    // 1c. Once a follow-up prompt emits a fresh post-compaction usage frame, usage reporting resumes.
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 22, method: "session/prompt",
+      params: { prompt: "emit-fresh-usage" },
+    });
+    const freshTurn = transport.responseFor(22).result as Record<string, unknown>;
+    assert.equal(freshTurn.status, "completed");
+    assert.equal((freshTurn.usage as Record<string, unknown>).usedTokens, 120_000);
+
+    // With Factory's post-request readback frame emitted right before outcome.frame, usage is returned as fresh.
+    emitReadbackUsage = true;
+    await bridge.handleMessage({
+      jsonrpc: "2.0", id: 3, method: "session/compact",
+      params: { timeoutMs: 300_000 },
+    });
+    const freshResp = transport.responseFor(3).result as Record<string, unknown>;
+    assert.equal(freshResp.completed, true);
+    assert.equal(freshResp.usageFresh, true);
+    const freshUsage = freshResp.usage as Record<string, unknown>;
+    assert.equal(freshUsage.usedTokens, 150_000);
+    assert.equal(freshUsage.contextWindowTokens, 1_000_000);
+  } finally {
+    await bridge.dispose();
+  }
+});
+
 test("OarBridgeServer supports Antigravity slash /compact and enforces timeoutMs", async () => {
   const promptsSeen: string[] = [];
   let stallNextPrompt = false;

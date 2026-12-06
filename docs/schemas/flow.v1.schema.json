@@ -263,6 +263,51 @@
               }
             }
           }
+        },
+        {
+          "additionalProperties": false,
+          "required": ["kind", "trackId"],
+          "properties": {
+            "kind": { "const": "compact" },
+            "trackId": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Direct child Track ID whose Codex Lead session is targeted for native compaction."
+            },
+            "minIdle": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*[smhd]$",
+              "description": "Minimum idle duration since the target session's last finished turn in the current epoch (e.g. '10h', '30m')."
+            },
+            "minContextUsageRatio": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "description": "Minimum verified context usage ratio in (0, 1] required to trigger compaction (e.g. 0.7 for 70%)."
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": ["kind", "toTrackId", "summary", "body"],
+          "properties": {
+            "kind": { "const": "mail" },
+            "toTrackId": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Recipient Track ID."
+            },
+            "summary": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Short mail summary."
+            },
+            "body": {
+              "type": "string",
+              "pattern": "\\S",
+              "description": "Mail body delivered to the recipient Track."
+            }
+          }
         }
       ]
     },

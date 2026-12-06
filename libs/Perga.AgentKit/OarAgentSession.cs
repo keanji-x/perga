@@ -10,6 +10,7 @@ public sealed class OarAgentSession : IAgentSession
     private const int CompactUnsupportedRpcCode = -32010;
     private const int CompactAbortedRpcCode = -32011;
     private const int CompactTimeoutRpcCode = -32012;
+    private const int CompactUnconfirmedRpcCode = -32013;
 
     private sealed class TurnStreamState
     {
@@ -218,8 +219,15 @@ public sealed class OarAgentSession : IAgentSession
             var response = await _rpc.SendRequestAsync("session/compact", new { timeoutMs }, ct)
                 .ConfigureAwait(false);
             var summary = TryGetString(response, "summary");
+            var mode = TryGetString(response, "mode");
+            // Older explicit bridge scripts return OAR's retained pre-compaction contextUsage snapshot
+            // without marking usageFresh; fail closed for native compaction unless usageFresh is true.
+            var usage = string.Equals(mode, "native", StringComparison.OrdinalIgnoreCase) &&
+                TryGetBool(response, "usageFresh") != true
+                ? null
+                : TryParseUsage(response);
             return new NativeCompactResult(
-                Usage: TryParseUsage(response),
+                Usage: usage,
                 Summary: string.IsNullOrWhiteSpace(summary) ? "Context compacted." : summary,
                 ContextUsageRevision: ContextUsageRevision,
                 CompletedPromptId: Interlocked.Increment(ref _nextContextPromptId));
@@ -233,10 +241,21 @@ public sealed class OarAgentSession : IAgentSession
             poisonAndDispose = true;
             throw new NativeCompactionTimeoutException(ex.Message, ex, ct);
         }
+        catch (JsonRpcRemoteException ex) when (IsCompactionUnconfirmed(ex))
+        {
+            poisonAndDispose = true;
+            throw new NativeCompactionOutcomeUnknownException(ex.Message, ex);
+        }
         catch (JsonRpcRemoteException ex) when (ex.Code == CompactAbortedRpcCode)
         {
             poisonAndDispose = true;
             throw new OperationCanceledException(ex.Message, ex, ct);
+        }
+        catch (JsonRpcRemoteException)
+        {
+            // Provider explicitly replied with a JSON-RPC error rejecting compaction.
+            poisonAndDispose = true;
+            throw;
         }
         catch (OperationCanceledException)
         {
@@ -244,10 +263,12 @@ public sealed class OarAgentSession : IAgentSession
             poisonAndDispose = true;
             throw;
         }
-        catch
+        catch (Exception ex)
         {
+            // Stream disconnect or transport failure before any provider reply arrived: compaction outcome is unknown.
             poisonAndDispose = true;
-            throw;
+            throw new NativeCompactionOutcomeUnknownException(
+                $"Provider compaction ended without a confirmed reply: {ex.Message}", ex);
         }
         finally
         {
@@ -263,12 +284,20 @@ public sealed class OarAgentSession : IAgentSession
         }
     }
 
-    // Explicit bridge paths can still point to a release that used these timeout replies.
+    // Explicit bridge paths can still point to a release that used these timeout/unconfirmed replies.
     private static bool IsCompactionTimeout(JsonRpcRemoteException error) => error.Code switch
     {
         CompactTimeoutRpcCode => true,
         CompactAbortedRpcCode => error.Message.StartsWith("Slash compaction timed out after ", StringComparison.Ordinal),
         -32000 => error.Message == "Stopped waiting; native compaction may still be running and its later records remain observable",
+        _ => false
+    };
+
+    private static bool IsCompactionUnconfirmed(JsonRpcRemoteException error) => error.Code switch
+    {
+        CompactUnconfirmedRpcCode => true,
+        -32000 => error.Message == "Native compaction completion was not observed before the session became unavailable" ||
+                  error.Message.Contains("app-server exited:", StringComparison.OrdinalIgnoreCase),
         _ => false
     };
 

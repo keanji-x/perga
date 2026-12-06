@@ -239,7 +239,7 @@ public sealed partial class TrackActor
             return mail;
         }
 
-        public async Task<MailDto> ReceiveMailAsync(MailDto mail, CancellationToken ct, Action? authorizeDelivery, ResourceCreationKey? creationKey = null)
+        public async Task<MailDto> ReceiveMailAsync(MailDto mail, CancellationToken ct, Action? authorizeDelivery, ResourceCreationKey? creationKey = null, bool allowInlineWake = true)
         {
             ct.ThrowIfCancellationRequested();
             var (stored, shouldWake) = await actor.EnqueueAsync(async _ =>
@@ -276,13 +276,39 @@ public sealed partial class TrackActor
                 {
                     if (persisted.MailLinkId is { } linkId)
                         actor._mailLinkWaiters.NotifyMessage(linkId);
-                    await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, CancellationToken.None).ConfigureAwait(false);
+                    try
+                    {
+                        await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (!actor._actorShutdownCts.IsCancellationRequested)
+                    {
+                        System.Diagnostics.Trace.TraceWarning("Could not publish mail_received event for mail {0} on track {1}: {2}",
+                            persisted.Id, actor.TrackId, ex);
+                    }
                 }
                 return (persisted, requestWake);
             }, CancellationToken.None).ConfigureAwait(false);
 
             if (shouldWake)
-                await actor.PokePendingWakesAsync(actor._actorShutdownCts.Token).ConfigureAwait(false);
+            {
+                try
+                {
+                    await actor.PokePendingWakesAsync(actor._actorShutdownCts.Token, allowInline: allowInlineWake).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!actor._actorShutdownCts.IsCancellationRequested)
+                {
+                    // The mail and its durable track_wakes row are already committed in SQLite.
+                    System.Diagnostics.Trace.TraceWarning("Could not poke pending wakes after committing mail {0} on track {1}: {2}",
+                        stored.Id, actor.TrackId, ex);
+                    actor.SchedulePendingWakeRetryCore();
+                }
+                catch (OperationCanceledException) when (actor._actorShutdownCts.IsCancellationRequested)
+                {
+                }
+                catch (ObjectDisposedException) when (actor._actorShutdownCts.IsCancellationRequested)
+                {
+                }
+            }
             return stored;
         }
 

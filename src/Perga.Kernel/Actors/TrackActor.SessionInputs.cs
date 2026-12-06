@@ -191,7 +191,7 @@ public sealed partial class TrackActor
     private async Task<SessionInputReceipt> RecoverDispatchCoreAsync(PersistedSessionInput input)
     {
         var now = NowMs();
-        var session = RequireSessionCore(input.Receipt.SessionId) with { Status = "unknown", UnknownReason = "stream_lost", UnknownTurnId = input.Receipt.TurnId, UpdatedAtMs = now };
+        var session = RequireSessionCore(input.Receipt.SessionId) with { Status = "unknown", UnknownReason = "stream_lost", UnknownTurnId = input.Receipt.TurnId, ContextUsageBinding = null, UpdatedAtMs = now };
         var turn = new SessionTurnDto(input.Receipt.TurnId, session.Id, input.TurnIndex, input.Epoch,
             "user", JsonHelpers.ToElement(new { }), "unknown", null, "Dispatch outcome could not be saved.", null, null);
         var delivery = input.Receipt.DeliveryState == "delivered" ? "delivered" : "unknown";

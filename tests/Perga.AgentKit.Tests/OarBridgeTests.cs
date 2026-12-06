@@ -341,6 +341,42 @@ public sealed class OarBridgeTests : IDisposable
         Assert.Equal(expectedMs, compact.GetProperty("params").GetProperty("timeoutMs").GetInt32());
     }
 
+    [Theory]
+    [InlineData(-32013, "Native compaction unconfirmed after runtime exit.")]
+    [InlineData(-32000, "Native compaction completion was not observed before the session became unavailable")]
+    [InlineData(-32000, "codex app-server exited: code 1")]
+    public async Task CompactAsyncTranslatesUnconfirmedRpcCodeToNativeCompactionOutcomeUnknownException(int code, string message)
+    {
+        var serializedMessage = JsonSerializer.Serialize(message);
+        File.WriteAllText(_mockBridgePath, MockBridgeScript
+            .Replace("if (req.method === 'session/compact') {",
+                $"if (req.method === 'session/compact') {{\n  send({{jsonrpc:'2.0',id:req.id,error:{{code:{code},message:{serializedMessage}}}}});\n  return;"));
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions { BridgeScriptPath = _mockBridgePath });
+        await using var session = runtime.CreateSession(new HarnessLaunchSpec(
+            "codex", null, _workspaceDir, null, null, new Dictionary<string, McpServerConfig>()));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.InitializeAsync(deadline.Token);
+
+        var ex = await Assert.ThrowsAsync<NativeCompactionOutcomeUnknownException>(
+            () => session.CompactAsync(TimeSpan.FromSeconds(5), deadline.Token));
+        Assert.Equal(message, ex.Message);
+    }
+
+    [Fact]
+    public async Task CompactAsyncDropsUnmarkedNativeUsageFromOlderBridges()
+    {
+        File.WriteAllText(_mockBridgePath, MockBridgeScript
+            .Replace("usageFresh: true, ", string.Empty));
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions { BridgeScriptPath = _mockBridgePath });
+        await using var session = runtime.CreateSession(new HarnessLaunchSpec(
+            "codex", null, _workspaceDir, null, null, new Dictionary<string, McpServerConfig>()));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.InitializeAsync(deadline.Token);
+
+        var result = await session.CompactAsync(TimeSpan.FromSeconds(5), deadline.Token);
+        Assert.Null(result.Usage);
+    }
+
     [Fact]
     public async Task AgentRuntimeCoversProbeTurnSteerCompactAndReopenForBuiltInProviders()
     {
@@ -890,7 +926,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
       setTimeout(() => send({ jsonrpc: '2.0', id: req.id, result: { completed: true, mode: 'native', summary: 'Late', usage: null } }), 5000);
       return;
     }
-    send({ jsonrpc: '2.0', id: req.id, result: { completed: true, mode: openRuntime === 'antigravity' ? 'slash_command' : 'native', summary: `Compacted (${openRuntime})`, usage: { inputTokens: 20, outputTokens: 10, cachedInputTokens: 0, contextWindowTokens: 200000, usedTokens: 30 } } }); return;
+    send({ jsonrpc: '2.0', id: req.id, result: { completed: true, mode: openRuntime === 'antigravity' ? 'slash_command' : 'native', summary: `Compacted (${openRuntime})`, usageFresh: true, usage: { inputTokens: 20, outputTokens: 10, cachedInputTokens: 0, contextWindowTokens: 200000, usedTokens: 30 } } }); return;
   }
   if (req.method === 'session/close') { send({ jsonrpc: '2.0', id: req.id, result: { closed: true } }); return; }
   send({ jsonrpc: '2.0', id: req.id, error: { code: -32601, message: 'unknown method' } });

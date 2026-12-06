@@ -165,6 +165,7 @@ public sealed class SqliteMigratorTests
             Assert.Equal("0037_track_mail_links.sql", migrator.Migrations[36].Name);
             Assert.Equal("0038_track_mounts.sql", migrator.Migrations[37].Name);
             Assert.Equal("0039_track_mount_source.sql", migrator.Migrations[38].Name);
+            Assert.Equal("0040_session_context_usage_binding.sql", migrator.Migrations[39].Name);
             await migrator.MigrateAsync(dbPath);
 
             // Idempotent re-run on already-initialized v1 database must not create a spurious backup.
@@ -188,6 +189,8 @@ public sealed class SqliteMigratorTests
             Assert.Equal(1L, await conn.ExecuteScalarAsync<long>("SELECT partial FROM pragma_index_list('session_turns') WHERE name = 'idx_turns_session_notifiable_completed';"));
             Assert.Equal(1L, await conn.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM pragma_table_info('areas') WHERE name = 'execution_target_id';"));
             Assert.Equal(3L, await conn.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM pragma_table_info('tracks') WHERE name IN ('flow_spec_json', 'flow_rev', 'flow_file_sha256');"));
+            Assert.Equal(5L, await conn.ExecuteScalarAsync<long>(
+                "SELECT COUNT(*) FROM pragma_table_info('agent_sessions') WHERE name IN ('context_usage_provider', 'context_usage_native_thread_id', 'context_usage_model', 'context_usage_reasoning_effort', 'context_usage_epoch');"));
             Assert.Equal(4L, await conn.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name IN ('trigger_run_key', 'outcome', 'outcome_summary', 'archived_at_ms');"));
             Assert.Equal(1L, await conn.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM pragma_table_info('track_schedules') WHERE name = 'node_key';"));
             Assert.Equal(13L, await conn.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM pragma_table_info('track_wakes');"));

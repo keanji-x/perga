@@ -23,6 +23,7 @@ public sealed partial class TrackActor : IAsyncDisposable
 {
     private readonly ITrackStore _store;
     private readonly IFlowTrackSpawner _flowTrackSpawner;
+    private readonly IFlowCrossTrackActions _flowCrossTrackActions;
     private readonly IReportDocEngine _reportEngine;
     private readonly IPolicyVm _policyVm;
     private readonly ITemplateCatalog _templateCatalog;
@@ -40,8 +41,10 @@ public sealed partial class TrackActor : IAsyncDisposable
     private ITerminalBridgeClient EffectiveTerminalClient => Env.Terminals;
     private IShellCommandRunner EffectiveCommandRunner => Env.Shell;
 
-    private readonly Channel<Func<TrackActor, Task>> _mailbox;
-    private readonly CancellationTokenSource _actorShutdownCts = new();
+    private readonly record struct MailboxItem(Func<TrackActor, Task> Execute, Action<Exception> Abort);
+
+    private readonly Channel<MailboxItem> _mailbox;
+    private readonly CancellationTokenSource _actorShutdownCts;
     private readonly Task _mailboxLoopTask;
 
     // Actor-owned mutable state (mutated strictly on the single-writer mailbox loop)
@@ -76,6 +79,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         string trackId,
         ITrackStore store,
         IFlowTrackSpawner flowTrackSpawner,
+        IFlowCrossTrackActions flowCrossTrackActions,
         IReportDocEngine reportEngine,
         IPolicyVm policyVm,
         ITemplateCatalog templateCatalog,
@@ -87,9 +91,13 @@ public sealed partial class TrackActor : IAsyncDisposable
         TimeProvider timeProvider,
         IScheduleCronEvaluator? scheduleCronEvaluator,
         IMemoryContextProvider? memoryContext = null,
-        AppSettingsService? appSettings = null)
+        AppSettingsService? appSettings = null,
+        CancellationToken registryShutdownToken = default)
     {
         TrackId = trackId;
+        _actorShutdownCts = registryShutdownToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(registryShutdownToken)
+            : new CancellationTokenSource();
         _terminalLifecycle = new TerminalLifecycle(this);
         _interactions = new TrackInteractions(this);
         _reports = new TrackReport(this);
@@ -98,6 +106,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         _turnRunner = new SessionTurnRunner(this);
         _store = store;
         _flowTrackSpawner = flowTrackSpawner;
+        _flowCrossTrackActions = flowCrossTrackActions;
         _scheduleCronEvaluator = scheduleCronEvaluator;
         _memoryContext = memoryContext ?? NoMemoryContextProvider.Instance;
         _flowFileStore = new TrackFlowFileStore(options);
@@ -114,7 +123,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         _runtimes = new(timeProvider, PrepareRuntimeCloseAsync, (id, binding) => _mcpBridge.RevokeSession(id, binding));
         _lastActivityAtMs = NowMs();
 
-        _mailbox = Channel.CreateUnbounded<Func<TrackActor, Task>>(new UnboundedChannelOptions
+        _mailbox = Channel.CreateUnbounded<MailboxItem>(new UnboundedChannelOptions
         {
             SingleReader = true,
             SingleWriter = false,
@@ -148,29 +157,35 @@ public sealed partial class TrackActor : IAsyncDisposable
 
     public async Task<T> EnqueueAsync<T>(Func<TrackActor, Task<T>> work, CancellationToken ct = default, bool touchActivity = true)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(_disposed || _actorShutdownCts.IsCancellationRequested, this);
         if (touchActivity) TouchActivity();
         Interlocked.Increment(ref _queuedMailboxOps);
 
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var written = _mailbox.Writer.TryWrite(async actor =>
-        {
-            try
+        var written = _mailbox.Writer.TryWrite(new MailboxItem(
+            Execute: async actor =>
             {
-                if (touchActivity) TouchActivity();
-                var result = await work(actor).ConfigureAwait(false);
-                tcs.TrySetResult(result);
-            }
-            catch (Exception ex)
+                try
+                {
+                    if (touchActivity) TouchActivity();
+                    var result = await work(actor).ConfigureAwait(false);
+                    tcs.TrySetResult(result);
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+                finally
+                {
+                    if (touchActivity) TouchActivity();
+                    Interlocked.Decrement(ref _queuedMailboxOps);
+                }
+            },
+            Abort: ex =>
             {
                 tcs.TrySetException(ex);
-            }
-            finally
-            {
-                if (touchActivity) TouchActivity();
                 Interlocked.Decrement(ref _queuedMailboxOps);
-            }
-        });
+            }));
 
         if (!written)
         {
@@ -247,7 +262,16 @@ public sealed partial class TrackActor : IAsyncDisposable
         }
         finally
         {
-            await EnqueueAsync(_ => release(reservation), CancellationToken.None).ConfigureAwait(false);
+            if (!_actorShutdownCts.IsCancellationRequested)
+            {
+                try
+                {
+                    await EnqueueAsync(_ => release(reservation), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (ObjectDisposedException) when (_actorShutdownCts.IsCancellationRequested)
+                {
+                }
+            }
         }
     }
 
@@ -310,8 +334,8 @@ public sealed partial class TrackActor : IAsyncDisposable
         CancellationToken ct, string? replyToMailId, InteropPrincipal.Session? authorization = null, bool requireLead = false)
         => _interactions.SendCrossTrackMailAsync(callerSessionId, toTrackId, summary, body, deliverToTargetTrack, ct, replyToMailId, authorization, requireLead);
 
-    internal Task<MailDto> ReceiveMailAsync(MailDto mail, CancellationToken ct = default, Action? authorizeDelivery = null, ResourceCreationKey? creationKey = null)
-        => _interactions.ReceiveMailAsync(mail, ct, authorizeDelivery, creationKey);
+    internal Task<MailDto> ReceiveMailAsync(MailDto mail, CancellationToken ct = default, Action? authorizeDelivery = null, ResourceCreationKey? creationKey = null, bool allowInlineWake = true)
+        => _interactions.ReceiveMailAsync(mail, ct, authorizeDelivery, creationKey, allowInlineWake);
 
     public Task<IReadOnlyList<MailDto>> ListMailsAsync(bool unreadOnly = false, CancellationToken ct = default)
         => _interactions.ListMailsAsync(unreadOnly, ct);
@@ -361,13 +385,26 @@ public sealed partial class TrackActor : IAsyncDisposable
             {
                 while (_mailbox.Reader.TryRead(out var item))
                 {
-                    await item(this).ConfigureAwait(false);
+                    if (_actorShutdownCts.IsCancellationRequested)
+                    {
+                        item.Abort(new ObjectDisposedException(nameof(TrackActor)));
+                        continue;
+                    }
+                    await item.Execute(this).ConfigureAwait(false);
                 }
             }
         }
         catch (OperationCanceledException)
         {
             // Normal actor shutdown.
+        }
+        finally
+        {
+            _mailbox.Writer.TryComplete();
+            while (_mailbox.Reader.TryRead(out var pending))
+            {
+                pending.Abort(new ObjectDisposedException(nameof(TrackActor)));
+            }
         }
     }
 
@@ -522,8 +559,8 @@ public sealed partial class TrackActor : IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         _disposed = true;
-        _mailbox.Writer.TryComplete();
         _actorShutdownCts.Cancel();
+        _mailbox.Writer.TryComplete();
         SetApprovalAdmissionClosed(true);
 
         try

@@ -28,6 +28,7 @@ public sealed partial class TrackActor
         public bool HasDispatchingInputs => _sessions.Values.Any(s => Volatile.Read(ref s.DispatchInputId) is not null);
 
         public bool HasRecoveringSessions => _sessions.Values.Any(s => s.Recovering);
+        public bool HasCompactingSessions => _sessions.Values.Any(s => s.Compacting);
         public bool HasActiveWork => actor._runtimes.HasActiveWork || _sessions.Values.Any(s => !IsIdle(s));
 
         public bool IsIdleForRuntimeClose(string id, string? allowDispatchInputId = null) =>
@@ -143,11 +144,11 @@ public sealed partial class TrackActor
         {
             if (actor._runtimes.IsShutdownUnconfirmed(session.Id) || IsRecovering(session.Id)) return true;
             if (!_sessions.TryGetValue(session.Id, out var state))
-                return input is null && session.Status is "queued" or "running" or "unknown";
+                return input is null && session.Status is "queued" or "running" or "compacting" or "unknown";
             return state.Active is not null || state.Compacting || state.Steering is not null ||
                 (state.Reservation is not null && state.Reservation != reservation) ||
                 (!allowFinishingDispatch && Volatile.Read(ref state.DispatchInputId) is { } dispatch && dispatch != input?.Receipt.InputId) ||
-                (input is null && session.Status is "queued" or "running" or "unknown");
+                (input is null && session.Status is "queued" or "running" or "compacting" or "unknown");
         }
 
         public async Task<bool> HasQueuedMessageAsync(AgentSessionDto session, CancellationToken ct) =>

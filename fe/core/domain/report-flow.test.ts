@@ -119,6 +119,67 @@ describe('report-flow domain contracts', () => {
     expect(projection.flow?.archived).toMatchObject([{ doKind: 'track', childTrackId: 'trk_storage' }]);
   });
 
+  it('preserves compact and mail Flow projections and archived targets', () => {
+    const parsed = flowProjectionSchema.parse({
+      rev: 4,
+      nodes: [
+        {
+          id: 'compact-child',
+          title: 'Compact child',
+          doKind: 'compact',
+          status: 'waiting',
+          targetTrackId: 'trk_child',
+          minIdle: '10h',
+          minContextUsageRatio: 0.7,
+          outcomeSummary: 'Provider compaction timed out. Waiting for target session recovery.',
+        },
+        {
+          id: 'dispatch-mail',
+          title: 'Dispatch mail',
+          whenKind: 'after',
+          after: [{ node: 'compact-child', on: 'ok' }],
+          doKind: 'mail',
+          status: 'done',
+          outcome: 'ok',
+          targetTrackId: 'trk_child',
+          mailSummary: 'Next task',
+          mailId: 'mail_123',
+        },
+      ],
+      archived: [
+        {
+          id: 'prev-mail',
+          title: 'Previous mail',
+          doKind: 'mail',
+          status: 'done',
+          outcome: 'ok',
+          targetTrackId: 'trk_child',
+          mailId: 'mail_100',
+          archivedAtMs: 50,
+        },
+      ],
+    });
+
+    expect(parsed.nodes[0]).toMatchObject({
+      doKind: 'compact',
+      status: 'waiting',
+      targetTrackId: 'trk_child',
+      minIdle: '10h',
+      minContextUsageRatio: 0.7,
+    });
+    expect(parsed.nodes[1]).toMatchObject({
+      doKind: 'mail',
+      targetTrackId: 'trk_child',
+      mailSummary: 'Next task',
+      mailId: 'mail_123',
+    });
+    expect(parsed.archived[0]).toMatchObject({
+      doKind: 'mail',
+      targetTrackId: 'trk_child',
+      mailId: 'mail_100',
+    });
+  });
+
   it('parses FlowCommitResult including plan diff and validation diagnostics', () => {
     const result = flowCommitResultSchema.parse({
       ok: false,
