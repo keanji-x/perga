@@ -43,7 +43,7 @@ CREATE TABLE track_mounts (
 ## 3. Contracts, Validation & Governance
 
 ### 3.1 DTOs (`src/Perga.Contracts`, `libs/Perga.PolicyVm/Contracts.cs`)
-- `TrackMountSpecDto` carries `Name`, `SourceTrackId`, optional `Path`, and `Source` (default `data`).
+- `TrackMountInputDto` carries `Name`, `SourceTrackId`, optional `Path`, and optional `Source` (default `data`). Stored mounts and responses use `TrackMountSpecDto`, which includes the selected `Source`.
 - `TrackMountResolutionDto` includes the mount specification, `Status`, source title, revisions, update time, closed state, and an optional diagnostic.
   - `Status`: `"ready"` | `"missing_track"` | `"missing_path"` | `"error"`.
 - `TrackMountsResult(bool Ok, IReadOnlyList<TrackMountSpecDto> Mounts, IReadOnlyList<TrackMountResolutionDto> Resolved)`
@@ -53,7 +53,7 @@ CREATE TABLE track_mounts (
   - `IReadOnlyList<TrackMountResolutionDto>? Mounts = null` (or non-null default `[]`)
 
 ### 3.2 Validation Rules
-- Maximum **8** mounts per Track (`MaxTrackMounts = 8`).
+- Maximum **32** mounts per Track (`MaxTrackMounts = 32`).
 - `Name`: unique within Track, valid single segment (`DataPath.IsValidSegment(name) && name != "_meta"`, 1–64 chars).
 - `SourceTrackId`: non-empty trimmed string (1–128 chars), MUST NOT equal the consumer's own `trackId`.
 - `Path`: optional (`null`/omitted mounts the entire selected source); if non-null, MUST satisfy `DataPath.TryParseReadablePath(path, out _)` (unified `/` path syntax).
@@ -115,8 +115,9 @@ During `GetTemplateViewsCoreAsync`, `ReadTrackComputeAsync`, and `PersistTrackCo
 ## Phase 3B: Read-Only Derived Value (val) Mounts
 
 - `TrackMountSource` selects stored `data` (the default) or the published output of `compute(data, kernel, inputs, refs)` via `val`. Forward migration `0039_track_mount_source.sql` adds the source column and preserves existing mounts as `data`. Both sources accept an optional slash-separated path. Derived mount provenance includes the publisher's `computeRev`.
+- A successful derived evaluation reports the latest update time across the publisher and its ready dependencies. If the evaluation fails or the publisher has no compute module, the timestamp reflects the publisher's own last update.
 - Stored facts retain the batch read path. Each derived publisher uses one read-only SQLite transaction for its data, compute source, template inputs, tasks, sessions, schedules, and mount declarations. Flow facts use persisted inputs directly. The read does not load report blocks or compile template JavaScript. Publishers remain unaware of consumers, and their TrackActors stay inactive. System Memory Tracks remain excluded. Closed publishers are readable, and deleted publishers resolve as missing.
-- Traversal starts at depth zero with the consumer in the visiting path. A repeated derived Track fails the affected mount with a cycle diagnostic. `MaxMountDepth = 2` permits Overview C → Portfolio B (`val`) → Hub A (`data` or a leaf `val`). Any additional hop fails the affected mount. Completed derived evaluations are memoized by `(trackId, depth)`. The resolution pass shares a cap of `MaxUpstreamComputeEvaluations = 16` and a 500 ms wall-clock budget for upstream derived evaluation.
+- Traversal starts at depth zero with the consumer in the visiting path. A repeated derived Track fails the affected mount with a cycle diagnostic. `MaxMountDepth = 2` permits Overview C → Portfolio B (`val`) → Hub A (`data` or a leaf `val`). Any additional hop fails the affected mount. Completed derived evaluations are memoized by `(trackId, depth)`. The resolution pass shares a cap of `MaxUpstreamComputeEvaluations = 32` and a 1,000 ms wall-clock budget for upstream derived evaluation.
 - `SourceTrackIds` includes distinct direct and transitive dependencies, ordered ordinally and excluding the consumer. Publishers without compute and publishers skipped after the deadline still contribute their directly declared dependencies within the depth limit. WebSocket Track, task, schedule, and session updates refresh dependent views.
 
 ---
@@ -129,9 +130,9 @@ During `GetTemplateViewsCoreAsync`, `ReadTrackComputeAsync`, and `PersistTrackCo
 2. **PolicyVm & Conformance (`Perga.PolicyVm.Tests`)**:
    - `compute(data, kernel, inputs, refs)` & `report.views` receive frozen `refs` with hidden `_meta`; `ref:` bindings validated identically in C# and TS conformance fixture.
 3. **Kernel & Host Integration (`Perga.Kernel.Tests`, `Perga.Host.IntegrationTests`)**:
-   - `mount_set` / `mount_list` (MCP + HTTP `GET`/`PUT /api/v1/tracks/{id}/mounts`), governance & validation guards (self-mount, >8 mounts, invalid name/path, closed Track, read-only worker denied).
+   - `mount_set` / `mount_list` (MCP + HTTP `GET`/`PUT /api/v1/tracks/{id}/mounts`), governance & validation guards (self-mount, >32 mounts, invalid name/path, closed Track, read-only worker denied).
    - Live snapshot projection: Hub `data_patch` updates `quotes/0700.HK/last` -> Child `GET /views` reflects updated `refs` & `computed` without touching Child `dataRev`.
-   - Verify derived reads, transitive dependencies, publisher actor inactivity, cycle and depth diagnostics, and the shared evaluation budgets.
+   - Verify derived reads, transitive dependencies and update times, publisher actor inactivity, cycle and depth diagnostics, and the shared evaluation budgets.
    - Closed Hub stays `ready` with `sourceClosed: true`; deleted Hub returns `missing_track` diagnostic cleanly without failing Child `/views`.
    - Restart recovery: reopen same SQLite DB in fresh `PergaHostTestCluster`, verify mounted `/views` still resolves cleanly.
 4. **Contract Generation & Frontend**:

@@ -27,7 +27,7 @@ public sealed class TrackMountTests
             [valid with { Path = "quotes/../a" }],
             [valid with { Source = (TrackMountSource)42 }],
             [valid, valid],
-            Enumerable.Range(0, 9).Select(i => valid with { Name = $"mount{i}" }).ToArray()
+            Enumerable.Range(0, 33).Select(i => valid with { Name = $"mount{i}" }).ToArray()
         ];
         foreach (var mounts in invalid)
         {
@@ -36,6 +36,9 @@ public sealed class TrackMountTests
             Assert.Equal(KernelErrorCode.InvalidArgument, failure.Code);
         }
         Assert.Empty((await ctx.Kernel.ReadTrackMountsAsync(id)).Mounts);
+
+        var mountSet = KernelMcpCatalog.GetAllTools().Single(tool => tool.Name == KernelMcpToolNames.MountSet);
+        Assert.Equal(32, mountSet.InputSchema.GetProperty("properties").GetProperty("mounts").GetProperty("maxItems").GetInt32());
 
         var request = JsonSerializer.SerializeToElement(new { mounts = new[] { new { name = "market", sourceTrackId = " missing ", path = valid.Path } } });
         var result = await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, lead, KernelMcpToolNames.MountSet, request);
@@ -169,6 +172,35 @@ public sealed class TrackMountTests
     }
 
     [Fact]
+    public async Task DerivedMountReportsTheLatestPublisherOrReadyDependencyUpdate()
+    {
+        await using var ctx = new KernelTestContext();
+        var (area, hub) = await ctx.CreateDefaultTrackAsync();
+        var portfolio = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id, Title: "Portfolio"));
+        var overview = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id, Title: "Overview"));
+        var hubId = hub.Track.Id;
+        var portfolioId = portfolio.Track.Id;
+        var overviewId = overview.Track.Id;
+        await ctx.Kernel.PatchTrackDataAsync(hubId, TestJson.Parse("""{"quote":42}"""), "test");
+        await SetMountsAsync(ctx, portfolioId, new TrackMountSpecDto("quote", hubId, "quote"));
+        await ctx.Kernel.SetTrackComputeAsync(portfolioId,
+            code: "export default (data, kernel, inputs, refs) => ({ net: refs.quote * (data.shares ?? 1) });");
+        await SetMountsAsync(ctx, overviewId, Val("net", portfolioId, "net"));
+
+        ctx.Time.Advance(TimeSpan.FromMinutes(1));
+        await ctx.Kernel.PatchTrackDataAsync(hubId, TestJson.Parse("""{"quote":61}"""), "test");
+        var afterHubUpdate = Assert.Single((await ctx.Kernel.GetTrackViewsAsync(overviewId)).Mounts!);
+        Assert.Equal(TrackMountStatus.Ready, afterHubUpdate.Status);
+        Assert.Equal(ctx.Time.GetUtcNow().ToUnixTimeMilliseconds(), afterHubUpdate.UpdatedAtMs);
+
+        ctx.Time.Advance(TimeSpan.FromMinutes(1));
+        await ctx.Kernel.PatchTrackDataAsync(portfolioId, TestJson.Parse("""{"shares":10}"""), "test");
+        var afterPortfolioUpdate = Assert.Single((await ctx.Kernel.GetTrackViewsAsync(overviewId)).Mounts!);
+        Assert.Equal(TrackMountStatus.Ready, afterPortfolioUpdate.Status);
+        Assert.Equal(ctx.Time.GetUtcNow().ToUnixTimeMilliseconds(), afterPortfolioUpdate.UpdatedAtMs);
+    }
+
+    [Fact]
     public async Task DerivedCyclesAndThirdHopsFailWithoutAffectingSiblingMounts()
     {
         await using var ctx = new KernelTestContext();
@@ -257,7 +289,7 @@ public sealed class TrackMountTests
         {
             var parent = await NewPublisherAsync();
             var leaves = new List<TrackMountSpecDto>();
-            for (var j = 0; j < 4; j++)
+            for (var j = 0; j < 8; j++)
                 leaves.Add(Val($"leaf{j}", await NewPublisherAsync()));
             await SetMountsAsync(ctx, parent, [.. leaves]);
             mounts.Add(Val($"mount{i}", parent));
@@ -270,10 +302,10 @@ public sealed class TrackMountTests
             return new(true, TestJson.Parse("""{"total":1}"""), null);
         };
         var result = await ctx.Kernel.ReadTrackMountsAsync(consumer.Track.Id);
-        Assert.Equal(16, evaluations);
+        Assert.Equal(32, evaluations);
         Assert.All(result.Resolved.Take(3), mount => Assert.Equal(TrackMountStatus.Ready, mount.Status));
         Assert.Equal(TrackMountStatus.Error, result.Resolved[3].Status);
-        Assert.Contains("compute budget (16 evaluations)", result.Resolved[3].Diagnostic);
+        Assert.Contains("compute budget (32 evaluations)", result.Resolved[3].Diagnostic);
     }
 
     [Fact]
@@ -299,7 +331,7 @@ public sealed class TrackMountTests
 
         // Leave the real VM less time than its own 200ms timeout. The slow module
         // must hit the shared deadline while Jint is executing its loop.
-        ctx.Store.BeforeReadTrackFactSnapshots = () => Thread.Sleep(380);
+        ctx.Store.BeforeReadTrackFactSnapshots = () => Thread.Sleep(880);
         var set = await SetMountsAsync(ctx, consumer.Track.Id, Val("aSlow", slow), Val("bLater", publisher), new("stored", slow));
         AssertMounts(set.Resolved);
         var views = await ctx.Kernel.GetTrackViewsAsync(consumer.Track.Id);
@@ -309,10 +341,10 @@ public sealed class TrackMountTests
         static void AssertMounts(IReadOnlyList<TrackMountResolutionDto> mounts)
         {
             Assert.Equal(TrackMountStatus.Error, mounts[0].Status);
-            Assert.Contains("time budget (500ms)", mounts[0].Diagnostic);
+            Assert.Contains("time budget (1000ms)", mounts[0].Diagnostic);
             Assert.Equal("Slow", mounts[0].SourceTitle);
             Assert.Equal(TrackMountStatus.Error, mounts[1].Status);
-            Assert.Contains("time budget (500ms)", mounts[1].Diagnostic);
+            Assert.Contains("time budget (1000ms)", mounts[1].Diagnostic);
             Assert.Equal(TrackMountStatus.Ready, mounts[2].Status);
         }
     }

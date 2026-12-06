@@ -13,8 +13,8 @@ internal sealed record TrackMountProjection(
     IReadOnlyList<TrackMountResolutionDto> Resolved)
 {
     private const int MaxMountDepth = 2;
-    private const int MaxUpstreamComputeEvaluations = 16;
-    private const int MaxUpstreamWallTimeMs = 500;
+    private const int MaxUpstreamComputeEvaluations = 32;
+    private const int MaxUpstreamWallTimeMs = 1000;
     private static readonly TrackMountProjection Empty = new(JsonSerializer.SerializeToElement(new { }), [], []);
 
     public IEnumerable<TemplateViewDiagnostic> Diagnostics => Resolved
@@ -41,7 +41,10 @@ internal sealed record TrackMountProjection(
         JsonElement Refs, IReadOnlyList<TrackMountResolutionDto> Resolved, string? DependencyError);
 
     private sealed record DerivedValue(
-        TrackDto? Track, JsonElement? Computed = null, string? Error = null, bool DependencyFailed = false);
+        TrackDto? Track, JsonElement? Computed = null, string? Error = null, bool DependencyFailed = false)
+    {
+        public long? EffectiveUpdatedAtMs { get; init; } = Track?.UpdatedAtMs;
+    }
 
     private sealed class Resolver(
         ITrackStore store, IPolicyVm policyVm, string consumerTrackId,
@@ -94,7 +97,7 @@ internal sealed record TrackMountProjection(
                         resolution = resolution with
                         {
                             SourceTitle = track.Title, DataRev = track.DataRev, ComputeRev = track.ComputeRev,
-                            UpdatedAtMs = track.UpdatedAtMs, SourceClosed = track.ClosedAtMs is not null
+                            UpdatedAtMs = upstream.EffectiveUpdatedAtMs, SourceClosed = track.ClosedAtMs is not null
                         };
                     }
                     rawValue = upstream.Computed;
@@ -208,9 +211,16 @@ internal sealed record TrackMountProjection(
                 var result = policyVm.EvaluateCompute(snapshot.ComputeSource, track.Data, facts, track.TemplateInputs,
                     scope.Refs, budgetToken);
                 budgetToken.ThrowIfCancellationRequested();
-                return _computed[key] = result is { Ok: true, Computed: { } computed }
-                    ? new(track, computed)
-                    : new(track, Error: result.Error ?? $"Mounted Track '{track.Title}' compute failed.");
+                if (result is not { Ok: true, Computed: { } computed })
+                    return _computed[key] = new(track, Error: result.Error ?? $"Mounted Track '{track.Title}' compute failed.");
+
+                var latestDependencyUpdate = scope.Resolved
+                    .Where(mount => mount.Status == TrackMountStatus.Ready)
+                    .Max(mount => mount.UpdatedAtMs);
+                return _computed[key] = new(track, computed)
+                {
+                    EffectiveUpdatedAtMs = Math.Max(track.UpdatedAtMs, latestDependencyUpdate ?? track.UpdatedAtMs)
+                };
             }
             catch (OperationCanceledException) when (!requestToken.IsCancellationRequested && budgetToken.IsCancellationRequested)
             {

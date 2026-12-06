@@ -235,7 +235,7 @@ public static class KernelMcpCatalog
             new(KernelMcpToolNames.MountSet, "Replace the Track's read-only mounts (Track Lead only). Pass an empty array to clear. Source data (default) reads stored facts and val reads evaluated compute output. Use slash-separated paths or omit path to mount the entire source.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"required":["mounts"],"properties":{
-                  "mounts":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["name","sourceTrackId"],"properties":{
+                  "mounts":{"type":"array","maxItems":32,"items":{"type":"object","additionalProperties":false,"required":["name","sourceTrackId"],"properties":{
                     "name":{"type":"string","minLength":1,"maxLength":64},
                     "sourceTrackId":{"type":"string","minLength":1,"maxLength":128},
                     "path":{"type":["string","null"],"maxLength":256},
@@ -554,7 +554,8 @@ public static class KernelMcpDispatcher
             case KernelMcpToolNames.MountSet:
             {
                 var request = ParseToolArgs<TrackMountsRequest>(args, toolName);
-                return JsonHelpers.ToElement(await kernel.SetTrackMountsAsync(caller.TrackId, request.Mounts, authorization, ct).ConfigureAwait(false));
+                var mounts = request.Mounts?.Select(mount => mount?.ToSpec()!).ToArray()!;
+                return JsonHelpers.ToElement(await kernel.SetTrackMountsAsync(caller.TrackId, mounts, authorization, ct).ConfigureAwait(false));
             }
 
             case KernelMcpToolNames.ComputeSet:

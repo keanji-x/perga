@@ -38,7 +38,7 @@ public sealed class OpenApiExportTests
     }
 
     [Fact]
-    public async Task Published_mount_contract_allows_omitted_source_in_requests()
+    public async Task Published_mount_contract_uses_explicit_input_and_requires_source_in_responses()
     {
         var builder = PergaHttpEndpoints.CreateBuilder([], FindRoot());
         await using var app = builder.Build();
@@ -46,11 +46,15 @@ public sealed class OpenApiExportTests
         using var document = JsonDocument.Parse(OpenApiDocumentExporter.Export(app));
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
         var request = schemas.GetProperty("TrackMountsRequest");
-        var itemRef = request.GetProperty("properties").GetProperty("mounts").GetProperty("items").GetProperty("$ref").GetString()!;
-        var input = schemas.GetProperty(itemRef.Split('/')[^1]);
+        var itemRef = request.GetProperty("properties").GetProperty("mounts").GetProperty("items").GetProperty("$ref").GetString();
+        Assert.Equal("#/components/schemas/TrackMountInputDto", itemRef);
+        var input = schemas.GetProperty("TrackMountInputDto");
         Assert.DoesNotContain(input.GetProperty("required").EnumerateArray(), name => name.GetString() == "source");
         Assert.Equal(["data", "val"], input.GetProperty("properties").GetProperty("source").GetProperty("enum")
             .EnumerateArray().Select(value => value.GetString()));
+        var response = schemas.GetProperty("TrackMountsResult");
+        Assert.Equal("#/components/schemas/TrackMountSpecDto",
+            response.GetProperty("properties").GetProperty("mounts").GetProperty("items").GetProperty("$ref").GetString());
         var output = schemas.GetProperty("TrackMountSpecDto");
         Assert.Contains(output.GetProperty("required").EnumerateArray(), name => name.GetString() == "source");
     }
