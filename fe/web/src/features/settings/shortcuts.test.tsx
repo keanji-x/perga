@@ -71,12 +71,14 @@ function Harness({
       entries={entries}
       hasCustomizations={hasShortcutCustomizations(catalog, overrides)}
       platform={platform}
-      findConflicts={(id, chord) => findShortcutConflicts(catalog, overrides, id, chord)}
-      findResetConflicts={(id) => findShortcutResetConflicts(catalog, overrides, id)}
-      onBind={(id, chord, options) => setOverrides((prev) => applyShortcutBinding(catalog, prev, id, chord, options))}
-      onUnbind={(id) => setOverrides((prev) => unbindShortcut(catalog, prev, id))}
-      onReset={(id, options) => setOverrides((prev) => resetShortcut(prev, id, { catalog, replaceConflicts: options?.replaceConflicts }))}
-      onResetAll={() => setOverrides((prev) => resetAllShortcuts(prev, catalog))}
+      actions={{
+        findConflicts: (id, chord) => findShortcutConflicts(catalog, overrides, id, chord),
+        findResetConflicts: (id) => findShortcutResetConflicts(catalog, overrides, id),
+        bind: (id, chord, options) => setOverrides((prev) => applyShortcutBinding(catalog, prev, id, chord, options)),
+        unbind: (id) => setOverrides((prev) => unbindShortcut(catalog, prev, id)),
+        reset: (id, options) => setOverrides((prev) => resetShortcut(prev, id, { catalog, replaceConflicts: options?.replaceConflicts })),
+        resetAll: () => setOverrides((prev) => resetAllShortcuts(prev, catalog)),
+      }}
       onBeginRecording={onBeginRecording}
     />
   );
@@ -192,16 +194,16 @@ describe('ShortcutsPane', () => {
     expect(document.activeElement).toBe(searchRecorder);
 
     // Paired-half conflict: Open a file steals Meta+K, then user re-records Ctrl+K on Search conversations.
-    // Banner must accurately name Open a file (Meta+K) rather than claiming Ctrl+K is assigned to it.
+    // Banner must accurately name Open a file (Super+K) rather than claiming Ctrl+K is assigned to it.
     await userEvent.click(fileRecorder);
     fireEvent.keyDown(window, { key: 'k', code: 'KeyK', metaKey: true });
     await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
-    expect(fileRecorder.textContent).toBe('Meta+K');
+    expect(fileRecorder.textContent).toBe('Super+K');
     expect(searchRecorder.textContent).toBe('Not set');
 
     await userEvent.click(searchRecorder);
     fireEvent.keyDown(window, { key: 'k', code: 'KeyK', ctrlKey: true });
-    expect(screen.getByText(/Default shortcut \(Ctrl\+K\) conflicts with Open a file \(Meta\+K\)\./)).toBeTruthy();
+    expect(screen.getByText(/Default shortcut \(Ctrl\+K\) conflicts with Open a file \(Super\+K\)\./)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Replace' }));
     expect(searchRecorder.textContent).toBe('Ctrl+K');
     expect(fileRecorder.textContent).toBe('Not set');

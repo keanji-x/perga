@@ -16,7 +16,7 @@ import {
 import { SettingRow, SettingsList, SettingsPane, SettingsSection, SettingStatus } from './pane.tsx';
 import styles from './settings.module.css';
 
-export { ShortcutsPane, type ShortcutsPaneProps } from './shortcuts.tsx';
+export { ShortcutsPane, type ShortcutSettingsActions, type ShortcutsPaneProps } from './shortcuts.tsx';
 
 export type SettingsSurfaceProps = Readonly<{
   presentation: SettingsPresentation;

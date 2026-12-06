@@ -246,12 +246,15 @@ describe('matching, formatting, resolution, and conflict mutations', () => {
     expect(formatBindingsDisplay([ctrlShiftK], 'other')).toBe('Ctrl+Shift+K');
     expect(formatBindingsForAria([ctrlShiftK])).toBe('Control+Shift+K');
 
-    expect(formatChordForDisplay({ ctrl: false, alt: true, shift: true, meta: true, key: 'Space' }, 'apple')).toBe('⌥⇧⌘Space');
-    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'Plus' }, 'other')).toBe('Ctrl++');
+    expect(formatChordForDisplay({ ctrl: false, alt: true, shift: true, meta: true, key: 'Space' }, 'apple')).toBe('⌥⇧⌘␣');
+    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'Plus' }, 'other')).toBe('Ctrl+Plus');
     expect(formatChordForDisplay({ ctrl: false, alt: false, shift: false, meta: true, key: 'Enter' }, 'apple')).toBe('⌘↵');
-    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'Enter' }, 'other')).toBe('Ctrl+Enter');
-    expect(formatChordForDisplay({ ctrl: false, alt: false, shift: false, meta: true, key: 'PageUp' }, 'apple')).toBe('⌘⇞');
-    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'PageUp' }, 'other')).toBe('Ctrl+PgUp');
+    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'Enter' }, 'other')).toBe('Ctrl+↵');
+    expect(formatChordForDisplay({ ctrl: false, alt: false, shift: false, meta: true, key: 'PageUp' }, 'apple')).toBe('⌘PageUp');
+    expect(formatChordForDisplay({ ctrl: true, alt: false, shift: false, meta: false, key: 'PageUp' }, 'other')).toBe('Ctrl+PageUp');
+    expect(formatChordForDisplay(metaK, 'other')).toBe('Super+K');
+    expect(formatBindingsForAria([{ ctrl: true, alt: false, shift: false, meta: false, key: 'Plus' }])).toBe('Control+Plus');
+    expect(formatBindingsForAria([{ ctrl: true, alt: false, shift: false, meta: false, key: 'Space' }])).toBe('Control+Space');
 
     expect(formatBindingsDisplay([], 'apple')).toBeNull();
     expect(formatBindingsDisplay([], 'other')).toBeNull();

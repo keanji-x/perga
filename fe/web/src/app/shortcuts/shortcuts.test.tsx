@@ -53,19 +53,14 @@ function pressKey(init: KeyboardEventInit, target: EventTarget = window) {
 }
 
 function ConnectedShortcutsPane() {
-  const shortcuts = useShortcutSettings();
+  const { store, snapshot, platform, beginRecording } = useShortcutSettings();
   return (
     <ShortcutsPane
-      entries={shortcuts.entries}
-      hasCustomizations={shortcuts.hasCustomizations}
-      platform={shortcuts.platform}
-      findConflicts={shortcuts.findConflicts}
-      findResetConflicts={shortcuts.findResetConflicts}
-      onBind={shortcuts.bind}
-      onUnbind={shortcuts.unbind}
-      onReset={shortcuts.reset}
-      onResetAll={shortcuts.resetAll}
-      onBeginRecording={shortcuts.beginRecording}
+      entries={snapshot.entries}
+      hasCustomizations={snapshot.hasCustomizations}
+      platform={platform}
+      actions={store}
+      onBeginRecording={beginRecording}
     />
   );
 }
