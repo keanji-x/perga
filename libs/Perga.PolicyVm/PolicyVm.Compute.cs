@@ -4,6 +4,7 @@ using Jint;
 using Jint.Native;
 using Jint.Native.Function;
 using Jint.Native.Object;
+using Jint.Runtime;
 
 namespace Perga.PolicyVm;
 
@@ -12,8 +13,10 @@ public sealed partial class PolicyVm
     public const int MaxComputeSourceBytes = 65_536;
 
     public ComputeEvaluationResult EvaluateCompute(
-        string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs, JsonElement refs = default)
+        string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs,
+        JsonElement refs = default, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(jsModuleSource))
             return new(false, null, "Compute source must be non-empty.");
         if (Encoding.UTF8.GetByteCount(jsModuleSource) > MaxComputeSourceBytes)
@@ -23,7 +26,7 @@ public sealed partial class PolicyVm
         {
             return ExecuteSandboxed("compute", () =>
             {
-                using var engine = CreateSandboxedEngine();
+                using var engine = CreateSandboxedEngine(ct: ct);
                 var dataJs = PrepareSandboxedData(engine, data);
                 var kernelJs = ParseJsJson(engine, NormalizeObjectJson(kernelSnapshot).GetRawText());
                 var inputsJs = ParseJsJson(engine, NormalizeObjectJson(inputs).GetRawText());
@@ -42,6 +45,10 @@ public sealed partial class PolicyVm
 
                 return new ComputeEvaluationResult(true, TemplateSchemaExtractor.ExtractDataElement(result, strictJson: true), null);
             });
+        }
+        catch (ExecutionCanceledException ex) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Template sandbox execution was canceled.", ex, ct);
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException or NotSupportedException)
         {

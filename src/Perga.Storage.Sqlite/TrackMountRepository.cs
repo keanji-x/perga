@@ -1,21 +1,48 @@
 using Dapper;
+using Microsoft.Data.Sqlite;
 using Perga.Contracts;
 using Perga.Kernel;
 using Perga.Kernel.Ports;
 
 namespace Perga.Storage.Sqlite;
 
-internal sealed class TrackMountRepository(SqliteStoreContext context)
+internal sealed class TrackMountRepository(SqliteStoreContext context, TrackReadRepository tracks)
 {
     public async Task<IReadOnlyList<TrackMountSpecDto>> ReadAsync(string trackId, CancellationToken ct)
     {
         context.EnsureInitialized();
         await using var conn = await context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        return await ReadMountsAsync(conn, tx: null, trackId, ct).ConfigureAwait(false);
+    }
+
+    public async Task<TrackComputeSourceSnapshot?> ReadComputeSnapshotAsync(string trackId, CancellationToken ct)
+    {
+        context.EnsureInitialized();
+        await using var conn = await context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        // The provider's default BeginTransactionAsync requests a write lock.
+        await using var tx = conn.BeginTransaction(deferred: true);
+        if (await tracks.ReadComputeTrackAsync(conn, tx, trackId, ct).ConfigureAwait(false) is not { } source)
+            return null;
+
+        var tasks = await tracks.ReadTasksAsync(conn, tx, trackId, ct).ConfigureAwait(false);
+        var sessions = await TrackReadRepository.ReadSessionsAsync(conn, tx, source.Track, ct).ConfigureAwait(false);
+        var schedules = await TrackSchedulesRepository.ReadForTrackAsync(conn, tx, trackId, includeTerminal: true, ct)
+            .ConfigureAwait(false);
+        var mounts = await ReadMountsAsync(conn, tx, trackId, ct).ConfigureAwait(false);
+        return new(source.Track, source.ComputeSource, tasks, sessions, schedules, mounts);
+    }
+
+    private static async Task<IReadOnlyList<TrackMountSpecDto>> ReadMountsAsync(
+        SqliteConnection conn, SqliteTransaction? tx, string trackId, CancellationToken ct)
+    {
         var rows = await conn.QueryAsync<TrackMountSpecDto>(new CommandDefinition(
             """
-            SELECT name AS Name, source_track_id AS SourceTrackId, source_path AS Path
-            FROM track_mounts WHERE track_id = @TrackId ORDER BY name;
-            """, new { TrackId = trackId }, cancellationToken: ct)).ConfigureAwait(false);
+            SELECT m.name AS Name, m.source_track_id AS SourceTrackId, m.source_path AS Path, m.source AS Source
+            FROM track_mounts m JOIN tracks t ON t.id = m.track_id
+            WHERE m.track_id = @TrackId AND t.area_id != @SystemAreaId ORDER BY m.name;
+            """, new { TrackId = trackId, SystemAreaId = MemoryTrackBinding.SystemAreaId }, tx, cancellationToken: ct))
+            .ConfigureAwait(false);
         return rows.AsList();
     }
 
@@ -44,9 +71,13 @@ internal sealed class TrackMountRepository(SqliteStoreContext context)
             {
                 await conn.ExecuteAsync(new CommandDefinition(
                     """
-                    INSERT INTO track_mounts (track_id, name, source_track_id, source_path, updated_at_ms)
-                    VALUES (@Id, @Name, @SourceTrackId, @Path, @UpdatedAtMs);
-                    """, new { track.Id, mount.Name, mount.SourceTrackId, mount.Path, track.UpdatedAtMs },
+                    INSERT INTO track_mounts (track_id, name, source_track_id, source_path, updated_at_ms, source)
+                    VALUES (@Id, @Name, @SourceTrackId, @Path, @UpdatedAtMs, @Source);
+                    """, new
+                    {
+                        track.Id, mount.Name, mount.SourceTrackId, mount.Path, track.UpdatedAtMs,
+                        Source = mount.Source.ToString().ToLowerInvariant()
+                    },
                     tx, cancellationToken: token)).ConfigureAwait(false);
             }
 

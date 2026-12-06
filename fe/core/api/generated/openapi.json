@@ -6822,6 +6822,16 @@
       },
       "TrackMountResolutionDto": {
         "properties": {
+          "computeRev": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dataRev": {
             "anyOf": [
               {
@@ -6854,6 +6864,13 @@
                 "type": "null"
               }
             ]
+          },
+          "source": {
+            "enum": [
+              "data",
+              "val"
+            ],
+            "type": "string"
           },
           "sourceClosed": {
             "type": "boolean"
@@ -6893,6 +6910,7 @@
         },
         "required": [
           "name",
+          "source",
           "sourceClosed",
           "sourceTrackId",
           "status"
@@ -6914,6 +6932,46 @@
               }
             ]
           },
+          "source": {
+            "enum": [
+              "data",
+              "val"
+            ],
+            "type": "string"
+          },
+          "sourceTrackId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "sourceTrackId"
+        ],
+        "type": "object"
+      },
+      "TrackMountSpecDtoInput": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "enum": [
+              "data",
+              "val"
+            ],
+            "type": "string"
+          },
           "sourceTrackId": {
             "type": "string"
           }
@@ -6929,7 +6987,7 @@
         "properties": {
           "mounts": {
             "items": {
-              "$ref": "#/components/schemas/TrackMountSpecDto"
+              "$ref": "#/components/schemas/TrackMountSpecDtoInput"
             },
             "type": "array"
           }

@@ -236,6 +236,48 @@ internal sealed class TrackReadRepository
                 LeadingComment: reportRow.LeadingComment,
                 Blocks: SqliteJsonUpcaster.DeserializeReportBlocks(reportRow.BlocksJson));
 
+        var tasks = await ReadTasksAsync(conn, tx, trackId, ct).ConfigureAwait(false);
+        var sessions = await ReadSessionsAsync(conn, tx, trackDto, ct).ConfigureAwait(false);
+
+        var openAskRows = await conn.QueryAsync<CorrespondenceRepository.AskRow>(
+            new CommandDefinition(
+                """
+                SELECT id AS Id,
+                       track_id AS TrackId,
+                       status AS Status,
+                       questions_json AS QuestionsJson,
+                       answer_json AS AnswerJson,
+                       created_at_ms AS CreatedAtMs,
+                       answered_at_ms AS AnsweredAtMs,
+                       delivery AS Delivery, session_id AS SessionId, turn_id AS TurnId, target_session_id AS TargetSessionId
+                FROM asks
+                WHERE track_id = @TrackId AND LOWER(status) = 'open'
+                ORDER BY created_at_ms ASC, id ASC;
+                """,
+                new { TrackId = trackId },
+                transaction: tx,
+                cancellationToken: ct)).ConfigureAwait(false);
+
+        return new TrackAggregateSnapshot(
+            Track: trackDto,
+            Report: reportDoc,
+            Tasks: tasks,
+            Sessions: sessions,
+            OpenAsks: openAskRows.Select(CorrespondenceRepository.MapAsk).ToList(),
+            TemplateSnapshotSource: trackRow.TemplateSnapshot) { ComputeSource = trackRow.ComputeSource };
+    }
+
+    internal async Task<(TrackDto Track, string? ComputeSource)?> ReadComputeTrackAsync(
+        SqliteConnection conn, SqliteTransaction tx, string trackId, CancellationToken ct)
+    {
+        var row = await QueryTrackRowAsync(conn, tx, trackId, includeComputeSource: true, ct, forComputeMount: true)
+            .ConfigureAwait(false);
+        return row is null ? null : (MapTrack(row), row.ComputeSource);
+    }
+
+    internal async Task<IReadOnlyList<TaskDto>> ReadTasksAsync(
+        SqliteConnection conn, SqliteTransaction tx, string trackId, CancellationToken ct)
+    {
         var taskRows = await conn.QueryAsync<TaskRepository.TaskRow>(
             new CommandDefinition(
                 """
@@ -278,7 +320,12 @@ internal sealed class TrackReadRepository
                 new { TrackId = trackId },
                 transaction: tx,
                 cancellationToken: ct)).ConfigureAwait(false);
+        return taskRows.Select(_taskRepository.MapTask).ToList();
+    }
 
+    internal static async Task<IReadOnlyList<AgentSessionDto>> ReadSessionsAsync(
+        SqliteConnection conn, SqliteTransaction tx, TrackDto track, CancellationToken ct)
+    {
         var sessionRows = await conn.QueryAsync<SessionRepository.SessionRow>(
             new CommandDefinition(
                 $"""
@@ -287,36 +334,10 @@ internal sealed class TrackReadRepository
                 WHERE track_id = @TrackId
                 ORDER BY created_at_ms ASC, id ASC;
                 """,
-                new { TrackId = trackId },
+                new { TrackId = track.Id },
                 transaction: tx,
                 cancellationToken: ct)).ConfigureAwait(false);
-
-        var openAskRows = await conn.QueryAsync<CorrespondenceRepository.AskRow>(
-            new CommandDefinition(
-                """
-                SELECT id AS Id,
-                       track_id AS TrackId,
-                       status AS Status,
-                       questions_json AS QuestionsJson,
-                       answer_json AS AnswerJson,
-                       created_at_ms AS CreatedAtMs,
-                       answered_at_ms AS AnsweredAtMs,
-                       delivery AS Delivery, session_id AS SessionId, turn_id AS TurnId, target_session_id AS TargetSessionId
-                FROM asks
-                WHERE track_id = @TrackId AND LOWER(status) = 'open'
-                ORDER BY created_at_ms ASC, id ASC;
-                """,
-                new { TrackId = trackId },
-                transaction: tx,
-                cancellationToken: ct)).ConfigureAwait(false);
-
-        return new TrackAggregateSnapshot(
-            Track: trackDto,
-            Report: reportDoc,
-            Tasks: taskRows.Select(_taskRepository.MapTask).ToList(),
-            Sessions: sessionRows.Select(r => SessionRepository.MapSession(r, trackDto.LeadSessionId)).ToList(),
-            OpenAsks: openAskRows.Select(CorrespondenceRepository.MapAsk).ToList(),
-            TemplateSnapshotSource: trackRow.TemplateSnapshot) { ComputeSource = trackRow.ComputeSource };
+        return sessionRows.Select(row => SessionRepository.MapSession(row, track.LeadSessionId)).ToList();
     }
 
     private static async Task<TrackRow?> QueryTrackRowAsync(
@@ -324,7 +345,8 @@ internal sealed class TrackReadRepository
         SqliteTransaction? tx,
         string trackId,
         bool includeComputeSource,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool forComputeMount = false)
     {
         return await conn.QuerySingleOrDefaultAsync<TrackRow>(
             new CommandDefinition(
@@ -337,7 +359,7 @@ internal sealed class TrackReadRepository
                        t.workspace_spec_json AS WorkspaceSpecJson,
                        t.lead_session_id AS LeadSessionId,
                        t.template_id AS TemplateId,
-                       t.template_snapshot AS TemplateSnapshot,
+                       CASE WHEN NOT @ForComputeMount THEN t.template_snapshot END AS TemplateSnapshot,
                        t.template_inputs_json AS TemplateInputsJson,
                        t.data_json AS DataJson,
                        t.data_rev AS DataRev,
@@ -356,9 +378,13 @@ internal sealed class TrackReadRepository
                        t.execution_target_id AS ExecutionTargetId,
                        t.origin_track_id AS OriginTrackId
                 FROM tracks t
-                WHERE t.id = @TrackId;
+                WHERE t.id = @TrackId AND (NOT @ForComputeMount OR t.area_id != @SystemAreaId);
                 """,
-                new { TrackId = trackId, IncludeComputeSource = includeComputeSource },
+                new
+                {
+                    TrackId = trackId, IncludeComputeSource = includeComputeSource, ForComputeMount = forComputeMount,
+                    SystemAreaId = MemoryTrackBinding.SystemAreaId
+                },
                 transaction: tx,
                 cancellationToken: ct)).ConfigureAwait(false);
     }

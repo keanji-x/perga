@@ -72,6 +72,7 @@ const trackMountSpecDtoSchema = z.object({
   name: z.string(),
   sourceTrackId: z.string(),
   path: z.string().nullish(),
+  source: z.enum(['data', 'val']),
 }) satisfies z.ZodType<TrackMountSpecDto>;
 
 export const trackMountResolutionDtoSchema = z.object({
@@ -79,6 +80,7 @@ export const trackMountResolutionDtoSchema = z.object({
   status: z.enum(['ready', 'missing_track', 'missing_path', 'error']),
   sourceTitle: z.string().nullish(),
   dataRev: z.number().int().nonnegative().nullish(),
+  computeRev: z.number().int().nonnegative().nullish(),
   updatedAtMs: z.number().int().nullish(),
   sourceClosed: z.boolean(),
   diagnostic: z.string().nullish(),

@@ -15,7 +15,7 @@ public sealed partial class TrackActor
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
             RequireMcpAuthorizationCore(authorization);
-            var projection = await TrackMountProjection.ResolveAsync(_store, _mounts, ct).ConfigureAwait(false);
+            var projection = await TrackMountProjection.ResolveAsync(_store, TrackId, _mounts, _policyVm, ct).ConfigureAwait(false);
             return new TrackMountsResult(true, [.. _mounts], projection.Resolved);
         }, ct);
 
@@ -41,7 +41,7 @@ public sealed partial class TrackActor
                 throw KernelException.Conflict("Cannot set mounts on a closed Track.");
 
             var nextMounts = ValidateTrackMounts(mounts);
-            var projection = await TrackMountProjection.ResolveAsync(_store, nextMounts, ct).ConfigureAwait(false);
+            var projection = await TrackMountProjection.ResolveAsync(_store, TrackId, nextMounts, _policyVm, ct).ConfigureAwait(false);
             var next = _track with { UpdatedAtMs = NowMs() };
             var evt = CreateDataTrackUpdatedEventCore(next);
             await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
@@ -73,6 +73,8 @@ public sealed partial class TrackActor
                 throw KernelException.InvalidArgument("sourceTrackId must be 1 to 128 characters and refer to another Track.");
             if (mount.Path is not null && !DataPath.TryParseReadablePath(mount.Path, out _))
                 throw KernelException.InvalidArgument($"Invalid source path for mount '{name}'.");
+            if (!Enum.IsDefined(mount.Source))
+                throw KernelException.InvalidArgument($"Invalid source for mount '{name}'.");
             normalized.Add(mount with { SourceTrackId = sourceId });
         }
         return normalized.OrderBy(mount => mount.Name, StringComparer.Ordinal).ToArray();

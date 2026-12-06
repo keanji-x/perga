@@ -119,7 +119,8 @@ public interface IPolicyVm
         policy.Manifest.ViewNames ?? [];
     void ValidateInputs(CompiledPolicy policy, JsonElement inputs);
     string InterpolateInputs(CompiledPolicy policy, string text, JsonElement inputs);
-    ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs, JsonElement refs = default);
+    ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot,
+        JsonElement inputs, JsonElement refs = default, CancellationToken ct = default);
     DataPatchValidationResult PatchSchemalessData(JsonElement currentData, JsonElement patch, string nowIso, string source,
         Perga.Contracts.FlowDataIntoSpecDto? into = null);
     DataPatchValidationResult ValidateAndPatchData(

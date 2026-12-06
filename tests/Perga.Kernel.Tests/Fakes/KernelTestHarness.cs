@@ -538,8 +538,29 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
     public Task<IReadOnlyList<TrackMountSpecDto>> ReadTrackMountsAsync(string trackId, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         lock (_gate)
-            return Task.FromResult(_trackMounts.GetValueOrDefault(trackId) ?? []);
+            return Task.FromResult(_tracks.TryGetValue(trackId, out var track) && track.AreaId != MemoryTrackBinding.SystemAreaId
+                ? _trackMounts.GetValueOrDefault(trackId) ?? [] : []);
+    }
+
+    public Task<TrackComputeSourceSnapshot?> ReadTrackComputeSnapshotAsync(string trackId, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (!_tracks.TryGetValue(trackId, out var track) || track.AreaId == MemoryTrackBinding.SystemAreaId)
+                return Task.FromResult<TrackComputeSourceSnapshot?>(null);
+
+            return Task.FromResult<TrackComputeSourceSnapshot?>(new(
+                track,
+                _computeSources.GetValueOrDefault(trackId),
+                _tasksByTrack.TryGetValue(trackId, out var tasks) ? tasks.ToArray() : [],
+                _sessions.Values.Where(session => session.TrackId == trackId).OrderBy(session => session.CreatedAtMs).ToArray(),
+                _trackSchedules.Where(schedule => schedule.TrackId == trackId)
+                    .OrderBy(schedule => schedule.NextFireAtMs ?? long.MaxValue).ThenBy(schedule => schedule.CreatedAtMs).ToArray(),
+                _trackMounts.GetValueOrDefault(trackId) ?? []));
+        }
     }
 
     public async Task ReplaceTrackMountsAndEmitAsync(TrackDto track, IReadOnlyList<TrackMountSpecDto> mounts,
@@ -1418,8 +1439,12 @@ internal sealed class ConfigurableFakePolicyVm : IPolicyVm
     public void ValidateInputs(CompiledPolicy policy, JsonElement inputs) => new PolicyVm.PolicyVm().ValidateInputs(policy, inputs);
     public string InterpolateInputs(CompiledPolicy policy, string text, JsonElement inputs) => new PolicyVm.PolicyVm().InterpolateInputs(policy, text, inputs);
 
-    public ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs, JsonElement refs = default) =>
-        new PolicyVm.PolicyVm().EvaluateCompute(jsModuleSource, data, kernelSnapshot, inputs, refs);
+    public Func<string, CancellationToken, ComputeEvaluationResult?>? OnEvaluateCompute { get; set; }
+
+    public ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot,
+        JsonElement inputs, JsonElement refs = default, CancellationToken ct = default) =>
+        OnEvaluateCompute?.Invoke(jsModuleSource, ct)
+        ?? new PolicyVm.PolicyVm().EvaluateCompute(jsModuleSource, data, kernelSnapshot, inputs, refs, ct);
 
     public DataPatchValidationResult PatchSchemalessData(JsonElement currentData, JsonElement patch, string nowIso, string source,
         FlowDataIntoSpecDto? into = null) => new PolicyVm.PolicyVm().PatchSchemalessData(currentData, patch, nowIso, source, into);

@@ -25,7 +25,7 @@ public sealed partial class TrackActor
             await EnsureMemoryTemplateCoreAsync(ct).ConfigureAwait(false);
         var flow = includeFlow ? await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false) : null;
         var facts = flow is not null ? BuildViewFactsCore(flow) : default;
-        var mounts = includeMounts ? await TrackMountProjection.ResolveAsync(_store, _mounts, ct).ConfigureAwait(false) : null;
+        var mounts = includeMounts ? await TrackMountProjection.ResolveAsync(_store, TrackId, _mounts, _policyVm, ct).ConfigureAwait(false) : null;
         var refs = mounts?.Refs ?? default;
         TemplateViewsProjection projection;
         if (includeTemplateViews && _policy is { } policy)
@@ -132,7 +132,7 @@ public sealed partial class TrackActor
     private async Task<ComputeEvaluationResult> EvaluateMountedComputeCoreAsync(string source, CancellationToken ct)
     {
         var facts = BuildViewFactsCore(await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false));
-        var mounts = await TrackMountProjection.ResolveAsync(_store, _mounts, ct).ConfigureAwait(false);
+        var mounts = await TrackMountProjection.ResolveAsync(_store, TrackId, _mounts, _policyVm, ct).ConfigureAwait(false);
         return EvaluateTrackComputeCore(source, facts, mounts.Refs);
     }
 

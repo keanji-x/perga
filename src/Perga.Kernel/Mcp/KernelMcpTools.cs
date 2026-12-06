@@ -230,15 +230,16 @@ public static class KernelMcpCatalog
                   "expectedComputeRev":{"type":"integer","minimum":0}
                 }}
                 """), localWrite),
-            new(KernelMcpToolNames.MountList, "List configured read-only fact mounts and their current resolution.",
+            new(KernelMcpToolNames.MountList, "List configured read-only mounts and their current resolution. The source is data for stored facts or val for evaluated compute output.",
                 Schema("""{"type":"object","additionalProperties":false,"properties":{}}"""), readOnlyLocal),
-            new(KernelMcpToolNames.MountSet, "Replace the Track's read-only fact mounts (Track Lead only). Pass an empty array to clear. Use slash-separated paths or omit path to mount all stored facts.",
+            new(KernelMcpToolNames.MountSet, "Replace the Track's read-only mounts (Track Lead only). Pass an empty array to clear. Source data (default) reads stored facts and val reads evaluated compute output. Use slash-separated paths or omit path to mount the entire source.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"required":["mounts"],"properties":{
                   "mounts":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["name","sourceTrackId"],"properties":{
                     "name":{"type":"string","minLength":1,"maxLength":64},
                     "sourceTrackId":{"type":"string","minLength":1,"maxLength":128},
-                    "path":{"type":["string","null"],"maxLength":256}
+                    "path":{"type":["string","null"],"maxLength":256},
+                    "source":{"type":"string","enum":["data","val"],"default":"data"}
                   }}}
                 }}
                 """), localWrite),

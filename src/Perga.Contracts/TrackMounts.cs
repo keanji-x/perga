@@ -6,7 +6,14 @@ namespace Perga.Contracts;
 public sealed record TrackMountSpecDto(
     [property: JsonRequired] string Name,
     [property: JsonRequired] string SourceTrackId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path = null,
+    TrackMountSource Source = TrackMountSource.Data);
+
+public enum TrackMountSource
+{
+    Data,
+    Val
+}
 
 public enum TrackMountStatus
 {
@@ -25,7 +32,9 @@ public sealed record TrackMountResolutionDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DataRev = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UpdatedAtMs = null,
     bool SourceClosed = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Diagnostic = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Diagnostic = null,
+    TrackMountSource Source = TrackMountSource.Data,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ComputeRev = null);
 
 public sealed record TrackMountsResult(
     bool Ok, IReadOnlyList<TrackMountSpecDto> Mounts, IReadOnlyList<TrackMountResolutionDto> Resolved);

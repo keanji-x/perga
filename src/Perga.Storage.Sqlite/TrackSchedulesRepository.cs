@@ -105,10 +105,16 @@ internal sealed class TrackSchedulesRepository
     {
         _context.EnsureInitialized();
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        return await ReadForTrackAsync(conn, tx: null, trackId, includeTerminal, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<IReadOnlyList<TrackScheduleDto>> ReadForTrackAsync(
+        SqliteConnection conn, SqliteTransaction? tx, string trackId, bool includeTerminal, CancellationToken ct)
+    {
         var filter = includeTerminal ? string.Empty : $" AND state='{TrackScheduleStates.Active}'";
         var rows = await conn.QueryAsync<TrackScheduleRow>(new CommandDefinition(
             ScheduleSelect + $" WHERE track_id=@TrackId{filter} ORDER BY CASE WHEN next_fire_at_ms IS NULL THEN 1 ELSE 0 END, next_fire_at_ms ASC, created_at_ms ASC;",
-            new { TrackId = trackId }, cancellationToken: ct)).ConfigureAwait(false);
+            new { TrackId = trackId }, tx, cancellationToken: ct)).ConfigureAwait(false);
         return rows.Select(r => r.ToDto()).ToArray();
     }
 

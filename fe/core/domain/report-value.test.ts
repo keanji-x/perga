@@ -107,19 +107,31 @@ describe('resolveReportValue', () => {
     const projection = templateViewsProjectionSchema.parse({
       refs: { market: { '0700.HK': { last: 42, _meta: { source: 'quote feed', updatedAt: 'now' } } } },
       sourceTrackIds: ['hub'],
-      mounts: [{ name: 'market', sourceTrackId: 'hub', status: 'ready', sourceTitle: 'Quotes',
+      mounts: [{ name: 'market', sourceTrackId: 'hub', source: 'data', status: 'ready', sourceTitle: 'Quotes',
         sourceClosed: true, dataRev: 3, updatedAtMs: 42 }],
     });
     expect(resolveReportValue({ root: 'ref', path: 'market/0700.HK/last' }, projection)).toEqual({
       status: 'ready', rawValue: 42,
       provenance: { kind: 'mount', mountName: 'market', sourceTrackId: 'hub', sourceTitle: 'Quotes', sourceClosed: true,
-        dataRev: 3, updatedAtMs: 42, updatedAt: 'now', source: 'quote feed' },
+        dataRev: 3, updatedAtMs: 42, updatedAt: 'now', source: 'data', factSource: 'quote feed' },
+    });
+  });
+
+  it('returns the publisher compute revision for a derived mount', () => {
+    const projection = templateViewsProjectionSchema.parse({
+      refs: { portfolio: 925 },
+      mounts: [{ name: 'portfolio', sourceTrackId: 'portfolio', source: 'val', status: 'ready',
+        sourceClosed: false, dataRev: 3, computeRev: 7 }],
+    });
+    expect(resolveReportValue({ root: 'ref', path: 'portfolio' }, projection)).toMatchObject({
+      status: 'ready', rawValue: 925, provenance: { kind: 'mount', source: 'val', dataRev: 3, computeRev: 7 },
     });
   });
 
   it.each(['missing_track', 'missing_path', 'error'])('surfaces mount status %s as a diagnostic', (status) => {
     const projection = templateViewsProjectionSchema.parse({
-      refs: {}, mounts: [{ name: 'market', sourceTrackId: 'hub', status, sourceClosed: false, diagnostic: 'Unavailable source facts.' }],
+      refs: {}, mounts: [{ name: 'market', sourceTrackId: 'hub', source: 'data', status, sourceClosed: false,
+        diagnostic: 'Unavailable source facts.' }],
     });
     expect(resolveReportValue({ root: 'ref', path: 'market/price' }, projection)).toEqual({
       status: 'error', message: 'Unavailable source facts.',
@@ -224,7 +236,7 @@ describe('declarative table', () => {
       use: 'builtin:table', from: 'ref:market/rows', columns: [{ key: 'price', label: 'Price' }],
       summary: { price: { from: 'ref:market/total', format: 'number:0' } },
     });
-    const mount = { name: 'market', sourceTrackId: 'hub', status: 'ready', sourceClosed: false };
+    const mount = { name: 'market', sourceTrackId: 'hub', source: 'data', status: 'ready', sourceClosed: false };
     const projection = templateViewsProjectionSchema.parse({
       refs: { market: { rows: [{ price: 24 }, { price: 18 }], total: 42 } }, mounts: [mount],
     });
