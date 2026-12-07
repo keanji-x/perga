@@ -1,15 +1,17 @@
 // Native publication-grade Unified Track Flow component (`builtin:flow`).
 // Renders topologically layered DAG steps, balanced multi-row periodic cards, watch probe
-// progress, a read-only editorial detail panel, and a collapsible archived history drawer.
+// progress and controls, an editorial detail panel, and a collapsible archived history drawer.
 
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { EditorialCheck } from '../../../../../core/domain/report-editorial.ts';
 import type {
   FlowArchivedNodeProjection,
+  FlowNodeControlResult,
   FlowNodeProjection,
   FlowProjection,
 } from '../../../../../core/domain/report-flow.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
 import { Prose } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
@@ -43,7 +45,19 @@ export type ReportFlowBlockProps = Readonly<{
   renderMarkdown?: (markdown: string, key: string) => ReactNode;
   onOpenWorker?: (sessionId: string) => void;
   onOpenTrack?: (trackId: string) => void;
+  onControlFlowNode?: (nodeId: string) => Promise<FlowNodeControlResult>;
 }>;
+
+type WatchControlFeedback = { status: 'pending' } | { status: 'success' | 'error'; message: string };
+
+function probeButtonLabel(node: FlowNodeProjection): string | undefined {
+  if (node.doKind !== 'watch' || node.canceled) return undefined;
+  if (node.status === 'waiting') return 'Probe now';
+  if (!node.repeat || node.status !== 'done') return undefined;
+  if (node.outcome === 'ok') return 'Probe now';
+  if (node.outcome === 'attention' || node.outcome === 'blocked') return 'Resume & probe';
+  return undefined;
+}
 
 function formatLayerNumber(index: number): string {
   return String(index + 1).padStart(2, '0');
@@ -221,10 +235,25 @@ export function ReportFlowBlock({
   renderMarkdown,
   onOpenWorker,
   onOpenTrack,
+  onControlFlowNode,
 }: ReportFlowBlockProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeGateKey, setActiveGateKey] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [controlFeedback, setControlFeedback] = useState(() => new Map<string, WatchControlFeedback>());
+  async function probeWatch(nodeId: string) {
+    if (onControlFlowNode === undefined) return;
+    const update = (feedback: WatchControlFeedback) =>
+      setControlFeedback(previous => new Map(previous).set(nodeId, feedback));
+    update({ status: 'pending' });
+    try {
+      const { effect } = await onControlFlowNode(nodeId);
+      update({ status: 'success', message: effect === 'queued_reprobe' ? 'Re-probe queued.'
+        : effect === 'resumed' ? 'Watch resumed.' : 'Probe requested.' });
+    } catch (error) {
+      update({ status: 'error', message: error instanceof Error ? error.message : 'Could not request a probe.' });
+    }
+  }
   const arrivalNodeId = flow.nodes.find(node => arrival?.anchorId === `flow:${node.id}`)?.id;
   const [lastArrival, setLastArrival] = useState<FlowArrival>();
   if (arrival !== lastArrival && (arrival === undefined || arrivalNodeId !== undefined)) {
@@ -376,9 +405,11 @@ export function ReportFlowBlock({
         </section>
       )}
 
-      {/* 3. Calm editorial detail panel for the selected node (strictly read-only publication) */}
+      {/* 3. Editorial detail panel for the selected node */}
       {activeNode !== null && (() => {
         const visual = classifyFlowNodeState(activeNode);
+        const probeLabel = onControlFlowNode === undefined ? undefined : probeButtonLabel(activeNode);
+        const feedback = controlFeedback.get(activeNode.id);
         const checks = toEditorialChecks(activeNode);
         const targetSession = activeNode.targetSession;
         const reusesSession = targetSession != null && targetSession.startsWith('ses_');
@@ -491,23 +522,34 @@ export function ReportFlowBlock({
               <Prose density="compact"><p>{text(activeNode.prompt)}</p></Prose>
             )}
 
-            {activeNode.watchProgress != null && (
+            {(activeNode.watchProgress != null || probeLabel !== undefined || feedback !== undefined) && (
               <div className={styles.watchPanel} role="region" aria-label="Watch probe progress">
-                <div className={styles.watchHeadline}>
-                  <span>{activeNode.watchProgress.probeKind === 'prChecks' ? 'PR Checks' : 'CMD probe'}</span>
-                  <span>{formatWatchSummary(activeNode.watchProgress, visual === 'waiting')}</span>
-                </div>
-                <div className={styles.watchMeta}>
-                  {activeNode.repeat && <span>Evergreen watch</span>}
-                  {formatFlowTimestamp(activeNode.watchProgress.lastCheckedAtMs) !== null && (
-                    <span>Last checked {formatFlowTimestamp(activeNode.watchProgress.lastCheckedAtMs)}</span>
-                  )}
-                  {watchDeadline !== null && (
-                    <span>Deadline {watchDeadline}</span>
-                  )}
-                </div>
-                {activeNode.watchProgress.detail != null && activeNode.watchProgress.detail.trim() !== '' && (
-                  <p className={styles.watchDetail}>{text(activeNode.watchProgress.detail)}</p>
+                {activeNode.watchProgress != null && (
+                  <>
+                    <div className={styles.watchHeadline}>
+                      <span>{activeNode.watchProgress.probeKind === 'prChecks' ? 'PR Checks' : 'CMD probe'}</span>
+                      <span>{formatWatchSummary(activeNode.watchProgress, visual === 'waiting')}</span>
+                    </div>
+                    <div className={styles.watchMeta}>
+                      {activeNode.repeat && <span>Evergreen watch</span>}
+                      {formatFlowTimestamp(activeNode.watchProgress.lastCheckedAtMs) !== null && (
+                        <span>Last checked {formatFlowTimestamp(activeNode.watchProgress.lastCheckedAtMs)}</span>
+                      )}
+                      {watchDeadline !== null && (
+                        <span>Deadline {watchDeadline}</span>
+                      )}
+                    </div>
+                    {activeNode.watchProgress.detail != null && activeNode.watchProgress.detail.trim() !== '' && (
+                      <p className={styles.watchDetail}>{text(activeNode.watchProgress.detail)}</p>
+                    )}
+                  </>
+                )}
+                {probeLabel !== undefined && (
+                  <div><Button label={probeLabel} size="sm" busy={feedback?.status === 'pending'}
+                    onClick={() => { void probeWatch(activeNode.id); }} /></div>
+                )}
+                {feedback !== undefined && feedback.status !== 'pending' && (
+                  <p className={styles.watchDetail} role={feedback.status === 'error' ? 'alert' : 'status'}>{feedback.message}</p>
                 )}
               </div>
             )}

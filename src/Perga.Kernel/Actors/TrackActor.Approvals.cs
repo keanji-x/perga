@@ -459,13 +459,14 @@ public sealed partial class TrackActor
             int? approvedReportRevision = null;
             var askSuspension = await EnqueueAsync<PolicyApproval?>(async _ =>
             {
-                await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+                var kernelTool = !isPlugin && string.Equals(mcpServer, "perga", StringComparison.OrdinalIgnoreCase);
+                await EnsureHydratedCoreAsync(ct, projectFlowFile: !kernelTool || toolName != KernelMcpToolNames.FlowControl)
+                    .ConfigureAwait(false);
                 var caller = RequireSessionCore(sessionId);
                 RequireMcpToolAccessCore(sessionId, mcpServer, toolName, isPlugin);
                 // Capture before evaluation, including across an AskHuman suspension.
                 authorizedPolicyGeneration = _policyGeneration;
 
-                var kernelTool = !isPlugin && string.Equals(mcpServer, "perga", StringComparison.OrdinalIgnoreCase);
                 var open = write || principal.RuntimeBindingId is not null ? RequireRuntimeBindingCore(identity, authorized: false) : null;
 
                 if (kernelTool && KernelMcpCatalog.IsReadOnlyTool(toolName))

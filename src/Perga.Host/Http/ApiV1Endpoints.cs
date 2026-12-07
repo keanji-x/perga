@@ -354,6 +354,14 @@ public static class ApiV1Endpoints
             return TypedResults.Json(result, PergaJsonDefaults.ApiOptions);
         }).Produces<FlowCommitResultDto>().WithMetadata(new JsonRequestContract(typeof(FlowCommitRequest), IsOptional: true)).WithMetadata(new StrictRequest());
 
+        v1.MapPost("/tracks/{trackId}/flow/nodes/{nodeId}/control", async (string trackId, string nodeId, HttpContext ctx,
+            IPergaKernel kernel, CancellationToken ct) =>
+        {
+            var request = await ReadRequiredJsonBodyAsync<FlowNodeControlRequest>(ctx, ct, SessionJsonOptions).ConfigureAwait(false);
+            return TypedResults.Json(await kernel.ControlTrackFlowNodeAsync(trackId, nodeId, request, AuthenticatedSession.Human(ctx), ct)
+                .ConfigureAwait(false), PergaJsonDefaults.ApiOptions);
+        }).WithMetadata(new JsonRequestContract(typeof(FlowNodeControlRequest), IsOptional: false), new StrictRequest());
+
         v1.MapPatch("/tracks/{trackId}/data", async (string trackId, HttpContext ctx, IPergaKernel kernel, CancellationToken ct) =>
         {
             var patch = await ReadRequiredJsonBodyAsync<JsonElement>(ctx, ct).ConfigureAwait(false);

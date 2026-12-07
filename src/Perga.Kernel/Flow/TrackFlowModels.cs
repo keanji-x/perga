@@ -207,6 +207,13 @@ internal sealed class ActiveWatchState(
     bool repeat,
     FlowWatchProgressDto initialProgress)
 {
+    private readonly object _probeGate = new();
+    private CancellationTokenSource? _sleep;
+    private bool _isProbing;
+    private bool _reprobeRequested;
+    private bool _wakeImmediately;
+    private bool _resetProbeErrors;
+
     public string TaskId { get; } = taskId;
     public string NodeId { get; } = nodeId;
     public CancellationTokenSource Cts { get; } = cts;
@@ -216,4 +223,72 @@ internal sealed class ActiveWatchState(
     public FlowWatchProgressDto Progress { get; set; } = initialProgress;
     public long? LastPersistedCheckAtMs { get; set; }
     public Task? Execution { get; set; }
+
+    public bool RequestProbe()
+    {
+        lock (_probeGate)
+        {
+            if (_isProbing)
+            {
+                _reprobeRequested = true;
+                return true;
+            }
+
+            _wakeImmediately = _resetProbeErrors = true;
+            _sleep?.Cancel();
+            return false;
+        }
+    }
+
+    public bool BeginProbe()
+    {
+        lock (_probeGate)
+        {
+            _isProbing = true;
+            var reset = _resetProbeErrors;
+            _wakeImmediately = _resetProbeErrors = false;
+            return reset;
+        }
+    }
+
+    public bool HasQueuedReprobe
+    {
+        get { lock (_probeGate) return _reprobeRequested; }
+    }
+
+    public void EndProbe()
+    {
+        lock (_probeGate)
+        {
+            _isProbing = false;
+            if (_reprobeRequested)
+                _wakeImmediately = _resetProbeErrors = true;
+            _reprobeRequested = false;
+        }
+    }
+
+    public async Task SleepAsync(Func<CancellationToken, Task> wait, CancellationToken ct)
+    {
+        CancellationTokenSource sleep;
+        lock (_probeGate)
+        {
+            if (_wakeImmediately)
+                return;
+            sleep = _sleep = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        }
+
+        try
+        {
+            await wait(sleep.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (sleep.IsCancellationRequested && !ct.IsCancellationRequested) { }
+        finally
+        {
+            lock (_probeGate)
+            {
+                _sleep = null;
+                sleep.Dispose();
+            }
+        }
+    }
 }

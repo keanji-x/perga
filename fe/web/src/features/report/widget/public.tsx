@@ -21,7 +21,7 @@ import { EditorialMemory } from '../editorial/memory.tsx';
 import { EditorialMetrics } from '../editorial/metrics.tsx';
 import { EditorialScale } from '../editorial/scale.tsx';
 import { EditorialChronicle } from '../editorial/chronicle.tsx';
-import { ReportFlowBlock, type FlowArrival } from '../flow/public.tsx';
+import { ReportFlowBlock, type FlowArrival, type ReportFlowBlockProps } from '../flow/public.tsx';
 import { EditorialTable } from '../editorial/table.tsx';
 import { SeamlessHtmlWidget } from './seamless-html.tsx';
 import styles from './widget.module.css';
@@ -45,6 +45,7 @@ export function ReportWidgetBlock({
   payload,
   projection: rawProjection,
   flowArrival,
+  onControlFlowNode,
   taskRows,
   renderText,
   renderMarkdown,
@@ -55,6 +56,7 @@ export function ReportWidgetBlock({
   payload: WidgetBlockPayload;
   projection?: TemplateViewsProjection | TemplateViewsState;
   flowArrival?: FlowArrival;
+  onControlFlowNode?: ReportFlowBlockProps['onControlFlowNode'];
   taskRows?: readonly ReportTaskRow[];
   renderText: (text: string) => ReactNode;
   renderMarkdown?: (markdown: string, key: string) => ReactNode;
@@ -126,6 +128,7 @@ export function ReportWidgetBlock({
         <ReportFlowBlock
           flow={flow}
           arrival={flowArrival}
+          onControlFlowNode={onControlFlowNode}
           title={payload.title ?? undefined}
           renderText={renderText}
           renderMarkdown={renderMarkdown}

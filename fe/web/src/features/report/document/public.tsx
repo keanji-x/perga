@@ -23,7 +23,7 @@ import { type ReportLinkPreviewResources } from '../link-preview/public.tsx';
 import type { ReportSourceInsertion } from '../source/placement.ts';
 import { prepareReportDocument, type PreparedReport, type PreparedReportBlock } from './preparation.ts';
 import { revealReportAnchor } from '../anchor/public.ts';
-import { ReportFlowBlock, type FlowArrival } from '../flow/public.tsx';
+import { ReportFlowBlock, type FlowArrival, type ReportFlowBlockProps } from '../flow/public.tsx';
 import { ReportWidgetBlock } from '../widget/public.tsx';
 import { SelectionActionPopover } from '../../../ui/selection-action/public.tsx';
 import { useReportSelectionQuote } from './selection-quote.ts';
@@ -73,6 +73,7 @@ export type ReportDocumentProps = Readonly<{
   /** Whether to auto-inject `builtin:flow` when the Track has flow nodes but no explicit flow widget. Defaults to true. */
   allowAutoFlow?: boolean;
   flowArrival?: FlowArrival;
+  onControlFlowNode?: ReportFlowBlockProps['onControlFlowNode'];
   /** Whether this document represents a committed Track report (`data-nc-report`). Defaults to true. */
   authored?: boolean;
   /** Optional 1-based source line range to highlight in standalone Markdown documents. */
@@ -99,7 +100,7 @@ function resolveAutoFlow(
 /** Agent-authored destinations become admitted preview controls. Navigation stays behind typed callbacks or explicit external activation. */
 export function ReportDocument({
   report, trackId, preparation, empty, outlineEmpty, rail, byline, sourceInsertion, backlinkCounts, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
-  templateViews, flowArrival, allowAutoFlow = true, authored = true, arrivalAnchorId, taskRows, highlightLines, onQuoteSelection,
+  templateViews, flowArrival, onControlFlowNode, allowAutoFlow = true, authored = true, arrivalAnchorId, taskRows, highlightLines, onQuoteSelection,
 }: ReportDocumentProps) {
   const compactViewport = useCompactViewport();
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -127,6 +128,7 @@ export function ReportDocument({
             )}
             onOpenWorker={onOpenWorker}
             onOpenTrack={onOpenTrack}
+            onControlFlowNode={onControlFlowNode}
           />
         </div>
       </div>
@@ -183,6 +185,7 @@ export function ReportDocument({
               linkPreview={linkPreview}
               templateViews={templateViews}
               flowArrival={flowArrival}
+              onControlFlowNode={onControlFlowNode}
             />
           );
           return (
@@ -216,7 +219,7 @@ export function ReportDocument({
 
 /** One block, plus the sidenote that belongs to it. Reports are read-only publications. */
 function BlockSlot({
-  trackId, slot, backlinks, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, flowArrival, sourceInsertion,
+  trackId, slot, backlinks, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, taskRows, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, referenceRepository, templateViews, flowArrival, onControlFlowNode, sourceInsertion,
 }: {
   trackId?: string;
   referenceRepository: ReferenceRepository | null;
@@ -234,6 +237,7 @@ function BlockSlot({
   linkPreview?: ReportLinkPreviewResources;
   templateViews?: ReportDocumentProps['templateViews'];
   flowArrival?: FlowArrival;
+  onControlFlowNode?: ReportFlowBlockProps['onControlFlowNode'];
   sourceInsertion?: ReportSourceInsertion;
 }) {
   const { block, prose } = slot;
@@ -257,7 +261,7 @@ function BlockSlot({
           )
           : <BlockBody trackId={trackId} block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
               onOpenFileLink={onOpenFileLink} onOpenWorker={onOpenWorker} onOpenTrack={onOpenTrack} fileRoot={fileRoot} fileBasePath={fileBasePath}
-              onOpenSourceLink={onOpenSourceLink} linkPreview={linkPreview} templateViews={templateViews} flowArrival={flowArrival} />}
+              onOpenSourceLink={onOpenSourceLink} linkPreview={linkPreview} templateViews={templateViews} flowArrival={flowArrival} onControlFlowNode={onControlFlowNode} />}
         {!prose && sourceInsertion?.content}
       </div>
       {backlinks > 0 && (
@@ -271,7 +275,7 @@ function BlockSlot({
 
 /** One bad block may not cost the page: an unknown kind or an unparsable payload degrades to one line. */
 function BlockBody({
-  trackId, block, taskRows, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews, flowArrival,
+  trackId, block, taskRows, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenWorker, onOpenTrack, fileRoot, fileBasePath, onOpenSourceLink, linkPreview, templateViews, flowArrival, onControlFlowNode,
 }: {
   trackId?: string;
   referenceRepository: ReferenceRepository | null;
@@ -289,6 +293,7 @@ function BlockBody({
   linkPreview?: ReportLinkPreviewResources;
   templateViews?: ReportDocumentProps['templateViews'];
   flowArrival?: FlowArrival;
+  onControlFlowNode?: ReportFlowBlockProps['onControlFlowNode'];
 }): ReactNode {
   const textContext = { trackId, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
   const renderText = (text: string) => <PlainReportText text={text} context={textContext} />;
@@ -299,6 +304,7 @@ function BlockBody({
           payload={block.payload}
           projection={templateViews}
           flowArrival={flowArrival}
+          onControlFlowNode={onControlFlowNode}
           taskRows={taskRows}
           renderText={renderText}
           renderMarkdown={(markdown, key) => (

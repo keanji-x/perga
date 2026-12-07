@@ -9,7 +9,7 @@ public sealed partial class TrackActor
     private CancellationTokenSource? _watchRearmTimer;
 
     private async Task<bool> RearmConvergedWatchesCoreAsync(
-        FlowSpecDto liveSpec, Dictionary<string, TaskDto> tasks, long now, CancellationToken ct)
+        FlowSpecDto liveSpec, Dictionary<string, TaskDto> tasks, long now, CancellationToken ct, TaskDto? probe = null)
     {
         var watches = liveSpec.Nodes.Where(node => !node.Canceled && FlowConstants.IsRepeatingWatch(node)).ToArray();
         if (watches.Length == 0)
@@ -30,21 +30,38 @@ public sealed partial class TrackActor
             .SelectMany(node => descendantsByWatch[node.Id])
             .ToHashSet(StringComparer.Ordinal);
 
-        long? nextDue = null;
-        var armedAny = false;
-        foreach (var watch in watches)
+        string? RearmBlockReason(FlowNodeSpecDto watch, TaskDto task, out string? waveKey)
         {
-            if (tasks.GetValueOrDefault(watch.Id) is not { Status: TaskRunStatus.Done, Outcome: FlowOutcome.Ok, FinishedAtMs: { } finished } task ||
-                !TrackFlowReconciler.IsWaveConverged(descendantsByWatch[watch.Id], nodes, tasks, activeIds))
-                continue;
+            waveKey = task.TriggerRunKey;
+            var paused = FlowConstants.IsWatchPaused(task);
+            if (!TrackFlowReconciler.IsWaveConverged(descendantsByWatch[watch.Id], nodes, tasks, activeIds))
+                return $"Watch '{watch.Id}' is waiting for its downstream wave to finish. Retry after downstream tasks settle.";
 
-            var waveKey = task.TriggerRunKey;
             if (watch.When?.After is { Count: > 0 } dependencies)
             {
                 waveKey = FlowConstants.SatisfiedWaveKey(dependencies, tasks);
-                if (waveKey is null || (waveDriven.Contains(watch.Id) && waveKey == task.TriggerRunKey))
-                    continue;
+                if (waveKey is null)
+                    return $"Watch '{watch.Id}' is waiting for its when.after dependencies to be satisfied.";
+                if (!paused && waveDriven.Contains(watch.Id) && waveKey == task.TriggerRunKey)
+                    return $"Watch '{watch.Id}' is waiting for a new upstream wave.";
             }
+            return null;
+        }
+
+        var armedAny = false;
+        if (probe is not null)
+        {
+            if (RearmBlockReason(nodes[probe.TaskKey], probe, out var waveKey) is { } reason)
+                throw KernelException.Conflict(reason);
+            await ArmWatchAsync(probe, waveKey).ConfigureAwait(false);
+        }
+
+        long? nextDue = null;
+        foreach (var watch in watches)
+        {
+            if (tasks.GetValueOrDefault(watch.Id) is not { Status: TaskRunStatus.Done, Outcome: FlowOutcome.Ok, FinishedAtMs: { } finished } task ||
+                RearmBlockReason(watch, task, out var waveKey) is not null)
+                continue;
 
             var due = finished + (long)FlowConstants.WatchInterval(watch.Do).TotalMilliseconds;
             if (due > now)
@@ -53,6 +70,14 @@ public sealed partial class TrackActor
                 continue;
             }
 
+            await ArmWatchAsync(task, waveKey).ConfigureAwait(false);
+        }
+
+        ScheduleWatchRearmCore(nextDue);
+        return armedAny;
+
+        async Task ArmWatchAsync(TaskDto task, string? waveKey)
+        {
             var armed = task with
             {
                 Ready = true,
@@ -60,6 +85,7 @@ public sealed partial class TrackActor
                 Outcome = FlowOutcome.None,
                 OutcomeSummary = null,
                 StatusDetail = null,
+                Meta = null,
                 TriggerRunKey = waveKey,
                 StartedAtMs = null,
                 FinishedAtMs = null,
@@ -67,12 +93,9 @@ public sealed partial class TrackActor
             };
             await _taskCoordinator.PersistAndEmitTaskUpdatedCoreAsync(armed, now, ct).ConfigureAwait(false);
             _taskCoordinator.ReplaceTaskInMemoryCore(armed);
-            tasks[watch.Id] = armed;
+            tasks[task.TaskKey] = armed;
             armedAny = true;
         }
-
-        ScheduleWatchRearmCore(nextDue);
-        return armedAny;
     }
 
     private bool HasActiveDescendantCore(string watchNodeId)

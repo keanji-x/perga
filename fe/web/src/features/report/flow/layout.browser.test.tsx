@@ -1,14 +1,38 @@
 import { cleanup, render, within } from '@testing-library/react';
 import type { CDPSession } from '@vitest/browser-playwright';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { flowProjectionSchema } from '../../../../../core/domain/report-flow.ts';
 import type { TrackReport } from '../../../../../core/domain/report.ts';
 import { templateViewsProjectionSchema } from '../../../../../core/domain/report-widget.ts';
 import '../../../styles/entry.css';
 import { ReportDocument } from '../document/public.tsx';
+import type { ReportFlowBlockProps } from './public.tsx';
 
 afterEach(cleanup);
+
+it.each([false, true])('requests a probe and resumes a paused watch from the report (explicit widget = %s)', async (explicit) => {
+  const templateViews = templateViewsProjectionSchema.parse({ flow: { nodes: [
+    { id: 'waiting', title: 'Waiting watch', doKind: 'watch', status: 'waiting' },
+    { id: 'paused', title: 'Paused watch', doKind: 'watch', status: 'done', repeat: true, outcome: 'blocked' },
+  ] } });
+  const report: TrackReport | null = explicit ? { summary: '', body: '', blocks: [
+    { id: 'widget', kind: 'widget', payload: { use: 'builtin:flow', view: 'flow' } },
+  ] } : null;
+  const control = vi.fn<NonNullable<ReportFlowBlockProps['onControlFlowNode']>>(nodeId => Promise.resolve({
+    nodeId, action: 'probe', effect: nodeId === 'paused' ? 'resumed' : 'probing_now',
+    node: templateViews.flow!.nodes.find(node => node.id === nodeId)!,
+  }));
+  render(<ReportDocument report={report} templateViews={templateViews} empty={null} onControlFlowNode={control} />);
+
+  await page.getByRole('button', { name: /Waiting watch/ }).click();
+  await page.getByRole('button', { name: 'Probe now' }).click();
+  await expect.element(page.getByText('Probe requested.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Paused watch/ }).click();
+  await page.getByRole('button', { name: 'Resume & probe' }).click();
+  await expect.element(page.getByText('Watch resumed.', { exact: true })).toBeVisible();
+  expect(control.mock.calls).toEqual([['waiting'], ['paused']]);
+});
 
 it('folds four Flow layers at the report stage width left by a drawer at 1440px', async () => {
   await page.viewport(1440, 900);

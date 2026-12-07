@@ -38,6 +38,7 @@ public static class KernelMcpToolNames
     public const string FileOpen = "file_open";
     public const string FlowRead = "flow_read";
     public const string FlowCommit = "flow_commit";
+    public const string FlowControl = "flow_control";
     public const string TaskCancel = "task_cancel";
     public const string MailSend = "mail_send";
     public const string TrackRename = "track_rename";
@@ -83,6 +84,7 @@ public static class KernelMcpToolNames
         FileOpen,
         FlowRead,
         FlowCommit,
+        FlowControl,
         TaskCancel,
         MailSend,
         TrackRename,
@@ -139,7 +141,7 @@ public static class KernelMcpCatalog
 
     public static bool IsGovernanceOnly(string toolName) => toolName is
         KernelMcpToolNames.FileOpen or KernelMcpToolNames.ComputeSet or KernelMcpToolNames.MountSet or
-        KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or
+        KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or KernelMcpToolNames.FlowControl or
         KernelMcpToolNames.TaskCancel or
         KernelMcpToolNames.SessionCreate or KernelMcpToolNames.SessionUpdate or KernelMcpToolNames.SessionSend or
         KernelMcpToolNames.SessionWithdraw or KernelMcpToolNames.SessionControl or KernelMcpToolNames.SessionRespond or
@@ -159,7 +161,7 @@ public static class KernelMcpCatalog
 
     public static bool IsLeadOnly(string toolName) => toolName is
         KernelMcpToolNames.ComputeSet or KernelMcpToolNames.MountSet or
-        KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or
+        KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or KernelMcpToolNames.FlowControl or
         KernelMcpToolNames.TrackSet or KernelMcpToolNames.TemplateUpdateInputs or
         KernelMcpToolNames.SystemUpgradeCheck or KernelMcpToolNames.SystemUpgradeApply or KernelMcpToolNames.SystemUpgradeRollback;
 
@@ -294,6 +296,7 @@ public static class KernelMcpCatalog
                 "- do.kind='wake': { kind:'wake', session:'lead'|'ses_...', prompt }\n" +
                 "- do.kind='track': { kind:'track', prompt, title?, area?, template?, templateInputs?, cwd?, workspaceDriver?, executionTargetId?, provider?, model?, reasoningEffort?, permissionMode? }. area is an ID or exact name. Settles when the new Track exists and its first Lead prompt is durably queued.\n" +
                 "- do.kind='watch' (0-token): { kind:'watch', prChecks, repo?, headSha?, interval?, timeout?, probeTimeout? } OR { kind:'watch', cmd, interval?, timeout?, probeTimeout?, repeat? } (exit 0=ok, 75=wait, other=attention). Default interval is 60s. Overall timeout accepts 'never' or a duration (e.g. '60m', '7d'), defaulting to 'never' with repeat:true and '60m' otherwise. Per-probe probeTimeout defaults to 60s and accepts 5s to 5m within the overall timeout. Repeating command watches re-arm after downstream tasks settle.\n" +
+                "- Use flow_control({ nodeId, action: 'probe' }) to probe a waiting watch or resume a paused repeating watch without rewriting the Flow.\n" +
                 "- A settled node wakes Lead when no matching non-canceled downstream node claims its outcome. Successful run+into, track, and wake nodes stay silent.\n" +
                 "- Reusing an existing ses_... preserves NativeThreadId & context.\n" +
                 "- Set canceled:true before removing active nodes, cron nodes, or repeating watches. Background GC archives terminal orphan one-shot nodes without advancing flowRev or changing flow.json. The next commit prunes unchanged archived nodes from the file. To reuse an archived ID, upsert it with ops or change the node in full JSON with the current embedded rev.\n" +
@@ -309,6 +312,8 @@ public static class KernelMcpCatalog
                   ]}}
                 }}
                 """), localWrite),
+            new(KernelMcpToolNames.FlowControl, "Probe a waiting watch or resume a paused repeating watch (Lead only). Returns immediately.",
+                Schema("""{"type":"object","additionalProperties":false,"required":["nodeId","action"],"properties":{"nodeId":{"type":"string","minLength":1},"action":{"const":"probe"}}}"""), localWrite),
             new(KernelMcpToolNames.TaskCancel, "Cancel a task and stop any active execution (task parent or Track Lead).",
                 Schema("""{"type":"object","required":["taskKey"],"properties":{"taskKey":{"type":"string"},"reason":{"type":"string"}}}"""), localWrite),
             new(KernelMcpToolNames.MailSend, "Send mail by specifying exactly one of toTrackId or replyToMailId (a message in your inbox). Internal delivery wakes the recipient Lead. Replies to external mail go to its shared mailbox. Governance only.",
@@ -712,6 +717,13 @@ public static class KernelMcpDispatcher
                 var (format, includeArchived) = KernelMcpReadProjections.ParseFlowReadArgs(args);
                 var snapshot = await kernel.GetTrackFlowAsync(caller.TrackId, ct, authorization).ConfigureAwait(false);
                 return KernelMcpReadProjections.ProjectFlow(snapshot, format, includeArchived);
+            }
+
+            case KernelMcpToolNames.FlowControl:
+            {
+                RejectUnknownArgs(args, ToolSchema(toolName));
+                return JsonHelpers.ToElement(await kernel.ControlTrackFlowNodeAsync(caller.TrackId,
+                    RequireStringArg(args, ["nodeId"]), new(RequireStringArg(args, ["action"])), authorization, ct).ConfigureAwait(false));
             }
 
             case KernelMcpToolNames.FlowCommit:

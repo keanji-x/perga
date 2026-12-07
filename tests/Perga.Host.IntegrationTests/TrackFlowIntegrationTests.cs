@@ -5,7 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Perga.Contracts;
 using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Lifecycle;
+using Perga.Host.Serialization;
 using Perga.Kernel;
+using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
 using Perga.ReportDoc;
 using Perga.Storage.Sqlite;
@@ -14,6 +16,76 @@ namespace Perga.Host.IntegrationTests;
 
 public sealed class TrackFlowIntegrationTests
 {
+    [Fact]
+    public async Task FlowControlProbesThroughHttpAndResumesThroughLeadMcp()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var (trackId, leadId) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var leadToken = (await kernel.OpenMcpCallerAsync(leadId, ct)).Token;
+        await FlowFixture.AddAsync(kernel, trackId,
+            new FlowNodeSpecDto("waiting", new("watch", Cmd: "exit 75", Interval: "10m")));
+        var waiting = await WaitForNodeAsync("waiting", n => n.WatchProgress?.LastCheckedAtMs is not null);
+        var before = await kernel.GetTrackFlowAsync(trackId, ct);
+        var file = await File.ReadAllTextAsync(before.FilePath!, ct);
+
+        var path = $"/api/v1/tracks/{trackId}/flow/nodes/waiting/control";
+        using var invalid = await host.AuthenticatedClient.PostAsJsonAsync(path, new { action = "Probe" }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var extra = await host.AuthenticatedClient.PostAsJsonAsync(path, new { action = "probe", force = true }, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, extra.StatusCode);
+        host.TimeProvider.Advance(TimeSpan.FromSeconds(1));
+        using var response = await host.AuthenticatedClient.PostAsJsonAsync(path, new { action = "probe" }, ct);
+        response.EnsureSuccessStatusCode();
+        var http = await response.Content.ReadFromJsonAsync<FlowNodeControlResultDto>(PergaJsonDefaults.ApiOptions, ct);
+        Assert.NotNull(http);
+        Assert.Equal(("waiting", "probe"), (http.NodeId, http.Action));
+        Assert.Contains(http.Effect, new[] { "probing_now", "queued_reprobe" });
+        Assert.Equal(waiting.WatchProgress!.TimeoutAtMs, http.Node.WatchProgress?.TimeoutAtMs);
+        await WaitForNodeAsync("waiting", n => n.WatchProgress?.LastCheckedAtMs > waiting.WatchProgress.LastCheckedAtMs);
+        Assert.Equal(before.FlowRev, (await kernel.GetTrackFlowAsync(trackId, ct)).FlowRev);
+        Assert.Equal(file, await File.ReadAllTextAsync(before.FilePath!, ct));
+
+        await FlowFixture.AddAsync(kernel, trackId,
+            new FlowNodeSpecDto("paused", new("watch", Cmd: "exit 1", Repeat: true, Interval: "10m")));
+        var paused = await WaitForNodeAsync("paused", n => n.Outcome == "attention");
+        var beforeResume = await kernel.GetTrackFlowAsync(trackId, ct);
+        var resumeFile = await File.ReadAllTextAsync(beforeResume.FilePath!, ct);
+        var tools = await McpKernelAndVcsIntegrationTests.ListToolNamesAsync(host, "/mcp/kernel", leadToken, ct);
+        Assert.Contains(KernelMcpToolNames.FlowControl, tools);
+        var (text, isError) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
+            host, "/mcp/kernel", leadToken, KernelMcpToolNames.FlowControl, new { nodeId = "paused", action = "probe" }, ct);
+        Assert.False(isError, text);
+        var mcp = JsonSerializer.Deserialize<FlowNodeControlResultDto>(text, PergaJsonDefaults.ApiOptions);
+        Assert.NotNull(mcp);
+        Assert.Equal(("paused", "probe", "resumed"), (mcp.NodeId, mcp.Action, mcp.Effect));
+        await WaitForNodeAsync("paused", n => n.Outcome == "attention" && n.RunCount == paused.RunCount + 1);
+
+        Assert.Equal(beforeResume.FlowRev, (await kernel.GetTrackFlowAsync(trackId, ct)).FlowRev);
+        Assert.Equal(resumeFile, await File.ReadAllTextAsync(beforeResume.FilePath!, ct));
+        var worker = await FlowFixture.StartWorkerAsync(kernel, trackId, "worker", "Review progress", ct);
+        while (kernel.McpSessionBridge.GetTokenForSession(worker.Session.Id) is null)
+            await Task.Delay(20, ct);
+        var workerToken = kernel.RuntimeCaller(worker.Session.Id).Token;
+        var (denial, denied) = await McpKernelAndVcsIntegrationTests.CallToolAsync(host, "/mcp/kernel", workerToken,
+            KernelMcpToolNames.FlowControl, new { nodeId = "paused", action = "probe" }, ct);
+        Assert.True(denied);
+        using var error = JsonDocument.Parse(denial);
+        Assert.Equal("forbidden", error.RootElement.GetProperty("code").GetString());
+
+        async Task<FlowNodeProjectionDto> WaitForNodeAsync(string id, Func<FlowNodeProjectionDto, bool> predicate)
+        {
+            while (true)
+            {
+                var node = (await kernel.GetTrackFlowAsync(trackId, ct)).Projection.Nodes.Single(n => n.Id == id);
+                if (predicate(node)) return node;
+                await Task.Delay(20, ct);
+            }
+        }
+    }
+
     [Fact]
     public async Task FlowEndpointsAndViews_WorkOnTemplateLessTrack_AndPersistAcrossHostRestart()
     {

@@ -196,6 +196,11 @@ public sealed record FlowCommitRequest(
     long? ExpectedFlowRev = null,
     string? Content = null);
 
+public sealed record FlowNodeControlRequest(string Action);
+
+public sealed record FlowNodeControlResultDto(
+    string NodeId, string Action, string Effect, FlowNodeProjectionDto Node);
+
 public sealed record FlowSnapshotDto(
     long FlowRev,
     string? FilePath,
