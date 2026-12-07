@@ -224,6 +224,7 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
         Actors = new TrackActorRegistry(
             _store,
             this,
+            this,
             _reportEngine,
             _policyVm,
             Templates,

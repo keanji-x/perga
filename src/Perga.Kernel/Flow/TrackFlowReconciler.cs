@@ -559,7 +559,7 @@ internal static class TrackFlowReconciler
 
     internal static (string Title, string Prompt) ScheduleText(FlowNodeSpecDto node) =>
         (string.IsNullOrWhiteSpace(node.Title) ? node.Id : node.Title,
-            node.Do.Prompt ?? node.Do.Cmd ?? $"Run flow node '{node.Id}'");
+            node.Do.Prompt ?? node.Do.Cmd ?? node.Do.Summary ?? $"Run flow node '{node.Id}'");
 
     public static TrackScheduleDto? BuildScheduleForNode(
         string trackId,
@@ -673,6 +673,43 @@ internal static class TrackFlowReconciler
                         flowNode = true,
                         flowSource = node.Source,
                         title = node.Title ?? node.Id
+                    }));
+
+            case "compact":
+                return (
+                    "flow_compact",
+                    d.TrackId ?? string.Empty,
+                    AccessMode.ReadOnly,
+                    null,
+                    null,
+                    null,
+                    null,
+                    JsonHelpers.ToElement(new
+                    {
+                        flowNode = true,
+                        flowSource = node.Source,
+                        title = node.Title ?? node.Id,
+                        trackId = d.TrackId,
+                        minIdle = d.MinIdle,
+                        minContextUsageRatio = d.MinContextUsageRatio
+                    }));
+
+            case "mail":
+                return (
+                    "flow_mail",
+                    d.Summary ?? string.Empty,
+                    AccessMode.ReadOnly,
+                    null,
+                    null,
+                    null,
+                    null,
+                    JsonHelpers.ToElement(new
+                    {
+                        flowNode = true,
+                        flowSource = node.Source,
+                        title = node.Title ?? node.Id,
+                        toTrackId = d.ToTrackId,
+                        summary = d.Summary
                     }));
 
             case "watch":

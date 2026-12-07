@@ -153,6 +153,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
     private async IAsyncEnumerable<UnifiedAgentEvent> DefaultStreamAsync(
         HarnessLaunchSpec spec,
         TurnInput input,
+        string? sessionThreadId,
         [EnumeratorCancellation] CancellationToken ct)
     {
         _executedTurns.Enqueue(new RecordedTurnExecution(spec, input));
@@ -168,7 +169,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
             yield break;
         }
 
-        yield return new UnifiedAgentEvent.ThreadBound(spec.ResumeNativeThreadId ?? $"thr_{Guid.NewGuid():N}");
+        yield return new UnifiedAgentEvent.ThreadBound(sessionThreadId ?? spec.ResumeNativeThreadId ?? $"thr_{Guid.NewGuid():N}");
         yield return new UnifiedAgentEvent.ThinkingDelta("Analyzing track state...");
         yield return new UnifiedAgentEvent.TextDelta($"Ack: {input.Prompt[..Math.Min(40, input.Prompt.Length)]}");
         yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(120, 45, 0, 100_000));
@@ -211,7 +212,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
             return [];
         }
 
-        public string? NativeThreadId { get; }
+        public string? NativeThreadId { get; private set; }
         public bool SupportsNativeSteer => _owner.SupportsSteering;
         public bool SupportsNativeCompact => _owner.CompactHandler is not null;
         public Task<NativeCompactResult> CompactAsync(CancellationToken ct) => _owner.CompactHandler!(ct);
@@ -243,7 +244,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
             }
             try
             {
-                await foreach (var evt in _owner.DefaultStreamAsync(_spec, input, linked.Token).ConfigureAwait(false))
+                await foreach (var evt in _owner.DefaultStreamAsync(_spec, input, NativeThreadId, linked.Token).ConfigureAwait(false))
                 {
                     lock (_approvalLock)
                     {
@@ -253,6 +254,8 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
                         if (evt is UnifiedAgentEvent.TurnCompleted or UnifiedAgentEvent.TurnInterrupted)
                             ExpireApprovals();
                     }
+                    if (evt is UnifiedAgentEvent.ThreadBound bound && !_owner.MismatchNativeThreadId)
+                        NativeThreadId = bound.NativeThreadId;
                     yield return evt;
                 }
             }

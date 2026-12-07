@@ -132,6 +132,60 @@ describe('ReportFlowBlock (builtin:flow)', () => {
     expect(onOpenTrack.mock.calls).toEqual([['trk_cache'], ['trk_storage']]);
   });
 
+  it('renders compact and mail Flow steps with target Track links', () => {
+    const onOpenTrack = vi.fn();
+    render(<ReportFlowBlock onOpenTrack={onOpenTrack} flow={{
+      rev: 3,
+      nodes: [
+        makeNode({
+          id: 'compact-child',
+          title: 'Compact child',
+          doKind: 'compact',
+          status: 'waiting',
+          targetTrackId: 'trk_child',
+          minIdle: '10h',
+          minContextUsageRatio: 0.7,
+        }),
+        makeNode({
+          id: 'send-mail',
+          title: 'Notify child',
+          whenKind: 'after',
+          after: [{ node: 'compact-child', on: 'ok' }],
+          doKind: 'mail',
+          status: 'pending',
+          targetTrackId: 'trk_child',
+          mailSummary: 'Continue next milestone',
+        }),
+      ],
+      archived: [
+        {
+          id: 'old-mail',
+          title: 'Old mail',
+          doKind: 'mail',
+          status: 'done',
+          outcome: 'ok',
+          runCount: 1,
+          targetTrackId: 'trk_old',
+          mailId: 'mail_old',
+          archivedAtMs: 1_760_000_000_000,
+        },
+      ],
+    }} />);
+
+    const compactArticle = within(screen.getByRole('article', { name: 'Compact child' }));
+    expect(compactArticle.getByText('Compact')).toBeTruthy();
+    fireEvent.click(compactArticle.getByRole('button', { name: 'Open target track' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Notify child/ }));
+    const mailArticle = within(screen.getByRole('article', { name: 'Notify child' }));
+    expect(mailArticle.getByText('Send mail')).toBeTruthy();
+    expect(mailArticle.getByText('Continue next milestone')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Archived \(1\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open target track from Old mail' }));
+    expect(onOpenTrack.mock.calls).toEqual([['trk_child'], ['trk_old']]);
+  });
+
   it('renders layered branches, watch progress, attention auto-selection, worker jump, balanced periodic cards, and archived drawer without action buttons', () => {
     const onOpenWorker = vi.fn();
 
