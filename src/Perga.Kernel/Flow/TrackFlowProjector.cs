@@ -100,7 +100,14 @@ internal static class TrackFlowProjector
                 ReasoningEffort: boundSession?.ReasoningEffort ?? node.Do.ReasoningEffort,
                 PermissionMode: boundSession is not null ? boundSession.PermissionMode : node.Do.PermissionMode,
                 ChildTrackId: JsonHelpers.GetStringProperty(task?.Meta, "childTrackId"),
-                Into: node.Do.Into));
+                Into: node.Do.Into,
+                Timeout: node.Do.Kind switch
+                {
+                    "watch" => FlowSyntax.WatchTimeout(node.Do),
+                    "run" when !string.IsNullOrWhiteSpace(node.Do.Cmd) => node.Do.Timeout ?? FlowSyntax.DefaultCommandTimeout,
+                    _ => null
+                },
+                ProbeTimeout: node.Do.Kind == "watch" ? node.Do.ProbeTimeout ?? FlowSyntax.DefaultWatchProbeTimeout : null));
         }
 
         var archived = tasks

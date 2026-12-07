@@ -95,3 +95,32 @@ it('keeps archive-only Flow borderless and opens its runs below the trigger', as
   await expect.element(table.getByText('Review')).toBeVisible();
   expect((await table.findElement()).getBoundingClientRect().top).toBeGreaterThan(button.getBoundingClientRect().bottom);
 });
+
+it('shows the command and watch timeout details', async () => {
+  const startedAtMs = new Date(2026, 11, 7, 10).getTime();
+  const flow = flowProjectionSchema.parse({ nodes: [
+    { id: 'build', title: 'Build', cmd: 'build', status: 'running', timeout: '15m', startedAtMs },
+    {
+      id: 'watch', title: 'Rollout', doKind: 'watch', status: 'waiting',
+      timeout: '24h', probeTimeout: '60s', watchProgress: {
+        probeKind: 'cmd', label: 'Rollout', timeoutAtMs: startedAtMs + 86_400_000,
+        detail: 'Probe timed out after 60s (1/3); retrying',
+      },
+    },
+  ] });
+  const templateViews = templateViewsProjectionSchema.parse({ flow });
+  render(<ReportDocument report={null} templateViews={templateViews} empty={null} />);
+
+  const region = page.getByRole('region', { name: 'Flow', exact: true });
+  await region.getByRole('button', { name: /\bBuild\b/ }).click();
+  const build = region.getByRole('article', { name: 'Build' });
+  await expect.element(build.getByText('Timeout 15m', { exact: true })).toBeVisible();
+  await expect.element(build.getByText('Expected deadline 12-07 10:15')).toBeVisible();
+
+  await region.getByRole('button', { name: /\bRollout\b/ }).click();
+  const watch = region.getByRole('article', { name: 'Rollout' });
+  await expect.element(watch.getByText('Timeout 24h', { exact: true })).toBeVisible();
+  await expect.element(watch.getByText('Probe timeout 60s')).toBeVisible();
+  await expect.element(watch.getByText('Deadline 12-08 10:00')).toBeVisible();
+  await expect.element(watch.getByText('Probe timed out after 60s (1/3); retrying')).toBeVisible();
+});

@@ -19,6 +19,12 @@ const wakeWithCommand: FlowAction = { kind: "wake", session: "lead", prompt: "Ch
 const runWithChecks = { kind: "run" as const, cmd: "build", prChecks: 1 };
 // @ts-expect-error a run cannot accept a watch probe
 const invalidRun: FlowAction = runWithChecks;
+const commandLimits = { timeout: "15m" };
+// @ts-expect-error a prompt run cannot set a command timeout
+const promptWithTimeout: FlowAction = { kind: "run", prompt: "Review", ...commandLimits };
+const probeLimits = { probeTimeout: "5s" };
+// @ts-expect-error a command run cannot set a watch probe timeout
+const runWithProbeTimeout: FlowAction = { kind: "run", cmd: "build", ...probeLimits };
 const outputRoute = { into: { path: "quotes", mode: "replace" as const } };
 // @ts-expect-error replace requires a data path
 const replaceWithoutPath: FlowAction = { kind: "run", cmd: "fetch", into: { mode: "replace" } };
@@ -59,12 +65,12 @@ const triggers: FlowWhen[] = [
   { at: "2027-01-01T09:00:00Z" },
 ];
 const actions: FlowAction[] = [
-  { kind: "run", cmd: "verify" },
+  { kind: "run", cmd: "verify", ...commandLimits },
   { kind: "run", cmd: "fetch", ...outputRoute },
   { kind: "run", prompt: "Review", session: "new", reasoningEffort: "high", permissionMode: "full" },
   { kind: "wake", session: "lead", prompt: "Check progress" },
-  { kind: "watch", prChecks: 1, repo: "example/project", timeout: "7d" },
-  { kind: "watch", cmd: "verify", interval: "5s", timeout: "never", repeat: true },
+  { kind: "watch", prChecks: 1, repo: "example/project", timeout: "7d", ...probeLimits },
+  { kind: "watch", cmd: "verify", interval: "5s", timeout: "never", repeat: true, ...probeLimits },
   { kind: "track", prompt: "Explore" },
   {
     kind: "track", prompt: "Explore", title: "Research", area: "Engineering", template: "agents-delivery",

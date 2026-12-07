@@ -52,13 +52,13 @@ public sealed class TrackFlowIntegrationTests
                           "id": "hourly-check",
                           "title": "Hourly Check",
                           "when": { "cron": "0 * * * *", "tz": "UTC" },
-                          "do": { "kind": "run", "cmd": "echo ok" }
+                            "do": { "kind": "run", "cmd": "echo ok", "timeout": "15m" }
                         },
                         {
                           "id": "triage",
                           "title": "Triage Failure",
                           "when": { "after": ["hourly-check"], "on": "attention" },
-                          "do": { "kind": "run", "cmd": "echo triage" }
+                            "do": { "kind": "watch", "cmd": "echo triage", "timeout": "24h", "probeTimeout": "2m" }
                         }
                       ]
                     }
@@ -80,7 +80,19 @@ public sealed class TrackFlowIntegrationTests
                 var commitBody = await commitResp.Content.ReadFromJsonAsync<JsonElement>();
                 Assert.True(commitBody.GetProperty("ok").GetBoolean());
                 Assert.Equal(1, commitBody.GetProperty("flowRev").GetInt64());
-                Assert.Equal(2, commitBody.GetProperty("flow").GetProperty("nodes").GetArrayLength());
+                var projected = commitBody.GetProperty("flow").GetProperty("nodes").EnumerateArray().ToArray();
+                Assert.Equal(2, projected.Length);
+                var run = Assert.Single(projected, node => node.GetProperty("id").GetString() == "hourly-check");
+                Assert.Equal("15m", run.GetProperty("timeout").GetString());
+                Assert.False(run.TryGetProperty("probeTimeout", out _));
+                var watch = Assert.Single(projected, node => node.GetProperty("id").GetString() == "triage");
+                Assert.Equal("24h", watch.GetProperty("timeout").GetString());
+                Assert.Equal("2m", watch.GetProperty("probeTimeout").GetString());
+
+                var (persisted, errors) = TrackFlowParser.Parse(await File.ReadAllTextAsync(flowFilePath));
+                Assert.Empty(errors);
+                Assert.Equal("15m", Assert.Single(persisted!.Nodes, node => node.Id == "hourly-check").Do.Timeout);
+                Assert.Equal("2m", Assert.Single(persisted.Nodes, node => node.Id == "triage").Do.ProbeTimeout);
 
                 // 5. Stale expectedFlowRev -> 409 Conflict
                 using var staleResp = await host.AuthenticatedClient.PostAsJsonAsync($"/api/v1/tracks/{trackId}/flow/commit",
@@ -96,14 +108,14 @@ public sealed class TrackFlowIntegrationTests
                           "id": "hourly-check",
                           "title": "Hourly Check",
                           "when": { "cron": "0 * * * *", "tz": "UTC" },
-                          "do": { "kind": "run", "cmd": "echo ok" },
+                            "do": { "kind": "run", "cmd": "echo ok", "timeout": "15m" },
                           "canceled": true
                         },
                         {
                           "id": "triage",
                           "title": "Triage Failure",
                           "when": { "after": ["hourly-check"], "on": "attention" },
-                          "do": { "kind": "run", "cmd": "echo triage" }
+                            "do": { "kind": "watch", "cmd": "echo triage", "timeout": "24h", "probeTimeout": "2m" }
                         }
                       ]
                     }

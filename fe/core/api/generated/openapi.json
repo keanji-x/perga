@@ -2458,6 +2458,16 @@
               }
             ]
           },
+          "probeTimeout": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "prompt": {
             "anyOf": [
               {
@@ -2531,6 +2541,16 @@
             "type": "string"
           },
           "targetSession": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeout": {
             "anyOf": [
               {
                 "type": "string"

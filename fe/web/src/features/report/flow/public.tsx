@@ -19,6 +19,7 @@ import {
   archivedOutcomeLabel,
   archivedOutcomeTone,
   classifyFlowNodeState,
+  formatCommandDeadline,
   formatDoKindLabel,
   formatEdgeCondition,
   formatFlowTimestamp,
@@ -386,6 +387,8 @@ export function ReportFlowBlock({
         const worker = activeNode.model ?? (command || activeNode.role || (targetSession === 'lead' ? 'Lead' : null))
           ?? (sessionId === null ? null : 'Worker');
         const timestamp = formatFlowTimestamp(activeNode.finishedAtMs ?? activeNode.startedAtMs ?? activeNode.nextFireAtMs);
+        const commandDeadline = formatCommandDeadline(activeNode);
+        const watchDeadline = formatFlowTimestamp(activeNode.watchProgress?.timeoutAtMs);
         const hasOutcomeSummary = activeNode.outcomeSummary != null && activeNode.outcomeSummary.trim() !== '';
         const whenRule = formatWhenRule(activeNode, titleById);
         const status = activeNode.status === 'running' && visual === 'running' ? null : flowStateLabel(activeNode);
@@ -423,6 +426,24 @@ export function ReportFlowBlock({
                 <span>{whenRule}</span>
                 <span className={styles.metaSep} aria-hidden="true">·</span>
                 <span>{formatDoKindLabel(activeNode.doKind)}</span>
+                {activeNode.timeout != null && (
+                  <>
+                    <span className={styles.metaSep} aria-hidden="true">·</span>
+                    <span>Timeout {activeNode.timeout}</span>
+                  </>
+                )}
+                {activeNode.probeTimeout != null && (
+                  <>
+                    <span className={styles.metaSep} aria-hidden="true">·</span>
+                    <span>Probe timeout {activeNode.probeTimeout}</span>
+                  </>
+                )}
+                {commandDeadline !== null && (
+                  <>
+                    <span className={styles.metaSep} aria-hidden="true">·</span>
+                    <span>Expected deadline {commandDeadline}</span>
+                  </>
+                )}
                 {activeNode.role != null && activeNode.role.trim() !== '' && (
                   <>
                     <span className={styles.metaSep} aria-hidden="true">·</span>
@@ -481,8 +502,8 @@ export function ReportFlowBlock({
                   {formatFlowTimestamp(activeNode.watchProgress.lastCheckedAtMs) !== null && (
                     <span>Last checked {formatFlowTimestamp(activeNode.watchProgress.lastCheckedAtMs)}</span>
                   )}
-                  {formatFlowTimestamp(activeNode.watchProgress.timeoutAtMs) !== null && (
-                    <span>Timeout {formatFlowTimestamp(activeNode.watchProgress.timeoutAtMs)}</span>
+                  {watchDeadline !== null && (
+                    <span>Deadline {watchDeadline}</span>
                   )}
                 </div>
                 {activeNode.watchProgress.detail != null && activeNode.watchProgress.detail.trim() !== '' && (
