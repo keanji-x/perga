@@ -609,20 +609,19 @@ internal static class TrackFlowValidator
 
     internal static bool WhenEquals(FlowWhenSpecDto? a, FlowWhenSpecDto? b)
     {
-        if (a is null && b is null) return true;
-        if (a is null || b is null) return false;
-        if (!string.Equals(a.On, b.On, StringComparison.Ordinal) ||
-            !string.Equals(a.Cron, b.Cron, StringComparison.Ordinal) ||
-            !string.Equals(a.Tz, b.Tz, StringComparison.Ordinal) ||
-            a.MaxOccurrences != b.MaxOccurrences ||
-            !string.Equals(a.At, b.At, StringComparison.Ordinal))
+        var aAfter = a?.After ?? [];
+        var bAfter = b?.After ?? [];
+        if (aAfter.Count != bAfter.Count) return false;
+        var defaultOn = aAfter.Count > 0 ? "ok" : null;
+        if (!string.Equals(a?.On ?? defaultOn, b?.On ?? defaultOn, StringComparison.Ordinal) ||
+            !string.Equals(a?.Cron, b?.Cron, StringComparison.Ordinal) ||
+            !string.Equals(a?.Tz, b?.Tz, StringComparison.Ordinal) ||
+            a?.MaxOccurrences != b?.MaxOccurrences ||
+            !string.Equals(a?.At, b?.At, StringComparison.Ordinal))
         {
             return false;
         }
 
-        var aAfter = a.After ?? [];
-        var bAfter = b.After ?? [];
-        if (aAfter.Count != bAfter.Count) return false;
         for (var i = 0; i < aAfter.Count; i++)
         {
             if (aAfter[i] != bAfter[i]) return false;

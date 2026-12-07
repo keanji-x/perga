@@ -9,17 +9,17 @@ public sealed partial class TrackActor
     private CancellationTokenSource? _watchRearmTimer;
 
     private async Task<bool> RearmConvergedWatchesCoreAsync(
-        Dictionary<string, TaskDto> tasks, long now, CancellationToken ct)
+        FlowSpecDto liveSpec, Dictionary<string, TaskDto> tasks, long now, CancellationToken ct)
     {
-        var watches = _flowSpec.Nodes.Where(node => !node.Canceled && FlowConstants.IsRepeatingWatch(node)).ToArray();
+        var watches = liveSpec.Nodes.Where(node => !node.Canceled && FlowConstants.IsRepeatingWatch(node)).ToArray();
         if (watches.Length == 0)
         {
             ScheduleWatchRearmCore(null);
             return false;
         }
 
-        var downstream = TrackFlowReconciler.BuildDownstreamIndex(_flowSpec);
-        var nodes = _flowSpec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+        var downstream = TrackFlowReconciler.BuildDownstreamIndex(liveSpec);
+        var nodes = liveSpec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
         var activeIds = CollectActiveFlowTaskIdsCore();
         var descendantsByWatch = watches.ToDictionary(node => node.Id,
             node => TrackFlowReconciler.DownstreamClosure(node.Id, downstream), StringComparer.Ordinal);
@@ -76,15 +76,17 @@ public sealed partial class TrackActor
 
     private bool HasActiveDescendantCore(string watchNodeId)
     {
-        var downstream = TrackFlowReconciler.BuildDownstreamIndex(_flowSpec);
+        var tasks = _taskCoordinator.Snapshot();
+        var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+        var downstream = TrackFlowReconciler.BuildDownstreamIndex(liveSpec);
         var descendants = TrackFlowReconciler.DownstreamClosure(watchNodeId, downstream);
         if (descendants.Count == 0)
             return false;
-        var tasks = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot(), includeArchived: false);
+        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(tasks, includeArchived: false);
         var activeIds = CollectActiveFlowTaskIdsCore();
         foreach (var id in descendants)
         {
-            if (!tasks.TryGetValue(id, out var task))
+            if (!tasksByKey.TryGetValue(id, out var task))
                 continue;
             if (activeIds.Contains(task.Id) ||
                 _pendingTaskDispatchApprovals.Contains(task.Id) ||

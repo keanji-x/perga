@@ -66,7 +66,7 @@ public sealed partial class TrackActor
     {
         if (!FlowConstants.IsFlowTask(task) || task.Kind == "command")
             return FormatAccessModeForPolicy(task.Access);
-        var node = _flowSpec.Nodes.FirstOrDefault(node => node.Id == task.TaskKey);
+        var node = GetLiveFlowSpecCore().Nodes.FirstOrDefault(node => node.Id == task.TaskKey);
         return node?.Do.Kind == "run" ? FlowTaskRouting.RequestedAccess(node) : FormatAccessModeForPolicy(task.Access);
     }
 

@@ -60,7 +60,7 @@ internal static class TrackFlowPatcher
     }
 
     internal static (FlowSpecDto? Spec, IReadOnlyList<FlowValidationErrorDto> Errors) Apply(
-        FlowSpecDto current, IReadOnlyList<FlowPatchOp> ops)
+        FlowSpecDto current, IReadOnlyList<FlowPatchOp> ops, IReadOnlySet<string> archivedFlowIds)
     {
         var nodes = current.Nodes.ToList();
         var errors = new List<FlowValidationErrorDto>();
@@ -77,8 +77,12 @@ internal static class TrackFlowPatcher
             }
             else if (index < 0)
             {
-                errors.Add(new($"$.ops[{i}].id", $"Node '{op.Id}' does not exist in flow.json.",
-                    "Use a current node ID from flow_read with format 'spec'."));
+                var archived = archivedFlowIds.Contains(op.Id);
+                if (!archived || op is not FlowPatchOp.Remove)
+                    errors.Add(new($"$.ops[{i}].id", archived
+                        ? $"Node '{op.Id}' is already archived."
+                        : $"Node '{op.Id}' does not exist in flow.json.",
+                        "Use a current node ID from flow_read with format 'spec'."));
             }
             else if (op is FlowPatchOp.Cancel)
             {

@@ -716,6 +716,9 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 throw KernelException.NotFound($"Track '{track.Id}' not found.");
             if (existing.FlowRev != expectedFlowRev)
                 throw KernelException.Conflict($"Flow revision conflict: expected {expectedFlowRev}, current {existing.FlowRev}.");
+            if (settlingTasks is not null)
+                foreach (var task in upsertedTasks.Where(task => settlingTasks.ContainsKey(task.Id)))
+                    OnBeforeUpsertTask?.Invoke(task, null);
 
             _tracks[track.Id] = existing with
             {
@@ -725,28 +728,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 UpdatedAtMs = track.UpdatedAtMs
             };
 
-            if (!_tasksByTrack.TryGetValue(track.Id, out var list))
-            {
-                list = [];
-                _tasksByTrack[track.Id] = list;
-            }
-
-            var settled = new Dictionary<string, TaskSettlementResult>(StringComparer.Ordinal);
-            foreach (var task in upsertedTasks)
-            {
-                list.RemoveAll(t => t.TaskKey == task.TaskKey && t.Id != task.Id);
-                if (settlingTasks?.TryGetValue(task.Id, out var ownedSessionId) == true)
-                {
-                    var result = SettleTaskAsync(task, null, CancellationToken.None, ownedSessionId, suppressDefaultWake: true)
-                        .GetAwaiter().GetResult();
-                    if (ownedSessionId is not null && result.QueueChanged)
-                        settled[ownedSessionId] = result;
-                    continue;
-                }
-                var idx = list.FindIndex(t => t.Id == task.Id);
-                if (idx >= 0) list[idx] = task;
-                else list.Add(task);
-            }
+            var settled = WriteFlowTasksLocked(track.Id, upsertedTasks, settlingTasks);
 
             foreach (var schedule in activeFlowSchedules)
             {
@@ -778,19 +760,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 }
             }
 
-            foreach (var scheduleId in canceledFlowScheduleIds)
-            {
-                var idx = _trackSchedules.FindIndex(s => s.TrackId == track.Id && s.Id == scheduleId && s.State == TrackScheduleStates.Active);
-                if (idx >= 0)
-                {
-                    _trackSchedules[idx] = _trackSchedules[idx] with
-                    {
-                        State = TrackScheduleStates.Canceled,
-                        NextFireAtMs = null,
-                        UpdatedAtMs = track.UpdatedAtMs
-                    };
-                }
-            }
+            CancelFlowSchedulesLocked(track.Id, canceledFlowScheduleIds, track.UpdatedAtMs);
 
             foreach (var evt in events)
             {
@@ -799,6 +769,75 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
             return settled;
         }
+    }
+
+    public Task<IReadOnlyDictionary<string, TaskSettlementResult>> ArchiveFlowTasksAsync(
+        string trackId, IReadOnlyList<TaskDto> archivedTasks, IReadOnlyList<string> canceledFlowScheduleIds,
+        EventEnvelopeDto evt, CancellationToken ct, IReadOnlyDictionary<string, string?> settlingTasks)
+    {
+        lock (_gate)
+        {
+            ct.ThrowIfCancellationRequested();
+            // Run failure injection before changing tasks, session settlement state, clocks, or events.
+            foreach (var task in archivedTasks)
+                OnBeforeUpsertTask?.Invoke(task, null);
+
+            var settled = WriteFlowTasksLocked(trackId, archivedTasks, settlingTasks);
+            if (CancelFlowSchedulesLocked(trackId, canceledFlowScheduleIds, evt.CreatedAtMs))
+                AppendEventLocked(new(null, evt.AreaId, trackId, KernelEventKinds.TrackSchedulesUpdated,
+                    TestJson.FromObject(new { trackId }), evt.CreatedAtMs));
+            AppendEventLocked(evt);
+            return Task.FromResult(settled);
+        }
+    }
+
+    private IReadOnlyDictionary<string, TaskSettlementResult> WriteFlowTasksLocked(
+        string trackId, IReadOnlyList<TaskDto> upsertedTasks, IReadOnlyDictionary<string, string?>? settlingTasks)
+    {
+        if (!_tasksByTrack.TryGetValue(trackId, out var list))
+        {
+            list = [];
+            _tasksByTrack[trackId] = list;
+        }
+
+        var settled = new Dictionary<string, TaskSettlementResult>(StringComparer.Ordinal);
+        foreach (var task in upsertedTasks)
+        {
+            list.RemoveAll(t => t.TaskKey == task.TaskKey && t.Id != task.Id);
+            var idx = list.FindIndex(t => t.Id == task.Id);
+            if (idx >= 0) list[idx] = task;
+            else list.Add(task);
+
+            if (settlingTasks?.TryGetValue(task.Id, out var ownedSessionId) == true && ownedSessionId is not null)
+            {
+                var result = SettleOwnedSessionLocked(task, ownedSessionId);
+                if (result.QueueChanged)
+                    settled[ownedSessionId] = result;
+            }
+        }
+
+        return settled;
+    }
+
+    private bool CancelFlowSchedulesLocked(string trackId, IReadOnlyList<string> canceledFlowScheduleIds, long now)
+    {
+        var canceled = false;
+        foreach (var scheduleId in canceledFlowScheduleIds)
+        {
+            var idx = _trackSchedules.FindIndex(s => s.TrackId == trackId && s.Id == scheduleId &&
+                s.NodeKey is not null && s.State == TrackScheduleStates.Active);
+            if (idx >= 0)
+            {
+                canceled = true;
+                _trackSchedules[idx] = _trackSchedules[idx] with
+                {
+                    State = TrackScheduleStates.Canceled,
+                    NextFireAtMs = null,
+                    UpdatedAtMs = now
+                };
+            }
+        }
+        return canceled;
     }
 
     public Task<IReadOnlyDictionary<string, TaskSettlementResult>> UpdateTrackTemplateAndEmitAsync(TrackDto track, string? templateSnapshot, EventEnvelopeDto evt, CancellationToken ct, bool writeData = false, TrackFlowUpdate? flow = null, TemplateReportSeed? reportSeed = null, Action? beforeWrite = null)
@@ -910,14 +949,8 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 UpdateTrackAndEmitAsync(track, trackEvent, ct, writeData: true).GetAwaiter().GetResult();
             UpsertTaskAsync(task, null, ct).GetAwaiter().GetResult();
             var result = interruptOwnedSessionId is { } sessionId
-                ? InterruptUnstartedOwnedSessionWorkLocked(sessionId, task.UpdatedAtMs)
+                ? SettleOwnedSessionLocked(task, sessionId)
                 : new TaskSettlementResult(false);
-            if (result.Session is { } session)
-            {
-                var sessionEvent = new EventEnvelopeDto(null, _tracks[session.TrackId].AreaId, session.TrackId,
-                    KernelEventKinds.SessionUpdated, TestJson.FromObject(session), session.UpdatedAtMs);
-                AppendEventLocked(sessionEvent);
-            }
             if (!suppressDefaultWake)
             {
                 var child = task.SessionId is { } childId ? _sessions.GetValueOrDefault(childId) : null;
@@ -937,6 +970,17 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
             return Task.FromResult(result);
         }
+    }
+
+    private TaskSettlementResult SettleOwnedSessionLocked(TaskDto task, string sessionId)
+    {
+        var result = InterruptUnstartedOwnedSessionWorkLocked(sessionId, task.UpdatedAtMs);
+        if (result.Session is { } session)
+        {
+            AppendEventLocked(new(null, _tracks[session.TrackId].AreaId, session.TrackId,
+                KernelEventKinds.SessionUpdated, TestJson.FromObject(session), session.UpdatedAtMs));
+        }
+        return result;
     }
 
     public Action<AgentSessionDto>? OnBeforeUpsertSession { get; set; }

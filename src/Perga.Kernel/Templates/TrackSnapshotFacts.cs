@@ -34,7 +34,8 @@ internal static class TrackSnapshotFacts
         var sessionsById = sessions.ToDictionary(session => session.Id,
             session => session with { IsLead = session.Id == track.LeadSessionId }, StringComparer.Ordinal);
         var spec = TrackFlowParser.ParsePersisted(track.FlowSpecJson, track.FlowRev);
-        var flow = TrackFlowProjector.BuildProjection(spec, filePath: null, tasks, sessionsById, schedules,
+        var liveSpec = TrackFlowReconciler.SplitLiveSpec(spec, tasks).LiveSpec;
+        var flow = TrackFlowProjector.BuildProjection(liveSpec, filePath: null, tasks, sessionsById, schedules,
             ReadOnlyDictionary<string, ActiveWatchState>.Empty,
             text =>
             {

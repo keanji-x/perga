@@ -11,6 +11,23 @@ namespace Perga.Kernel.Flow;
 /// </summary>
 internal static class TrackFlowReconciler
 {
+    internal static (FlowSpecDto LiveSpec, IReadOnlyDictionary<string, FlowNodeSpecDto> GcArchivedById) SplitLiveSpec(
+        FlowSpecDto persistedSpec, IReadOnlyList<TaskDto> tasks)
+    {
+        var tasksByKey = BuildTasksByKey(tasks);
+        var liveNodes = new List<FlowNodeSpecDto>(persistedSpec.Nodes.Count);
+        var archivedNodes = new Dictionary<string, FlowNodeSpecDto>(StringComparer.Ordinal);
+        foreach (var node in persistedSpec.Nodes)
+        {
+            if (tasksByKey.TryGetValue(node.Id, out var task) && task.ArchivedAtMs is not null)
+                archivedNodes.Add(node.Id, node);
+            else
+                liveNodes.Add(node);
+        }
+
+        return (archivedNodes.Count == 0 ? persistedSpec : persistedSpec with { Nodes = liveNodes }, archivedNodes);
+    }
+
     public static FlowPlanDiffDto ComputePlanDiff(
         FlowSpecDto previousSpec,
         FlowSpecDto nextSpec,

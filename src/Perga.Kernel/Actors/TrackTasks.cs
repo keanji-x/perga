@@ -210,7 +210,8 @@ public sealed partial class TrackActor
             {
                 preparationFailed = false;
                 var hasActiveCommandWatch = actor._activeWatches.Values.Any(watch => watch.HoldsWorkspace);
-                var schedulable = TaskGraphScheduler.ComputeSchedulable(_tasks, flowSpec: actor._flowSpec, hasActiveCommandWatch: hasActiveCommandWatch);
+                var liveSpec = TrackFlowReconciler.SplitLiveSpec(actor._flowSpec, _tasks).LiveSpec;
+                var schedulable = TaskGraphScheduler.ComputeSchedulable(_tasks, flowSpec: liveSpec, hasActiveCommandWatch: hasActiveCommandWatch);
                 foreach (var task in schedulable)
                 {
                     if (FlowConstants.IsFlowTask(task) && actor._activeWatches.Values.Any(watch => watch.NodeId == task.TaskKey))

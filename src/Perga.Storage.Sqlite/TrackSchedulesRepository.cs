@@ -167,9 +167,13 @@ internal sealed class TrackSchedulesRepository
     {
         var area = await conn.ExecuteScalarAsync<string>(new CommandDefinition("SELECT area_id FROM tracks WHERE id=@TrackId;",
             new { TrackId = trackId }, tx, cancellationToken: ct)).ConfigureAwait(false);
-        await EventRepository.InsertEventInternalAsync(conn, tx, new EventEnvelopeDto(null, area, trackId, KernelEventKinds.TrackSchedulesUpdated,
-            JsonSerializer.SerializeToElement(new { trackId }), now), ct).ConfigureAwait(false);
+        await InsertSchedulesEventAsync(conn, tx, trackId, area, now, ct).ConfigureAwait(false);
     }
+
+    internal static Task InsertSchedulesEventAsync(
+        SqliteConnection conn, SqliteTransaction tx, string trackId, string? areaId, long now, CancellationToken ct) =>
+        EventRepository.InsertEventInternalAsync(conn, tx, new EventEnvelopeDto(null, areaId, trackId, KernelEventKinds.TrackSchedulesUpdated,
+            JsonSerializer.SerializeToElement(new { trackId }), now), ct);
 
     private sealed class TrackScheduleRow
     {

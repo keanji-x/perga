@@ -133,6 +133,7 @@ public sealed partial class TrackFlowTests
         foreach (var query in new object[] { new { }, new { format = "full", includeArchived = false } })
         {
             var projection = (await Call(KernelMcpToolNames.FlowRead, query)).GetProperty("projection");
+            Assert.Empty(projection.GetProperty("nodes").EnumerateArray());
             Assert.Equal(1, projection.GetProperty("archivedCount").GetInt32());
             Assert.False(projection.TryGetProperty("archived", out _));
         }
@@ -141,10 +142,15 @@ public sealed partial class TrackFlowTests
         var summary = Assert.Single(withArchive.GetProperty("archived").EnumerateArray());
         Assert.Equal("one-shot", summary.GetProperty("id").GetString());
         Assert.Equal(400, summary.GetProperty("outcomeSummary").GetString()!.Length);
-        var full = (await Call(KernelMcpToolNames.FlowRead, new { format = "full" })).GetProperty("projection");
+        var fullRead = await Call(KernelMcpToolNames.FlowRead, new { format = "full" });
+        Assert.Empty(fullRead.GetProperty("spec").GetProperty("nodes").EnumerateArray());
+        var full = fullRead.GetProperty("projection");
+        Assert.Empty(full.GetProperty("nodes").EnumerateArray());
         Assert.Equal(settled.OutcomeSummary,
             Assert.Single(full.GetProperty("archived").EnumerateArray()).GetProperty("outcomeSummary").GetString());
-        Assert.True(JsonElement.DeepEquals(await Call(KernelMcpToolNames.FlowRead, new { format = "spec" }),
+        var specRead = await Call(KernelMcpToolNames.FlowRead, new { format = "spec" });
+        Assert.Empty(specRead.GetProperty("spec").GetProperty("nodes").EnumerateArray());
+        Assert.True(JsonElement.DeepEquals(specRead,
             await Call(KernelMcpToolNames.FlowRead, new { format = "spec", includeArchived = true })));
 
         Task<JsonElement> Call(string tool, object args) =>
@@ -339,7 +345,7 @@ public sealed partial class TrackFlowTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task FlowCommitAcceptsGcOnlyDriftWithoutRecreatingArchivedNodes(bool dryRun, bool keepArchivedCopy)
+    public async Task FlowCommitPrunesUnchangedArchivedNodesAfterEviction(bool dryRun, bool keepArchivedCopy)
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -349,8 +355,9 @@ public sealed partial class TrackFlowTests
             content: $$"""{"rev":0,"nodes":[{{oneShot}}]}""");
         Assert.True(first.Ok);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
         var afterGc = await ctx.Kernel.GetTrackFlowAsync(trackId);
-        Assert.Equal(2, afterGc.FlowRev);
+        Assert.Equal(first.FlowRev, afterGc.FlowRev);
         Assert.Equal("one-shot", Assert.Single(afterGc.Projection.Archived).Id);
 
         var archivedCopy = keepArchivedCopy ? oneShot + "," : "";
@@ -361,7 +368,7 @@ public sealed partial class TrackFlowTests
         Assert.Equal("future", Assert.Single(committed.Plan.Added));
         Assert.Equal("once", Assert.Single(ctx.CommandRunner.ExecutedCommands).Command);
         var current = await ctx.Kernel.GetTrackFlowAsync(trackId);
-        Assert.Equal(dryRun ? 2 : 3, current.FlowRev);
+        Assert.Equal(dryRun ? 1 : 2, current.FlowRev);
         Assert.Equal(dryRun ? 0 : 1, current.Projection.Nodes.Count);
         Assert.Equal("one-shot", Assert.Single(current.Projection.Archived).Id);
     }
@@ -371,7 +378,7 @@ public sealed partial class TrackFlowTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task FlowCommitRejectsArchivedDependenciesAndSemanticDrift(bool dryRun, bool archivedDependency)
+    public async Task FlowCommitDiagnosesArchivedDependenciesAndRejectsStaleRevision(bool dryRun, bool archivedDependency)
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -388,11 +395,19 @@ public sealed partial class TrackFlowTests
             await FlowFixture.AddAsync(ctx.Kernel, trackId,
                 new FlowNodeSpecDto("other", new("run", Cmd: "other"), When: new(At: "2099-01-01T00:00:00Z")));
         }
-        Assert.Equal(2, (await ctx.Kernel.GetTrackFlowAsync(trackId)).FlowRev);
+        Assert.Equal(archivedDependency ? 1 : 2, (await ctx.Kernel.GetTrackFlowAsync(trackId)).FlowRev);
 
         var draft = archivedDependency
             ? """{"rev":1,"nodes":[{"id":"finished","do":{"kind":"run","cmd":"once"}},{"id":"next","when":{"after":["finished"]},"do":{"kind":"run","cmd":"next"}}]}"""
             : """{"rev":1,"nodes":[]}""";
+        if (archivedDependency)
+        {
+            var rejected = await ctx.Kernel.CommitTrackFlowAsync(trackId, dryRun, 1, Human, content: draft);
+            Assert.False(rejected.Ok);
+            Assert.Contains("Upstream node 'finished'", Assert.Single(rejected.Diagnostics).Message);
+            return;
+        }
+
         var error = await Assert.ThrowsAsync<KernelException>(() =>
             ctx.Kernel.CommitTrackFlowAsync(trackId, dryRun, 1, Human, content: draft));
         Assert.Equal(KernelErrorCode.Conflict, error.Code);
@@ -838,7 +853,7 @@ public sealed partial class TrackFlowTests
     }
 
     [Fact]
-    public async Task GcToleranceRejectsChangedArchivedIdPreservesBookkeepingOnFailedWriteAndResetsOnRehydration()
+    public async Task FailedFlowCommitRetainsArchivedNodeForPruningAfterEviction()
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -848,15 +863,8 @@ public sealed partial class TrackFlowTests
             content: $$"""{"rev":0,"nodes":[{{oneShot}}]}""");
         Assert.True(first.Ok);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(2, (await ctx.Kernel.GetTrackFlowAsync(trackId)).FlowRev);
+        Assert.Equal(first.FlowRev, (await ctx.Kernel.GetTrackFlowAsync(trackId)).FlowRev);
 
-        // Changed spec reusing the GC-archived ID is rejected by archived-task validation.
-        var reused = await ctx.Kernel.CommitTrackFlowAsync(trackId, true, 1, Human,
-            content: """{"rev":1,"nodes":[{"id":"one-shot","do":{"kind":"run","cmd":"changed"}}]}""");
-        Assert.False(reused.Ok);
-        Assert.Contains(reused.Diagnostics, d => d.Message.Contains("one-shot", StringComparison.Ordinal));
-
-        // Failed persistence leaves GC tolerance intact so a retry succeeds.
         var failOnce = true;
         ctx.Store.OnBeforeCommitTrackFlow = (_, _) =>
         {
@@ -868,14 +876,13 @@ public sealed partial class TrackFlowTests
         };
         const string nextDraft = """{"rev":1,"nodes":[{"id":"one-shot","do":{"kind":"run","cmd":"once"}},{"id":"future","when":{"at":"2099-01-01T00:00:00Z"},"do":{"kind":"run","cmd":"later"}}]}""";
         await Assert.ThrowsAsync<IOException>(() => ctx.Kernel.CommitTrackFlowAsync(trackId, false, 1, Human, content: nextDraft));
-        var retried = await ctx.Kernel.CommitTrackFlowAsync(trackId, true, 1, Human, content: nextDraft);
-        Assert.True(retried.Ok, string.Join(Environment.NewLine, retried.Diagnostics));
-
-        // Actor eviction & rehydration resets semantic watermark to durable rev 2, so rev 1 now conflicts.
         await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
-        var conflict = await Assert.ThrowsAsync<KernelException>(() =>
-            ctx.Kernel.CommitTrackFlowAsync(trackId, true, 1, Human, content: nextDraft));
-        Assert.Equal(KernelErrorCode.Conflict, conflict.Code);
+        var retried = await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 1, Human, content: nextDraft);
+        Assert.True(retried.Ok, string.Join(Environment.NewLine, retried.Diagnostics));
+        Assert.Equal(2, retried.FlowRev);
+        Assert.Equal("future", Assert.Single(retried.Flow.Nodes).Id);
+        Assert.Equal("one-shot", Assert.Single(retried.Flow.Archived).Id);
+        Assert.Equal("once", Assert.Single(ctx.CommandRunner.ExecutedCommands).Command);
     }
 
     private static async Task<TaskDto> WaitForWorkerRunningAsync(PergaKernelService kernel, string trackId, string taskKey)

@@ -76,15 +76,17 @@ public sealed partial class TrackActor
         string dataAction, IReadOnlyList<string> templateWarnings, TemplateReportSeed? reportSeed,
         InteropPrincipal.Session? authorization)
     {
-        var (spec, flow, stoppingNodes) = await PrepareTemplateFlowCoreAsync(next, policy, ct).ConfigureAwait(false);
-        var activeToStop = _taskCoordinator.Snapshot().Where(task => stoppingNodes.Contains(task.TaskKey) && _taskCoordinator.HasActiveRun(task.Id)).ToArray();
+        var tasks = _taskCoordinator.Snapshot();
+        var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+        var (spec, flow, stoppingNodes) = await PrepareTemplateFlowCoreAsync(liveSpec, tasks, next, policy, ct).ConfigureAwait(false);
+        var activeToStop = tasks.Where(task => stoppingNodes.Contains(task.TaskKey) && _taskCoordinator.HasActiveRun(task.Id)).ToArray();
         var callerWake = callerSessionId is null ? null :
             activeToStop.FirstOrDefault(task => task.Kind == "flow_wake" && task.SessionId == callerSessionId);
         if (callerWake is not null)
             throw KernelException.Conflict($"Cannot change the template while its wake '{callerWake.TaskKey}' is running on the calling session.");
         var canceledRuns = activeToStop.Select(task => _taskCoordinator.GetActiveRun(task.Id)).ToArray();
         _taskCoordinator.RequireTasksOutsideVerification(canceledRuns);
-        var flowChanged = spec.Rev != _flowSpec.Rev;
+        var flowChanged = spec.Rev != liveSpec.Rev;
         if (flowChanged)
             next = next with { FlowRev = spec.Rev, FlowSpecJson = TrackFlowSerializer.SerializeCanonical(spec) };
         var header = TemplatePresentation.Evaluate(next, policy, _policyVm);
@@ -98,7 +100,7 @@ public sealed partial class TrackActor
             if (!currentDiagnostics.Contains(diagnostic))
                 warnings.Add($"Report widget '{diagnostic.BlockId}': {diagnostic.Message}");
 
-        var diff = TrackFlowReconciler.ComputePlanDiff(_flowSpec, spec, new HashSet<string>());
+        var diff = TrackFlowReconciler.ComputePlanDiff(liveSpec, spec, new HashSet<string>());
         var plan = new TemplateSetPlanDto(new(diff.Added, diff.Updated, diff.Canceled), dataAction,
             reportSeed is null ? "keep" : "seed",
             next.EnabledPlugins.Except(_track.EnabledPlugins, StringComparer.Ordinal).ToArray());
@@ -126,9 +128,8 @@ public sealed partial class TrackActor
         _policyUnavailableReason = null;
         _templateSnapshotSource = snapshot;
         _policyGeneration = Guid.NewGuid().ToString("N");
-        _flowSpec = spec;
         if (flowChanged)
-            MarkSemanticFlowRevisionCore(spec.Rev);
+            _flowSpec = TrackFlowParser.ParsePersisted(next.FlowSpecJson, next.FlowRev);
         if (flow is not null)
             foreach (var task in flow.Tasks) _taskCoordinator.ReplaceTaskInMemoryCore(task);
         _ = BeginFlowCancellationCore(canceledRuns, stoppingNodes);
@@ -187,12 +188,12 @@ public sealed partial class TrackActor
     }
 
     private async Task<(FlowSpecDto Spec, TrackFlowUpdate? Update, HashSet<string> StoppingNodes)> PrepareTemplateFlowCoreAsync(
-        TrackDto next, CompiledPolicy? policy, CancellationToken ct)
+        FlowSpecDto liveSpec, IReadOnlyList<TaskDto> tasks, TrackDto next, CompiledPolicy? policy, CancellationToken ct)
     {
         var blueprint = policy is null ? [] : TemplateFlow.ReadSeedNodes(_policyVm, policy, next.TemplateInputs);
         var incomingIds = blueprint.Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
-        var previousById = _flowSpec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
-        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot());
+        var previousById = liveSpec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(tasks);
         var sameTemplate = _policy?.TemplateId == policy?.TemplateId;
         var seeds = new Dictionary<string, FlowNodeSpecDto>(StringComparer.Ordinal);
         var replaced = new HashSet<string>(StringComparer.Ordinal);
@@ -236,7 +237,7 @@ public sealed partial class TrackActor
             seeds.Add(node.Id, node);
         }
 
-        var outgoing = _flowSpec.Nodes.Where(node =>
+        var outgoing = liveSpec.Nodes.Where(node =>
             node.Source == TrackScheduleSources.Template && !node.Canceled && !incomingIds.Contains(node.Id))
             .Select(node => node with { Canceled = true }).ToDictionary(node => node.Id, StringComparer.Ordinal);
         stopping.UnionWith(outgoing.Keys);
@@ -246,15 +247,15 @@ public sealed partial class TrackActor
             taskUpdates.Add(TemplateFlow.MarkDetached(canceled));
         }
 
-        var spec = outgoing.Count == 0 && seeds.Count == 0 ? _flowSpec :
-            _flowSpec with
+        var spec = outgoing.Count == 0 && seeds.Count == 0 ? liveSpec :
+            liveSpec with
             {
-                Rev = checked(_flowSpec.Rev + 1),
-                Nodes = [.. _flowSpec.Nodes.Select(node => outgoing.GetValueOrDefault(node.Id, seeds.GetValueOrDefault(node.Id, node))),
+                Rev = checked(liveSpec.Rev + 1),
+                Nodes = [.. liveSpec.Nodes.Select(node => outgoing.GetValueOrDefault(node.Id, seeds.GetValueOrDefault(node.Id, node))),
                     .. seeds.Values.Where(node => !previousById.ContainsKey(node.Id))]
             };
         if (policy is not null)
-            TemplateFlow.RequireValid(TrackFlowValidator.Validate(spec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(),
+            TemplateFlow.RequireValid(TrackFlowValidator.Validate(spec, liveSpec, tasks, CollectActiveFlowTaskIdsCore(),
                 _sessions, next.LeadSessionId, policy, _policyVm, next.TemplateInputs, _scheduleCronEvaluator, _timeProvider, replaced,
                 await GetFlowWorkerCatalogCoreAsync(spec, policy, next.TemplateInputs, ct).ConfigureAwait(false),
                 defaultProvider: GetDefaultProviderCore()));
@@ -282,14 +283,14 @@ public sealed partial class TrackActor
         var retained = taskUpdates.ToDictionary(task => task.Id, StringComparer.Ordinal);
         foreach (var task in RefreshRoutedFlowAccessCore(spec, next, policy, tasksByKey, stopping, retained))
             retained[task.Id] = task;
-        if (spec.Rev == _flowSpec.Rev && clocks.Length == 0 && retained.Count == 0)
+        if (spec.Rev == liveSpec.Rev && clocks.Length == 0 && retained.Count == 0)
             return (spec, null, stopping);
 
         var seeded = policy is null ? null :
-            TemplateFlow.BuildSeedUpdate(next, _flowSpec.Rev, seeds.Values.ToArray(), policy, _policyVm, _scheduleCronEvaluator, _timeProvider, _sessions);
+            TemplateFlow.BuildSeedUpdate(next, liveSpec.Rev, seeds.Values.ToArray(), policy, _policyVm, _scheduleCronEvaluator, _timeProvider, _sessions);
         var seededClocks = seeded?.Clocks ?? [];
         var activeClockIds = seededClocks.Select(clock => clock.Id).ToHashSet(StringComparer.Ordinal);
-        return (spec, new TrackFlowUpdate(_flowSpec.Rev, [.. retained.Values, .. seeded?.Tasks ?? []], [.. clocks, .. seededClocks])
+        return (spec, new TrackFlowUpdate(liveSpec.Rev, [.. retained.Values, .. seeded?.Tasks ?? []], [.. clocks, .. seededClocks])
         {
             CanceledClockIds = stopping.Select(FlowConstants.MakeScheduleId).Where(id => !activeClockIds.Contains(id)).ToArray(),
             ResetClockIds = replaced.Select(FlowConstants.MakeScheduleId).ToHashSet(StringComparer.Ordinal)
@@ -375,14 +376,16 @@ public sealed partial class TrackActor
             "Existing track data is incompatible with the updated template inputs",
             ". Migrate data before changing inputs.");
         TemplateFlow.ReadSeedNodes(_policyVm, _policy, next.TemplateInputs);
-        TemplateFlow.RequireValid(TrackFlowValidator.Validate(_flowSpec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(),
+        var tasks = _taskCoordinator.Snapshot();
+        var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+        TemplateFlow.RequireValid(TrackFlowValidator.Validate(liveSpec, liveSpec, tasks, CollectActiveFlowTaskIdsCore(),
             _sessions, next.LeadSessionId, _policy, _policyVm, next.TemplateInputs, _scheduleCronEvaluator, _timeProvider,
-            workerCatalog: await GetFlowWorkerCatalogCoreAsync(_flowSpec, _policy, next.TemplateInputs, ct).ConfigureAwait(false),
+            workerCatalog: await GetFlowWorkerCatalogCoreAsync(liveSpec, _policy, next.TemplateInputs, ct).ConfigureAwait(false),
             defaultProvider: GetDefaultProviderCore()));
-        var clocks = await RefreshTemplateClockTextCoreAsync(_flowSpec, next, _policy, ct).ConfigureAwait(false);
-        var updates = RefreshRoutedFlowAccessCore(_flowSpec, next, _policy,
-            TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot())).ToArray();
-        var flow = clocks.Length == 0 && updates.Length == 0 ? null : new TrackFlowUpdate(_flowSpec.Rev, updates, clocks);
+        var clocks = await RefreshTemplateClockTextCoreAsync(liveSpec, next, _policy, ct).ConfigureAwait(false);
+        var updates = RefreshRoutedFlowAccessCore(liveSpec, next, _policy,
+            TrackFlowReconciler.BuildTasksByKey(tasks)).ToArray();
+        var flow = clocks.Length == 0 && updates.Length == 0 ? null : new TrackFlowUpdate(liveSpec.Rev, updates, clocks);
         var header = TemplatePresentation.Evaluate(next, _policy, _policyVm);
         var presented = TemplatePresentation.Project(next, _policy, header.View);
         var warnings = new List<string>();
