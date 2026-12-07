@@ -5,7 +5,13 @@ import '../../../styles/entry.css';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { commands, page } from 'vitest/browser';
+
+declare module 'vitest/browser' {
+  interface BrowserCommands {
+    wheelScroll(selector: string, deltaY: number, position?: { x: number; y: number }): Promise<void>;
+  }
+}
 
 import { FOLLOW_INSTALLATION_DEFAULT, type ModelSelection } from '../../../../../core/domain/conversation.ts';
 import { type ModelCatalog } from '../../../../../core/domain/conversation-models.ts';
@@ -137,4 +143,56 @@ it('shows the OpenCode model source in the list, search results, and selected mo
   rerender(<ModelPill provider={provider} groups={groups} onChange={onChange}
     selection={{ model: 'pojia/kimi-k3', reasoning_effort: null }} />);
   expect(screen.getByRole('button', { name: /^Model:.*Kimi K3 · pojia/ })).toBeTruthy();
+});
+
+it('scrolls long model and provider lists inside the desktop split picker without overflowing the footer', async () => {
+  await page.viewport(1280, 720);
+  const catalog = (count: number, prefix: string): ModelCatalog => ({
+    models: Array.from({ length: count }, (_, index) => entry(`${prefix}-${index + 1}`, null, `${prefix} Model ${index + 1}`)),
+    default: { model: `${prefix}-1`, reasoning_effort: null, supported_reasoning_efforts: levels },
+    default_source: 'config_read',
+    source: 'live',
+    fetched_at_ms: 1,
+  });
+  const groups = [
+    { provider: 'acp:opencode', availability: null, catalog: catalog(25, 'OpenCode') },
+    ...Array.from({ length: 11 }, (_, index) => ({
+      provider: `provider-${index + 1}`,
+      availability: null,
+      catalog: catalog(2, `P${index + 1}`),
+    })),
+  ];
+
+  render(
+    <div style={{ position: 'fixed', bottom: 40, left: 40 }}>
+      <ModelPill
+        provider="acp:opencode"
+        selection={FOLLOW_INSTALLATION_DEFAULT}
+        onChange={vi.fn()}
+        groups={groups}
+        appliesNextTurn
+      />
+    </div>,
+  );
+
+  await userEvent.click(screen.getByRole('button', { name: /^Model:/ }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: /^Change model:/ }));
+
+  const modelPane = within(dialog).getByRole('group', { name: 'Models' });
+  const providerRail = within(dialog).getByRole('group', { name: 'Providers' });
+  const note = within(dialog).getByRole('note');
+
+  expect(modelPane.scrollHeight).toBeGreaterThan(modelPane.clientHeight);
+  expect(providerRail.scrollHeight).toBeGreaterThan(providerRail.clientHeight);
+  expect(modelPane.getBoundingClientRect().bottom).toBeLessThanOrEqual(note.getBoundingClientRect().top + 1);
+  expect(dialog.scrollHeight).toBeLessThanOrEqual(dialog.clientHeight + 1);
+
+  await commands.wheelScroll('[role="radio"]:has-text("OpenCode Model 5")', 300);
+  await expect.poll(() => modelPane.scrollTop).toBeGreaterThan(0);
+  expect(dialog.scrollTop).toBe(0);
+
+  await commands.wheelScroll('[role="radio"]:has-text("provider-3")', 200);
+  await expect.poll(() => providerRail.scrollTop).toBeGreaterThan(0);
+  expect(dialog.scrollTop).toBe(0);
 });
