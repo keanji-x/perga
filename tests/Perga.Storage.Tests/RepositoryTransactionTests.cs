@@ -91,8 +91,10 @@ public sealed class RepositoryTransactionTests
                 "SELECT event_id FROM report_revisions WHERE doc_rev = 2;"));
     }
 
-    [Fact]
-    public async Task ClaimBatchSkipsExcludedPendingWakeWithoutCountingAnAttempt()
+    [Theory]
+    [InlineData(TrackWakeReasons.SupersededByFlowWake, "trn_flow")]
+    [InlineData(TrackWakeReasons.ClaimedByFlowJoin, null)]
+    public async Task ClaimBatchSkipsExcludedPendingWakeWithoutCountingAnAttempt(string reason, string? turnId)
     {
         await using var h = await StorageTestHarness.CreateAsync();
         await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
@@ -112,11 +114,11 @@ public sealed class RepositoryTransactionTests
         var retained = Assert.Single(await wakes.ListAsync(track.Id, default), wake => wake.Id == excluded.Id);
         Assert.Equal(TrackWakeStates.Pending, retained.State);
         Assert.Equal(0, retained.Attempts);
-        await wakes.MarkDroppedAsync([retained], TrackWakeReasons.SupersededByFlowWake, "trn_flow", default);
+        await wakes.MarkDroppedAsync([retained], reason, turnId, default);
         var dropped = Assert.Single(await wakes.ListAsync(track.Id, default), wake => wake.Id == excluded.Id);
         Assert.Equal(TrackWakeStates.Dropped, dropped.State);
-        Assert.Equal(TrackWakeReasons.SupersededByFlowWake, dropped.Reason);
-        Assert.Equal("trn_flow", dropped.TurnId);
+        Assert.Equal(reason, dropped.Reason);
+        Assert.Equal(turnId, dropped.TurnId);
         Assert.Equal(0, dropped.Attempts);
         Assert.Empty(await wakes.ClaimBatchAsync(track.Id, lead.Id, 32, default, excludeWakeIds: []));
     }

@@ -61,6 +61,7 @@ public sealed partial class TrackActor
                 OutcomeSummary = null,
                 StatusDetail = null,
                 TriggerRunKey = waveKey,
+                StartedAtMs = null,
                 FinishedAtMs = null,
                 UpdatedAtMs = now
             };

@@ -292,6 +292,52 @@ public sealed class TrackFlowIntegrationTests
     }
 
     [Fact]
+    public async Task CancelingPendingJoinAfterSqliteRehydrationDeliversBothDeferredWakes()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-flow-join-");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        try
+        {
+            await using var host = NewHost(directory.FullName);
+            var (trackId, leadId) = await host.CreateTrackAsync();
+            var kernel = host.Services.GetRequiredService<IPergaKernel>();
+            var store = host.Services.GetRequiredService<ITrackStore>();
+            var first = await FlowFixture.StartWorkerAsync(kernel, trackId, "review-a", "First review", ct);
+            var second = await FlowFixture.StartWorkerAsync(kernel, trackId, "review-b", "Second review", ct);
+            var blocker = await FlowFixture.StartWorkerAsync(kernel, trackId, "blocker", "Hold workspace read lease", ct);
+            await FlowFixture.AddAsync(kernel, trackId, new FlowNodeSpecDto("merge", new("run", Cmd: "true"),
+                When: new(After: [new("review-a"), new("review-b")])));
+
+            await kernel.CompleteTaskDoneAsync(trackId, first.Session.Id, ct: ct);
+            await kernel.CompleteTaskDoneAsync(trackId, second.Session.Id, ct: ct);
+            var tasks = await kernel.ListTasksAsync(trackId, ct);
+            var merge = Assert.Single(tasks, task => task.TaskKey == "merge");
+            Assert.Equal((TaskRunStatus.Pending, true, "review-a#1,review-b#1"), (merge.Status, merge.Ready, merge.TriggerRunKey));
+            Assert.Equal(TaskRunStatus.Running, Assert.Single(tasks, task => task.Id == blocker.Task.Id).Status);
+            var deferred = await store.TrackWakes.ListAsync(trackId, ct);
+            Assert.Equal(2, deferred.Count);
+            Assert.All(deferred, row => Assert.Equal((TrackWakeStates.Pending, 0L), (row.State, row.Attempts)));
+
+            await kernel.Actors.RemoveAndDisposeAsync(trackId);
+            await kernel.Actors.GetOrActivate(trackId).PokePendingWakesAsync(ct);
+            Assert.Equal(deferred.ToArray(), (await store.TrackWakes.ListAsync(trackId, ct)).ToArray());
+
+            await kernel.CancelTaskAsync(trackId, leadId, "merge", "Canceled while waiting for the workspace", ct);
+            await kernel.WaitForTrackIdleAsync(trackId, ct);
+            var delivered = await store.TrackWakes.ListAsync(trackId, ct);
+            Assert.Equal(deferred.Select(row => row.Id), delivered.Select(row => row.Id));
+            Assert.All(delivered, row => Assert.Equal((TrackWakeStates.Done, TrackWakeReasons.Delivered, 1L),
+                (row.State, row.Reason, row.Attempts)));
+            Assert.Single(host.AgentRuntime.ExecutedTurns, turn => turn.Spec.StateKey == leadId);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ReopenedHostDeliversOriginalSettlementWakeAfterLeadReconnects()
     {
         var directory = Directory.CreateTempSubdirectory("perga-flow-wake-recovery-");

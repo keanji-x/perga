@@ -150,7 +150,7 @@ internal sealed class TrackWakesRepository
             if (batch.Count == 0) return;
             if (reason == "max_attempts_exceeded")
                 await DropExhaustedWakesAsync(conn, tx, null, batch.Select(w => w.Id).ToArray(), token, includeDelivering: true).ConfigureAwait(false);
-            var expectedState = reason is TrackWakeReasons.SupersededByFlowWake or TrackWakeReasons.ObservedByParent
+            var expectedState = reason is TrackWakeReasons.SupersededByFlowWake or TrackWakeReasons.ClaimedByFlowJoin or TrackWakeReasons.ObservedByParent
                 ? TrackWakeStates.Pending : TrackWakeStates.Delivering;
             await conn.ExecuteAsync(new CommandDefinition("""
                 UPDATE track_wakes SET state=@State, reason=@Reason, turn_id=COALESCE(@TurnId,turn_id), updated_at_ms=@Now

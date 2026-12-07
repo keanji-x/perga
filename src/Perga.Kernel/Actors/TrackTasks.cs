@@ -541,6 +541,7 @@ public sealed partial class TrackActor
                 }
 
                 transferred = true;
+                await actor.TryDropClaimedJoinWakesCoreAsync(runningTask, ct).ConfigureAwait(false);
                 var evt = sessionEvent ?? CreateTaskUpdatedEventCore(now);
                 await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, CancellationToken.None).ConfigureAwait(false);
                 return true;
@@ -902,7 +903,6 @@ public sealed partial class TrackActor
                     try
                     {
                         await PersistAndEmitTaskSettlementCoreAsync(settledTask, now, verificationToken, summarySb.ToString(),
-                            suppressDefaultWake: dataOutput is not null && resolvedOutcome == FlowOutcome.Ok,
                             activeRun: current, dataWrite: dataWrite).ConfigureAwait(false);
                     }
                     catch
@@ -1259,6 +1259,23 @@ public sealed partial class TrackActor
             TaskDto task, long now, CancellationToken ct, string? wakePrompt = null, bool suppressDefaultWake = false,
             ActiveTaskRunState? activeRun = null, string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null)
         {
+            var isFlowTask = FlowConstants.IsFlowTask(task);
+            var finishedFlowRun = isFlowTask && task.TriggerRunKey is not null &&
+                task.Status is TaskRunStatus.Done or TaskRunStatus.Failed &&
+                RequireTaskCore(task.Id).Status is TaskRunStatus.Running or TaskRunStatus.Verifying;
+            if (!suppressDefaultWake && isFlowTask)
+            {
+                var tasks = Snapshot();
+                var liveSpec = TrackFlowReconciler.SplitLiveSpec(actor._flowSpec, tasks).LiveSpec;
+                var tasksByKey = TrackFlowReconciler.BuildTasksByKey(tasks, includeArchived: false);
+                tasksByKey[task.TaskKey] = task;
+                var session = task.SessionId is { } sid ? actor._sessions.GetValueOrDefault(sid) : null;
+                suppressDefaultWake = await FlowWakePolicy.ShouldSuppressDefaultWake(
+                    liveSpec, tasksByKey, task, actor._track.LeadSessionId, session,
+                    hasDataOutput: dataWrite is not null, isStartupFailure: wakeCoalesceKey is not null,
+                    () => actor.HasReleasableUpstreamWakeCoreAsync(liveSpec, task)).ConfigureAwait(false);
+            }
+
             var evt = CreateTaskUpdatedEventCore(now);
             await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
             var ownedSessionId = ReadOwnedSessionForSettlementCore(task);
@@ -1271,6 +1288,8 @@ public sealed partial class TrackActor
                 RemoveActiveRun(activeRun.TaskId);
             if (ownedSessionId is { } sessionId)
                 ApplyTaskSessionSettlementCore(sessionId, result);
+            if (finishedFlowRun)
+                await actor.TryDropClaimedJoinWakesCoreAsync(task, ct).ConfigureAwait(false);
             try
             {
                 await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, ct, allowFallback: false).ConfigureAwait(false);
@@ -1281,7 +1300,7 @@ public sealed partial class TrackActor
             }
             if (!suppressDefaultWake && task.SessionId is { } childId && actor._sessions.TryGetValue(childId, out var child) &&
                 child.NotifyParent == "task_settled" && child.ParentSessionId is { } parentId &&
-                (parentId != actor._track.LeadSessionId || !FlowConstants.IsFlowTask(task)))
+                (parentId != actor._track.LeadSessionId || !isFlowTask))
                 await actor.PokeSessionCoreAsync(parentId).ConfigureAwait(false);
         }
 
