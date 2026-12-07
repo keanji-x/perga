@@ -1,4 +1,3 @@
-using System.Globalization;
 using Perga.AgentKit;
 using Perga.Contracts;
 using Perga.Kernel.Flow;
@@ -66,6 +65,7 @@ public sealed partial class TrackActor
 
         if (evt is not null)
         {
+            await TryDropClaimedJoinWakesCoreAsync(running, ct).ConfigureAwait(false);
             try
             {
                 await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, _actorShutdownCts.Token).ConfigureAwait(false);
@@ -115,7 +115,7 @@ public sealed partial class TrackActor
                 UpdatedAtMs = now
             };
             await _taskCoordinator.PersistAndEmitTaskSettlementCoreAsync(settled, now, CancellationToken.None,
-                suppressDefaultWake: child is not null, activeRun: active).ConfigureAwait(false);
+                activeRun: active).ConfigureAwait(false);
             await OnTaskSettledFlowHookCoreAsync(settled, CancellationToken.None).ConfigureAwait(false);
         }, CancellationToken.None).ConfigureAwait(false);
     }
@@ -179,14 +179,13 @@ public sealed partial class TrackActor
         {
             await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
             await _store.UpsertTaskAsync(runningTask, evt, ct).ConfigureAwait(false);
+            _taskCoordinator.ReplaceTaskInMemoryCore(runningTask);
         }
         catch
         {
             admission.Dispose();
             throw;
         }
-        _taskCoordinator.ReplaceTaskInMemoryCore(runningTask);
-
         var runCts = CancellationTokenSource.CreateLinkedTokenSource(_actorShutdownCts.Token);
         var active = new TrackTasks.ActiveTaskRunState(task.Id, nextRunCount, null, runCts);
         _taskCoordinator.RegisterActiveRun(active);
@@ -204,6 +203,7 @@ public sealed partial class TrackActor
             }
         });
 
+        await TryDropClaimedJoinWakesCoreAsync(runningTask, ct).ConfigureAwait(false);
         try
         {
             await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, _actorShutdownCts.Token).ConfigureAwait(false);
@@ -229,7 +229,7 @@ public sealed partial class TrackActor
             var work = new FlowWakeWorkItem(this, targetSessionId, prompt, reservation, runningTask.Id, runningTask.TriggerRunKey);
             turn = await _turnRunner.RunAsync(work, ct, alreadyAdmitted: true).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return;
         }
@@ -279,7 +279,7 @@ public sealed partial class TrackActor
                 UpdatedAtMs = now
             };
             await _taskCoordinator.PersistAndEmitTaskSettlementCoreAsync(settled, now, CancellationToken.None,
-                suppressDefaultWake: true, activeRun: active).ConfigureAwait(false);
+                activeRun: active).ConfigureAwait(false);
             await OnTaskSettledFlowHookCoreAsync(settled, CancellationToken.None).ConfigureAwait(false);
             if (targetSessionId != _track.LeadSessionId)
                 await PokeSessionCoreAsync(targetSessionId).ConfigureAwait(false);
@@ -306,9 +306,11 @@ public sealed partial class TrackActor
             StartedAtMs: now, TimeoutAtMs: timeoutSeconds is { } seconds ? now + (long)(seconds * 1000) : null,
             Detail: "Starting probe...");
 
+        var runningTask = task;
+        EventEnvelopeDto? evt = null;
         if (priorProgress is null)
         {
-            var runningTask = task with
+            runningTask = task with
             {
                 RunCount = repeat ? task.RunCount : checked(task.RunCount + 1),
                 Status = TaskRunStatus.Running,
@@ -320,7 +322,9 @@ public sealed partial class TrackActor
                 FinishedAtMs = null,
                 UpdatedAtMs = now
             };
-            await _taskCoordinator.PersistAndEmitTaskUpdatedCoreAsync(runningTask, now, ct).ConfigureAwait(false);
+            evt = _taskCoordinator.CreateTaskUpdatedEventCore(now);
+            await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
+            await _store.UpsertTaskAsync(runningTask, evt, ct).ConfigureAwait(false);
             _taskCoordinator.ReplaceTaskInMemoryCore(runningTask);
         }
 
@@ -342,6 +346,19 @@ public sealed partial class TrackActor
         watchState.Execution = TrackBackgroundJob(() => RunWatchProbeLoopAsync(
             watchState, prNumber, interpolatedRepo, interpolatedHeadSha, interpolatedCmd, cwd, interval, watchToken));
 
+        if (task.Status != TaskRunStatus.Running)
+            await TryDropClaimedJoinWakesCoreAsync(runningTask, ct).ConfigureAwait(false);
+        if (evt is not null)
+        {
+            try
+            {
+                await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, _actorShutdownCts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("Could not publish watch startup for task {0}: {1}", task.Id, ex);
+            }
+        }
         return true;
     }
 
@@ -679,10 +696,8 @@ public sealed partial class TrackActor
                 FinishedAtMs = now,
                 UpdatedAtMs = now
             };
-            var wakePrompt = !TrackFlowReconciler.HasMatchingDownstreamNode(GetLiveFlowSpecCore(), settled)
-                ? $"Flow watch node '{settled.TaskKey}' settled as {FlowConstants.FormatOutcome(outcome)}: {summary}"
-                : null;
-            await _taskCoordinator.PersistAndEmitTaskSettlementCoreAsync(settled, now, CancellationToken.None, wakePrompt: wakePrompt, suppressDefaultWake: wakePrompt is null)
+            var wakePrompt = $"Flow watch node '{settled.TaskKey}' settled as {FlowConstants.FormatOutcome(outcome)}: {summary}";
+            await _taskCoordinator.PersistAndEmitTaskSettlementCoreAsync(settled, now, CancellationToken.None, wakePrompt: wakePrompt)
                 .ConfigureAwait(false);
             _activeWatches.Remove(watchState.TaskId);
             watchState.Cts.Dispose();
@@ -719,9 +734,25 @@ public sealed partial class TrackActor
         }
     }
 
-    private static bool IsPendingLeadTaskWake(TrackWake wake, string leadId) =>
-        wake.State == TrackWakeStates.Pending && wake.Kind == TrackWakeKinds.TaskSettled &&
-        (wake.TargetSessionId is null || wake.TargetSessionId == leadId);
+    private async Task<bool> HasReleasableUpstreamWakeCoreAsync(FlowSpecDto liveSpec, TaskDto failedWake)
+    {
+        if (_track.LeadSessionId is not { } leadId || failedWake.TriggerRunKey is not { } waveKey)
+            return false;
+
+        // A started ordinary join will claim these wakes when its failed settlement is persisted.
+        if (_taskCoordinator.RequireTaskCore(failedWake.Id).Status is TaskRunStatus.Running or TaskRunStatus.Verifying &&
+            liveSpec.Nodes.Any(node => node.Id == failedWake.TaskKey && FlowWakePolicy.ClaimsUpstreamWakesOnStart(node, leadId)))
+            return false;
+
+        var tasks = _taskCoordinator.Snapshot();
+        var keys = FlowWakePolicy.GetUpstreamWakeKeys(waveKey, TrackFlowReconciler.BuildTasksByKey(tasks));
+        var pending = await ListPendingLeadWakesForKeysCoreAsync(leadId, keys).ConfigureAwait(false);
+        if (pending.Length == 0)
+            return false;
+
+        var schedules = await ListTrackSchedulesSafeCoreAsync(CancellationToken.None).ConfigureAwait(false);
+        return FlowWakePolicy.HasReleasableUpstreamWake(liveSpec, tasks, failedWake, pending, leadId, schedules);
+    }
 
     private async Task<IReadOnlyCollection<string>?> GetDeferredLeadWakeIdsCoreAsync(string sessionId)
     {
@@ -729,28 +760,16 @@ public sealed partial class TrackActor
             return null;
         var tasks = _taskCoordinator.Snapshot();
         var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
-        if (!TrackFlowReconciler.HasActiveLeadWakeNode(liveSpec, sessionId))
+        if (!liveSpec.Nodes.Any(node => !node.Canceled && node.When?.After is { Count: > 0 }))
             return null;
 
         var wakes = await _store.TrackWakes.ListAsync(TrackId, CancellationToken.None).ConfigureAwait(false);
-        var pending = wakes.Where(wake => IsPendingLeadTaskWake(wake, sessionId)).ToArray();
+        var pending = wakes.Where(wake => FlowWakePolicy.IsPendingLeadTaskWake(wake, sessionId)).ToArray();
         if (pending.Length == 0)
             return null;
 
-        var activeById = tasks.Where(task => task.ArchivedAtMs is null).ToDictionary(task => task.Id, StringComparer.Ordinal);
         var schedules = await ListTrackSchedulesSafeCoreAsync(CancellationToken.None).ConfigureAwait(false);
-        var excluded = new List<string>();
-        foreach (var wake in pending)
-        {
-            // Startup failures have a separate identity even when they reuse a run count.
-            var parts = wake.CoalesceKey?.Split(':');
-            if (parts is ["task", var taskId, var run] &&
-                int.TryParse(run, NumberStyles.None, CultureInfo.InvariantCulture, out var runCount) &&
-                activeById.TryGetValue(taskId, out var task) && task.RunCount == runCount &&
-                TrackFlowReconciler.HasPendingExplicitLeadWake(liveSpec, tasks, task, sessionId, schedules))
-                excluded.Add(wake.Id);
-        }
-        return excluded;
+        return FlowWakePolicy.GetDeferredLeadWakeIds(liveSpec, tasks, pending, sessionId, schedules);
     }
 
     private async Task DropSupersededLeadWakesCoreAsync(string wakeTaskId, string triggerRunKey, SessionTurnDto turn)
@@ -762,24 +781,69 @@ public sealed partial class TrackActor
         if (!tasks.Any(task => task.Id == wakeTaskId && task.ArchivedAtMs is null && task.TriggerRunKey == triggerRunKey))
             return;
 
-        var byKey = TrackFlowReconciler.BuildTasksByKey(tasks);
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var segment in triggerRunKey.Split(','))
-        {
-            var separator = segment.IndexOf('#');
-            if (separator > 0 &&
-                int.TryParse(segment.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var runCount) &&
-                byKey.TryGetValue(segment[..separator], out var task) && task.ArchivedAtMs is null &&
-                task.RunCount == runCount && FlowConstants.IsFlowTask(task))
-                keys.Add(TrackWakeRequests.TaskSettledKey(task.Id, runCount));
-        }
-
-        var wakes = await _store.TrackWakes.ListAsync(TrackId, CancellationToken.None).ConfigureAwait(false);
-        var superseded = wakes.Where(wake => IsPendingLeadTaskWake(wake, turn.SessionId) &&
-            wake.CoalesceKey is { } key && keys.Contains(key)).ToArray();
+        var keys = FlowWakePolicy.GetUpstreamWakeKeys(triggerRunKey, TrackFlowReconciler.BuildTasksByKey(tasks));
+        var superseded = await ListPendingLeadWakesForKeysCoreAsync(turn.SessionId, keys).ConfigureAwait(false);
         if (superseded.Length > 0)
             await _store.TrackWakes.MarkDroppedAsync(superseded, TrackWakeReasons.SupersededByFlowWake, turn.Id, CancellationToken.None)
                 .ConfigureAwait(false);
+    }
+
+    private async Task TryDropClaimedJoinWakesCoreAsync(TaskDto task, CancellationToken ct)
+    {
+        if (_track.LeadSessionId is not { } leadId || task.TriggerRunKey is not { } waveKey ||
+            !FlowConstants.IsFlowTask(task) ||
+            _flowSpec.Nodes.FirstOrDefault(node => node.Id == task.TaskKey) is not { } join ||
+            !FlowWakePolicy.ClaimsUpstreamWakesOnStart(join, leadId))
+            return;
+
+        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot(), includeArchived: false);
+        try
+        {
+            await DropClaimedJoinWakesCoreAsync(leadId, FlowWakePolicy.GetUpstreamWakeKeys(waveKey, tasksByKey)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not drop upstream wakes for Flow join {0}: {1}", task.Id, ex);
+        }
+    }
+
+    private Task RecoverClaimedJoinWakesCoreAsync()
+    {
+        if (_track.LeadSessionId is not { } leadId)
+            return Task.CompletedTask;
+
+        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot(), includeArchived: false);
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in _flowSpec.Nodes)
+        {
+            // Boot can mark an interrupted run failed before the actor hydrates.
+            if (FlowWakePolicy.ClaimsUpstreamWakesOnStart(node, leadId) &&
+                tasksByKey.GetValueOrDefault(node.Id) is { TriggerRunKey: { } waveKey } join &&
+                FlowConstants.IsFlowTask(join) &&
+                (join.Status is TaskRunStatus.Running or TaskRunStatus.Verifying ||
+                 join is { Status: TaskRunStatus.Done or TaskRunStatus.Failed, StartedAtMs: not null }) &&
+                FlowConstants.ComputeWaveTriggerKey(node.When!.After!, tasksByKey) == waveKey)
+                keys.UnionWith(FlowWakePolicy.GetUpstreamWakeKeys(waveKey, tasksByKey));
+        }
+        return DropClaimedJoinWakesCoreAsync(leadId, keys);
+    }
+
+    private async Task DropClaimedJoinWakesCoreAsync(string leadId, IReadOnlySet<string> keys)
+    {
+        var superseded = await ListPendingLeadWakesForKeysCoreAsync(leadId, keys).ConfigureAwait(false);
+        if (superseded.Length > 0)
+            await _store.TrackWakes.MarkDroppedAsync(superseded, TrackWakeReasons.ClaimedByFlowJoin, null, CancellationToken.None)
+                .ConfigureAwait(false);
+    }
+
+    private async Task<TrackWake[]> ListPendingLeadWakesForKeysCoreAsync(string leadId, IReadOnlySet<string> keys)
+    {
+        if (keys.Count == 0)
+            return [];
+
+        var wakes = await _store.TrackWakes.ListAsync(TrackId, CancellationToken.None).ConfigureAwait(false);
+        return wakes.Where(wake => FlowWakePolicy.IsPendingLeadTaskWake(wake, leadId) &&
+            wake.CoalesceKey is { } key && keys.Contains(key)).ToArray();
     }
 
     private sealed class FlowWakeWorkItem(TrackActor actor, string sessionId, string prompt, Guid reservation,

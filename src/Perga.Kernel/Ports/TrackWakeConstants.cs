@@ -32,6 +32,7 @@ public static class TrackWakeReasons
     public const string Canceled = "canceled";
     public const string Delivered = "delivered";
     public const string SupersededByFlowWake = "superseded_by_flow_wake";
+    public const string ClaimedByFlowJoin = "claimed_by_flow_join";
     public const string ObservedByParent = "observed_by_parent";
     public const string ConclusiveError = "conclusive_error";
     public const string Interrupted = "interrupted";

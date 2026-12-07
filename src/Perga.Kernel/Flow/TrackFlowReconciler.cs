@@ -93,121 +93,6 @@ internal static class TrackFlowReconciler
             unchanged);
     }
 
-    internal static bool HasActiveLeadWakeNode(FlowSpecDto spec, string? leadSessionId) =>
-        spec.Nodes.Any(node => IsActiveLeadWakeNode(node, leadSessionId));
-
-    internal static bool HasMatchingDownstreamNode(FlowSpecDto spec, TaskDto settledTask) =>
-        spec.Nodes.Any(node =>
-            !node.Canceled &&
-            node.When?.After?.Any(dep =>
-                string.Equals(dep.Node, settledTask.TaskKey, StringComparison.Ordinal) &&
-                FlowConstants.OutcomeMatchesCondition(settledTask, dep.On)) == true);
-
-    internal static bool HasPendingExplicitLeadWake(
-        FlowSpecDto spec,
-        IReadOnlyList<TaskDto> tasks,
-        TaskDto settledTask,
-        string leadSessionId,
-        IReadOnlyList<TrackScheduleDto> schedules)
-    {
-        if (!FlowConstants.IsFlowTask(settledTask) || settledTask.ArchivedAtMs is not null)
-            return false;
-
-        var subscriptions = spec.Nodes.Where(node => IsActiveLeadWakeNode(node, leadSessionId) &&
-            node.When?.After?.Any(dep => dep.Node == settledTask.TaskKey && FlowConstants.OutcomeMatchesCondition(settledTask, dep.On)) == true)
-            .ToArray();
-        if (subscriptions.Length == 0)
-            return false;
-
-        var nodesById = spec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
-        var tasksByKey = BuildTasksByKey(tasks);
-        var activeClocks = schedules.Where(schedule => schedule.NodeKey is not null &&
-                schedule.State == TrackScheduleStates.Active && schedule.NextFireAtMs is not null)
-            .Select(schedule => schedule.NodeKey!).ToHashSet(StringComparer.Ordinal);
-        var inactiveSources = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var node in spec.Nodes)
-        {
-            if ((node.When?.Cron is not null || node.When?.At is not null) && !activeClocks.Contains(node.Id))
-                inactiveSources.Add(node.Id);
-            if (FlowConstants.IsRepeatingWatch(node) && tasksByKey.TryGetValue(node.Id, out var watch) &&
-                watch.ArchivedAtMs is null && FlowConstants.IsWatchPaused(watch))
-                inactiveSources.Add(node.Id);
-        }
-
-        var recurring = BuildRecurringClosure(spec, BuildDownstreamIndex(spec), inactiveSources);
-        var reachable = new Dictionary<FlowAfterRefDto, bool>();
-        var visiting = new HashSet<FlowAfterRefDto>();
-        var waveMember = $"{settledTask.TaskKey}#{settledTask.RunCount}";
-        return subscriptions.Any(node => tasksByKey.TryGetValue(node.Id, out var wake) &&
-            wake.ArchivedAtMs is null &&
-            !(IsTerminal(wake) && wake.TriggerRunKey?.Split(',').Contains(waveMember, StringComparer.Ordinal) == true) &&
-            CanSatisfyAfter(node.When!.After!));
-
-        bool CanSatisfyAfter(IReadOnlyList<FlowAfterRefDto> dependencies) =>
-            HaveCompatibleOutcomes(dependencies) && dependencies.All(CanSatisfy);
-
-        bool CanSatisfy(FlowAfterRefDto dependency)
-        {
-            if (reachable.TryGetValue(dependency, out var known))
-                return known;
-            if (!visiting.Add(dependency))
-                return false;
-
-            var result = CanSatisfyCore(dependency);
-            visiting.Remove(dependency);
-            return reachable[dependency] = result;
-        }
-
-        bool CanSatisfyCore(FlowAfterRefDto dependency)
-        {
-            if (!nodesById.TryGetValue(dependency.Node, out var upstream) || upstream.Canceled ||
-                !tasksByKey.TryGetValue(dependency.Node, out var task) || task.ArchivedAtMs is not null)
-                return false;
-            if (FlowConstants.OutcomeMatchesCondition(task, dependency.On))
-                return true;
-            if (FlowConstants.IsRepeatingWatch(upstream) && FlowConstants.IsWatchPaused(task))
-                return false;
-            if (upstream.Do.Kind == "watch" && FlowConstants.WatchTimeoutSeconds(upstream.Do) is null)
-                return false;
-            if (task.Status is TaskRunStatus.Running or TaskRunStatus.Verifying)
-                return true;
-            if (IsTerminal(task) && !recurring.Contains(upstream.Id))
-                return false;
-
-            // A clock's final occurrence can already be armed even though the clock is exhausted.
-            if (!task.Ready && inactiveSources.Contains(upstream.Id))
-                return false;
-            return upstream.When?.After is not { } after || CanSatisfyAfter(after);
-        }
-
-        static bool IsTerminal(TaskDto task) =>
-            task.Status is TaskRunStatus.Done or TaskRunStatus.Failed or TaskRunStatus.Canceled;
-    }
-
-    private static bool HaveCompatibleOutcomes(IReadOnlyList<FlowAfterRefDto> dependencies)
-    {
-        if (dependencies.Count < 2)
-            return true;
-
-        var outcomesByNode = new Dictionary<string, FlowOutcome>(StringComparer.Ordinal);
-        foreach (var dependency in dependencies)
-        {
-            var condition = string.IsNullOrWhiteSpace(dependency.On) ? "ok" : dependency.On;
-            if (!FlowConstants.TryParseOutcome(condition, out var outcome))
-                continue;
-            if (outcomesByNode.TryGetValue(dependency.Node, out var previous) && previous != outcome)
-                return false;
-            outcomesByNode[dependency.Node] = outcome;
-        }
-        return true;
-    }
-
-    private static bool IsActiveLeadWakeNode(FlowNodeSpecDto node, string? leadSessionId) =>
-        !node.Canceled &&
-        node.Do is { Kind: "wake", Session: var target } &&
-        (string.Equals(target, "lead", StringComparison.Ordinal) ||
-         (!string.IsNullOrWhiteSpace(leadSessionId) && string.Equals(target, leadSessionId, StringComparison.Ordinal)));
-
     /// <summary>
     /// Computes node IDs eligible for background GC archiving:
     /// 1) One-shot nodes (`when.cron == null`) in terminal status (`Done`/`Failed`/`Canceled`) with NO non-terminal
@@ -332,7 +217,7 @@ internal static class TrackFlowReconciler
         return eligible;
     }
 
-    private static HashSet<string> BuildRecurringClosure(
+    internal static HashSet<string> BuildRecurringClosure(
         FlowSpecDto spec,
         Dictionary<string, List<string>> downstream,
         IReadOnlySet<string>? inactiveSources = null)
@@ -515,6 +400,7 @@ internal static class TrackFlowReconciler
         var nextReady = existing.Ready;
         var nextOutcome = existing.Outcome;
         var nextOutcomeSummary = existing.OutcomeSummary;
+        var startedAt = existing.StartedAtMs;
         long? finishedAt = existing.FinishedAtMs;
         string? statusDetail = existing.StatusDetail;
 
@@ -539,6 +425,7 @@ internal static class TrackFlowReconciler
             nextReady = isImmediate;
             nextOutcome = FlowOutcome.None;
             nextOutcomeSummary = null;
+            startedAt = null;
             finishedAt = null;
             statusDetail = null;
         }
@@ -564,6 +451,7 @@ internal static class TrackFlowReconciler
             Outcome = nextOutcome,
             OutcomeSummary = nextOutcomeSummary,
             StatusDetail = statusDetail,
+            StartedAtMs = startedAt,
             FinishedAtMs = finishedAt,
             ArchivedAtMs = null,
             UpdatedAtMs = nowMs

@@ -24,6 +24,7 @@ public sealed partial class TrackActor
     private async Task HydrateFlowCoreAsync(CancellationToken ct)
     {
         _flowSpec = TrackFlowParser.ParsePersisted(_track.FlowSpecJson, _track.FlowRev);
+        await RecoverClaimedJoinWakesCoreAsync().ConfigureAwait(false);
         _flowFileStore.EnsureSchemaMaterialized();
         await ProjectCommittedFlowFileCoreAsync(ct).ConfigureAwait(false);
     }
@@ -606,6 +607,7 @@ public sealed partial class TrackActor
                 SemanticVerdict = SemanticVerdict.None,
                 SemanticNote = null,
                 TriggerRunKey = waveKey,
+                StartedAtMs = null,
                 FinishedAtMs = null,
                 UpdatedAtMs = now
             };

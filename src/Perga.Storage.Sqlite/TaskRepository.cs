@@ -117,7 +117,7 @@ internal sealed class TaskRepository
                     "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE id = @Id AND archived_at_ms IS NULL);", new { Id = parentId }, tx, cancellationToken: ct)).ConfigureAwait(false))
                     await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey) with { TargetSessionId = parentId }, task.UpdatedAtMs, ct).ConfigureAwait(false);
             }
-            else if (child?.Parent is null || TaskSessionOwnership.OwnsSessionLifecycle(task))
+            else if (TaskSessionOwnership.DefaultsSettlementToLead(task, child?.Parent))
                 await TrackWakesRepository.EnqueueWakeOnceInternalAsync(conn, tx, TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey), task.UpdatedAtMs, ct).ConfigureAwait(false);
         }
 

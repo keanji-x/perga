@@ -8,6 +8,7 @@ internal sealed partial class InMemoryTrackStore : ITrackWakeStore
     private long _wakeOrdinal;
     public ITrackWakeStore TrackWakes => this;
     public TimeProvider WakeClock { get; set; } = TimeProvider.System;
+    public Action<string>? OnBeforeMarkWakeDropped { get; set; }
     private long NowMs() => WakeClock.GetUtcNow().ToUnixTimeMilliseconds();
     private void EnqueueWakeLocked(TrackWakeRequest request, bool once = false)
     {
@@ -47,7 +48,7 @@ internal sealed partial class InMemoryTrackStore : ITrackWakeStore
         lock (_gate)
         {
             var now = NowMs();
-            var expectedState = reason is TrackWakeReasons.SupersededByFlowWake or TrackWakeReasons.ObservedByParent
+            var expectedState = reason is TrackWakeReasons.SupersededByFlowWake or TrackWakeReasons.ClaimedByFlowJoin or TrackWakeReasons.ObservedByParent
                 ? TrackWakeStates.Pending : TrackWakeStates.Delivering;
             for (var i = 0; i < _trackWakes.Count; i++)
                 if (_trackWakes[i] is { } w && w.State == expectedState && batch.Any(b => b.Id == w.Id))
@@ -56,7 +57,11 @@ internal sealed partial class InMemoryTrackStore : ITrackWakeStore
         return Task.CompletedTask;
     }
     public Task MarkDoneAsync(IReadOnlyList<TrackWake> batch, string reason, string turnId, CancellationToken ct) => TransitionAsync(batch, TrackWakeStates.Done, reason, turnId);
-    public Task MarkDroppedAsync(IReadOnlyList<TrackWake> batch, string reason, string? turnId, CancellationToken ct) => TransitionAsync(batch, TrackWakeStates.Dropped, reason, turnId);
+    public Task MarkDroppedAsync(IReadOnlyList<TrackWake> batch, string reason, string? turnId, CancellationToken ct)
+    {
+        OnBeforeMarkWakeDropped?.Invoke(reason);
+        return TransitionAsync(batch, TrackWakeStates.Dropped, reason, turnId);
+    }
     public Task LinkTurnAsync(IReadOnlyList<TrackWake> batch, string turnId, CancellationToken ct) => TransitionAsync(batch, TrackWakeStates.Delivering, null, turnId);
     public Task<bool> CancelPendingWakeAsync(string trackId, string wakeId, CancellationToken ct)
     {

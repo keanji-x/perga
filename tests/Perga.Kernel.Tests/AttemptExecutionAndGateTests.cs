@@ -51,7 +51,7 @@ public sealed class AttemptExecutionAndGateTests
     }
 
     [Fact]
-    public async Task TaskDone_RunsAfterWorkerDoneCmdJsonMerge_RunsGate_UnblocksDependent_AndWakesLead()
+    public async Task TaskDone_RunsAfterWorkerDoneCmdJsonMerge_RunsGate_AndHandsOffToDependent()
     {
         await using var ctx = new KernelTestContext();
         ctx.Kernel.Templates.RegisterTemplate(
@@ -138,13 +138,17 @@ public sealed class AttemptExecutionAndGateTests
         Assert.Contains("All tests passed!", firstGateStep.GetProperty("stdout").GetString());
         Assert.Contains("All tests passed!", firstGateStep.GetProperty("outputTail").GetString());
 
-        // Verify LeadSessionId was woken!
-        Assert.True(ctx.Store.GetTurnsForSession(leadId).Count > leadTurnsBefore);
-
-        // Verify dependent step-2-audit automatically started!
+        Assert.Equal(leadTurnsBefore, ctx.Store.GetTurnsForSession(leadId).Count);
         var tasksAfter = await ctx.Kernel.ListTasksAsync(trackId);
         var step2After = tasksAfter.Single(t => t.TaskKey == "step-2-audit");
         Assert.Equal(TaskRunStatus.Running, step2After.Status);
+
+        await ctx.Kernel.CompleteTaskDoneAsync(trackId, step2After.SessionId!);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId);
+
+        var wake = Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, default));
+        Assert.Equal(TrackWakeRequests.TaskSettledKey(step2After.Id, step2After.RunCount), wake.CoalesceKey);
+        Assert.Equal(leadTurnsBefore + 1, ctx.Store.GetTurnsForSession(leadId).Count);
     }
 
     [Theory]

@@ -959,7 +959,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                     if (_sessions.TryGetValue(parentId, out var parent) && parent.ArchivedAtMs is null)
                         EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey) with { TargetSessionId = parentId }, once: true);
                 }
-                else if (child?.ParentSessionId is null || TaskSessionOwnership.OwnsSessionLifecycle(task))
+                else if (TaskSessionOwnership.DefaultsSettlementToLead(task, child?.ParentSessionId))
                     EnqueueWakeLocked(TrackWakeRequests.TaskSettled(task, wakePrompt, wakeCoalesceKey), once: true);
             }
 

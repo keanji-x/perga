@@ -649,7 +649,8 @@ public sealed partial class TrackFlowTests
         await ctx.Kernel.CompleteTaskDoneAsync(trackId, worker.Session.Id, outcome: FlowOutcome.Attention);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
 
-        var wake = await ReadTaskWakeAsync(ctx, worker.Task);
+        var wake = Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, default));
+        Assert.Equal(TrackWakeRequests.TaskSettledKey(worker.Task.Id, worker.Task.RunCount), wake.CoalesceKey);
         Assert.Equal(TrackWakeStates.Done, wake.State);
         Assert.Equal(TrackWakeReasons.Delivered, wake.Reason);
         Assert.Equal(1, wake.Attempts);
