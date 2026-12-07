@@ -67,7 +67,6 @@ function imageRefusal(code: "attachments_unsupported" | "attachment_unavailable"
 const DEFAULT_COMPACT_GRACE_MS = 2_000;
 const DEFAULT_COMPACT_TIMEOUT_MS = 120_000;
 const COMPACT_TIMEOUT_RPC_CODE = -32012;
-const COMPACT_UNCONFIRMED_RPC_CODE = -32013;
 const DEFAULT_PROBE_TIMEOUT_MS = 30_000;
 
 export class OarBridgeServer {
@@ -89,7 +88,6 @@ export class OarBridgeServer {
   private _slashCompactAdvertised = false;
   private _availableCommandsObserved = false;
   private _commandsWaiters: Array<() => void> = [];
-  private _minFreshContextUsageSeq: number | null = null;
   private _disposed = false;
   private _shellEnvironment = new AbortController();
 
@@ -344,7 +342,6 @@ export class OarBridgeServer {
     this._closeMcpProxy = preparedMcp.close;
     this._slashCompactAdvertised = false;
     this._availableCommandsObserved = false;
-    this._minFreshContextUsageSeq = null;
 
     this.attachSessionListeners(session);
 
@@ -509,7 +506,7 @@ export class OarBridgeServer {
       }
 
       case "usage": {
-        const usage = this.readCurrentUsagePayload(session);
+        const usage = buildUsagePayload(session);
         if (usage) {
           this.emitEvent({ kind: "context_usage", usage });
         }
@@ -594,12 +591,12 @@ export class OarBridgeServer {
           message: outcome.reason,
           isRetryable: outcome.code === "busy",
           beforePrompt: true,
-          usage: this.readCurrentUsagePayload(session),
+          usage: buildUsagePayload(session),
         };
       }
 
       const settled = await awaitTurnEnd(session, outcome.seq, inputId);
-      const usage = this.readCurrentUsagePayload(session);
+      const usage = buildUsagePayload(session);
 
       if (settled.kind === "completed") {
         return {
@@ -724,37 +721,20 @@ export class OarBridgeServer {
     // Path 1: OAR native session.compact() (Codex, OpenCode v2, Claude, Grok, Qoder, etc.)
     if (typeof session.compact === "function") {
       const outcome = await session.compact({ timeoutMs });
+      const usage = buildUsagePayload(session);
       if (outcome.kind === "completed") {
-        // OAR's contextUsage() retains the last pre-compaction reading when no fresh usage event
-        // arrives from compaction. Turn-based runtimes (e.g. Codex) emit post-compaction usage at or
-        // after outcome.frame, whereas native_response-settled runtimes (e.g. Factory droid) read fresh
-        // post-compaction context stats after the compact RPC answer and immediately before stamping
-        // outcome.frame (still strictly after outcome.request).
-        const settledByNativeResponse =
-          outcome.request.body.kind === "compact" && outcome.request.body.settledBy === "native_response";
-        const minFreshSeq = settledByNativeResponse ? outcome.request.seq + 1 : outcome.frame.seq;
-        const hasFreshContextUsage = this.hasFreshContextUsageSince(session, minFreshSeq);
-        // Gate subsequent turns until a fresh root context usage frame arrives after this compaction.
-        this._minFreshContextUsageSeq = hasFreshContextUsage ? null : outcome.frame.seq + 1;
         return {
           completed: true,
           mode: "native",
           summary: "Context compacted.",
-          usageFresh: hasFreshContextUsage,
-          usage: hasFreshContextUsage ? buildUsagePayload(session) : null,
+          usage,
         };
       }
       if (outcome.kind === "aborted") {
         throw rpcError(-32011, "Native compaction was aborted.");
       }
-      if (outcome.kind === "unconfirmed") {
-        throw rpcError(
-          outcome.code === "timeout" ? COMPACT_TIMEOUT_RPC_CODE : COMPACT_UNCONFIRMED_RPC_CODE,
-          outcome.reason,
-        );
-      }
-      if (outcome.kind === "rejected" && (outcome.code === "runtime_exited" || outcome.code === "session_released")) {
-        throw rpcError(COMPACT_UNCONFIRMED_RPC_CODE, outcome.reason);
+      if (outcome.kind === "unconfirmed" && outcome.code === "timeout") {
+        throw rpcError(COMPACT_TIMEOUT_RPC_CODE, outcome.reason);
       }
       const reason = "reason" in outcome && typeof outcome.reason === "string"
         ? outcome.reason
@@ -780,30 +760,8 @@ export class OarBridgeServer {
       completed: true,
       mode: "slash_command",
       summary: text,
-      usageFresh: true,
-      usage: turn.usage ?? this.readCurrentUsagePayload(session),
+      usage: turn.usage ?? buildUsagePayload(session),
     };
-  }
-
-  private hasFreshContextUsageSince(session: Session, minSeq: number): boolean {
-    const records = typeof session.records === "function" ? session.records() : [];
-    return records.some((record) =>
-      record.seq >= minSeq &&
-      record.sessionId === session.id &&
-      record.kind === "frame" &&
-      record.agentPath.length === 0 &&
-      record.body.events.some((event) => event.kind === "usage" && event.usage.context !== undefined),
-    );
-  }
-
-  private readCurrentUsagePayload(session: Session): ReturnType<typeof buildUsagePayload> {
-    if (this._minFreshContextUsageSeq !== null) {
-      if (!this.hasFreshContextUsageSince(session, this._minFreshContextUsageSeq)) {
-        return null;
-      }
-      this._minFreshContextUsageSeq = null;
-    }
-    return buildUsagePayload(session);
   }
 
   private async runPromptTurnWithTimeout(

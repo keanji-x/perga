@@ -106,25 +106,11 @@ public sealed class MainMigrationUpgradeTests
             Assert.Equal(250, await connection.ExecuteScalarAsync<int>("SELECT json_extract(usage_json, '$.inputTokens') FROM session_turns WHERE id = 'turn';"));
             Assert.Equal("{\"id\":\"session\",\"model\":\"model\",\"contextUsage\":null}",
                 await connection.ExecuteScalarAsync<string>("SELECT payload_json FROM events WHERE id = 17;"));
-            Assert.Equal(
-                new[]
-                {
-                    "context_usage_at_ms",
-                    "context_usage_epoch",
-                    "context_usage_model",
-                    "context_usage_native_thread_id",
-                    "context_usage_provider",
-                    "context_usage_reasoning_effort",
-                    "context_used_tokens",
-                    "context_window_tokens"
-                },
+            Assert.Equal(new[] { "context_usage_at_ms", "context_used_tokens", "context_window_tokens" },
                 await connection.QueryAsync<string>("SELECT name FROM pragma_table_info('agent_sessions') WHERE name LIKE 'context_%' ORDER BY name;"));
             Assert.Equal(1, await connection.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM agent_sessions WHERE id = 'session' AND context_used_tokens IS NULL
-                    AND context_window_tokens IS NULL AND context_usage_at_ms IS NULL
-                    AND context_usage_provider IS NULL AND context_usage_native_thread_id IS NULL
-                    AND context_usage_model IS NULL AND context_usage_reasoning_effort IS NULL
-                    AND context_usage_epoch IS NULL;
+                    AND context_window_tokens IS NULL AND context_usage_at_ms IS NULL;
                 """));
         }
         finally { SqliteConnection.ClearAllPools(); directory.Delete(recursive: true); }

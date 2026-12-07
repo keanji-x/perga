@@ -192,25 +192,9 @@ public sealed partial class TrackActor
                 return;
             }
 
-            foreach (var flowTask in _tasks.Where(task =>
-                task.Kind is "flow_track" or "flow_compact" or "flow_mail" &&
-                FlowConstants.IsFlowTask(task) &&
-                task is { Status: TaskRunStatus.Running, ArchivedAtMs: null } &&
-                !HasActiveRun(task.Id)).ToArray())
-            {
-                switch (flowTask.Kind)
-                {
-                    case "flow_track":
-                        await actor.StartFlowTrackRunCoreAsync(flowTask, ct).ConfigureAwait(false);
-                        break;
-                    case "flow_compact":
-                        await actor.StartFlowCompactRunCoreAsync(flowTask, ct).ConfigureAwait(false);
-                        break;
-                    case "flow_mail":
-                        await actor.StartFlowMailRunCoreAsync(flowTask, ct).ConfigureAwait(false);
-                        break;
-                }
-            }
+            foreach (var spawn in _tasks.Where(task => task.Kind == "flow_track" && FlowConstants.IsFlowTask(task) &&
+                task is { Status: TaskRunStatus.Running, ArchivedAtMs: null } && !HasActiveRun(task.Id)).ToArray())
+                await actor.StartFlowTrackRunCoreAsync(spawn, ct).ConfigureAwait(false);
 
             MountedWorkspace? mounted = null;
             if (actor.WorkspaceReady && !HasCanceledRunStillSettling())
@@ -235,18 +219,6 @@ public sealed partial class TrackActor
                     if (task.Kind == "flow_track" && FlowConstants.IsFlowTask(task))
                     {
                         await actor.StartFlowTrackRunCoreAsync(task, ct).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    if (task.Kind == "flow_compact" && FlowConstants.IsFlowTask(task))
-                    {
-                        await actor.StartFlowCompactRunCoreAsync(task, ct).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    if (task.Kind == "flow_mail" && FlowConstants.IsFlowTask(task))
-                    {
-                        await actor.StartFlowMailRunCoreAsync(task, ct).ConfigureAwait(false);
                         continue;
                     }
 
@@ -456,7 +428,7 @@ public sealed partial class TrackActor
                         UpdatedAtMs = now
                     } : previousSession with
                     {
-                        Status = "idle", NativeThreadId = null, ContextUsage = null, ContextUsageBinding = null,
+                        Status = "idle", NativeThreadId = null, ContextUsage = null,
                         Provider = isFlowFreshEpoch ? workerProvider : previousSession.Provider,
                         Model = isFlowFreshEpoch ? (route.Model ?? actor.ResolveTaskWorkerModelCore(workerProvider)) : previousSession.Model,
                         ReasoningEffort = isFlowFreshEpoch ? ReadTaskReasoningEffort(task) : (ReadTaskReasoningEffort(task) ?? previousSession.ReasoningEffort),
@@ -1150,7 +1122,7 @@ public sealed partial class TrackActor
             if (active.SessionId is not { } sessionId)
             {
                 if (active.Execution is { } execution)
-                    await execution.WaitAsync(active.CancelWaitTimeout ?? actor._options.SessionStartupTimeout).ConfigureAwait(false);
+                    await execution.WaitAsync(actor._options.SessionStartupTimeout).ConfigureAwait(false);
                 return;
             }
             try
@@ -1316,8 +1288,7 @@ public sealed partial class TrackActor
             string taskId,
             int runCount,
             string? sessionId,
-            CancellationTokenSource cts,
-            TimeSpan? cancelWaitTimeout = null)
+            CancellationTokenSource cts)
         {
             public string TaskId { get; } = taskId;
             public Task? Execution { get; set; }
@@ -1325,7 +1296,6 @@ public sealed partial class TrackActor
             public string? SessionId { get; } = sessionId;
             public CancellationTokenSource Cts { get; } = cts;
             public CancellationToken Token { get; } = cts.Token;
-            public TimeSpan? CancelWaitTimeout { get; } = cancelWaitTimeout;
             public bool Paused { get; private set; }
             public bool VerificationWriteFailed { get; set; }
             public void SetPaused(bool paused) => Paused = paused;

@@ -217,7 +217,6 @@ public sealed partial class TrackActor
                 ConfigVersion = configChanged ? checked(session.ConfigVersion + 1) : session.ConfigVersion,
                 NativeThreadId = providerChanged ? null : session.NativeThreadId,
                 ContextUsage = modelChanged ? null : session.ContextUsage,
-                ContextUsageBinding = modelChanged ? null : session.ContextUsageBinding,
                 UpdatedAtMs = NowMs()
             };
             ct.ThrowIfCancellationRequested();

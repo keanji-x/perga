@@ -35,16 +35,6 @@ public static class TrackFlowParser
         "executionTargetId", "provider", "model", "reasoningEffort", "permissionMode"
     };
 
-    private static readonly HashSet<string> CompactDoProperties = new(StringComparer.Ordinal)
-    {
-        "kind", "trackId", "minIdle", "minContextUsageRatio"
-    };
-
-    private static readonly HashSet<string> MailDoProperties = new(StringComparer.Ordinal)
-    {
-        "kind", "toTrackId", "summary", "body"
-    };
-
     private static readonly HashSet<string> AllowedSources = new(StringComparer.Ordinal)
     {
         "agent", "user", "template"
@@ -57,7 +47,7 @@ public static class TrackFlowParser
 
     private static readonly HashSet<string> AllowedDoKinds = new(StringComparer.Ordinal)
     {
-        "run", "wake", "watch", "track", "compact", "mail"
+        "run", "wake", "watch", "track"
     };
 
     public static (FlowSpecDto? Spec, IReadOnlyList<FlowValidationErrorDto> Errors) Parse(string rawJson)
@@ -272,7 +262,7 @@ public static class TrackFlowParser
             errors.Add(new FlowValidationErrorDto(
                 $"{path}.do",
                 "Node is missing required 'do' object.",
-                """Add "do": { "kind": "run" | "wake" | "watch" | "track" | "compact" | "mail", ... }."""));
+                """Add "do": { "kind": "run" | "wake" | "watch" | "track", ... }."""));
         }
         else
         {
@@ -492,13 +482,7 @@ public static class TrackFlowParser
         }
 
         var kind = ReadOptionalString(doEl, "kind", $"{path}.kind", errors);
-        var allowedProperties = kind switch
-        {
-            "track" => TrackDoProperties,
-            "compact" => CompactDoProperties,
-            "mail" => MailDoProperties,
-            _ => DoProperties
-        };
+        var allowedProperties = kind == "track" ? TrackDoProperties : DoProperties;
         foreach (var prop in doEl.EnumerateObject())
         {
             if (!allowedProperties.Contains(prop.Name))
@@ -515,16 +499,12 @@ public static class TrackFlowParser
             errors.Add(new FlowValidationErrorDto(
                 $"{path}.kind",
                 $"Invalid or missing 'do.kind' ('{kind ?? ""}').",
-                """Set "do": { "kind": "run" | "wake" | "watch" | "track" | "compact" | "mail", ... }."""));
+                """Set "do": { "kind": "run" | "wake" | "watch" | "track", ... }."""));
             return null;
         }
 
         if (kind == "track")
             return ParseTrackDo(doEl, path, errors);
-        if (kind == "compact")
-            return ParseCompactDo(doEl, path, errors);
-        if (kind == "mail")
-            return ParseMailDo(doEl, path, errors);
 
         var session = ReadOptionalString(doEl, "session", $"{path}.session", errors);
         var role = ReadOptionalString(doEl, "role", $"{path}.role", errors);
@@ -626,50 +606,6 @@ public static class TrackFlowParser
             Cwd: ReadString("cwd"),
             WorkspaceDriver: ReadString("workspaceDriver"),
             ExecutionTargetId: ReadString("executionTargetId"));
-        FlowSyntax.ValidateActionOptions(action, path, errors);
-        return action;
-    }
-
-    private static FlowDoSpecDto ParseCompactDo(JsonElement doEl, string path, List<FlowValidationErrorDto> errors)
-    {
-        var trackId = ReadOptionalString(doEl, "trackId", $"{path}.trackId", errors, allowNull: false)?.Trim();
-        var minIdle = ReadOptionalString(doEl, "minIdle", $"{path}.minIdle", errors, allowNull: false);
-        double? minContextUsageRatio = null;
-        if (doEl.TryGetProperty("minContextUsageRatio", out var ratioEl))
-        {
-            if (ratioEl.ValueKind != JsonValueKind.Number || !ratioEl.TryGetDouble(out var parsed))
-            {
-                errors.Add(new FlowValidationErrorDto(
-                    $"{path}.minContextUsageRatio",
-                    "'minContextUsageRatio' must be a number in (0, 1].",
-                    "Use a ratio in (0, 1], such as 0.7 for 70%."));
-            }
-            else
-            {
-                minContextUsageRatio = parsed;
-            }
-        }
-
-        var action = new FlowDoSpecDto(
-            "compact",
-            TrackId: trackId,
-            MinIdle: minIdle,
-            MinContextUsageRatio: minContextUsageRatio);
-        FlowSyntax.ValidateActionOptions(action, path, errors);
-        return action;
-    }
-
-    private static FlowDoSpecDto ParseMailDo(JsonElement doEl, string path, List<FlowValidationErrorDto> errors)
-    {
-        var toTrackId = ReadOptionalString(doEl, "toTrackId", $"{path}.toTrackId", errors, allowNull: false)?.Trim();
-        var summary = ReadOptionalString(doEl, "summary", $"{path}.summary", errors, allowNull: false);
-        var body = ReadOptionalString(doEl, "body", $"{path}.body", errors, allowNull: false);
-
-        var action = new FlowDoSpecDto(
-            "mail",
-            ToTrackId: toTrackId,
-            Summary: summary,
-            Body: body);
         FlowSyntax.ValidateActionOptions(action, path, errors);
         return action;
     }
@@ -850,8 +786,8 @@ public static class TrackFlowParser
             """Use "when": { "after": [...] }.""",
         "cron" or "at" or "schedule" or "tz" or "timezone" =>
             """Use "when": { "cron": "..." } or "when": { "at": "..." }.""",
-        "kind" or "cmd" or "command" or "prompt" or "role" or "access" or "model" or "provider" or "gate" or "session" or "prchecks" or "permissionmode" or "reasoningeffort" or "trackid" or "totrackid" or "minidle" or "mincontextusageratio" or "summary" or "body" =>
-            """Move execution fields inside "do": { "kind": "run" | "wake" | "watch" | "track" | "compact" | "mail", ... }.""",
+        "kind" or "cmd" or "command" or "prompt" or "role" or "access" or "model" or "provider" or "gate" or "session" or "prchecks" or "permissionmode" or "reasoningeffort" =>
+            """Move execution fields inside "do": { "kind": "run" | "wake" | "watch" | "track", ... }.""",
         _ => "Allowed node fields: id, title, source, when, do, canceled."
     };
 }

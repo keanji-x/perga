@@ -31,7 +31,7 @@ internal sealed class BootRecoveryRepository
                                   SELECT 1 FROM tasks task
                                   WHERE task.track_id = tr.id
                                     AND task.status IN ('running', 'verifying')
-                                    AND task.kind NOT IN ('flow_watch', 'flow_track', 'flow_compact', 'flow_mail')
+                                    AND task.kind NOT IN ('flow_watch', 'flow_track')
                               )
                               OR EXISTS (
                                   SELECT 1 FROM session_turns t
@@ -78,7 +78,7 @@ internal sealed class BootRecoveryRepository
                             outcome_summary = CASE WHEN block_id = 'flow:' || task_key AND json_type(context_json, '$.flowNode') IS 'true' THEN 'The host stopped during this task.' ELSE outcome_summary END,
                             finished_at_ms = COALESCE(finished_at_ms, @NowMs),
                             updated_at_ms = @NowMs
-                        WHERE status IN ('running', 'verifying') AND kind NOT IN ('flow_watch', 'flow_track', 'flow_compact', 'flow_mail');
+                        WHERE status IN ('running', 'verifying') AND kind NOT IN ('flow_watch', 'flow_track');
                         """,
                         new { NowMs = nowMs },
                         transaction: tx,
@@ -101,72 +101,12 @@ internal sealed class BootRecoveryRepository
                         transaction: tx,
                         cancellationToken: innerCt)).ConfigureAwait(false);
 
-                // Reconcile interrupted flow_compact tasks in 'compacting' phase atomically before
-                // marking compacting sessions as 'unknown':
-                // - Child still 'compacting'/'unknown' => compaction may have started; promote parent to 'awaiting_recovery'.
-                // - Child already recorded the keyed native_compact turn or advanced epoch => keep 'compacting' to settle ok.
-                // - Child still 'idle' without keyed compact turn => crash happened before child entered 'compacting'
-                //   and before provider dispatch; reset parent to 'pending_start' so BootReconciler retries cleanly.
-                await conn.ExecuteAsync(
-                    new CommandDefinition(
-                        """
-                        UPDATE tasks
-                        SET meta_json = CASE
-                                WHEN EXISTS (
-                                    SELECT 1 FROM agent_sessions s
-                                    WHERE s.id = json_extract(tasks.meta_json, '$.targetSessionId')
-                                      AND LOWER(s.status) IN ('compacting', 'unknown')
-                                ) THEN json_set(
-                                    meta_json,
-                                    '$.phase', 'awaiting_recovery',
-                                    '$.detail', 'Host restarted during compaction. Waiting for target session recovery.'
-                                )
-                                WHEN EXISTS (
-                                    SELECT 1 FROM agent_sessions s
-                                    WHERE s.id = json_extract(tasks.meta_json, '$.targetSessionId')
-                                      AND s.epoch > CAST(json_extract(tasks.meta_json, '$.targetEpoch') AS INTEGER)
-                                ) OR (
-                                    json_extract(tasks.meta_json, '$.compactKey') IS NOT NULL
-                                    AND EXISTS (
-                                        SELECT 1 FROM session_turns t
-                                        WHERE t.session_id = json_extract(tasks.meta_json, '$.targetSessionId')
-                                          AND t.epoch = CAST(json_extract(tasks.meta_json, '$.targetEpoch') AS INTEGER)
-                                          AND LOWER(t.status) = 'completed'
-                                          AND json_extract(t.input_json, '$.kind') = 'native_compact'
-                                          AND json_extract(t.input_json, '$.flowCompactKey') = json_extract(tasks.meta_json, '$.compactKey')
-                                    )
-                                ) THEN meta_json
-                                ELSE json_set(meta_json, '$.phase', 'pending_start')
-                            END,
-                            status_detail = CASE
-                                WHEN EXISTS (
-                                    SELECT 1 FROM agent_sessions s
-                                    WHERE s.id = json_extract(tasks.meta_json, '$.targetSessionId')
-                                      AND LOWER(s.status) IN ('compacting', 'unknown')
-                                ) THEN 'Host restarted during compaction. Waiting for target session recovery.'
-                                ELSE status_detail
-                            END,
-                            updated_at_ms = @NowMs
-                        WHERE kind = 'flow_compact'
-                          AND status = 'running'
-                          AND json_extract(meta_json, '$.phase') = 'compacting'
-                          AND json_extract(meta_json, '$.targetSessionId') IS NOT NULL;
-                        """,
-                        new { NowMs = nowMs },
-                        transaction: tx,
-                        cancellationToken: innerCt)).ConfigureAwait(false);
-
                 await conn.ExecuteAsync(
                     new CommandDefinition(
                         """
                         UPDATE agent_sessions
                         SET status = 'unknown', unknown_reason = 'host_restarted',
                             unknown_turn_id = (SELECT id FROM session_turns WHERE session_id = agent_sessions.id ORDER BY turn_index DESC LIMIT 1),
-                            context_usage_provider = NULL,
-                            context_usage_native_thread_id = NULL,
-                            context_usage_model = NULL,
-                            context_usage_reasoning_effort = NULL,
-                            context_usage_epoch = NULL,
                             updated_at_ms = @NowMs
                         WHERE LOWER(status) IN ('running', 'verifying', 'stopping', 'compacting');
                         """,

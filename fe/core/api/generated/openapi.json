@@ -2086,16 +2086,6 @@
           "id": {
             "type": "string"
           },
-          "mailId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "model": {
             "anyOf": [
               {
@@ -2134,16 +2124,6 @@
           },
           "status": {
             "type": "string"
-          },
-          "targetTrackId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "title": {
             "type": "string"
@@ -2435,46 +2415,6 @@
               }
             ]
           },
-          "mailId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "mailSummary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "minContextUsageRatio": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "minIdle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "model": {
             "anyOf": [
               {
@@ -2591,16 +2531,6 @@
             "type": "string"
           },
           "targetSession": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "targetTrackId": {
             "anyOf": [
               {
                 "type": "string"
