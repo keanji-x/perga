@@ -27,7 +27,7 @@ public sealed partial class TrackActor
             // The action (including the prompt) must replay unchanged if the host stops before settlement.
             if (task.Status != TaskRunStatus.Running)
             {
-                var node = _flowSpec.Nodes.First(n => n.Id == task.TaskKey);
+                var node = GetLiveFlowSpecCore().Nodes.First(n => n.Id == task.TaskKey);
                 var action = FlowTrackAction.Interpolate(node, InterpolateFlowTextCore);
                 var now = NowMs();
                 running = task with
@@ -124,7 +124,7 @@ public sealed partial class TrackActor
 
     private async Task<bool> StartFlowWakeRunCoreAsync(TaskDto task, CancellationToken ct)
     {
-        var node = _flowSpec.Nodes.FirstOrDefault(n => string.Equals(n.Id, task.TaskKey, StringComparison.Ordinal));
+        var node = GetLiveFlowSpecCore().Nodes.FirstOrDefault(n => string.Equals(n.Id, task.TaskKey, StringComparison.Ordinal));
         var targetSpec = node?.Do.Session;
         var targetSessionId = string.Equals(targetSpec, "lead", StringComparison.Ordinal)
             ? _track.LeadSessionId
@@ -288,7 +288,7 @@ public sealed partial class TrackActor
 
     private async Task<bool> StartFlowWatchRunCoreAsync(TaskDto task, MountedWorkspace mounted, CancellationToken ct)
     {
-        var node = _flowSpec.Nodes.FirstOrDefault(n => string.Equals(n.Id, task.TaskKey, StringComparison.Ordinal));
+        var node = GetLiveFlowSpecCore().Nodes.FirstOrDefault(n => string.Equals(n.Id, task.TaskKey, StringComparison.Ordinal));
         if (node is null)
         {
             return false;
@@ -679,7 +679,7 @@ public sealed partial class TrackActor
                 FinishedAtMs = now,
                 UpdatedAtMs = now
             };
-            var wakePrompt = !TrackFlowReconciler.HasMatchingDownstreamNode(_flowSpec, settled)
+            var wakePrompt = !TrackFlowReconciler.HasMatchingDownstreamNode(GetLiveFlowSpecCore(), settled)
                 ? $"Flow watch node '{settled.TaskKey}' settled as {FlowConstants.FormatOutcome(outcome)}: {summary}"
                 : null;
             await _taskCoordinator.PersistAndEmitTaskSettlementCoreAsync(settled, now, CancellationToken.None, wakePrompt: wakePrompt, suppressDefaultWake: wakePrompt is null)
@@ -725,7 +725,11 @@ public sealed partial class TrackActor
 
     private async Task<IReadOnlyCollection<string>?> GetDeferredLeadWakeIdsCoreAsync(string sessionId)
     {
-        if (sessionId != _track.LeadSessionId || !TrackFlowReconciler.HasActiveLeadWakeNode(_flowSpec, sessionId))
+        if (sessionId != _track.LeadSessionId)
+            return null;
+        var tasks = _taskCoordinator.Snapshot();
+        var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+        if (!TrackFlowReconciler.HasActiveLeadWakeNode(liveSpec, sessionId))
             return null;
 
         var wakes = await _store.TrackWakes.ListAsync(TrackId, CancellationToken.None).ConfigureAwait(false);
@@ -733,7 +737,6 @@ public sealed partial class TrackActor
         if (pending.Length == 0)
             return null;
 
-        var tasks = _taskCoordinator.Snapshot();
         var activeById = tasks.Where(task => task.ArchivedAtMs is null).ToDictionary(task => task.Id, StringComparer.Ordinal);
         var schedules = await ListTrackSchedulesSafeCoreAsync(CancellationToken.None).ConfigureAwait(false);
         var excluded = new List<string>();
@@ -744,7 +747,7 @@ public sealed partial class TrackActor
             if (parts is ["task", var taskId, var run] &&
                 int.TryParse(run, NumberStyles.None, CultureInfo.InvariantCulture, out var runCount) &&
                 activeById.TryGetValue(taskId, out var task) && task.RunCount == runCount &&
-                TrackFlowReconciler.HasPendingExplicitLeadWake(_flowSpec, tasks, task, sessionId, schedules))
+                TrackFlowReconciler.HasPendingExplicitLeadWake(liveSpec, tasks, task, sessionId, schedules))
                 excluded.Add(wake.Id);
         }
         return excluded;

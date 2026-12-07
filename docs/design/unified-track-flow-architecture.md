@@ -42,7 +42,7 @@ PR #112 已将底层理顺为单向 `Task -> SessionId` 并退役了 `TaskAttemp
 │  · TrackFlowReconciler：全图校验（无环/防误删活跃节点/模型路由锁/cron），  │
 │    在单 SQLite 事务内落盘 flow_spec_json + flow_rev++，单向驱动：         │
 │      TaskGraphScheduler（outcome + 活跃租约）+ 纯时钟触发器 + Watch 探针  │
-│  · Background GC：终结且无未完成下游的一次性节点自动归档并清理出 flow.json │
+│  · Background GC：终结且无未完成下游的一次性节点自动归档，下次提交再清理 │
 │  · Template 包（template.perga.js）：低频复用规则 + Report 骨架 + View 锁 │
 └───────────────────┬─────────────────────────────────────────────────────┘
                     │ 纯只读实时投影 GET /api/v1/tracks/{id}/views
@@ -73,10 +73,10 @@ PR #112 已将底层理顺为单向 `Task -> SessionId` 并退役了 `TaskAttemp
 - **防误删与显式 `canceled`**：
   - 任何**尚未终结的节点**（`pending` / `running` / `verifying` / `waiting`）或**活跃周期规则（`cron`）**，**禁止直接从 `flow.json` 删掉**——若 `flow_commit` 发现活跃节点缺失，直接拒绝提交，防止 AI 编辑漏行误杀正在跑的工作。
   - 意图取消必须显式设置 `"canceled": true` 并 `flow_commit`（内核中止活跃 Run / 停用触发器）。
-- **后台自动 GC（根治膨胀 + 绝不覆盖草稿）**：
-  - **GC 条件**：一次性节点已处于终态（`done` / `failed` / `canceled`）**且**当前 `flow.json` 中没有任何非终态下游依赖它；或周期节点已被显式标为 `canceled: true` 且无活跃 Run。
-  - **归档不丢历史**：GC 时在 SQLite `tasks` 表打上 `archived_at_ms` 标记（历史摘要、结论、Session 外键永久保留，UI 折叠区可查），同时从 `tracks.flow_spec_json` 中移除该节点。
-  - **草稿安全门禁**：内核记录每次写盘 `flow.json` 的内容 hash（`flow_file_sha256`）。后台 GC 仅在磁盘文件未被改脏（当前磁盘 hash == `flow_file_sha256`）时写回精简后的 `flow.json`；若 Lead 正在改草稿，后台不动磁盘，留到下次 `flow_commit` 顺带完成归档清理。
+- **后台归档与提交时裁剪**：
+  - **GC 条件**：一次性节点已处于终态（`done` / `failed` / `canceled`）**且**当前运行图中没有任何非终态下游依赖它；或周期节点已被显式标为 `canceled: true` 且无活跃 Run。
+  - **归档不丢历史**：GC 时在 SQLite `tasks` 表打上 `archived_at_ms` 标记（历史摘要、结论、Session 外键永久保留，UI 折叠区可查），在同一事务中取消相应的活跃时钟并发出任务更新事件。运行图和读取结果从任务状态识别已归档节点。
+  - **提交时裁剪**：归档保留 `tracks.flow_spec_json`、`flowRev` 和磁盘 `flow.json`。下一次成功的 `flow_commit` 以运行图为基准，忽略全量 JSON 中原样保留的归档节点，并在提交新版本时清理持久化图。磁盘投影继续用 `flow_file_sha256` 保护更新的草稿。
 - **消除双份 Spec**：
   - `track_schedules` 降级为纯**触发时钟表**（仅维护 `node_key` / `next_fire_at_ms` / `last_fired_at_ms` / `fired_count` / `state`），不再存储第二份 `title`/`prompt`/`cron_expr`；
   - 模板注入的节点在 `flow.json` 中保留 `${inputs.*}` 占位符，触发和投影时动态插值，避免 `template_update_inputs` 与 Lead 抢写文件。
@@ -178,7 +178,7 @@ PR #112 已将底层理顺为单向 `Task -> SessionId` 并退役了 `TaskAttemp
   ]
 }
 ```
-> 整条链跑完结算后，后台 GC 自动将这 5 个已完成节点归档进 SQLite（`archived_at_ms`），`flow.json` 恢复干净，准备迎接下一轮编排。
+> 整条链跑完结算后，后台 GC 自动将这 5 个已完成节点归档进 SQLite（`archived_at_ms`）。下一次提交时会从 `flow.json` 清掉这些节点。
 
 #### 示例 B：长期 OKR 周期巡检 + 越界自动归因（常驻不膨胀）
 ```json
@@ -253,7 +253,7 @@ ALTER TABLE track_schedules ADD COLUMN node_key TEXT;
 
 | PR | 范围 | 独立验收 |
 |---|---|---|
-| **PR 1：统一 Flow 底座 + `watch` + 会话复用 + 只读 `builtin:flow`** | • 迁移 `0025_track_flow.sql`；<br>• `{DataDir}/tracks/{trackId}/flow.json` 托管 + `flow_commit({dryRun, expectedFlowRev})` + 防误删活跃节点（取消须显式 `canceled: true`）+ 后台安全 GC（`archived_at_ms` + hash 保护不覆写草稿）；<br>• `TrackFlowReconciler`（`when: after/cron/at` × `do: run/wake/watch`，含 `prChecks` 与 `cmd` 探针、`outcome: ok/attention/blocked`）；<br>• 拆开活跃租约与历史外键（解除 `task_finished` 永久封存 + 复用原 `NativeThreadId` 不清上下文）；<br>• Codex/OAR 本地 `perga` MCP 免审批；<br>• `GET /views` 透出 `flow` + 前端纯只读出版物级 `builtin:flow`（含多行均衡周期卡片，并彻底移除 Report 编辑/`Dispatch Worker`/节点取消按钮）。 | 1) 误删活跃节点被 `flow_commit` 拦截，显式 `canceled: true` 正常取消；<br>2) 终结孤立链由后台自动 GC 归档并清理 `flow.json`（不覆写脏草稿）；<br>3) 端到端跑通 `fix -> watch(prChecks) -> attention(fix-ci) / ok(recheck 复用原会话) -> wake(lead)`；<br>4) 跑通 `cron -> cmd(attention) -> triage` 跨波次幂等周期流水线。 |
+| **PR 1：统一 Flow 底座 + `watch` + 会话复用 + 只读 `builtin:flow`** | • 迁移 `0025_track_flow.sql`；<br>• `{DataDir}/tracks/{trackId}/flow.json` 托管 + `flow_commit({dryRun, expectedFlowRev})` + 防误删活跃节点（取消须显式 `canceled: true`）+ 后台安全 GC（`archived_at_ms` + hash 保护不覆写草稿）；<br>• `TrackFlowReconciler`（`when: after/cron/at` × `do: run/wake/watch`，含 `prChecks` 与 `cmd` 探针、`outcome: ok/attention/blocked`）；<br>• 拆开活跃租约与历史外键（解除 `task_finished` 永久封存 + 复用原 `NativeThreadId` 不清上下文）；<br>• Codex/OAR 本地 `perga` MCP 免审批；<br>• `GET /views` 透出 `flow` + 前端纯只读出版物级 `builtin:flow`（含多行均衡周期卡片，并彻底移除 Report 编辑/`Dispatch Worker`/节点取消按钮）。 | 1) 误删活跃节点被 `flow_commit` 拦截，显式 `canceled: true` 正常取消；<br>2) 终结孤立链由后台自动归档，下次作者提交时清理 `flow.json`；<br>3) 端到端跑通 `fix -> watch(prChecks) -> attention(fix-ci) / ok(recheck 复用原会话) -> wake(lead)`；<br>4) 跑通 `cron -> cmd(attention) -> triage` 跨波次幂等周期流水线。 |
 | **PR 2：旧入口全量收编 + 三套模板瘦身** | • 退役 `perga-block task` 写入与 `WorkerDispatch` 伪造 `report_commit`；<br>• 清理后端无用 Report 单块编辑端点与双套 `SemanticVerdict`；<br>• `schedule_set` / UI 日程 / `task_cancel` / 模板初始 `flow` 蓝图全量收编至 `TrackFlowReconciler`（`track_schedules` 降级为纯触发时钟表）；<br>• 重构 `templates/agents-delivery/`、`equity-research/`、`okr-loop/` 直接基于 `flow` + `builtin:flow`。 | 1) Report 彻底消灭底部孤立任务卡片；<br>2) `template_update_inputs` 动态插值不改写 `flow.json`；<br>3) 三套内置模板均由统一 `flow` 驱动与呈现。 |
 | **PR 3：模板防呆护栏（零迁移）** | • 运行期 Report 骨架锁（锁模板 `widget`/`flow` 块，禁运行期私插 `perga-block html`）；<br>• `PolicyVm.Compile` 试跑 `report.views` 校验 `builtin:*` 契约；<br>• `track_set(path, dryRun: true)` 本地模板目录校验与预览。 | 1) AI 试图删改模板 `widget` 或私插 `html` 被 `PolicyDenied` 拦截；<br>2) 坏视图模板在 `track_set(path, dryRun: true)` 阶段即被编译拦截。 |
 

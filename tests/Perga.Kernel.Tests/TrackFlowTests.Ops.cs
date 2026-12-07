@@ -115,33 +115,40 @@ public sealed partial class TrackFlowTests
     }
 
     [Fact]
-    public async Task FlowOpsRemoveATerminalNodeAndArchiveItsTask()
+    public async Task FlowOpsRemoveAlreadyArchivedNodeBeforeAndAfterPruning()
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var trackId = snapshot.Track.Id;
-        var caller = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ctx.CommandRunner.Handler = async (_, ct) =>
-        {
-            await release.Task.WaitAsync(ct);
-            return new ShellCommandResult(0, "", "", false, 1);
-        };
         await FlowFixture.AddAsync(ctx.Kernel, trackId, new FlowNodeSpecDto("finished", new("run", Cmd: "once")));
-        var before = await ctx.Kernel.GetTrackFlowAsync(trackId);
-        // A Host draft keeps background GC from removing the completed node before the explicit patch.
-        await File.WriteAllTextAsync(before.FilePath!, "uncommitted Host draft");
-        release.TrySetResult();
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(TaskRunStatus.Done, Assert.Single(await ctx.Kernel.ListTasksAsync(trackId)).Status);
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+        var caller = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
 
         var removed = await CommitFlowOpsAsync(ctx, caller, """{"expectedFlowRev":1,"ops":[{"op":"remove","id":"finished"}]}""");
         Assert.True(removed.GetProperty("ok").GetBoolean(), removed.GetRawText());
-        Assert.Equal(["finished"], FlowOpsPlanIds(removed, "archived"));
+        Assert.Empty(FlowOpsPlanIds(removed, "archived"));
         var current = await ctx.Kernel.GetTrackFlowAsync(trackId);
         Assert.Empty(current.Projection.Nodes);
         Assert.Equal("finished", Assert.Single(current.Projection.Archived).Id);
         Assert.Equal(2, current.FlowRev);
+        var committedJson = TestJson.Parse(await File.ReadAllTextAsync(current.FilePath!));
+        Assert.Empty(committedJson.GetProperty("nodes").EnumerateArray());
+
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+        caller = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
+        var removedAgain = await CommitFlowOpsAsync(ctx, caller,
+            """{"expectedFlowRev":2,"ops":[{"op":"remove","id":"finished"}]}""");
+        Assert.True(removedAgain.GetProperty("ok").GetBoolean(), removedAgain.GetRawText());
+        Assert.Empty(FlowOpsPlanIds(removedAgain, "archived"));
+        Assert.Equal(3, removedAgain.GetProperty("flowRev").GetInt64());
+
+        var rejected = await CommitFlowOpsAsync(ctx, caller, """
+            {"expectedFlowRev":3,"ops":[{"op":"cancel","id":"finished"},{"op":"remove","id":"typo"}]}
+            """);
+        Assert.False(rejected.GetProperty("ok").GetBoolean());
+        Assert.Equal(["Node 'finished' is already archived.", "Node 'typo' does not exist in flow.json."],
+            rejected.GetProperty("diagnostics").EnumerateArray().Select(diagnostic => diagnostic.GetProperty("message").GetString()));
     }
 
     [Fact]
@@ -171,7 +178,7 @@ public sealed partial class TrackFlowTests
     }
 
     [Fact]
-    public async Task FlowOpsAcceptUnrelatedGcDriftAndRejectReferencesToArchivedNodes()
+    public async Task FlowOpsValidateReferencesToArchivedNodesAtTheCurrentRevision()
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -180,38 +187,39 @@ public sealed partial class TrackFlowTests
         await FlowFixture.AddAsync(ctx.Kernel, trackId, new FlowNodeSpecDto("finished", new("run", Cmd: "once")));
         await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
         var afterGc = await ctx.Kernel.GetTrackFlowAsync(trackId);
-        Assert.Equal(2, afterGc.FlowRev);
+        Assert.Equal(1, afterGc.FlowRev);
         Assert.Equal("finished", Assert.Single(afterGc.Projection.Archived).Id);
-        foreach (var op in new[]
-        {
-            """{"op":"cancel","id":"finished"}""",
-            """{"op":"remove","id":"finished"}""",
-            """{"op":"upsert","node":{"id":"finished","do":{"kind":"run","cmd":"once"}}}""",
-            """{"op":"upsert","node":{"id":"next","when":{"after":["finished"]},"do":{"kind":"run","cmd":"next"}}}"""
-        })
-        {
-            var error = await Assert.ThrowsAsync<KernelException>(() =>
-                CommitFlowOpsAsync(ctx, caller, $$"""{"expectedFlowRev":1,"ops":[{{op}}]}"""));
-            Assert.Equal(KernelErrorCode.Conflict, error.Code);
-            Assert.Contains("Flow revision conflict: expected 1, current 2", error.Message);
-        }
+        var canceled = await CommitFlowOpsAsync(ctx, caller,
+            """{"expectedFlowRev":1,"ops":[{"op":"cancel","id":"finished"}]}""");
+        Assert.False(canceled.GetProperty("ok").GetBoolean());
+        Assert.Contains("Node 'finished' is already archived.",
+            Assert.Single(canceled.GetProperty("diagnostics").EnumerateArray()).GetProperty("message").GetString());
+
+        var missingDependency = await CommitFlowOpsAsync(ctx, caller, """
+            {"expectedFlowRev":1,"ops":[
+              {"op":"upsert","node":{"id":"next","when":{"after":["finished"]},"do":{"kind":"run","cmd":"next"}}}
+            ]}
+            """);
+        Assert.False(missingDependency.GetProperty("ok").GetBoolean());
+        Assert.Contains("Upstream node 'finished'", Assert.Single(missingDependency.GetProperty("diagnostics").EnumerateArray())
+            .GetProperty("message").GetString());
 
         const string future = """{"op":"upsert","node":{"id":"future","when":{"at":"2099-01-01T00:00:00Z"},"do":{"kind":"run","cmd":"later"}}}""";
         var added = await CommitFlowOpsAsync(ctx, caller, $$"""{"expectedFlowRev":1,"ops":[{{future}}]}""");
         Assert.True(added.GetProperty("ok").GetBoolean(), added.GetRawText());
-        Assert.Equal(3, added.GetProperty("flowRev").GetInt64());
+        Assert.Equal(2, added.GetProperty("flowRev").GetInt64());
         Assert.Equal(["future"], FlowOpsPlanIds(added, "added"));
         var current = await ctx.Kernel.GetTrackFlowAsync(trackId);
         Assert.Equal("future", Assert.Single(current.Projection.Nodes).Id);
         Assert.Equal("finished", Assert.Single(current.Projection.Archived).Id);
         Assert.Equal("once", Assert.Single(ctx.CommandRunner.ExecutedCommands).Command);
 
-        foreach (var rev in new[] { 2, 4 })
+        foreach (var rev in new[] { 1, 3 })
         {
             var error = await Assert.ThrowsAsync<KernelException>(() =>
                 CommitFlowOpsAsync(ctx, caller, $$"""{"expectedFlowRev":{{rev}},"ops":[{{future}}]}"""));
             Assert.Equal(KernelErrorCode.Conflict, error.Code);
-            Assert.Contains($"Flow revision conflict: expected {rev}, current 3", error.Message);
+            Assert.Contains($"Flow revision conflict: expected {rev}, current 2", error.Message);
         }
     }
 

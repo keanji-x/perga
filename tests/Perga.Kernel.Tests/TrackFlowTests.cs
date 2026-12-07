@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Perga.AgentKit;
 using Perga.Contracts;
+using Perga.Kernel.Events;
 using Perga.Kernel.Flow;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
@@ -14,6 +15,45 @@ namespace Perga.Kernel.Tests;
 public sealed partial class TrackFlowTests
 {
     private static readonly InteropPrincipal Human = new InteropPrincipal.Human();
+
+    [Fact]
+    public async Task InMemoryFlowArchiveWritesTasksAndClockEventTogether()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var track = snapshot.Track;
+        await FlowFixture.AddAsync(ctx.Kernel, track.Id,
+            new FlowNodeSpecDto("first", new("run", Cmd: "one"), When: new(At: "2099-01-01T00:00:00Z")),
+            new FlowNodeSpecDto("second", new("run", Cmd: "two"), When: new(At: "2099-01-01T00:00:00Z")));
+        var before = (await ctx.Store.LoadTrackAggregateAsync(track.Id, default))!.Tasks;
+        var now = ctx.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var archived = before.Select(task => TrackFlowReconciler.ArchiveTaskForGc(task, now)).ToArray();
+        var clockIds = before.Select(task => FlowConstants.MakeScheduleId(task.TaskKey)).ToArray();
+        var taskEvent = new EventEnvelopeDto(null, track.AreaId, track.Id, KernelEventKinds.TaskUpdated, TestJson.FromObject(new { }), now);
+        var lastEvent = (await ctx.Store.ListEventsSinceAsync(0, track.Id))[^1].EventId!.Value;
+        ctx.Store.OnBeforeUpsertTask = (task, _) =>
+        {
+            if (task.Id == archived[1].Id)
+                throw new IOException("injected Flow archive failure");
+        };
+
+        await Assert.ThrowsAsync<IOException>(ArchiveAsync);
+        Assert.Equal(before, (await ctx.Store.LoadTrackAggregateAsync(track.Id, default))!.Tasks);
+        Assert.Empty(await ctx.Store.ListEventsSinceAsync(lastEvent, track.Id));
+        foreach (var clockId in clockIds)
+            Assert.Equal(TrackScheduleStates.Active, (await ctx.Store.GetAsync(track.Id, clockId, default))!.State);
+
+        ctx.Store.OnBeforeUpsertTask = null;
+        await ArchiveAsync();
+        Assert.Equal(archived, (await ctx.Store.LoadTrackAggregateAsync(track.Id, default))!.Tasks);
+        foreach (var clockId in clockIds)
+            Assert.Equal(TrackScheduleStates.Canceled, (await ctx.Store.GetAsync(track.Id, clockId, default))!.State);
+        Assert.Equal([KernelEventKinds.TrackSchedulesUpdated, KernelEventKinds.TaskUpdated],
+            (await ctx.Store.ListEventsSinceAsync(lastEvent, track.Id)).Select(evt => evt.Kind));
+
+        Task ArchiveAsync() =>
+            ctx.Store.ArchiveFlowTasksAsync(track.Id, archived, clockIds, taskEvent, default, new Dictionary<string, string?>());
+    }
 
     [Fact]
     public void EditingABorrowedNodeForFreshRunsClearsThePreviousSessionBinding()
@@ -360,8 +400,10 @@ public sealed partial class TrackFlowTests
         await ctx.Kernel.WaitForTrackIdleAsync(trackId);
     }
 
-    [Fact]
-    public async Task BackgroundGc_ArchivesTerminalOrphanNodes_AndNeverOverwritesDirtyDraft()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackgroundGcArchivesTerminalOrphanWithoutWritingTheSpec(bool dirtyDraft)
     {
         await using var ctx = new KernelTestContext();
         var (_, snap) = await ctx.CreateDefaultTrackAsync();
@@ -375,62 +417,30 @@ public sealed partial class TrackFlowTests
             return new ShellCommandResult(0, "all green", "", false, 5);
         };
 
-        await File.WriteAllTextAsync(flowPath, """
-            {
-              "rev": 0,
-              "nodes": [
-                { "id": "quick-check", "title": "Quick Check", "do": { "kind": "run", "cmd": "echo green" } }
-              ]
-            }
-            """);
-        var res = await ctx.Kernel.CommitTrackFlowAsync(trackId, dryRun: false, expectedFlowRev: 0, Human);
-        Assert.True(res.Ok);
+        var committed = await FlowFixture.AppendAsync(ctx.Kernel, trackId,
+            new FlowNodeSpecDto("quick-check", new("run", Cmd: "echo green")));
+        Assert.True(committed.Ok);
+        var before = (await ctx.Store.GetTrackAsync(trackId, default))!;
+        if (dirtyDraft)
+            await File.WriteAllTextAsync(flowPath, "uncommitted Host draft");
+        var diskBefore = await File.ReadAllTextAsync(flowPath);
+        var lastWriteBefore = File.GetLastWriteTimeUtc(flowPath);
 
-        // Simulate Lead editing a dirty draft on disk BEFORE the task settles!
-        const string dirtyDraft = """
-            {
-              "rev": 1,
-              "nodes": [
-                { "id": "quick-check", "title": "Quick Check", "do": { "kind": "run", "cmd": "echo green" } },
-                { "id": "draft-node", "title": "Unsaved Draft", "do": { "kind": "run", "cmd": "echo draft" } }
-              ]
-            }
-            """;
-        await File.WriteAllTextAsync(flowPath, dirtyDraft);
+        releaseCmd.SetResult();
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
 
-        // GC waits for a draft to be committed before archiving the settled node.
-        releaseCmd.TrySetResult();
-        await ctx.Kernel.WaitForTrackIdleAsync(trackId);
+        var after = (await ctx.Store.GetTrackAsync(trackId, default))!;
+        Assert.Equal((before.FlowRev, before.FlowSpecJson, before.FlowFileSha256),
+            (after.FlowRev, after.FlowSpecJson, after.FlowFileSha256));
+        Assert.Equal(diskBefore, await File.ReadAllTextAsync(flowPath));
+        Assert.Equal(lastWriteBefore, File.GetLastWriteTimeUtc(flowPath));
 
-        var diskAfterGc = await File.ReadAllTextAsync(flowPath);
-        Assert.Equal(dirtyDraft, diskAfterGc);
-
-        var flowAfterGc = await ctx.Kernel.GetTrackFlowAsync(trackId);
-        Assert.Equal("done", Assert.Single(flowAfterGc.Projection.Nodes).Status);
-        Assert.Empty(flowAfterGc.Projection.Archived);
-
-        // Now test clean disk GC: commit another node without dirtying disk -> disk flow.json gets cleaned too!
-        await File.WriteAllTextAsync(flowPath, """
-            {
-              "rev": 1,
-              "nodes": [
-                { "id": "clean-check", "title": "Clean", "do": { "kind": "run", "cmd": "echo clean" } }
-              ]
-            }
-            """);
-        var res2 = await ctx.Kernel.CommitTrackFlowAsync(trackId, dryRun: false, expectedFlowRev: 1, Human);
-        Assert.True(res2.Ok);
-        await ctx.Kernel.WaitForTrackIdleAsync(trackId);
-
-        var archive = (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Archived;
-        var archived = Assert.Single(archive, node => node.Id == "quick-check");
-        Assert.Equal("ok", archived.Outcome);
-        Assert.Equal("all green", archived.OutcomeSummary);
-        var cleanDisk = await File.ReadAllTextAsync(flowPath);
-        var (parsedClean, parseErrs) = TrackFlowParser.Parse(cleanDisk);
-        Assert.Empty(parseErrs);
-        Assert.NotNull(parsedClean);
-        Assert.Empty(parsedClean!.Nodes);
+        var flow = await ctx.Kernel.GetTrackFlowAsync(trackId);
+        Assert.Equal(committed.FlowRev, flow.FlowRev);
+        Assert.Empty(flow.Spec.GetProperty("nodes").EnumerateArray());
+        Assert.Empty(flow.Projection.Nodes);
+        var archived = Assert.Single(flow.Projection.Archived);
+        Assert.Equal(("quick-check", "ok", "all green"), (archived.Id, archived.Outcome, archived.OutcomeSummary));
     }
 
     [Fact]
@@ -928,7 +938,7 @@ public sealed partial class TrackFlowTests
     }
 
     [Fact]
-    public async Task BackgroundGc_ArchivesUnreachableOneShotBranch_AndAdvancesFlowRev()
+    public async Task BackgroundGcArchivesUnreachableOneShotBranchAtTheCommittedRevision()
     {
         await using var ctx = new KernelTestContext();
         var (_, snap) = await ctx.CreateDefaultTrackAsync();
@@ -953,7 +963,7 @@ public sealed partial class TrackFlowTests
 
         var afterGc = await ctx.Kernel.GetTrackFlowAsync(trackId);
         Assert.Empty(afterGc.Projection.Nodes);
-        Assert.True(afterGc.FlowRev > 1);
+        Assert.Equal(committed.FlowRev, afterGc.FlowRev);
         Assert.Equal(3, afterGc.Projection.Archived.Count);
         var skipped = Assert.Single(afterGc.Projection.Archived, a => a.Id == "fix-build");
         Assert.Equal("canceled", skipped.Status);

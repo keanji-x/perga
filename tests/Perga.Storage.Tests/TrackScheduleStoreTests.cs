@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.Data.Sqlite;
 using Perga.Contracts;
 using Perga.Kernel;
+using Perga.Kernel.Events;
 using Perga.Kernel.Ports;
 using Perga.Storage.Sqlite;
 
@@ -48,6 +49,51 @@ public sealed class TrackScheduleStoreTests
         Assert.Empty(await clocks.ListDueFlowClocksAsync(1000, default));
         Assert.Equal(0, (await clocks.GetAsync(track.Id, "legacy", default))!.FiredCount);
         Assert.Empty(await h.Store.TrackWakes.ListAsync(track.Id, default));
+    }
+
+    [Fact]
+    public async Task FlowArchivalRollsBackTaskAndClockWhenTheEventFails()
+    {
+        await using var h = await SeedAsync();
+        var store = h.Store;
+        var track = (await store.GetTrackAsync("trk_1", default))!;
+        var clock = Clock();
+        var task = new TaskDto("task", track.Id, clock.Id, clock.NodeKey!, 1, "command", null,
+            AccessMode.ReadOnly, false, [], "true", null, null, null, TaskRunStatus.Canceled,
+            null, SemanticVerdict.None, null, 500, 500, FinishedAtMs: 500);
+        await store.CommitTrackFlowAsync(
+            track with { FlowRev = 1, FlowSpecJson = """{"rev":1,"nodes":[]}""", FlowFileSha256 = "committed" },
+            0, [task], [clock], [], [], default);
+        var before = (await store.LoadTrackAggregateAsync(track.Id, default))!;
+        var priorEvents = await store.ListEventsSinceAsync(0, track.Id);
+
+        var evt = StorageTestHarness.CreateEvent(KernelEventKinds.TaskUpdated, track.Id, track.AreaId);
+        var archived = task with { ArchivedAtMs = evt.CreatedAtMs, UpdatedAtMs = evt.CreatedAtMs };
+        using var db = h.OpenRawInspectConnection();
+        await db.ExecuteAsync("""
+            CREATE TRIGGER reject_archive_event BEFORE INSERT ON events WHEN NEW.kind = 'task.updated'
+            BEGIN SELECT RAISE(ABORT, 'archive event failed'); END;
+            """);
+        Task ArchiveAsync() => store.ArchiveFlowTasksAsync(track.Id, [archived], [clock.Id], evt, default,
+            new Dictionary<string, string?>());
+
+        var failure = await Assert.ThrowsAsync<SqliteException>(ArchiveAsync);
+        Assert.Contains("archive event failed", failure.Message);
+        Assert.Null(Assert.Single((await store.LoadTrackAggregateAsync(track.Id, default))!.Tasks).ArchivedAtMs);
+        Assert.Equal(clock, await store.TrackSchedules!.GetAsync(track.Id, clock.Id, default));
+        Assert.Empty(await store.ListEventsSinceAsync(priorEvents[^1].EventId!.Value, track.Id));
+
+        await db.ExecuteAsync("DROP TRIGGER reject_archive_event;");
+        await ArchiveAsync();
+        var after = (await store.LoadTrackAggregateAsync(track.Id, default))!;
+        Assert.Equal(archived.ArchivedAtMs, Assert.Single(after.Tasks).ArchivedAtMs);
+        var canceled = (await store.TrackSchedules.GetAsync(track.Id, clock.Id, default))!;
+        Assert.Equal(TrackScheduleStates.Canceled, canceled.State);
+        Assert.Null(canceled.NextFireAtMs);
+        Assert.Equal((before.Track.FlowRev, before.Track.FlowSpecJson, before.Track.FlowFileSha256, before.Track.UpdatedAtMs),
+            (after.Track.FlowRev, after.Track.FlowSpecJson, after.Track.FlowFileSha256, after.Track.UpdatedAtMs));
+        Assert.Equal([KernelEventKinds.TrackSchedulesUpdated, KernelEventKinds.TaskUpdated],
+            (await store.ListEventsSinceAsync(priorEvents[^1].EventId!.Value, track.Id)).Select(e => e.Kind));
     }
 
     [Fact]

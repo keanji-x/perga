@@ -368,6 +368,11 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         _trackUpdateRepository.CommitTrackFlowAsync(track, expectedFlowRev, upsertedTasks, activeFlowSchedules, canceledFlowScheduleIds,
             events, ct, beforeWrite, settlingTasks, resetClockIds);
 
+    public Task<IReadOnlyDictionary<string, TaskSettlementResult>> ArchiveFlowTasksAsync(
+        string trackId, IReadOnlyList<TaskDto> archivedTasks, IReadOnlyList<string> canceledFlowScheduleIds,
+        EventEnvelopeDto evt, CancellationToken ct, IReadOnlyDictionary<string, string?> settlingTasks) =>
+        _trackUpdateRepository.ArchiveFlowTasksAsync(trackId, archivedTasks, canceledFlowScheduleIds, evt, ct, settlingTasks);
+
     public Task DeleteTrackAsync(string trackId, CancellationToken ct) =>
         _trackDeletionRepository.DeleteTrackAsync(trackId, ct);
 

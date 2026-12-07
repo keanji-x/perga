@@ -183,6 +183,9 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore, ITrackMailLin
         IReadOnlyDictionary<string, string?>? settlingTasks = null,
         IReadOnlySet<string>? resetClockIds = null) =>
         throw new NotSupportedException("Flow commit is not implemented by this store.");
+    Task<IReadOnlyDictionary<string, TaskSettlementResult>> ArchiveFlowTasksAsync(
+        string trackId, IReadOnlyList<TaskDto> archivedTasks, IReadOnlyList<string> canceledFlowScheduleIds,
+        EventEnvelopeDto evt, CancellationToken ct, IReadOnlyDictionary<string, string?> settlingTasks);
     Task<IReadOnlyDictionary<string, TaskSettlementResult>> UpdateTrackTemplateAndEmitAsync(TrackDto track, string? templateSnapshot, EventEnvelopeDto evt, CancellationToken ct, bool writeData = false, TrackFlowUpdate? flow = null, TemplateReportSeed? reportSeed = null, Action? beforeWrite = null);
     Task DeleteTrackAsync(string trackId, CancellationToken ct);
 

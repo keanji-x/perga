@@ -15,14 +15,15 @@ public sealed partial class TrackActor
 {
     private readonly TrackFlowFileStore _flowFileStore;
     private readonly Dictionary<string, ActiveWatchState> _activeWatches = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, FlowNodeSpecDto> _gcArchivedSinceSemantic = new(StringComparer.Ordinal);
+    // Keep the committed graph for file projection. Runtime views derive the live graph from task history.
     private FlowSpecDto _flowSpec = new(0, [], FlowConstants.SchemaPointer);
-    private long _lastSemanticFlowRev;
+
+    private FlowSpecDto GetLiveFlowSpecCore() =>
+        TrackFlowReconciler.SplitLiveSpec(_flowSpec, _taskCoordinator.Snapshot()).LiveSpec;
 
     private async Task HydrateFlowCoreAsync(CancellationToken ct)
     {
         _flowSpec = TrackFlowParser.ParsePersisted(_track.FlowSpecJson, _track.FlowRev);
-        MarkSemanticFlowRevisionCore(_track.FlowRev);
         _flowFileStore.EnsureSchemaMaterialized();
         await ProjectCommittedFlowFileCoreAsync(ct).ConfigureAwait(false);
     }
@@ -63,8 +64,10 @@ public sealed partial class TrackActor
                 RequireRuntimeBindingCore(authorization);
             }
             await ProjectCommittedFlowFileCoreAsync(ct).ConfigureAwait(false);
-            var projection = await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false);
-            var spec = JsonHelpers.ParseClone(TrackFlowSerializer.SerializeCanonical(_flowSpec));
+            var tasks = _taskCoordinator.Snapshot();
+            var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+            var projection = await BuildFlowProjectionCoreAsync(liveSpec, tasks, ct).ConfigureAwait(false);
+            var spec = JsonHelpers.ParseClone(TrackFlowSerializer.SerializeCanonical(liveSpec));
             return new FlowSnapshotDto(_track.FlowRev, _flowFileStore.GetFlowFilePath(TrackId), spec, projection);
         }, ct);
 
@@ -85,7 +88,9 @@ public sealed partial class TrackActor
                 throw KernelException.Conflict("Cannot commit flow on a closed Track.");
 
             RequirePolicyAvailableCore();
-            string? draftSha = null;
+            var tasks = _taskCoordinator.Snapshot();
+            var (liveSpec, gcArchivedById) = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks);
+            string? draftSha;
             var expectedRev = expectedFlowRev;
             FlowSpecDto? parsedSpec;
             IReadOnlyList<FlowValidationErrorDto> errors;
@@ -94,8 +99,16 @@ public sealed partial class TrackActor
                 if (content is not null)
                     throw KernelException.InvalidArgument("'content' and 'ops' are mutually exclusive.");
                 draftSha = _track.FlowFileSha256;
-                (parsedSpec, errors) = BuildFlowPatchCore(patch, expectedRev ??
-                    throw KernelException.InvalidArgument("'expectedFlowRev' is required when using 'ops'."));
+                if (expectedRev is null)
+                    throw KernelException.InvalidArgument("'expectedFlowRev' is required when using 'ops'.");
+                if (expectedRev != _track.FlowRev)
+                    throw FlowRevisionConflict(expectedRev.Value);
+                var (ops, patchErrors) = TrackFlowPatcher.ParseOps(patch);
+                var archivedFlowIds = tasks.Where(task => task.ArchivedAtMs is not null && FlowConstants.IsFlowTask(task))
+                    .Select(FlowConstants.NodeIdForTask).ToHashSet(StringComparer.Ordinal);
+                (parsedSpec, errors) = ops is null
+                    ? (null, patchErrors)
+                    : TrackFlowPatcher.Apply(liveSpec, ops, archivedFlowIds);
             }
             else
             {
@@ -104,22 +117,31 @@ public sealed partial class TrackActor
                     : (content.TrimStart('\uFEFF'), (string?)null);
                 draftSha = fileSha;
                 (parsedSpec, errors) = TrackFlowParser.Parse(rawText);
-                if (parsedSpec is not null)
+                expectedRev ??= parsedSpec?.Rev;
+                if (expectedRev is { } revision && revision != _track.FlowRev)
+                    throw FlowRevisionConflict(revision);
+                if (parsedSpec is not null && gcArchivedById.Count > 0)
                 {
-                    expectedRev ??= parsedSpec.Rev;
-                    if (expectedRev != _track.FlowRev)
-                        parsedSpec = ReconcileFlowDraftAfterGcCore(parsedSpec, expectedRev.Value);
+                    parsedSpec = parsedSpec with
+                    {
+                        Nodes = parsedSpec.Nodes.Where(node =>
+                            !gcArchivedById.TryGetValue(node.Id, out var archived) ||
+                            !string.Equals(
+                                TrackFlowSerializer.SerializeCanonical(new FlowSpecDto(0, [archived])),
+                                TrackFlowSerializer.SerializeCanonical(new FlowSpecDto(0, [node])),
+                                StringComparison.Ordinal)).ToArray()
+                    };
                 }
             }
 
             if (parsedSpec is not null)
             {
                 errors = TrackFlowValidator.Validate(
-                    parsedSpec, _flowSpec, _taskCoordinator.Snapshot(), CollectActiveFlowTaskIdsCore(), _sessions,
+                    parsedSpec, liveSpec, tasks, CollectActiveFlowTaskIdsCore(), _sessions,
                     _track.LeadSessionId, _policy, _policyVm, _track.TemplateInputs, _scheduleCronEvaluator, _timeProvider,
                     workerCatalog: await GetFlowWorkerCatalogCoreAsync(parsedSpec, _policy, _track.TemplateInputs, ct).ConfigureAwait(false),
                     defaultProvider: GetDefaultProviderCore(),
-                    allowArchivedReuse: expectedRev == _track.FlowRev && (opsJson is not null || parsedSpec.Rev == _track.FlowRev));
+                    allowArchivedReuse: opsJson is not null || parsedSpec.Rev == _track.FlowRev);
                 RequireMcpAuthorizationCore(authorization);
                 if (errors.Count == 0)
                 {
@@ -127,7 +149,7 @@ public sealed partial class TrackActor
                     // so projection and restart recovery still preserve any newer file edit.
                     if (content is not null && !dryRun)
                         draftSha = _flowFileStore.TryReadFlowFile(TrackId)?.Sha256;
-                    return await ApplyFlowSpecCoreAsync(parsedSpec, dryRun, draftSha, ct,
+                    return await ApplyFlowSpecCoreAsync(liveSpec, parsedSpec, dryRun, draftSha, ct,
                         authorization: authorization).ConfigureAwait(false);
                 }
             }
@@ -140,45 +162,8 @@ public sealed partial class TrackActor
         return result;
     }
 
-    private (FlowSpecDto? Spec, IReadOnlyList<FlowValidationErrorDto> Errors) BuildFlowPatchCore(JsonElement patch, long expectedRev)
-    {
-        var (ops, errors) = TrackFlowPatcher.ParseOps(patch);
-        if (ops is null)
-            return (null, errors);
-
-        if (expectedRev != _track.FlowRev &&
-            (expectedRev < _lastSemanticFlowRev || expectedRev > _track.FlowRev || ops.Any(ReferencesGcArchivedNode)))
-            throw FlowRevisionConflict(expectedRev);
-
-        return TrackFlowPatcher.Apply(_flowSpec, ops);
-
-        bool ReferencesGcArchivedNode(FlowPatchOp op) => _gcArchivedSinceSemantic.ContainsKey(op.Id) ||
-            (op is FlowPatchOp.Upsert upsert &&
-             upsert.Node.When?.After?.Any(dep => _gcArchivedSinceSemantic.ContainsKey(dep.Node)) == true);
-    }
-
-    private FlowSpecDto ReconcileFlowDraftAfterGcCore(FlowSpecDto draft, long expectedRev)
-    {
-        if (expectedRev < _lastSemanticFlowRev || expectedRev >= _track.FlowRev)
-            throw FlowRevisionConflict(expectedRev);
-
-        var remainingNodes = draft.Nodes.Where(node =>
-            !_gcArchivedSinceSemantic.TryGetValue(node.Id, out var archived) ||
-            !TrackFlowReconciler.NodeSpecEquals(archived, node)).ToArray();
-        if (remainingNodes.Any(node => node.When?.After?.Any(dep => _gcArchivedSinceSemantic.ContainsKey(dep.Node)) == true))
-            throw FlowRevisionConflict(expectedRev);
-
-        return draft with { Nodes = remainingNodes };
-    }
-
     private KernelException FlowRevisionConflict(long expectedRev) => KernelException.Conflict(
         $"Flow revision conflict: expected {expectedRev}, current {_track.FlowRev}. Read the current flow using flow_read with format 'spec' or flow.json and retry.");
-
-    private void MarkSemanticFlowRevisionCore(long rev)
-    {
-        _lastSemanticFlowRev = rev;
-        _gcArchivedSinceSemantic.Clear();
-    }
 
     private async Task<Task> CancelFlowTaskCoreAsync(TaskDto task, string? reason, CancellationToken ct,
         InteropPrincipal.Session? authorization)
@@ -187,7 +172,8 @@ public sealed partial class TrackActor
             return _taskCoordinator.TryGetActiveRun(task.Id, out var stopping)
                 ? BeginFlowCancellationCore([stopping], [])
                 : Task.CompletedTask;
-        var node = _flowSpec.Nodes.FirstOrDefault(node => node.Id == task.TaskKey);
+        var liveSpec = GetLiveFlowSpecCore();
+        var node = liveSpec.Nodes.FirstOrDefault(node => node.Id == task.TaskKey);
         if (node is null)
             throw KernelException.Conflict("The flow task has no live node.");
         if (node.Canceled)
@@ -198,17 +184,17 @@ public sealed partial class TrackActor
         if (_track.ClosedAtMs is not null)
             throw KernelException.Conflict("Cannot cancel a Flow node on a closed Track.");
 
-        var proposal = _flowSpec with
+        var proposal = liveSpec with
         {
-            Nodes = _flowSpec.Nodes.Select(existing => existing.Id == node.Id ? existing with { Canceled = true } : existing).ToArray()
+            Nodes = liveSpec.Nodes.Select(existing => existing.Id == node.Id ? existing with { Canceled = true } : existing).ToArray()
         };
-        var (_, cleanup) = await ApplyFlowSpecCoreAsync(proposal, false, _track.FlowFileSha256, ct,
+        var (_, cleanup) = await ApplyFlowSpecCoreAsync(liveSpec, proposal, false, _track.FlowFileSha256, ct,
             task.Id, string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(), authorization).ConfigureAwait(false);
         return cleanup;
     }
 
     private async Task<(FlowCommitResultDto Result, Task Cleanup)> ApplyFlowSpecCoreAsync(
-        FlowSpecDto proposed, bool dryRun, string? sourceSha, CancellationToken ct,
+        FlowSpecDto previousSpec, FlowSpecDto proposed, bool dryRun, string? sourceSha, CancellationToken ct,
         string? canceledTaskId = null, string? cancellationReason = null, InteropPrincipal.Session? authorization = null)
     {
         var allTasks = _taskCoordinator.Snapshot();
@@ -216,7 +202,7 @@ public sealed partial class TrackActor
         var prunedIds = canceledTaskId is null
             ? TrackFlowReconciler.ComputeGcEligibleNodeIds(proposed, allTasks, CollectActiveFlowTaskIdsCore())
             : [];
-        var plan = TrackFlowReconciler.ComputePlanDiff(_flowSpec, proposed, prunedIds);
+        var plan = TrackFlowReconciler.ComputePlanDiff(previousSpec, proposed, prunedIds);
         var nextSpec = new FlowSpecDto(
             dryRun ? _track.FlowRev : checked(_track.FlowRev + 1),
             proposed.Nodes.Where(n => !prunedIds.Contains(n.Id)).ToArray(),
@@ -238,7 +224,7 @@ public sealed partial class TrackActor
         var tasksByKey = TrackFlowReconciler.BuildTasksByKey(allTasks);
         var proposedById = proposed.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
         var activeIds = nextSpec.Nodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
-        var archivedIds = _flowSpec.Nodes.Select(n => n.Id).Where(id => !activeIds.Contains(id)).Concat(prunedIds)
+        var archivedIds = previousSpec.Nodes.Select(n => n.Id).Where(id => !activeIds.Contains(id)).Concat(prunedIds)
             .ToHashSet(StringComparer.Ordinal);
         var upsertedTasks = new List<TaskDto>();
         foreach (var id in archivedIds)
@@ -259,7 +245,7 @@ public sealed partial class TrackActor
         var schedules = new List<TrackScheduleDto>();
         var resetClockIds = new HashSet<string>(StringComparer.Ordinal);
         var canceledClocks = archivedIds.Select(FlowConstants.MakeScheduleId).ToList();
-        var previousNodes = _flowSpec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+        var previousNodes = previousSpec.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
         foreach (var node in nextSpec.Nodes)
         {
             tasksByKey.TryGetValue(node.Id, out var existing);
@@ -301,7 +287,6 @@ public sealed partial class TrackActor
         }
         var events = await PersistFlowCoreAsync(nextSpec, sourceSha, upsertedTasks, schedules, canceledClocks, now, ct, authorization, resetClockIds)
             .ConfigureAwait(false);
-        MarkSemanticFlowRevisionCore(nextSpec.Rev);
         var cleanup = BeginFlowCancellationCore(canceledRuns, canceledNodes);
         if (canceledTaskId is null && canceledNodes.Count > 0 && cleanup == Task.CompletedTask)
             _ = TrackBackgroundJob(() => TriggerSchedulerAsync(_actorShutdownCts.Token));
@@ -398,9 +383,10 @@ public sealed partial class TrackActor
     {
         // Persist the accepted source hash before projecting the canonical file. Hydration can
         // finish an interrupted write only while the file still contains those accepted bytes.
+        var canonicalJson = TrackFlowSerializer.SerializeCanonical(nextSpec);
         var nextTrack = _track with
         {
-            FlowSpecJson = TrackFlowSerializer.SerializeCanonical(nextSpec),
+            FlowSpecJson = canonicalJson,
             FlowRev = nextSpec.Rev,
             FlowFileSha256 = sourceSha,
             UpdatedAtMs = now
@@ -416,7 +402,7 @@ public sealed partial class TrackActor
             beforeWrite: CaptureMcpWriteFenceCore(authorization),
             settlingTasks: _taskCoordinator.FlowSettlementsCore(tasks), resetClockIds: resetClockIds).ConfigureAwait(false);
         _track = nextTrack;
-        _flowSpec = nextSpec;
+        _flowSpec = TrackFlowParser.ParsePersisted(canonicalJson, nextSpec.Rev);
         foreach (var task in tasks)
             _taskCoordinator.ReplaceTaskInMemoryCore(task);
         foreach (var (sessionId, result) in settled)
@@ -440,7 +426,7 @@ public sealed partial class TrackActor
 
             var dueAt = due.DueAtMs;
             var clock = await store.GetAsync(TrackId, due.ScheduleId, ct).ConfigureAwait(false);
-            var node = _flowSpec.Nodes.FirstOrDefault(n => n.Id == due.NodeKey);
+            var node = GetLiveFlowSpecCore().Nodes.FirstOrDefault(n => n.Id == due.NodeKey);
             if (node is null || node.Canceled || clock is null || clock.NodeKey != node.Id ||
                 clock.State != TrackScheduleStates.Active || clock.NextFireAtMs != dueAt)
                 return false;
@@ -498,13 +484,20 @@ public sealed partial class TrackActor
             return true;
         }, ct);
 
-    private async Task<FlowProjectionDto> BuildFlowProjectionCoreAsync(CancellationToken ct)
+    private Task<FlowProjectionDto> BuildFlowProjectionCoreAsync(CancellationToken ct)
+    {
+        var tasks = _taskCoordinator.Snapshot();
+        return BuildFlowProjectionCoreAsync(TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec, tasks, ct);
+    }
+
+    private async Task<FlowProjectionDto> BuildFlowProjectionCoreAsync(
+        FlowSpecDto liveSpec, IReadOnlyList<TaskDto> tasks, CancellationToken ct)
     {
         var schedules = await ListTrackSchedulesSafeCoreAsync(ct).ConfigureAwait(false);
         return TrackFlowProjector.BuildProjection(
-            _flowSpec,
+            liveSpec,
             _flowFileStore.GetFlowFilePath(TrackId),
-            _taskCoordinator.Snapshot(),
+            tasks,
             _sessions,
             schedules,
             _activeWatches,
@@ -523,7 +516,7 @@ public sealed partial class TrackActor
 
     private async Task OnTaskSettledFlowHookCoreAsync(TaskDto settledTask, CancellationToken ct)
     {
-        if (_flowSpec.Nodes.Count == 0)
+        if (GetLiveFlowSpecCore().Nodes.Count == 0)
         {
             return;
         }
@@ -552,17 +545,19 @@ public sealed partial class TrackActor
 
     private async Task<bool> EvaluateFlowAfterTriggersCoreAsync(CancellationToken ct)
     {
-        if (_flowSpec.Nodes.Count == 0 || _closingTrack || _deletingTrack || _track.ClosedAtMs is not null)
+        var tasks = _taskCoordinator.Snapshot();
+        var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+        if (liveSpec.Nodes.Count == 0 || _closingTrack || _deletingTrack || _track.ClosedAtMs is not null)
         {
             ScheduleWatchRearmCore(null);
             return false;
         }
 
-        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot(), includeArchived: false);
+        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(tasks, includeArchived: false);
         var now = NowMs();
         var armedAny = false;
 
-        foreach (var node in _flowSpec.Nodes)
+        foreach (var node in liveSpec.Nodes)
         {
             if (node.Canceled || node.When?.After is not { Count: > 0 } afterList)
             {
@@ -620,51 +615,31 @@ public sealed partial class TrackActor
             armedAny = true;
         }
 
-        return await RearmConvergedWatchesCoreAsync(tasksByKey, now, ct).ConfigureAwait(false) || armedAny;
+        return await RearmConvergedWatchesCoreAsync(liveSpec, tasksByKey, now, ct).ConfigureAwait(false) || armedAny;
     }
 
     private async Task TryRunFlowGcCoreAsync(CancellationToken ct)
     {
-        if (_flowSpec.Nodes.Count == 0)
-        {
-            return;
-        }
-
-        var activeIds = CollectActiveFlowTaskIdsCore();
-        var eligible = TrackFlowReconciler.ComputeGcEligibleNodeIds(_flowSpec, _taskCoordinator.Snapshot(), activeIds);
+        var tasks = _taskCoordinator.Snapshot();
+        var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+        var eligible = TrackFlowReconciler.ComputeGcEligibleNodeIds(liveSpec, tasks, CollectActiveFlowTaskIdsCore());
         if (eligible.Count == 0)
-        {
             return;
-        }
-
-        // Leave both the draft and its committed graph intact until the Lead submits it.
-        if (_track.FlowFileSha256 is not { } cleanSha)
-            return;
-        try
-        {
-            if (_flowFileStore.ReadFlowFile(TrackId).Sha256 != cleanSha)
-                return;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or KernelException)
-        {
-            return;
-        }
 
         var now = NowMs();
-        var archivedNodes = _flowSpec.Nodes.Where(n => eligible.Contains(n.Id)).ToArray();
-        var remainingNodes = _flowSpec.Nodes.Where(n => !eligible.Contains(n.Id)).ToArray();
-        var nextSpec = new FlowSpecDto(checked(_track.FlowRev + 1), remainingNodes, FlowConstants.SchemaPointer);
-        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot());
-        var archivedTasks = eligible.Where(tasksByKey.ContainsKey).Select(id => tasksByKey[id])
-            .Where(task => task.ArchivedAtMs is null)
+        var archivedTasks = tasks.Where(task => task.ArchivedAtMs is null && eligible.Contains(task.TaskKey))
             .Select(task => TrackFlowReconciler.ArchiveTaskForGc(task, now))
             .ToArray();
         var canceledClocks = eligible.Select(FlowConstants.MakeScheduleId).ToArray();
-        var events = await PersistFlowCoreAsync(nextSpec, _track.FlowFileSha256, archivedTasks, [], canceledClocks, now, ct)
-            .ConfigureAwait(false);
-        foreach (var node in archivedNodes)
-            _gcArchivedSinceSemantic[node.Id] = node;
-        await PublishFlowCommitCoreAsync(events).ConfigureAwait(false);
+        var evt = _taskCoordinator.CreateTaskUpdatedEventCore(now);
+        await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
+        var settled = await _store.ArchiveFlowTasksAsync(TrackId, archivedTasks, canceledClocks, evt, ct,
+            _taskCoordinator.FlowSettlementsCore(archivedTasks)).ConfigureAwait(false);
+        foreach (var task in archivedTasks)
+            _taskCoordinator.ReplaceTaskInMemoryCore(task);
+        foreach (var (sessionId, result) in settled)
+            _taskCoordinator.ApplyTaskSessionSettlementCore(sessionId, result);
+        await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, CancellationToken.None).ConfigureAwait(false);
     }
 
     private AccessMode? ResolveFlowTaskAccessCore(FlowNodeSpecDto node) =>

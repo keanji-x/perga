@@ -275,7 +275,7 @@ public static class KernelMcpCatalog
                 Schema(KernelMcpReportSupport.TerminalReadSchemaJson), readOnlyOpenWorld),
             new(KernelMcpToolNames.TerminalInput, "Send text, keys, paste, or submit action to a terminal.",
                 Schema(KernelMcpReportSupport.TerminalInputSchemaJson), openWorldDestructive),
-            new(KernelMcpToolNames.FlowRead, "Read the current Flow revision and Host file path (Lead only). Use format 'summary' (default) for live status, 'spec' for the committed JSON to edit, or 'full' for both with prompts and gate output. Archived nodes are included by default in full only. Override with includeArchived.",
+            new(KernelMcpToolNames.FlowRead, "Read the current Flow revision and Host file path (Lead only). Use format 'summary' (default) for live status, 'spec' for editable JSON containing live nodes, or 'full' for both with prompts and gate output. Archived nodes are included by default in full only. Override with includeArchived.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
                   "format":{"type":"string","enum":["summary","spec","full"]},
@@ -294,7 +294,7 @@ public static class KernelMcpCatalog
                 "- do.kind='track': { kind:'track', prompt, title?, area?, template?, templateInputs?, cwd?, workspaceDriver?, executionTargetId?, provider?, model?, reasoningEffort?, permissionMode? }. area is an ID or exact name. Settles when the new Track exists and its first Lead prompt is durably queued.\n" +
                 "- do.kind='watch' (0-token): { kind:'watch', prChecks, repo?, headSha?, interval?, timeout? } OR { kind:'watch', cmd, interval?, timeout?, repeat? } (exit 0=ok, 75=wait, other=attention). Default interval is 60s. Timeout accepts 'never' or a duration (e.g. '60m', '7d'), defaulting to 'never' with repeat:true and '60m' otherwise. Repeating command watches re-arm after downstream tasks settle. A settled watch wakes Lead when no non-canceled downstream node matches its outcome.\n" +
                 "- Reusing an existing ses_... preserves NativeThreadId & context.\n" +
-                "- Set canceled:true before removing active nodes, cron nodes, or repeating watches. Terminal orphan one-shot nodes are archived by background GC. Archived one-shot node IDs may be reused when committing against the current flowRev.\n" +
+                "- Set canceled:true before removing active nodes, cron nodes, or repeating watches. Background GC archives terminal orphan one-shot nodes without advancing flowRev or changing flow.json. The next commit prunes unchanged archived nodes from the file. To reuse an archived ID, upsert it with ops or change the node in full JSON with the current embedded rev.\n" +
                 "- Pass dryRun:true first to inspect plan diff & diagnostics with zero side effects.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{

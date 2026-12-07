@@ -12,6 +12,7 @@ using Perga.Host.Execution;
 using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Serialization;
 using Perga.Kernel;
+using Perga.Kernel.Flow;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
 using Perga.TermClient;
@@ -889,6 +890,7 @@ public sealed class ExecutionTargetIntegrationTests
                     await finishFlowTurn.Task.WaitAsync(ct);
                 };
                 string flowPath;
+                long committedRev;
                 try
                 {
                     using var flowMessage = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/sessions/{leadSessionId}/messages")
@@ -925,6 +927,7 @@ public sealed class ExecutionTargetIntegrationTests
                     var args = JsonSerializer.SerializeToElement(new { content, expectedFlowRev = rev });
                     var committed = await kernel.InvokeKernelMcpToolAsync(principal, KernelMcpToolNames.FlowCommit, args);
                     Assert.True(committed.GetProperty("ok").GetBoolean());
+                    committedRev = committed.GetProperty("flowRev").GetInt64();
                     var stale = await Assert.ThrowsAsync<KernelException>(() =>
                         kernel.InvokeKernelMcpToolAsync(principal, KernelMcpToolNames.FlowCommit, args));
                     Assert.Equal(KernelErrorCode.Conflict, stale.Code);
@@ -941,12 +944,18 @@ public sealed class ExecutionTargetIntegrationTests
 
                 var projected = await client.GetFromJsonAsync<FlowSnapshotDto>($"/api/v1/tracks/{trackId}/flow", PergaJsonDefaults.ApiOptions);
                 Assert.NotNull(projected);
+                Assert.Equal(committedRev, projected.FlowRev);
+                Assert.Equal("periodic", Assert.Single(projected.Spec.GetProperty("nodes").EnumerateArray()).GetProperty("id").GetString());
                 Assert.Equal("periodic", Assert.Single(projected.Projection.Nodes).Id);
                 Assert.Equal("ci", Assert.Single(projected.Projection.Archived).Id);
-                using var canonical = JsonDocument.Parse(await File.ReadAllTextAsync(flowPath));
-                Assert.True(JsonElement.DeepEquals(projected.Spec, canonical.RootElement));
+                var canonicalText = await File.ReadAllTextAsync(flowPath);
+                using var canonical = JsonDocument.Parse(canonicalText);
+                Assert.Equal(committedRev, canonical.RootElement.GetProperty("rev").GetInt64());
+                Assert.Equal(["ci", "periodic"],
+                    canonical.RootElement.GetProperty("nodes").EnumerateArray().Select(node => node.GetProperty("id").GetString()));
                 var persisted = (await kernel.GetTrackAggregateAsync(trackId)).Track;
-                Assert.Equal(persisted.FlowFileSha256, Perga.Kernel.Flow.TrackFlowFileStore.ComputeSha256Hex(await File.ReadAllTextAsync(flowPath)));
+                Assert.Equal(persisted.FlowSpecJson, canonicalText);
+                Assert.Equal(persisted.FlowFileSha256, TrackFlowFileStore.ComputeSha256Hex(canonicalText));
 
                 var updated = $$"""
                     {"rev":{{projected.FlowRev}},"nodes":[
@@ -961,6 +970,14 @@ public sealed class ExecutionTargetIntegrationTests
                 Assert.True(httpResult.Ok);
                 Assert.Equal(projected.FlowRev + 1, httpResult.FlowRev);
                 Assert.Equal("Hourly CI", Assert.Single(httpResult.Flow.Nodes).Title);
+
+                var prunedText = await File.ReadAllTextAsync(flowPath);
+                using var pruned = JsonDocument.Parse(prunedText);
+                Assert.Equal(httpResult.FlowRev, pruned.RootElement.GetProperty("rev").GetInt64());
+                Assert.Equal("periodic", Assert.Single(pruned.RootElement.GetProperty("nodes").EnumerateArray()).GetProperty("id").GetString());
+                var persistedAfterCommit = (await kernel.GetTrackAggregateAsync(trackId)).Track;
+                Assert.Equal(persistedAfterCommit.FlowSpecJson, prunedText);
+                Assert.Equal(persistedAfterCommit.FlowFileSha256, TrackFlowFileStore.ComputeSha256Hex(prunedText));
             }
 
             // 11. Restart WITHOUT jasper configured: MUST fail with precondition_failed (409), NEVER silently fall back to local!

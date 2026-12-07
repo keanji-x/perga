@@ -7,6 +7,7 @@ using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Lifecycle;
 using Perga.Kernel;
 using Perga.Kernel.Ports;
+using Perga.ReportDoc;
 using Perga.Storage.Sqlite;
 
 namespace Perga.Host.IntegrationTests;
@@ -117,12 +118,11 @@ public sealed class TrackFlowIntegrationTests
                 await kernel.WaitForTrackIdleAsync(trackId);
             }
 
-            // 7. Reopen the exact same SQLite DB in a fresh host and verify durable flow state!
-            // Background GC archives the canceled cron node and its now-unreachable downstream branch and advances flowRev.
+            // Reopen SQLite after GC archives the canceled cron node and its unreachable branch.
             await using (var reopened = NewHost(tempDir.FullName))
             {
                 var viewsAfterRestart = await reopened.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{trackId}/views");
-                Assert.Equal(3, viewsAfterRestart.GetProperty("flowRev").GetInt64());
+                Assert.Equal(2, viewsAfterRestart.GetProperty("flowRev").GetInt64());
                 var flow = viewsAfterRestart.GetProperty("flow");
                 Assert.Equal(0, flow.GetProperty("nodes").GetArrayLength());
                 var archived = flow.GetProperty("archived");
@@ -134,6 +134,84 @@ public sealed class TrackFlowIntegrationTests
         {
             if (Directory.Exists(tempDir.FullName))
                 Directory.Delete(tempDir.FullName, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("ops")]
+    [InlineData("content")]
+    public async Task LazyPruningSurvivesSqliteReopen(string submission)
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-flow-prune-");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var human = new InteropPrincipal.Human();
+        var due = new DateTimeOffset(2026, 11, 17, 12, 5, 0, TimeSpan.Zero);
+        try
+        {
+            string trackId;
+            string path;
+            string committedFile;
+            await using (var host = NewHost(directory.FullName))
+            {
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var store = host.Services.GetRequiredService<ITrackStore>();
+                kernel.Templates.RegisterTemplate("""
+                    export default defineTemplate({
+                      id: 'flow-history', title: 'Flow history',
+                      report: { views: { history: (_, kernel) => kernel.flow } }
+                    });
+                    """);
+                var area = await kernel.CreateAreaAsync(new("Flow", DefaultCwd: host.DataDir), ct);
+                var track = (await kernel.CreateTrackAsync(new(area.Id, TemplateId: "flow-history"), ct)).Track;
+                trackId = track.Id;
+                await kernel.Actors.GetOrActivate(trackId).EnsureMountedAsync(ct);
+                var report = await kernel.ReadReportAsync(trackId, track.LeadSessionId, ct);
+                using var widget = JsonDocument.Parse("""{"use":"builtin:list","view":"history"}""");
+                await kernel.CommitReportAsync(trackId, track.LeadSessionId!, new ReportCommitRequest(
+                    report.Anchor, [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null, widget.RootElement)]), ct);
+
+                var first = await kernel.CommitTrackFlowAsync(trackId, false, 0, human, ct, content: """
+                    {"rev":0,"nodes":[{"id":"once","when":{"at":"2026-11-17T12:05:00Z"},"do":{"kind":"run","cmd":"true"}}]}
+                    """);
+                Assert.True(first.Ok, string.Join(Environment.NewLine, first.Diagnostics));
+                path = first.Flow.FilePath!;
+                committedFile = await File.ReadAllTextAsync(path, ct);
+                var before = (await store.GetTrackAsync(trackId, ct))!;
+
+                host.TimeProvider.SetUtcNow(due);
+                Assert.Single(await kernel.FireDueTrackSchedulesAsync(due.ToUnixTimeMilliseconds(), ct));
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+                var after = (await store.GetTrackAsync(trackId, ct))!;
+                Assert.Equal((before.FlowRev, before.FlowSpecJson, before.FlowFileSha256),
+                    (after.FlowRev, after.FlowSpecJson, after.FlowFileSha256));
+                Assert.Equal(committedFile, await File.ReadAllTextAsync(path, ct));
+            }
+
+            await using var reopened = NewHost(directory.FullName);
+            var restarted = reopened.Services.GetRequiredService<IPergaKernel>();
+            var reportSnapshot = await restarted.ReadReportSnapshotAsync(trackId, null, null, includeTemplateViews: true, ct);
+            var view = reportSnapshot.TemplateViews!["history"];
+            Assert.Empty(view.GetProperty("nodes").EnumerateArray());
+            Assert.Equal("once", Assert.Single(view.GetProperty("archived").EnumerateArray()).GetProperty("id").GetString());
+
+            const string opsJson = """[{"op":"remove","id":"once"}]""";
+            using var ops = JsonDocument.Parse(opsJson);
+            var commit = await restarted.CommitTrackFlowAsync(trackId, false, 1, human, ct,
+                content: submission == "content" ? committedFile : null,
+                opsJson: submission == "ops" ? ops.RootElement : null);
+            Assert.True(commit.Ok, string.Join(Environment.NewLine, commit.Diagnostics));
+            Assert.Equal(2, commit.FlowRev);
+            Assert.Empty(commit.Flow.Nodes);
+            Assert.Equal("once", Assert.Single(commit.Flow.Archived).Id);
+            var task = Assert.Single(await restarted.ListTasksAsync(trackId, ct));
+            Assert.Equal((1, 1), (task.Generation, task.RunCount));
+            using var prunedFile = JsonDocument.Parse(await File.ReadAllTextAsync(path, ct));
+            Assert.Empty(prunedFile.RootElement.GetProperty("nodes").EnumerateArray());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 
@@ -309,44 +387,47 @@ public sealed class TrackFlowIntegrationTests
     }
 
     [Fact]
-    public async Task ArchivedFlowReusePreservesSqliteTaskEvidenceAcrossHostRestart()
+    public async Task ArchivedFlowReusePreservesSqliteTaskEvidenceWhenReopenedBetweenGenerations()
     {
         var directory = Directory.CreateTempSubdirectory("perga-flow-archived-reuse-");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var ct = deadline.Token;
         try
         {
-            string trackId;
+            string? trackId = null;
             var runs = new List<TaskDto>();
-            await using (var host = NewHost(directory.FullName))
+            for (var generation = 1; generation <= 3; generation++)
             {
-                (trackId, _) = await host.CreateTrackAsync();
+                await using var host = NewHost(directory.FullName);
+                if (trackId is null)
+                    (trackId, _) = await host.CreateTrackAsync();
                 var kernel = host.Services.GetRequiredService<IPergaKernel>();
                 var store = Assert.IsType<SqliteTrackStore>(host.Services.GetRequiredService<ITrackStore>());
-                for (var generation = 1; generation <= 3; generation++)
-                {
-                    var worker = await FlowFixture.StartWorkerAsync(kernel, trackId, "review", $"Review {generation}", ct,
-                        gate: $"echo verified-{generation}");
-                    Assert.Equal(generation, worker.Task.Generation);
-                    var result = JsonSerializer.SerializeToElement(new { message = $"Completed review {generation}" });
-                    var settled = await kernel.CompleteTaskDoneAsync(trackId, worker.Session.Id, result, ct: ct);
-                    Assert.Equal(TaskRunStatus.Done, settled.Status);
-                    Assert.NotNull(settled.GateVerdict);
-                    Assert.NotNull(settled.WorkerResult);
-                    Assert.NotNull(settled.OutcomeSummary);
-                    await kernel.WaitForTrackIdleAsync(trackId, ct);
-                    var aggregate = (await store.LoadTrackAggregateAsync(trackId, ct))!;
-                    Assert.Equal(generation, aggregate.Tasks.Count);
-                    var archived = Assert.Single(aggregate.Tasks, task => task.Id == settled.Id);
-                    Assert.NotNull(archived.ArchivedAtMs);
-                    runs.Add(archived);
-                }
-
-                await FlowFixture.AddAsync(kernel, trackId,
-                    new FlowNodeSpecDto("review", new("run", Cmd: "echo should-not-run"), Canceled: true));
+                var worker = await FlowFixture.StartWorkerAsync(kernel, trackId, "review", $"Review {generation}", ct,
+                    gate: $"echo verified-{generation}");
+                Assert.Equal(generation, worker.Task.Generation);
+                var result = JsonSerializer.SerializeToElement(new { message = $"Completed review {generation}" });
+                var settled = await kernel.CompleteTaskDoneAsync(trackId, worker.Session.Id, result, ct: ct);
+                Assert.Equal(TaskRunStatus.Done, settled.Status);
+                Assert.NotNull(settled.GateVerdict);
+                Assert.NotNull(settled.WorkerResult);
+                Assert.NotNull(settled.OutcomeSummary);
                 await kernel.WaitForTrackIdleAsync(trackId, ct);
+                var aggregate = (await store.LoadTrackAggregateAsync(trackId, ct))!;
+                Assert.Equal(generation, aggregate.Tasks.Count);
+                var archived = Assert.Single(aggregate.Tasks, task => task.Id == settled.Id);
+                Assert.NotNull(archived.ArchivedAtMs);
+                runs.Add(archived);
+
+                if (generation == 3)
+                {
+                    await FlowFixture.AddAsync(kernel, trackId,
+                        new FlowNodeSpecDto("review", new("run", Cmd: "echo should-not-run"), Canceled: true));
+                    await kernel.WaitForTrackIdleAsync(trackId, ct);
+                }
             }
 
+            Assert.NotNull(trackId);
             await using var reopened = NewHost(directory.FullName);
             var reopenedStore = Assert.IsType<SqliteTrackStore>(reopened.Services.GetRequiredService<ITrackStore>());
             var reloaded = (await reopenedStore.LoadTrackAggregateAsync(trackId, ct))!;
