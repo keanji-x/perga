@@ -41,6 +41,15 @@ public sealed class OpenApiExportTests
         Assert.True(flowNode.GetProperty("properties").TryGetProperty("probeTimeout", out _));
         Assert.DoesNotContain(flowNode.GetProperty("required").EnumerateArray(),
             name => name.GetString() is "timeout" or "probeTimeout");
+        var control = paths.GetProperty("/api/v1/tracks/{trackId}/flow/nodes/{nodeId}/control").GetProperty("post");
+        var request = control.GetProperty("requestBody");
+        Assert.True(request.GetProperty("required").GetBoolean());
+        Assert.Equal("#/components/schemas/FlowNodeControlRequest",
+            request.GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/FlowNodeControlResultDto",
+            control.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json")
+                .GetProperty("schema").GetProperty("$ref").GetString());
+        Assert.False(schemas.GetProperty("FlowNodeControlRequest").GetProperty("additionalProperties").GetBoolean());
     }
 
     [Fact]

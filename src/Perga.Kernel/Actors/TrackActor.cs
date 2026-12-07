@@ -371,10 +371,15 @@ public sealed partial class TrackActor : IAsyncDisposable
         }
     }
 
-    private async Task EnsureHydratedCoreAsync(CancellationToken ct)
+    private async Task EnsureHydratedCoreAsync(CancellationToken ct, bool projectFlowFile = true)
     {
         if (_hydrated)
+        {
+            // Runtime-only Flow control can hydrate the actor before any file projection.
+            if (projectFlowFile)
+                await EnsureFlowFileHydratedCoreAsync(ct).ConfigureAwait(false);
             return;
+        }
 
         var snapshot = await _store.LoadTrackAggregateAsync(TrackId, ct).ConfigureAwait(false)
                        ?? throw KernelException.NotFound($"Track '{TrackId}' not found.");
@@ -422,7 +427,9 @@ public sealed partial class TrackActor : IAsyncDisposable
         _terminalLifecycle.Hydrate(terminals);
 
         _workspacePreparation = await _store.GetWorkspacePreparationAsync(TrackId, ct).ConfigureAwait(false);
-        await HydrateFlowCoreAsync(ct).ConfigureAwait(false);
+        await HydrateFlowCoreAsync().ConfigureAwait(false);
+        if (projectFlowFile)
+            await EnsureFlowFileHydratedCoreAsync(ct).ConfigureAwait(false);
         _hydrated = true;
     }
 

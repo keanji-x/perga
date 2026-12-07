@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FlowNodeProjection, FlowProjection } from '../../../../../core/domain/report-flow.ts';
+import type { FlowNodeControlResult, FlowNodeProjection, FlowProjection } from '../../../../../core/domain/report-flow.ts';
 import { balanceFlowRows, buildFlowLayout } from './layout.ts';
 import { ReportFlowBlock } from './public.tsx';
 
@@ -23,6 +23,29 @@ function makeNode(overrides: Partial<FlowNodeProjection> & Pick<FlowNodeProjecti
     ...overrides,
   };
 }
+
+it('blocks duplicate watch controls while pending and reports the resulting effect or error', async () => {
+  const node = makeNode({ id: 'watch', title: 'Watch', doKind: 'watch', status: 'waiting' });
+  let resolve!: (result: FlowNodeControlResult) => void;
+  const promise = new Promise<FlowNodeControlResult>(settle => { resolve = settle; });
+  const control = vi.fn<(id: string) => Promise<FlowNodeControlResult>>()
+    .mockReturnValueOnce(promise)
+    .mockRejectedValueOnce(new Error('Downstream tasks are still active.'));
+  const flow = { rev: 1, nodes: [node], archived: [] };
+  const view = render(<ReportFlowBlock flow={flow} onControlFlowNode={control} />);
+  const probe = screen.getByRole('button', { name: 'Probe now' });
+  fireEvent.click(probe);
+  expect(probe.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(probe);
+  expect(control).toHaveBeenCalledExactlyOnceWith('watch');
+  resolve({ nodeId: 'watch', action: 'probe', effect: 'queued_reprobe', node });
+  expect((await screen.findByText('Re-probe queued.')).getAttribute('role')).toBe('status');
+
+  const cooldown: FlowNodeProjection = { ...node, status: 'done', repeat: true, outcome: 'ok' };
+  view.rerender(<ReportFlowBlock flow={{ ...flow, nodes: [cooldown] }} onControlFlowNode={control} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Probe now' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Downstream tasks are still active.');
+});
 
 describe('buildFlowLayout', () => {
   it('layers branching DAG topologically and handles cycles defensively', () => {

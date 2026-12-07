@@ -28,6 +28,10 @@ public sealed partial class PergaKernelService
         JsonElement? opsJson = null) =>
         Actors.GetOrActivate(trackId).CommitFlowAsync(dryRun, expectedFlowRev, caller, ct, content, opsJson);
 
+    public Task<FlowNodeControlResultDto> ControlTrackFlowNodeAsync(string trackId, string nodeId, FlowNodeControlRequest request,
+        InteropPrincipal caller, CancellationToken ct) =>
+        Actors.GetOrActivate(trackId).ControlFlowNodeAsync(nodeId, request, caller, ct);
+
     public Task<TrackComputeSnapshot> ReadTrackComputeAsync(
         string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null) =>
         Actors.GetOrActivate(trackId).ReadTrackComputeAsync(ct, authorization);

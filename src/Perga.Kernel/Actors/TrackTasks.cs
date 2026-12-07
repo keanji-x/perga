@@ -1253,6 +1253,7 @@ public sealed partial class TrackActor
             var evt = CreateTaskUpdatedEventCore(now);
             await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
             await actor._store.UpsertTaskAsync(task, evt, ct).ConfigureAwait(false);
+            ReplaceTaskInMemoryCore(task);
             await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, ct).ConfigureAwait(false);
         }
 

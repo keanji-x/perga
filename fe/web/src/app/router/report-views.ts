@@ -4,12 +4,16 @@
 // Keyed stably by `trackId` and refreshed via server event invalidation (`track.updated`,
 // `report.updated`, `task.updated`).
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { controlFlowNode } from '../../../../core/api/operations.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { readFailureOf, readFailureText } from '../../../../core/domain/read-failure.ts';
 import type { TemplateViewsState } from '../../../../core/domain/report-widget.ts';
+import { useOnlineMutation } from '../providers/online-mutation.ts';
+import { queryKeys } from '../providers/query-keys.ts';
+import { runOperation } from '../providers/query-operation.ts';
 import { trackViewsQueryOptions } from '../providers/report-queries.ts';
 
 export function useTrackTemplateViews(
@@ -30,4 +34,12 @@ export function useTrackTemplateViews(
     };
   }
   return { status: 'loading' };
+}
+
+export function useFlowNodeControl(transport: ApiTransportPort, trackId: string, unauthorized: UnauthorizedChannel) {
+  const client = useQueryClient();
+  return useOnlineMutation({
+    mutationFn: (nodeId: string) => runOperation(transport, controlFlowNode(trackId, nodeId), unauthorized),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: queryKeys.trackViews(trackId) }); },
+  }).mutateAsync;
 }

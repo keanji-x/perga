@@ -378,15 +378,19 @@ public sealed partial class TrackActor
         try
         {
             if (watchState.Progress.LastCheckedAtMs is { } lastCheck)
-                await WaitForNextWatchProbeAsync(lastCheck, interval, timeoutAtMs, ct).ConfigureAwait(false);
+                await WaitForNextWatchProbeAsync(watchState, lastCheck, interval, timeoutAtMs, ct).ConfigureAwait(false);
 
             while (!ct.IsCancellationRequested && NowMs() < timeoutAtMs)
             {
+                if (watchState.BeginProbe())
+                    consecutiveProbeErrors = consecutiveProbeTimeouts = 0;
+
                 var checkNow = NowMs();
                 FlowOutcome? outcome = null;
                 string? summary = null;
                 var progress = watchState.Progress;
                 var probed = false;
+                string? terminalProbeDetail = null;
                 using (var admission = _options.DispatchAdmission.TryEnter())
                 {
                     if (admission is not null && (!watchState.IsCommandWatch || await TryEnterWatchProbeCoreAsync(watchState, timeoutAtMs, ct).ConfigureAwait(false)))
@@ -430,23 +434,20 @@ public sealed partial class TrackActor
                         {
                             consecutiveProbeErrors++;
                             var detail = probeTimedOut ? $"Probe timed out after {probeTimeoutLabel}" : probeError!;
-                            if (consecutiveProbeErrors < MaxConsecutiveWatchProbeErrors)
+                            progress = progress with
                             {
-                                progress = progress with
-                                {
-                                    LastCheckedAtMs = checkNow,
-                                    Detail = probeTimedOut
-                                        ? $"{detail} ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}); retrying"
-                                        : $"Transient probe error ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}): {detail}"
-                                };
-                            }
-                            else
+                                LastCheckedAtMs = checkNow,
+                                Detail = probeTimedOut
+                                    ? $"{detail} ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}); retrying"
+                                    : $"Transient probe error ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}): {detail}"
+                            };
+                            if (consecutiveProbeErrors >= MaxConsecutiveWatchProbeErrors)
                             {
                                 outcome = FlowOutcome.Blocked;
                                 summary = consecutiveProbeTimeouts == consecutiveProbeErrors
                                     ? $"Watch '{watchState.NodeId}' blocked: probe timed out {consecutiveProbeErrors} consecutive times (probeTimeout={probeTimeoutLabel}). Increase do.probeTimeout (up to 5m) or speed up the probe command."
                                     : $"Watch probe error after {consecutiveProbeErrors} consecutive failures: {detail}";
-                                progress = progress with { LastCheckedAtMs = checkNow, Detail = probeTimedOut ? summary : detail };
+                                terminalProbeDetail = probeTimedOut ? summary : detail;
                             }
                         }
                     }
@@ -457,15 +458,15 @@ public sealed partial class TrackActor
 
                 if (outcome is { } finalOutcome)
                 {
-                    if (await SettleWatchAsync(watchState, finalOutcome, summary, progress).ConfigureAwait(false))
+                    var finalProgress = terminalProbeDetail is null ? progress : progress with { Detail = terminalProbeDetail };
+                    if (await SettleWatchAsync(watchState, finalOutcome, summary, finalProgress, terminalProbeDetail is not null).ConfigureAwait(false))
                         return;
-                    await WaitForNextWatchProbeAsync(checkNow, interval, timeoutAtMs, ct).ConfigureAwait(false);
-                    continue;
                 }
-                if (probed)
+                if (probed && (outcome is null || terminalProbeDetail is not null))
                     await UpdateWatchProgressAsync(watchState, progress).ConfigureAwait(false);
 
-                await WaitForNextWatchProbeAsync(checkNow, interval, timeoutAtMs, ct).ConfigureAwait(false);
+                watchState.EndProbe();
+                await WaitForNextWatchProbeAsync(watchState, checkNow, interval, timeoutAtMs, ct).ConfigureAwait(false);
             }
 
             if (!ct.IsCancellationRequested)
@@ -486,10 +487,10 @@ public sealed partial class TrackActor
         }
     }
 
-    private async Task WaitForNextWatchProbeAsync(long checkAtMs, TimeSpan interval, long timeoutAtMs, CancellationToken ct)
+    private Task WaitForNextWatchProbeAsync(ActiveWatchState watch, long checkAtMs, TimeSpan interval, long timeoutAtMs, CancellationToken ct)
     {
         var nextCheckAtMs = Math.Min(timeoutAtMs, checkAtMs + (long)interval.TotalMilliseconds);
-        await WaitUntilWatchTimeAsync(nextCheckAtMs, ct).ConfigureAwait(false);
+        return watch.SleepAsync(token => WaitUntilWatchTimeAsync(nextCheckAtMs, token), ct);
     }
 
     private async Task WaitUntilWatchTimeAsync(long atMs, CancellationToken ct)
@@ -674,7 +675,8 @@ public sealed partial class TrackActor
         ActiveWatchState watchState,
         FlowOutcome outcome,
         string? summary,
-        FlowWatchProgressDto finalProgress)
+        FlowWatchProgressDto finalProgress,
+        bool exhaustedProbeRetries = false)
     {
         if (_actorShutdownCts.IsCancellationRequested) return true;
         var settledRun = true;
@@ -688,6 +690,13 @@ public sealed partial class TrackActor
             var task = _taskCoordinator.RequireTaskCore(watchState.TaskId);
             if (watchState.Cts.IsCancellationRequested || task.Status != TaskRunStatus.Running)
                 return;
+
+            // A request made during a transient probe error gets its fresh attempt before we block the watch.
+            if (exhaustedProbeRetries && watchState.HasQueuedReprobe)
+            {
+                settledRun = false;
+                return;
+            }
 
             // Enforce Downstream Convergence Barrier right before publishing a new repeating wave:
             // an independent upstream (e.g. cron join wake) may have activated a descendant while patrolling.

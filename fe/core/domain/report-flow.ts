@@ -103,6 +103,14 @@ export const flowNodeProjectionSchema = z.object({
 });
 export type FlowNodeProjection = z.infer<typeof flowNodeProjectionSchema>;
 
+export const flowNodeControlResultSchema = z.object({
+  nodeId: z.string(),
+  action: z.literal('probe'),
+  effect: z.enum(['probing_now', 'queued_reprobe', 'resumed']),
+  node: flowNodeProjectionSchema,
+});
+export type FlowNodeControlResult = z.infer<typeof flowNodeControlResultSchema>;
+
 export const flowArchivedNodeProjectionSchema = z.object({
   id: z.string(),
   title: z.string(),

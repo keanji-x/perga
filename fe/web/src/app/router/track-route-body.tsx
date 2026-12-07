@@ -76,7 +76,7 @@ useTrackPanelNavigation
 } from './navigation.ts';
 import { ReportReferencePreview } from './report-reference.tsx';
 import { ReportSourceInDocument,ReportSourcePreview } from './report-source.tsx';
-import { useTrackTemplateViews } from './report-views.ts';
+import { useFlowNodeControl, useTrackTemplateViews } from './report-views.ts';
 
 import { useConversationPanel } from './conversation-panel.tsx';
 import { useTrackMailLinksRoute } from './track-mail-links-dialog.tsx';
@@ -173,6 +173,7 @@ export function TrackRouteBody({
   const registry = useConversationCommands();
   const trackTitle = trackDisplayTitle(track.title);
   const templateViews = useTrackTemplateViews(transport, track.id, unauthorized);
+  const controlFlowNode = useFlowNodeControl(transport, track.id, unauthorized);
   const hasFlowContent = templateViews?.status === 'ready'
     && templateViews.projection.flow != null
     && (templateViews.projection.flow.nodes.length > 0 || templateViews.projection.flow.archived.length > 0);
@@ -395,6 +396,7 @@ export function TrackRouteBody({
         openedAt={navigationCompletedAt}
         templateViews={templateViews}
         flowArrival={flowArrival}
+        onControlFlowNode={track.closedAt == null ? controlFlowNode : undefined}
         taskRows={tasks}
         rail={<ReportOutline items={outline} />}
 

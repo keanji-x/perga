@@ -14,6 +14,7 @@ namespace Perga.Kernel.Actors;
 public sealed partial class TrackActor
 {
     private readonly TrackFlowFileStore _flowFileStore;
+    private bool _flowFileHydrated;
     private readonly Dictionary<string, ActiveWatchState> _activeWatches = new(StringComparer.Ordinal);
     // Keep the committed graph for file projection. Runtime views derive the live graph from task history.
     private FlowSpecDto _flowSpec = new(0, [], FlowConstants.SchemaPointer);
@@ -21,12 +22,20 @@ public sealed partial class TrackActor
     private FlowSpecDto GetLiveFlowSpecCore() =>
         TrackFlowReconciler.SplitLiveSpec(_flowSpec, _taskCoordinator.Snapshot()).LiveSpec;
 
-    private async Task HydrateFlowCoreAsync(CancellationToken ct)
+    private Task HydrateFlowCoreAsync()
     {
         _flowSpec = TrackFlowParser.ParsePersisted(_track.FlowSpecJson, _track.FlowRev);
-        await RecoverClaimedJoinWakesCoreAsync().ConfigureAwait(false);
+        return RecoverClaimedJoinWakesCoreAsync();
+    }
+
+    private async Task EnsureFlowFileHydratedCoreAsync(CancellationToken ct)
+    {
+        if (_flowFileHydrated)
+            return;
+
         _flowFileStore.EnsureSchemaMaterialized();
         await ProjectCommittedFlowFileCoreAsync(ct).ConfigureAwait(false);
+        _flowFileHydrated = true;
     }
 
     private async Task ProjectCommittedFlowFileCoreAsync(CancellationToken ct)
@@ -70,6 +79,63 @@ public sealed partial class TrackActor
             var projection = await BuildFlowProjectionCoreAsync(liveSpec, tasks, ct).ConfigureAwait(false);
             var spec = JsonHelpers.ParseClone(TrackFlowSerializer.SerializeCanonical(liveSpec));
             return new FlowSnapshotDto(_track.FlowRev, _flowFileStore.GetFlowFilePath(TrackId), spec, projection);
+        }, ct);
+
+    public Task<FlowNodeControlResultDto> ControlFlowNodeAsync(
+        string nodeId, FlowNodeControlRequest request, InteropPrincipal caller, CancellationToken ct) =>
+        EnqueueAsync(async _ =>
+        {
+            await EnsureHydratedCoreAsync(ct, projectFlowFile: false).ConfigureAwait(false);
+            RequireFlowGovernanceCore(caller, KernelMcpToolNames.FlowControl);
+            if (_closingTrack || _deletingTrack || _track.ClosedAtMs is not null)
+                throw KernelException.Conflict("Cannot control Flow on a closing, closed, or deleting Track.");
+            if (request.Action != "probe")
+                throw KernelException.InvalidArgument("Flow control action must be 'probe'.");
+
+            var tasks = _taskCoordinator.Snapshot();
+            var liveSpec = TrackFlowReconciler.SplitLiveSpec(_flowSpec, tasks).LiveSpec;
+            var node = liveSpec.Nodes.FirstOrDefault(node => node.Id == nodeId)
+                ?? throw KernelException.NotFound($"Flow node '{nodeId}' not found.");
+            var tasksByKey = TrackFlowReconciler.BuildTasksByKey(tasks, includeArchived: false);
+            var task = tasksByKey.GetValueOrDefault(nodeId);
+            if (node.Do.Kind != "watch")
+                throw KernelException.InvalidArgument($"Flow node '{nodeId}' is not a watch.");
+            if (node.Canceled || task?.Status == TaskRunStatus.Canceled)
+                throw KernelException.Conflict($"Watch '{nodeId}' is canceled. Upsert it to start a new watch.");
+
+            RequirePolicyAvailableCore();
+            string effect;
+            if (task?.Status == TaskRunStatus.Running && _activeWatches.TryGetValue(task.Id, out var watch) &&
+                !watch.Cts.IsCancellationRequested)
+            {
+                effect = watch.RequestProbe() ? "queued_reprobe" : "probing_now";
+            }
+            else if (FlowConstants.IsRepeatingWatch(node) && task is { Status: TaskRunStatus.Done } &&
+                (task.Outcome == FlowOutcome.Ok || FlowConstants.IsWatchPaused(task)))
+            {
+                // Once accepted, finish scheduling even if the caller disconnects or event publication fails.
+                var lifecycle = _actorShutdownCts.Token;
+                var paused = FlowConstants.IsWatchPaused(task);
+                try
+                {
+                    await RearmConvergedWatchesCoreAsync(liveSpec, tasksByKey, NowMs(), lifecycle, task).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (_taskCoordinator.Snapshot().Any(current => current.Id == task.Id && current.Status == TaskRunStatus.Pending && current.Ready))
+                        await _taskCoordinator.ScheduleEligibleTasksCoreAsync(lifecycle).ConfigureAwait(false);
+                }
+                effect = paused ? "resumed" : "probing_now";
+            }
+            else
+            {
+                throw KernelException.Conflict(task?.Status is TaskRunStatus.Done or TaskRunStatus.Failed
+                    ? $"Watch '{nodeId}' has finished. Upsert it to start a new watch."
+                    : $"Watch '{nodeId}' has not started probing. Wait for its trigger or dispatch and retry.");
+            }
+
+            var projection = await BuildFlowProjectionCoreAsync(_actorShutdownCts.Token).ConfigureAwait(false);
+            return new FlowNodeControlResultDto(nodeId, request.Action, effect, projection.Nodes.Single(node => node.Id == nodeId));
         }, ct);
 
     public async Task<FlowCommitResultDto> CommitFlowAsync(
@@ -713,7 +779,7 @@ public sealed partial class TrackActor
 
         var current = RequireInteropCore(session, write: true)!;
         if (current.Id != _track.LeadSessionId || current.ArchivedAtMs is not null)
-            throw KernelException.Forbidden("Only the current Track Lead can commit flow.");
+            throw KernelException.Forbidden("Only the current Track Lead can manage Flow.");
         RequireGovernanceSessionCore(session.SessionId, toolName);
     }
 
