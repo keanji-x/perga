@@ -38,10 +38,10 @@ it('offers one explicit refresh, preserves a mounted draft, and dismisses only t
 });
 it('shows current system identity, drain counts, and latest receipt in About', () => {
   const store = new SystemUpgradeStore();
-  act(() => store.acceptInfo({ releaseId: 'release-current', webBuildId: 'web-current', hostBuildId: 'host-resident', bridgeBuildId: 'bridge', schemaVersion: 11, draining: true, activeDispatches: 4 }));
-  store.acceptStatus({ draining: true, activeDispatches: 4, receipt: { jobId: 'latest-job', oldReleaseId: 'old-release', newReleaseId: 'release-current', status: 'succeeded', error: null, rollbackError: null, notifyTrackId: null, finishedAt: 100, changed: ['web'] } });
+  act(() => store.acceptInfo({ releaseId: 'v0.1.4', webBuildId: 'web-current', hostBuildId: 'host-resident', bridgeBuildId: 'bridge', schemaVersion: 11, draining: true, activeDispatches: 4 }));
+  store.acceptStatus({ draining: true, activeDispatches: 4, receipt: { jobId: 'latest-job', oldReleaseId: 'old-release', newReleaseId: 'v0.1.4', status: 'succeeded', error: null, rollbackError: null, notifyTrackId: null, finishedAt: 100, changed: ['web'] } });
   render(<AboutPane system={store.read()} />);
   expect(screen.getByText('Latest upgrade receipt')).toBeTruthy();
   expect(screen.getByText(/Upgrade succeeded: old-release/)).toBeTruthy();
-  for (const value of ['Release', 'release-current', 'Web build', 'web-current', 'Host build', 'host-resident', 'Schema version', '11', 'Status', 'Draining', 'Active dispatches', '4']) expect(screen.getByText(value)).toBeTruthy();
+  for (const value of ['Version', 'v0.1.4', 'Served Web build ID', 'web-current', 'Host build ID', 'host-resident', 'Schema version', '11', 'Status', 'Draining', 'Active dispatches', '4']) expect(screen.getByText(value)).toBeTruthy();
 });

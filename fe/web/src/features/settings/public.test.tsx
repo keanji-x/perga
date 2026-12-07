@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.ts';
+import { SystemUpgradeStore } from '../../../../core/domain/system-upgrade.ts';
 import { AccountPane } from './account.tsx';
 import { bindSettingField, SettingFieldsList } from './fields.tsx';
 import { SETTINGS_SECTIONS, settingsSection } from './navigation.tsx';
@@ -107,12 +108,51 @@ it('shows an alert in Security when copying the command fails', async () => {
   expect(security.getByRole('alert').textContent).toBe('Could not copy command.');
 });
 
-it('copies the displayed build diagnostics and confirms the copy', async () => {
+const installedBuild = Object.freeze({
+  releaseId: 'v0.1.4', webBuildId: 'web-current', hostBuildId: 'host-running',
+  bridgeBuildId: 'bridge-running', schemaVersion: 34, draining: false, activeDispatches: 0,
+});
+
+it('shows the installed version once and copies the build diagnostics', async () => {
   const user = userEvent.setup();
-  render(<AboutPane />);
+  const store = new SystemUpgradeStore();
+  store.acceptInfo(installedBuild);
+  render(<AboutPane system={store.read()} />);
+
+  const version = screen.getByText('Version', { selector: 'dt' });
+  expect(version.nextElementSibling?.textContent).toBe('v0.1.4');
+  expect(screen.getAllByText('v0.1.4')).toHaveLength(1);
+  expect(screen.queryByText('Release', { selector: 'dt' })).toBeNull();
+
   await user.click(screen.getByRole('button', { name: 'Copy diagnostics' }));
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
-  expect(await navigator.clipboard.readText()).toBe(`Perga\nVersion: ${__NC_VERSION__}\nBuild: ${__NC_BUILD__}`);
+  expect((await navigator.clipboard.readText()).split('\n')).toEqual([
+    'Perga', 'Version: v0.1.4', `Web build mode: ${import.meta.env.MODE}`,
+    `Loaded Web commit: ${__NC_WEB_COMMIT__}`, 'Served Web build ID: web-current',
+    'Host build ID: host-running', 'Terminal bridge build ID: bridge-running',
+    `Web production flag: ${import.meta.env.PROD}`, 'Schema version: 34', 'Status: Active', 'Active dispatches: 0',
+  ]);
+});
+
+it('preserves a custom release ID in diagnostics and displays a tagged prerelease as a version', async () => {
+  const user = userEvent.setup();
+  const store = new SystemUpgradeStore();
+  const { rerender } = render(<AboutPane system={store.read()} systemInfoLoading />);
+  const displayedVersion = () => screen.getByText('Version', { selector: 'dt' }).nextElementSibling?.textContent;
+  expect(displayedVersion()).toBe('Loading…');
+  rerender(<AboutPane system={store.read()} />);
+  expect(displayedVersion()).toBe('Unavailable');
+
+  store.acceptInfo({ ...installedBuild, releaseId: 'ci-main-abcdef' });
+  rerender(<AboutPane system={store.read()} />);
+  expect(displayedVersion()).toBe('Unavailable');
+  expect(screen.queryByText('ci-main-abcdef')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Copy diagnostics' }));
+  expect((await navigator.clipboard.readText()).split('\n')).toContain('Release ID: ci-main-abcdef');
+
+  store.acceptInfo({ ...installedBuild, releaseId: 'v0.1.5-rc.1' });
+  rerender(<AboutPane system={store.read()} />);
+  expect(displayedVersion()).toBe('v0.1.5-rc.1');
 });
 
 const release: SystemReleaseCheckResponse = Object.freeze({

@@ -1,7 +1,7 @@
 // One Settings visit: a desktop dialog or a mobile route page, mounted above the
 // shell's persistent route stage so section routes keep one surface. The URL selects the section.
 
-import { useQuery } from '@tanstack/react-query';
+import { useIsFetching, useQuery } from '@tanstack/react-query';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
@@ -27,6 +27,7 @@ import { agentProvidersQueryOptions,useAgentProvidersRecheck } from '../provider
 import { appSettingsQueryOptions, usePatchAppSettings } from '../providers/app-settings.ts';
 import type { Area } from '../../../../core/domain/area.ts';
 import { managedProvidersQueryOptions } from '../providers/managed-providers.ts';
+import { queryKeys } from '../providers/query-keys.ts';
 import { runOperation } from '../providers/query-operation.ts';
 import { useSystemUpgrade } from '../providers/system-upgrade.tsx';
 import { useCurrentUser } from '../auth/current-user.tsx';
@@ -124,6 +125,7 @@ function AccountPaneHost({ transport, onComplete }: Readonly<{
 
 function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   const system = useSystemUpgrade();
+  const systemInfoLoading = useIsFetching({ queryKey: queryKeys.systemInfo(), exact: true }) > 0;
   const [pending, setPending] = useState<'check' | 'apply' | null>(null);
   const [result, setResult] = useState<SystemReleaseCheckResponse | null>(null);
   const [queued, setQueued] = useState<Readonly<{ jobId: string; tag: string }> | null>(null);
@@ -163,7 +165,7 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
     }
   }
 
-  return <AboutPane system={system} updates={{
+  return <AboutPane system={system} systemInfoLoading={systemInfoLoading} updates={{
     checking: pending === 'check', applying: pending === 'apply', result, queued, error,
     onCheck: () => { void check(); }, onApply: (tag, restartTermBridge) => { void apply(tag, restartTermBridge); },
   }} />;
