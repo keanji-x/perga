@@ -265,8 +265,6 @@ public sealed partial class TrackActor
             _taskCoordinator.RequireTasksOutsideVerification(_taskCoordinator.ActiveRuns);
             if (_scheduler.HasRecoveringSessions)
                 throw KernelException.Conflict("Wait for provider recovery before deleting this Track.");
-            if (_scheduler.HasCompactingSessions)
-                throw KernelException.Conflict("Wait for session compaction to finish before deleting this Track.");
             var links = await _store.ListTrackMailLinksAsync(TrackId, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             _deletingTrack = true;

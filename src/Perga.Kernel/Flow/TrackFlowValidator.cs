@@ -79,14 +79,8 @@ internal static class TrackFlowValidator
         for (var i = 0; i < nextSpec.Nodes.Count; i++)
         {
             var node = nextSpec.Nodes[i];
-            var action = !node.Canceled
-                ? node.Do.Kind switch
-                {
-                    "track" => FlowTrackAction.Interpolate(node, text => TemplateFlow.Interpolate(text, templateInputs, policy, policyVm)),
-                    "compact" => FlowCompactAction.Interpolate(node, text => TemplateFlow.Interpolate(text, templateInputs, policy, policyVm)),
-                    "mail" => FlowMailAction.Interpolate(node, text => TemplateFlow.Interpolate(text, templateInputs, policy, policyVm)),
-                    _ => node.Do
-                }
+            var action = node.Do.Kind == "track" && !node.Canceled
+                ? FlowTrackAction.Interpolate(node, text => TemplateFlow.Interpolate(text, templateInputs, policy, policyVm))
                 : node.Do;
             FlowSyntax.ValidateActionOptions(action, $"$.nodes[{i}].do", errors);
             // Template binding archives the previous task before inserting the replacement.

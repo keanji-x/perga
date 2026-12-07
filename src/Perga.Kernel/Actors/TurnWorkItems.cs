@@ -107,12 +107,9 @@ public sealed partial class TrackActor
             var status = lost ? "unknown" : ex is OperationCanceledException ? "interrupted" : "failed";
             var failed = turn with { Status = status, ErrorText = ex.Message, CompletedAtMs = lost ? null : actor.NowMs() };
             var unconfirmed = actor._runtimes.IsShutdownUnconfirmed(SessionId);
-            var current = actor.RequireSessionCore(SessionId);
-            var idle = current with { Status = lost || unconfirmed ? "unknown" : "idle",
+            var idle = actor.RequireSessionCore(SessionId) with { Status = lost || unconfirmed ? "unknown" : "idle",
                 UnknownReason = unconfirmed ? "shutdown_unconfirmed" : lost ? "session_lost" : null, UnknownTurnId = lost || unconfirmed ? turn.Id : null,
-                ReconnectInvalidated = lost,
-                ContextUsageBinding = lost || unconfirmed ? null : current.ContextUsageBinding,
-                UpdatedAtMs = actor.NowMs() };
+                ReconnectInvalidated = lost, UpdatedAtMs = actor.NowMs() };
             if (failed.Status == "failed" && failed.CompletedAtMs is { } completedAt)
                 idle = idle with { LastNotifiableTurnAtMs = Math.Max(idle.LastNotifiableTurnAtMs ?? 0, completedAt) };
             var outcome = new SessionItemDto(0, SessionId, turn.Id, "turn_outcome",
@@ -199,12 +196,9 @@ public sealed partial class TrackActor
             var failed = turn with { Status = lost ? "unknown" : ex is OperationCanceledException ? "interrupted" : "failed",
                 ErrorText = ex.Message, CompletedAtMs = lost ? null : Actor.NowMs() };
             var unconfirmed = Actor._runtimes.IsShutdownUnconfirmed(SessionId);
-            var current = Actor.RequireSessionCore(SessionId);
-            var idle = current with { Status = lost || unconfirmed ? "unknown" : "idle",
+            var idle = Actor.RequireSessionCore(SessionId) with { Status = lost || unconfirmed ? "unknown" : "idle",
                 UnknownReason = unconfirmed ? "shutdown_unconfirmed" : lost ? "session_lost" : null, UnknownTurnId = lost || unconfirmed ? turn.Id : null,
-                ReconnectInvalidated = lost,
-                ContextUsageBinding = lost || unconfirmed ? null : current.ContextUsageBinding,
-                UpdatedAtMs = Actor.NowMs() };
+                ReconnectInvalidated = lost, UpdatedAtMs = Actor.NowMs() };
             if (failed.Status == "failed" && failed.CompletedAtMs is { } completedAt)
                 idle = idle with { LastNotifiableTurnAtMs = Math.Max(idle.LastNotifiableTurnAtMs ?? 0, completedAt) };
             await Actor._store.RecordTurnAndItemsAsync(failed, [], idle, CancellationToken.None).ConfigureAwait(false);

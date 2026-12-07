@@ -64,21 +64,6 @@ internal static class TrackFlowProjector
 
             var watchProgress = watchState?.Progress ?? ExtractPersistedWatchProgress(task);
 
-            var targetTrackId = node.Do.Kind switch
-            {
-                "compact" => JsonHelpers.GetStringProperty(task?.Meta, "targetTrackId") ?? interpolate(node.Do.TrackId)?.Trim(),
-                "mail" => JsonHelpers.GetStringProperty(task?.Meta, "targetTrackId") ??
-                          JsonHelpers.GetStringProperty(task?.Meta, "toTrackId") ??
-                          interpolate(node.Do.ToTrackId)?.Trim(),
-                _ => null
-            };
-            var minIdle = node.Do.Kind == "compact" ? node.Do.MinIdle?.Trim() : null;
-            var minContextUsageRatio = node.Do.Kind == "compact" ? node.Do.MinContextUsageRatio : null;
-            var mailSummary = node.Do.Kind == "mail"
-                ? JsonHelpers.GetStringProperty(task?.Meta, "summary") ?? interpolate(node.Do.Summary)
-                : null;
-            var mailId = node.Do.Kind == "mail" ? JsonHelpers.GetStringProperty(task?.Meta, "mailId") : null;
-
             projectedNodes.Add(new FlowNodeProjectionDto(
                 Id: node.Id,
                 Title: interpolate(node.Title) ?? node.Id,
@@ -115,12 +100,7 @@ internal static class TrackFlowProjector
                 ReasoningEffort: boundSession?.ReasoningEffort ?? node.Do.ReasoningEffort,
                 PermissionMode: boundSession is not null ? boundSession.PermissionMode : node.Do.PermissionMode,
                 ChildTrackId: JsonHelpers.GetStringProperty(task?.Meta, "childTrackId"),
-                Into: node.Do.Into,
-                TargetTrackId: targetTrackId,
-                MinIdle: minIdle,
-                MinContextUsageRatio: minContextUsageRatio,
-                MailSummary: mailSummary,
-                MailId: mailId));
+                Into: node.Do.Into));
         }
 
         var archived = tasks
@@ -135,8 +115,6 @@ internal static class TrackFlowProjector
                     "flow_wake" => "wake",
                     "flow_watch" => "watch",
                     "flow_track" => "track",
-                    "flow_compact" => "compact",
-                    "flow_mail" => "mail",
                     _ => "run"
                 };
                 var nodeId = FlowConstants.NodeIdForTask(t);
@@ -153,11 +131,7 @@ internal static class TrackFlowProjector
                     Model: session?.Model ?? JsonHelpers.GetStringProperty(t.Context, "initialModel"),
                     FinishedAtMs: t.FinishedAtMs,
                     ArchivedAtMs: t.ArchivedAtMs!.Value,
-                    ChildTrackId: JsonHelpers.GetStringProperty(t.Meta, "childTrackId"),
-                    TargetTrackId: JsonHelpers.GetStringProperty(t.Meta, "targetTrackId") ??
-                        JsonHelpers.GetStringProperty(t.Context, "trackId") ??
-                        JsonHelpers.GetStringProperty(t.Context, "toTrackId"),
-                    MailId: JsonHelpers.GetStringProperty(t.Meta, "mailId"));
+                    ChildTrackId: JsonHelpers.GetStringProperty(t.Meta, "childTrackId"));
             })
             .ToArray();
 
@@ -197,13 +171,6 @@ internal static class TrackFlowProjector
 
         if (string.Equals(node.Do.Kind, "watch", StringComparison.Ordinal) &&
             task.Status == TaskRunStatus.Running)
-        {
-            return "waiting";
-        }
-
-        if (string.Equals(node.Do.Kind, "compact", StringComparison.Ordinal) &&
-            task.Status == TaskRunStatus.Running &&
-            string.Equals(JsonHelpers.GetStringProperty(task.Meta, "phase"), FlowCompactPhases.AwaitingRecovery, StringComparison.Ordinal))
         {
             return "waiting";
         }

@@ -434,12 +434,7 @@ public sealed partial class TrackActor
                     var current = RequireSessionCore(session.Id);
                     if (current.NativeThreadId is null)
                     {
-                        var binding = current.ContextUsage is not null &&
-                            current.ContextUsageBinding is { NativeThreadId: null } existingBinding &&
-                            IsCurrentContextBindingCore(current, existing.Agent, existing.ContextUsage)
-                            ? existingBinding with { NativeThreadId = nativeId }
-                            : current.ContextUsageBinding;
-                        var identified = current with { NativeThreadId = nativeId, ContextUsageBinding = binding, UpdatedAtMs = NowMs() };
+                        var identified = current with { NativeThreadId = nativeId, UpdatedAtMs = NowMs() };
                         await PersistAndEmitSessionUpdatedCoreAsync(identified, identified.UpdatedAtMs, ct).ConfigureAwait(false);
                     }
                 }, ct).ConfigureAwait(false);

@@ -484,31 +484,22 @@ public sealed partial class TrackActor
             var active = start.Active;
             var sessionId = active.SessionId;
             var currentSession = actor.RequireSessionCore(sessionId);
-            var boundThreadId = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId ?? currentSession.NativeThreadId;
             if (active.MatchesSessionConfiguration(currentSession))
             {
                 if (outcome.FinalUsage is { } usage)
                     currentSession = actor.ApplyContextUsageCore(currentSession, active.AgentSession, active.ContextBinding,
-                        outcome.FinalUsageRevision, usage, endNow, boundThreadId);
+                        outcome.FinalUsageRevision, usage, endNow);
                 currentSession = actor.ApplyTrailingContextUsageCore(currentSession, active.AgentSession, active.ContextBinding,
-                    outcome.CompletedPromptId, endNow, boundThreadId);
-                if (boundThreadId is not null &&
-                    currentSession.ContextUsage is not null &&
-                    currentSession.ContextUsageBinding is { NativeThreadId: null } binding &&
-                    actor.IsCurrentContextBindingCore(currentSession, active.AgentSession, active.ContextBinding))
-                {
-                    currentSession = currentSession with { ContextUsageBinding = binding with { NativeThreadId = boundThreadId } };
-                }
+                    outcome.CompletedPromptId, endNow);
             }
 
             var updatedSession = currentSession with
             {
-                NativeThreadId = boundThreadId,
+                NativeThreadId = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId ?? currentSession.NativeThreadId,
                 Status = outcome.Status == "unknown" ? "unknown" : "idle",
                 UnknownReason = outcome.Status == "unknown" ? (actor._runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" : active.Control.StopTimedOut ? "stop_timeout" : "stream_lost") : null,
                 UnknownTurnId = outcome.Status == "unknown" ? active.TurnDto.Id : null,
                 UnknownLastError = null, ReconnectInvalidated = false,
-                ContextUsageBinding = outcome.Status == "unknown" ? null : currentSession.ContextUsageBinding,
                 UpdatedAtMs = endNow,
                 LastNotifiableTurnAtMs = outcome.Status is "completed" or "failed"
                     ? Math.Max(currentSession.LastNotifiableTurnAtMs ?? 0, endNow)
@@ -580,7 +571,7 @@ public sealed partial class TrackActor
                             var session = actor.RequireSessionCore(active.SessionId);
                             if (!work.IsDurable)
                             {
-                                var unknown = session with { Status = "unknown", UnknownReason = "stream_lost", UnknownTurnId = active.TurnDto.Id, ContextUsageBinding = null, UpdatedAtMs = actor.NowMs() };
+                                var unknown = session with { Status = "unknown", UnknownReason = "stream_lost", UnknownTurnId = active.TurnDto.Id, UpdatedAtMs = actor.NowMs() };
                                 actor.RevokeSessionRuntime(session.Id);
                                 await actor.PersistAndEmitSessionUpdatedCoreAsync(unknown, unknown.UpdatedAtMs, CancellationToken.None)
                                     .ConfigureAwait(false);

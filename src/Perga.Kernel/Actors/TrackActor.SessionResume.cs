@@ -30,7 +30,6 @@ public sealed partial class TrackActor
             UnknownReason = reason,
             ReconnectInvalidated = reconnectInvalidated ?? session.ReconnectInvalidated,
             UnknownLastError = lastError ?? session.UnknownLastError,
-            ContextUsageBinding = null,
             UpdatedAtMs = now
         };
         RevokeSessionRuntime(session.Id);
@@ -162,7 +161,6 @@ public sealed partial class TrackActor
                             Epoch = mode == "reset_context" ? checked(session.Epoch + 1) : session.Epoch,
                             NativeThreadId = mode == "reset_context" ? null : session.NativeThreadId,
                             ContextUsage = mode == "reset_context" ? null : session.ContextUsage,
-                            ContextUsageBinding = null,
                             HasItems = session.HasItems || mode == "reset_context" };
                         var unknown = session.Status == "unknown"
                             ? await _store.SessionInputs.FindUnresolvedAsync(sessionId, CancellationToken.None).ConfigureAwait(false) : null;
@@ -184,7 +182,6 @@ public sealed partial class TrackActor
                             await RegisterConfirmedOpenAgentSessionCoreAsync(updated with { Model = spec.Model,
                                 ReasoningEffort = spec.ReasoningEffort, PermissionMode = spec.PermissionMode }, replacement,
                                 spec, replacement.ConfigurationState, CancellationToken.None).ConfigureAwait(false);
-                        _scheduler.EndRecovery(sessionId);
                         await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, CancellationToken.None).ConfigureAwait(false);
                         return updated;
                     }, CancellationToken.None).ConfigureAwait(false);
@@ -206,13 +203,11 @@ public sealed partial class TrackActor
                 {
                     var session = RequireSessionCore(sessionId);
                     if (session.Epoch != opEpoch) return;
-                    var nextStatus = _runtimes.IsShutdownUnconfirmed(sessionId) || error is ProviderSessionNotFoundException ? "unknown" : session.Status;
                     var updated = session with { UnknownLastError = error.Message,
-                        Status = nextStatus,
+                        Status = _runtimes.IsShutdownUnconfirmed(sessionId) || error is ProviderSessionNotFoundException ? "unknown" : session.Status,
                         UnknownReason = _runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" :
                             error is ProviderSessionNotFoundException ? "session_lost" : session.UnknownReason,
                         ReconnectInvalidated = session.ReconnectInvalidated || error is ProviderSessionNotFoundException,
-                        ContextUsageBinding = nextStatus == "unknown" ? null : session.ContextUsageBinding,
                         UpdatedAtMs = NowMs() };
                     await PersistAndEmitSessionUpdatedCoreAsync(updated, updated.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
                 }, CancellationToken.None).ConfigureAwait(false);
@@ -294,20 +289,67 @@ public sealed partial class TrackActor
                 if (currentSession.Skip) return currentSession.Session;
                 if (native)
                 {
-                    var (compactedSession, _) = await ExecuteNativeCompactTurnAsync(
-                        sessionId,
-                        prep.OldAgentSession,
-                        prep.ContextBinding,
-                        prep.HandoverTurnIndex,
-                        startedAtTimestamp,
-                        deadline,
-                        current =>
+                    var compactTurnId = $"trn_{prep.HandoverTurnIndex:D6}_{Guid.NewGuid():N}";
+                    var nativeStartedAt = NowMs();
+                    var remaining = _options.SessionCompactionTimeout - _timeProvider.GetElapsedTime(startedAtTimestamp);
+                    if (remaining <= TimeSpan.Zero) deadline.Cancel();
+                    ct.ThrowIfCancellationRequested();
+                    var nativeResult = await prep.OldAgentSession.CompactAsync(remaining, ct).WaitAsync(ct).ConfigureAwait(false);
+                    _runtimes.Get(sessionId).TouchUsed();
+                    var compactSummary = string.IsNullOrWhiteSpace(nativeResult.Summary)
+                        ? "Context compacted."
+                        : nativeResult.Summary.Trim();
+
+                    return await EnqueueAsync(async _ =>
+                    {
+                        var current = RequireSessionCore(sessionId);
+                        if (principal is InteropPrincipal.Session)
+                            RequireSessionMutationCore(current, principal, expectedEpoch, destructive: true);
+                        var now = NowMs();
+
+                        var compactTurn = new SessionTurnDto(
+                            Id: compactTurnId,
+                            SessionId: sessionId,
+                            TurnIndex: prep.HandoverTurnIndex,
+                            Epoch: current.Epoch,
+                            TriggerKind: "system",
+                            Input: JsonHelpers.ToElement(new { prompt = "/compact", kind = "native_compact" }),
+                            Status: "completed",
+                            Usage: nativeResult.Usage is null ? null : JsonHelpers.ToElement(nativeResult.Usage),
+                            ErrorText: null,
+                            StartedAtMs: nativeStartedAt,
+                            CompletedAtMs: now);
+
+                        var compactItems = new List<SessionItemDto>
                         {
-                            if (principal is InteropPrincipal.Session)
-                                RequireSessionMutationCore(current, principal, expectedEpoch, destructive: true);
-                        },
-                        ct).ConfigureAwait(false);
-                    return compactedSession;
+                            new(0, sessionId, compactTurnId, "user", JsonHelpers.ToElement(new { v = 1, content = "/compact" }), nativeStartedAt),
+                            new(0, sessionId, compactTurnId, "assistant_text", JsonHelpers.ToElement(new { v = 1, text = compactSummary }), now)
+                        };
+
+                        var compacted = current;
+                        if (IsCurrentContextBindingCore(current, prep.OldAgentSession, prep.ContextBinding))
+                        {
+                            compacted = nativeResult.Usage is { } usage
+                                ? ApplyContextUsageCore(current, prep.OldAgentSession, prep.ContextBinding, nativeResult.ContextUsageRevision, usage, now)
+                                : current with { ContextUsage = null };
+                            compacted = ApplyTrailingContextUsageCore(compacted, prep.OldAgentSession, prep.ContextBinding, nativeResult.CompletedPromptId, now);
+                        }
+                        compacted = compacted with
+                        {
+                            NativeThreadId = current.NativeThreadId ?? prep.OldAgentSession.NativeThreadId,
+                            HasItems = true,
+                            Status = "idle",
+                            LastNotifiableTurnAtMs = Math.Max(current.LastNotifiableTurnAtMs ?? 0, now),
+                            UpdatedAtMs = now
+                        };
+                        await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
+                        await _store.RecordTurnAndItemsAsync(compactTurn, compactItems, compacted, ct).ConfigureAwait(false);
+                        _sessions[sessionId] = compacted;
+                        ResetMemoryInjection(sessionId);
+                        await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, ct).ConfigureAwait(false);
+
+                        return compacted;
+                    }, ct).ConfigureAwait(false);
                 }
 
                 // Fallback: Request structured handover summary turn on current IAgentSession and bump Epoch.
@@ -347,7 +389,6 @@ public sealed partial class TrackActor
                 await _runtimes.Get(sessionId).CloseAsync(_options.SessionStartupTimeout, ct).ConfigureAwait(false);
 
                 // 3 & 4. Update Epoch = Epoch + 1, NativeThreadId = null, clear context usage -> seed fresh IAgentSession with latest Report + handover summary!
-                var persistCt = _actorShutdownCts.Token;
                 var handover = await EnqueueAsync(async _ =>
                 {
 
@@ -380,25 +421,24 @@ public sealed partial class TrackActor
                         Epoch = current.Epoch + 1,
                         NativeThreadId = null,
                         ContextUsage = null,
-                        ContextUsageBinding = null,
                         HasItems = true,
                         Status = "idle",
                         LastNotifiableTurnAtMs = Math.Max(current.LastNotifiableTurnAtMs ?? 0, now),
                         UpdatedAtMs = now
                     };
-                    await _eventHub.EnsureInitializedFromStoreAsync(_store, persistCt).ConfigureAwait(false);
-                    await _store.RecordTurnAndItemsAsync(handoverTurn, handoverItems, compacted, persistCt).ConfigureAwait(false);
+                    await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
+                    await _store.RecordTurnAndItemsAsync(handoverTurn, handoverItems, compacted, ct).ConfigureAwait(false);
                     _sessions[sessionId] = compacted;
-                    await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, persistCt).ConfigureAwait(false);
+                    await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, ct).ConfigureAwait(false);
 
                     var latestReportMarkdown = _reportEngine.RenderMarkdown(_reports.Document, withMarkers: true);
                     var seedPrompt = BuildEpochSeedSystemPrompt(compacted, latestReportMarkdown, handoverSummary);
                     _reports.ObserveRead(sessionId, _reports.CreateReadAnchor());
 
                     return (Session: compacted, SeedPrompt: seedPrompt);
-                }, persistCt).ConfigureAwait(false);
+                }, ct).ConfigureAwait(false);
                 await GetOrOpenAgentSessionCoreAsync(handover.Session, handover.SeedPrompt, ct).ConfigureAwait(false);
-                return await EnqueueAsync(_ => Task.FromResult(RequireSessionCore(sessionId)), persistCt).ConfigureAwait(false);
+                return await EnqueueAsync(_ => Task.FromResult(RequireSessionCore(sessionId)), ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException ex) when (!_actorShutdownCts.IsCancellationRequested &&
                 (deadline.IsCancellationRequested || ex is NativeCompactionTimeoutException))
@@ -412,15 +452,6 @@ public sealed partial class TrackActor
                 }, CancellationToken.None).ConfigureAwait(false);
                 throw;
             }
-            catch (NativeCompactionOutcomeUnknownException ex) when (!_actorShutdownCts.IsCancellationRequested)
-            {
-                await EnqueueAsync(async _ =>
-                {
-                    await MarkSessionUnknownCoreAsync(RequireSessionCore(sessionId), "stream_lost",
-                        lastError: ex.Message).ConfigureAwait(false);
-                }, CancellationToken.None).ConfigureAwait(false);
-                throw;
-            }
         }
 
         async Task ReleaseAsync((AgentSessionDto Session, int HandoverTurnIndex)? preparation)
@@ -429,129 +460,8 @@ public sealed partial class TrackActor
             _scheduler.EndCompacting(sessionId);
             var current = RequireSessionCore(sessionId);
             if (!await MarkShutdownUnconfirmedIfNeededAsync(sessionId).ConfigureAwait(false) && current.Status == "compacting")
-            {
-                current = current with { Status = "idle", UpdatedAtMs = NowMs() };
-                await PersistAndEmitSessionUpdatedCoreAsync(current, current.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
-            }
-            if (_track.ClosedAtMs is not null || _closingTrack || _deletingTrack || current.ArchivedAtMs is not null)
-                ScheduleSessionRuntimeCloseCore(sessionId, revokeToken: true);
-            else
-                await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
-        }
-    }
-
-    private async Task<(AgentSessionDto Session, string Summary)> ExecuteNativeCompactTurnAsync(
-        string sessionId,
-        IAgentSession oldAgentSession,
-        LiveContextUsage contextBinding,
-        int handoverTurnIndex,
-        long startedAtTimestamp,
-        CancellationTokenSource deadline,
-        Action<AgentSessionDto>? validateBeforePersist,
-        CancellationToken ct,
-        string? flowCompactKey = null,
-        Task<NativeCompactResult>? startedCompactTask = null)
-    {
-        var compactTurnId = $"trn_{handoverTurnIndex:D6}_{Guid.NewGuid():N}";
-        var nativeStartedAt = NowMs();
-        Task<NativeCompactResult> compactTask;
-        if (startedCompactTask is not null)
-        {
-            compactTask = startedCompactTask;
-        }
-        else
-        {
-            var remaining = _options.SessionCompactionTimeout - _timeProvider.GetElapsedTime(startedAtTimestamp);
-            if (remaining <= TimeSpan.Zero) deadline.Cancel();
-            ct.ThrowIfCancellationRequested();
-            compactTask = oldAgentSession.CompactAsync(remaining, ct);
-        }
-        var nativeResult = await compactTask.WaitAsync(ct).ConfigureAwait(false);
-        _runtimes.Get(sessionId).TouchUsed();
-        var compactSummary = string.IsNullOrWhiteSpace(nativeResult.Summary)
-            ? "Context compacted."
-            : nativeResult.Summary.Trim();
-
-        // Once provider compaction returns, persist its completed state without allowing the
-        // compaction timeout deadline to cancel local storage writes and misclassify the session.
-        var persistCt = _actorShutdownCts.Token;
-        try
-        {
-            var compacted = await EnqueueAsync(async _ =>
-            {
-                var current = RequireSessionCore(sessionId);
-                validateBeforePersist?.Invoke(current);
-                var now = NowMs();
-
-                var compactInput = flowCompactKey is null
-                    ? JsonHelpers.ToElement(new { prompt = "/compact", kind = "native_compact" })
-                    : JsonHelpers.ToElement(new { prompt = "/compact", kind = "native_compact", flowCompactKey });
-                var compactTurn = new SessionTurnDto(
-                    Id: compactTurnId,
-                    SessionId: sessionId,
-                    TurnIndex: handoverTurnIndex,
-                    Epoch: current.Epoch,
-                    TriggerKind: "system",
-                    Input: compactInput,
-                    Status: "completed",
-                    Usage: nativeResult.Usage is null ? null : JsonHelpers.ToElement(nativeResult.Usage),
-                    ErrorText: null,
-                    StartedAtMs: nativeStartedAt,
-                    CompletedAtMs: now);
-
-                var compactItems = new List<SessionItemDto>
-                {
-                    new(0, sessionId, compactTurnId, "user", JsonHelpers.ToElement(new { v = 1, content = "/compact" }), nativeStartedAt),
-                    new(0, sessionId, compactTurnId, "assistant_text", JsonHelpers.ToElement(new { v = 1, text = compactSummary }), now)
-                };
-
-                var boundThreadId = current.NativeThreadId ?? oldAgentSession.NativeThreadId;
-                var compactedSession = current with
-                {
-                    NativeThreadId = boundThreadId,
-                    ContextUsage = null,
-                    ContextUsageBinding = null
-                };
-                if (IsCurrentContextBindingCore(compactedSession, oldAgentSession, contextBinding))
-                {
-                    if (nativeResult.Usage is { } usage)
-                        compactedSession = ApplyContextUsageCore(compactedSession, oldAgentSession, contextBinding, nativeResult.ContextUsageRevision, usage, now, boundThreadId);
-                    compactedSession = ApplyTrailingContextUsageCore(compactedSession, oldAgentSession, contextBinding, nativeResult.CompletedPromptId, now, boundThreadId);
-                }
-                compactedSession = compactedSession with
-                {
-                    NativeThreadId = boundThreadId,
-                    HasItems = true,
-                    Status = "idle",
-                    LastNotifiableTurnAtMs = Math.Max(current.LastNotifiableTurnAtMs ?? 0, now),
-                    UpdatedAtMs = now
-                };
-                await _eventHub.EnsureInitializedFromStoreAsync(_store, persistCt).ConfigureAwait(false);
-                await _store.RecordTurnAndItemsAsync(compactTurn, compactItems, compactedSession, persistCt).ConfigureAwait(false);
-                _sessions[sessionId] = compactedSession;
-                ResetMemoryInjection(sessionId);
-                try
-                {
-                    await PersistAndEmitSessionUpdatedCoreAsync(compactedSession, now, persistCt).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (!_actorShutdownCts.IsCancellationRequested)
-                {
-                    // RecordTurnAndItemsAsync already committed the keyed compact turn and idle session state.
-                    System.Diagnostics.Trace.TraceWarning(
-                        "Could not publish session_updated after committing native compaction for session {0}: {1}",
-                        sessionId, ex);
-                }
-
-                return compactedSession;
-            }, persistCt).ConfigureAwait(false);
-
-            return (compacted, compactSummary);
-        }
-        catch (Exception ex) when (!_actorShutdownCts.IsCancellationRequested && ex is not KernelException)
-        {
-            // Provider compaction already succeeded; failing to persist leaves local state diverged.
-            throw new NativeCompactionOutcomeUnknownException(
-                $"Provider compaction completed but persisting local state failed: {ex.Message}", ex);
+                await PersistAndEmitSessionUpdatedCoreAsync(current with { Status = "idle", UpdatedAtMs = NowMs() }, NowMs(), CancellationToken.None).ConfigureAwait(false);
+            await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
         }
     }
 
@@ -575,9 +485,6 @@ public sealed partial class TrackActor
     // Called only outside the mailbox. The runtime gate serializes provider I/O;
     // launch-spec construction and durable publication use short mailbox operations.
 
-    private int _wakeRetryScheduled;
-    private int _wakeRetryRequested;
-
     public async Task PokePendingWakesAsync(CancellationToken ct = default, bool allowInline = true)
     {
         var runs = await EnqueueAsync(async _ =>
@@ -590,67 +497,6 @@ public sealed partial class TrackActor
             return pending;
         }, ct).ConfigureAwait(false);
         foreach (var run in runs) await run(ct).ConfigureAwait(false);
-    }
-
-    internal void SchedulePendingWakeRetryCore()
-    {
-        if (_actorShutdownCts.IsCancellationRequested)
-            return;
-
-        Volatile.Write(ref _wakeRetryRequested, 1);
-        if (Interlocked.CompareExchange(ref _wakeRetryScheduled, 1, 0) != 0)
-            return;
-
-        _ = TrackBackgroundJob(async () =>
-        {
-            try
-            {
-                while (!_actorShutdownCts.IsCancellationRequested)
-                {
-                    Volatile.Write(ref _wakeRetryRequested, 0);
-                    var delay = TimeSpan.FromMilliseconds(200);
-                    var attempt = 0;
-                    while (!_actorShutdownCts.IsCancellationRequested)
-                    {
-                        await Task.Delay(delay, _actorShutdownCts.Token).ConfigureAwait(false);
-                        attempt++;
-                        try
-                        {
-                            await PokePendingWakesAsync(_actorShutdownCts.Token, allowInline: false).ConfigureAwait(false);
-                            break;
-                        }
-                        catch (OperationCanceledException) when (_actorShutdownCts.IsCancellationRequested)
-                        {
-                            return;
-                        }
-                        catch (ObjectDisposedException) when (_actorShutdownCts.IsCancellationRequested)
-                        {
-                            return;
-                        }
-                        catch (Exception ex)
-                        {
-                            System.Diagnostics.Trace.TraceWarning(
-                                "Deferred pending wake retry {0} failed for track {1}: {2}", attempt, TrackId, ex);
-                            delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, 5000));
-                        }
-                    }
-
-                    if (Volatile.Read(ref _wakeRetryRequested) == 0)
-                        break;
-                }
-            }
-            catch (OperationCanceledException) when (_actorShutdownCts.IsCancellationRequested)
-            {
-            }
-            finally
-            {
-                Volatile.Write(ref _wakeRetryScheduled, 0);
-                if (!_actorShutdownCts.IsCancellationRequested && Interlocked.Exchange(ref _wakeRetryRequested, 0) != 0)
-                {
-                    SchedulePendingWakeRetryCore();
-                }
-            }
-        });
     }
 
     public Task<bool> CancelPendingWakeAsync(string wakeId, CancellationToken ct = default) =>

@@ -16,7 +16,6 @@ public sealed class TrackActorRegistry : IAsyncDisposable
     private readonly ConcurrentDictionary<string, TrackActor> _actors = new(StringComparer.Ordinal);
     private readonly ITrackStore _store;
     private readonly IFlowTrackSpawner _flowTrackSpawner;
-    private readonly IFlowCrossTrackActions _flowCrossTrackActions;
     private readonly IReportDocEngine _reportEngine;
     private readonly IPolicyVm _policyVm;
     private readonly ITemplateCatalog _templateCatalog;
@@ -29,15 +28,12 @@ public sealed class TrackActorRegistry : IAsyncDisposable
     private readonly IScheduleCronEvaluator? _scheduleCronEvaluator;
     private readonly IMemoryContextProvider _memoryContext;
     private readonly ITimer? _evictionTimer;
-    private readonly CancellationTokenSource _shutdownCts = new();
     private int _evicting;
-    private int _disposeStarted;
-    private volatile bool _disposed;
+    private bool _disposed;
 
     public TrackActorRegistry(
         ITrackStore store,
         IFlowTrackSpawner flowTrackSpawner,
-        IFlowCrossTrackActions flowCrossTrackActions,
         IReportDocEngine reportEngine,
         IPolicyVm policyVm,
         ITemplateCatalog templateCatalog,
@@ -52,7 +48,6 @@ public sealed class TrackActorRegistry : IAsyncDisposable
     {
         _store = store;
         _flowTrackSpawner = flowTrackSpawner;
-        _flowCrossTrackActions = flowCrossTrackActions;
         _scheduleCronEvaluator = scheduleCronEvaluator;
         _memoryContext = memoryContext ?? NoMemoryContextProvider.Instance;
         _reportEngine = reportEngine;
@@ -187,7 +182,6 @@ public sealed class TrackActorRegistry : IAsyncDisposable
             trackId,
             _store,
             _flowTrackSpawner,
-            _flowCrossTrackActions,
             _reportEngine,
             _policyVm,
             _templateCatalog,
@@ -199,25 +193,18 @@ public sealed class TrackActorRegistry : IAsyncDisposable
             _timeProvider,
             _scheduleCronEvaluator,
             _memoryContext,
-            _appSettings,
-            _shutdownCts.Token);
+            _appSettings);
     }
-
-    public bool IsShuttingDown => _disposed || _shutdownCts.IsCancellationRequested;
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
+        if (_disposed)
         {
             return;
         }
 
-        // Cancel the shared registry shutdown token atomically before setting _disposed or
-        // disposing any actor so every actor's linked _actorShutdownCts flips simultaneously.
-        _shutdownCts.Cancel();
         _disposed = true;
         _mcpBridge.KernelMcpHandshakeRecorded -= OnKernelMcpHandshakeRecorded;
-
         if (_evictionTimer is not null)
         {
             await _evictionTimer.DisposeAsync().ConfigureAwait(false);
@@ -230,7 +217,5 @@ public sealed class TrackActorRegistry : IAsyncDisposable
                 await actor.DisposeAsync().ConfigureAwait(false);
             }
         }
-
-        _shutdownCts.Dispose();
     }
 }

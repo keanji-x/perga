@@ -51,14 +51,6 @@ const trackWithArrayInputs: FlowAction = { kind: "track", prompt: "Explore", tem
 const trackWithSession = { kind: "track" as const, prompt: "Explore", session: "new" };
 // @ts-expect-error a Track spawn cannot target a conversation
 const invalidTrack: FlowAction = trackWithSession;
-// @ts-expect-error compact requires trackId
-const compactWithoutTrack: FlowAction = { kind: "compact", minIdle: "10h" };
-// @ts-expect-error compact cannot specify mail body
-const compactWithMailBody: FlowAction = { kind: "compact", trackId: "trk_child", body: "hi" };
-// @ts-expect-error mail requires toTrackId, summary, and body
-const mailWithoutBody: FlowAction = { kind: "mail", toTrackId: "trk_child", summary: "Next task" };
-// @ts-expect-error mail cannot specify compact thresholds
-const mailWithMinIdle: FlowAction = { kind: "mail", toTrackId: "trk_child", summary: "Next", body: "Do X", minIdle: "10h" };
 
 const triggers: FlowWhen[] = [
   {},
@@ -79,9 +71,6 @@ const actions: FlowAction[] = [
     templateInputs: { feature: "cache", targets: ["web"] }, cwd: "${inputs.cwd}", workspaceDriver: "vcs-workspace",
     executionTargetId: "local", provider: "codex", model: "gpt-5", reasoningEffort: "high", permissionMode: "full",
   },
-  { kind: "compact", trackId: "trk_child" },
-  { kind: "compact", trackId: "trk_child", minIdle: "10h", minContextUsageRatio: 0.7 },
-  { kind: "mail", toTrackId: "trk_child", summary: "Next task", body: "Continue implementing #375." },
 ];
 
 const before: NonNullable<PergaTemplateSetupResult["before"]> = (action, ctx) => {

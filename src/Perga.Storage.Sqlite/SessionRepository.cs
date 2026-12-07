@@ -333,8 +333,6 @@ internal sealed class SessionRepository
                     id, track_id, title,
                     provider, model, reasoning_effort, native_thread_id, epoch, status,
                     context_used_tokens, context_window_tokens, context_usage_at_ms,
-                    context_usage_provider, context_usage_native_thread_id, context_usage_model,
-                    context_usage_reasoning_effort, context_usage_epoch,
                     archived_at_ms, created_at_ms, updated_at_ms, permission_mode,
                     unknown_reason, unknown_turn_id, unknown_last_error, reconnect_invalidated,
                     parent_session_id, spawn_depth, config_version, notify_parent, system_prompt, source_session_id
@@ -343,8 +341,6 @@ internal sealed class SessionRepository
                     @Id, @TrackId, @Title,
                     @Provider, @Model, @ReasoningEffort, @NativeThreadId, @Epoch, @Status,
                     @ContextUsedTokens, @ContextWindowTokens, @ContextUsageAtMs,
-                    @ContextUsageProvider, @ContextUsageNativeThreadId, @ContextUsageModel,
-                    @ContextUsageReasoningEffort, @ContextUsageEpoch,
                     @ArchivedAtMs, @CreatedAtMs, @UpdatedAtMs, @PermissionMode,
                     @UnknownReason, @UnknownTurnId, @UnknownLastError, @ReconnectInvalidated,
                     @ParentSessionId, @SpawnDepth, @ConfigVersion, @NotifyParent, @SystemPrompt, @SourceSessionId
@@ -360,11 +356,6 @@ internal sealed class SessionRepository
                     context_used_tokens = excluded.context_used_tokens,
                     context_window_tokens = excluded.context_window_tokens,
                     context_usage_at_ms = excluded.context_usage_at_ms,
-                    context_usage_provider = excluded.context_usage_provider,
-                    context_usage_native_thread_id = excluded.context_usage_native_thread_id,
-                    context_usage_model = excluded.context_usage_model,
-                    context_usage_reasoning_effort = excluded.context_usage_reasoning_effort,
-                    context_usage_epoch = excluded.context_usage_epoch,
                     archived_at_ms = excluded.archived_at_ms,
                     updated_at_ms = excluded.updated_at_ms,
                     permission_mode = excluded.permission_mode,
@@ -387,11 +378,6 @@ internal sealed class SessionRepository
                     ContextUsedTokens = session.ContextUsage?.UsedTokens,
                     ContextWindowTokens = session.ContextUsage?.WindowTokens,
                     ContextUsageAtMs = session.ContextUsage?.ObservedAtMs,
-                    ContextUsageProvider = session.ContextUsage is null ? null : session.ContextUsageBinding?.Provider,
-                    ContextUsageNativeThreadId = session.ContextUsage is null ? null : session.ContextUsageBinding?.NativeThreadId,
-                    ContextUsageModel = session.ContextUsage is null ? null : session.ContextUsageBinding?.Model,
-                    ContextUsageReasoningEffort = session.ContextUsage is null ? null : session.ContextUsageBinding?.ReasoningEffort,
-                    ContextUsageEpoch = session.ContextUsage is null ? (int?)null : session.ContextUsageBinding?.Epoch,
                     session.ArchivedAtMs,
                     session.CreatedAtMs,
                     session.UpdatedAtMs,
@@ -416,11 +402,6 @@ internal sealed class SessionRepository
         context_used_tokens AS ContextUsedTokens,
         context_window_tokens AS ContextWindowTokens,
         context_usage_at_ms AS ContextUsageAtMs,
-        context_usage_provider AS ContextUsageProvider,
-        context_usage_native_thread_id AS ContextUsageNativeThreadId,
-        context_usage_model AS ContextUsageModel,
-        context_usage_reasoning_effort AS ContextUsageReasoningEffort,
-        context_usage_epoch AS ContextUsageEpoch,
         archived_at_ms AS ArchivedAtMs,
         created_at_ms AS CreatedAtMs,
         updated_at_ms AS UpdatedAtMs,
@@ -460,12 +441,7 @@ internal sealed class SessionRepository
             UnknownLastError: r.UnknownLastError, ReconnectInvalidated: r.ReconnectInvalidated,
             ParentSessionId: r.ParentSessionId, SpawnDepth: r.SpawnDepth, ConfigVersion: r.ConfigVersion,
             NotifyParent: r.NotifyParent, SystemPrompt: r.SystemPrompt, LastNotifiableTurnAtMs: r.LastNotifiableTurnAtMs,
-            SourceSessionId: r.SourceSessionId, HasItems: r.HasItems,
-            ContextUsageBinding: r.ContextUsedTokens is not null && r.ContextUsageAtMs is not null &&
-                !string.IsNullOrWhiteSpace(r.ContextUsageProvider) && r.ContextUsageEpoch is { } usageEpoch
-                ? new SessionContextUsageBinding(r.ContextUsageProvider, r.ContextUsageNativeThreadId,
-                    r.ContextUsageModel, r.ContextUsageReasoningEffort, (int)usageEpoch)
-                : null);
+            SourceSessionId: r.SourceSessionId, HasItems: r.HasItems);
 
     private static SessionTurnDto MapTurn(SessionTurnRow r) =>
         new(
@@ -527,11 +503,6 @@ internal sealed class SessionRepository
         public long? ContextUsedTokens { get; init; }
         public long? ContextWindowTokens { get; init; }
         public long? ContextUsageAtMs { get; init; }
-        public string? ContextUsageProvider { get; init; }
-        public string? ContextUsageNativeThreadId { get; init; }
-        public string? ContextUsageModel { get; init; }
-        public string? ContextUsageReasoningEffort { get; init; }
-        public long? ContextUsageEpoch { get; init; }
         public long? ArchivedAtMs { get; init; }
         public long CreatedAtMs { get; init; }
         public long UpdatedAtMs { get; init; }

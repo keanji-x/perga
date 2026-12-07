@@ -120,12 +120,6 @@ public sealed partial class TrackActor
                     workerCatalog: await GetFlowWorkerCatalogCoreAsync(parsedSpec, _policy, _track.TemplateInputs, ct).ConfigureAwait(false),
                     defaultProvider: GetDefaultProviderCore(),
                     allowArchivedReuse: expectedRev == _track.FlowRev && (opsJson is not null || parsedSpec.Rev == _track.FlowRev));
-                if (errors.Count == 0)
-                {
-                    var crossTrackErrors = await ValidateFlowCrossTrackTargetsCoreAsync(parsedSpec, ct).ConfigureAwait(false);
-                    if (crossTrackErrors.Count > 0)
-                        errors = crossTrackErrors;
-                }
                 RequireMcpAuthorizationCore(authorization);
                 if (errors.Count == 0)
                 {
@@ -725,62 +719,6 @@ public sealed partial class TrackActor
         }
 
         return set;
-    }
-
-    private async Task<IReadOnlyList<FlowValidationErrorDto>> ValidateFlowCrossTrackTargetsCoreAsync(FlowSpecDto nextSpec, CancellationToken ct)
-    {
-        List<FlowValidationErrorDto>? errors = null;
-        var prevById = _flowSpec.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
-        var tasksByKey = TrackFlowReconciler.BuildTasksByKey(_taskCoordinator.Snapshot());
-
-        for (var i = 0; i < nextSpec.Nodes.Count; i++)
-        {
-            var node = nextSpec.Nodes[i];
-            if (node.Canceled || node.Do.Kind != "compact")
-                continue;
-
-            // Leave already-terminal unchanged compact nodes alone when editing unrelated nodes.
-            if (prevById.TryGetValue(node.Id, out var prev) &&
-                TrackFlowValidator.DoEquals(prev.Do, node.Do) &&
-                tasksByKey.TryGetValue(node.Id, out var existingTask) &&
-                existingTask.Status is TaskRunStatus.Done or TaskRunStatus.Failed or TaskRunStatus.Canceled)
-            {
-                continue;
-            }
-
-            var targetTrackId = InterpolateFlowTextCore(node.Do.TrackId)?.Trim();
-            if (string.IsNullOrWhiteSpace(targetTrackId) || targetTrackId.Contains("${inputs.", StringComparison.Ordinal))
-                continue;
-
-            if (string.Equals(targetTrackId, TrackId, StringComparison.Ordinal))
-            {
-                (errors ??= []).Add(new FlowValidationErrorDto(
-                    $"$.nodes[{i}].do.trackId",
-                    $"Flow compact node '{node.Id}' cannot target the current Track '{TrackId}'.",
-                    "Specify the ID of a direct child Track created from this Track."));
-                continue;
-            }
-
-            var targetTrack = await _store.GetTrackAsync(targetTrackId, ct).ConfigureAwait(false);
-            if (targetTrack is null)
-            {
-                (errors ??= []).Add(new FlowValidationErrorDto(
-                    $"$.nodes[{i}].do.trackId",
-                    $"Target Track '{targetTrackId}' does not exist.",
-                    "Call track_list to find a direct child Track ID."));
-                continue;
-            }
-
-            if (!string.Equals(targetTrack.OriginTrackId, TrackId, StringComparison.Ordinal))
-            {
-                (errors ??= []).Add(new FlowValidationErrorDto(
-                    $"$.nodes[{i}].do.trackId",
-                    $"Track '{targetTrackId}' is not a direct child of Track '{TrackId}'.",
-                    "Flow compact v1 only allows targeting a direct child Track's Codex Lead session."));
-            }
-        }
-
-        return errors ?? (IReadOnlyList<FlowValidationErrorDto>)[];
     }
 
     private void RequireFlowGovernanceCore(InteropPrincipal caller, string toolName)

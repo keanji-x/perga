@@ -17,7 +17,7 @@ public sealed partial class TrackActor
         ReferenceEquals(state, open.ContextUsage);
 
     private AgentSessionDto ApplyContextUsageCore(
-        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? revision, TokenUsage usage, long atMs, string? nativeThreadId = null)
+        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? revision, TokenUsage usage, long atMs)
     {
         if (!IsCurrentContextBindingCore(session, provider, state) ||
             revision is null || provider.ContextUsageRevision != revision ||
@@ -26,26 +26,14 @@ public sealed partial class TrackActor
             return session;
         }
 
-        _runtimes.TryGetOpen(session.Id, out var open);
         state.WindowTokens = usage.ContextWindowTokens ?? (provider.CanReuseContextWindow && state.Revision == revision ? state.WindowTokens : null);
         state.Revision = revision;
         state.Latest = new SessionContextUsage(usage.EffectiveUsedTokens, state.WindowTokens, atMs);
-        SessionContextUsageBinding? binding = null;
-        if (open is not null)
-        {
-            var (effectiveModel, effectiveEffort) = EffectiveConfigurationCore(session, open);
-            binding = new SessionContextUsageBinding(
-                SessionLaunchValidator.NormalizeProvider(open.LaunchSpec.Provider),
-                nativeThreadId ?? provider.NativeThreadId ?? session.NativeThreadId,
-                effectiveModel,
-                effectiveEffort,
-                session.Epoch);
-        }
-        return session with { ContextUsage = state.Latest, ContextUsageBinding = binding, UpdatedAtMs = atMs };
+        return session with { ContextUsage = state.Latest, UpdatedAtMs = atMs };
     }
 
     private AgentSessionDto ApplyTrailingContextUsageCore(
-        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? completedPromptId, long atMs, string? nativeThreadId = null)
+        AgentSessionDto session, IAgentSession provider, LiveContextUsage state, long? completedPromptId, long atMs)
     {
         var trailing = state.Trailing;
         var window = state.TrailingWithWindow;
@@ -54,8 +42,8 @@ public sealed partial class TrackActor
         if (completedPromptId is null || trailing is null || trailing.CompletedPromptId != completedPromptId)
             return session;
         if (window is not null && window.CompletedPromptId == completedPromptId && !ReferenceEquals(window, trailing))
-            session = ApplyContextUsageCore(session, provider, state, window.ContextUsageRevision, window.Usage, atMs, nativeThreadId ?? window.NativeThreadId);
-        return ApplyContextUsageCore(session, provider, state, trailing.ContextUsageRevision, trailing.Usage, atMs, nativeThreadId ?? trailing.NativeThreadId);
+            session = ApplyContextUsageCore(session, provider, state, window.ContextUsageRevision, window.Usage, atMs);
+        return ApplyContextUsageCore(session, provider, state, trailing.ContextUsageRevision, trailing.Usage, atMs);
     }
 
     private void InvalidateContextBindingCore(string sessionId) => _runtimes.Get(sessionId).InvalidateContextUsage();
@@ -67,65 +55,6 @@ public sealed partial class TrackActor
         state.Revision == provider.Agent.ContextUsageRevision && ReferenceEquals(session.ContextUsage, state.Latest)
             ? state.Latest?.Ratio
             : null;
-
-    private static (string? Model, string? ReasoningEffort) EffectiveConfigurationCore(AgentSessionDto session, OpenSessionHandle? open) =>
-        open is not null
-            ? (open.Confirmation?.NativeModel ?? open.LaunchSpec.Model ?? session.Model,
-               open.Confirmation?.NativeEffort ?? open.LaunchSpec.ReasoningEffort ?? session.ReasoningEffort)
-            : (session.Model, session.ReasoningEffort);
-
-    private double? ResolveVerifiedCompactionContextUsageRatioCore(AgentSessionDto session)
-    {
-        if (session.ContextUsage is not { Ratio: { } ratio } ||
-            session.ContextUsageBinding is not { } binding ||
-            string.IsNullOrWhiteSpace(session.NativeThreadId) ||
-            session.ReconnectInvalidated ||
-            !EffectiveAgentRuntime.CanResumeSession(session.Provider))
-        {
-            return null;
-        }
-
-        var normalizedProvider = SessionLaunchValidator.NormalizeProvider(session.Provider);
-        if (!string.Equals(binding.Provider, normalizedProvider, StringComparison.Ordinal) ||
-            !string.Equals(binding.NativeThreadId, session.NativeThreadId, StringComparison.Ordinal) ||
-            binding.Epoch != session.Epoch)
-        {
-            return null;
-        }
-
-        if (_runtimes.TryGetOpen(session.Id, out var open))
-        {
-            if (!HasCurrentContextConfigurationCore(session, open))
-                return null;
-            if (!string.IsNullOrWhiteSpace(open.Agent.NativeThreadId) &&
-                !string.Equals(open.Agent.NativeThreadId, session.NativeThreadId, StringComparison.Ordinal))
-            {
-                return null;
-            }
-            var (effectiveModel, effectiveEffort) = EffectiveConfigurationCore(session, open);
-            if (!string.Equals(binding.Model, effectiveModel, StringComparison.Ordinal) ||
-                !string.Equals(binding.ReasoningEffort, effectiveEffort, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            if (open.ContextUsage.Latest is not null &&
-                (open.ContextUsage.Revision != open.Agent.ContextUsageRevision ||
-                 !ReferenceEquals(session.ContextUsage, open.ContextUsage.Latest)))
-                return null;
-        }
-        else
-        {
-            // When the runtime is reclaimed, reject explicit model/effort mismatches immediately;
-            // provider-default (null) selections are verified against the confirmed runtime config after reopen.
-            if (session.Model is not null && !string.Equals(binding.Model, session.Model, StringComparison.Ordinal))
-                return null;
-            if (session.ReasoningEffort is not null && !string.Equals(binding.ReasoningEffort, session.ReasoningEffort, StringComparison.Ordinal))
-                return null;
-        }
-
-        return ratio;
-    }
 
     private async Task RegisterOpenAgentSessionCoreAsync(
         AgentSessionDto session,
@@ -181,35 +110,33 @@ public sealed partial class TrackActor
 
         TouchActivity();
         Interlocked.Increment(ref _queuedMailboxOps);
-        var written = _mailbox.Writer.TryWrite(new MailboxItem(
-            Execute: async actor =>
+        var written = _mailbox.Writer.TryWrite(async actor =>
+        {
+            try
             {
-                try
+                if (actor._disposed || actor._actorShutdownCts.IsCancellationRequested || actor._track.ClosedAtMs is not null)
                 {
-                    if (actor._disposed || actor._actorShutdownCts.IsCancellationRequested || actor._track.ClosedAtMs is not null)
-                    {
-                        return;
-                    }
+                    return;
+                }
 
-                    await actor.EnsureHydratedCoreAsync(CancellationToken.None).ConfigureAwait(false);
-                    if (actor.TryBuildIdleContextUsageUpdateCore(
-                            sessionId, expectedSession, expectedEpoch, idleUsage, out var updated))
-                    {
-                        await actor.PersistAndEmitSessionUpdatedCoreAsync(
-                            updated, updated.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
-                    }
-                }
-                catch
+                await actor.EnsureHydratedCoreAsync(CancellationToken.None).ConfigureAwait(false);
+                if (actor.TryBuildIdleContextUsageUpdateCore(
+                        sessionId, expectedSession, expectedEpoch, idleUsage, out var updated))
                 {
-                    // Best-effort idle usage persistence; ignore shutdown/eviction races.
+                    await actor.PersistAndEmitSessionUpdatedCoreAsync(
+                        updated, updated.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
                 }
-                finally
-                {
-                    actor.TouchActivity();
-                    Interlocked.Decrement(ref actor._queuedMailboxOps);
-                }
-            },
-            Abort: _ => Interlocked.Decrement(ref _queuedMailboxOps)));
+            }
+            catch
+            {
+                // Best-effort idle usage persistence; ignore shutdown/eviction races.
+            }
+            finally
+            {
+                actor.TouchActivity();
+                Interlocked.Decrement(ref actor._queuedMailboxOps);
+            }
+        });
 
         if (!written)
         {
@@ -265,7 +192,7 @@ public sealed partial class TrackActor
             return false;
 
         updated = ApplyContextUsageCore(current, expectedSession, openSession.ContextUsage,
-            idleUsage.ContextUsageRevision, idleUsage.Usage, NowMs(), idleUsage.NativeThreadId);
+            idleUsage.ContextUsageRevision, idleUsage.Usage, NowMs());
         return !ReferenceEquals(updated, current);
     }
 }

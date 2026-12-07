@@ -107,13 +107,6 @@ public sealed record SessionContextUsage(
         : null;
 }
 
-public sealed record SessionContextUsageBinding(
-    string Provider,
-    string? NativeThreadId,
-    string? Model,
-    string? ReasoningEffort,
-    int Epoch);
-
 public sealed record AgentSessionDto(
     string Id,
     string TrackId,
@@ -141,8 +134,7 @@ public sealed record AgentSessionDto(
     string NotifyParent = "none",
     string? SystemPrompt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSessionId = null,
-    bool HasItems = false,
-    [property: JsonIgnore] SessionContextUsageBinding? ContextUsageBinding = null);
+    bool HasItems = false);
 
 public sealed record SessionTurnDto(
     string Id,
