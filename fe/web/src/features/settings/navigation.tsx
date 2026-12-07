@@ -12,6 +12,10 @@ export const SETTINGS_SECTIONS = Object.freeze([
     lede: 'How this device displays Perga. Stored locally in this browser.',
   }),
   Object.freeze({
+    id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard',
+    lede: 'Keyboard shortcuts for this device. Stored locally in this browser.',
+  }),
+  Object.freeze({
     id: 'planners', label: 'Planners', icon: 'agent',
     lede: 'Server providers available to run tracks.',
   }),

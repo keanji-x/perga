@@ -20,7 +20,7 @@ describe('INV-A11Y-061 navigation shape', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
     expect([...nav.querySelectorAll('button')].map((node) => node.textContent))
-      .toEqual(['Appearance', 'Planners', 'Account', 'About']);
+      .toEqual(['Appearance', 'Shortcuts', 'Planners', 'Account', 'About']);
     expect(screen.getByRole('button', { name: 'Appearance' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: 'Planners' }).getAttribute('aria-current')).toBeNull();
 

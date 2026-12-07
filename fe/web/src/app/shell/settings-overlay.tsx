@@ -15,9 +15,9 @@ import { AccountPane } from '../../features/settings/account.tsx';
 import { SETTINGS_SECTIONS, settingsSection, type SettingsSection } from '../../features/settings/navigation.tsx';
 import { PlannersPane } from '../../features/settings/planners.tsx';
 import {
-AboutPane,AppearancePane,
-SettingsSurface,
-type ThemeMode as SettingsThemeMode
+  AboutPane, AppearancePane,
+  SettingsSurface, ShortcutsPane,
+  type ThemeMode as SettingsThemeMode,
 } from '../../features/settings/public.tsx';
 import { Dialog } from '../../ui/dialog/public.tsx';
 import { MobileHeader } from '../../ui/mobile-header/public.tsx';
@@ -33,6 +33,7 @@ import { useCurrentUser } from '../auth/current-user.tsx';
 import { setupOwnerWithTransport } from '../auth/login.ts';
 import { mobileBackLabel } from '../router/mobile-back.ts';
 import { useAppBack,useCurrentPath,useGo,type NavTarget } from '../router/navigation.ts';
+import { useShortcutSettings } from '../shortcuts/public.ts';
 import { useTheme } from '../theme/public.tsx';
 import styles from './settings-page.module.css';
 
@@ -102,6 +103,7 @@ function SectionPane({ section, transport, unauthorized, onOwnerSetupComplete }:
 }) {
   switch (section) {
     case 'appearance': return <AppearancePaneHost />;
+    case 'shortcuts': return <ShortcutsPaneHost />;
     case 'planners': return <PergaPlannersPaneHost transport={transport} unauthorized={unauthorized} />;
     case 'account': return <AccountPaneHost transport={transport} onComplete={onOwnerSetupComplete} />;
     case 'about': return <AboutPaneHost transport={transport} unauthorized={unauthorized} />;
@@ -215,4 +217,9 @@ function AppearancePaneHost() {
       onThemeModeChange={(mode) => theme.setMode(mode)}
     />
   );
+}
+
+function ShortcutsPaneHost() {
+  const { store, snapshot, platform } = useShortcutSettings();
+  return <ShortcutsPane entries={snapshot.entries} hasCustomizations={snapshot.hasCustomizations} platform={platform} actions={store} />;
 }

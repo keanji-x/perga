@@ -43,9 +43,9 @@ import { DELETE_TERMINAL_COPY } from '../../features/track/delete-copy.ts';
 import type { DialogOrigin } from '../../ui/dialog/public.tsx';
 import { DeleteConfirmDialog,useDeleteConfirm } from '../../ui/operation-feedback/public.tsx';
 import type { ReturnFocusKey } from '../../ui/return-focus/public.ts';
-import { useCommandShortcut } from '../../ui/shortcut/public.ts';
 import { useState } from '../../ui/state/public.ts';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
+import { useShortcutAction } from '../shortcuts/public.ts';
 import {
 useConversationCommands
 } from '../conversations/public.tsx';
@@ -283,8 +283,8 @@ export function TrackRouteBody({
     if (!reportHidden) trackViews.captureScroll();
     setReportHiddenIn(hiddenIn => hiddenIn === entryKey ? undefined : entryKey);
   }, [entryKey, reportHidden, setReportHiddenIn, trackViews]);
-  // Compare the typed slash so layouts that need Shift to produce it also work.
-  useCommandShortcut('/', canToggleReport ? toggleReport : undefined, { allowShift: true, overrideBrowserShortcut: false });
+  // Compare the typed slash so layouts that need Shift to produce it also work on default bindings.
+  useShortcutAction('track.toggleReport', canToggleReport ? toggleReport : undefined, { overrideBrowserShortcut: false });
   const centerActive = chat.embeddedActive;
   const defaultCenterActive = centerActive && !reportHidden;
   const centeredPrimary = centerActive && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;

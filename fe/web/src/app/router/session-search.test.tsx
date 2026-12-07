@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiTransportResponse } from '../../../../core/api/types.ts';
-import { platformShortcutLabel, PRESERVE_CTRL_SHORTCUTS_ATTR } from '../../ui/shortcut/public.ts';
+import { detectShortcutPlatform, PRESERVE_CTRL_SHORTCUTS_ATTR } from '../../ui/shortcut/public.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
@@ -66,7 +66,8 @@ it('opens through the collapsed desktop rail and mobile Workspace entries', asyn
   fireEvent.click(await screen.findByRole('button', { name: 'Collapse sidebar' }));
   const collapsed = screen.getByRole('button', { name: 'Search conversations' });
   expect(collapsed.getAttribute('aria-label')).toBe('Search conversations');
-  expect(collapsed.getAttribute('title')).toBe(`Search conversations (${platformShortcutLabel('K')})`);
+  const expectedShortcut = detectShortcutPlatform() === 'apple' ? '⌘K' : 'Ctrl+K';
+  expect(collapsed.getAttribute('title')).toBe(`Search conversations (${expectedShortcut})`);
   expect(collapsed.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K');
   fireEvent.click(collapsed);
   await searchBox();

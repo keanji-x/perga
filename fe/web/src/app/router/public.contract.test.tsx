@@ -93,7 +93,7 @@ describe('route registration', () => {
   it('registers the product routes', () => {
     expect(registeredPaths()).toEqual([
       '/', '/area/$areaId/new', '/track/$trackId', '/settings',
-      '/settings/planners', '/settings/appearance', '/settings/account', '/settings/about',
+      '/settings/planners', '/settings/appearance', '/settings/shortcuts', '/settings/account', '/settings/about',
       '/workspace', '/area/$areaId', '/memory', '/area/$areaId/memory',
     ]);
   });
@@ -124,6 +124,7 @@ describe('route registration', () => {
       'settings-planners': { name: 'settings-planners' },
 
       'settings-appearance': { name: 'settings-appearance' },
+      'settings-shortcuts': { name: 'settings-shortcuts' },
       'settings-account': { name: 'settings-account' },
       'settings-about': { name: 'settings-about' },
     };

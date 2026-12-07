@@ -11,9 +11,9 @@ import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { DialogOrigin } from '../../ui/dialog/public.tsx';
 import type { DrawerResize } from '../../ui/drawer/public.tsx';
 import { mobileFontClassName } from '../../ui/mobile-font/public.ts';
-import { useCommandShortcut } from '../../ui/shortcut/public.ts';
 import { useState } from '../../ui/state/public.ts';
 import { useCompactViewport, useVisibleViewport } from '../../ui/viewport/public.ts';
+import { useShortcutAction } from '../shortcuts/public.ts';
 import { AreaEditorDialog } from './area-editor-dialog.tsx';
 import { DesktopShellChrome } from './desktop/public.tsx';
 import { SidebarTrackReportPreview } from './desktop/track-report-preview.tsx';
@@ -103,7 +103,7 @@ export function AppShell({
   const workspaceRoutes = useMemo<WorkspaceRoutes>(() => ({
     controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs, onSearchConversations: requestSearch,
   }), [controller, onOpenSettings, onSignOut, onSetupAccount, userLabel, nowMs, requestSearch]);
-  useCommandShortcut('k', requestSearch, { allowOverSingleModal: controller.settingsOpen && !searchOpen });
+  useShortcutAction('search.open', requestSearch, { allowOverSingleModal: controller.settingsOpen && !searchOpen });
   useEffect(() => { setSearchOpen(false); }, [controller.currentPath, setSearchOpen]);
   const searchTrack = controller.settingsOpen ? null : activeSearchTrack;
   const mobileFullBleedRoute = controller.settingsOpen || controller.routeOwnsMobileChrome;

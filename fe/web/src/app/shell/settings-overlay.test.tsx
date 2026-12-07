@@ -110,6 +110,7 @@ describe('settingsSectionForPath', () => {
     expect(settingsSectionForPath('/settings/general')).toBeNull();
     expect(settingsSectionForPath('/settings/network')).toBeNull();
     expect(settingsSectionForPath('/settings/appearance')).toBe('appearance');
+    expect(settingsSectionForPath('/settings/shortcuts')).toBe('shortcuts');
     expect(settingsSectionForPath('/settings/plugins')).toBeNull();
     expect(settingsSectionForPath('/settings/about')).toBe('about');
     // A stale bookmark to a removed route must leave the dialog shut, not open it on a fallback pane.
