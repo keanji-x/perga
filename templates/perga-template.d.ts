@@ -271,23 +271,27 @@ export type FlowWhen =
 export type FlowAction =
   | ({ kind: "run"; access?: "read_only" | "read_write"; gate?: string; acceptance?: string;
       run?: never; wake?: never; watch?: never; reuseSession?: never;
-      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; repeat?: never } & (
+      prChecks?: never; repo?: never; headSha?: never; interval?: never; probeTimeout?: never; repeat?: never } & (
       | { prompt: string; cmd?: never; session?: "new" | `ses_${string}`; role?: string; provider?: string; model?: string;
           /** Supported by the selected provider/model. Must match an explicitly reused session. */
           reasoningEffort?: string;
           /** Native permission mode supported by the selected provider. Must match an explicitly reused session. */
-          permissionMode?: string; into?: never }
+          permissionMode?: string; into?: never; timeout?: never }
       | { cmd: string; into?: { path?: string; mode?: "merge" } | { path: string; mode: "replace" };
+          /** Command timeout, independent of gate. Defaults to "5m" and accepts 1s to 60m. */
+          timeout?: string;
           prompt?: never; session?: never; role?: never; provider?: never; model?: never; reasoningEffort?: never; permissionMode?: never }
     ))
   | { kind: "wake"; session: "lead" | `ses_${string}`; prompt: string;
       run?: never; wake?: never; watch?: never; cmd?: never; reuseSession?: never;
       role?: never; access?: never; provider?: never; model?: never; gate?: never; acceptance?: never;
-      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; repeat?: never; reasoningEffort?: never; permissionMode?: never;
+      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; probeTimeout?: never; repeat?: never; reasoningEffort?: never; permissionMode?: never;
       into?: never }
   | ({ kind: "watch"; interval?: string;
       /** Overall timeout (e.g. "60m", "7d", "never"). Defaults to "never" with repeat, otherwise "60m". */
       timeout?: string;
+      /** Per-probe timeout (5s to 5m), default "60s". An explicit limit must fit within a finite overall timeout. */
+      probeTimeout?: string;
       run?: never; wake?: never; watch?: never; prompt?: never; session?: never; reuseSession?: never;
       role?: never; access?: never; provider?: never; model?: never; gate?: never; acceptance?: never; reasoningEffort?: never; permissionMode?: never;
       into?: never } & (
@@ -300,7 +304,7 @@ export type FlowAction =
       title?: string; area?: string; cwd?: string; workspaceDriver?: string; executionTargetId?: string;
       run?: never; wake?: never; watch?: never; track?: never; reuseSession?: never;
       session?: never; role?: never; access?: never; gate?: never; cmd?: never; acceptance?: never;
-      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; repeat?: never; into?: never } & (
+      prChecks?: never; repo?: never; headSha?: never; interval?: never; timeout?: never; probeTimeout?: never; repeat?: never; into?: never } & (
       | { template: string; templateInputs?: Record<string, unknown> }
       | { template?: never; templateInputs?: never }
     ));

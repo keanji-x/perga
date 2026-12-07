@@ -56,6 +56,14 @@ public static partial class FlowConstants
         FlowSyntax.TryParseDuration(FlowSyntax.WatchTimeout(action), out var timeout, allowDays: true)
             ? timeout.TotalSeconds : null;
 
+    public static TimeSpan WatchProbeTimeout(FlowDoSpecDto action)
+    {
+        if (!FlowSyntax.TryParseDuration(action.ProbeTimeout, out var timeout))
+            FlowSyntax.TryParseDuration(FlowSyntax.DefaultWatchProbeTimeout, out timeout);
+        return TimeSpan.FromSeconds(Math.Clamp(timeout.TotalSeconds,
+            FlowSyntax.MinWatchProbeTimeoutSeconds, FlowSyntax.MaxWatchProbeTimeoutSeconds));
+    }
+
     internal static string? SatisfiedWaveKey(IReadOnlyList<FlowAfterRefDto> dependencies, Dictionary<string, TaskDto> tasks) =>
         dependencies.All(dep => tasks.TryGetValue(dep.Node, out var upstream) &&
             upstream.ArchivedAtMs is null && OutcomeMatchesCondition(upstream, dep.On))

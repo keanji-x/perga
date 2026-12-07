@@ -115,6 +115,14 @@ export function formatFlowTimestamp(ms: number | null | undefined): string | nul
   return `${month}-${day} ${hours}:${minutes}`;
 }
 
+export function formatCommandDeadline(node: FlowNodeProjection): string | null {
+  if (node.doKind !== 'run' || node.status !== 'running' || node.startedAtMs == null) return null;
+  const duration = /^([1-9][0-9]*)([smh])$/.exec(node.timeout?.trim() ?? '');
+  if (duration === null) return null;
+  const msPerUnit = duration[2] === 'h' ? 3_600_000 : duration[2] === 'm' ? 60_000 : 1_000;
+  return formatFlowTimestamp(node.startedAtMs + Number(duration[1]) * msPerUnit);
+}
+
 export function formatWatchSummary(watch: FlowWatchProgress, isLive = true): string {
   const baseLabel = watch.label.trim() !== ''
     ? watch.label.trim()

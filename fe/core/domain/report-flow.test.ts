@@ -14,6 +14,8 @@ describe('report-flow domain contracts', () => {
         {
           id: 'fix-r2',
           title: '修复 R1 拦截项并推送',
+          cmd: 'dotnet build',
+          timeout: '5m',
           status: 'done',
           outcome: 'ok',
           outcomeSummary: '全部测试通过并已推送。',
@@ -31,6 +33,8 @@ describe('report-flow domain contracts', () => {
           after: [{ node: 'fix-r2' }],
           doKind: 'watch',
           status: 'waiting',
+          timeout: '24h',
+          probeTimeout: '2m',
           watchProgress: {
             probeKind: 'prChecks',
             label: 'PR #115',
@@ -59,9 +63,12 @@ describe('report-flow domain contracts', () => {
     expect(parsed.nodes[0].source).toBe('agent');
     expect(parsed.nodes[0].whenKind).toBe('immediate');
     expect(parsed.nodes[0].doKind).toBe('run');
+    expect(parsed.nodes[0].timeout).toBe('5m');
+    expect(parsed.nodes[0].probeTimeout).toBeUndefined();
     expect(parsed.nodes[0].repeat).toBe(false);
     expect(parsed.nodes[1].after).toEqual([{ node: 'fix-r2', on: 'ok' }]);
     expect(parsed.nodes[1].watchProgress?.passedChecks).toBe(3);
+    expect(parsed.nodes[1]).toMatchObject({ timeout: '24h', probeTimeout: '2m' });
     expect(parsed.archived).toHaveLength(1);
     expect(parsed.archived[0].status).toBe('done');
   });
@@ -77,13 +84,14 @@ describe('report-flow domain contracts', () => {
           repeat: true,
           watchProgress: { probeKind: 'cmd', label: 'Poll', timeoutAtMs: null },
         },
-        { id: 'review', title: 'Review', reasoningEffort: 'high', permissionMode: 'full' },
+        { id: 'review', title: 'Review', reasoningEffort: 'high', permissionMode: 'full', timeout: null },
       ],
     });
     expect(parsed.nodes[0].repeat).toBe(true);
     expect(parsed.nodes[0].watchProgress?.timeoutAtMs).toBeNull();
     expect(parsed.nodes[1].reasoningEffort).toBe('high');
     expect(parsed.nodes[1].permissionMode).toBe('full');
+    expect(parsed.nodes[1].timeout).toBeNull();
   });
 
   it('preserves command output routing in Flow projections', () => {

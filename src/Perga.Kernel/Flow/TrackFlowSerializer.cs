@@ -143,6 +143,7 @@ public static class TrackFlowSerializer
         if (!string.IsNullOrWhiteSpace(action.HeadSha)) obj["headSha"] = action.HeadSha;
         if (!string.IsNullOrWhiteSpace(action.Interval)) obj["interval"] = action.Interval;
         if (!string.IsNullOrWhiteSpace(action.Timeout)) obj["timeout"] = action.Timeout;
+        if (!string.IsNullOrWhiteSpace(action.ProbeTimeout)) obj["probeTimeout"] = action.ProbeTimeout;
         if (action.Repeat == true) obj["repeat"] = true;
         if (!string.IsNullOrWhiteSpace(action.Title)) obj["title"] = action.Title;
         if (!string.IsNullOrWhiteSpace(action.Area)) obj["area"] = action.Area;

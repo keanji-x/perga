@@ -599,7 +599,8 @@ internal static class TrackFlowReconciler
                         headSha = d.HeadSha,
                         cmd = d.Cmd,
                         interval = d.Interval ?? FlowSyntax.DefaultWatchInterval,
-                        timeout = FlowSyntax.WatchTimeout(d)
+                        timeout = FlowSyntax.WatchTimeout(d),
+                        probeTimeout = d.ProbeTimeout ?? FlowSyntax.DefaultWatchProbeTimeout
                     }));
 
             default:
@@ -621,6 +622,7 @@ internal static class TrackFlowReconciler
                             flowNode = true,
                             flowSource = node.Source,
                             title = node.Title ?? node.Id,
+                            timeout = d.Timeout,
                             into = d.Into
                         }));
                 }

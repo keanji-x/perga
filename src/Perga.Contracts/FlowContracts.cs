@@ -67,7 +67,9 @@ public sealed record FlowDoSpecDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ExecutionTargetId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    FlowDataIntoSpecDto? Into = null);
+    FlowDataIntoSpecDto? Into = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ProbeTimeout = null);
 
 public sealed record FlowNodeSpecDto(
     string Id,
@@ -154,7 +156,11 @@ public sealed record FlowNodeProjectionDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ChildTrackId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    FlowDataIntoSpecDto? Into = null);
+    FlowDataIntoSpecDto? Into = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Timeout = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ProbeTimeout = null);
 
 public sealed record FlowArchivedNodeProjectionDto(
     string Id,

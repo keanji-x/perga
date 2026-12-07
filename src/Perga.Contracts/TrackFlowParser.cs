@@ -26,7 +26,7 @@ public static class TrackFlowParser
     private static readonly HashSet<string> DoProperties = new(StringComparer.Ordinal)
     {
         "kind", "session", "role", "access", "provider", "model", "gate",
-        "prompt", "acceptance", "cmd", "prChecks", "repo", "headSha", "interval", "timeout", "repeat", "reasoningEffort", "permissionMode", "into"
+        "prompt", "acceptance", "cmd", "prChecks", "repo", "headSha", "interval", "timeout", "probeTimeout", "repeat", "reasoningEffort", "permissionMode", "into"
     };
 
     private static readonly HashSet<string> TrackDoProperties = new(StringComparer.Ordinal)
@@ -519,6 +519,7 @@ public static class TrackFlowParser
         var headSha = ReadOptionalString(doEl, "headSha", $"{path}.headSha", errors);
         var interval = ReadOptionalString(doEl, "interval", $"{path}.interval", errors);
         var timeout = ReadOptionalString(doEl, "timeout", $"{path}.timeout", errors);
+        var probeTimeout = ReadOptionalString(doEl, "probeTimeout", $"{path}.probeTimeout", errors, allowNull: false);
         var effort = ReadOptionalString(doEl, "reasoningEffort", $"{path}.reasoningEffort", errors, allowNull: false)?.Trim();
         var permissionMode = ReadOptionalString(doEl, "permissionMode", $"{path}.permissionMode", errors, allowNull: false)?.Trim();
 
@@ -569,7 +570,8 @@ public static class TrackFlowParser
         }
 
         var action = new FlowDoSpecDto(kind, session, role, access, provider, model, gate, prompt,
-            acceptance, cmd, prChecks, repo, headSha, interval, timeout, repeat, effort, permissionMode, Into: into);
+            acceptance, cmd, prChecks, repo, headSha, interval, timeout, repeat, effort, permissionMode, Into: into,
+            ProbeTimeout: probeTimeout);
         FlowSyntax.ValidateActionOptions(action, path, errors);
         switch (kind)
         {
@@ -580,7 +582,7 @@ public static class TrackFlowParser
                 ValidateWakeDo(path, session, role, access, provider, model, gate, prompt, acceptance, cmd, prChecks, repo, headSha, interval, timeout, errors);
                 break;
             case "watch":
-                ValidateWatchDo(path, session, role, access, provider, model, gate, prompt, acceptance, cmd, prChecks, repo, headSha, interval, timeout, errors);
+                ValidateWatchDo(path, session, role, access, provider, model, gate, prompt, acceptance, cmd, prChecks, repo, headSha, interval, timeout, probeTimeout, errors);
                 break;
         }
 
@@ -615,16 +617,26 @@ public static class TrackFlowParser
         int? prChecks, string? repo, string? headSha, string? interval, string? timeout,
         List<FlowValidationErrorDto> errors)
     {
-        if (prChecks.HasValue || repo is not null || headSha is not null || interval is not null || timeout is not null)
+        if (prChecks.HasValue || repo is not null || headSha is not null || interval is not null)
         {
             errors.Add(new FlowValidationErrorDto(
                 path,
-                "'prChecks', 'repo', 'headSha', 'interval', and 'timeout' are only valid for kind='watch'.",
+                "'prChecks', 'repo', 'headSha', and 'interval' are only valid for kind='watch'.",
                 """Use "kind": "watch" for external probes or remove watch-only fields."""));
         }
 
         var hasCmd = !string.IsNullOrWhiteSpace(cmd);
         var hasPrompt = !string.IsNullOrWhiteSpace(prompt);
+        if (timeout is not null)
+        {
+            if (!hasCmd)
+                errors.Add(new($"{path}.timeout", "'timeout' on a run requires a non-blank 'cmd'."));
+            else if (!FlowSyntax.TryParseDuration(timeout, out var duration) ||
+                duration.TotalSeconds is < FlowSyntax.MinCommandTimeoutSeconds or > FlowSyntax.MaxCommandTimeoutSeconds)
+                errors.Add(new($"{path}.timeout", $"Invalid command timeout '{timeout}'. Use a duration from 1s to 60m.",
+                    "run(cmd) holds the workspace lease and is capped at 60m. For multi-hour jobs, launch detached (nohup/tmux) in a short run and poll with a watch node."));
+        }
+
         if (hasCmd && hasPrompt)
         {
             errors.Add(new FlowValidationErrorDto(
@@ -695,7 +707,7 @@ public static class TrackFlowParser
     private static void ValidateWatchDo(
         string path, string? session, string? role, string? access, string? provider, string? model,
         string? gate, string? prompt, string? acceptance, string? cmd, int? prChecks,
-        string? repo, string? headSha, string? interval, string? timeout,
+        string? repo, string? headSha, string? interval, string? timeout, string? probeTimeout,
         List<FlowValidationErrorDto> errors)
     {
         if (session is not null || role is not null || access is not null || provider is not null ||
@@ -704,7 +716,7 @@ public static class TrackFlowParser
             errors.Add(new FlowValidationErrorDto(
                 path,
                 "kind='watch' is a 0-token probe and cannot set session/prompt/role/access/model/gate fields.",
-                "Use 'prChecks' or 'cmd' with optional 'interval' and 'timeout'."));
+                "Use 'prChecks' or 'cmd' with optional 'interval', 'timeout', and 'probeTimeout'."));
         }
 
         var hasPr = prChecks.HasValue;
@@ -744,6 +756,7 @@ public static class TrackFlowParser
             }
         }
 
+        TimeSpan? overallTimeout = null;
         if (timeout is not null and not FlowSyntax.NoWatchTimeout)
         {
             if (!FlowSyntax.TryParseDuration(timeout, out var timeoutSpan, allowDays: true))
@@ -753,13 +766,25 @@ public static class TrackFlowParser
                     $"Invalid watch timeout '{timeout}'.",
                     "Use 'never' or a duration in seconds, minutes, hours, or days (e.g. '10m', '2h', '7d')."));
             }
-            else if (timeoutSpan < intervalSpan)
+            else
             {
-                errors.Add(new FlowValidationErrorDto(
-                    $"{path}.timeout",
-                    $"Watch timeout '{timeout}' must be greater than or equal to interval '{interval ?? FlowSyntax.DefaultWatchInterval}'.",
-                    "Increase 'timeout' or decrease 'interval'."));
+                overallTimeout = timeoutSpan;
+                if (timeoutSpan < intervalSpan)
+                    errors.Add(new($"{path}.timeout",
+                        $"Watch timeout '{timeout}' must be greater than or equal to interval '{interval ?? FlowSyntax.DefaultWatchInterval}'.",
+                        "Increase 'timeout' or decrease 'interval'."));
             }
+        }
+
+        if (probeTimeout is not null)
+        {
+            if (!FlowSyntax.TryParseDuration(probeTimeout, out var probeTimeoutSpan) ||
+                probeTimeoutSpan.TotalSeconds is < FlowSyntax.MinWatchProbeTimeoutSeconds or > FlowSyntax.MaxWatchProbeTimeoutSeconds)
+                errors.Add(new($"{path}.probeTimeout", $"Invalid watch probe timeout '{probeTimeout}'.",
+                    "Set 'probeTimeout' to a duration from 5s to 5m."));
+            else if (overallTimeout is { } finiteTimeout && probeTimeoutSpan > finiteTimeout)
+                errors.Add(new($"{path}.probeTimeout", $"Watch probe timeout '{probeTimeout}' exceeds overall timeout '{timeout}'.",
+                    "Decrease 'probeTimeout' or increase 'timeout'."));
         }
     }
 

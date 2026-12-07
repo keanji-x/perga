@@ -35,6 +35,12 @@ public sealed class OpenApiExportTests
         var daily = schemas.GetProperty("DailyTrackDto").GetProperty("properties");
         Assert.True(daily.TryGetProperty("timeZone", out _));
         Assert.True(daily.TryGetProperty("trackId", out _));
+
+        var flowNode = schemas.GetProperty("FlowNodeProjectionDto");
+        Assert.True(flowNode.GetProperty("properties").TryGetProperty("timeout", out _));
+        Assert.True(flowNode.GetProperty("properties").TryGetProperty("probeTimeout", out _));
+        Assert.DoesNotContain(flowNode.GetProperty("required").EnumerateArray(),
+            name => name.GetString() is "timeout" or "probeTimeout");
     }
 
     [Fact]

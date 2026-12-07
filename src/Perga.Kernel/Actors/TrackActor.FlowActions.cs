@@ -297,7 +297,6 @@ public sealed partial class TrackActor
         var now = NowMs();
         var repeat = FlowConstants.IsRepeatingWatch(node);
         var priorProgress = task.Status == TaskRunStatus.Running ? TrackFlowProjector.ExtractPersistedWatchProgress(task) : null;
-        var interval = FlowConstants.WatchInterval(node.Do);
         var timeoutSeconds = FlowConstants.WatchTimeoutSeconds(node.Do);
         var initialProgress = priorProgress ?? new FlowWatchProgressDto(
             ProbeKind: node.Do.PrChecks.HasValue ? "prChecks" : "cmd",
@@ -339,12 +338,11 @@ public sealed partial class TrackActor
         var interpolatedCmd = InterpolateFlowTextCore(node.Do.Cmd);
         var interpolatedRepo = InterpolateFlowTextCore(node.Do.Repo);
         var interpolatedHeadSha = InterpolateFlowTextCore(node.Do.HeadSha);
-        var prNumber = node.Do.PrChecks;
         var cwd = mounted.MergedCwd;
 
         var watchToken = watchCts.Token;
         watchState.Execution = TrackBackgroundJob(() => RunWatchProbeLoopAsync(
-            watchState, prNumber, interpolatedRepo, interpolatedHeadSha, interpolatedCmd, cwd, interval, watchToken));
+            watchState, node.Do, interpolatedRepo, interpolatedHeadSha, interpolatedCmd, cwd, watchToken));
 
         if (task.Status != TaskRunStatus.Running)
             await TryDropClaimedJoinWakesCoreAsync(runningTask, ct).ConfigureAwait(false);
@@ -364,16 +362,19 @@ public sealed partial class TrackActor
 
     private async Task RunWatchProbeLoopAsync(
         ActiveWatchState watchState,
-        int? prNumber,
+        FlowDoSpecDto action,
         string? repo,
         string? expectedHeadSha,
         string? cmd,
         string workspaceCwd,
-        TimeSpan interval,
         CancellationToken ct)
     {
+        var interval = FlowConstants.WatchInterval(action);
+        var probeTimeout = FlowConstants.WatchProbeTimeout(action);
+        var probeTimeoutLabel = action.ProbeTimeout?.Trim() ?? FlowSyntax.DefaultWatchProbeTimeout;
         var timeoutAtMs = watchState.Progress.TimeoutAtMs ?? long.MaxValue;
         var consecutiveProbeErrors = 0;
+        var consecutiveProbeTimeouts = 0;
         try
         {
             if (watchState.Progress.LastCheckedAtMs is { } lastCheck)
@@ -394,39 +395,58 @@ public sealed partial class TrackActor
                         if (checkNow >= timeoutAtMs)
                             break;
                         probed = true;
-                        var maxProbeMs = prNumber.HasValue && timeoutAtMs != long.MaxValue ? uint.MaxValue - 1L : 60_000L;
-                        var budget = TimeSpan.FromMilliseconds(Math.Clamp(timeoutAtMs - checkNow, 1, maxProbeMs));
+                        var budget = TimeSpan.FromMilliseconds(Math.Min(timeoutAtMs - checkNow, probeTimeout.TotalMilliseconds));
                         using var deadline = new CancellationTokenSource(budget, _timeProvider);
                         using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+                        var probeTimedOut = false;
+                        string? probeError = null;
                         try
                         {
-                            (outcome, summary, progress) = prNumber is { } pr
+                            var result = action.PrChecks is { } pr
                                 ? await EvaluatePrChecksProbeAsync(pr, repo ?? workspaceCwd, expectedHeadSha, progress, checkNow, probe.Token)
                                     .ConfigureAwait(false)
                                 : await EvaluateCmdProbeAsync(cmd!, workspaceCwd, progress, checkNow, budget, probe.Token)
                                     .ConfigureAwait(false);
-                            consecutiveProbeErrors = 0;
+                            if (result is { } completed)
+                                (outcome, summary, progress) = completed;
+                            else
+                                probeTimedOut = true;
                         }
                         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
                         {
-                            break;
+                            probeTimedOut = true;
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException && !_actorShutdownCts.IsCancellationRequested)
                         {
+                            probeError = ex.Message;
+                        }
+
+                        consecutiveProbeTimeouts = probeTimedOut ? consecutiveProbeTimeouts + 1 : 0;
+                        if (!probeTimedOut && probeError is null)
+                        {
+                            consecutiveProbeErrors = 0;
+                        }
+                        else
+                        {
                             consecutiveProbeErrors++;
+                            var detail = probeTimedOut ? $"Probe timed out after {probeTimeoutLabel}" : probeError!;
                             if (consecutiveProbeErrors < MaxConsecutiveWatchProbeErrors)
                             {
                                 progress = progress with
                                 {
                                     LastCheckedAtMs = checkNow,
-                                    Detail = $"Transient probe error ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}): {ex.Message}"
+                                    Detail = probeTimedOut
+                                        ? $"{detail} ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}); retrying"
+                                        : $"Transient probe error ({consecutiveProbeErrors}/{MaxConsecutiveWatchProbeErrors}): {detail}"
                                 };
                             }
                             else
                             {
                                 outcome = FlowOutcome.Blocked;
-                                summary = $"Watch probe error after {consecutiveProbeErrors} consecutive failures: {ex.Message}";
-                                progress = progress with { LastCheckedAtMs = checkNow, Detail = ex.Message };
+                                summary = consecutiveProbeTimeouts == consecutiveProbeErrors
+                                    ? $"Watch '{watchState.NodeId}' blocked: probe timed out {consecutiveProbeErrors} consecutive times (probeTimeout={probeTimeoutLabel}). Increase do.probeTimeout (up to 5m) or speed up the probe command."
+                                    : $"Watch probe error after {consecutiveProbeErrors} consecutive failures: {detail}";
+                                progress = progress with { LastCheckedAtMs = checkNow, Detail = probeTimedOut ? summary : detail };
                             }
                         }
                     }
@@ -450,7 +470,8 @@ public sealed partial class TrackActor
 
             if (!ct.IsCancellationRequested)
             {
-                var summary = $"Watch '{watchState.NodeId}' timed out.";
+                var overallTimeoutLabel = FlowSyntax.WatchTimeout(action).Trim();
+                var summary = $"Watch '{watchState.NodeId}' timed out after {overallTimeoutLabel} (overall timeout). Increase do.timeout (e.g. '24h' or 'never') if a longer wait is expected.";
                 await SettleWatchAsync(watchState, FlowOutcome.Blocked, summary, watchState.Progress with { Detail = summary })
                     .ConfigureAwait(false);
             }
@@ -500,7 +521,7 @@ public sealed partial class TrackActor
             return Task.FromResult(true);
         }, ct);
 
-    private async Task<(FlowOutcome? Outcome, string? Summary, FlowWatchProgressDto Progress)> EvaluateCmdProbeAsync(
+    private async Task<(FlowOutcome? Outcome, string? Summary, FlowWatchProgressDto Progress)?> EvaluateCmdProbeAsync(
         string cmd,
         string cwd,
         FlowWatchProgressDto prevProgress,
@@ -512,12 +533,10 @@ public sealed partial class TrackActor
             new ShellCommandRequest(cmd, cwd, probeTimeout, OutputTailChars: TrackTasks.TaskOutputTailChars),
             ct).ConfigureAwait(false);
 
-        var tail = FlowConstants.ExtractTailLine(res.Stdout, res.Stderr);
         if (res.TimedOut)
-        {
-            return (FlowOutcome.Blocked, tail ?? "Watch command probe timed out.", prevProgress with { LastCheckedAtMs = checkNow, Detail = "Probe timed out" });
-        }
+            return null;
 
+        var tail = FlowConstants.ExtractTailLine(res.Stdout, res.Stderr);
         if (res.ExitCode == 0)
         {
             var summary = tail ?? "Command probe succeeded (exit 0).";

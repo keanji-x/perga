@@ -568,14 +568,20 @@ public sealed partial class TrackActor
         {
             try
             {
-                var into = FlowConstants.IsFlowTask(task) &&
+                var isFlow = FlowConstants.IsFlowTask(task);
+                var into = isFlow &&
                     task.Context is { ValueKind: JsonValueKind.Object } context &&
                     context.TryGetProperty("into", out var route) && route.ValueKind == JsonValueKind.Object
                     ? JsonHelpers.Deserialize<FlowDataIntoSpecDto>(route)
                     : null;
-                var timeoutSecs = task.Gate?.TimeoutSecs ?? actor._options.DefaultHookTimeoutSecs;
+                var configuredTimeout = isFlow ? JsonHelpers.GetStringProperty(task.Context, "timeout") : null;
+                var hasCommandTimeout = FlowSyntax.TryParseDuration(configuredTimeout, out var timeout);
+                if (!hasCommandTimeout)
+                    timeout = isFlow
+                        ? TimeSpan.FromSeconds(FlowSyntax.DefaultCommandTimeoutSeconds)
+                        : TimeSpan.FromSeconds(Math.Max(1, actor._options.DefaultHookTimeoutSecs));
                 var cmdRes = await actor.EffectiveCommandRunner.RunAsync(
-                    new ShellCommandRequest(task.GoalOrCmd, workspaceCwd, TimeSpan.FromSeconds(Math.Max(1, timeoutSecs)),
+                    new ShellCommandRequest(task.GoalOrCmd, workspaceCwd, timeout,
                         OutputTailChars: into is null ? TaskOutputTailChars : FlowDataOutputTailChars),
                     ct).ConfigureAwait(false);
 
@@ -592,13 +598,14 @@ public sealed partial class TrackActor
                     durationMs = cmdRes.DurationMs
                 });
 
-                if (FlowConstants.IsFlowTask(task))
+                if (isFlow)
                 {
                     var tail = FlowConstants.ExtractTailLine(stdout, stderr);
                     if (cmdRes.TimedOut)
                     {
                         await CompleteTaskDoneByTaskIdAsync(taskId, payload, ct, outcome: FlowOutcome.Blocked,
-                            summary: $"Command timed out after {timeoutSecs}s.", expectedRunCount: task.RunCount).ConfigureAwait(false);
+                            summary: CommandTimeoutSummary(timeout, isDefault: !hasCommandTimeout),
+                            expectedRunCount: task.RunCount).ConfigureAwait(false);
                     }
                     else if (cmdRes.ExitCode == 0)
                     {
@@ -624,7 +631,7 @@ public sealed partial class TrackActor
                 else
                 {
                     var err = cmdRes.TimedOut
-                        ? $"Command timed out after {timeoutSecs}s."
+                        ? $"Command timed out after {timeout.TotalSeconds}s."
                         : $"Command exited with code {cmdRes.ExitCode}.";
                     await CompleteTaskFailByTaskIdAsync(taskId, err, payload, ct, expectedRunCount: task.RunCount).ConfigureAwait(false);
                 }
@@ -645,6 +652,17 @@ public sealed partial class TrackActor
                     // Ignore if already settled.
                 }
             }
+        }
+
+        private static string CommandTimeoutSummary(TimeSpan timeout, bool isDefault)
+        {
+            var seconds = (long)timeout.TotalSeconds;
+            var formatted = seconds % 60 == 0
+                ? FormattableString.Invariant($"{seconds / 60}m")
+                : FormattableString.Invariant($"{seconds}s");
+            return seconds >= FlowSyntax.MaxCommandTimeoutSeconds
+                ? $"Command timed out after {formatted} (max run limit). For multi-hour jobs, launch detached (nohup/tmux) in a short run and poll with a watch node."
+                : $"Command timed out after {formatted}{(isDefault ? " (default limit)" : "")}. Increase do.timeout (up to 60m) for longer sync commands, or launch detached and poll with a watch node.";
         }
 
         private static string? ReadFlowDataOutput(ShellCommandResult command, out JsonElement patch)
@@ -856,10 +874,11 @@ public sealed partial class TrackActor
                         throw KernelException.Conflict("The task ended while its gate was running.");
                     var now = actor.NowMs();
 
-                    var resolvedOutcome = gatePassed
+                    var useReportedOutcome = gatePassed || (outcome == FlowOutcome.Blocked && prep.Task.Kind == "command");
+                    var resolvedOutcome = useReportedOutcome
                         ? (outcome == FlowOutcome.None ? FlowOutcome.Ok : outcome)
                         : FlowOutcome.Attention;
-                    var resolvedSummary = gatePassed
+                    var resolvedSummary = useReportedOutcome
                         ? (!string.IsNullOrWhiteSpace(summary) ? summary.Trim() : ExtractSummaryFromWorkerResult(currentTask.WorkerResult))
                         : failedStepReason;
 
@@ -891,13 +910,13 @@ public sealed partial class TrackActor
 
                     var summarySb = new StringBuilder();
                     summarySb.Append($"Task '{settledTask.TaskKey}' (run #{settledTask.RunCount}) settled as {settledTask.Status} (outcome={FlowConstants.FormatOutcome(resolvedOutcome)}).");
+                    if (useReportedOutcome && !string.IsNullOrWhiteSpace(resolvedSummary))
+                    {
+                        summarySb.Append($" Summary: {resolvedSummary}");
+                    }
                     if (!string.IsNullOrWhiteSpace(failedStepReason))
                     {
                         summarySb.Append($" Reason: {failedStepReason}");
-                    }
-                    else if (!string.IsNullOrWhiteSpace(resolvedSummary))
-                    {
-                        summarySb.Append($" Summary: {resolvedSummary}");
                     }
 
                     try
