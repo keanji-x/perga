@@ -1,3 +1,4 @@
+import type { ModelSelection } from '../../../../../core/domain/conversation.ts';
 import type { AgentProvider } from '../../../../../core/domain/presentation-types.ts';
 import { type ProviderAvailability } from '../../../../../core/domain/agent-providers.ts';
 import { providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
@@ -197,4 +198,66 @@ export function scoreModelSearch(fields: readonly (string | null | undefined)[],
   const primary = (fields[0] ?? '').toLowerCase();
   if (primary !== '' && tokens.some((token) => primary.includes(token))) total += 15;
   return total;
+}
+
+/** Resolve the display label for a provider's default model (including route source when present). */
+export function resolveDefaultLabel<Provider extends string>(group: ModelGroup<Provider> | undefined): string | null {
+  const catalog = group?.catalog ?? null;
+  const defaultName = defaultNameOf(catalog);
+  if (defaultName === null) return null;
+  const defaultEntry = catalog?.models.find((entry) => entry.model === defaultName || entry.resolved_model === defaultName);
+  const base = defaultEntry?.display_name ?? defaultName;
+  return routedModelLabel(base, defaultEntry?.model ?? defaultName) ?? base;
+}
+
+/** Resolve the active model's display label for triggers and overview summaries. */
+export function resolveActiveModelLabel<Provider extends string>(
+  group: ModelGroup<Provider> | undefined,
+  selection: ModelSelection,
+): string {
+  if (selection.model === null) {
+    return resolveDefaultLabel(group) ?? FOLLOW_DEFAULT_LABEL;
+  }
+  const chosen = group?.catalog?.models.find((entry) => entry.model === selection.model);
+  const base = chosen?.display_name ?? selection.model;
+  return routedModelLabel(base, selection.model) ?? base;
+}
+
+/** Authoritative model search score across model name, IDs, and provider labels. */
+export function modelSearchScore<Provider extends string>(
+  group: ModelGroup<Provider>,
+  model: CatalogEntry,
+  query: string,
+): number {
+  const fullProvider = providerLabel(group, group.provider);
+  const shortProvider = shortProviderLabel(group, group.provider, fullProvider);
+  return scoreModelSearch(
+    [model.display_name, model.model, model.resolved_model, shortProvider, fullProvider, String(group.provider)],
+    query,
+  );
+}
+
+/** Authoritative search score for a provider's Default row. */
+export function defaultModelSearchScore<Provider extends string>(
+  group: ModelGroup<Provider>,
+  query: string,
+): number {
+  const fullProvider = providerLabel(group, group.provider);
+  const shortProvider = shortProviderLabel(group, group.provider, fullProvider);
+  const defaultName = defaultNameOf(group.catalog);
+  const resolvedDefault = resolveDefaultLabel(group);
+  return scoreModelSearch(
+    [FOLLOW_DEFAULT_LABEL, resolvedDefault, defaultName, shortProvider, fullProvider, String(group.provider)],
+    query,
+  );
+}
+
+/** Authoritative search score for a provider header or unavailable notice. */
+export function providerSearchScore<Provider extends string>(
+  group: ModelGroup<Provider>,
+  query: string,
+): number {
+  const fullProvider = providerLabel(group, group.provider);
+  const shortProvider = shortProviderLabel(group, group.provider, fullProvider);
+  return scoreModelSearch([shortProvider, fullProvider, String(group.provider)], query);
 }

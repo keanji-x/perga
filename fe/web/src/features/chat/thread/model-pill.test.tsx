@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentProvider } from '../../../../../core/api/schemas.ts';
@@ -549,6 +549,27 @@ describe('ModelPill', () => {
     );
     expect(trigger(/^Model:/).textContent).toBe('Default');
     expect(trigger(/^Model:/).getAttribute('aria-label')).toBe('Model: Default');
+  });
+
+  it('always shows search for small catalogs, auto-focuses on desktop, and avoids auto-focus on compact mobile', async () => {
+    const onChange = vi.fn();
+    const groups = [
+      { provider: 'codex' as const, availability: ready('codex'), catalog: catalog({ models: [model()] }) },
+      { provider: 'claude' as const, availability: ready('claude'), catalog: claudeCatalog({ models: [claudeEntry('deepseek-r1', 'deepseek-r1-0528', 'DeepSeek R1')] }) },
+    ];
+    const { unmount } = render(<ModelPill provider="codex" groups={groups} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={onChange} />);
+    const menu = within(openMenu());
+    const search = menu.getByRole('searchbox', { name: 'Filter models' });
+    await waitFor(() => { expect(document.activeElement).toBe(search); });
+    fireEvent.change(search, { target: { value: 'deepseek' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith({ model: 'deepseek-r1', reasoning_effort: null }, 'claude');
+    expect(menu.getByRole('slider', { name: 'Reasoning effort' })).toBeTruthy();
+    unmount();
+
+    render(<ModelPill provider="codex" effortControl="in-menu" groups={[groups[0]]} selection={FOLLOW_INSTALLATION_DEFAULT} onChange={vi.fn()} />);
+    const mobileSearch = within(openMenu()).getByRole('searchbox', { name: 'Filter models' });
+    expect(document.activeElement).not.toBe(mobileSearch);
   });
 });
 

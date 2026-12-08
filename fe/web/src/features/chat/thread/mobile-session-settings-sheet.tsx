@@ -1,25 +1,30 @@
 // Anchored floating card for mobile session model, reasoning effort, and permission mode.
+// Step 1 ('overview') shows full current model + provider, instant Reasoning Effort controls,
+// and Permission mode. Step 2 ('models') reuses the shared searchable `ModelPickerBody`.
 
-import { Popover } from '../../../ui/popover/public.tsx';
-import type { KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import type { PermissionModeOptionDto } from '../../../../../core/api/perga-v1.ts';
 import type { ModelSelection } from '../../../../../core/domain/conversation.ts';
 import type { AgentProvider } from '../../../../../core/domain/presentation-types.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
+import { Popover } from '../../../ui/popover/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
+import { useVisibleViewport } from '../../../ui/viewport/public.ts';
+import { ModelPickerBody, useOptimisticModelSelection } from './model-pill.tsx';
 import {
   catalogReason,
-  defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
-  modelRouteHint,
   providerLabel,
-  routedModelLabel,
+  resolveActiveModelLabel,
+  resolveDefaultLabel,
   visibleModelGroups,
   type ModelGroup,
 } from './model-selection.ts';
 import { PERMISSION_NOTE } from './setting-pill.tsx';
 import styles from './mobile-session-settings-sheet.module.css';
+
+type SheetView = 'overview' | 'models';
 
 function shortEffortLabel(value: string): string {
   const lower = value.toLowerCase();
@@ -65,7 +70,7 @@ export type MobileSessionSettingsControlProps<Provider extends string = AgentPro
   }>;
 }>;
 
-/** Whisper-quiet trigger above the mobile Chat composer + anchored Popover card (Scheme A). */
+/** Whisper-quiet trigger above the mobile Chat composer + anchored Popover card. */
 export function MobileSessionSettingsControl<Provider extends string = AgentProvider>({
   groups,
   provider,
@@ -76,90 +81,58 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
   permission,
 }: MobileSessionSettingsControlProps<Provider>) {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<SheetView>('overview');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewedProvider, setViewedProvider] = useState<Provider>(provider);
 
-  const shown = visibleModelGroups(groups, provider);
-  const activeGroup = shown.find((group) => group.provider === provider);
-  const catalog = activeGroup?.catalog ?? null;
-  const models = catalog?.models ?? [];
-  const defaultName = defaultNameOf(catalog);
-  const chosen = selection.model === null
-    ? undefined
-    : models.find((entry) => entry.model === selection.model);
-  const defaultEntry = defaultName === null
-    ? undefined
-    : models.find((entry) => entry.model === defaultName || entry.resolved_model === defaultName);
-  const name = selection.model === null
-    ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
-    : (chosen?.display_name ?? selection.model);
-  const modelName = routedModelLabel(name, selection.model ?? defaultEntry?.model ?? defaultName) ?? name;
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const overviewBodyRef = useRef<HTMLDivElement | null>(null);
+  const changeModelButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocusRef = useRef<'change-model' | 'overview-effort' | 'card' | null>(null);
+  const visibleViewport = useVisibleViewport(open);
 
-  const activeBlockedReason = activeGroup === undefined ? null : catalogReason(activeGroup).blocked;
-  const { efforts, effortDefault } = effortsFor(activeGroup, selection.model);
+  const {
+    activeProvider,
+    activeSelection,
+    hasPending,
+    setOptimistic,
+    clearOptimistic,
+  } = useOptimisticModelSelection(open, provider, selection);
+
+  const shown = visibleModelGroups(groups, activeProvider);
+  const activeGroup = shown.find((group) => group.provider === activeProvider);
+  const modelName = resolveActiveModelLabel(activeGroup, activeSelection);
+  const resolvedDefaultLabel = resolveDefaultLabel(activeGroup);
+  const activeProviderName = providerLabel(activeGroup, activeProvider);
+
+  const activeReason = activeGroup === undefined ? { reason: null, refused: false, blocked: null } : catalogReason(activeGroup);
+  const activeBlockedReason = activeReason.blocked;
+  const { efforts, effortDefault } = effortsFor(activeGroup, activeSelection.model);
   const visibleEfforts = activeBlockedReason !== null ? [] : efforts;
-  const effectiveEffort = selection.reasoning_effort ?? effortDefault;
+  const effectiveEffort = activeSelection.reasoning_effort ?? effortDefault;
   const triggerLabel = effectiveEffort !== null
     ? `${modelName} · ${shortEffortLabel(effectiveEffort)}`
     : modelName;
 
-  const modelChoices: Array<Readonly<{
-    key: string;
-    provider: Provider;
-    model: string | null;
-    label: string;
-    meta: string;
-    selected: boolean;
-    disabled: boolean;
-  }>> = [];
-
-  const providerNotices: { provider: Provider; text: string }[] = [];
-  for (const group of shown) {
+  const providerNotices = shown.flatMap((group) => {
     const { blocked, reason } = catalogReason(group);
-    const pName = providerLabel(group, group.provider);
     const notice = blocked ?? (group.selectionProblem !== undefined ? reason : null);
-    if (notice !== null) {
-      providerNotices.push({ provider: group.provider, text: shown.length > 1 ? `${pName} · ${notice}` : notice });
-    }
-    if (blocked !== null) continue;
+    if (notice === null) return [];
+    const pName = providerLabel(group, group.provider);
+    return [{ provider: group.provider, text: shown.length > 1 ? `${pName} · ${notice}` : notice }];
+  });
 
-    const groupModels = group.catalog?.models ?? [];
-    const groupDefaultName = defaultNameOf(group.catalog);
-    const groupDefaultEntry = groupDefaultName === null
-      ? undefined
-      : groupModels.find((entry) => entry.model === groupDefaultName || entry.resolved_model === groupDefaultName);
-    const resolvedDefaultName = groupDefaultEntry?.display_name ?? groupDefaultName;
-    const resolvedDefaultLabel = routedModelLabel(resolvedDefaultName, groupDefaultEntry?.model ?? groupDefaultName) ?? resolvedDefaultName;
-
-    if (group.defaultAvailable !== false || groupModels.length === 0) {
-      const selected = group.provider === provider && selection.model === null;
-      modelChoices.push({
-        key: `${group.provider}:default`,
-        provider: group.provider,
-        model: null,
-        label: FOLLOW_DEFAULT_LABEL,
-        meta: resolvedDefaultLabel !== null ? `${pName} · ${resolvedDefaultLabel}` : pName,
-        selected,
-        disabled: group.defaultAvailable === false,
-      });
-    }
-
-    for (const entry of groupModels) {
-      const route = modelRouteHint(entry, groupModels);
-      modelChoices.push({
-        key: `${group.provider}:${entry.id}`,
-        provider: group.provider,
-        model: entry.model,
-        label: entry.display_name || entry.model,
-        meta: route === null ? pName : `${route} · ${pName}`,
-        selected: group.provider === provider && selection.model === entry.model,
-        disabled: false,
-      });
-    }
-  }
+  const hasSelectableModels = shown.some((group) => {
+    if (catalogReason(group).blocked !== null) return false;
+    const count = group.catalog?.models.length ?? 0;
+    return group.defaultAvailable !== false || count > 0 || (group.provider === activeProvider && activeSelection.model === null);
+  });
+  const effectiveView: SheetView = hasSelectableModels && !modelDisabled ? view : 'overview';
 
   const unavailableEffort = activeBlockedReason === null
-    && selection.reasoning_effort !== null
-    && !visibleEfforts.some((entry) => entry.reasoning_effort === selection.reasoning_effort)
-    ? selection.reasoning_effort
+    && activeSelection.reasoning_effort !== null
+    && !visibleEfforts.some((entry) => entry.reasoning_effort === activeSelection.reasoning_effort)
+    ? activeSelection.reasoning_effort
     : null;
 
   const effortChoices: Array<Readonly<{
@@ -173,14 +146,14 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
       key: 'default',
       value: null,
       label: 'Default',
-      selected: selection.reasoning_effort === null,
+      selected: activeSelection.reasoning_effort === null,
       disabled: false,
     },
     ...visibleEfforts.map((entry) => ({
       key: entry.reasoning_effort,
       value: entry.reasoning_effort,
       label: shortEffortLabel(entry.reasoning_effort),
-      selected: selection.reasoning_effort === entry.reasoning_effort,
+      selected: activeSelection.reasoning_effort === entry.reasoning_effort,
       disabled: false,
     })),
     ...(unavailableEffort === null ? [] : [{
@@ -198,12 +171,8 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
       : (permission.options.find((opt) => opt.isDefault) ?? permission.options[0]).id)
     : null;
   const hasPermissionOptions = permission !== undefined && permission.options.length > 0;
-  const hasControls = modelChoices.length > 0 || effortChoices.length > 0 || hasPermissionOptions || providerNotices.length > 0;
+  const hasControls = hasSelectableModels || effortChoices.length > 0 || hasPermissionOptions || providerNotices.length > 0;
   const triggerDisabled = !hasControls || (modelDisabled && (permission === undefined || permission.disabled === true));
-
-  const firstEnabledModelIndex = modelChoices.findIndex((choice) => !(modelDisabled || choice.disabled));
-  const selectedModelIndex = modelChoices.findIndex((choice) => choice.selected);
-  const activeModelTabIndex = selectedModelIndex >= 0 ? selectedModelIndex : firstEnabledModelIndex;
 
   const selectedEffortIndex = effortChoices.findIndex((choice) => choice.selected && !choice.disabled);
   const activeEffortTabIndex = selectedEffortIndex >= 0 ? selectedEffortIndex : 0;
@@ -213,64 +182,160 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     : -1;
   const activePermissionTabIndex = selectedPermissionIndex >= 0 ? selectedPermissionIndex : 0;
 
+  useEffect(() => {
+    if (!open) return;
+    if (effectiveView === 'overview' && overviewBodyRef.current !== null) {
+      overviewBodyRef.current.scrollTop = 0;
+    }
+    const target = pendingFocusRef.current;
+    if (target === null) return;
+    pendingFocusRef.current = null;
+    if (target === 'change-model') {
+      changeModelButtonRef.current?.focus();
+    } else if (target === 'overview-effort') {
+      const effortRadio = cardRef.current?.querySelector<HTMLButtonElement>('[role="radiogroup"][aria-label="Reasoning effort"] [role="radio"][tabindex="0"]:not(:disabled)');
+      (effortRadio ?? changeModelButtonRef.current ?? cardRef.current)?.focus();
+    } else {
+      cardRef.current?.focus();
+    }
+  }, [open, effectiveView]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setSearchQuery('');
+    setView('overview');
+    clearOptimistic();
+    pendingFocusRef.current = null;
+    setOpen(nextOpen && !triggerDisabled);
+  };
+
+  const openModelsView = () => {
+    if (modelDisabled || !hasSelectableModels) return;
+    setSearchQuery('');
+    const initialProvider = shown.some((group) => group.provider === activeProvider && catalogReason(group).blocked === null)
+      ? activeProvider
+      : (shown.find((group) => catalogReason(group).blocked === null)?.provider ?? activeProvider);
+    setViewedProvider(initialProvider);
+    // Keep search unfocused on mobile so the soft keyboard opens only when the user taps it.
+    pendingFocusRef.current = 'card';
+    setView('models');
+  };
+
+  const returnToOverview = (focusTarget: 'change-model' | 'overview-effort' | 'card') => {
+    setSearchQuery('');
+    pendingFocusRef.current = focusTarget;
+    setView('overview');
+  };
+
+  const pickModel = (targetProvider: Provider, model: string | null, viaKeyboard = false) => {
+    if (modelDisabled) return;
+    if (targetProvider !== activeProvider || model !== activeSelection.model) {
+      const nextSelection: ModelSelection = { model, reasoning_effort: null };
+      setOptimistic(targetProvider, nextSelection);
+      onChangeModel(nextSelection, targetProvider);
+    }
+    const targetGroup = shown.find((group) => group.provider === targetProvider);
+    const targetBlocked = targetGroup === undefined || catalogReason(targetGroup).blocked !== null;
+    const targetHasEfforts = !targetBlocked && effortsFor(targetGroup, model).efforts.length > 0;
+    returnToOverview(viaKeyboard ? (targetHasEfforts ? 'overview-effort' : 'change-model') : 'card');
+  };
+
+  const pickEffort = (nextEffort: string | null) => {
+    if (nextEffort === activeSelection.reasoning_effort) return;
+    const nextSelection: ModelSelection = { model: activeSelection.model, reasoning_effort: nextEffort };
+    if (hasPending) {
+      setOptimistic(activeProvider, nextSelection);
+    }
+    onChangeModel(nextSelection, activeProvider);
+  };
+
+  const chosen = activeSelection.model === null
+    ? undefined
+    : activeGroup?.catalog?.models.find((entry) => entry.model === activeSelection.model);
+  const summaryMeta = activeSelection.model === null
+    ? (resolvedDefaultLabel !== null ? `${activeProviderName} · ${FOLLOW_DEFAULT_LABEL}` : activeProviderName)
+    : (chosen?.resolved_model != null && chosen.resolved_model !== modelName
+      ? `${activeProviderName} · ${chosen.resolved_model}`
+      : activeProviderName);
+  const activeProviderNotice = activeGroup === undefined
+    ? null
+    : (activeReason.blocked ?? (activeGroup.selectionProblem !== undefined ? activeReason.reason : null));
+  const cardMaxBlockSize = `${Math.max(220, Math.min(448, Math.round(visibleViewport.height - 88)))}px`;
+
   const cardContent = (
-    <div className={styles.floatingCard}>
-      <header className={styles.header}>
+    <div
+      ref={cardRef}
+      tabIndex={-1}
+      className={styles.floatingCard}
+      style={{ maxBlockSize: cardMaxBlockSize }}
+    >
+      {effectiveView === 'models' ? (
+        <div className={styles.modelsShell}>
+          <ModelPickerBody
+            groups={shown}
+            activeProvider={activeProvider}
+            selection={activeSelection}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            viewedProvider={viewedProvider}
+            onViewedProviderChange={setViewedProvider}
+            onPick={pickModel}
+            showBack
+            backLabel="Back to session settings"
+            onBack={() => returnToOverview('change-model')}
+            onClose={() => handleOpenChange(false)}
+            closeLabel="Close session model and mode"
+            searchLabel="Search models"
+          />
+        </div>
+      ) : (
+        <>
+          <header className={styles.header}>
         <h2 className={styles.title}>Session model &amp; mode</h2>
         <button
           type="button"
           className={styles.closeButton}
           aria-label="Close session model and mode"
-          onClick={() => setOpen(false)}
+          onClick={() => handleOpenChange(false)}
         >
           <Icon name="close" size="sm" />
         </button>
       </header>
 
-      <div className={styles.body}>
-        {providerNotices.map(({ provider, text }) => <p key={provider} className={styles.note} role="note">{text}</p>)}
-        {modelChoices.length > 0 && (
+      <div ref={overviewBodyRef} className={styles.body}>
+        {!hasSelectableModels && providerNotices.map(({ provider: noticeProvider, text }) => (
+          <p key={noticeProvider} className={styles.note} role="note">{text}</p>
+        ))}
+
+        {hasSelectableModels && (
           <section className={styles.section} aria-label="Provider and model">
             <h3 className={styles.sectionTitle}>Provider &amp; model</h3>
-            <ul
-              className={styles.groupCard}
-              role="radiogroup"
-              aria-label="Models"
-            >
-              {modelChoices.map((choice, index) => (
-                <li
-                  key={choice.key}
-                  className={`${styles.groupItem} ${choice.selected ? styles.groupItemSelected : ''}`}
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={choice.selected}
-                    tabIndex={index === activeModelTabIndex ? 0 : -1}
-                    disabled={modelDisabled || choice.disabled}
-                    className={styles.modelRow}
-                    onKeyDown={handleRadioKeyDown}
-                    onClick={() => {
-                      if (choice.selected) return;
-                      onChangeModel({ model: choice.model, reasoning_effort: null }, choice.provider);
-                    }}
-                  >
-                    <span className={styles.modelIcon} aria-hidden="true">
-                      <Icon name="agent" size="sm" />
-                    </span>
-                    <span className={styles.modelCopy}>
-                      <span className={styles.modelName}>{choice.label}</span>
-                      <span className={styles.modelMeta}>
-                        {choice.meta}{choice.selected ? ' · Selected' : ''}
-                      </span>
-                    </span>
-                    <span className={styles.modelTrailing} aria-hidden="true">
-                      <Icon name={choice.selected ? 'check' : 'chevron-right'} size="sm" />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <div className={styles.groupCard}>
+              <button
+                ref={changeModelButtonRef}
+                type="button"
+                className={styles.summaryRow}
+                aria-label={`Change model: ${modelName}, ${activeProviderName}`}
+                disabled={modelDisabled}
+                onClick={openModelsView}
+              >
+                <span className={styles.modelIcon} aria-hidden="true">
+                  <Icon name="agent" size="sm" />
+                </span>
+                <span className={styles.modelCopy}>
+                  <span className={styles.summaryModelName}>{modelName}</span>
+                  <span className={styles.modelMeta}>{summaryMeta}</span>
+                </span>
+                <span className={styles.summaryTrailing}>
+                  <span className={styles.changeAction}>Change</span>
+                  <Icon name="chevron-right" size="sm" />
+                </span>
+              </button>
+            </div>
+            {activeProviderNotice !== null && (
+              <p className={styles.note} role="note">
+                {shown.length > 1 ? `${activeProviderName} · ${activeProviderNotice}` : activeProviderNotice}
+              </p>
+            )}
           </section>
         )}
 
@@ -302,7 +367,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
                       onKeyDown={handleRadioKeyDown}
                       onClick={() => {
                         if (choice.selected) return;
-                        onChangeModel({ model: selection.model, reasoning_effort: choice.value }, provider);
+                        pickEffort(choice.value);
                       }}
                     >
                       {choice.label}
@@ -364,6 +429,8 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
           <p className={styles.note} role="note">{PERMISSION_NOTE}</p>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 
@@ -375,7 +442,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
       label="Session model and mode"
       hasCloseButton={false}
       isOpen={open && !triggerDisabled}
-      onOpenChange={(next) => setOpen(next && !triggerDisabled)}
+      onOpenChange={(next) => handleOpenChange(next)}
       isEnabled={!triggerDisabled}
       content={cardContent}
     >
