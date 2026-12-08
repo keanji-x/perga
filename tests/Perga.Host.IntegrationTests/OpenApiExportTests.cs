@@ -39,8 +39,9 @@ public sealed class OpenApiExportTests
         var flowNode = schemas.GetProperty("FlowNodeProjectionDto");
         Assert.True(flowNode.GetProperty("properties").TryGetProperty("timeout", out _));
         Assert.True(flowNode.GetProperty("properties").TryGetProperty("probeTimeout", out _));
+        Assert.True(flowNode.GetProperty("properties").TryGetProperty("initialDelay", out _));
         Assert.DoesNotContain(flowNode.GetProperty("required").EnumerateArray(),
-            name => name.GetString() is "timeout" or "probeTimeout");
+            name => name.GetString() is "timeout" or "probeTimeout" or "initialDelay");
         var control = paths.GetProperty("/api/v1/tracks/{trackId}/flow/nodes/{nodeId}/control").GetProperty("post");
         var request = control.GetProperty("requestBody");
         Assert.True(request.GetProperty("required").GetBoolean());

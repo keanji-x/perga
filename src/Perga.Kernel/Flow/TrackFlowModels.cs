@@ -52,6 +52,9 @@ public static partial class FlowConstants
         FlowSyntax.TryParseDuration(action.Interval ?? FlowSyntax.DefaultWatchInterval, out var interval)
             ? interval : TimeSpan.FromSeconds(60);
 
+    public static TimeSpan? WatchInitialDelay(FlowDoSpecDto action) =>
+        FlowSyntax.TryParseDuration(action.InitialDelay, out var delay) ? delay : null;
+
     public static double? WatchTimeoutSeconds(FlowDoSpecDto action) =>
         FlowSyntax.TryParseDuration(FlowSyntax.WatchTimeout(action), out var timeout, allowDays: true)
             ? timeout.TotalSeconds : null;
@@ -213,6 +216,7 @@ internal sealed class ActiveWatchState(
     private bool _reprobeRequested;
     private bool _wakeImmediately;
     private bool _resetProbeErrors;
+    private bool _deferredForProbe;
 
     public string TaskId { get; } = taskId;
     public string NodeId { get; } = nodeId;
@@ -247,7 +251,23 @@ internal sealed class ActiveWatchState(
             _isProbing = true;
             var reset = _resetProbeErrors;
             _wakeImmediately = _resetProbeErrors = false;
+            _deferredForProbe = false;
             return reset;
+        }
+    }
+
+    public void MarkDeferred()
+    {
+        lock (_probeGate) _deferredForProbe = true;
+    }
+
+    public void WakeIfDeferred()
+    {
+        lock (_probeGate)
+        {
+            if (!_deferredForProbe) return;
+            _wakeImmediately = true;
+            _sleep?.Cancel();
         }
     }
 

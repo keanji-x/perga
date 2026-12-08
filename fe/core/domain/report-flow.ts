@@ -84,6 +84,7 @@ export const flowNodeProjectionSchema = z.object({
   gate: z.string().nullish(),
   timeout: z.string().nullish(),
   probeTimeout: z.string().nullish(),
+  initialDelay: z.string().nullish(),
   canceled: z.boolean().default(false),
   status: flowNodeStatusSchema.default('pending'),
   outcome: flowOutcomeSchema.default('none'),

@@ -107,7 +107,8 @@ internal static class TrackFlowProjector
                     "run" when !string.IsNullOrWhiteSpace(node.Do.Cmd) => node.Do.Timeout ?? FlowSyntax.DefaultCommandTimeout,
                     _ => null
                 },
-                ProbeTimeout: node.Do.Kind == "watch" ? node.Do.ProbeTimeout ?? FlowSyntax.DefaultWatchProbeTimeout : null));
+                ProbeTimeout: node.Do.Kind == "watch" ? node.Do.ProbeTimeout ?? FlowSyntax.DefaultWatchProbeTimeout : null,
+                InitialDelay: node.Do.InitialDelay));
         }
 
         var archived = tasks

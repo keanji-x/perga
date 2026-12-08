@@ -187,10 +187,12 @@ public sealed partial class TrackActor
 
         public async Task ScheduleEligibleTasksCoreAsync(CancellationToken ct, IReadOnlyList<ProviderStatus>? providers = null)
         {
-            if (actor._policyUnavailableReason is not null || actor._options.DispatchAdmission.Draining || actor._deletingTrack || actor._closingTrack || actor._track.ClosedAtMs is not null)
+            if (actor._options.DispatchAdmission.Draining || actor._deletingTrack || actor._closingTrack || actor._track.ClosedAtMs is not null)
             {
                 return;
             }
+            actor.WakeDeferredWatchesCore();
+            if (actor._policyUnavailableReason is not null) return;
 
             foreach (var spawn in _tasks.Where(task => task.Kind == "flow_track" && FlowConstants.IsFlowTask(task) &&
                 task is { Status: TaskRunStatus.Running, ArchivedAtMs: null } && !HasActiveRun(task.Id)).ToArray())

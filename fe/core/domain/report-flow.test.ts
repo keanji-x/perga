@@ -35,6 +35,7 @@ describe('report-flow domain contracts', () => {
           status: 'waiting',
           timeout: '24h',
           probeTimeout: '2m',
+          initialDelay: '30s',
           watchProgress: {
             probeKind: 'prChecks',
             label: 'PR #115',
@@ -65,10 +66,11 @@ describe('report-flow domain contracts', () => {
     expect(parsed.nodes[0].doKind).toBe('run');
     expect(parsed.nodes[0].timeout).toBe('5m');
     expect(parsed.nodes[0].probeTimeout).toBeUndefined();
+    expect(parsed.nodes[0].initialDelay).toBeUndefined();
     expect(parsed.nodes[0].repeat).toBe(false);
     expect(parsed.nodes[1].after).toEqual([{ node: 'fix-r2', on: 'ok' }]);
     expect(parsed.nodes[1].watchProgress?.passedChecks).toBe(3);
-    expect(parsed.nodes[1]).toMatchObject({ timeout: '24h', probeTimeout: '2m' });
+    expect(parsed.nodes[1]).toMatchObject({ timeout: '24h', probeTimeout: '2m', initialDelay: '30s' });
     expect(parsed.archived).toHaveLength(1);
     expect(parsed.archived[0].status).toBe('done');
   });

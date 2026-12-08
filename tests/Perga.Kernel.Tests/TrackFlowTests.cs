@@ -216,9 +216,9 @@ public sealed partial class TrackFlowTests
             lock (_lock) return _now;
         }
 
-        public bool HasTimerDueAt(DateTimeOffset dueAt)
+        public bool HasTimerDueAt(DateTimeOffset dueAt, int minimumCount = 1)
         {
-            lock (_lock) return _timers.Any(timer => !timer.Disposed && timer.DueTime == dueAt);
+            lock (_lock) return _timers.Count(timer => !timer.Disposed && timer.DueTime == dueAt) >= minimumCount;
         }
 
         public void Advance(TimeSpan delta)

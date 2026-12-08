@@ -414,19 +414,24 @@ public sealed partial class TrackFlowTests
             return Task.FromResult(new ShellCommandResult(code, code == 0 ? "found" : "waiting", "", false, 1));
         };
 
-        var commit = await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 0, Human, content: """
+        const string watch = """{"id":"watch","do":{"kind":"watch","cmd":"check-marker","interval":"5s","timeout":"never"}}""";
+        Assert.True((await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 0, Human, content: $$"""
+            {"rev":0,"nodes":[{{watch}}]}
+            """)).Ok);
+        await WaitUntilAsync(() => Task.FromResult(clock.HasTimerDueAt(clock.GetUtcNow().AddSeconds(5))));
+
+        var commit = await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 1, Human, content: $$"""
             {
               "rev": 0,
               "nodes": [
-                {"id": "watch", "do": {"kind": "watch", "cmd": "check-marker", "interval": "5s", "timeout": "never"}},
-                {"id": "writer", "do": {"kind": "run", "cmd": "write-marker"}}
+                {{watch}},
+                {"id": "writer", "do": {"kind": "run", "cmd": "write-marker"} }
               ]
             }
             """);
         Assert.True(commit.Ok);
 
         await WaitUntilAsync(() => Task.FromResult(Volatile.Read(ref markerWritten) == 1));
-        await WaitUntilAsync(() => Task.FromResult(clock.HasTimerDueAt(clock.GetUtcNow() + TimeSpan.FromSeconds(5))));
         clock.Advance(TimeSpan.FromSeconds(5));
         await WaitUntilAsync(async () =>
             (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Archived.Any(n => n.Id == "watch" && n.Outcome == "ok"));

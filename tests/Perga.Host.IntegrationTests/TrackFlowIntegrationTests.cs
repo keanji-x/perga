@@ -7,6 +7,7 @@ using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Lifecycle;
 using Perga.Host.Serialization;
 using Perga.Kernel;
+using Perga.Kernel.Flow;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
 using Perga.ReportDoc;
@@ -16,6 +17,100 @@ namespace Perga.Host.IntegrationTests;
 
 public sealed class TrackFlowIntegrationTests
 {
+    [Fact]
+    public async Task BootRecoversRevisionZeroWatchWithRemainingInitialDelay()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-flow-watch-recovery-");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        try
+        {
+            string trackId;
+            string emptyTrackId;
+            long startedAtMs;
+            await using (var host = NewHost(directory.FullName))
+            {
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                kernel.Templates.RegisterTemplate("""
+                    export default defineTemplate({
+                      id: 'watch-recovery', title: 'Watch recovery',
+                      setup() {
+                        return {flow:[{id:'watch', do:{kind:'watch', cmd:'true', initialDelay:'10s'}}]};
+                      }
+                    });
+                    """);
+                var area = await kernel.CreateAreaAsync(new("Flow area", DefaultCwd: host.DataDir), ct);
+                var track = (await kernel.CreateTrackAsync(new(area.Id, TemplateId: "watch-recovery"), ct)).Track;
+                trackId = track.Id;
+                var emptyTrack = (await kernel.CreateTrackAsync(new(area.Id, Title: "Empty canonical flow"), ct)).Track;
+                emptyTrackId = emptyTrack.Id;
+                var store = host.Services.GetRequiredService<ITrackStore>();
+                TaskDto waiting;
+                do
+                {
+                    waiting = await ReadWatchAsync(store, trackId, ct);
+                    if (waiting.Status != TaskRunStatus.Running) await Task.Delay(20, ct);
+                } while (waiting.Status != TaskRunStatus.Running);
+                startedAtMs = waiting.Meta!.Value.GetProperty("watchProgress").GetProperty("startedAtMs").GetInt64();
+                Assert.Equal("10s", waiting.Context!.Value.GetProperty("initialDelay").GetString());
+
+                // Seed the revision-zero storage shape after the live actors finish setup and stop.
+                await kernel.Actors.GetOrActivate(emptyTrackId).EnsureMountedAsync(ct);
+                await kernel.Actors.RemoveAndDisposeAsync(trackId);
+                await kernel.Actors.RemoveAndDisposeAsync(emptyTrackId);
+                var corruptTrack = (await kernel.CreateTrackAsync(new(area.Id, Title: "Corrupt persisted flow"), ct)).Track;
+                await kernel.Actors.GetOrActivate(corruptTrack.Id).EnsureMountedAsync(ct);
+                await kernel.Actors.RemoveAndDisposeAsync(corruptTrack.Id);
+                var spec = TrackFlowParser.Parse(track.FlowSpecJson!).Spec! with { Rev = 0 };
+                await store.CommitTrackFlowAsync(track with
+                {
+                    FlowRev = 0,
+                    FlowSpecJson = TrackFlowSerializer.SerializeCanonical(spec)
+                }, track.FlowRev, [], [], [], [], ct);
+                await store.CommitTrackFlowAsync(emptyTrack with
+                {
+                    FlowRev = 0,
+                    FlowSpecJson = TrackFlowSerializer.SerializeCanonical(new FlowSpecDto(0, [], FlowConstants.SchemaPointer))
+                }, emptyTrack.FlowRev, [], [], [], [], ct);
+                await store.CommitTrackFlowAsync(corruptTrack with
+                {
+                    FlowRev = 2,
+                    FlowSpecJson = "{\"rev\":1,\"nodes\":[]}"
+                }, corruptTrack.FlowRev, [], [], [], [], ct);
+            }
+
+            var clock = new AdvanceableTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(startedAtMs + 9_000));
+            await using var reopened = NewHost(directory.FullName, services => services.AddSingleton<TimeProvider>(clock));
+            var reopenedKernel = reopened.Services.GetRequiredService<IPergaKernel>();
+            Assert.True(reopenedKernel.Actors.IsTrackActiveInMemory(trackId));
+            Assert.False(reopenedKernel.Actors.IsTrackActiveInMemory(emptyTrackId));
+            var reopenedStore = reopened.Services.GetRequiredService<ITrackStore>();
+            var recovered = await ReadWatchAsync(reopenedStore, trackId, ct);
+            Assert.Equal(TaskRunStatus.Running, recovered.Status);
+            Assert.Equal(startedAtMs, recovered.StartedAtMs);
+            clock.Advance(TimeSpan.FromSeconds(1));
+
+            // Read storage directly so only boot recovery can start the probe.
+            TaskDto settled;
+            do
+            {
+                settled = await ReadWatchAsync(reopenedStore, trackId, ct);
+                if (settled.Status != TaskRunStatus.Done) await Task.Delay(20, ct);
+            } while (settled.Status != TaskRunStatus.Done);
+            Assert.Equal(FlowOutcome.Ok, settled.Outcome);
+            Assert.Equal(startedAtMs + 10_000,
+                settled.Meta!.Value.GetProperty("watchProgress").GetProperty("lastCheckedAtMs").GetInt64());
+            Assert.Equal(0, (await reopenedStore.GetTrackAsync(trackId, ct))!.FlowRev);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+
+        static async Task<TaskDto> ReadWatchAsync(ITrackStore store, string trackId, CancellationToken ct) =>
+            Assert.Single((await store.LoadTrackAggregateAsync(trackId, ct))!.Tasks, task => task.TaskKey == "watch");
+    }
+
     [Fact]
     public async Task FlowControlProbesThroughHttpAndResumesThroughLeadMcp()
     {
@@ -586,10 +681,10 @@ public sealed class TrackFlowIntegrationTests
         }
     }
 
-    private static PergaHostTestCluster NewHost(string directory) =>
+    private static PergaHostTestCluster NewHost(string directory, Action<IServiceCollection>? configureServices = null) =>
         new(explicitDataDir: directory, configureHostOptions: options =>
         {
             options.EnableScheduleService = false;
             options.EnableMaintenanceService = false;
-        });
+        }, configureExtraServices: configureServices);
 }

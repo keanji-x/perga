@@ -600,7 +600,8 @@ internal static class TrackFlowReconciler
                         cmd = d.Cmd,
                         interval = d.Interval ?? FlowSyntax.DefaultWatchInterval,
                         timeout = FlowSyntax.WatchTimeout(d),
-                        probeTimeout = d.ProbeTimeout ?? FlowSyntax.DefaultWatchProbeTimeout
+                        probeTimeout = d.ProbeTimeout ?? FlowSyntax.DefaultWatchProbeTimeout,
+                        initialDelay = d.InitialDelay
                     }));
 
             default:

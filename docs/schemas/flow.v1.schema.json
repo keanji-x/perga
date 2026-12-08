@@ -107,6 +107,11 @@
       "default": "60s",
       "description": "Per-probe limit from 5s to 5m. An explicit limit must fit within a finite overall timeout. During execution probes also use at most the remaining time. Three consecutive probe errors settle as blocked."
     },
+    "watchInitialDelay": {
+      "type": "string",
+      "pattern": "^(?:([1-9][0-9]{0,3}|[1-7][0-9]{4}|8[0-5][0-9]{3}|86[0-3][0-9]{2}|86400)s|([1-9][0-9]{0,2}|1[0-3][0-9]{2}|14[0-3][0-9]|1440)m|([1-9]|1[0-9]|2[0-4])h)$",
+      "description": "Delay before the first probe, from 1s to 24h. Must be shorter than the effective overall timeout when finite."
+    },
     "do": {
       "type": "object",
       "oneOf": [
@@ -219,7 +224,8 @@
               "default": "60m",
               "description": "Overall timeout in seconds, minutes, hours, or days. 'never' removes the deadline. Expiry settles as blocked."
             },
-            "probeTimeout": { "$ref": "#/$defs/watchProbeTimeout" }
+            "probeTimeout": { "$ref": "#/$defs/watchProbeTimeout" },
+            "initialDelay": { "$ref": "#/$defs/watchInitialDelay" }
           }
         },
         {
@@ -244,6 +250,7 @@
               "description": "Overall timeout in seconds, minutes, hours, or days. Defaults to 'never' for repeating watches and '60m' otherwise. Expiry settles as blocked."
             },
             "probeTimeout": { "$ref": "#/$defs/watchProbeTimeout" },
+            "initialDelay": { "$ref": "#/$defs/watchInitialDelay" },
             "repeat": {
               "type": "boolean",
               "default": false,

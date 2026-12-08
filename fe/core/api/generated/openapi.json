@@ -2430,6 +2430,16 @@
           "id": {
             "type": "string"
           },
+          "initialDelay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "into": {
             "anyOf": [
               {
