@@ -127,7 +127,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     const count = group.catalog?.models.length ?? 0;
     return group.defaultAvailable !== false || count > 0 || (group.provider === activeProvider && activeSelection.model === null);
   });
-  const effectiveView: SheetView = hasSelectableModels ? view : 'overview';
+  const effectiveView: SheetView = hasSelectableModels && !modelDisabled ? view : 'overview';
 
   const unavailableEffort = activeBlockedReason === null
     && activeSelection.reasoning_effort !== null
@@ -240,7 +240,7 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
   };
 
   const pickEffort = (nextEffort: string | null) => {
-    if (!hasPending && nextEffort === selection.reasoning_effort) return;
+    if (nextEffort === activeSelection.reasoning_effort) return;
     const nextSelection: ModelSelection = { model: activeSelection.model, reasoning_effort: nextEffort };
     if (hasPending) {
       setOptimistic(activeProvider, nextSelection);
@@ -261,40 +261,35 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
     : (activeReason.blocked ?? (activeGroup.selectionProblem !== undefined ? activeReason.reason : null));
   const cardMaxBlockSize = `${Math.max(220, Math.min(448, Math.round(visibleViewport.height - 88)))}px`;
 
-  const cardContent = effectiveView === 'models' ? (
+  const cardContent = (
     <div
       ref={cardRef}
       tabIndex={-1}
       className={styles.floatingCard}
       style={{ maxBlockSize: cardMaxBlockSize }}
     >
-      <div className={styles.modelsShell}>
-        <ModelPickerBody
-          groups={shown}
-          activeProvider={activeProvider}
-          selection={activeSelection}
-          searchQuery={searchQuery}
-          onSearchQueryChange={setSearchQuery}
-          viewedProvider={viewedProvider}
-          onViewedProviderChange={setViewedProvider}
-          onPick={pickModel}
-          showBack
-          backLabel="Back to session settings"
-          onBack={() => returnToOverview('change-model')}
-          onClose={() => handleOpenChange(false)}
-          closeLabel="Close session model and mode"
-          searchLabel="Search models"
-        />
-      </div>
-    </div>
-  ) : (
-    <div
-      ref={cardRef}
-      tabIndex={-1}
-      className={styles.floatingCard}
-      style={{ maxBlockSize: cardMaxBlockSize }}
-    >
-      <header className={styles.header}>
+      {effectiveView === 'models' ? (
+        <div className={styles.modelsShell}>
+          <ModelPickerBody
+            groups={shown}
+            activeProvider={activeProvider}
+            selection={activeSelection}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+            viewedProvider={viewedProvider}
+            onViewedProviderChange={setViewedProvider}
+            onPick={pickModel}
+            showBack
+            backLabel="Back to session settings"
+            onBack={() => returnToOverview('change-model')}
+            onClose={() => handleOpenChange(false)}
+            closeLabel="Close session model and mode"
+            searchLabel="Search models"
+          />
+        </div>
+      ) : (
+        <>
+          <header className={styles.header}>
         <h2 className={styles.title}>Session model &amp; mode</h2>
         <button
           type="button"
@@ -434,6 +429,8 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
           <p className={styles.note} role="note">{PERMISSION_NOTE}</p>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 

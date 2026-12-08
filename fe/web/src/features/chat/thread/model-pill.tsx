@@ -233,7 +233,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
   };
 
   const pickEffort = (nextEffort: string | null) => {
-    if (!hasPending && nextEffort === selection.reasoning_effort) return;
+    if (nextEffort === activeSelection.reasoning_effort) return;
     if (nextEffort === null && efforts.length === 0) pendingFocusRef.current = 'models';
     const nextSelection: ModelSelection = { model: activeSelection.model, reasoning_effort: nextEffort };
     if (hasPending) setOptimistic(activeProvider, nextSelection);

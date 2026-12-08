@@ -215,19 +215,12 @@ export function resolveActiveModelLabel<Provider extends string>(
   group: ModelGroup<Provider> | undefined,
   selection: ModelSelection,
 ): string {
-  const catalog = group?.catalog ?? null;
-  const models = catalog?.models ?? [];
-  const defaultName = defaultNameOf(catalog);
-  const chosen = selection.model === null
-    ? undefined
-    : models.find((entry) => entry.model === selection.model);
-  const defaultEntry = defaultName === null
-    ? undefined
-    : models.find((entry) => entry.model === defaultName || entry.resolved_model === defaultName);
-  const base = selection.model === null
-    ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
-    : (chosen?.display_name ?? selection.model);
-  return routedModelLabel(base, selection.model ?? defaultEntry?.model ?? defaultName) ?? base;
+  if (selection.model === null) {
+    return resolveDefaultLabel(group) ?? FOLLOW_DEFAULT_LABEL;
+  }
+  const chosen = group?.catalog?.models.find((entry) => entry.model === selection.model);
+  const base = chosen?.display_name ?? selection.model;
+  return routedModelLabel(base, selection.model) ?? base;
 }
 
 /** Authoritative model search score across model name, IDs, and provider labels. */
