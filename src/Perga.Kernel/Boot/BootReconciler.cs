@@ -1,3 +1,4 @@
+using Perga.Contracts;
 using Perga.Kernel.Actors;
 using Perga.Kernel.Ports;
 using Perga.VcsKit;
@@ -114,17 +115,20 @@ public sealed class BootReconciler : IBootReconciler
             }
         }
 
-        var flowTracks = (await _store.ListTracksIncludingSystemAsync(ct: ct).ConfigureAwait(false))
-            .Where(track => track.FlowRev > 0).Select(track => track.Id);
-        foreach (var trackId in flowTracks)
+        var openTracks = await _store.ListTracksIncludingSystemAsync(includeClosed: false, ct: ct).ConfigureAwait(false);
+        foreach (var track in openTracks)
         {
             try
             {
-                await _actorRegistry.GetOrActivate(trackId).TriggerSchedulerAsync(ct).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(track.FlowSpecJson) ||
+                    track.FlowSpecJson == FlowSyntax.DefaultFlowSpecJson ||
+                    TrackFlowParser.ParsePersisted(track.FlowSpecJson, track.FlowRev).Nodes.Count == 0)
+                    continue;
+                await _actorRegistry.GetOrActivate(track.Id).TriggerSchedulerAsync(ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                System.Diagnostics.Trace.TraceWarning("Could not recover Flow dispatch for Track {0}: {1}", trackId, ex.Message);
+                System.Diagnostics.Trace.TraceWarning("Could not recover Flow dispatch for Track {0}: {1}", track.Id, ex.Message);
             }
         }
 

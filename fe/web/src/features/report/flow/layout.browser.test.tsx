@@ -120,13 +120,13 @@ it('keeps archive-only Flow borderless and opens its runs below the trigger', as
   expect((await table.findElement()).getBoundingClientRect().top).toBeGreaterThan(button.getBoundingClientRect().bottom);
 });
 
-it('shows the command and watch timeout details', async () => {
+it('shows the command and watch timing details', async () => {
   const startedAtMs = new Date(2026, 11, 7, 10).getTime();
   const flow = flowProjectionSchema.parse({ nodes: [
     { id: 'build', title: 'Build', cmd: 'build', status: 'running', timeout: '15m', startedAtMs },
     {
       id: 'watch', title: 'Rollout', doKind: 'watch', status: 'waiting',
-      timeout: '24h', probeTimeout: '60s', watchProgress: {
+      timeout: '24h', probeTimeout: '60s', initialDelay: '2m', watchProgress: {
         probeKind: 'cmd', label: 'Rollout', timeoutAtMs: startedAtMs + 86_400_000,
         detail: 'Probe timed out after 60s (1/3); retrying',
       },
@@ -145,6 +145,7 @@ it('shows the command and watch timeout details', async () => {
   const watch = region.getByRole('article', { name: 'Rollout' });
   await expect.element(watch.getByText('Timeout 24h', { exact: true })).toBeVisible();
   await expect.element(watch.getByText('Probe timeout 60s')).toBeVisible();
+  await expect.element(watch.getByText('Initial delay 2m')).toBeVisible();
   await expect.element(watch.getByText('Deadline 12-08 10:00')).toBeVisible();
   await expect.element(watch.getByText('Probe timed out after 60s (1/3); retrying')).toBeVisible();
 });

@@ -25,6 +25,13 @@ const promptWithTimeout: FlowAction = { kind: "run", prompt: "Review", ...comman
 const probeLimits = { probeTimeout: "5s" };
 // @ts-expect-error a command run cannot set a watch probe timeout
 const runWithProbeTimeout: FlowAction = { kind: "run", cmd: "build", ...probeLimits };
+const probeDelay = { initialDelay: "30s" };
+// @ts-expect-error initialDelay only applies to watches
+const runWithInitialDelay: FlowAction = { kind: "run", cmd: "build", ...probeDelay };
+// @ts-expect-error initialDelay only applies to watches
+const wakeWithInitialDelay: FlowAction = { kind: "wake", session: "lead", prompt: "Check", ...probeDelay };
+// @ts-expect-error initialDelay only applies to watches
+const trackWithInitialDelay: FlowAction = { kind: "track", prompt: "Explore", ...probeDelay };
 const outputRoute = { into: { path: "quotes", mode: "replace" as const } };
 // @ts-expect-error replace requires a data path
 const replaceWithoutPath: FlowAction = { kind: "run", cmd: "fetch", into: { mode: "replace" } };
@@ -69,8 +76,8 @@ const actions: FlowAction[] = [
   { kind: "run", cmd: "fetch", ...outputRoute },
   { kind: "run", prompt: "Review", session: "new", reasoningEffort: "high", permissionMode: "full" },
   { kind: "wake", session: "lead", prompt: "Check progress" },
-  { kind: "watch", prChecks: 1, repo: "example/project", timeout: "7d", ...probeLimits },
-  { kind: "watch", cmd: "verify", interval: "5s", timeout: "never", repeat: true, ...probeLimits },
+  { kind: "watch", prChecks: 1, repo: "example/project", timeout: "7d", ...probeLimits, ...probeDelay },
+  { kind: "watch", cmd: "verify", interval: "5s", timeout: "never", repeat: true, ...probeLimits, ...probeDelay },
   { kind: "track", prompt: "Explore" },
   {
     kind: "track", prompt: "Explore", title: "Research", area: "Engineering", template: "agents-delivery",

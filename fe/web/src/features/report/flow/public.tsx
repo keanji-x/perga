@@ -469,6 +469,12 @@ export function ReportFlowBlock({
                     <span>Probe timeout {activeNode.probeTimeout}</span>
                   </>
                 )}
+                {activeNode.initialDelay != null && (
+                  <>
+                    <span className={styles.metaSep} aria-hidden="true">·</span>
+                    <span>Initial delay {activeNode.initialDelay}</span>
+                  </>
+                )}
                 {commandDeadline !== null && (
                   <>
                     <span className={styles.metaSep} aria-hidden="true">·</span>

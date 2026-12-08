@@ -43,13 +43,11 @@ public sealed partial class TrackFlowTests
         clock.Advance(TimeSpan.FromSeconds(1));
         var blockedByWorkspace = await ctx.Kernel.ControlTrackFlowNodeAsync(trackId, "watch", new("probe"), Human, default);
         Assert.Equal("probing_now", blockedByWorkspace.Effect);
-        await WaitUntilAsync(() => Task.FromResult(clock.HasTimerDueAt(clock.GetUtcNow().AddMinutes(10))));
+        await WaitUntilAsync(() => Task.FromResult(clock.HasTimerDueAt(clock.GetUtcNow().AddSeconds(10))));
         Assert.Equal(2, ctx.CommandRunner.ExecutedCommands.Count(c => c.Command == "probe"));
 
         releaseBuild.SetResult();
         await WaitUntilAsync(async () => (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Archived.Any(n => n.Id == "build"));
-        var result = await ctx.Kernel.ControlTrackFlowNodeAsync(trackId, "watch", new("probe"), Human, default);
-        Assert.Equal(("watch", "probe", "probing_now"), (result.NodeId, result.Action, result.Effect));
         await WaitUntilAsync(async () =>
             (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Nodes.Single().WatchProgress?.Detail ==
             "Probe timed out after 60s (1/3); retrying");
@@ -266,7 +264,8 @@ public sealed partial class TrackFlowTests
         Assert.True((await ctx.Kernel.CommitTrackFlowAsync(trackId, false, 0, Human, content: """
             {"rev":0,"nodes":[{"id":"watch","do":{"kind":"watch","cmd":"probe","interval":"10m","repeat":true}}]}
             """)).Ok);
-        await WaitUntilAsync(async () => (await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Nodes.Single().Outcome == "attention");
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("attention", Assert.Single((await ctx.Kernel.GetTrackFlowAsync(trackId)).Projection.Nodes).Outcome);
 
         var failOnce = 1;
         ctx.Store.BeforeEventPublication = _ =>

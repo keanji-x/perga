@@ -16,6 +16,8 @@ public static partial class FlowSyntax
     public const string DefaultWatchProbeTimeout = "60s";
     public const int MinWatchProbeTimeoutSeconds = 5;
     public const int MaxWatchProbeTimeoutSeconds = 300;
+    public const int MinWatchInitialDelaySeconds = 1;
+    public const int MaxWatchInitialDelaySeconds = 86_400;
     public const string NoWatchTimeout = "never";
     public const int MinWatchIntervalSeconds = 5;
 
@@ -27,6 +29,8 @@ public static partial class FlowSyntax
         var hasCommand = !string.IsNullOrWhiteSpace(action.Cmd);
         if (action.ProbeTimeout is not null && action.Kind != "watch")
             errors.Add(new($"{path}.probeTimeout", "'probeTimeout' is only valid for watches."));
+        if (action.InitialDelay is not null && action.Kind != "watch")
+            errors.Add(new($"{path}.initialDelay", "'initialDelay' is only valid for watches."));
         if (action.Repeat is not null && (action.Kind != "watch" || !hasCommand || action.PrChecks.HasValue))
             errors.Add(new($"{path}.repeat", "'repeat' is only valid for command watches."));
         var supportsAgentOptions = action.Kind == "track" || (action.Kind == "run" && !hasCommand);

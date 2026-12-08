@@ -298,12 +298,13 @@ public sealed partial class TrackActor
         var repeat = FlowConstants.IsRepeatingWatch(node);
         var priorProgress = task.Status == TaskRunStatus.Running ? TrackFlowProjector.ExtractPersistedWatchProgress(task) : null;
         var timeoutSeconds = FlowConstants.WatchTimeoutSeconds(node.Do);
+        var initialDelay = !repeat || task.RunCount == 0 ? FlowConstants.WatchInitialDelay(node.Do) : null;
         var initialProgress = priorProgress ?? new FlowWatchProgressDto(
             ProbeKind: node.Do.PrChecks.HasValue ? "prChecks" : "cmd",
             Label: node.Do.PrChecks is { } pr ? $"PR #{pr}" : (node.Title ?? node.Id),
             PassedChecks: null, TotalChecks: null, LastCheckedAtMs: null,
             StartedAtMs: now, TimeoutAtMs: timeoutSeconds is { } seconds ? now + (long)(seconds * 1000) : null,
-            Detail: "Starting probe...");
+            Detail: initialDelay is not null ? $"Waiting {node.Do.InitialDelay} before first probe..." : "Starting probe...");
 
         var runningTask = task;
         EventEnvelopeDto? evt = null;
@@ -342,7 +343,7 @@ public sealed partial class TrackActor
 
         var watchToken = watchCts.Token;
         watchState.Execution = TrackBackgroundJob(() => RunWatchProbeLoopAsync(
-            watchState, node.Do, interpolatedRepo, interpolatedHeadSha, interpolatedCmd, cwd, watchToken));
+            watchState, node.Do, initialDelay, interpolatedRepo, interpolatedHeadSha, interpolatedCmd, cwd, watchToken));
 
         if (task.Status != TaskRunStatus.Running)
             await TryDropClaimedJoinWakesCoreAsync(runningTask, ct).ConfigureAwait(false);
@@ -363,6 +364,7 @@ public sealed partial class TrackActor
     private async Task RunWatchProbeLoopAsync(
         ActiveWatchState watchState,
         FlowDoSpecDto action,
+        TimeSpan? initialDelay,
         string? repo,
         string? expectedHeadSha,
         string? cmd,
@@ -370,6 +372,7 @@ public sealed partial class TrackActor
         CancellationToken ct)
     {
         var interval = FlowConstants.WatchInterval(action);
+        var deferredRetry = TimeSpan.FromMilliseconds(Math.Min(interval.TotalMilliseconds, 10_000));
         var probeTimeout = FlowConstants.WatchProbeTimeout(action);
         var probeTimeoutLabel = action.ProbeTimeout?.Trim() ?? FlowSyntax.DefaultWatchProbeTimeout;
         var timeoutAtMs = watchState.Progress.TimeoutAtMs ?? long.MaxValue;
@@ -379,6 +382,8 @@ public sealed partial class TrackActor
         {
             if (watchState.Progress.LastCheckedAtMs is { } lastCheck)
                 await WaitForNextWatchProbeAsync(watchState, lastCheck, interval, timeoutAtMs, ct).ConfigureAwait(false);
+            else if (initialDelay is { } delay && watchState.Progress.StartedAtMs is { } startedAtMs)
+                await WaitForNextWatchProbeAsync(watchState, startedAtMs, delay, timeoutAtMs, ct).ConfigureAwait(false);
 
             while (!ct.IsCancellationRequested && NowMs() < timeoutAtMs)
             {
@@ -393,7 +398,14 @@ public sealed partial class TrackActor
                 string? terminalProbeDetail = null;
                 using (var admission = _options.DispatchAdmission.TryEnter())
                 {
-                    if (admission is not null && (!watchState.IsCommandWatch || await TryEnterWatchProbeCoreAsync(watchState, timeoutAtMs, ct).ConfigureAwait(false)))
+                    if (admission is null)
+                    {
+                        watchState.MarkDeferred();
+                        // Drain may have cleared before the scheduler could see the deferral.
+                        if (!_options.DispatchAdmission.Draining)
+                            watchState.WakeIfDeferred();
+                    }
+                    else if (!watchState.IsCommandWatch || await TryEnterWatchProbeCoreAsync(watchState, timeoutAtMs, ct).ConfigureAwait(false))
                     {
                         checkNow = NowMs();
                         if (checkNow >= timeoutAtMs)
@@ -466,7 +478,7 @@ public sealed partial class TrackActor
                     await UpdateWatchProgressAsync(watchState, progress).ConfigureAwait(false);
 
                 watchState.EndProbe();
-                await WaitForNextWatchProbeAsync(watchState, checkNow, interval, timeoutAtMs, ct).ConfigureAwait(false);
+                await WaitForNextWatchProbeAsync(watchState, checkNow, probed ? interval : deferredRetry, timeoutAtMs, ct).ConfigureAwait(false);
             }
 
             if (!ct.IsCancellationRequested)
@@ -503,24 +515,37 @@ public sealed partial class TrackActor
     private Task<bool> TryEnterWatchProbeCoreAsync(ActiveWatchState watch, long timeoutAtMs, CancellationToken ct) =>
         EnqueueAsync(_ =>
         {
-            if (ct.IsCancellationRequested || NowMs() >= timeoutAtMs || _policyUnavailableReason is not null ||
-                _closingTrack || _deletingTrack || _track.ClosedAtMs is not null ||
-                _activeWatches.Values.Any(w => w.HoldsWorkspace) || _taskCoordinator.HasCanceledRunStillSettling())
+            if (ct.IsCancellationRequested || NowMs() >= timeoutAtMs ||
+                _closingTrack || _deletingTrack || _track.ClosedAtMs is not null)
                 return Task.FromResult(false);
 
-            var tasks = _taskCoordinator.Snapshot();
-            if (tasks.Any(task => task.ArchivedAtMs is null &&
-                task.Status is TaskRunStatus.Running or TaskRunStatus.Verifying &&
-                !TaskGraphScheduler.IsWorkspaceLockExempt(task) &&
-                !(task.Kind == "flow_watch" && FlowConstants.IsFlowTask(task))))
+            if (_policyUnavailableReason is not null || IsWatchWorkspaceOccupiedCore() ||
+                (watch.Repeat && HasActiveDescendantCore(watch.NodeId)))
+            {
+                watch.MarkDeferred();
                 return Task.FromResult(false);
-
-            if (watch.Repeat && HasActiveDescendantCore(watch.NodeId))
-                return Task.FromResult(false);
+            }
 
             watch.HoldsWorkspace = true;
             return Task.FromResult(true);
         }, ct);
+
+    private bool IsWatchWorkspaceOccupiedCore() =>
+        _activeWatches.Values.Any(watch => watch.HoldsWorkspace) ||
+        _taskCoordinator.HasCanceledRunStillSettling() ||
+        _taskCoordinator.Snapshot().Any(task => task.ArchivedAtMs is null &&
+            task.Status is TaskRunStatus.Running or TaskRunStatus.Verifying &&
+            !TaskGraphScheduler.IsWorkspaceLockExempt(task) &&
+            !(task.Kind == "flow_watch" && FlowConstants.IsFlowTask(task)));
+
+    private void WakeDeferredWatchesCore()
+    {
+        if (_activeWatches.Count == 0) return;
+        var canProbeWorkspace = _policyUnavailableReason is null && !IsWatchWorkspaceOccupiedCore();
+        foreach (var watch in _activeWatches.Values)
+            if (!watch.IsCommandWatch || canProbeWorkspace)
+                watch.WakeIfDeferred();
+    }
 
     private async Task<(FlowOutcome? Outcome, string? Summary, FlowWatchProgressDto Progress)?> EvaluateCmdProbeAsync(
         string cmd,
