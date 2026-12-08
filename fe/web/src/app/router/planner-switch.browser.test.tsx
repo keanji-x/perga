@@ -306,8 +306,9 @@ it('supports mobile default model/effort reset, full permission descriptions wit
   await page.getByRole('button', { name: /^Session model and mode/ }).click();
   await expect.element(page.getByRole('dialog', { name: 'Session model and mode', exact: true })).toBeVisible();
 
-  // Pick explicit model -> return to Default (null), and pick explicit effort -> return to Default (null).
-  const modelsGroup = page.getByRole('radiogroup', { name: 'Models', exact: true });
+  // Pick explicit model -> return to overview -> pick explicit effort -> return to Default (null).
+  await page.getByRole('button', { name: /^Change model:/ }).click();
+  const modelsGroup = page.getByRole('group', { name: 'Models', exact: true });
   await modelsGroup.getByRole('radio', { name: /^Test model/ }).click();
   await expect.poll(() => savedModel).toBe('test-model');
   const effortGroup = page.getByRole('radiogroup', { name: 'Reasoning effort', exact: true });
@@ -323,7 +324,8 @@ it('supports mobile default model/effort reset, full permission descriptions wit
   await expect.element(effortGroup.getByRole('radio', { name: 'High', exact: true })).toBeDisabled();
   await effortGroup.getByRole('radio', { name: 'Default', exact: true }).click();
   await expect.poll(() => savedEffort).toBeNull();
-  await modelsGroup.getByRole('radio', { name: /^Default/ }).click();
+  await page.getByRole('button', { name: /^Change model:/ }).click();
+  await page.getByRole('group', { name: 'Models', exact: true }).getByRole('radio', { name: /^Default/ }).click();
   await expect.poll(() => savedModel).toBeNull();
 
   // Full permission label & risk description are preserved and keyboard arrow navigation selects Full access.

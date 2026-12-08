@@ -18,16 +18,19 @@ import type { AgentProvider } from '../../../../../core/domain/presentation-type
 import { providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
+import { useVisibleViewport } from '../../../ui/viewport/public.ts';
 import {
   catalogReason,
+  defaultModelSearchScore,
   defaultNameOf,
   effortsFor,
   FOLLOW_DEFAULT_LABEL,
   modelRouteHint,
+  modelSearchScore,
   providerLabel,
+  providerSearchScore,
+  resolveActiveModelLabel,
   routedModelLabel,
-  scoreModelSearch,
-  shortProviderLabel,
   visibleModelGroups,
   type CatalogEntry,
   type ModelGroup,
@@ -38,6 +41,41 @@ import { PERMISSION_NOTE, PermissionModePill, useEscapeFocus } from './setting-p
 export { PermissionModePill };
 
 type PickerView = 'overview' | 'models';
+
+/** Optimistic in-popover model/effort selection while server-backed props still equal the pre-write snapshot. */
+export function useOptimisticModelSelection<Provider extends string>(
+  open: boolean,
+  provider: Provider,
+  selection: ModelSelection,
+) {
+  const [pending, setPending] = useState<Readonly<{
+    provider: Provider;
+    selection: ModelSelection;
+    baseProvider: Provider;
+    baseSelection: ModelSelection;
+  }> | null>(null);
+  const propsUnchangedSinceWrite = pending !== null
+    && pending.baseProvider === provider
+    && pending.baseSelection.model === selection.model
+    && pending.baseSelection.reasoning_effort === selection.reasoning_effort;
+  const effectivePending = open && propsUnchangedSinceWrite ? pending : null;
+
+  useEffect(() => {
+    if (pending !== null && (!open || !propsUnchangedSinceWrite)) {
+      setPending(null);
+    }
+  }, [open, pending, propsUnchangedSinceWrite]);
+
+  return {
+    activeProvider: effectivePending?.provider ?? provider,
+    activeSelection: effectivePending?.selection ?? selection,
+    hasPending: effectivePending !== null,
+    setOptimistic: (nextProvider: Provider, nextSelection: ModelSelection) => {
+      setPending({ provider: nextProvider, selection: nextSelection, baseProvider: provider, baseSelection: selection });
+    },
+    clearOptimistic: () => setPending(null),
+  };
+}
 
 export function ModelPill<Provider extends string = AgentProvider>({
   groups, provider, selection, onChange, isDisabled = false, placement = 'above', triggerId, effortControl = 'separate', appliesNextTurn = false,
@@ -61,57 +99,28 @@ export function ModelPill<Provider extends string = AgentProvider>({
   const [view, setView] = useState<PickerView>('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewedProvider, setViewedProvider] = useState<Provider>(provider);
-  const [pendingSelection, setPendingSelection] = useState<Readonly<{
-    provider: Provider;
-    selection: ModelSelection;
-    baseProvider: Provider;
-    baseSelection: ModelSelection;
-  }> | null>(null);
   const hostRef = useRef<HTMLSpanElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const backButtonRef = useRef<HTMLButtonElement | null>(null);
   const summaryButtonRef = useRef<HTMLButtonElement | null>(null);
   const sliderFocusRef = useRef<HTMLDivElement | null>(null);
-  const pendingFocusRef = useRef<'models' | 'overview-model' | 'overview-slider' | 'panel' | null>(null);
+  const pendingFocusRef = useRef<'open-models' | 'open-panel' | 'models' | 'overview-model' | 'overview-slider' | 'panel' | null>(null);
   const { onEscape, onOpenChange } = useEscapeFocus(open, setOpen, hostRef);
-
-  // Use optimistic in-popover selection only while server-backed props still equal the pre-write snapshot;
-  // any prop update from the caller immediately supersedes and clears the optimistic entry.
-  const propsUnchangedSinceWrite = pendingSelection !== null
-    && pendingSelection.baseProvider === provider
-    && pendingSelection.baseSelection.model === selection.model
-    && pendingSelection.baseSelection.reasoning_effort === selection.reasoning_effort;
-  const effectivePending = open && propsUnchangedSinceWrite ? pendingSelection : null;
-  const activeProvider = effectivePending?.provider ?? provider;
-  const activeSelection = effectivePending?.selection ?? selection;
-
-  useEffect(() => {
-    if (pendingSelection !== null && (!open || !propsUnchangedSinceWrite)) {
-      setPendingSelection(null);
-    }
-  }, [open, pendingSelection, propsUnchangedSinceWrite]);
+  const { activeProvider, activeSelection, hasPending, setOptimistic, clearOptimistic } =
+    useOptimisticModelSelection(open, provider, selection);
 
   const isCompactTrigger = effortControl === 'in-menu';
+  const visibleViewport = useVisibleViewport(open && isCompactTrigger);
   const shown = visibleModelGroups(groups, activeProvider);
   const hasMultipleProviders = shown.length > 1;
   const grouped = hasMultipleProviders || shown.some((group) => group.selectionProblem !== undefined);
   const activeGroup = groups.find((group) => group.provider === activeProvider);
   const catalog = activeGroup?.catalog ?? null;
-  const models = catalog?.models ?? [];
   const unreachable = shown.length > 0
     && shown.every((group) => group.catalog !== null && group.catalog.source === 'unavailable');
   const defaultName = defaultNameOf(catalog);
-  const chosen = activeSelection.model === null
-    ? undefined
-    : models.find((model) => model.model === activeSelection.model);
-  const defaultEntry = defaultName === null
-    ? undefined
-    : models.find((model) => model.model === defaultName || model.resolved_model === defaultName);
-  const name = activeSelection.model === null
-    ? (defaultEntry?.display_name ?? defaultName ?? FOLLOW_DEFAULT_LABEL)
-    : (chosen?.display_name ?? activeSelection.model);
-  const named = routedModelLabel(name, activeSelection.model ?? defaultEntry?.model ?? defaultName) ?? name;
+  const named = resolveActiveModelLabel(activeGroup, activeSelection);
 
   const { efforts, effortDefault } = effortsFor(activeGroup, activeSelection.model);
   const activeReason = activeGroup ? catalogReason(activeGroup) : { reason: null, refused: false, blocked: null };
@@ -153,37 +162,49 @@ export function ModelPill<Provider extends string = AgentProvider>({
     const target = pendingFocusRef.current;
     if (target === null) return;
     pendingFocusRef.current = null;
-    if (target === 'models') {
-      const next = searchInputRef.current
-        ?? backButtonRef.current
-        ?? panelRef.current?.querySelector<HTMLElement>('[role="radio"]:not(:disabled)');
-      next?.focus();
-    } else if (target === 'overview-model') {
-      summaryButtonRef.current?.focus();
-    } else if (target === 'overview-slider') {
-      (sliderFocusRef.current ?? summaryButtonRef.current)?.focus();
-    } else {
-      panelRef.current?.focus();
+    const applyFocus = () => {
+      if (target === 'models' || target === 'open-models') {
+        const next = (!isCompactTrigger ? searchInputRef.current : null)
+          ?? backButtonRef.current
+          ?? panelRef.current;
+        next?.focus();
+      } else if (target === 'overview-model') {
+        summaryButtonRef.current?.focus();
+      } else if (target === 'overview-slider') {
+        (sliderFocusRef.current ?? summaryButtonRef.current)?.focus();
+      } else {
+        panelRef.current?.focus();
+      }
+    };
+    applyFocus();
+    if (target === 'open-panel' || target === 'open-models') {
+      const frame = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const panel = panelRef.current;
+        const shouldCorrect = target === 'open-panel'
+          ? active === searchInputRef.current || active === null || active === document.body || (panel !== null && !panel.contains(active))
+          : active === null || active === document.body || active === panel || (panel !== null && !panel.contains(active));
+        if (shouldCorrect) applyFocus();
+      });
+      return () => cancelAnimationFrame(frame);
     }
-  }, [open, effectiveView]);
+    return undefined;
+  }, [open, effectiveView, isCompactTrigger]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     setSearchQuery('');
     pendingFocusRef.current = null;
+    clearOptimistic();
     if (nextOpen) {
-      setPendingSelection(null);
       setViewedProvider(provider);
-      setView(hasEffortControl ? 'overview' : 'models');
-    } else {
-      setPendingSelection(null);
+      const nextView: PickerView = hasEffortControl ? 'overview' : 'models';
+      setView(nextView);
+      if (nextView === 'models') {
+        pendingFocusRef.current = isCompactTrigger ? 'open-panel' : 'open-models';
+      }
     }
     onOpenChange(nextOpen);
   };
-
-  const totalModelCount = shown.reduce((sum, group) => sum + (group.catalog?.models.length ?? 0), 0);
-  const showSearch = totalModelCount > 6;
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const isSearching = normalizedQuery !== '';
 
   const pickModel = (targetProvider: Provider, model: string | null, viaKeyboard = false) => {
     const targetGroup = shown.find((group) => group.provider === targetProvider);
@@ -194,21 +215,11 @@ export function ModelPill<Provider extends string = AgentProvider>({
       || targetGroup.catalog?.source === 'unavailable';
     const targetHasEfforts = !targetUnavailable && effortsFor(targetGroup, model).efforts.length > 0;
 
-    if (targetProvider !== provider || model !== selection.model) {
+    if (targetProvider !== activeProvider || model !== activeSelection.model) {
       const nextSelection: ModelSelection = { model, reasoning_effort: null };
-      if (targetHasEfforts) {
-        setPendingSelection({
-          provider: targetProvider,
-          selection: nextSelection,
-          baseProvider: provider,
-          baseSelection: selection,
-        });
-      } else {
-        setPendingSelection(null);
-      }
+      if (targetHasEfforts) setOptimistic(targetProvider, nextSelection);
+      else clearOptimistic();
       onChange(nextSelection, targetProvider);
-    } else if (effectivePending !== null) {
-      setPendingSelection(null);
     }
 
     setSearchQuery('');
@@ -222,29 +233,16 @@ export function ModelPill<Provider extends string = AgentProvider>({
   };
 
   const pickEffort = (nextEffort: string | null) => {
-    const isUnchangedCommitted = effectivePending === null
-      && nextEffort === selection.reasoning_effort;
-    if (isUnchangedCommitted) return;
-    if (nextEffort === null && efforts.length === 0) {
-      pendingFocusRef.current = 'models';
-    }
+    if (!hasPending && nextEffort === selection.reasoning_effort) return;
+    if (nextEffort === null && efforts.length === 0) pendingFocusRef.current = 'models';
     const nextSelection: ModelSelection = { model: activeSelection.model, reasoning_effort: nextEffort };
-    if (effectivePending !== null) {
-      setPendingSelection({
-        provider: activeProvider,
-        selection: nextSelection,
-        baseProvider: provider,
-        baseSelection: selection,
-      });
-    }
+    if (hasPending) setOptimistic(activeProvider, nextSelection);
     onChange(nextSelection, activeProvider);
   };
 
-  const allBlocked = shown.length > 0 && shown.every((group) => catalogReason(group).blocked !== null);
-  const showSplitRail = hasMultipleProviders && !isSearching && !allBlocked;
-  const viewedGroup = shown.find((group) => group.provider === viewedProvider)
-    ?? shown.find((group) => group.provider === activeProvider)
-    ?? shown[0];
+  const compactMaxBlockSize = isCompactTrigger
+    ? `${Math.max(200, Math.min(400, Math.round(visibleViewport.height - 96)))}px`
+    : undefined;
 
   const popoverWidth = effectiveView === 'overview'
     ? 'min(17.5rem, calc(100vw - 1.5rem))'
@@ -257,6 +255,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
       ref={panelRef}
       tabIndex={-1}
       className={styles.pickerPanel}
+      style={compactMaxBlockSize === undefined ? undefined : { maxBlockSize: compactMaxBlockSize }}
       role="presentation"
       /* Stop React synthetic events from bubbling into a host ChatComposer, whose click handler yanks focus back to the message editor. */
       onMouseDown={(event) => event.stopPropagation()}
@@ -282,120 +281,24 @@ export function ModelPill<Provider extends string = AgentProvider>({
           onChangeEffort={pickEffort}
         />
       ) : (
-        <>
-          {(hasEffortControl || showSearch) && (
-            <div className={styles.modelsHeader}>
-              {hasEffortControl && (
-                <button
-                  ref={backButtonRef}
-                  type="button"
-                  className={styles.backButton}
-                  aria-label="Back to model settings"
-                  onClick={() => {
-                    setSearchQuery('');
-                    pendingFocusRef.current = 'overview-model';
-                    setView('overview');
-                  }}
-                >
-                  <Icon name="chevron-left" size="sm" />
-                </button>
-              )}
-              {showSearch ? (
-                <div className={styles.searchBarInline}>
-                  <label className={styles.searchField}>
-                    <span className={styles.searchIcon} aria-hidden="true"><Icon name="search" size="sm" /></span>
-                    <input
-                      ref={searchInputRef}
-                      type="search"
-                      className={styles.searchInput}
-                      value={searchQuery}
-                      aria-label="Filter models"
-                      placeholder={hasMultipleProviders ? 'Search all models…' : 'Search models…'}
-                      onChange={(event) => setSearchQuery(event.target.value)}
-                    />
-                  </label>
-                  {searchQuery !== '' && (
-                    <button
-                      type="button"
-                      className={styles.searchClear}
-                      aria-label="Clear search"
-                      onClick={() => {
-                        setSearchQuery('');
-                        searchInputRef.current?.focus();
-                      }}
-                    >
-                      <Icon name="close" size="sm" />
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <span className={styles.modelsHeaderTitle}>Select model</span>
-              )}
-            </div>
-          )}
-
-          {allBlocked ? (
-            <div className={styles.modelList} role="group" aria-label="Models">
-              <UnavailableNoticeList groups={shown} />
-            </div>
-          ) : showSplitRail && viewedGroup !== undefined ? (
-            <div className={styles.splitBody}>
-              <div className={styles.providerRail} role="group" aria-label="Providers">
-                {shown.map((group) => {
-                  const isViewed = group.provider === viewedGroup.provider;
-                  const isCurrent = group.provider === activeProvider;
-                  const isUnavailable = catalogReason(group).blocked !== null
-                    || group.availability?.status === 'unavailable';
-                  const labelText = providerLabel(group, group.provider);
-                  return (
-                    <button
-                      key={group.provider}
-                      type="button"
-                      role="radio"
-                      aria-checked={isViewed}
-                      data-nc-active={isViewed ? 'true' : 'false'}
-                      data-nc-unavailable={isUnavailable ? 'true' : 'false'}
-                      className={styles.providerItem}
-                      onClick={() => setViewedProvider(group.provider)}
-                    >
-                      <span className={styles.providerItemLabel}>{labelText}</span>
-                      {isUnavailable ? (
-                        <span className={styles.providerDotMuted} aria-hidden="true" />
-                      ) : isCurrent ? (
-                        <span className={styles.providerDotCurrent} aria-hidden="true" />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className={styles.modelPane} role="group" aria-label="Models">
-                <SingleGroupPane
-                  group={viewedGroup}
-                  activeProvider={activeProvider}
-                  selection={activeSelection}
-                  onPick={pickModel}
-                />
-              </div>
-            </div>
-          ) : isSearching ? (
-            <SearchResultsList
-              groups={shown}
-              activeProvider={activeProvider}
-              selection={activeSelection}
-              query={normalizedQuery}
-              onPick={pickModel}
-            />
-          ) : shown[0] !== undefined ? (
-            <div className={styles.modelList} role="group" aria-label="Models">
-              <SingleGroupPane
-                group={shown[0]}
-                activeProvider={activeProvider}
-                selection={activeSelection}
-                onPick={pickModel}
-              />
-            </div>
-          ) : null}
-        </>
+        <ModelPickerBody
+          groups={shown}
+          activeProvider={activeProvider}
+          selection={activeSelection}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
+          viewedProvider={viewedProvider}
+          onViewedProviderChange={setViewedProvider}
+          onPick={pickModel}
+          showBack={hasEffortControl}
+          onBack={() => {
+            setSearchQuery('');
+            pendingFocusRef.current = 'overview-model';
+            setView('overview');
+          }}
+          searchInputRef={searchInputRef}
+          backButtonRef={backButtonRef}
+        />
       )}
 
       {appliesNextTurn && (
@@ -685,14 +588,152 @@ function OverviewPane({
   );
 }
 
+/** Shared pinned-search + provider-rail / cross-provider-results body reused by ModelPill and MobileSessionSettingsControl. */
+export function ModelPickerBody<Provider extends string = AgentProvider>({
+  groups, activeProvider, selection, searchQuery, onSearchQueryChange, viewedProvider, onViewedProviderChange, onPick,
+  showBack = false, backLabel = 'Back to model settings', onBack, onClose, closeLabel = 'Close',
+  searchLabel = 'Filter models', searchInputRef, backButtonRef,
+}: Readonly<{
+  groups: readonly ModelGroup<Provider>[];
+  activeProvider: Provider;
+  selection: ModelSelection;
+  searchQuery: string;
+  onSearchQueryChange: (next: string) => void;
+  viewedProvider: Provider;
+  onViewedProviderChange: (next: Provider) => void;
+  onPick: (targetProvider: Provider, model: string | null, viaKeyboard?: boolean) => void;
+  showBack?: boolean;
+  backLabel?: string;
+  onBack?: () => void;
+  onClose?: () => void;
+  closeLabel?: string;
+  searchLabel?: string;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+  backButtonRef?: RefObject<HTMLButtonElement | null>;
+}>) {
+  const internalSearchRef = useRef<HTMLInputElement | null>(null);
+  const modelsRootRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = searchInputRef ?? internalSearchRef;
+  const hasMultipleProviders = groups.length > 1;
+  const allBlocked = groups.length > 0 && groups.every((group) => catalogReason(group).blocked !== null);
+  const showSearch = groups.length > 0 && !allBlocked;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isSearching = normalizedQuery !== '';
+  const showSplitRail = hasMultipleProviders && !isSearching && !allBlocked;
+  const viewedGroup = groups.find((group) => group.provider === viewedProvider)
+    ?? groups.find((group) => group.provider === activeProvider)
+    ?? groups[0];
+
+  const modelOptionElements = (): HTMLButtonElement[] => {
+    const region = modelsRootRef.current?.querySelector<HTMLElement>('[role="group"][aria-label="Models"]');
+    return region == null ? [] : Array.from(region.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'));
+  };
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      const options = modelOptionElements();
+      if (options.length === 0) return;
+      event.preventDefault();
+      options[0].focus();
+    } else if (event.key === 'Enter' && isSearching && !event.nativeEvent.isComposing) {
+      const options = modelOptionElements();
+      if (options.length === 0) return;
+      event.preventDefault();
+      options[0].click();
+    }
+  };
+  const handleRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const { key } = event;
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
+    const options = modelOptionElements();
+    const index = options.indexOf(event.currentTarget);
+    if (index === -1) return;
+    event.preventDefault();
+    if (key === 'Home') options[0].focus();
+    else if (key === 'End') options[options.length - 1].focus();
+    else if (key === 'ArrowDown') options[(index + 1) % options.length].focus();
+    else if (index === 0 && inputRef.current !== null) inputRef.current.focus();
+    else options[(index - 1 + options.length) % options.length].focus();
+  };
+  const clearSearch = () => { onSearchQueryChange(''); inputRef.current?.focus(); };
+
+  return (
+    <div ref={modelsRootRef} className={styles.modelsBodyRoot}>
+      {(showBack || showSearch || onClose !== undefined) && (
+        <div className={styles.modelsHeader}>
+          {showBack && onBack !== undefined && (
+            <button ref={backButtonRef} type="button" className={styles.backButton} aria-label={backLabel} onClick={onBack}>
+              <Icon name="chevron-left" size="sm" />
+            </button>
+          )}
+          {showSearch ? (
+            <div className={styles.searchBarInline}>
+              <label className={styles.searchField}>
+                <span className={styles.searchIcon} aria-hidden="true"><Icon name="search" size="sm" /></span>
+                <input ref={inputRef} type="search" className={styles.searchInput} value={searchQuery} aria-label={searchLabel}
+                  placeholder={hasMultipleProviders ? 'Search all models…' : 'Search models…'}
+                  onChange={(event) => onSearchQueryChange(event.target.value)} onKeyDown={handleSearchKeyDown} />
+              </label>
+              {searchQuery !== '' && (
+                <button type="button" className={styles.searchClear} aria-label="Clear search" onClick={clearSearch}>
+                  <Icon name="close" size="sm" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <span className={styles.modelsHeaderTitle}>Select model</span>
+          )}
+          {onClose !== undefined && (
+            <button type="button" className={styles.backButton} aria-label={closeLabel} onClick={onClose}>
+              <Icon name="close" size="sm" />
+            </button>
+          )}
+        </div>
+      )}
+      {allBlocked ? (
+        <div className={styles.modelList} role="group" aria-label="Models"><UnavailableNoticeList groups={groups} /></div>
+      ) : showSplitRail && viewedGroup !== undefined ? (
+        <div className={styles.splitBody}>
+          <div className={styles.providerRail} role="group" aria-label="Providers">
+            {groups.map((group) => {
+              const isViewed = group.provider === viewedGroup.provider;
+              const isCurrent = group.provider === activeProvider;
+              const isUnavailable = catalogReason(group).blocked !== null || group.availability?.status === 'unavailable';
+              return (
+                <button key={group.provider} type="button" role="radio" aria-checked={isViewed}
+                  data-nc-active={isViewed ? 'true' : 'false'} data-nc-unavailable={isUnavailable ? 'true' : 'false'}
+                  className={styles.providerItem} onClick={() => onViewedProviderChange(group.provider)}>
+                  <span className={styles.providerItemLabel}>{providerLabel(group, group.provider)}</span>
+                  {isUnavailable ? <span className={styles.providerDotMuted} aria-hidden="true" />
+                    : isCurrent ? <span className={styles.providerDotCurrent} aria-hidden="true" /> : null}
+                </button>
+              );
+            })}
+          </div>
+          <div className={styles.modelPane} role="group" aria-label="Models">
+            <SingleGroupPane group={viewedGroup} activeProvider={activeProvider} selection={selection} onPick={onPick} onRowKeyDown={handleRowKeyDown} />
+          </div>
+        </div>
+      ) : isSearching ? (
+        <SearchResultsList groups={groups} activeProvider={activeProvider} selection={selection} query={normalizedQuery}
+          onPick={onPick} onRowKeyDown={handleRowKeyDown} onClearSearch={clearSearch} />
+      ) : groups[0] !== undefined ? (
+        <div className={styles.modelList} role="group" aria-label="Models">
+          <SingleGroupPane group={groups[0]} activeProvider={activeProvider} selection={selection} onPick={onPick} onRowKeyDown={handleRowKeyDown} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** One provider's model list (or unavailable callout when blocked or empty & unavailable). */
 function SingleGroupPane<Provider extends string>({
-  group, activeProvider, selection, onPick,
+  group, activeProvider, selection, onPick, onRowKeyDown,
 }: Readonly<{
   group: ModelGroup<Provider>;
   activeProvider: Provider;
   selection: ModelSelection;
   onPick: (targetProvider: Provider, model: string | null, viaKeyboard?: boolean) => void;
+  onRowKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }>) {
   const { blocked } = catalogReason(group);
   if (blocked !== null) {
@@ -736,6 +777,7 @@ function SingleGroupPane<Provider extends string>({
               isSelected={group.provider === activeProvider && selection.model === null}
               isDisabled={group.defaultAvailable === false}
               onSelect={(viaKeyboard) => onPick(group.provider, null, viaKeyboard)}
+              onKeyDown={onRowKeyDown}
             />
           )}
           {section.models.map((model) => (
@@ -744,6 +786,7 @@ function SingleGroupPane<Provider extends string>({
               label={modelRowLabel(model, section.models)}
               isSelected={group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(group.provider, model.model, viaKeyboard)}
+              onKeyDown={onRowKeyDown}
             />
           ))}
           {section.emptyCatalogMessage !== null && (
@@ -757,28 +800,30 @@ function SingleGroupPane<Provider extends string>({
 
 /** Cross-provider search results shown while the user types in the search box. */
 function SearchResultsList<Provider extends string>({
-  groups, activeProvider, selection, query, onPick,
+  groups, activeProvider, selection, query, onPick, onRowKeyDown, onClearSearch,
 }: Readonly<{
   groups: readonly ModelGroup<Provider>[];
   activeProvider: Provider;
   selection: ModelSelection;
   query: string;
   onPick: (targetProvider: Provider, model: string | null, viaKeyboard?: boolean) => void;
+  onRowKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onClearSearch: () => void;
 }>) {
   const showHeadings = groups.length > 1;
   const usableSections = groups
     .filter((group) => catalogReason(group).blocked === null)
     .map((group) => buildGroupSection(group, activeProvider, selection, query))
     .filter((section) => {
-      const unavailableEmpty = section.group.availability?.status === 'unavailable' && section.models.length === 0;
+      const unavailableEmpty = section.group.availability?.status === 'unavailable'
+        && section.models.length === 0
+        && section.group.selectionProblem === undefined;
       return !unavailableEmpty && (section.showDefault || section.models.length > 0);
     });
   const matchingUnavailable = groups.filter((group) =>
-    (catalogReason(group).blocked !== null || (group.availability?.status === 'unavailable' && (group.catalog?.models.length ?? 0) === 0))
-    && scoreModelSearch(
-      [shortProviderLabel(group, group.provider), providerLabel(group, group.provider), String(group.provider)],
-      query,
-    ) > 0);
+    (catalogReason(group).blocked !== null
+      || (group.availability?.status === 'unavailable' && (group.catalog?.models.length ?? 0) === 0 && group.selectionProblem === undefined))
+    && providerSearchScore(group, query) > 0);
   const selectableUnavailable = matchingUnavailable.filter((group) =>
     catalogReason(group).blocked === null
     && group.acceptsUnavailableBlankTrack === true
@@ -791,12 +836,18 @@ function SearchResultsList<Provider extends string>({
           {showHeadings && (
             <div className={styles.sectionHeading}>{providerLabel(section.group, section.group.provider)}</div>
           )}
+          {section.warningNotice !== null && (
+            <div className={`${styles.reason} ${styles.warning}`} role="note">
+              <SupportingText inheritColor>{section.warningNotice}</SupportingText>
+            </div>
+          )}
           {section.showDefault && (
             <ModelRow
               label={defaultRowLabel(section.group)}
               isSelected={section.group.provider === activeProvider && selection.model === null}
               isDisabled={section.group.defaultAvailable === false}
               onSelect={(viaKeyboard) => onPick(section.group.provider, null, viaKeyboard)}
+              onKeyDown={onRowKeyDown}
             />
           )}
           {section.models.map((model) => (
@@ -805,6 +856,7 @@ function SearchResultsList<Provider extends string>({
               label={modelRowLabel(model, section.group.catalog?.models ?? [])}
               isSelected={section.group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(section.group.provider, model.model, viaKeyboard)}
+              onKeyDown={onRowKeyDown}
             />
           ))}
         </div>
@@ -830,7 +882,12 @@ function SearchResultsList<Provider extends string>({
         </div>
       )}
       {usableSections.length === 0 && matchingUnavailable.length === 0 && (
-        <div className={styles.pickerEmpty}>No matching models</div>
+        <div className={styles.pickerEmpty}>
+          <span>No matching models</span>
+          <button type="button" className={styles.unavailableUseButton} onClick={onClearSearch}>
+            Show all models
+          </button>
+        </div>
       )}
     </div>
   );
@@ -850,11 +907,9 @@ function buildGroupSection<Provider extends string>(
       .filter((entry) => entry.score > 0)
       .sort((left, right) => right.score - left.score)
       .map((entry) => entry.model);
-  const defaultName = defaultNameOf(group.catalog);
   const fullProvider = providerLabel(group, group.provider);
-  const shortProvider = shortProviderLabel(group, group.provider, fullProvider);
   const showDefault = (group.defaultAvailable !== false || (group.provider === activeProvider && selection.model === null))
-    && (query === '' || scoreModelSearch([FOLLOW_DEFAULT_LABEL, defaultName, shortProvider, fullProvider, String(group.provider)], query) > 0);
+    && (query === '' || defaultModelSearchScore(group, query) > 0);
 
   const authNotice = group.selectionProblem !== undefined && group.availability?.authentication_notice != null
     ? group.availability.authentication_notice.text
@@ -924,19 +979,6 @@ function UnavailableNoticeList<Provider extends string>({
   </>;
 }
 
-function modelSearchScore<Provider extends string>(
-  group: ModelGroup<Provider>,
-  model: CatalogEntry,
-  query: string,
-): number {
-  const fullProvider = providerLabel(group, group.provider);
-  const shortProvider = shortProviderLabel(group, group.provider, fullProvider);
-  return scoreModelSearch(
-    [model.display_name, model.model, model.resolved_model, shortProvider, fullProvider, String(group.provider)],
-    query,
-  );
-}
-
 function defaultRowLabel<Provider extends string>(group: ModelGroup<Provider>): ReactNode {
   const defaultName = defaultNameOf(group.catalog);
   const defaultEntry = defaultName === null ? undefined
@@ -959,12 +1001,13 @@ function modelRowLabel(model: CatalogEntry, models: readonly CatalogEntry[]): Re
 }
 
 function ModelRow({
-  label, isSelected, isDisabled = false, onSelect,
+  label, isSelected, isDisabled = false, onSelect, onKeyDown,
 }: Readonly<{
   label: ReactNode;
   isSelected: boolean;
   isDisabled?: boolean;
   onSelect: (viaKeyboard: boolean) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }>) {
   return (
     <button
@@ -973,6 +1016,7 @@ function ModelRow({
       aria-checked={isSelected}
       disabled={isDisabled}
       className={styles.pickerRow}
+      onKeyDown={onKeyDown}
       onClick={(event) => onSelect(event.detail === 0)}
     >
       <span className={styles.pickerRowLabel}>{label}</span>

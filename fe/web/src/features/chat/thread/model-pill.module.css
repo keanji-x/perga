@@ -195,6 +195,15 @@
     padding: var(--space-half);
     box-sizing: border-box;
     outline: none;
+    overflow: hidden;
+  }
+
+  .modelsBodyRoot {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    inline-size: 100%;
   }
 
   /* ---- Level 1: Compact 2-row overview (Model · Effort > on top, pure slider underneath) ---- */
@@ -251,8 +260,10 @@
 
   .modelSummaryLine {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1);
+    column-gap: var(--space-1);
+    row-gap: var(--space-px);
     min-inline-size: 0;
   }
 
@@ -261,9 +272,7 @@
     font-size: 0.875rem;
     font-weight: var(--weight-medium);
     line-height: 1.35;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .modelSummaryDot {
@@ -458,6 +467,7 @@
   /* ---- Level 2: Drill-in model picker (Back + flush search + master-detail rail) ---- */
   .modelsHeader {
     display: flex;
+    flex: none;
     align-items: center;
     gap: var(--space-1);
     min-block-size: var(--control-h-sm);
@@ -580,11 +590,12 @@
   /* Two-column master-detail split when multiple providers exist; flips to tabs on compact mobile. */
   .splitBody {
     display: grid;
+    flex: 1 1 auto;
     grid-template-columns: 7.25rem minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     gap: var(--space-1);
     min-inline-size: 0;
-    min-block-size: 9.5rem;
+    min-block-size: 0;
     max-block-size: 16.5rem;
   }
 
@@ -710,13 +721,19 @@
       inline-size: auto;
       flex: none;
     }
+
+    .searchInput {
+      font-size: var(--type-input-size);
+    }
   }
 
   .modelList {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     gap: var(--space-half);
     min-inline-size: 0;
+    min-block-size: 0;
     max-block-size: 17rem;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -809,6 +826,10 @@
   }
 
   .pickerEmpty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
     padding: var(--space-2);
     color: var(--text-3);
     font-size: var(--font-step-1-size);

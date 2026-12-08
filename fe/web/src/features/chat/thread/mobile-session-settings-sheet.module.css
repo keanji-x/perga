@@ -48,12 +48,21 @@
 
   /* Anchored Popover surface for Scheme A floating card above the composer meta bar. */
   .floatingCard {
-    max-block-size: min(58dvh, 26rem);
+    max-block-size: min(62dvh, 28rem);
     display: flex;
     flex-direction: column;
     background: var(--paper);
     color: var(--text);
     overflow: hidden;
+    outline: none;
+  }
+
+  .modelsShell {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    padding: var(--space-2);
   }
 
   .header {
@@ -92,6 +101,8 @@
   }
 
   .body {
+    flex: 1 1 auto;
+    min-block-size: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
     padding: 0 var(--space-3) var(--space-3);
@@ -143,11 +154,11 @@
     background: var(--selection-bg);
   }
 
-  .groupItemSelected:has(> :is(.modelRow, .permissionRow):is(:hover, :focus-visible)) {
+  .groupItemSelected:has(> .permissionRow:is(:hover, :focus-visible)) {
     background: var(--selection-hover-bg);
   }
 
-  .modelRow {
+  .summaryRow {
     display: flex;
     align-items: center;
     gap: var(--space-3);
@@ -159,6 +170,37 @@
     color: var(--text);
     text-align: start;
     cursor: pointer;
+  }
+
+  .summaryRow:hover,
+  .summaryRow:focus-visible {
+    background: var(--overlay-hover);
+  }
+
+  .summaryRow:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .summaryModelName {
+    font: var(--type-ui);
+    font-weight: var(--weight-semibold);
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .summaryTrailing {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text-3);
+    flex-shrink: 0;
+  }
+
+  .changeAction {
+    font: var(--type-metadata);
+    font-weight: var(--weight-medium);
+    color: var(--accent);
   }
 
   .modelIcon {
@@ -176,15 +218,6 @@
     flex: 1 1 auto;
     min-inline-size: 0;
     gap: var(--space-half);
-  }
-
-  .modelName {
-    font: var(--type-ui);
-    font-weight: var(--weight-semibold);
-    color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .modelMeta {
@@ -226,7 +259,7 @@
     cursor: pointer;
   }
 
-  .groupItem:not(.groupItemSelected) > :is(.modelRow, .permissionRow):is(:hover, :focus-visible) {
+  .groupItem:not(.groupItemSelected) > .permissionRow:is(:hover, :focus-visible) {
     background: var(--overlay-hover);
   }
 

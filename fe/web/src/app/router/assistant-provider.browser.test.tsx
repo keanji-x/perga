@@ -19,14 +19,17 @@ it.each([1280, 390])('selects a dynamically registered backend through the keybo
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
   const model = page.getByRole('button', { name: width < 600 ? /^Session model and mode:/ : /^Model:/ });
   await model.click();
-  const selected = page.getByRole('radio', width < 600 ? { name: /^selected(?:\s|$)/ } : { name: 'selected', exact: true });
+  if (width < 600) {
+    await page.getByRole('button', { name: /^Change model:/ }).click();
+  }
+  const selected = page.getByRole('radio', { name: 'selected', exact: true });
   await expect.element(selected).toBeVisible();
   expect(fixture.requests.filter(request => request.path === '/api/v1/bootstrap?scope=managed')).toHaveLength(1);
   expect(fixture.requests.filter(request => request.path.includes('?provider='))).toHaveLength(0);
   if (width < 600) {
     selected.element().focus();
     await userEvent.keyboard(' ');
-    await expect.element(selected).toHaveAttribute('aria-checked', 'true');
+    await expect.element(page.getByRole('button', { name: /^Change model: selected,/ })).toBeVisible();
     await page.getByRole('button', { name: 'Close session model and mode' }).click();
   } else await selected.click();
   const field = page.getByRole('combobox', { name: 'Message' });
@@ -58,6 +61,9 @@ it.each([1280, 390])('creates the declared Codex default despite auth/read and c
   await page.getByRole('button', { name: width < 600 ? /^Session model and mode:/ : /^Model:/ }).click();
   await expect.element(page.getByText('Account read failed', { exact: false })).toBeVisible();
   expect(page.getByText('A track can still be created', { exact: false }).query()).toBeNull();
+  if (width < 600) {
+    await page.getByRole('button', { name: /^Change model:/ }).click();
+  }
   await page.getByRole('radio', { name: /^Default/ }).click();
   if (width < 600) await page.getByRole('button', { name: 'Close session model and mode' }).click();
   const field = page.getByRole('combobox', { name: 'Message' });
