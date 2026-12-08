@@ -182,7 +182,7 @@ it('reads captured Markdown as formatted text and preserves the exact original v
 
 
 it('formats untrusted evidence without author-controlled navigation, HTML or resource loads', () => {
-  const body = '## Safe heading\n\n**readable** [web](https://example.com/x) [file](./inside.md) [script](javascript:alert(1)) ![picture](https://external.invalid/pixel.png)\n\n<script>bad()</script>\n\n```html\n<img src="https://external.invalid/code.png">\n```';
+  const body = '## Safe heading\n\n**readable** [web](https://example.com/x) [file](./inside.md) [script](javascript:alert(1)) ![picture](https://external.invalid/pixel.png)\n\n<script>bad()</script>\n\n```html preview\n<img src="https://external.invalid/code.png">\n```';
   const { container } = render(<ReportSourcePanel target={NO_ANCHOR} resolution={{ status: 'ok', source: row({ body }) }} onRetry={() => undefined} />);
   const reading = container.querySelector('[data-nc-report-source-reading]')!;
   expect(reading.querySelector('strong')?.textContent).toBe('readable');

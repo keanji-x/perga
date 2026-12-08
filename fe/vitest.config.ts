@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { defineBrowserProvider } from '@vitest/browser';
 import { playwright } from '@vitest/browser-playwright';
+import type { Page } from '@playwright/test';
 
 import { pdfAssets } from './tools/pdf/vite-assets.ts';
 import { OPTIMIZED_DEPENDENCIES } from './tools/vitest/optimized-dependencies.ts';
@@ -22,6 +23,7 @@ const rangeAxisFixtureFiles = Object.freeze([
   '../templates/equity-research/widgets/range-axis.html',
   '../templates/equity-research/widgets/range-axis.html?raw',
 ]);
+const previewRequests = new WeakMap<Page, string[]>();
 
 export default defineConfig({
   resolve: {
@@ -84,11 +86,49 @@ export default defineConfig({
               reportWidgetElementHasFocus: ({ iframe }, title: string, selector: string) =>
                 iframe.frameLocator(`iframe[title="${title}"]`).locator(selector)
                   .evaluate(element => element === element.ownerDocument.activeElement),
+              readPreviewFrameElement: ({ iframe }, title: string, selector: string) =>
+                iframe.frameLocator(`iframe[title=${JSON.stringify(title)}]`).locator(selector).evaluate(element => {
+                  const theme = getComputedStyle(element.ownerDocument.documentElement);
+                  return {
+                    text: element.textContent,
+                    data: { ...(element as HTMLElement).dataset },
+                    scheme: theme.colorScheme,
+                    themeText: theme.getPropertyValue('--text').trim(),
+                  };
+                }, undefined, { timeout: 1000 }),
+              probePreviewRequests: async ({ page }, action: 'start' | 'read' | 'stop', navigationHtml?: string) => {
+                const match = 'https://example.invalid/**';
+                if (action === 'read') return previewRequests.get(page) ?? [];
+                await page.unroute(match);
+                previewRequests.delete(page);
+                if (action === 'start') {
+                  const requests: string[] = [];
+                  previewRequests.set(page, requests);
+                  await page.route(match, route => {
+                    const path = new URL(route.request().url()).pathname;
+                    requests.push(path);
+                    return navigationHtml !== undefined && path === '/navigation'
+                      ? route.fulfill({ contentType: 'text/html', body: navigationHtml })
+                      : route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+                  });
+                }
+                return [];
+              },
               mockConversationMedia: async ({ page }, path: string, pngBase64?: string) => {
                 const url = `**${path}`;
                 await page.unroute(url);
                 if (pngBase64 !== undefined) await page.route(url, route =>
                   route.fulfill({ contentType: 'image/png', body: Buffer.from(pngBase64, 'base64') }));
+              },
+              mockWorkspaceRawFile: async ({ page }, path: string, response?: { contentType: string; csp: string; body: string }) => {
+                const match = `**/api/v1/tracks/preview-test/files/raw?path=${encodeURIComponent(path)}`;
+                await page.unroute(match);
+                if (response !== undefined) await page.route(match, route => route.fulfill({
+                  contentType: response.contentType,
+                  headers: { 'content-security-policy': response.csp, 'x-content-type-options': 'nosniff',
+                    'cross-origin-resource-policy': 'same-origin' },
+                  body: response.body,
+                }));
               },
               mockChatPerformanceImage: async ({ page }, enabled: boolean) => {
                 const url = 'https://chat-benchmark.invalid/image.svg';

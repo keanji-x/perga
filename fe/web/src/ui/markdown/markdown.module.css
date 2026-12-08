@@ -13,4 +13,60 @@
 
   .display { max-inline-size: 100%; overflow-x: auto; overflow-y: hidden; }
   .invalid { max-inline-size: 100%; overflow-x: auto; white-space: pre-wrap; }
+
+  .fenceViews {
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  .fenceViews button {
+    min-block-size: var(--control-h-sm);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+
+  .fenceViews button:hover { background: var(--overlay-hover); }
+
+  .fenceViews button[aria-pressed='true'] {
+    background: var(--overlay-active);
+    color: var(--text);
+  }
+
+  .fenceViews button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .previewStage {
+    display: grid;
+    justify-items: center;
+    overflow: auto;
+    padding: var(--space-4);
+  }
+
+  .previewStage > :is(svg, img) {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+  }
+
+  .previewNotice {
+    padding: var(--space-4);
+    color: var(--text-2);
+    font: var(--type-metadata);
+  }
+
+  .htmlPreview {
+    display: block;
+    inline-size: 100%;
+    border: 0;
+  }
+
+  .mermaidScratch {
+    position: absolute;
+    inline-size: 100%;
+    visibility: hidden;
+  }
 }

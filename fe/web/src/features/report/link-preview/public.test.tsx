@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReportDocument } from '../document/public.tsx';
 import { externalPreviewUrl } from './public.tsx';
@@ -14,6 +14,24 @@ it('uses the scoped image port for workspace image previews', async () => {
   fireEvent.pointerEnter(image.closest('button')!.parentElement!);
   expect(image.getAttribute('src')).toBe('/workspace/assets/chart.png');
   expect(files.rawUrl).toHaveBeenCalledWith('assets/chart.png');
+});
+
+it('keeps previewable Markdown fences in Source inside report link previews', async () => {
+  const html = '```html preview\n<button>Interactive chart</button>\n```';
+  const text = html + '\n\n```mermaid\nflowchart LR\nA --> B\n```';
+  const files = {
+    readFile: (path: string) => Promise.resolve({ path, text, size: text.length, truncated: false }),
+    rawUrl: (path: string) => path,
+  };
+  const report = { summary: '', body: '[notes](./notes.md)\n\n' + html, blocks: null };
+  render(<ReportDocument report={report} empty={null} fileRoot="/repo" linkPreview={{ files, trackId: 'track', report }} />);
+  expect(screen.getByTitle('HTML preview')).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('button', { name: 'notes' }), { key: 'ArrowDown' });
+  const preview = within(await screen.findByRole('dialog', { hidden: true }));
+  expect((await preview.findAllByLabelText('Code')).map(code => code.textContent))
+    .toEqual(['<button>Interactive chart</button>', 'flowchart LR\nA --> B']);
+  expect(preview.queryByTitle('HTML preview')).toBeNull();
+  expect(preview.queryByRole('button', { name: 'Preview' })).toBeNull();
 });
 
 describe('external URL contract', () => {

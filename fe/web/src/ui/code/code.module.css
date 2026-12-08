@@ -31,15 +31,21 @@
     letter-spacing: 0.03em;
   }
 
-  .toolbar button {
+  .toolbarActions,
+  .toolbar > button {
     margin-inline-start: auto;
+  }
+
+  .toolbarActions + button { margin-inline-start: 0; }
+
+  .toolbar > button {
     color: var(--text-3);
     cursor: pointer;
     transition: color var(--motion-quick) var(--ease-feedback);
   }
 
-  .toolbar button:hover,
-  .toolbar button:focus-visible {
+  .toolbar > button:hover,
+  .toolbar > button:focus-visible {
     color: var(--text);
   }
 

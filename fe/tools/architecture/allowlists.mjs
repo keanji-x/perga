@@ -1,6 +1,7 @@
 /** Architecture-rule exceptions. Entries must be repository-relative files, never globs; keep each reason beside its path. */
 export const moduleRuntimeStateExceptions = Object.freeze([
   Object.freeze({ path: 'web/src/ui/layer/stack.ts', reason: 'Document-owned dismissal and dialog portal stacks coordinate input and background isolation across independent React roots.' }),
+  Object.freeze({ path: 'web/src/ui/markdown/mermaid-queue.ts', reason: 'Mermaid shares a single document-wide configuration and parser runtime. The queue keeps each preview’s configuration, parse, and render together.' }),
   Object.freeze({ path: 'web/src/main.tsx', reason: 'App bootstrap must retain the browser mount node while composing React.' }),
   Object.freeze({ path: 'web/src/app/providers/idempotency-key.ts', reason: 'The fallback mint counter must outlive every panel mount: the conversation panel is a per-page hook, so a remount-scoped counter could reuse a Track conversation key.' }),
   Object.freeze({ path: 'web/src/systems/terminal/osc52.ts', reason: 'Port of web/src/input/osc52.ts; encoded-length constant is derived at module scope in the original file.' }),

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -164,15 +165,31 @@ public sealed class ApiV1AuditFixesIntegrationTests
         await RunCmdAsync(gitRepo, "git", "add", ".");
         await RunCmdAsync(gitRepo, "git", "commit", "-q", "-m", "initial");
 
-        // Working tree edits: modify, delete, untracked text, untracked binary PNG, HTML, and external symlink!
+        // Working tree edits and fixtures for raw file streaming.
         await File.WriteAllTextAsync(Path.Combine(gitRepo, "modified.txt"), "line 1\nline 2 updated\n");
         File.Delete(Path.Combine(gitRepo, "deleted.txt"));
         await File.WriteAllTextAsync(Path.Combine(gitRepo, "untracked.txt"), "brand new file\n");
         var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x02, 0xFF };
         await File.WriteAllBytesAsync(Path.Combine(gitRepo, "logo.png"), pngBytes);
-        await File.WriteAllTextAsync(Path.Combine(gitRepo, "xss.html"), "<script>alert(1)</script>");
         var pdfBytes = "%PDF-1.7\nPDF test bytes\n%%EOF\n"u8.ToArray();
         await File.WriteAllBytesAsync(Path.Combine(gitRepo, "reader notes.PDF"), pdfBytes);
+        const string html = "<script>document.title = 'Workspace preview';</script>";
+        const string xhtml = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>Preview</body></html>";
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "preview.html"), html);
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "uppercase.HTML"), html);
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "preview.htm"), html);
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "preview.xhtml"), xhtml);
+        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "preview.svg"), svg);
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "uppercase.SVG"), svg);
+        await using (var compressedFile = File.Create(Path.Combine(gitRepo, "preview.svgz")))
+        await using (var gzip = new GZipStream(compressedFile, CompressionMode.Compress))
+        {
+            await gzip.WriteAsync(Encoding.UTF8.GetBytes(svg));
+        }
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "preview.xml"), "<preview/>");
+        await File.WriteAllTextAsync(Path.Combine(gitRepo, "preview.xsd"), "<preview/>");
+        File.CreateSymbolicLink(Path.Combine(gitRepo, "svg-link.html"), "preview.svg");
 
         const string externalHtml = "<p>External file</p>";
         var externalFile = Path.Combine(cluster.DataDir, "external.html");
@@ -201,11 +218,56 @@ public sealed class ApiV1AuditFixesIntegrationTests
         Assert.False(txtFileDoc.RootElement.GetProperty("isBinary").GetBoolean());
         Assert.Contains("line 2 updated", txtFileDoc.RootElement.GetProperty("content").GetString());
 
-        // Raw file streaming with CSP sandbox, including paths outside the workspace.
+        // Raw file streaming and isolation headers, including paths outside the workspace.
+        const string htmlCsp = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+            "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; " +
+            "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+        foreach (var (path, expectedType, expectedBody) in new[]
+        {
+            ("preview.html", "text/html", html),
+            ("uppercase.HTML", "text/html", html),
+            ("preview.htm", "text/html", html),
+            ("preview.xhtml", "application/xhtml+xml", xhtml),
+            ("../external.html", "text/html", externalHtml),
+            (externalFile, "text/html", externalHtml),
+            ("external-link.txt", "text/html", externalHtml),
+        })
+        {
+            using var response = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw?path={Uri.EscapeDataString(path)}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(expectedType, response.Content.Headers.ContentType?.MediaType);
+            var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+            Assert.DoesNotContain("allow-same-origin", policy, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(htmlCsp, policy);
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal("same-origin", Assert.Single(response.Headers.GetValues("Cross-Origin-Resource-Policy")));
+            Assert.Equal(expectedBody, await response.Content.ReadAsStringAsync());
+        }
+
+        foreach (var (path, expectedType) in new[]
+        {
+            ("preview.svg", "image/svg+xml"),
+            ("preview.svgz", "image/svg+xml"),
+            ("uppercase.SVG", "image/svg+xml"),
+            ("svg-link.html", "image/svg+xml"),
+            ("preview.xml", "text/xml"),
+            ("preview.xsd", "text/xml"),
+        })
+        {
+            using var response = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw?path={path}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(expectedType, response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("sandbox", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+            Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Equal("same-origin", Assert.Single(response.Headers.GetValues("Cross-Origin-Resource-Policy")));
+        }
+
         using var rawPngResp = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw?path=logo.png");
         Assert.Equal(HttpStatusCode.OK, rawPngResp.StatusCode);
         Assert.Equal("image/png", rawPngResp.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("nosniff", rawPngResp.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.False(rawPngResp.Headers.Contains("Content-Security-Policy"));
+        Assert.Equal("nosniff", Assert.Single(rawPngResp.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("same-origin", Assert.Single(rawPngResp.Headers.GetValues("Cross-Origin-Resource-Policy")));
         Assert.Equal(pngBytes, await rawPngResp.Content.ReadAsByteArrayAsync());
 
         var pdfUrl = $"/api/v1/tracks/{trackId}/files/raw?path=reader%20notes.PDF";
@@ -213,6 +275,7 @@ public sealed class ApiV1AuditFixesIntegrationTests
         Assert.Equal(HttpStatusCode.OK, inlinePdf.StatusCode);
         Assert.Equal("application/pdf", inlinePdf.Content.Headers.ContentType?.MediaType);
         Assert.Equal("nosniff", Assert.Single(inlinePdf.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("same-origin", Assert.Single(inlinePdf.Headers.GetValues("Cross-Origin-Resource-Policy")));
         Assert.False(inlinePdf.Headers.Contains("Content-Security-Policy"));
         Assert.Null(inlinePdf.Content.Headers.ContentDisposition);
         Assert.Equal(pdfBytes, await inlinePdf.Content.ReadAsByteArrayAsync());
@@ -229,21 +292,6 @@ public sealed class ApiV1AuditFixesIntegrationTests
         Assert.Equal("attachment", downloadPdf.Content.Headers.ContentDisposition?.DispositionType);
         Assert.Equal("reader notes.PDF", downloadPdf.Content.Headers.ContentDisposition?.FileNameStar);
         Assert.Equal(pdfBytes, await downloadPdf.Content.ReadAsByteArrayAsync());
-
-        using var rawHtmlResp = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw?path=xss.html");
-        Assert.Equal(HttpStatusCode.OK, rawHtmlResp.StatusCode);
-        Assert.Equal("nosniff", rawHtmlResp.Headers.GetValues("X-Content-Type-Options").Single());
-        Assert.Equal("sandbox", rawHtmlResp.Headers.GetValues("Content-Security-Policy").Single());
-
-        foreach (var path in new[] { "../external.html", externalFile, "external-link.txt" })
-        {
-            using var rawExternal = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw?path={Uri.EscapeDataString(path)}");
-            Assert.Equal(HttpStatusCode.OK, rawExternal.StatusCode);
-            Assert.Equal("nosniff", Assert.Single(rawExternal.Headers.GetValues("X-Content-Type-Options")));
-            Assert.Equal("sandbox", Assert.Single(rawExternal.Headers.GetValues("Content-Security-Policy")));
-            Assert.Equal(externalHtml, await rawExternal.Content.ReadAsStringAsync());
-        }
-
         using var rawDirResp = await client.GetAsync($"/api/v1/tracks/{trackId}/files/raw");
         Assert.Equal(HttpStatusCode.NotFound, rawDirResp.StatusCode);
 
