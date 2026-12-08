@@ -278,15 +278,20 @@ public static class ApiV1Endpoints
             }
 
             ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
-            if (RequiresSandboxCsp(resolvedPath, contentType))
+            ctx.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            if (ResolveRawFileSandboxCsp(resolvedPath, contentType) is { } sandboxCsp)
             {
-                ctx.Response.Headers["Content-Security-Policy"] = "sandbox";
+                ctx.Response.Headers["Content-Security-Policy"] = sandboxCsp;
             }
 
             return TypedResults.File(stream, contentType,
                 fileDownloadName: download == true ? Path.GetFileName(resolvedPath) : null,
                 enableRangeProcessing: true);
-        }).WithMetadata(new ResponseHeader(200, "Cache-Control"));
+        }).WithMetadata(
+            new ResponseHeader(200, "Cache-Control"),
+            new ResponseHeader(200, "X-Content-Type-Options"),
+            new ResponseHeader(200, "Cross-Origin-Resource-Policy"),
+            new ResponseHeader(200, "Content-Security-Policy"));
 
         v1.MapGet("/tracks/{trackId}/files/watch", async Task<Results<ServerSentEventsResult<WorkspaceFileChange>, NoContent, UnauthorizedHttpResult>> (
             string trackId, string? path, HttpContext ctx, IPergaKernel kernel, AuthWebSocketRegistry registry, CancellationToken ct) =>
@@ -671,21 +676,33 @@ public static class ApiV1Endpoints
         return provider;
     }
 
-    private static bool RequiresSandboxCsp(string filePath, string contentType)
+    private static string? ResolveRawFileSandboxCsp(string filePath, string contentType)
     {
-        if (contentType.Contains("html", StringComparison.OrdinalIgnoreCase) ||
-            contentType.Contains("svg", StringComparison.OrdinalIgnoreCase) ||
-            contentType.Contains("xml", StringComparison.OrdinalIgnoreCase))
+        var mediaType = contentType.Split(';', 2)[0].Trim();
+        var extension = Path.GetExtension(filePath);
+        var isXhtml = mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+
+        if (extension.Equals(".svg", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".svgz", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".xml", StringComparison.OrdinalIgnoreCase) ||
+            mediaType.Contains("svg", StringComparison.OrdinalIgnoreCase) ||
+            (!isXhtml && mediaType.Contains("xml", StringComparison.OrdinalIgnoreCase)))
         {
-            return true;
+            return "sandbox";
         }
 
-        var ext = Path.GetExtension(filePath);
-        return ext.Equals(".html", StringComparison.OrdinalIgnoreCase) ||
-               ext.Equals(".htm", StringComparison.OrdinalIgnoreCase) ||
-               ext.Equals(".xhtml", StringComparison.OrdinalIgnoreCase) ||
-               ext.Equals(".svg", StringComparison.OrdinalIgnoreCase) ||
-               ext.Equals(".xml", StringComparison.OrdinalIgnoreCase);
+        if (isXhtml ||
+            extension.Equals(".xhtml", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".htm", StringComparison.OrdinalIgnoreCase) ||
+            mediaType.Contains("html", StringComparison.OrdinalIgnoreCase))
+        {
+            return "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+                "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; " +
+                "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+        }
+
+        return null;
     }
 
 }

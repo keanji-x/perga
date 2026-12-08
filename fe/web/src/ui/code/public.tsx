@@ -52,8 +52,17 @@ export function ReadOnlyCode({ theme, ...props }: ReadOnlyCodeProps) {
 const MARKDOWN_TOKEN_SPAN_LIMIT = 12000;
 
 /** Renders a Markdown code fence with its optional language label. */
-export function MarkdownCode({ code, language }: Readonly<{ code: string; language?: string }>) {
-  const { support, status, label } = useCodeLanguage({ kind: 'language', value: language ?? '' }, code, MARKDOWN_CODE_HIGHLIGHT_LIMITS);
+export function MarkdownCode({ code, language, toolbarActions, preview }: Readonly<{
+  code: string;
+  language?: string;
+  toolbarActions?: ReactNode;
+  preview?: Readonly<{ label: string; content: ReactNode }>;
+}>) {
+  const showingSource = preview === undefined;
+  const { support, status, label } = useCodeLanguage(
+    { kind: 'language', value: showingSource ? language ?? '' : '' },
+    showingSource ? code : '', MARKDOWN_CODE_HIGHLIGHT_LIMITS,
+  );
   const content = useMemo(() => {
     if (support === null) return code;
     const tokens: [from: number, to: number, classes: string][] = [];
@@ -72,14 +81,17 @@ export function MarkdownCode({ code, language }: Readonly<{ code: string; langua
     if (end < code.length) nodes.push(code.slice(end));
     return nodes;
   }, [code, support]);
-  return <div className={styles.code} data-nc-code-status={content === null ? 'limited' : status}
-    data-nc-code-language={content === null ? '' : support?.language.name ?? ''}>
+  const sourceStatus = content === null ? 'limited' : status;
+  const sourceLanguage = content === null ? '' : support?.language.name ?? '';
+  return <div className={styles.code} data-nc-code-status={showingSource ? sourceStatus : undefined}
+    data-nc-code-language={showingSource ? sourceLanguage : undefined}>
     <div className={styles.toolbar}>
-      <span>{content === null ? limitedHighlightLabel : label}</span>
+      <span>{preview?.label ?? (content === null ? limitedHighlightLabel : label)}</span>
+      {toolbarActions !== undefined && <div className={styles.toolbarActions}>{toolbarActions}</div>}
       <CopyCodeButton text={code} />
     </div>
-    <pre className={styles.markdownCode} aria-label="Code"
+    {preview === undefined ? <pre className={styles.markdownCode} aria-label="Code"
       /* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard readers need a tab stop to scroll long or wide code blocks. */
-      tabIndex={0}><code>{content ?? code}</code></pre>
+      tabIndex={0}><code>{content ?? code}</code></pre> : preview.content}
   </div>;
 }

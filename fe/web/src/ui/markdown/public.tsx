@@ -3,9 +3,9 @@ import katex from 'katex';
 import type { MarkdownDepth, SafeBlock, SafeInline } from '../../../../core/markdown/public.ts';
 import { Button } from '../button/public.tsx';
 import { InlineCode } from '../code/inline.tsx';
-import { MarkdownCode } from '../code/public.tsx';
 import { Icon } from '../icon/public.tsx';
 import { useCopyText } from '../operation-feedback/use-copy-text.ts';
+import { CodeFence } from './code-fence.tsx';
 import styles from './markdown.module.css';
 import { flushTableEdgesClassName } from './table-edges.ts';
 
@@ -20,6 +20,7 @@ export type MarkdownPresentation = Readonly<{
   link?: (destination: string, label: string, children: ReactNode) => ReactNode;
   image?: (destination: string, alt: string, inLink: boolean) => ReactNode;
   copyTables?: boolean;
+  codePreviews?: boolean;
 }>;
 
 function Formula({ value, display }: Readonly<{ value: string; display: boolean; children?: string }>) {
@@ -112,7 +113,8 @@ function renderBlock(
         ?? createElement(`h${block.depth}`, null, children);
     }
     case 'paragraph': return <p className={classes?.paragraph}><Inlines nodes={block.children} presentation={presentation} /></p>;
-    case 'code': return <MarkdownCode code={block.value} language={block.language ?? undefined} />;
+    case 'code': return <CodeFence code={block.value} language={block.language ?? undefined}
+      meta={block.meta ?? undefined} previews={presentation.codePreviews ?? true} />;
     case 'math': return <Formula value={block.value} display />;
     case 'blockquote': return <blockquote className={classes?.quote}><MarkdownBlocks blocks={block.children} presentation={presentation} /></blockquote>;
     case 'list': {

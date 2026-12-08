@@ -34,14 +34,17 @@ function PreviewProse({ markdown, referenceContext, ...options }: ProseOptions &
   markdown: string; referenceContext: PreviewReferenceContext;
 }>) {
   const prepared = useMemo(() => preparePreviewProse(markdown, referenceContext), [markdown, referenceContext]);
-  return <PreparedProseBlock density="compact" {...options} prepared={prepared.prose} referenceRepository={prepared.referenceRepository} />;
+  return <PreparedProseBlock density="compact" {...options} prepared={prepared.prose}
+    referenceRepository={prepared.referenceRepository} codePreviews={false} />;
 }
 
 /** The rendered half consumes prepared syntax; admission and live callbacks remain current. */
 export function PreparedProseBlock({
   prepared, trackId, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
-  referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines, templateViews,
-}: ProseOptions & Readonly<{ prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange }>) {
+  referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines, templateViews, codePreviews,
+}: ProseOptions & Readonly<{
+  prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange; codePreviews?: boolean;
+}>) {
   const { result } = prepared;
   const highlightStart = highlightLines?.start;
   const highlightEnd = highlightLines?.end;
@@ -90,6 +93,7 @@ export function PreparedProseBlock({
     }}
     presentation={{
       classes: proseClasses,
+      codePreviews: destinationMode !== 'inert' && codePreviews !== false,
       heading: (depth, offset, children) => depth === 1
         ? <h2 className={density === 'compact' ? proseClasses.section : `${proseClasses.chapter} ${styles.h1}`} id={headingIds.get(offset)}>
             <span className={styles.headingText}>{children}</span>
