@@ -147,19 +147,22 @@ it('keeps aria-multiline off both trigger-bearing fields through mount, typing a
   await expectComboboxWithoutMultiline('What this track should do');
 });
 
-it('dismisses a native navigation preview before Escape can stop a working Planner', async () => {
+it('dismisses the navigation preview without turning the next Escape into Stop', async () => {
   await page.viewport(1440, 900);
   const { requests } = mount('/track/w1', null, 'Development', true);
   await openConversation(/Conversation Planner chat/);
-  await expect.element(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  await expect.element(stop).toBeVisible();
   const marker = page.getByRole('button', { name: 'Jump to exchange 3: userMessage 2' });
   await marker.hover();
   await expect.poll(() => document.querySelector('[data-nc-rail-preview]')).not.toBeNull();
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => document.querySelector('[data-nc-rail-preview]')).toBeNull();
   expect(requests.filter(request => request.path.endsWith('/control'))).toHaveLength(0);
+  await expect.element(stop).toBeVisible();
   await userEvent.keyboard('{Escape}');
-  await expect.poll(() => requests.filter(request => request.path.endsWith('/control')).length).toBe(1);
+  expect(requests.filter(request => request.path.endsWith('/control'))).toHaveLength(0);
+  await expect.element(stop).toBeVisible();
 });
 
 it('loads v1 template documentation after @ and preserves its chip in the first message', async () => {

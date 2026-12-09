@@ -17,7 +17,7 @@ import { writeClipboardText } from '../../ui/operation-feedback/clipboard.ts';
 import { ConversationApprovalControl } from '../conversations/approval-control.tsx';
 import type { ConversationRouteIntent,PlannerConversationScope } from '../conversations/contracts.ts';
 import { createConversationDraftActions } from '../conversations/draft-actions.ts';
-import { useConversationDraftAutoSend,useConversationDraftRetention,useConversationEscape,useConversationPaneTarget,useRequestedConversationOpen } from '../conversations/pane-lifecycle.ts';
+import { useConversationDraftAutoSend,useConversationDraftRetention,useConversationPaneTarget,useRequestedConversationOpen } from '../conversations/pane-lifecycle.ts';
 import { useConversationStore } from '../conversations/store.ts';
 import { managedProvidersQueryOptions,useManagedProviders } from '../providers/managed-providers.ts';
 import { useConversationActionArea } from './conversation-action-area.tsx';
@@ -335,8 +335,6 @@ export function useConversationPane(
   const startAnother = start;
 
   useRequestedConversationOpen({ registry, rows, setOpenTarget, requestComposerFocus, inline: options?.inline });
-
-  useConversationEscape({ open: panePresented ? open : null, store });
 
   /* A draft belonging to another Track is not open here: `draft` is read only
      from this route's provider slot. */

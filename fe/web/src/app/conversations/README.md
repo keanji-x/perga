@@ -92,14 +92,14 @@ unknown-result receipt replays and refused-before-dispatch restoration. Navigati
 destinations remain chosen by the route through its injected signals.
 
 `pane-lifecycle.ts` owns the mounted pane's draft retention cleanup, selected-target
-resolution, requested-open consumption, scoped Escape interruption and one-shot
-side-draft auto-send. Main and side panels resolve their existing view target here
+resolution, requested-open consumption and one-shot side-draft auto-send.
+Main and side panels resolve their existing view target here
 before deriving parent/child ownership and presentation gates. Registry remains
 the owner of cross-mount drafts and open requests. Adoption and
 open requests wait until their row belongs to this pane, inline panes do not
 consume a shared open request, and auto-send consumes its intent before delivery.
-Escape belongs to the focused conversation region and yields to source panels,
-composer menus and native overlays. Cleanup removes only undispatched drafts.
+Cleanup removes only undispatched drafts. Escape follows the active UI layer's
+dismissal rules during a reply. Stop and `/stop` explicitly interrupt the turn.
 
 Pane still observes capabilities and holds layout/focus. Those remaining
 responsibilities are tracked in #2083; loaded DOM and streaming display work remain

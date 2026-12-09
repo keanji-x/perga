@@ -131,7 +131,7 @@ it('keeps a heading-only daily report empty beside the calendar', async () => {
 });
 
 
-it('interrupts the working Today conversation from the transcript with Escape', async () => {
+it('keeps the Today conversation running on Escape and stops it through the Stop button', async () => {
   await page.viewport(1440, 800);
   const { requests } = renderDailyFixture({ reply: request => {
     if (request.path.includes('/items?')) return { status: 200, statusText: 'OK', body: sessionPage(fixtureSession('daily-planner', 'daily'), [sessionItem('daily-planner', 1, 'Working on the [Release evidence](mailto:release@example.test).')], sessionTurn('daily-planner')) };
@@ -139,16 +139,20 @@ it('interrupts the working Today conversation from the transcript with Escape', 
     return undefined;
   } });
   const assistant = page.getByRole('region', { name: 'Today Assistant', exact: true });
-  await expect.element(assistant.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
-  // The transcript, rather than its portalled footer, must own interruption too.
+  const stop = assistant.getByRole('button', { name: 'Stop', exact: true });
+  await expect.element(stop).toBeVisible();
   const evidence = await assistant.getByRole('link', { name: 'Release evidence', exact: true }).findElement();
   const reply = evidence.closest('p')!;
   expect(getComputedStyle(reply).fontSize).toBe('15.5px');
   expect(getComputedStyle(reply).lineHeight).toBe('28.52px');
   evidence.focus();
   await userEvent.keyboard('{Escape}');
-  await expect.poll(() => requests.filter(request => request.path.endsWith('/control')).length).toBe(1);
   await expect.element(assistant).toBeVisible();
+  expect(requests.filter(request => request.path.endsWith('/control'))).toHaveLength(0);
+
+  await stop.click();
+  await expect.poll(() => requests.filter(request => request.path.endsWith('/control')).map(request => request.body))
+    .toEqual([expect.objectContaining({ action: 'stop' })]);
 });
 
 
