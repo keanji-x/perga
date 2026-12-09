@@ -198,7 +198,7 @@ internal static class KernelMcpReportSupport
     internal static JsonElement FormatReportReadResponse(
         ReportReadResult res,
         ReportReadOptions options,
-        Perga.PolicyVm.TemplateViewsProjection? templateViews,
+        Perga.PolicyVm.TemplateViewsProjection? values,
         out ReadAnchor anchor)
     {
         var blocks = ReportBlockSelection.FilterBlocks(res.Blocks, options.SectionH1, options.BlockIds);
@@ -209,9 +209,9 @@ internal static class KernelMcpReportSupport
         var report = new McpReportReadResponse(
             DocRev: res.DocRev, Summary: res.Summary, Sections: null, RenderedMarkdown: markdown,
             Blocks: blocks, OutlineBlocks: null, Tasks: SummarizeTasks(res.Tasks), Anchor: anchor,
-            Diagnostics: res.Diagnostics, BlockContract: null,
-            TemplateViews: templateViews is { Views.Count: > 0 } ? templateViews.Views : null,
-            DataRev: templateViews?.DataRev ?? res.DataRev);
+            Diagnostics: WithComputeDiagnostics(res.Diagnostics, values), BlockContract: null,
+            Data: values?.Data, Computed: values?.Computed, ComputeRev: values?.ComputeRev,
+            DataRev: res.DataRev);
         return FormatReportProjection(report, options);
     }
 
@@ -223,10 +223,17 @@ internal static class KernelMcpReportSupport
         var report = new McpReportReadResponse(
             DocRev: snapshot.DocRev, Summary: snapshot.Summary, Sections: null, RenderedMarkdown: snapshot.RenderedMarkdown,
             Blocks: snapshot.Blocks, OutlineBlocks: null, Tasks: null, Anchor: null,
-            Diagnostics: snapshot.Diagnostics, BlockContract: null, TemplateViews: snapshot.TemplateViews,
+            Diagnostics: WithComputeDiagnostics(snapshot.Diagnostics, snapshot.Values), BlockContract: null,
+            Data: snapshot.Values?.Data, Computed: snapshot.Values?.Computed, ComputeRev: snapshot.Values?.ComputeRev,
+            Refs: snapshot.Values?.Refs,
             DataRev: snapshot.DataRev, TrackId: trackId, ReadOnly: true);
         return FormatReportProjection(report, options);
     }
+
+    private static IReadOnlyList<ReportDiagnosticDto> WithComputeDiagnostics(
+        IReadOnlyList<ReportDiagnosticDto> diagnostics, Perga.PolicyVm.TemplateViewsProjection? values) =>
+        values is null ? diagnostics : [.. diagnostics, .. values.Diagnostics.Select(
+            diagnostic => new ReportDiagnosticDto("error", diagnostic.View, diagnostic.Message))];
 
     private static JsonElement FormatReportProjection(
         McpReportReadResponse report,
@@ -242,8 +249,7 @@ internal static class KernelMcpReportSupport
             OutlineBlocks = format == "outline"
                 ? blocks.Select(b => new ReportOutlineBlock(b.Id, b.Rev, b.Kind, b.SectionH1)).ToArray()
                 : null,
-            BlockContract = options.IncludeContract ? CachedBlockContract : null,
-            TemplateViews = format == "outline" ? null : report.TemplateViews
+            BlockContract = options.IncludeContract ? CachedBlockContract : null
         });
     }
 
@@ -629,32 +635,32 @@ internal static class KernelMcpReportSupport
             },
             "widget": {
               "required": ["use"],
-              "notes": "Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, or a package-relative ./widgets/*.html path. Flow requires view 'flow'. HTML widgets require a declared template view. Other built-ins require exactly one of view (declared template view) or data (inline strict JSON object, up to 32,768 bytes when serialized as compact UTF-8 JSON with the default .NET encoder). Tables also accept from with columns and optional summary. Choose one of view, data, or from. Flow and HTML widgets reject data. View names must be non-empty and at most 2048 Unicode code points. Optional fields include height, chrome (seamless or framed), and title.",
-              "example": { "use": "./widgets/range-axis.html", "view": "valuationAxis", "height": 210, "chrome": "seamless" },
-              "flowExample": { "use": "builtin:flow", "view": "flow" },
+              "notes": "Flow accepts only presentation fields. HTML widgets require from and a bundled asset. Editorial built-ins require either data (strict inline JSON object, up to 32,768 bytes when serialized as compact UTF-8 JSON with the default .NET encoder) or from (a safe val:, data:, or ref: path of at most 256 characters pointing to the same component data shape). Tables can additionally use columns and optional summary with from to project an array of rows. Optional presentation fields include height, chrome (seamless or framed), and title.",
+              "example": { "use": "./widgets/range-axis.html", "from": "val:valuationAxis", "height": 210, "chrome": "seamless" },
+              "flowExample": { "use": "builtin:flow" },
               "builtins": {
-                "builtin:flow": { "view": "flow", "notes": "Displays the committed Track Flow and its execution state." },
+                "builtin:flow": { "notes": "Displays the committed Track Flow and its execution state." },
                 "builtin:metrics": {
                   "example": { "use": "builtin:metrics", "data": { "items": [{ "label": "Latency", "value": "42 ms", "delta": "−8 ms", "tone": "good", "note": "p95", "sparkline": [50, 42] }] } },
-                  "notes": "Data or view result requires items (1–6 strict objects). Each item requires label (1–120 code points) and value (1–64). Optional nullable fields are delta (string up to 64), tone (neutral, good, warn, bad, accent), note (string up to 160), and sparkline (2–24 finite numbers). Data also accepts optional nullable title and summary (strings up to 2048 code points)."
+                  "notes": "Inline or bound data requires items (1–6 strict objects). Each item requires label (1–120 code points) and value (1–64). Optional nullable fields are delta (string up to 64), tone (neutral, good, warn, bad, accent), note (string up to 160), and sparkline (2–24 finite numbers). Data also accepts optional nullable title and summary (strings up to 2048 code points)."
                 },
                 "builtin:scale": {
                   "example": { "use": "builtin:scale", "data": { "unit": "ms", "current": { "value": 42, "label": "Baseline", "display": "42 ms" }, "points": [{ "value": 35 }, { "value": 50, "label": "SLO", "display": "50 ms", "emphasis": true, "tone": "warn", "note": "Upper bound" }] } },
-                  "notes": "Data or view result requires points (2–8 strict objects). Each point requires a finite value. Optional nullable fields are label and display (strings up to 64 code points), emphasis (boolean), tone (neutral, good, warn, bad, accent), and note (string up to 512). Optional nullable current is a strict object with finite value and optional nullable label and display (strings up to 64). Optional nullable unit, title, and summary are strings up to 32, 2048, and 2048 code points respectively."
+                  "notes": "Inline or bound data requires points (2–8 strict objects). Each point requires a finite value. Optional nullable fields are label and display (strings up to 64 code points), emphasis (boolean), tone (neutral, good, warn, bad, accent), and note (string up to 512). Optional nullable current is a strict object with finite value and optional nullable label and display (strings up to 64). Optional nullable unit, title, and summary are strings up to 32, 2048, and 2048 code points respectively."
                 },
                 "builtin:table": {
-                  "viewResult": { "columns": [{ "key": "cost", "label": "Cost", "align": "right" }], "rows": [{ "cost": { "text": "$24", "tone": "good", "check": true, "meter": 0.75 } }] },
+                  "dataShape": { "columns": [{ "key": "cost", "label": "Cost", "align": "right" }], "rows": [{ "cost": { "text": "$24", "tone": "good", "check": true, "meter": 0.75 } }] },
                   "bindingExample": { "use": "builtin:table", "from": "val:positions", "columns": [{ "key": "symbol", "label": "Symbol" }, { "key": "change", "label": "Change", "align": "right", "format": "currency:USD:2", "sign": "always", "tone": "sign" }], "summary": { "symbol": "Total", "change": { "from": "val:totalChange", "format": "currency:USD:2", "sign": "always", "tone": "sign" } } },
                   "bindingNotes": "Set from to val:<path> for computed rows, data:<path> for local stored rows, or ref:<mount>/<path> for mounted rows. Separate path segments with /, e.g. ref:market/0700.HK/history. Supply 1–12 columns with unique keys, labels, and optional align, format, sign, tone, and boolean markdown. Row cells may be scalars or standard TableCellContent objects as described below. Summary maps column keys to literal strings or objects with from and optional format, sign, and tone. Format accepts currency:<ISO code>[:0–6], percent[:0–6], or number[:0–6]. Sign accepts auto or always. Tone accepts sign, neutral, good, warn, bad, or accent.",
-                  "notes": "Required columns (1–12) and rows (0–100), optional nullable title and summary (strings up to 2048 Unicode code points). Columns have a unique key (1–64 characters, excluding __proto__), label (1–2048 Unicode code points), and optional align (left, right, center). Rows map keys to strings, null, or strict cells with required text and optional tone, code, tag, check, markdown, meter. In inline data, cell strings, text, code, and tag are limited to 2048 Unicode code points. Tone is neutral, good, warn, bad, or accent. Check and markdown are booleans. Meter is null or a finite number from 0 to 1. Missing and null cells display as an em dash. Undeclared row keys are ignored. Inline data uses the viewResult shape."
+                  "notes": "Required columns (1–12) and rows (0–100), optional nullable title and summary (strings up to 2048 Unicode code points). Columns have a unique key (1–64 characters, excluding __proto__), label (1–2048 Unicode code points), and optional align (left, right, center). Rows map keys to strings, null, or strict cells with required text and optional tone, code, tag, check, markdown, meter. In inline data, cell strings, text, code, and tag are limited to 2048 Unicode code points. Tone is neutral, good, warn, bad, or accent. Check and markdown are booleans. Meter is null or a finite number from 0 to 1. Missing and null cells display as an em dash. Undeclared row keys are ignored."
                 },
                 "builtin:list": {
-                  "viewResult": { "items": [{ "id": "review", "title": "Review the change", "badge": "Ready", "tone": "good" }] },
-                  "notes": "Required items (0–100), optional nullable title, summary, and groups (up to 100 strings). Item id (1–120 characters) and title (1–2048 Unicode code points) are required. Session and task IDs are 1–160 characters. Other strings are limited to 2048 Unicode code points. Status is done, running, pending, or blocked and defaults to pending. Optional nullable item fields are date, subtitle, badge, tone, meta, sessionId, taskKey, group, summary, bullets, note, table, checks. Tone uses the table cell values. Bullets are up to 12 strings. Table uses the builtin:table shape. Checks are up to 16 objects with label, status (pass, running, fail, pending), and optional nullable detail, command, output. Inline data uses the viewResult shape."
+                  "dataShape": { "items": [{ "id": "review", "title": "Review the change", "badge": "Ready", "tone": "good" }] },
+                  "notes": "Required items (0–100), optional nullable title, summary, and groups (up to 100 strings). Item id (1–120 characters) and title (1–2048 Unicode code points) are required. Session and task IDs are 1–160 characters. Other strings are limited to 2048 Unicode code points. Status is done, running, pending, or blocked and defaults to pending. Optional nullable item fields are date, subtitle, badge, tone, meta, sessionId, taskKey, group, summary, bullets, note, table, checks. Tone uses the table cell values. Bullets are up to 12 strings. Table uses the builtin:table shape. Checks are up to 16 objects with label, status (pass, running, fail, pending), and optional nullable detail, command, output. "
                 }
               },
               "iframePostMessage": {
-                "notes": "Send ready to request the current theme and view data. Resize height uses CSS pixels. File intents use workspace-relative paths. The theme scheme is light or dark. Theme tokens are a map of keys to string values that the iframe can apply to its CSS variables.",
+                "notes": "Send ready to request the current theme and bound data. Resize height uses CSS pixels. File intents use workspace-relative paths. The theme scheme is light or dark. Theme tokens are a map of keys to string values that the iframe can apply to its CSS variables.",
                 "cssThemeTokens": { "bg": "--bg", "paper": "--paper", "surface": "--paper", "text": "--text", "text2": "--text-2", "text3": "--text-3", "hairline": "--hairline", "accent": "--accent", "fontSans": "--font-sans", "fontSerif": "--font-serif", "fontMono": "--font-mono" },
                 "widgetToHost": [
                   { "type": "perga:ready" },
@@ -664,7 +670,7 @@ internal static class KernelMcpReportSupport
                 ],
                 "hostToWidget": [
                   { "type": "perga:theme", "scheme": "light", "tokens": { "bg": "#f4f2ec", "paper": "#fdfcfa", "text": "#1e2026" } },
-                  { "type": "perga:data", "data": "Output of the selected template view" }
+                  { "type": "perga:data", "data": "Value resolved from the widget binding" }
                 ]
               }
             }
@@ -689,7 +695,10 @@ internal static class KernelMcpReportSupport
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReadAnchor? Anchor,
         IReadOnlyList<ReportDiagnosticDto> Diagnostics,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? BlockContract,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, JsonElement>? TemplateViews = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Data = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Computed = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Refs = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ComputeRev = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DataRev = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrackId = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ReadOnly = null);

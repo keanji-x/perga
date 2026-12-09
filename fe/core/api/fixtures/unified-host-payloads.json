@@ -351,8 +351,8 @@
       "extends": null,
       "hasHeaderView": false,
       "hasBefore": false,
-      "initialReportMarkdown": "",
-      "viewNames": null
+      "hasCompute": false,
+      "initialReportMarkdown": ""
     },
     "inputs": { "ticker": "SAMPLE" },
     "data": { "events": [] },

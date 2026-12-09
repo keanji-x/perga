@@ -6,25 +6,25 @@ namespace Perga.PolicyVm.Tests;
 public sealed class WidgetPayloadValidatorTests
 {
     [Fact]
-    public void InitialReportCompilesWithEditorialTemplateViewsAndInlineData()
+    public void InitialReportCompilesWithLiveBindingsAndInlineData()
     {
         var policy = new PolicyVm().Compile("""
             export default {
               id: 'editorial',
               title: 'Editorial',
+              compute: () => ({
+                metrics: { items: [{ label: 'Latency', value: '42 ms' }] },
+                scale: { points: [{ value: 35 }, { value: 50 }] }
+              }),
               report: {
-                views: {
-                  metrics: () => ({ items: [{ label: 'Latency', value: '42 ms' }] }),
-                  scale: () => ({ points: [{ value: 35 }, { value: 50 }] })
-                },
                 initialMarkdown: [
                   '# Overview',
                   '```perga-block widget',
-                  '{"use":"builtin:metrics","view":"metrics"}',
+                  '{"use":"builtin:metrics","from":"val:metrics"}',
                   '```',
                   '',
                   '```perga-block widget',
-                  '{"use":"builtin:scale","view":"scale"}',
+                  '{"use":"builtin:scale","from":"val:scale"}',
                   '```',
                   '',
                   '```perga-block widget',
@@ -35,7 +35,7 @@ public sealed class WidgetPayloadValidatorTests
             };
             """);
 
-        Assert.Equal(["metrics", "scale"], policy.Manifest.ViewNames);
+        Assert.True(policy.Manifest.HasCompute);
     }
 
     [Theory]
@@ -44,14 +44,12 @@ public sealed class WidgetPayloadValidatorTests
     [InlineData("builtin:table", """{"columns":[{"key":"ci","label":"CI"}],"rows":[{"ci":{"text":"80%","meter":0.8},"ignored":5},{"ci":null},{}]}""")]
     [InlineData("builtin:table", """{"columns":[{"key":"a","label":"A"}],"rows":[{"a":{"text":"None","meter":null}}]}""")]
     [InlineData("builtin:list", """{"items":[{"id":"ci","title":"CI","status":"done","checks":[{"label":"Tests","status":"pass"}]}],"groups":["Engineering"]}""")]
-    public void InlineWidgetsValidateWithoutTemplateViews(string use, string data)
+    public void InlineWidgetsValidateWithoutATemplate(string use, string data)
     {
         using var document = JsonDocument.Parse($$"""{"use":"{{use}}","data":{{data}}}""");
         Assert.True(WidgetPayloadValidator.TryValidatePayload(
-            document.RootElement, out var actualUse, out var view, out var error), error);
+            document.RootElement, out var actualUse, out var error), error);
         Assert.Equal(use, actualUse);
-        Assert.Empty(view);
-        Assert.Empty(WidgetPayloadValidator.ValidateReferences(actualUse, view, null, null));
     }
 
     [Theory]
@@ -65,34 +63,24 @@ public sealed class WidgetPayloadValidatorTests
         using var document = JsonDocument.Parse($$$"""
             {"use":"builtin:table","from":"val:rows","columns":[{"key":"name","label":"Name","markdown":{{{markdown}}}}]}
             """);
-        var valid = WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _, out var error);
+        var valid = WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out var error);
         Assert.True(valid == expected, error);
     }
 
     [Theory]
-    [InlineData("builtin:metrics")]
-    [InlineData("builtin:scale")]
-    public void EditorialBuiltinsResolveDeclaredTemplateViews(string use)
+    [InlineData("""{"use":"builtin:flow","title":"Execution","height":140,"chrome":"framed"}""")]
+    [InlineData("""{"use":"builtin:metrics","from":"val:results"}""")]
+    [InlineData("""{"use":"builtin:metrics","from":"ref:metrics"}""")]
+    [InlineData("""{"use":"builtin:scale","from":"data:results"}""")]
+    [InlineData("""{"use":"builtin:list","from":"val:results"}""")]
+    [InlineData("""{"use":"builtin:table","from":"data:results"}""")]
+    [InlineData("""{"use":"builtin:memory","from":"val:pinned"}""")]
+    [InlineData("""{"use":"builtin:memory","from":"val:topics"}""")]
+    [InlineData("""{"use":"./widgets/chart.html","from":"val:results"}""")]
+    public void WidgetBindingsValidateWithoutResolvingPaths(string payload)
     {
-        using var document = JsonDocument.Parse($$"""{"use":"{{use}}","view":"results"}""");
-        Assert.True(WidgetPayloadValidator.TryValidatePayload(
-            document.RootElement, out var actualUse, out var view, out var error), error);
-        Assert.Empty(WidgetPayloadValidator.ValidateReferences(actualUse, view, ["results"], null));
-        Assert.Equal("unknown_widget_view", Assert.Single(
-            WidgetPayloadValidator.ValidateReferences(actualUse, view, [], null)).Code);
-    }
-
-    [Theory]
-    [InlineData("pinned")]
-    [InlineData("topics")]
-    public void MemoryWidgetsRequireADefinedTemplateView(string view)
-    {
-        using var document = JsonDocument.Parse($$"""{"use":"builtin:memory","view":"{{view}}"}""");
-        Assert.True(WidgetPayloadValidator.TryValidatePayload(document.RootElement, out var use, out var actualView, out var error), error);
-        Assert.Equal(view, actualView);
-        Assert.Empty(WidgetPayloadValidator.ValidateReferences(use, actualView, [view], null));
-        Assert.Equal("unknown_widget_view", Assert.Single(
-            WidgetPayloadValidator.ValidateReferences(use, actualView, [], null)).Code);
+        using var document = JsonDocument.Parse(payload);
+        Assert.True(WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out var error), error);
     }
 
     [Theory]
@@ -126,10 +114,19 @@ public sealed class WidgetPayloadValidatorTests
     [InlineData("""{"use":"builtin:list","data":{"items":[{"id":"a","title":"A","checks":[{"label":"Tests","status":"done"}]}]}}""")]
     [InlineData("""{"use":"builtin:list","data":{"title":"\ud800","items":[]}}""")]
     [InlineData("""{"use":"builtin:list","data":{"items":[]},"title":"\ud800"}""")]
+    [InlineData("""{"use":"builtin:flow","from":"val:flow"}""")]
+    [InlineData("""{"use":"builtin:flow","data":null}""")]
+    [InlineData("""{"use":"builtin:memory","from":"data:pinned"}""")]
+    [InlineData("""{"use":"builtin:memory","from":"val:pinned","data":{}}""")]
+    [InlineData("""{"use":"builtin:list","from":"val:list","data":{"items":[]}}""")]
+    [InlineData("""{"use":"./widgets/chart.html","from":"data:chart","data":null}""")]
+    [InlineData("""{"use":"./widgets/chart.html"}""")]
+    [InlineData("""{"use":"builtin:metrics","from":"unknown:metrics"}""")]
+    [InlineData("""{"use":"builtin:table","from":"val:table","summary":{}}""")]
     public void InvalidInlinePayloadsFailClosed(string payload)
     {
         using var document = JsonDocument.Parse(payload);
-        Assert.False(WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _, out _));
+        Assert.False(WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _));
     }
 
     [Theory]
@@ -148,13 +145,13 @@ public sealed class WidgetPayloadValidatorTests
         var data = prefix + emoji + separator + cjk + new string('x', padding) + suffix;
         using var document = JsonDocument.Parse($$"""{"use":"builtin:table","data":{{data}}}""");
         Assert.Equal(targetBytes, JsonSerializer.SerializeToUtf8Bytes(document.RootElement.GetProperty("data")).Length);
-        var valid = WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _, out var error);
+        var valid = WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out var error);
         Assert.True(valid == accepted, error);
         if (!accepted)
             Assert.Contains("UTF-8 bytes", error, StringComparison.Ordinal);
 
         using var escaped = JsonDocument.Parse(JsonSerializer.Serialize(document.RootElement));
-        Assert.Equal(accepted, WidgetPayloadValidator.TryValidatePayload(escaped.RootElement, out _, out _, out _));
+        Assert.Equal(accepted, WidgetPayloadValidator.TryValidatePayload(escaped.RootElement, out _, out _));
     }
 
     [Theory]
@@ -179,7 +176,7 @@ public sealed class WidgetPayloadValidatorTests
             using var document = JsonDocument.Parse($$$"""
                 {"use":"builtin:table","data":{"columns":[{"key":"x","label":"X"}],"rows":[{"x":{{{cell}}}}]}}
                 """);
-            return WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _, out _);
+            return WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _);
         }
     }
 }

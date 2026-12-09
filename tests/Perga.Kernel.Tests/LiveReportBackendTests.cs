@@ -162,7 +162,7 @@ public sealed class LiveReportBackendTests
             export default defineTemplate({
               id: 'report-diagnostics', title: 'Report diagnostics',
               inputs: { enabled: { type: 'boolean', default: true } },
-              setup: inputs => inputs.enabled ? { report: { views: { summary: () => ({ items: [] }) } } } : {}
+              compute: (_, __, inputs, refs) => inputs.enabled ? { summary: { items: [], quote: refs.quote.last } } : {}
             });
             """);
         var target = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id, TemplateId: "report-diagnostics"));
@@ -194,9 +194,13 @@ public sealed class LiveReportBackendTests
             new BlockOp.UpsertBlockOp("legacy", ReportBlockKind.Prose, "<perga://val/live.currentPrice>", null,
                 SectionH1: "Legacy"),
             new BlockOp.UpsertBlockOp("widget", ReportBlockKind.Widget, null,
-                TestJson.Parse("""{"use":"builtin:list","view":"summary"}"""), SectionH1: "Summary")
+                TestJson.Parse("""{"use":"builtin:list","from":"val:summary"}"""), SectionH1: "Summary")
         ]));
 
+        Assert.Equal(42, (await ctx.Kernel.GetTrackViewsAsync(trackId)).Computed!.Value.GetProperty("summary").GetProperty("quote").GetInt32());
+        var mounted = await ctx.Kernel.ReadReportSnapshotAsync(trackId, "Summary", null, includeValues: true);
+        Assert.Equal(42, mounted.Values!.Computed!.Value.GetProperty("summary").GetProperty("quote").GetInt32());
+        Assert.Equal(source.Track.Id, Assert.Single(mounted.Values.SourceTrackIds!));
         var targetCaller = await ctx.OpenMcpCallerAsync(leadId);
         await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, targetCaller, KernelMcpToolNames.TemplateUpdateInputs,
             TestJson.FromObject(new { inputs = new { enabled = false } }));
@@ -222,7 +226,7 @@ public sealed class LiveReportBackendTests
 
         var widget = Assert.Single((await ReadDiagnosticsAsync(new { trackId, blockIds = new[] { "widget" } })).EnumerateArray());
         Assert.Equal("widget", widget.GetProperty("blockId").GetString());
-        Assert.Equal("unknown_widget_view", widget.GetProperty("code").GetString());
+        Assert.Equal("unresolved_live_value", widget.GetProperty("code").GetString());
 
         async Task<JsonElement> ReadDiagnosticsAsync(object args)
         {
@@ -346,6 +350,60 @@ public sealed class LiveReportBackendTests
         Assert.Equal(4, updated.Computed!.Value.GetProperty("fixed").GetInt32());
         Assert.False((await ctx.Kernel.SetTrackComputeAsync(id, clear: true, expectedComputeRev: 2)).HasCompute);
         Assert.Null((await ctx.Kernel.GetTrackViewsAsync(id)).Computed);
+    }
+
+    [Fact]
+    public async Task ReportProjectionKeepsSuccessfulComputeValuesWhenOneSourceFails()
+    {
+        await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
+        ctx.Kernel.Templates.RegisterTemplate("""
+            export default defineTemplate({
+              id: "mixed-compute", title: "Mixed compute",
+              data: {
+                schema: t => ({ templateFails: t.boolean(), trackFails: t.boolean() }),
+                initial: { templateFails: false, trackFails: false }
+              },
+              compute: data => {
+                if (data.templateFails) throw new Error("template failure");
+                return { templateValue: 1 };
+              }
+            });
+            """);
+        var (_, track) = await ctx.CreateDefaultTrackAsync(templateId: "mixed-compute");
+        var id = track.Track.Id;
+        await ctx.Kernel.SetTrackComputeAsync(id, code: """
+            export default data => {
+              if (data.trackFails) throw new Error("track failure");
+              return { localValue: 2 };
+            };
+            """);
+        var report = await ctx.Kernel.ReadReportAsync(id);
+        await ctx.Kernel.CommitReportAsync(id, track.Track.LeadSessionId!, new(report.Anchor,
+            [new BlockOp.UpsertBlockOp("values", ReportBlockKind.Prose,
+                "[Template](perga://val/templateValue) and [Track](perga://val/localValue)", null)]));
+
+        await ctx.Kernel.PatchTrackDataAsync(id, TestJson.Parse("""{"templateFails":true}"""), "test");
+        var templateFailed = await ctx.Kernel.GetTrackViewsAsync(id);
+        Assert.Equal(2, templateFailed.Computed!.Value.GetProperty("localValue").GetInt32());
+        var templateDiagnostic = Assert.Single(templateFailed.Diagnostics);
+        Assert.Equal("$template_compute", templateDiagnostic.View);
+        Assert.Contains("template failure", templateDiagnostic.Message);
+        var templateWarning = Assert.Single((await ctx.Kernel.ReadReportAsync(id)).Diagnostics);
+        Assert.Equal("unresolved_live_value", templateWarning.Code);
+        Assert.Contains("'perga://val/templateValue'", templateWarning.Message);
+        Assert.Contains("template failure", templateWarning.Message);
+
+        await ctx.Kernel.PatchTrackDataAsync(id,
+            TestJson.Parse("""{"templateFails":false,"trackFails":true}"""), "test");
+        var trackFailed = await ctx.Kernel.GetTrackViewsAsync(id);
+        Assert.Equal(1, trackFailed.Computed!.Value.GetProperty("templateValue").GetInt32());
+        var trackDiagnostic = Assert.Single(trackFailed.Diagnostics);
+        Assert.Equal("$compute", trackDiagnostic.View);
+        Assert.Contains("track failure", trackDiagnostic.Message);
+        var trackWarning = Assert.Single((await ctx.Kernel.ReadReportAsync(id)).Diagnostics);
+        Assert.Equal("unresolved_live_value", trackWarning.Code);
+        Assert.Contains("'perga://val/localValue'", trackWarning.Message);
+        Assert.Contains("track failure", trackWarning.Message);
     }
 
     [Theory]

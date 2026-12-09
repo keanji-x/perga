@@ -842,7 +842,7 @@ it('shares file reads between Report previews, embedded images and opened files'
 it('opens an external widget image with the shared file viewer and MRU', async () => {
   await page.viewport(1280, 850);
   const widget = './widgets/links.html';
-  const report = fixtureWidgetReport([{ title: 'Files from the widget', use: widget, view: 'links' }]);
+  const report = fixtureWidgetReport([{ title: 'Files from the widget', use: widget, id: 'links' }]);
   const widgetHtml = `<script>
     addEventListener('message', function openFile({ data }) {
       if (data.type !== 'perga:data') return;
@@ -859,7 +859,7 @@ it('opens an external widget image with the shared file viewer and MRU', async (
         status: 200, statusText: 'OK', body: fixtureSnapshot(fixtureTrack('daily'), [], report),
       };
       if (request.path === '/api/v1/tracks/daily/views') return {
-        status: 200, statusText: 'OK', body: { views: { links: {} }, widgets: { [widget]: widgetHtml } },
+        status: 200, statusText: 'OK', body: { computed: { links: {} }, widgets: { [widget]: widgetHtml } },
       };
       if (request.path === read) return {
         status: 200, statusText: 'OK', body: { relativePath: '/tmp/widget.png', isDirectory: false, isBinary: true },

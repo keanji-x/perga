@@ -335,7 +335,7 @@ public sealed class McpReportErgonomicsIntegrationTests
         Assert.Equal("use", Assert.Single(widgetContract.GetProperty("required").EnumerateArray()).GetString());
         var flowExample = widgetContract.GetProperty("flowExample");
         Assert.Equal("builtin:flow", flowExample.GetProperty("use").GetString());
-        Assert.Equal("flow", flowExample.GetProperty("view").GetString());
+        Assert.Single(flowExample.EnumerateObject());
 
         var (tasksText, tasksErr) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
             cluster, "/mcp/kernel", leadToken, KernelMcpToolNames.TaskList, new { includeArchived = true }, ct);
@@ -362,7 +362,7 @@ public sealed class McpReportErgonomicsIntegrationTests
         var (trackId, leadId) = await cluster.CreateTrackAsync();
         var kernel = cluster.Services.GetRequiredService<IPergaKernel>();
         var token = (await kernel.OpenMcpCallerAsync(leadId, ct)).Token;
-        var widgetPayload = new { use = "builtin:flow", view = "flow" };
+        var widgetPayload = new { use = "builtin:flow" };
 
         var initialAnchor = JsonSerializer.SerializeToElement(new { docRev = 0, knownBlockRevs = new { }, wholeDocumentRead = true });
         var initial = await Commit(initialAnchor,

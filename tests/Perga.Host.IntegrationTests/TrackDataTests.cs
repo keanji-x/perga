@@ -27,7 +27,7 @@ public sealed class TrackDataTests
             schema: t => ({ records: t.array(t.object({ code: t.id(), value: t.number(), note: t.string().optional() })) }),
             initial: () => ({ records: [{ code: 'a', value: 1, note: 'keep' }, { code: 'b', value: 2 }] }),
           },
-          report: { views: { ledger: data => data.records } }
+          compute: data => ({ ledger: data.records })
         });
         """;
 
@@ -95,7 +95,7 @@ public sealed class TrackDataTests
 
                 var views = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(url + "/views");
                 Assert.Equal(2, views.GetProperty("dataRev").GetInt64());
-                Assert.Equal(6, views.GetProperty("views").GetProperty("ledger")[0].GetProperty("value").GetInt32());
+                Assert.Equal(6, views.GetProperty("computed").GetProperty("ledger")[0].GetProperty("value").GetInt32());
 
                 var switched = await Apply(KernelMcpToolNames.TrackSet, new { source = Source.Replace("'ledger'", "'compatible'") });
                 Assert.Equal(2, switched.GetProperty("dataRev").GetInt64());

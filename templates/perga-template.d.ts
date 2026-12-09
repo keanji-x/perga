@@ -68,7 +68,7 @@ export interface EditorialMetric {
   sparkline?: number[] | null;
 }
 
-/** View result for `builtin:metrics`. */
+/** Data shape for `builtin:metrics`. */
 export interface BuiltinMetricsView {
   /** 1–6 metrics in display order. */
   items: EditorialMetric[];
@@ -93,7 +93,7 @@ export interface EditorialScalePoint {
   note?: string | null;
 }
 
-/** View result for `builtin:scale`. */
+/** Data shape for `builtin:scale`. */
 export interface BuiltinScaleView {
   /** 2–8 points. */
   points: EditorialScalePoint[];
@@ -124,7 +124,7 @@ export interface TableCellContent {
 
 export type TableCell = string | TableCellContent;
 
-/** View result for `builtin:table` and for tables embedded in a list item. */
+/** Data shape for `builtin:table` and for tables embedded in a list item. */
 export interface BuiltinTableView {
   /** 1–12 columns in display order. */
   columns: TableColumn[];
@@ -154,7 +154,7 @@ export interface EditorialListItem {
   checks?: EditorialCheck[] | null;
 }
 
-/** View result for `builtin:list`. At most 100 items and groups, and at most 12 bullets and 16 checks per item. */
+/** Data shape for `builtin:list`. At most 100 items and groups, and at most 12 bullets and 16 checks per item. */
 export interface BuiltinListView {
   items: EditorialListItem[];
   title?: string | null;
@@ -182,7 +182,7 @@ export type HtmlWidgetThemeToken =
   | "bg" | "paper" | "surface" | "text" | "text2" | "text3" | "hairline" | "accent"
   | "fontSans" | "fontSerif" | "fontMono";
 
-/** Messages sent by the host to the widget iframe. Data is the selected report view result. */
+/** Messages sent by the host to the widget iframe. Data is the value resolved by the widget binding. */
 export type HtmlWidgetFromHostMessage<TData = unknown> =
   | { type: "perga:theme"; scheme: "light" | "dark"; tokens: Readonly<Partial<Record<HtmlWidgetThemeToken, string>>> }
   | { type: "perga:data"; data: TData };
@@ -321,9 +321,9 @@ export interface FlowNode {
   canceled?: boolean;
 }
 
-/** A report view receives effective inputs and read-only mounted facts. Missing mounts have no entry. */
-export type TemplateViewFn<TInputs = Record<string, any>, TData = Record<string, any>> =
-  (data: TData, kernel: KernelFactsSnapshot, inputs: Readonly<TInputs>, refs?: Readonly<Record<string, any>>) => unknown;
+/** Publish a JSON object of derived values for val: bindings. Inputs include template defaults. Mounted facts are read-only. */
+export type TemplateComputeFn<TInputs = Record<string, any>, TData = Record<string, any>> =
+  (data: TData, kernel: KernelFactsSnapshot, inputs: Readonly<TInputs>, refs: Readonly<Record<string, any>>) => Record<string, unknown>;
 
 export interface PergaTemplateSetupResult<TInputs = Record<string, any>, TData = Record<string, any>> {
   /** Core declarations resolved for the Track's inputs. */
@@ -341,9 +341,8 @@ export interface PergaTemplateSetupResult<TInputs = Record<string, any>, TData =
     template?: never;
     /** Inline Markdown seeded on Track creation or when applying a template to a blank report. Supports ${inputs.key}. Supply either this or template. */
     initialMarkdown?: string;
-  }) & {
-    views?: Record<string, TemplateViewFn<TInputs, TData>>;
-  };
+  });
+  compute?: TemplateComputeFn<TInputs, TData>;
   tasks?: {
     /** First matching defaults fill omitted fields. enforce denies explicit conflicts.
      * provider/model support ${inputs.key} and schema defaults. An exact "${inputs.key}" leaves the target unset when the optional input has no value or resolves to a blank string. */

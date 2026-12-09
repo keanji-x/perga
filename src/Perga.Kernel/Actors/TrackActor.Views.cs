@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using Perga.Contracts;
 using Perga.Kernel.Events;
@@ -17,46 +18,43 @@ public sealed partial class TrackActor
         EnqueueAsync(_ => GetTemplateViewsCoreAsync(ct), ct);
 
     private async Task<TemplateViewsProjection> GetTemplateViewsCoreAsync(
-        CancellationToken ct, bool includeTemplateViews = true, bool includeCompute = true,
+        CancellationToken ct, bool includeWidgetAssets = true, bool includeCompute = true,
         bool includeMounts = true, bool includeFlow = true)
     {
         await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
-        if (includeTemplateViews && _memoryBinding is not null)
+        if (includeWidgetAssets && _memoryBinding is not null)
             await EnsureMemoryTemplateCoreAsync(ct).ConfigureAwait(false);
         var flow = includeFlow ? await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false) : null;
         var facts = flow is not null ? BuildViewFactsCore(flow) : default;
-        var mounts = includeMounts ? await TrackMountProjection.ResolveAsync(_store, TrackId, _mounts, _policyVm, ct).ConfigureAwait(false) : null;
-        var refs = mounts?.Refs ?? default;
-        TemplateViewsProjection projection;
-        if (includeTemplateViews && _policy is { } policy)
+        var mounts = includeMounts
+            ? await TrackMountProjection.ResolveAsync(_store, TrackId, _mounts, _policyVm, ct).ConfigureAwait(false)
+            : null;
+        JsonElement? computed = null;
+        List<TemplateViewDiagnostic> diagnostics = [.. mounts?.Diagnostics ?? []];
+        if (includeCompute)
         {
             var templateTrack = await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false);
-            projection = _policyVm.ProjectViews(policy, templateTrack.TemplateInputs, templateTrack.Data, facts, refs: refs);
+            var (values, computeDiagnostics) = ReportComputeProjection.Evaluate(
+                _policyVm, _policy, _computeSource, _track, templateTrack.Data, facts, mounts?.Refs ?? default, ct,
+                isMemory: _memoryBinding is not null);
+            computed = values;
+            if (_policyUnavailableReason is { } reason)
+                diagnostics.Add(new("$template_compute", reason));
+            diagnostics.AddRange(computeDiagnostics);
         }
-        else
-        {
-            projection = new TemplateViewsProjection(_track.TemplateId ?? string.Empty,
-                new Dictionary<string, JsonElement>(StringComparer.Ordinal),
-                new Dictionary<string, string>(StringComparer.Ordinal), []);
-        }
-
-        var compute = includeCompute && _computeSource is { } source ? EvaluateTrackComputeCore(source, facts, refs) : null;
-        List<TemplateViewDiagnostic> diagnostics = [.. projection.Diagnostics, .. mounts?.Diagnostics ?? []];
-        if (compute?.Error is { } error)
-            diagnostics.Add(new("$compute", error));
-        return projection with
-        {
-            Data = _track.Data,
-            DataRev = _track.DataRev,
-            ComputeRev = _track.ComputeRev,
-            Computed = compute?.Computed,
-            FlowRev = _track.FlowRev,
-            Flow = includeTemplateViews && flow is not null ? JsonHelpers.ToElement(flow) : null,
-            Refs = mounts?.Refs,
-            SourceTrackIds = mounts?.SourceTrackIds,
-            Mounts = mounts?.Resolved,
-            Diagnostics = diagnostics
-        };
+        return new TemplateViewsProjection(
+            _track.TemplateId ?? string.Empty,
+            includeWidgetAssets && _policy is { } policy ? _policyVm.GetBundledWidgets(policy) : ReadOnlyDictionary<string, string>.Empty,
+            diagnostics,
+            DataRev: _track.DataRev,
+            FlowRev: _track.FlowRev,
+            Flow: flow is not null ? JsonHelpers.ToElement(flow) : null,
+            Data: _track.Data,
+            Computed: computed,
+            ComputeRev: _track.ComputeRev,
+            Refs: mounts?.Refs,
+            SourceTrackIds: mounts?.SourceTrackIds,
+            Mounts: mounts?.Resolved);
     }
 
     public Task<TrackComputeSnapshot> ReadTrackComputeAsync(CancellationToken ct, InteropPrincipal.Session? authorization) =>
@@ -133,11 +131,8 @@ public sealed partial class TrackActor
     {
         var facts = BuildViewFactsCore(await BuildFlowProjectionCoreAsync(ct).ConfigureAwait(false));
         var mounts = await TrackMountProjection.ResolveAsync(_store, TrackId, _mounts, _policyVm, ct).ConfigureAwait(false);
-        return EvaluateTrackComputeCore(source, facts, mounts.Refs);
+        return _policyVm.EvaluateCompute(source, _track.Data, facts, _track.TemplateInputs, mounts.Refs, ct);
     }
-
-    private ComputeEvaluationResult EvaluateTrackComputeCore(string source, JsonElement facts, JsonElement refs) =>
-        _policyVm.EvaluateCompute(source, _track.Data, facts, _track.TemplateInputs, refs);
 
     public Task<TrackDataPatchResult> PatchTemplateDataAsync(
         JsonElement patch,

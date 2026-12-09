@@ -14,7 +14,7 @@ public sealed class TemplateV2BundleAndSchemaTests
         {
             ["template.perga.js"] = """
                 import { schema, initial } from "./schema.js";
-                import { views } from "./views.js";
+                import { compute } from "./compute.js";
 
                 export default defineTemplate({
                   id: "sample-v2",
@@ -25,10 +25,8 @@ public sealed class TemplateV2BundleAndSchemaTests
                   setup(inputs) {
                     return {
                       data: { schema, initial: () => initial(inputs) },
-                      report: {
-                        template: "./report.md",
-                        views
-                      },
+                      report: { template: "./report.md" },
+                      compute,
                       flow: [
                         {
                           id: "daily-check",
@@ -60,10 +58,10 @@ public sealed class TemplateV2BundleAndSchemaTests
                   ]
                 });
                 """,
-            ["views.js"] = """
-                export const views = {
-                  priceAxis: (data) => ({ current: data.price, ticker: data.ticker }),
-                  eventList: (data, kernel) => ({
+            ["compute.js"] = """
+                export const compute = (data, kernel) => ({
+                  priceAxis: { current: data.price, ticker: data.ticker },
+                  eventList: {
                     items: data.events.map((e) => ({
                       id: e.id,
                       title: e.id,
@@ -72,20 +70,20 @@ public sealed class TemplateV2BundleAndSchemaTests
                       badge: e.verdict,
                       meta: e.taskRef && kernel.tasks[e.taskRef] ? kernel.tasks[e.taskRef].model : null
                     }))
-                  })
-                };
+                  }
+                });
                 """,
             ["report.md"] = overrideReportMd ?? """
                 # Price
 
                 ```perga-block widget
-                {"use":"./widgets/axis.html","view":"priceAxis","chrome":"seamless"}
+                {"use":"./widgets/axis.html","from":"val:priceAxis","chrome":"seamless"}
                 ```
 
                 # Events
 
                 ```perga-block widget
-                {"use":"builtin:list","view":"eventList"}
+                {"use":"builtin:list","from":"val:eventList"}
                 ```
                 """,
             ["widgets/axis.html"] = "<!doctype html><html><body>axis</body></html>"
@@ -95,14 +93,14 @@ public sealed class TemplateV2BundleAndSchemaTests
     }
 
     [Fact]
-    public void Compiles_MultiFile_Bundle_And_Projects_Views_With_Kernel_Facts()
+    public void Compiles_MultiFile_Bundle_And_Computes_Values_With_Kernel_Facts()
     {
         var bundleSource = BuildSampleBundle();
         var compiled = _vm.Compile(bundleSource);
 
         Assert.Equal("sample-v2", compiled.TemplateId);
         Assert.Contains("perga-block widget", compiled.Manifest.InitialReportMarkdown);
-        Assert.Equal(["priceAxis", "eventList"], compiled.Manifest.ViewNames);
+        Assert.True(compiled.Manifest.HasCompute);
         Assert.Equal("Daily check for ${inputs.ticker}", Assert.Single(_vm.ResolveFlow(compiled, JsonSerializer.Deserialize<JsonElement>("{}"))).Do.Prompt);
 
         var inputs = JsonDocument.Parse("""{"ticker":"NVDA"}""").RootElement;
@@ -134,11 +132,11 @@ public sealed class TemplateV2BundleAndSchemaTests
             }
             """).RootElement;
 
-        var projection = _vm.ProjectViews(compiled, inputs, patched.NextData, kernelSnapshot);
-        Assert.Empty(projection.Diagnostics);
-        Assert.Equal(142.0, projection.Views["priceAxis"].GetProperty("current").GetDouble());
-        Assert.Equal("claude-opus-4", projection.Views["eventList"].GetProperty("items")[0].GetProperty("meta").GetString());
-        Assert.True(projection.Widgets.ContainsKey("./widgets/axis.html"));
+        var projection = _vm.EvaluateTemplateCompute(compiled, patched.NextData, kernelSnapshot, inputs)!;
+        Assert.True(projection.Ok, projection.Error);
+        Assert.Equal(142.0, projection.Computed!.Value.GetProperty("priceAxis").GetProperty("current").GetDouble());
+        Assert.Equal("claude-opus-4", projection.Computed!.Value.GetProperty("eventList").GetProperty("items")[0].GetProperty("meta").GetString());
+        Assert.True(_vm.GetBundledWidgets(compiled).ContainsKey("./widgets/axis.html"));
     }
 
     [Fact]
@@ -170,21 +168,21 @@ public sealed class TemplateV2BundleAndSchemaTests
     }
 
     [Fact]
-    public void Compile_Rejects_Missing_View_Or_Missing_Widget_Asset_In_ReportMd()
+    public void Compile_Rejects_Legacy_Widget_Or_Missing_Widget_Asset_In_ReportMd()
     {
-        var missingViewBundle = BuildSampleBundle("""
+        var legacyWidgetBundle = BuildSampleBundle("""
             # Bad
             ```perga-block widget
             {"use":"builtin:list","view":"doesNotExist"}
             ```
             """);
-        var ex1 = Assert.Throws<InvalidOperationException>(() => _vm.Compile(missingViewBundle));
-        Assert.Contains("doesNotExist", ex1.Message);
+        var ex1 = Assert.Throws<InvalidOperationException>(() => _vm.Compile(legacyWidgetBundle));
+        Assert.Contains("widget invalid", ex1.Message);
 
         var missingWidgetBundle = BuildSampleBundle("""
             # Bad
             ```perga-block widget
-            {"use":"./widgets/missing.html","view":"priceAxis"}
+            {"use":"./widgets/missing.html","from":"val:priceAxis"}
             ```
             """);
         var ex2 = Assert.Throws<InvalidOperationException>(() => _vm.Compile(missingWidgetBundle));
@@ -207,11 +205,11 @@ public sealed class TemplateV2BundleAndSchemaTests
         var inputs = JsonDocument.Parse("{}").RootElement;
         var init = _vm.InitData(compiled, inputs);
         var emptyKernel = JsonDocument.Parse("""{"tasks":{},"sessions":{}}""").RootElement;
-        var projection = _vm.ProjectViews(compiled, inputs, init, emptyKernel);
-
-        Assert.Empty(projection.Diagnostics);
-        if (packageName == "agents-delivery") Assert.Empty(projection.Views);
-        else Assert.NotEmpty(projection.Views);
+        var projection = _vm.EvaluateTemplateCompute(compiled, init, emptyKernel, inputs);
+        if (packageName == "agents-delivery")
+            Assert.Null(projection);
+        else
+            Assert.True(projection!.Ok, projection.Error);
     }
 
     [Fact]
@@ -260,12 +258,13 @@ public sealed class TemplateV2BundleAndSchemaTests
                         }),
                         initial: () => ({}),
                       },
-                      report: { template: "./report.md", views: { v: () => ({ items: [] }) } },
+                      report: { template: "./report.md" },
+                      compute: () => ({ v: { items: [] } }),
                     };
                   },
                 });
                 """,
-            ["report.md"] = "# Overview\n\n```perga-block widget\n{\"use\":\"builtin:list\",\"view\":\"v\"}\n```\n",
+            ["report.md"] = "# Overview\n\n```perga-block widget\n{\"use\":\"builtin:list\",\"from\":\"val:v\"}\n```\n",
         };
         var bundle = TemplateBundle.BundleHeader + JsonSerializer.Serialize(new { entry = "template.perga.js", files });
         var compiled = _vm.Compile(bundle);
@@ -450,7 +449,7 @@ public sealed class TemplateV2BundleAndSchemaTests
                 # Overview
 
                 ```perga-block widget
-                {"use":"./widgets/chart.html","view":"summary"}
+                {"use":"./widgets/chart.html","from":"val:summary"}
                 ```
                 """);
             File.WriteAllText(Path.Combine(parentBundleDir, "widgets", "chart.html"), "<div>parent-widget</div>");
@@ -460,12 +459,8 @@ public sealed class TemplateV2BundleAndSchemaTests
                   id: "bundled-parent",
                   title: "Bundled Parent",
                   plugins: [parentTag],
-                  report: {
-                    template: "./report.md",
-                    views: {
-                      summary: (data) => ({ tag: parentTag, count: data.count || 0 }),
-                    },
-                  },
+                  report: { template: "./report.md" },
+                  compute: (data) => ({ summary: { tag: parentTag, count: data.count || 0 } }),
                 });
                 """);
 
@@ -474,14 +469,15 @@ public sealed class TemplateV2BundleAndSchemaTests
             Assert.Equal(["from-parent-helper", "from-child-helper"], inheritedB.Manifest.DefaultPlugins);
             Assert.Contains("widgets/chart.html", inheritedB.Manifest.InitialReportMarkdown);
 
-            var projectedB = _vm.ProjectViews(
+            var projectedB = _vm.EvaluateTemplateCompute(
                 inheritedB,
-                JsonDocument.Parse("{}").RootElement,
                 JsonDocument.Parse("""{"count":7}""").RootElement,
-                JsonDocument.Parse("""{"tasks":{},"sessions":{}}""").RootElement);
-            Assert.Equal("from-parent-helper", projectedB.Views["summary"].GetProperty("tag").GetString());
-            Assert.Equal(7, projectedB.Views["summary"].GetProperty("count").GetInt32());
-            Assert.Contains("widgets/chart.html", projectedB.Widgets.Keys);
+                JsonDocument.Parse("""{"tasks":{},"sessions":{}}""").RootElement,
+                JsonDocument.Parse("{}").RootElement)!;
+            Assert.True(projectedB.Ok, projectedB.Error);
+            Assert.Equal("from-parent-helper", projectedB.Computed!.Value.GetProperty("summary").GetProperty("tag").GetString());
+            Assert.Equal(7, projectedB.Computed!.Value.GetProperty("summary").GetProperty("count").GetInt32());
+            Assert.Contains("widgets/chart.html", _vm.GetBundledWidgets(inheritedB).Keys);
 
             // Reload frozen snapshot with two isolated bundles
             var reloadedB = _vm.Compile(inheritedB.JsSource);

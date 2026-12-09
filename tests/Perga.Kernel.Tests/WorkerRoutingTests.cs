@@ -77,12 +77,8 @@ public sealed class WorkerRoutingTests
                         }),
                         initial: () => ({ price: 100 }),
                       },
-                      report: {
-                        template: "./report.md",
-                        views: {
-                          summary: (data) => ({ currentPrice: data.price, items: [] }),
-                        },
-                      },
+                      report: { template: "./report.md" },
+                      compute: (data) => ({ summary: { currentPrice: data.price, items: [] } }),
                       tasks: {
                         routing: [
                           { when: { role: "review" }, provider: "codex", model: inputs.reviewModel, access: "read_only", enforce: true },
@@ -92,7 +88,7 @@ public sealed class WorkerRoutingTests
                   },
                 });
                 """,
-            ["report.md"] = "# Target\n\nTarget prose.\n\n# Live\n\n```perga-block widget\n{\"use\":\"builtin:list\",\"view\":\"summary\"}\n```\n",
+            ["report.md"] = "# Target\n\nTarget prose.\n\n# Live\n\n```perga-block widget\n{\"use\":\"builtin:list\",\"from\":\"val:summary\"}\n```\n",
         };
         var bundleSource = Perga.PolicyVm.TemplateBundle.BundleHeader
             + System.Text.Json.JsonSerializer.Serialize(new { entry = "template.perga.js", files });
@@ -131,9 +127,9 @@ public sealed class WorkerRoutingTests
 
         var views = await ctx.Kernel.GetTrackViewsAsync(track.Track.Id);
         Assert.Equal(1, views.DataRev);
-        Assert.Equal(148.5, views.Views["summary"].GetProperty("currentPrice").GetDouble());
+        Assert.Equal(148.5, views.Computed!.Value.GetProperty("summary").GetProperty("currentPrice").GetDouble());
 
-        // 3b. MCP perga_report_read automatically includes projected templateViews for widget tracks
+        // 3b. MCP report_read includes computed values
         var leadSession = Assert.Single(track.Sessions, s => s.IsLead);
         var mcpReport = await KernelMcpDispatcher.ExecuteGuardedAsync(
             ctx.Kernel,
@@ -141,7 +137,7 @@ public sealed class WorkerRoutingTests
             KernelMcpToolNames.ReportRead,
             TestJson.Parse("""{"format":"full"}"""),
             CancellationToken.None);
-        Assert.Equal(148.5, mcpReport.GetProperty("templateViews").GetProperty("summary").GetProperty("currentPrice").GetDouble());
+        Assert.Equal(148.5, mcpReport.GetProperty("computed").GetProperty("summary").GetProperty("currentPrice").GetDouble());
 
         // 4. Closed track rejects PatchTrackDataAsync with Conflict
         await ctx.Kernel.CloseTrackAsync(track.Track.Id, leadSession.Id);

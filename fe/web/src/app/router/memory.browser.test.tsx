@@ -59,8 +59,8 @@ const longKey = 'review-' + 'x'.repeat(57);
 
 function renderMemory(initial = '/area/project-area/memory') {
   const report = fixtureWidgetReport([
-    { title: 'Always Pinned', use: 'builtin:memory', view: 'pinned' },
-    { title: 'Notes & Topics', use: 'builtin:memory', view: 'topics' },
+    { title: 'Always Pinned', use: 'builtin:memory', id: 'pinned' },
+    { title: 'Notes & Topics', use: 'builtin:memory', id: 'topics' },
   ]);
   let updated = false;
   const fixture = renderDailyFixture({ initial, reply: request => {
@@ -88,7 +88,7 @@ function renderMemory(initial = '/area/project-area/memory') {
     }
     if (request.path === `/api/v1/tracks/${trackId}/views`) {
       const meta = { summary: 'Separate summary', sources: ['Review handbook'], updatedAtMs };
-      return sessionReply({ templateId: 'memory', views: {
+      return sessionReply({ templateId: 'memory', computed: {
         pinned: { kind: 'pinned', entries: [
           { ...meta, ref: `${scope}/releases`, title: 'Release checklist', body: '## Subheading\n\nRun **smoke tests** before tagging.' },
           { ...meta, ref: `${scope}/runbook`, title: 'Runbook', summary: 'Follow all steps in the runbook.',
@@ -314,7 +314,7 @@ it('switches provider on an empty Memory session before the first input', async 
   const bootstrap = fixtureBootstrap(['codex', 'claude'], ['gpt-5']);
   bootstrap.providers[1] = { ...bootstrap.providers[1], models: ['sonnet'] };
   const report = fixtureWidgetReport([
-    { title: 'Always Pinned', use: 'builtin:memory', view: 'pinned' },
+    { title: 'Always Pinned', use: 'builtin:memory', id: 'pinned' },
   ]);
   let lead = fixtureSession('ses_global', 'trk_global', { isLead: true, title: 'Lead', provider: 'codex' });
   const { requests } = renderDailyFixture({
@@ -330,7 +330,7 @@ it('switches provider on an empty Memory session before the first input', async 
         }), [lead], report));
       }
       if (request.path === '/api/v1/tracks/trk_global/views') {
-        return sessionReply({ templateId: 'memory', views: { pinned: { kind: 'pinned', entries: [] } }, widgets: {}, flow: { rev: 0, nodes: [], archived: [] } });
+        return sessionReply({ templateId: 'memory', computed: { pinned: { kind: 'pinned', entries: [] } }, widgets: {}, flow: { rev: 0, nodes: [], archived: [] } });
       }
       if (request.path.startsWith('/api/v1/sessions/ses_global/items?')) {
         return sessionReply(sessionPage(lead, []));

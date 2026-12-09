@@ -25,7 +25,6 @@ public sealed record TemplateViewDiagnostic(
 
 public sealed record TemplateViewsProjection(
     string TemplateId,
-    IReadOnlyDictionary<string, JsonElement> Views,
     IReadOnlyDictionary<string, string> Widgets,
     IReadOnlyList<TemplateViewDiagnostic> Diagnostics,
     long DataRev = 0,
@@ -57,14 +56,17 @@ public sealed record CompiledTemplateManifest(
     string? Extends = null,
     bool HasHeaderView = false,
     string InitialReportMarkdown = "",
-    IReadOnlyList<string>? ViewNames = null,
+    bool HasCompute = false,
     bool HasBefore = false);
 
 public sealed record CompiledPolicy(
     string TemplateId,
     string JsSource,
     CompiledTemplateManifest Manifest,
-    IReadOnlySet<string>? WidgetAssets = null);
+    IReadOnlySet<string>? WidgetAssets = null)
+{
+    internal bool AllowLegacyViews { get; init; }
+}
 
 public sealed record PolicyTurnPreparation(string? Context, GuardDecision Decision);
 
@@ -105,6 +107,7 @@ public sealed record PolicyTaskRoute(string? Provider, string? Model, string? De
 public interface IPolicyVm
 {
     CompiledPolicy Compile(string jsModuleSource);
+    internal CompiledPolicy CompilePersistedSnapshot(string source) => Compile(source);
     GuardDecision Before(CompiledPolicy policy, string action, string trackId, JsonElement payload, JsonElement inputs, JsonElement data, PolicySessionContext? session = null);
     TemplateHeaderView? EvaluateHeaderView(CompiledPolicy policy, PolicyHeaderViewContext ctx, JsonElement data) =>
         EvaluateHeaderViewWithDiagnostic(policy, ctx, data).View;
@@ -115,8 +118,6 @@ public interface IPolicyVm
     PolicyTaskRoute RouteTaskDispatch(CompiledPolicy policy, string? role, string? access, string? provider, string? model, JsonElement inputs);
     IReadOnlyList<PolicyTaskRoute> ResolveRoutingTargets(CompiledPolicy policy, JsonElement inputs);
     IReadOnlyList<Perga.Contracts.FlowNodeSpecDto> ResolveFlow(CompiledPolicy policy, JsonElement inputs);
-    IReadOnlyList<string> ResolveViewNames(CompiledPolicy policy, JsonElement inputs) =>
-        policy.Manifest.ViewNames ?? [];
     void ValidateInputs(CompiledPolicy policy, JsonElement inputs);
     string InterpolateInputs(CompiledPolicy policy, string text, JsonElement inputs);
     ComputeEvaluationResult EvaluateCompute(string jsModuleSource, JsonElement data, JsonElement kernelSnapshot,
@@ -132,11 +133,12 @@ public interface IPolicyVm
         string nowIso,
         string source,
         Perga.Contracts.FlowDataIntoSpecDto? into = null);
-    TemplateViewsProjection ProjectViews(
-        CompiledPolicy policy,
-        JsonElement inputs,
-        JsonElement currentData,
-        JsonElement kernelSnapshot,
-        IReadOnlySet<string>? viewNames = null,
-        JsonElement refs = default);
+    ComputeEvaluationResult? EvaluateTemplateCompute(
+        CompiledPolicy policy, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs,
+        JsonElement refs = default, CancellationToken ct = default);
+    internal ComputeEvaluationResult? EvaluateMemoryCompute(
+        CompiledPolicy policy, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs,
+        JsonElement refs = default, CancellationToken ct = default) =>
+        EvaluateTemplateCompute(policy, data, kernelSnapshot, inputs, refs, ct);
+    IReadOnlyDictionary<string, string> GetBundledWidgets(CompiledPolicy policy);
 }

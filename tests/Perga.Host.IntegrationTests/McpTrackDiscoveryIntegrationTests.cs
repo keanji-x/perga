@@ -68,14 +68,14 @@ public sealed class McpTrackDiscoveryIntegrationTests
         kernel.Templates.RegisterTemplate("""
             export default defineTemplate({
               id: 'snapshot-widget', title: 'Snapshot widget',
-              report: { views: { summary: (_, kernel) => ({ trackId: kernel.trackId }) } }
+              compute: (_, kernel) => ({ summary: { trackId: kernel.trackId } })
             });
             """);
         var target = (await kernel.CreateTrackAsync(new CreateTrackRequest(
             callerTrack.AreaId, Cwd: host.DataDir, TemplateId: "snapshot-widget"))).Track;
         await kernel.WaitForTrackIdleAsync(target.Id);
         var initial = await kernel.ReadReportAsync(target.Id, target.LeadSessionId);
-        using var payload = JsonDocument.Parse("""{"use":"builtin:list","view":"summary"}""");
+        using var payload = JsonDocument.Parse("""{"use":"builtin:list","from":"val:summary"}""");
         await kernel.CommitReportAsync(target.Id, target.LeadSessionId!, new ReportCommitRequest(
             initial.Anchor, [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null, payload.RootElement)]));
         await kernel.Actors.RemoveAndDisposeAsync(target.Id);
@@ -103,7 +103,7 @@ public sealed class McpTrackDiscoveryIntegrationTests
         var before = await version.ExecuteScalarAsync();
 
         var result = await CallAsync(host, token, KernelMcpToolNames.ReportRead, new { trackId = target.Id, format = "full" });
-        Assert.Equal(target.Id, result.GetProperty("templateViews").GetProperty("summary").GetProperty("trackId").GetString());
+        Assert.Equal(target.Id, result.GetProperty("computed").GetProperty("summary").GetProperty("trackId").GetString());
         Assert.False(result.TryGetProperty("anchor", out _));
         Assert.False(result.TryGetProperty("tasks", out _));
         Assert.False(kernel.Actors.IsTrackActiveInMemory(target.Id));

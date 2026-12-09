@@ -224,11 +224,11 @@ public sealed partial class MemoryIntegrationTests
         Assert.Equal("0", Metric(globalTrack, "Entries"));
         var initial = await ReadTrackAsync(host, local, ct);
         Assert.Equal("memory", initial.GetProperty("track").GetProperty("templateId").GetString());
-        Assert.Equal([("builtin:memory", "pinned"), ("builtin:memory", "topics")],
+        Assert.Equal([("builtin:memory", "val:pinned"), ("builtin:memory", "val:topics")],
             initial.GetProperty("report").GetProperty("blocks").EnumerateArray()
             .Where(block => block.GetProperty("kind").GetString() == "widget")
             .Select(block => block.GetProperty("payload"))
-            .Select(payload => (payload.GetProperty("use").GetString(), payload.GetProperty("view").GetString())));
+            .Select(payload => (payload.GetProperty("use").GetString(), payload.GetProperty("from").GetString())));
         Assert.Equal("0 B / 1.2 KB", Metric(initial.GetProperty("track"), "Pinned"));
         Assert.True(!initial.GetProperty("track").GetProperty("templateHeaderView").TryGetProperty("rules", out var rules)
             || rules.ValueKind == JsonValueKind.Null || rules.GetArrayLength() == 0);
@@ -240,7 +240,7 @@ public sealed partial class MemoryIntegrationTests
         var globalViews = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{global.TrackId}/views", ct);
         Assert.Empty(globalViews.GetProperty("widgets").EnumerateObject());
         Assert.Empty(globalViews.GetProperty("diagnostics").EnumerateArray());
-        var manualNote = globalViews.GetProperty("views").GetProperty("topics").GetProperty("entries")[0];
+        var manualNote = globalViews.GetProperty("computed").GetProperty("topics").GetProperty("entries")[0];
         Assert.Equal("global/manual", manualNote.GetProperty("ref").GetString());
         Assert.False(manualNote.TryGetProperty("repeatedSummary", out _));
 
@@ -258,7 +258,7 @@ public sealed partial class MemoryIntegrationTests
 
         var uri = $"/api/v1/tracks/{local.TrackId}";
         var views = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(uri + "/views", ct);
-        Assert.Equal("Use the runbook.", views.GetProperty("views").GetProperty("pinned").GetProperty("entries")[0].GetProperty("body").GetString());
+        Assert.Equal("Use the runbook.", views.GetProperty("computed").GetProperty("pinned").GetProperty("entries")[0].GetProperty("body").GetString());
         var commit = await Assert.ThrowsAsync<KernelException>(() => KernelMcpDispatcher.ExecuteGuardedAsync(
             kernel, lead, KernelMcpToolNames.ReportCommit, JsonSerializer.SerializeToElement(new
             {
@@ -281,7 +281,7 @@ public sealed partial class MemoryIntegrationTests
         Assert.Equal("0", Metric(after, "Entries"));
         Assert.Empty(after.GetProperty("data").GetProperty("entries").EnumerateArray());
         views = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(uri + "/views", ct);
-        Assert.Empty(views.GetProperty("views").GetProperty("pinned").GetProperty("entries").EnumerateArray());
+        Assert.Empty(views.GetProperty("computed").GetProperty("pinned").GetProperty("entries").EnumerateArray());
 
         foreach (var binding in new[] { global, local })
         {
@@ -299,7 +299,7 @@ public sealed partial class MemoryIntegrationTests
     }
 
     [Fact]
-    public async Task MemoryComputeUsesDurableFactsWhileTemplateViewsServeEntryBodies()
+    public async Task MemoryProjectionKeepsFactsSeparateFromComputedEntryBodies()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
@@ -334,12 +334,14 @@ public sealed partial class MemoryIntegrationTests
             Assert.False(result.GetProperty("data").TryGetProperty("entries", out _));
         }
 
-        var entry = Assert.Single(views.GetProperty("views").GetProperty("topics").GetProperty("entries").EnumerateArray());
+        var entry = Assert.Single(views.GetProperty("computed").GetProperty("topics").GetProperty("entries").EnumerateArray());
         Assert.Equal(body, entry.GetProperty("body").GetString());
     }
 
-    [Fact]
-    public async Task MemoryWidgetViewsPreserveAllPinnedAndTopicEntriesAndFullBodies()
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(950)]
+    public async Task MemoryWidgetsPreserveAllPinnedAndTopicEntriesAndFullBodies(int entriesPerView)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
@@ -347,7 +349,6 @@ public sealed partial class MemoryIntegrationTests
         var planner = await EnsureAsync(host, "/global/track", ct);
         var directory = Directory.CreateDirectory(Path.Combine(host.DataDir, "memory", "global"));
         var longBody = new string('λ', 3100) + "\n\nThe end of the full note.";
-        const int entriesPerView = 1_000;
         foreach (var (prefix, pinned) in new[] { ("pinned", "true"), ("topic", "false") })
         {
             // Hand-written files are readable even beyond the Planner's pinned write budget.
@@ -363,7 +364,7 @@ public sealed partial class MemoryIntegrationTests
         Assert.Empty(projection.GetProperty("diagnostics").EnumerateArray());
         foreach (var (kind, prefix) in new[] { ("pinned", "pinned"), ("topics", "topic") })
         {
-            var view = projection.GetProperty("views").GetProperty(kind);
+            var view = projection.GetProperty("computed").GetProperty(kind);
             Assert.Equal(kind, view.GetProperty("kind").GetString());
             var entries = view.GetProperty("entries");
             Assert.Equal(entriesPerView, entries.GetArrayLength());
@@ -377,6 +378,33 @@ public sealed partial class MemoryIntegrationTests
             Assert.Equal("Team handbook", longEntry.GetProperty("sources")[0].GetString());
             Assert.True(longEntry.GetProperty("updatedAtMs").GetInt64() > 0);
             Assert.False(longEntry.TryGetProperty("repeatedSummary", out _));
+        }
+    }
+
+    [Fact]
+    public async Task MemoryProjectionPreservesBodiesAboveTheAggregateComputeStringBudget()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var host = new PergaHostTestCluster(configureHostOptions: options => options.TemplatesDirectory = "");
+        var planner = await EnsureAsync(host, "/global/track", ct);
+        var directory = Directory.CreateDirectory(Path.Combine(host.DataDir, "memory", "global"));
+        var body = new string('a', 14_999) + ".";
+        for (var i = 0; i < 75; i++)
+        {
+            var pinned = i < 5 ? "true" : "false";
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, $"entry-{i}.md"),
+                $"---\ntitle: Entry {i}\npinned: {pinned}\n---\n{body}", ct);
+        }
+
+        var projection = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{planner.TrackId}/views", ct);
+        Assert.Empty(projection.GetProperty("diagnostics").EnumerateArray());
+        var computed = projection.GetProperty("computed");
+        foreach (var (key, count) in new[] { ("pinned", 5), ("topics", 70) })
+        {
+            var entries = computed.GetProperty(key).GetProperty("entries");
+            Assert.Equal(count, entries.GetArrayLength());
+            Assert.All(entries.EnumerateArray(), entry => Assert.Equal(body, entry.GetProperty("body").GetString()));
         }
     }
 
@@ -404,7 +432,7 @@ public sealed partial class MemoryIntegrationTests
     }
 
     [Fact]
-    public async Task EnsureUpgradesPersistedMemoryWidgetsInPlace()
+    public async Task EnsureProjectsLegacyMemoryWidgetsWithoutRewritingTheReport()
     {
         await using var host = new PergaHostTestCluster();
         var oldReport = new ReportDocEngine().Parse("""
@@ -417,7 +445,7 @@ public sealed partial class MemoryIntegrationTests
             # Notes & Topics
 
             ```perga-block widget
-            {"use":"./widgets/entries.html","view":"topics"}
+            {"use":"builtin:memory","view":"topics"}
             ```
 
             Keep this prose.
@@ -434,17 +462,24 @@ public sealed partial class MemoryIntegrationTests
 
         var store = host.Services.GetRequiredService<ITrackStore>();
         var persisted = (await store.LoadTrackAggregateAsync(trackId, default))!.Report;
-        Assert.Equal(3, persisted.DocRev);
-        Assert.Equal(oldReport.Summary, persisted.Summary);
-        Assert.Equal(oldReport.Blocks.Select(block => block.Id), persisted.Blocks.Select(block => block.Id));
-        foreach (var (old, current) in oldReport.Blocks.Zip(persisted.Blocks))
+        Assert.Equal(oldReport.DocRev, persisted.DocRev);
+        Assert.All(oldReport.Blocks.Zip(persisted.Blocks), pair => Assert.True(pair.First.HasSameContentAs(pair.Second)));
+
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var report = await kernel.ReadReportAsync(trackId);
+        Assert.Equal(oldReport.DocRev, report.DocRev);
+        Assert.Equal(oldReport.Summary, report.Summary);
+        Assert.Equal(oldReport.Blocks.Select(block => block.Id), report.Blocks.Select(block => block.Id));
+        foreach (var (old, current) in oldReport.Blocks.Zip(report.Blocks))
         {
-            if (old.Payload is { } payload && payload.GetProperty("use").GetString() == "./widgets/entries.html")
+            if (old.Payload is { } payload && payload.GetProperty("use").GetString() is "./widgets/entries.html" or "builtin:memory")
             {
                 var expected = JsonObject.Create(payload)!;
                 expected["use"] = "builtin:memory";
+                expected.Remove("view");
+                expected["from"] = $"val:{payload.GetProperty("view").GetString()}";
                 Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(expected), current.Payload!.Value));
-                Assert.Equal(old.Rev + 1, current.Rev);
+                Assert.Equal(old.Rev, current.Rev);
                 Assert.Equal(old.SectionH1, current.SectionH1);
             }
             else
@@ -454,9 +489,6 @@ public sealed partial class MemoryIntegrationTests
             }
         }
 
-        var kernel = host.Services.GetRequiredService<IPergaKernel>();
-        var report = await kernel.ReadReportAsync(trackId);
-        Assert.Equal(persisted.DocRev, report.DocRev);
         Assert.Empty(report.Diagnostics!);
     }
 
@@ -491,7 +523,7 @@ public sealed partial class MemoryIntegrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DirectMemoryTrackReadsUpgradeTheFrozenReportAndViews(bool viewsFirst)
+    public async Task DirectMemoryTrackReadsProjectLegacyWidgetsAndCurrentMemory(bool viewsFirst)
     {
         await using var host = new PergaHostTestCluster();
         const string legacyReport = """
@@ -520,12 +552,13 @@ public sealed partial class MemoryIntegrationTests
         var track = viewsFirst ? await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(path) : first;
         var views = viewsFirst ? first : await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(path + "/views");
         var upgraded = track.GetProperty("report");
-        Assert.Equal(3, upgraded.GetProperty("docRev").GetInt32());
+        Assert.Equal(report.DocRev, upgraded.GetProperty("docRev").GetInt32());
         var widget = Assert.Single(upgraded.GetProperty("blocks").EnumerateArray(),
             block => block.GetProperty("kind").GetString() == "widget");
         Assert.Equal(Assert.Single(report.Blocks, block => block.Kind == ReportBlockKind.Widget).Id, widget.GetProperty("id").GetString());
         Assert.Equal("builtin:memory", widget.GetProperty("payload").GetProperty("use").GetString());
-        Assert.Equal("pinned", views.GetProperty("views").GetProperty("pinned").GetProperty("kind").GetString());
+        Assert.Equal("val:pinned", widget.GetProperty("payload").GetProperty("from").GetString());
+        Assert.Equal("pinned", views.GetProperty("computed").GetProperty("pinned").GetProperty("kind").GetString());
         Assert.Empty(views.GetProperty("widgets").EnumerateObject());
         Assert.Empty(views.GetProperty("diagnostics").EnumerateArray());
     }
@@ -546,7 +579,7 @@ public sealed partial class MemoryIntegrationTests
             KernelMcpDispatcher.ExecuteGuardedAsync(kernel, caller, KernelMcpToolNames.ReportCommit,
                 JsonSerializer.SerializeToElement(new
                 {
-                    ops = new[] { new { op = "upsert", blockKind = "widget", payload = new { use = "builtin:memory", view = "pinned" } } }
+                    ops = new[] { new { op = "upsert", blockKind = "widget", payload = new { use = "builtin:memory", from = "val:pinned" } } }
                 })));
         Assert.Equal(KernelErrorCode.InvalidArgument, error.Code);
         Assert.Contains("reserved for the Memory template", error.Message);
@@ -613,7 +646,8 @@ public sealed partial class MemoryIntegrationTests
             JsonSerializer.SerializeToElement(new { trackId = binding.TrackId }), ct);
         foreach (var response in new[] { report, snapshot })
         {
-            Assert.False(response.TryGetProperty("templateViews", out _));
+            Assert.False(response.TryGetProperty("computed", out _));
+            Assert.False(response.TryGetProperty("data", out _));
             AssertOmitted(response);
             Assert.DoesNotContain("\"sources\"", response.GetRawText());
         }
@@ -639,7 +673,7 @@ public sealed partial class MemoryIntegrationTests
         async Task<JsonElement> ReadView()
         {
             var projection = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>($"/api/v1/tracks/{binding.TrackId}/views", ct);
-            return Assert.Single(projection.GetProperty("views").GetProperty("topics").GetProperty("entries").EnumerateArray());
+            return Assert.Single(projection.GetProperty("computed").GetProperty("topics").GetProperty("entries").EnumerateArray());
         }
 
         static void AssertOmitted(JsonElement result)

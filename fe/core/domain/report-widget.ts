@@ -4,8 +4,8 @@ import {
   builtinMetricsViewSchema,
   builtinScaleViewSchema,
   editorialItemSchema,
-  builtinTableViewSchema,
   isWellFormed,
+  builtinTableViewSchema,
   max2048CodePoints,
   rejectPrototypeField,
   tableColumnSchema,
@@ -18,11 +18,6 @@ export { builtinTableViewSchema } from './report-editorial.js';
 export const WIDGET_MIN_HEIGHT = 48;
 export const WIDGET_MAX_HEIGHT = 2400;
 const INLINE_WIDGET_USES = Object.freeze(['builtin:metrics', 'builtin:scale', 'builtin:table', 'builtin:list'] as const);
-
-const identifierSchema = z.string().refine(
-  (value) => /[^\p{White_Space}]/u.test(value) && isWellFormed(value) && Array.from(value).length <= 2048,
-  'Expected a non-empty identifier with valid Unicode',
-);
 
 export const builtinListViewSchema = z.strictObject({
   items: z.array(z.preprocess(rejectPrototypeField, editorialItemSchema)).max(100),
@@ -43,26 +38,32 @@ const widgetPresentationSchema = z.strictObject({
   height: z.number().min(WIDGET_MIN_HEIGHT).max(WIDGET_MAX_HEIGHT).nullish(),
 });
 
-const projectedWidgetSchema = z.strictObject({
-  ...widgetPresentationSchema.shape,
-  use: identifierSchema,
-  /** Key declared by the active template, or `flow` for the native flow projection. */
-  view: identifierSchema,
-  data: z.never().optional(),
-}).superRefine(({ use, view }, ctx) => {
-  if (use === 'builtin:flow') {
-    if (view !== 'flow') ctx.addIssue({ code: 'custom', path: ['view'], message: 'Expected view flow' });
-  } else if (use === 'builtin:memory') {
-    if (view !== 'pinned' && view !== 'topics') {
-      ctx.addIssue({ code: 'custom', path: ['view'], message: 'Expected view pinned or topics' });
-    }
-  } else if (!INLINE_WIDGET_USES.some((builtin) => builtin === use) && !isHtmlWidget(use)) {
-    ctx.addIssue({ code: 'custom', path: ['use'], message: 'Expected a supported built-in or ./widgets/*.html' });
-  }
-});
-
 const valueBindingSchema = z.string().refine((binding) => parseReportValueBinding(binding) !== null,
   'Expected a safe val:, data:, or ref: path of at most 256 characters');
+
+const flowWidgetSchema = z.strictObject({
+  ...widgetPresentationSchema.shape,
+  use: z.literal('builtin:flow'),
+});
+
+const boundWidgetSchema = z.union([
+  z.strictObject({
+    ...widgetPresentationSchema.shape,
+    use: z.enum(INLINE_WIDGET_USES),
+    from: valueBindingSchema,
+  }),
+  z.strictObject({
+    ...widgetPresentationSchema.shape,
+    use: z.literal('builtin:memory'),
+    from: z.enum(['val:pinned', 'val:topics']),
+  }),
+  z.strictObject({
+    ...widgetPresentationSchema.shape,
+    use: z.templateLiteral(['./widgets/', z.string()]).refine((use) =>
+      isWellFormed(use) && Array.from(use).length <= 2048 && isHtmlWidget(use), 'Expected a ./widgets/*.html path'),
+    from: valueBindingSchema,
+  }),
+]);
 
 const declarativeColumnSchema = z.preprocess(rejectPrototypeField, z.strictObject({
   ...tableColumnSchema.shape,
@@ -84,8 +85,6 @@ const declarativeTablePayloadSchema = z.strictObject({
   from: valueBindingSchema,
   columns: z.array(declarativeColumnSchema).min(1).max(12),
   summary: summaryCellsSchema.optional(),
-  view: z.never().optional(),
-  data: z.never().optional(),
 }).superRefine(({ columns, summary }, ctx) => {
   const keys = new Set(columns.map(({ key }) => key));
   if (keys.size !== columns.length) {
@@ -108,7 +107,6 @@ function inlineWidget<const Use extends (typeof INLINE_WIDGET_USES)[number], Dat
     ...widgetPresentationSchema.shape,
     use: z.literal(use),
     data,
-    view: z.never().optional(),
   });
 }
 
@@ -121,7 +119,7 @@ const inlineWidgetSchema = z.discriminatedUnion('use', [
 
 export const widgetBlockPayloadSchema = z.preprocess(
   rejectPrototypeField,
-  z.union([projectedWidgetSchema, inlineWidgetSchema, declarativeTablePayloadSchema]),
+  z.union([flowWidgetSchema, boundWidgetSchema, inlineWidgetSchema, declarativeTablePayloadSchema]),
 );
 
 export type WidgetBlockPayload = z.infer<typeof widgetBlockPayloadSchema>;
@@ -133,7 +131,6 @@ export const templateViewDiagnosticSchema = z.object({
 
 export const templateViewsProjectionSchema = z.object({
   templateId: z.string().default(''),
-  views: z.record(z.string(), z.unknown()).default({}),
   widgets: z.record(z.string(), z.string()).default({}),
   dataRev: z.number().int().nonnegative().default(0),
   data: z.unknown().optional(),

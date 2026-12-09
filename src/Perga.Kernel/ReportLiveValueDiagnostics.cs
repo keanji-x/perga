@@ -20,11 +20,11 @@ internal static partial class ReportLiveValueDiagnostics
         };
     }
 
-    internal static void CollectTable(string blockId, JsonElement payload, List<Binding> bindings)
+    internal static void CollectWidget(string blockId, JsonElement payload, List<Binding> bindings)
     {
         if (!payload.TryGetProperty("from", out var from))
             return;
-        bindings.Add(new(blockId, from.GetString()!, IsLink: false, RequiresArray: true));
+        bindings.Add(new(blockId, from.GetString()!, IsLink: false, RequiresArray: payload.TryGetProperty("columns", out _)));
         if (!payload.TryGetProperty("summary", out var summary))
             return;
         foreach (var cell in summary.EnumerateObject())
@@ -130,6 +130,7 @@ internal static partial class ReportLiveValueDiagnostics
         List<ReportDiagnosticDto> diagnostics, List<Binding> bindings, JsonElement data, TemplateViewsProjection? projection)
     {
         var computeError = projection?.Diagnostics.FirstOrDefault(item => item.View == "$compute")?.Message;
+        var templateError = projection?.Diagnostics.FirstOrDefault(item => item.View == "$template_compute")?.Message;
         var emitted = new HashSet<(string BlockId, string Code, string Destination)>();
         foreach (var binding in bindings)
         {
@@ -140,7 +141,10 @@ internal static partial class ReportLiveValueDiagnostics
             var queryStart = binding.IsLink ? reference.IndexOf('?') : -1;
             var path = queryStart >= 0 ? reference[..queryStart] : reference;
             var query = queryStart >= 0 ? reference[queryStart..] : string.Empty;
-            if (!DataPath.TryParseReadablePath(path, out var keys) ||
+            var validPath = binding.IsLink
+                ? DataPath.TryParseReadablePath(path, out var keys)
+                : WidgetPayloadValidator.TryParseBindingPath(root, path, out keys);
+            if (!validPath ||
                 (binding.IsLink && (destination.Contains('#') || (queryStart >= 0 && !HasValidQuery(query[1..])))))
             {
                 if (emitted.Add((binding.BlockId, "invalid_live_value", destination)))
@@ -148,13 +152,13 @@ internal static partial class ReportLiveValueDiagnostics
                 continue;
             }
 
-            var problem = Resolve(data, projection, root, keys, path, binding.RequiresArray, computeError);
+            var problem = Resolve(data, projection, root, keys, path, binding.RequiresArray, computeError, templateError);
             if (problem is null || !emitted.Add((binding.BlockId, "unresolved_live_value", destination)))
                 continue;
 
             var slashPath = path.Replace('.', '/');
             if (slashPath != path && DataPath.TryParseReadablePath(slashPath, out var slashKeys) &&
-                Resolve(data, projection, root, slashKeys, slashPath, binding.RequiresArray, computeError) is null)
+                Resolve(data, projection, root, slashKeys, slashPath, binding.RequiresArray, computeError, templateError) is null)
                 problem += $" Paths use '/' separators. Did you mean '{destination[..prefixLength]}{slashPath}{query}'?";
             diagnostics.Add(new("warning", "unresolved_live_value", $"Could not resolve '{destination}'. {problem}", binding.BlockId));
         }
@@ -179,10 +183,8 @@ internal static partial class ReportLiveValueDiagnostics
 
     private static string? Resolve(
         JsonElement data, TemplateViewsProjection? projection, string root, string[] keys, string path, bool requiresArray,
-        string? computeError)
+        string? computeError, string? templateError)
     {
-        if (root == "val" && computeError is not null)
-            return computeError;
         if (root == "ref")
         {
             var mount = projection?.Mounts?.FirstOrDefault(item => item.Name == keys[0]);
@@ -194,7 +196,7 @@ internal static partial class ReportLiveValueDiagnostics
 
         var source = root switch { "val" => projection?.Computed, "ref" => projection?.Refs, _ => data };
         if (source is not { } snapshot || !TrackMountProjection.TryResolvePath(snapshot, keys, out var value))
-            return $"Value not found at {root}:{path}.";
+            return (root == "val" ? computeError ?? templateError : null) ?? $"Value not found at {root}:{path}.";
         return requiresArray && value.ValueKind != JsonValueKind.Array ? $"Expected an array at {root}:{path}." : null;
     }
 }

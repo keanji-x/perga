@@ -5,6 +5,7 @@ using Perga.Contracts;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
 using Perga.Kernel.Tests.Fakes;
+using Perga.PolicyVm;
 using Perga.ReportDoc;
 
 namespace Perga.Kernel.Tests;
@@ -161,13 +162,14 @@ public sealed class TemplateBindingToolsTests
         var folder = Directory.CreateDirectory(Path.Combine(track.Track.Cwd, "tmp_local_pkg"));
         const string markdown = "Report from sibling Markdown";
         await File.WriteAllTextAsync(Path.Combine(folder.FullName, "report.md"), markdown);
-        await File.WriteAllTextAsync(Path.Combine(folder.FullName, "views.js"), "export const rows = () => ({ count: 3 });");
+        await File.WriteAllTextAsync(Path.Combine(folder.FullName, "compute.js"), "export const compute = () => ({ rows: { count: 3 } });");
         var jsEntry = templateId == "local-js" ? entry : "template.perga.js";
         await File.WriteAllTextAsync(Path.Combine(folder.FullName, jsEntry), """
-            import { rows } from './views.js';
+            import { compute } from './compute.js';
             export default defineTemplate({
               id: 'local-js', title: 'Local JS',
-              report: { template: './report.md', views: { rows } }
+              report: { template: './report.md' },
+              compute
             });
             """);
         await File.WriteAllTextAsync(Path.Combine(folder.FullName, "template.perga.json"),
@@ -179,7 +181,7 @@ public sealed class TemplateBindingToolsTests
         if (templateId == "local-js")
         {
             var views = await ctx.Kernel.GetTrackViewsAsync(track.Track.Id);
-            Assert.Equal(3, views.Views["rows"].GetProperty("count").GetInt32());
+            Assert.Equal(3, views.Computed!.Value.GetProperty("rows").GetProperty("count").GetInt32());
         }
     }
 
@@ -507,78 +509,74 @@ public sealed class TemplateBindingToolsTests
     }
 
     [Fact]
-    public async Task ReportValidatesNewWidgetsAndTemplateClearWarnsAboutInvalidatedViews()
+    public async Task ReportValidatesNewWidgetsAndTemplateClearWarnsAboutMissingAssets()
     {
         await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
         var (_, track) = await ctx.CreateDefaultTrackAsync();
-        await Call(ctx, track, KernelMcpToolNames.TrackSet, new
+        var source = TemplateBundle.PackFiles(new Dictionary<string, string>
         {
-            source = """
-                export default defineTemplate({
-                  id: 'widget-test', title: 'Widgets',
-                  report: { views: { rows: () => ({ items: [] }) } }
-                });
-                """
-        });
+            ["template.perga.js"] = "export default defineTemplate({ id: 'widget-test', title: 'Widgets' });",
+            ["widgets/chart.html"] = "<p>Chart</p>"
+        }, "template.perga.js", "widget-test");
+        await Call(ctx, track, KernelMcpToolNames.TrackSet, new { source });
         var read = await ctx.Kernel.ReadReportAsync(track.Track.Id);
         var malformed = await Assert.ThrowsAsync<KernelException>(() =>
             ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(read.Anchor,
                 [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null,
-                    TestJson.Parse("""{"use":"builtin:list","view":"rows","height":2401}"""))])));
+                    TestJson.Parse("""{"use":"builtin:list","from":"val:rows","height":2401}"""))])));
         Assert.Equal(KernelErrorCode.InvalidArgument, malformed.Code);
         Assert.Equal(read.DocRev, (await ctx.Kernel.ReadReportAsync(track.Track.Id)).DocRev);
 
         var missingAsset = await Assert.ThrowsAsync<KernelException>(() =>
             ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(read.Anchor,
                 [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null,
-                    TestJson.Parse("""{"use":"./widgets/missing.html","view":"rows"}"""))])));
+                    TestJson.Parse("""{"use":"./widgets/missing.html","from":"val:rows"}"""))])));
         Assert.Equal(KernelErrorCode.InvalidArgument, missingAsset.Code);
         Assert.Contains("missing", missingAsset.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(read.DocRev, (await ctx.Kernel.ReadReportAsync(track.Track.Id)).DocRev);
 
-        var unknownView = await Assert.ThrowsAsync<KernelException>(() =>
+        var legacyWidget = await Assert.ThrowsAsync<KernelException>(() =>
             ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(read.Anchor,
                 [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null,
                     TestJson.Parse("""{"use":"builtin:list","view":"nonexistent"}"""))])));
-        Assert.Equal(KernelErrorCode.InvalidArgument, unknownView.Code);
+        Assert.Equal(KernelErrorCode.InvalidArgument, legacyWidget.Code);
         Assert.Equal(read.DocRev, (await ctx.Kernel.ReadReportAsync(track.Track.Id)).DocRev);
 
         var result = await ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(read.Anchor,
-            [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null, TestJson.Parse("""{"use":"builtin:list","view":"rows"}"""))]));
-        Assert.Empty(result.Diagnostics);
+            [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null, TestJson.Parse("""{"use":"./widgets/chart.html","from":"val:future"}"""))]));
+        Assert.Equal("unresolved_live_value", Assert.Single(result.Diagnostics).Code);
         var widgetBlockId = Assert.Single(result.Blocks).Id;
 
         var clearPreview = await Call(ctx, track, KernelMcpToolNames.TrackSet, new { clear = true, dryRun = true });
         var warnings = clearPreview.GetProperty("warnings").EnumerateArray().ToArray();
         Assert.Single(warnings);
-        Assert.Contains("View 'rows' is not declared", warnings[0].GetString());
+        Assert.Contains("Widget asset './widgets/chart.html' is missing", warnings[0].GetString());
         Assert.Equal("widget-test", (await ctx.Kernel.GetTrackAggregateAsync(track.Track.Id)).Track.TemplateId);
 
-        // Detaching leaves a historical broken widget: report_read reports diagnostics, unrelated prose edits succeed,
-        // and deleting the broken widget clears the diagnostic.
+        // Detaching adds a missing asset warning. Prose edits still succeed, and deleting the widget clears both warnings.
         await Call(ctx, track, KernelMcpToolNames.TrackSet, new { clear = true });
         var afterClear = await ctx.Kernel.ReadReportAsync(track.Track.Id);
-        Assert.Equal("unknown_widget_view", Assert.Single(afterClear.Diagnostics).Code);
+        var expectedCodes = new[] { "missing_widget_asset", "unresolved_live_value" };
+        Assert.Equal(expectedCodes, afterClear.Diagnostics.Select(diagnostic => diagnostic.Code).Order(StringComparer.Ordinal));
         var proseEdit = await ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(afterClear.Anchor,
             [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Prose, "# Notes\n\nStill editable", null)]));
-        Assert.Equal("unknown_widget_view", Assert.Single(proseEdit.Diagnostics).Code);
+        Assert.Equal(expectedCodes, proseEdit.Diagnostics.Select(diagnostic => diagnostic.Code).Order(StringComparer.Ordinal));
         var cleaned = await ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(proseEdit.Anchor,
             [new BlockOp.DeleteBlockOp(widgetBlockId)]));
         Assert.Empty(cleaned.Diagnostics);
     }
 
     [Fact]
-    public async Task ReportWidgetValidationUsesInputDependentSetupViews()
+    public async Task InputDependentTemplateComputeCanAppearAndDisappearWithoutEditingTheReport()
     {
         await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
         var (_, track) = await ctx.CreateDefaultTrackAsync();
         const string source = """
             export default defineTemplate({
-              id: 'dynamic-views', title: 'Dynamic Views',
+              id: 'dynamic-compute', title: 'Dynamic Compute',
               inputs: { enabled: { type: 'boolean', default: false } },
               setup: inputs => inputs.enabled
-                ? { report: { views: { rows: () => ({ items: [] }) } } }
-                : {}
+                ? { compute: () => ({ rows: { items: [] } }) } : { compute: () => ({ idle: true }) }
             });
             """;
 
@@ -586,19 +584,21 @@ public sealed class TemplateBindingToolsTests
         var read = await ctx.Kernel.ReadReportAsync(track.Track.Id);
         var committed = await ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(read.Anchor,
             [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null,
-                TestJson.Parse("""{"use":"builtin:list","view":"rows"}"""))]));
+                TestJson.Parse("""{"use":"builtin:list","from":"val:rows"}"""))]));
         Assert.Empty(committed.Diagnostics);
-        Assert.Empty((await ctx.Kernel.ReadReportAsync(track.Track.Id)).Diagnostics);
+        var enabled = await ctx.Kernel.GetTrackViewsAsync(track.Track.Id);
+        Assert.Empty(enabled.Computed!.Value.GetProperty("rows").GetProperty("items").EnumerateArray());
 
         await Call(ctx, track, KernelMcpToolNames.TemplateUpdateInputs, new { inputs = new { enabled = false } });
-        var afterDisable = await ctx.Kernel.ReadReportAsync(track.Track.Id);
-        Assert.Equal("unknown_widget_view", Assert.Single(afterDisable.Diagnostics).Code);
+        Assert.Equal("unresolved_live_value", Assert.Single((await ctx.Kernel.ReadReportAsync(track.Track.Id)).Diagnostics).Code);
+        var disabled = await ctx.Kernel.GetTrackViewsAsync(track.Track.Id);
+        Assert.False(disabled.Computed!.Value.TryGetProperty("rows", out _));
 
         // Widgets authored with JSON in block.Markdown (payload: null) must validate identically.
         await Call(ctx, track, KernelMcpToolNames.TemplateUpdateInputs, new { inputs = new { enabled = true } });
         var reenabled = await ctx.Kernel.ReadReportAsync(track.Track.Id);
         var fromMarkdown = await ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(reenabled.Anchor,
-            [new BlockOp.UpsertBlockOp("b_md_widget", ReportBlockKind.Widget, """{"use":"builtin:list","view":"rows"}""", null)]));
+            [new BlockOp.UpsertBlockOp("b_md_widget", ReportBlockKind.Widget, """{"use":"builtin:list","from":"val:rows"}""", null)]));
         Assert.Empty(fromMarkdown.Diagnostics);
         await Assert.ThrowsAsync<KernelException>(() =>
             ctx.Kernel.CommitReportAsync(track.Track.Id, track.Track.LeadSessionId!, new(fromMarkdown.Anchor,

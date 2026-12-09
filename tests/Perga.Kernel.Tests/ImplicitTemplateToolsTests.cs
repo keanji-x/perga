@@ -270,7 +270,7 @@ public sealed class ImplicitTemplateToolsTests
                 schema: t => ({ ticker: t.string(), note: t.string() }),
                 initial: inputs => ({ ticker: inputs.ticker, note: "thesis" })
               },
-              report: { views: { summary: (data) => ({ ticker: data.ticker }) } }
+              compute: (data) => ({ summary: { ticker: data.ticker } })
             });
             """;
         const string v2 = """
@@ -282,7 +282,7 @@ public sealed class ImplicitTemplateToolsTests
                 schema: t => ({ ticker: t.string().optional(), note: t.string(), added: t.string().default("v2") }),
                 initial: () => ({ note: "fresh", added: "v2" })
               },
-              report: { views: { summary: (data, _kernel, inputs) => ({ ticker: inputs.ticker, note: data.note, added: data.added }) } }
+              compute: (data, _kernel, inputs) => ({ summary: { ticker: inputs.ticker, note: data.note, added: data.added } })
             });
             """;
 
@@ -294,13 +294,13 @@ public sealed class ImplicitTemplateToolsTests
         Assert.Equal("thesis", upgraded.Data.GetProperty("note").GetString());
         Assert.Equal("v2", upgraded.Data.GetProperty("added").GetString());
         var views = await ctx.Kernel.GetTrackViewsAsync(caller.TrackId);
-        Assert.Equal("TSLA", views.Views["summary"].GetProperty("ticker").GetString());
+        Assert.Equal("TSLA", views.Computed!.Value.GetProperty("summary").GetProperty("ticker").GetString());
 
         await Call(ctx, caller, KernelMcpToolNames.TrackSet, new { source = v2, inputs = new { } });
         var explicitEmpty = (await ctx.Kernel.GetTrackAggregateAsync(caller.TrackId)).Track;
         Assert.Empty(explicitEmpty.TemplateInputs.EnumerateObject());
         var viewsAfterExplicit = await ctx.Kernel.GetTrackViewsAsync(caller.TrackId);
-        Assert.Equal("NVDA", viewsAfterExplicit.Views["summary"].GetProperty("ticker").GetString());
+        Assert.Equal("NVDA", viewsAfterExplicit.Computed!.Value.GetProperty("summary").GetProperty("ticker").GetString());
     }
 
     [Fact]
@@ -667,14 +667,14 @@ public sealed class ImplicitTemplateToolsTests
     }
 
     [Fact]
-    public async Task LeadWithTemplateViews_ReceivesReportAuthoringGuidance()
+    public async Task LeadWithTemplateCompute_ReceivesReportAuthoringGuidance()
     {
         await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
         ctx.Kernel.Templates.RegisterTemplate("""
             export default {
               id: 'live-report', title: 'Live Report',
               data: { schema: (t) => ({ note: t.string() }), initial: () => ({ note: 'x'.repeat(17 * 1024) }) },
-              report: { views: { summary: () => ({ items: [] }) } }
+              compute: () => ({ summary: { items: [] } })
             };
             """);
         var area = await ctx.Kernel.CreateAreaAsync(new CreateAreaRequest("Area"));
@@ -683,8 +683,8 @@ public sealed class ImplicitTemplateToolsTests
 
         var prompt = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SystemPrompt;
         Assert.Contains("## Active Template Data (live-report)", prompt);
-        Assert.Contains("`perga-block widget` blocks render views (`summary`)", prompt);
-        Assert.Contains("`report_read` includes view projections when the report contains widget blocks", prompt);
+        Assert.Contains("template compute results with `from: \"val:<path>\"`", prompt);
+        Assert.Contains("Use `report_read` to inspect computed values", prompt);
         Assert.Contains("Update structured facts with `data_patch`", prompt);
         Assert.Contains("keep narrative and layout in `report_commit`", prompt);
         Assert.Contains("avoid duplicating widget tables or lists in Markdown prose", prompt);

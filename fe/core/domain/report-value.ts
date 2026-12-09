@@ -91,10 +91,10 @@ function nearestFactMetadata(data: unknown, keys: readonly string[]): FactMetada
 export function resolveReportValue(target: ReportValuePath, projection: ValueProjection): ValueResolution {
   const keys = parseReportValuePath(target.path);
   if (keys === null) return { status: 'error', message: 'Invalid live value path.' };
-  if (target.root === 'val') {
-    const diagnostic = projection.diagnostics.find(({ view }) => view === '$compute');
-    if (diagnostic !== undefined) return { status: 'error', message: diagnostic.message };
-  }
+  return resolveReportValueKeys(target, keys, projection);
+}
+
+function resolveReportValueKeys(target: ReportValuePath, keys: string[], projection: ValueProjection): ValueResolution {
   const mount = target.root === 'ref' ? projection.mounts?.find(({ name }) => name === keys[0]) : undefined;
   if (mount !== undefined && mount.status !== 'ready') {
     return { status: 'error', message: mount.diagnostic ?? `Mount "${mount.name}" is unavailable.` };
@@ -102,6 +102,14 @@ export function resolveReportValue(target: ReportValuePath, projection: ValuePro
   let value = target.root === 'val' ? projection.computed : target.root === 'ref' ? projection.refs : projection.data;
   for (const key of keys) {
     if (!hasOwnValue(value, key)) {
+      if (target.root === 'val') {
+        const compute = projection.diagnostics.find(({ view }) => view === '$compute');
+        if (compute !== undefined) return { status: 'error', message: compute.message };
+        const diagnostics = projection.diagnostics.filter(({ view }) => view === '$template_compute');
+        if (diagnostics.length > 0) {
+          return { status: 'error', message: diagnostics.map(({ message }) => message).join(' ') };
+        }
+      }
       return { status: 'missing', message: `Value not found at ${target.root}:${target.path}.` };
     }
     value = value[key];
@@ -160,17 +168,26 @@ type DeclarativeTableProjection =
 
 const declarativeCellSchema = z.preprocess(rejectPrototypeField, tableCellContentSchema);
 
-function resolveBinding(binding: string, projection: ValueProjection): ValueResolution {
+export function resolveReportValueBinding(binding: string, projection: ValueProjection): ValueResolution {
   const target = parseReportValueBinding(binding);
   return target === null ? { status: 'error', message: 'Invalid live value binding.' }
-    : resolveReportValue(target, projection);
+    : resolveReportValueKeys(target, target.path.split('/'), projection);
+}
+
+/** Track fact writes attach provenance to objects. Remove it before checking widget data contracts. */
+export function stripFactMetadata(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripFactMetadata);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => key !== '_meta')
+    .map(([key, child]) => [key, stripFactMetadata(child)]));
 }
 
 /** Project the validated widget payload into the existing EditorialTable contract. */
 export function projectDeclarativeTable(
   payload: DeclarativeTablePayload, projection: ValueProjection,
 ): DeclarativeTableProjection {
-  const result = resolveBinding(payload.from, projection);
+  const result = resolveReportValueBinding(payload.from, projection);
   if (result.status !== 'ready') return { status: 'error', message: result.message };
   if (!Array.isArray(result.rawValue)) return { status: 'error', message: `Expected an array at ${payload.from}.` };
 
@@ -179,7 +196,7 @@ export function projectDeclarativeTable(
     if (typeof cell === 'string') {
       summaryRow[key] = cell;
     } else {
-      const value = resolveBinding(cell.from, projection);
+      const value = resolveReportValueBinding(cell.from, projection);
       if (value.status === 'error') return value;
       summaryRow[key] = formatLiveValue(value.status === 'ready' ? value.rawValue : undefined, cell);
     }

@@ -277,10 +277,10 @@ describe('ReportDocument', () => {
     it('gives each block its id, so a citation has something to land on', () => {
       const { container } = render(<ReportDocument report={blocked(
         prose('b-1', '# One'),
-        { id: 'b-2', kind: 'widget', payload: { use: 'builtin:list', view: 'log' } },
+        { id: 'b-2', kind: 'widget', payload: { use: 'builtin:list', from: 'val:log' } },
       )} empty={EMPTY} templateViews={{
         templateId: 'test', dataRev: 0, computeRev: 0, flowRev: 0, widgets: {}, diagnostics: [],
-        views: { log: { items: [{
+        computed: { log: { items: [{
           id: 'check', title: 'Release review', note: 'See [review notes](./review.md).',
           table: { columns: [{ key: 'result', label: 'Result' }], rows: [{ result: { text: '**Passed**', markdown: true } }] },
         }] } },

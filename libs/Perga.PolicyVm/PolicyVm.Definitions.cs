@@ -12,12 +12,12 @@ public sealed partial class PolicyVm
     public static string Inherit(CompiledPolicy parent, string childSource) =>
         System.Text.Json.JsonSerializer.Serialize(new { format = TemplateBundle.InheritedSnapshotFormat, sources = new[] { parent.JsSource, childSource } });
 
-    private static JsValue LoadDefinition(Engine engine, TemplateBundle bundle)
+    private static JsValue LoadDefinition(Engine engine, TemplateBundle bundle, bool allowLegacyViews)
     {
         engine.Execute(DefinitionHelpers);
         var index = 0;
         var snapBundleIndex = 0;
-        return engine.Invoke("__adaptTemplate", Load(bundle));
+        return engine.Invoke("__adaptTemplate", Load(bundle), allowLegacyViews);
 
         JsValue Load(TemplateBundle source)
         {
@@ -235,13 +235,16 @@ public sealed partial class PolicyVm
           return definition;
         };
         globalThis.__beforeTemplate = (def, type, data, ctx) => def.before?.(__templateAction(type,data),ctx) ?? Allow();
-        globalThis.__adaptTemplate = def => {
+        globalThis.__adaptTemplate = (def, allowLegacyViews) => {
           if (!def || typeof def !== 'object' || Array.isArray(def)) throw new TypeError('Invalid template definition');
           for (const key of ['before','turnContext'])
             if (def[key] != null && typeof def[key] !== 'function') throw new TypeError('template.' + key + ' must be a function');
+          if (def.compute !== undefined && typeof def.compute !== 'function') throw new TypeError('template.compute must be a function');
           if (def.headerView !== undefined && typeof def.headerView !== 'function') throw new TypeError('template.headerView must be a function');
           for (const key of ['report','tasks'])
             if (def[key] != null && (typeof def[key] !== 'object' || Array.isArray(def[key]))) throw new TypeError('template.' + key + ' must be an object');
+          if (!allowLegacyViews && def.report && Object.hasOwn(def.report, 'views'))
+            throw new TypeError('template.report.views has been removed. Define template.compute instead.');
           return def;
         };
         """;

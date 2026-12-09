@@ -338,7 +338,7 @@ public sealed class TrackFlowIntegrationTests
                 kernel.Templates.RegisterTemplate("""
                     export default defineTemplate({
                       id: 'flow-history', title: 'Flow history',
-                      report: { views: { history: (_, kernel) => kernel.flow } }
+                      compute: (_, kernel) => ({ history: kernel.flow })
                     });
                     """);
                 var area = await kernel.CreateAreaAsync(new("Flow", DefaultCwd: host.DataDir), ct);
@@ -346,7 +346,7 @@ public sealed class TrackFlowIntegrationTests
                 trackId = track.Id;
                 await kernel.Actors.GetOrActivate(trackId).EnsureMountedAsync(ct);
                 var report = await kernel.ReadReportAsync(trackId, track.LeadSessionId, ct);
-                using var widget = JsonDocument.Parse("""{"use":"builtin:list","view":"history"}""");
+                using var widget = JsonDocument.Parse("""{"use":"builtin:list","from":"val:history"}""");
                 await kernel.CommitReportAsync(trackId, track.LeadSessionId!, new ReportCommitRequest(
                     report.Anchor, [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Widget, null, widget.RootElement)]), ct);
 
@@ -369,8 +369,8 @@ public sealed class TrackFlowIntegrationTests
 
             await using var reopened = NewHost(directory.FullName);
             var restarted = reopened.Services.GetRequiredService<IPergaKernel>();
-            var reportSnapshot = await restarted.ReadReportSnapshotAsync(trackId, null, null, includeTemplateViews: true, ct);
-            var view = reportSnapshot.TemplateViews!["history"];
+            var reportSnapshot = await restarted.ReadReportSnapshotAsync(trackId, null, null, includeValues: true, ct);
+            var view = reportSnapshot.Values!.Computed!.Value.GetProperty("history");
             Assert.Empty(view.GetProperty("nodes").EnumerateArray());
             Assert.Equal("once", Assert.Single(view.GetProperty("archived").EnumerateArray()).GetProperty("id").GetString());
 

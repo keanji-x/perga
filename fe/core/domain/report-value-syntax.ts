@@ -11,8 +11,8 @@ const MAX_PATH_LENGTH = 256;
 const MAX_SEGMENT_LENGTH = 64;
 const MAX_PATH_SEGMENTS = 16;
 
-function isSafeReportValueSegment(key: string): boolean {
-  return key.length > 0 && key.length <= MAX_SEGMENT_LENGTH && !/[^A-Za-z0-9._:@+-]/.test(key)
+function isSafeReportValueSegment(key: string, maxLength = MAX_SEGMENT_LENGTH): boolean {
+  return key.length > 0 && key.length <= maxLength && !/[^A-Za-z0-9._:@+-]/.test(key)
     && key !== '.' && key !== '..' && isSafeReportValueKey(key);
 }
 
@@ -33,7 +33,8 @@ export function parseReportValueBinding(binding: string): ReportValuePath | null
   if (colon === -1) return null;
   const root = binding.slice(0, colon);
   const path = binding.slice(colon + 1);
-  return (root === 'val' || root === 'data' || root === 'ref') && isReportValuePath(path)
+  return (root === 'val' || root === 'data' || root === 'ref') &&
+    (isReportValuePath(path) || (root === 'val' && isSafeReportValueSegment(path, MAX_PATH_LENGTH - 'val:'.length)))
     ? { root, path }
     : null;
 }

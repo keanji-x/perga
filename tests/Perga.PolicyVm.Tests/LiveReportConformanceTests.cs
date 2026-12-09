@@ -29,7 +29,7 @@ public sealed class LiveReportConformanceTests
             from = "data:" + path,
             columns = new[] { new { key = "last", label = "Last" } }
         });
-        Assert.Equal(valid, WidgetPayloadValidator.TryValidatePayload(table, out _, out _, out _));
+        Assert.Equal(valid, WidgetPayloadValidator.TryValidatePayload(table, out _, out _));
     }
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed class LiveReportConformanceTests
     {
         var entry = JsonSerializer.Deserialize<JsonElement>(json);
         Assert.Equal(entry.GetProperty("valid").GetBoolean(),
-            WidgetPayloadValidator.TryValidatePayload(entry.GetProperty("payload"), out _, out _, out _));
+            WidgetPayloadValidator.TryValidatePayload(entry.GetProperty("payload"), out _, out _));
     }
 
     [Theory]
@@ -71,6 +71,6 @@ public sealed class LiveReportConformanceTests
             }
         });
         Assert.Equal(entry.GetProperty("valid").GetBoolean(),
-            WidgetPayloadValidator.TryValidatePayload(widget, out _, out _, out _));
+            WidgetPayloadValidator.TryValidatePayload(widget, out _, out _));
     }
 }

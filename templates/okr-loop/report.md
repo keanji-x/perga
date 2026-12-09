@@ -5,11 +5,11 @@
 # Key Results
 
 ```perga-block widget
-{"use":"builtin:table","view":"krLedger"}
+{"use":"builtin:table","from":"val:krLedger"}
 ```
 
 # 检查安排
 
 ```perga-block widget
-{"use":"builtin:flow","view":"flow"}
+{"use":"builtin:flow"}
 ```

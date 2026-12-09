@@ -28,11 +28,11 @@ it('decodes complete Memory projections without capping the entries or bodies', 
   expect(builtinMemoryViewSchema.safeParse({ kind: 'pinned', entries: [{ ...entry, body: 1 }] }).success).toBe(false);
 });
 
-it('accepts only the two projected Memory widget views', () => {
-  const widget = { use: 'builtin:memory', view: 'pinned' };
+it('accepts only the two Memory widget bindings', () => {
+  const widget = { use: 'builtin:memory', from: 'val:pinned' };
   expect(widgetBlockPayloadSchema.safeParse(widget).success).toBe(true);
-  expect(widgetBlockPayloadSchema.safeParse({ ...widget, view: 'topics' }).success).toBe(true);
-  expect(widgetBlockPayloadSchema.safeParse({ ...widget, view: 'elsewhere' }).success).toBe(false);
+  expect(widgetBlockPayloadSchema.safeParse({ ...widget, from: 'val:topics' }).success).toBe(true);
+  expect(widgetBlockPayloadSchema.safeParse({ ...widget, from: 'data:pinned' }).success).toBe(false);
   expect(widgetBlockPayloadSchema.safeParse({ use: widget.use, data: { entries: [] } }).success).toBe(false);
   expect(widgetBlockPayloadSchema.safeParse({ use: widget.use, from: 'val:notes', columns: [] }).success).toBe(false);
 });

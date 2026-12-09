@@ -29,7 +29,7 @@ describe('readTrackReport', () => {
         body: '# Goal',
         blocks: [
           prose('b-1', '# Goal'),
-          { id: 'b-2', kind: 'widget', rev: 3, payload: { use: 'builtin:flow', view: 'flow' } },
+          { id: 'b-2', kind: 'widget', rev: 3, payload: { use: 'builtin:flow' } },
         ],
     });
     expect(report?.blocks?.map((block) => [block.id, block.kind]))
@@ -64,14 +64,14 @@ describe('readTrackReport', () => {
   );
 
   it('decodes the documented builtin:flow example from the Host markdown field', () => {
-    const payload = { use: 'builtin:flow', view: 'flow' };
+    const payload = { use: 'builtin:flow' };
     const report = readTrackReportPayload({ blocks: [{ id: 'flow', kind: 'widget', markdown: JSON.stringify(payload) }] });
     expect(report?.blocks).toEqual([{ id: 'flow', kind: 'widget', payload }]);
   });
 
-  it('marks builtin:flow without the required view field as unsupported', () => {
+  it('marks a legacy builtin:flow payload with view as unsupported', () => {
     const report = readTrackReportPayload({ blocks: [
-      { id: 'flow', kind: 'widget', payload: { use: 'builtin:flow' } },
+      { id: 'flow', kind: 'widget', payload: { use: 'builtin:flow', view: 'flow' } },
     ] });
     expect(report?.blocks).toEqual([{ id: 'flow', kind: 'unsupported', declaredKind: 'widget' }]);
   });
@@ -123,7 +123,7 @@ describe('deriveReportOutline', () => {
         body: 'x',
         blocks: [
           prose('b-1', '# Valuation\n'),
-          { id: 'b-2', kind: 'widget', rev: 1, payload: { use: 'builtin:list', view: 'prices', title: '600519' } },
+          { id: 'b-2', kind: 'widget', rev: 1, payload: { use: 'builtin:list', from: 'val:prices', title: '600519' } },
         ],
     })?.blocks ?? null);
     expect(outline).toHaveLength(1);
@@ -134,7 +134,7 @@ describe('deriveReportOutline', () => {
     const outline = deriveReportOutline(readTrackReportPayload({
         body: 'x',
         blocks: [
-          { id: 'b-1', kind: 'widget', rev: 1, payload: { use: 'builtin:table', view: 'comparables', title: 'Comparables' } },
+          { id: 'b-1', kind: 'widget', rev: 1, payload: { use: 'builtin:table', from: 'val:comparables', title: 'Comparables' } },
           prose('b-2', '# After\n'),
         ],
     })?.blocks ?? null);

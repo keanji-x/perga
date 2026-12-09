@@ -1504,18 +1504,13 @@ internal sealed class ConfigurableFakePolicyVm : IPolicyVm
         into is not null ? PatchSchemalessData(currentData, patch, nowIso, source, into)
             : new(true, patch.EnumerateObject().Any() ? patch.Clone() : currentData.Clone(), []);
 
-    public TemplateViewsProjection ProjectViews(
-        CompiledPolicy policy,
-        JsonElement inputs,
-        JsonElement currentData,
-        JsonElement kernelSnapshot,
-        IReadOnlySet<string>? viewNames = null,
-        JsonElement refs = default) =>
-        new(
-            policy.TemplateId,
-            new Dictionary<string, JsonElement>(StringComparer.Ordinal),
-            new Dictionary<string, string>(StringComparer.Ordinal),
-            []);
+    public ComputeEvaluationResult? EvaluateTemplateCompute(
+        CompiledPolicy policy, JsonElement data, JsonElement kernelSnapshot, JsonElement inputs,
+        JsonElement refs = default, CancellationToken ct = default) => null;
+
+    public IReadOnlyDictionary<string, string> GetBundledWidgets(CompiledPolicy policy) =>
+        new Dictionary<string, string>();
+
 }
 
 internal sealed class ScriptableFakeAgentSession : IAgentSession

@@ -13,6 +13,7 @@ public interface ITemplateCatalog
     CompiledPolicy? TryGetPolicy(string templateId);
     CompiledPolicy GetRequiredPolicy(string templateId);
     CompiledPolicy GetOrCompileSnapshot(string templateSnapshotSource);
+    CompiledPolicy GetOrCompilePersistedSnapshot(string source);
     CompiledPolicy RegisterTemplate(string jsModuleSource);
     int LoadFromDirectory(string directoryPath);
 }
@@ -68,7 +69,13 @@ public class TemplateHost : ITemplateCatalog
         return policy;
     }
 
-    public CompiledPolicy GetOrCompileSnapshot(string templateSnapshotSource)
+    public CompiledPolicy GetOrCompileSnapshot(string templateSnapshotSource) =>
+        GetOrCompileSnapshot(templateSnapshotSource, allowLegacyViews: false);
+
+    public CompiledPolicy GetOrCompilePersistedSnapshot(string source) =>
+        GetOrCompileSnapshot(source, allowLegacyViews: true);
+
+    private CompiledPolicy GetOrCompileSnapshot(string templateSnapshotSource, bool allowLegacyViews)
     {
         if (string.IsNullOrWhiteSpace(templateSnapshotSource))
         {
@@ -76,22 +83,42 @@ public class TemplateHost : ITemplateCatalog
         }
 
         var hash = ComputeSha256Hex(templateSnapshotSource);
-        var lazy = _snapshotCacheByHash.GetOrAdd(hash, _ => new Lazy<CompiledPolicy>(
-            () => ResolveInheritance(_policyVm.Compile(templateSnapshotSource)), LazyThreadSafetyMode.ExecutionAndPublication));
+        var cacheKey = allowLegacyViews ? "persisted:" + hash : hash;
+        var lazy = _snapshotCacheByHash.GetOrAdd(cacheKey, _ => new Lazy<CompiledPolicy>(
+            () => allowLegacyViews
+                ? CompilePersistedSnapshot(templateSnapshotSource)
+                : ResolveInheritance(_policyVm.Compile(templateSnapshotSource)),
+            LazyThreadSafetyMode.ExecutionAndPublication));
         try
         {
             return lazy.Value;
         }
         catch
         {
-            _snapshotCacheByHash.TryRemove(new KeyValuePair<string, Lazy<CompiledPolicy>>(hash, lazy));
+            _snapshotCacheByHash.TryRemove(new KeyValuePair<string, Lazy<CompiledPolicy>>(cacheKey, lazy));
             throw;
         }
     }
 
-    private CompiledPolicy ResolveInheritance(CompiledPolicy policy) =>
+    private CompiledPolicy CompilePersistedSnapshot(string source)
+    {
+        // Only a successful strict compilation can populate the authoring cache.
+        try
+        {
+            return GetOrCompileSnapshot(source);
+        }
+        catch (InvalidOperationException)
+        {
+            return ResolveInheritance(_policyVm.CompilePersistedSnapshot(source), allowLegacyViews: true);
+        }
+    }
+
+    private CompiledPolicy CompileSnapshot(string source, bool allowLegacyViews) =>
+        allowLegacyViews ? _policyVm.CompilePersistedSnapshot(source) : _policyVm.Compile(source);
+
+    private CompiledPolicy ResolveInheritance(CompiledPolicy policy, bool allowLegacyViews = false) =>
         policy.Manifest.Extends is { } baseId
-            ? _policyVm.Compile(Vm.Inherit(GetRequiredPolicy(baseId), policy.JsSource))
+            ? CompileSnapshot(Vm.Inherit(GetRequiredPolicy(baseId), policy.JsSource), allowLegacyViews)
             : policy;
 
     public CompiledPolicy RegisterTemplate(string jsModuleSource) =>

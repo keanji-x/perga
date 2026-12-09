@@ -11,7 +11,7 @@ internal static class MemoryTemplate
     {
         var assembly = typeof(MemoryTemplate).Assembly;
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var name in new[] { "template.perga.js", "views.js", "report.md" })
+        foreach (var name in new[] { "template.perga.js", "compute.js", "report.md" })
         {
             using var stream = assembly.GetManifestResourceStream($"Perga.Templates.Memory.{name}")
                 ?? throw new InvalidOperationException($"Missing built-in Memory template file '{name}'.");

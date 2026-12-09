@@ -68,7 +68,7 @@ export type ReportDocumentProps = Readonly<{
   arrivalAnchorId?: string | null;
   /** App-composed rows shared with the task inventory when execution evidence is loaded. */
   taskRows?: readonly ReportTaskRow[];
-  /** Live facts, computed values, template views, and bundled widgets. */
+  /** Live facts, computed values, Flow, and bundled widgets. */
   templateViews?: TemplateViewsProjection | TemplateViewsState;
   /** Whether to auto-inject `builtin:flow` when the Track has flow nodes but no explicit flow widget. Defaults to true. */
   allowAutoFlow?: boolean;

@@ -17,7 +17,7 @@ it.each([false, true])('requests a probe and resumes a paused watch from the rep
     { id: 'paused', title: 'Paused watch', doKind: 'watch', status: 'done', repeat: true, outcome: 'blocked' },
   ] } });
   const report: TrackReport | null = explicit ? { summary: '', body: '', blocks: [
-    { id: 'widget', kind: 'widget', payload: { use: 'builtin:flow', view: 'flow' } },
+    { id: 'widget', kind: 'widget', payload: { use: 'builtin:flow' } },
   ] } : null;
   const control = vi.fn<NonNullable<ReportFlowBlockProps['onControlFlowNode']>>(nodeId => Promise.resolve({
     nodeId, action: 'probe', effect: nodeId === 'paused' ? 'resumed' : 'probing_now',

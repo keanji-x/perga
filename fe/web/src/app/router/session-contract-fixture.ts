@@ -18,12 +18,12 @@ export function fixtureReport(markdown = '', docRev = 1): ReportDocumentDto {
   return { docRev, summary: '', leadingComment: '', blocks: markdown === '' ? [] : [{ id: 'prose', rev: docRev, kind: 'prose', markdown, payload: null }] };
 }
 
-export function fixtureWidgetReport(sections: ReadonlyArray<{ title: string; use: string; view: string }>): ReportDocumentDto {
+export function fixtureWidgetReport(sections: ReadonlyArray<{ title: string; use: string; id: string }>): ReportDocumentDto {
   return {
     ...fixtureReport(),
-    blocks: sections.flatMap(({ title, use, view }) => [
-      { id: `${view}-heading`, rev: 1, kind: 'prose', markdown: `# ${title}`, payload: null },
-      { id: view, rev: 1, kind: 'widget', markdown: '', payload: { use, view } },
+    blocks: sections.flatMap(({ title, use, id }) => [
+      { id: `${id}-heading`, rev: 1, kind: 'prose', markdown: `# ${title}`, payload: null },
+      { id, rev: 1, kind: 'widget', markdown: '', payload: { use, from: `val:${id}` } },
     ]),
   };
 }

@@ -6,8 +6,10 @@ public static class DataPath
     public const int MaxSegmentLength = 64;
     public const int MaxPathSegments = 16;
 
-    public static bool IsValidSegment(string segment) =>
-        segment.Length is > 0 and <= MaxSegmentLength &&
+    public static bool IsValidSegment(string segment) => IsValidSegment(segment, MaxSegmentLength);
+
+    public static bool IsValidSegment(string segment, int maxLength) =>
+        segment.Length > 0 && segment.Length <= maxLength &&
         segment is not ("." or ".." or "__proto__" or "prototype" or "constructor") &&
         segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '@' or '+' or '-');
 

@@ -12,15 +12,15 @@ import { ReportWidgetBlock } from './public.tsx';
 afterEach(() => { cleanup(); });
 
 describe('ReportWidgetBlock', () => {
-  it('renders inline, template, and bound tables together from their own inputs', () => {
+  it('renders inline, live-object, and projected-row tables together from their own inputs', () => {
     const columns = [{ key: 'value', label: 'Value' }];
     const inline = widgetBlockPayloadSchema.parse({
       use: 'builtin:table', title: 'Inline table', data: { columns, rows: [{ value: '42' }] },
     });
-    const projected = widgetBlockPayloadSchema.parse({ use: 'builtin:table', title: 'Template table', view: 'rows' });
+    const projected = widgetBlockPayloadSchema.parse({ use: 'builtin:table', title: 'Live object table', from: 'data:rows' });
     const bound = widgetBlockPayloadSchema.parse({ use: 'builtin:table', title: 'Bound table', from: 'val:rows', columns });
     const projection = templateViewsProjectionSchema.parse({
-      views: { rows: { columns, rows: [{ value: '58' }] } },
+      data: { rows: { columns, rows: [{ value: '58', _meta: { source: 'flow:quote' } }], _meta: { source: 'flow:quote' } } },
       computed: { rows: [{ value: 73 }] },
     });
     const renderText = (value: string) => value;
@@ -37,7 +37,7 @@ describe('ReportWidgetBlock', () => {
       <ReportWidgetBlock payload={projected} projection={projection} renderText={renderText} />
       <ReportWidgetBlock payload={bound} projection={projection} renderText={renderText} />
     </>);
-    for (const [name, value] of [['Inline table', '42'], ['Template table', '58'], ['Bound table', '73']]) {
+    for (const [name, value] of [['Inline table', '42'], ['Live object table', '58'], ['Bound table', '73']]) {
       expect(within(screen.getByRole('table', { name })).getByRole('cell', { name: value })).toBeTruthy();
     }
   });
@@ -144,7 +144,7 @@ describe('ReportWidgetBlock', () => {
   it('renders both new primitives from template projections and reports invalid data', () => {
     const projection: TemplateViewsProjection = {
       templateId: 'demo',
-      views: {
+      computed: {
         metrics: { items: [{ label: 'Success', value: '99%' }] },
         scale: { points: [{ value: 30 }, { value: 50, label: 'Limit', note: 'SLO' }] },
       },
@@ -156,8 +156,8 @@ describe('ReportWidgetBlock', () => {
     };
     const { rerender } = render(
       <>
-        <ReportWidgetBlock payload={{ use: 'builtin:metrics', view: 'metrics' }} projection={projection} renderText={(text) => text} />
-        <ReportWidgetBlock payload={{ use: 'builtin:scale', view: 'scale' }} projection={projection} renderText={(text) => text} />
+        <ReportWidgetBlock payload={{ use: 'builtin:metrics', from: 'val:metrics' }} projection={projection} renderText={(text) => text} />
+        <ReportWidgetBlock payload={{ use: 'builtin:scale', from: 'val:scale' }} projection={projection} renderText={(text) => text} />
       </>,
     );
     expect(screen.getByText('99%')).toBeTruthy();
@@ -165,12 +165,12 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:scale', view: 'scale' }}
-        projection={{ ...projection, views: { scale: { points: [] } } }}
+        payload={{ use: 'builtin:scale', from: 'val:scale' }}
+        projection={{ ...projection, computed: { scale: { points: [] } } }}
         renderText={(text) => text}
       />,
     );
-    expect(screen.getByRole('alert').textContent).toContain('Widget contract validation failed: builtin:scale (scale)');
+    expect(screen.getByRole('alert').textContent).toContain('Widget contract validation failed: builtin:scale (val:scale)');
     expect(screen.getByRole('alert').textContent).toContain('points');
   });
 
@@ -178,7 +178,7 @@ describe('ReportWidgetBlock', () => {
     const evidence = 'x'.repeat(2049);
     const projection: TemplateViewsProjection = {
       templateId: 'demo',
-      views: {
+      computed: {
         chronicleView: {
           summary: '交付记录',
           groups: ['进行中', '已完成'],
@@ -218,7 +218,7 @@ describe('ReportWidgetBlock', () => {
     const onOpenWorker = vi.fn();
     const { rerender } = render(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:list', view: 'chronicleView' }}
+        payload={{ use: 'builtin:list', from: 'val:chronicleView' }}
         projection={projection}
         renderText={(text) => <span>{text}</span>}
         onOpenWorker={onOpenWorker}
@@ -238,7 +238,7 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:table', view: 'krView' }}
+        payload={{ use: 'builtin:table', from: 'val:krView' }}
         projection={projection}
         renderText={(text) => <span>{text}</span>}
         renderMarkdown={(markdown) => <p data-markdown>{markdown}</p>}
@@ -257,86 +257,19 @@ describe('ReportWidgetBlock', () => {
     expect(table.getByRole('cell', { name: '—' }).dataset.ncAlign).toBe('center');
   });
 
-  it('gives untitled embedded list tables an accessible name and renders frozen v1 template payloads', () => {
-    const projection: TemplateViewsProjection = {
-      templateId: 'legacy-frozen',
-      views: {
-        legacyLedger: {
-          metrics: [{
-            code: 'KR1',
-            label: 'P95 latency',
-            tag: 'CI',
-            current: '7.2 min',
-            targetLabel: '≤ 8 min',
-            status: 'met',
-            updatedAt: '11-21 09:00',
-          }],
-        },
-        legacyChronicle: {
-          metrics: [{ label: 'Headline KR', current: '100%', targetLabel: '100%', status: 'met' }],
-          items: [{
-            id: 'q3',
-            date: '2026-11-21',
-            title: 'Q3 Earnings',
-            status: 'done',
-            verdict: '超预期',
-            assign: 'Analyst',
-            assignKind: 'model',
-            triggerAt: 'After close',
-            summary: 'Beat guidance',
-            expectations: [{ label: 'Revenue', expected: '$35B', actual: '$36B', status: 'beat' }],
-          }],
-        },
-        blankEmbeddedTitle: {
-          items: [{
-            id: 'blank-title',
-            title: 'Blank table title fallback',
-            status: 'running',
-            table: { title: '   ', columns: [{ key: 'k', label: 'K' }], rows: [{ k: 'V' }] },
-          }],
-        },
+  it('gives untitled embedded list tables an accessible name', () => {
+    const payload = widgetBlockPayloadSchema.parse({
+      use: 'builtin:list',
+      data: {
+        items: [{
+          id: 'blank-title',
+          title: 'Blank table title fallback',
+          status: 'running',
+          table: { title: '   ', columns: [{ key: 'k', label: 'K' }], rows: [{ k: 'V' }] },
+        }],
       },
-      widgets: {},
-      dataRev: 1,
-      computeRev: 0,
-      flowRev: 0,
-      diagnostics: [],
-    };
-
-    const { rerender } = render(
-      <ReportWidgetBlock
-        payload={{ use: 'builtin:table', view: 'legacyLedger', title: '   ' }}
-        projection={projection}
-        renderText={(text) => <span>{text}</span>}
-      />,
-    );
-    const ledger = within(screen.getByRole('table', { name: 'legacyLedger' }));
-    expect(ledger.getByText('KR1')).toBeTruthy();
-    expect(ledger.getByText('7.2 min')).toBeTruthy();
-    expect(ledger.getByText('≤ 8 min')).toBeTruthy();
-
-    rerender(
-      <ReportWidgetBlock
-        payload={{ use: 'builtin:list', view: 'legacyChronicle', title: '事件清单' }}
-        projection={projection}
-        renderText={(text) => <span>{text}</span>}
-      />,
-    );
-    expect(within(screen.getByRole('table', { name: '事件清单' })).getByText('Headline KR')).toBeTruthy();
-    expect(screen.getByText('After close')).toBeTruthy();
-    expect(screen.getByText('Analyst')).toBeTruthy();
-    const embedded = within(screen.getByRole('table', { name: 'Q3 Earnings' }));
-    expect(embedded.getByText('Revenue')).toBeTruthy();
-    expect(embedded.getByText('$36B')).toBeTruthy();
-
-    cleanup();
-    render(
-      <ReportWidgetBlock
-        payload={{ use: 'builtin:list', view: 'blankEmbeddedTitle' }}
-        projection={projection}
-        renderText={(text) => <span>{text}</span>}
-      />,
-    );
+    });
+    render(<ReportWidgetBlock payload={payload} renderText={(text) => text} />);
     expect(within(screen.getByRole('table', { name: 'Blank table title fallback' })).getByText('V')).toBeTruthy();
   });
 
@@ -345,7 +278,7 @@ describe('ReportWidgetBlock', () => {
     const onOpenWorker = vi.fn();
     const projection: TemplateViewsProjection = {
       templateId: 'equity-research',
-      views: {
+      computed: {
         valuationAxis: { current: { value: 137.5, display: '$137.50' }, points: [{ value: 172, display: '$172', note: 'base' }] },
       },
       widgets: {
@@ -359,7 +292,7 @@ describe('ReportWidgetBlock', () => {
 
     render(
       <ReportWidgetBlock
-        payload={{ use: './widgets/range-axis.html', view: 'valuationAxis', chrome: 'seamless' }}
+        payload={{ use: './widgets/range-axis.html', from: 'val:valuationAxis', chrome: 'seamless' }}
         projection={projection}
         renderText={(text) => <span>{text}</span>}
         onOpenFile={onOpenFile}
@@ -409,8 +342,8 @@ describe('ReportWidgetBlock', () => {
     try {
       render(
         <ReportWidgetBlock
-          payload={{ use: './widget.html', view: 'test' }}
-          projection={{ templateId: 'demo', views: { test: {} }, widgets: { './widget.html': '<p>Widget</p>' },
+          payload={{ use: './widgets/widget.html', from: 'val:test' }}
+          projection={{ templateId: 'demo', computed: { test: {} }, widgets: { './widgets/widget.html': '<p>Widget</p>' },
             dataRev: 0, computeRev: 0, flowRev: 0, diagnostics: [] }}
           renderText={(text) => text}
           onOpenTrack={onOpenTrack}
@@ -445,8 +378,8 @@ describe('ReportWidgetBlock', () => {
   it('sends the widget host surface and refreshes only changed themes on resize', () => {
     render(
       <ReportWidgetBlock
-        payload={{ use: './widget.html', view: 'test' }}
-        projection={{ templateId: 'demo', views: { test: {} }, widgets: { './widget.html': '<p>Widget</p>' },
+        payload={{ use: './widgets/widget.html', from: 'data:test' }}
+        projection={{ templateId: 'demo', data: { test: { _meta: { source: 'flow' }, items: [{ value: 42, _meta: { source: 'flow' } }] } }, widgets: { './widgets/widget.html': '<p>Widget</p>' },
           dataRev: 0, computeRev: 0, flowRev: 0, diagnostics: [] }}
         renderText={(text) => text}
       />,
@@ -490,13 +423,35 @@ describe('ReportWidgetBlock', () => {
       data: { type: 'perga:ready' },
     }));
     expectTheme('#ddd', '#ddd');
-    expect(messages).toHaveBeenCalledWith({ type: 'perga:data', data: {} }, '*');
+    expect(messages).toHaveBeenCalledWith({ type: 'perga:data', data: { items: [{ value: 42 }] } }, '*');
+  });
+
+  it.each([
+    { from: 'val:test', preservesMetadata: true },
+    { from: 'ref:market/test', preservesMetadata: false },
+  ])('sends HTML widget data from $from with root-appropriate metadata', ({ from, preservesMetadata }) => {
+    const data = { _meta: { label: 'Widget metadata' }, items: [{ value: 42, _meta: { label: 'Item metadata' } }] };
+    const projection = templateViewsProjectionSchema.parse({
+      computed: { test: data },
+      refs: { market: { test: data } },
+      mounts: [{ name: 'market', sourceTrackId: 'trk_source', source: 'data', status: 'ready', sourceClosed: false }],
+      widgets: { './widgets/widget.html': '<p>Widget</p>' },
+    });
+    render(<ReportWidgetBlock
+      payload={{ use: './widgets/widget.html', from, title: 'Metadata widget' }}
+      projection={projection}
+      renderText={(text) => text}
+    />);
+    const frame = screen.getByTitle<HTMLIFrameElement>('Metadata widget');
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage');
+    fireEvent.load(frame);
+    expect(messages).toHaveBeenCalledWith({ type: 'perga:data', data: preservesMetadata ? data : { items: [{ value: 42 }] } }, '*');
   });
 
   it('renders empty builtin:list gracefully and surfaces schema/loading/error states', () => {
     const emptyProjection: TemplateViewsProjection = {
       templateId: 'equity-research',
-      views: {
+      computed: {
         chronicle: { items: [] },
         emptyLedger: { columns: [{ key: 'cost', label: 'Cost' }], rows: [] },
         badLedger: { columns: [{ key: 'cost', label: 123 }], rows: [] },
@@ -506,12 +461,12 @@ describe('ReportWidgetBlock', () => {
       dataRev: 4,
       computeRev: 0,
       flowRev: 0,
-      diagnostics: [{ view: 'brokenView', message: 'boom' }],
+      diagnostics: [{ view: '$template_compute', message: 'boom' }],
     };
 
     const { rerender } = render(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:list', view: 'chronicle', title: '事件跟踪' }}
+        payload={{ use: 'builtin:list', from: 'val:chronicle', title: '事件跟踪' }}
         projection={{ status: 'ready', projection: emptyProjection }}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -520,7 +475,7 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:table', view: 'emptyLedger' }}
+        payload={{ use: 'builtin:table', from: 'val:emptyLedger' }}
         projection={{ status: 'ready', projection: emptyProjection }}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -529,7 +484,7 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:table', view: 'badLedger' }}
+        payload={{ use: 'builtin:table', from: 'val:badLedger' }}
         projection={{ status: 'ready', projection: emptyProjection }}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -539,7 +494,7 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:list', view: 'badChronicle' }}
+        payload={{ use: 'builtin:list', from: 'val:badChronicle' }}
         projection={emptyProjection}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -549,7 +504,7 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:list', view: 'brokenView' }}
+        payload={{ use: 'builtin:list', from: 'val:brokenView' }}
         projection={{ status: 'ready', projection: emptyProjection }}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -558,7 +513,7 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:list', view: 'chronicle' }}
+        payload={{ use: 'builtin:list', from: 'val:chronicle' }}
         projection={{ status: 'error', message: '网络异常' }}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -569,7 +524,7 @@ describe('ReportWidgetBlock', () => {
   it('dispatches builtin:flow widget from projection.flow and handles empty flow cleanly', () => {
     const projection: TemplateViewsProjection = {
       templateId: '',
-      views: {},
+
       widgets: {},
       dataRev: 0,
       computeRev: 0,
@@ -596,12 +551,12 @@ describe('ReportWidgetBlock', () => {
         ],
         archived: [],
       },
-      diagnostics: [{ view: 'flow', message: 'Unrelated template JS view failure' }],
+      diagnostics: [{ view: '$template_compute', message: 'Unrelated template compute failure' }],
     };
 
     const { rerender } = render(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:flow', view: 'flow', title: '交付流水线' }}
+        payload={{ use: 'builtin:flow', title: '交付流水线' }}
         projection={{ status: 'ready', projection }}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -612,7 +567,7 @@ describe('ReportWidgetBlock', () => {
 
     rerender(
       <ReportWidgetBlock
-        payload={{ use: 'builtin:flow', view: 'flow', title: '空流程' }}
+        payload={{ use: 'builtin:flow', title: '空流程' }}
         projection={{ status: 'ready', projection: { ...projection, flow: { rev: 2, nodes: [], archived: [] } } }}
         renderText={(text) => <span>{text}</span>}
       />,
@@ -623,7 +578,7 @@ describe('ReportWidgetBlock', () => {
   it.each(['Target', '目标', 'Executive summary'])('renders auto-flow before the first block titled %s and respects an authored Flow position', (heading) => {
     const projection: TemplateViewsProjection = {
       templateId: '',
-      views: {},
+
       widgets: {},
       dataRev: 0,
       computeRev: 0,
@@ -650,7 +605,7 @@ describe('ReportWidgetBlock', () => {
         ],
         archived: [],
       },
-      diagnostics: [{ view: 'flow', message: 'Unrelated template JS view failure' }],
+      diagnostics: [{ view: '$template_compute', message: 'Unrelated template compute failure' }],
     };
 
     const templateLessReport: TrackReport = {
@@ -680,7 +635,7 @@ describe('ReportWidgetBlock', () => {
       body: '',
       blocks: [
         { id: 'b_target', kind: 'prose', payload: { markdown: '# Target\n\nExplicit flow.' } },
-        { id: 'b_flow', kind: 'widget', payload: { use: 'builtin:flow', view: 'flow', title: '显式流程' } },
+        { id: 'b_flow', kind: 'widget', payload: { use: 'builtin:flow', title: '显式流程' } },
         { id: 'b_notes', kind: 'prose', payload: { markdown: '# Notes\n\nDetails below.' } },
       ],
     };

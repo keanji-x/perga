@@ -114,15 +114,40 @@ public sealed class EventHubAndTemplateTests
         var host = new TemplateHost(vm);
         using var start = new Barrier(4);
 
-        var calls = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+        var calls = Enumerable.Range(0, 4).Select(index => Task.Run(() =>
         {
             Assert.True(start.SignalAndWait(timeout));
-            return host.GetOrCompileSnapshot(source);
+            return index % 2 == 0 ? host.GetOrCompileSnapshot(source) : host.GetOrCompilePersistedSnapshot(source);
         })).ToArray();
 
         var policies = await Task.WhenAll(calls).WaitAsync(timeout);
         Assert.All(policies, policy => Assert.Same(policies[0], policy));
         Assert.Equal(1, vm.CompileCallCount);
+    }
+
+    [Fact]
+    public void PersistedModernSnapshotSharesStrictCache()
+    {
+        const string source = """export default defineTemplate({ id: "snapshot", title: "Snapshot" });""";
+        var vm = new ConfigurableFakePolicyVm();
+        var host = new TemplateHost(vm);
+
+        var persisted = host.GetOrCompilePersistedSnapshot(source);
+        Assert.Same(persisted, host.GetOrCompileSnapshot(source));
+        Assert.Equal(1, vm.CompileCallCount);
+    }
+
+    [Theory]
+    [InlineData("""{ "views": { "legacy": () => ({}) } }""")]
+    [InlineData("""{ "initialMarkdown": "\n```perga-block widget\n{\"use\":\"builtin:flow\",\"view\":\"flow\"}\n```\n" }""")]
+    public void PersistedLegacySnapshotCannotEnterStrictCache(string report)
+    {
+        var source = $$"""export default defineTemplate({ id: "legacy", title: "Legacy", report: {{report}} });""";
+        var host = new TemplateHost(new PolicyVm.PolicyVm());
+
+        var persisted = host.GetOrCompilePersistedSnapshot(source);
+        Assert.Throws<InvalidOperationException>(() => host.GetOrCompileSnapshot(source));
+        Assert.Same(persisted, host.GetOrCompilePersistedSnapshot(source));
     }
 
     [Fact]
