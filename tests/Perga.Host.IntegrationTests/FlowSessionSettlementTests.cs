@@ -20,6 +20,46 @@ public sealed class FlowSessionSettlementTests
     private static readonly InteropPrincipal.Human Human = new();
 
     [Fact]
+    public async Task ReusedFlowWorkerSettlementWakesLeadAndPreservesSession()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        await using var host = new PergaHostTestCluster();
+        var (trackId, leadId) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var (worker, _) = await FlowFixture.StartWorkerAsync(kernel, trackId, "review", "Review", ct);
+        await kernel.WaitForTrackIdleAsync(trackId, ct);
+        await kernel.CompleteTaskDoneAsync(trackId, worker.Id, ct: ct);
+        await kernel.WaitForTrackIdleAsync(trackId, ct);
+        var original = Assert.Single((await store.LoadTrackAggregateAsync(trackId, ct))!.Sessions, s => s.Id == worker.Id);
+        Assert.NotNull(original.NativeThreadId);
+        Assert.Equal((leadId, 1, "none"), (original.ParentSessionId, original.SpawnDepth, original.NotifyParent));
+        var priorLeadTurns = host.AgentRuntime.ExecutedTurns.Count(turn => turn.Spec.StateKey == leadId);
+
+        await FlowFixture.AddAsync(kernel, trackId, new FlowNodeSpecDto("rereview",
+            new("run", Session: worker.Id, Prompt: "Review the changes", Access: "read_only")));
+        await kernel.WaitForTrackIdleAsync(trackId, ct);
+        var settled = await kernel.CompleteTaskDoneAsync(trackId, worker.Id, ct: ct);
+        Assert.Equal(("rereview", worker.Id, TaskRunStatus.Done), (settled.TaskKey, settled.SessionId, settled.Status));
+        await kernel.WaitForTrackIdleAsync(trackId, ct);
+
+        await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+        var wake = Assert.Single(await db.QueryAsync<(string Kind, string? TargetSessionId, string State)>(new CommandDefinition(
+            "SELECT kind, target_session_id, state FROM track_wakes WHERE track_id = @TrackId AND coalesce_key = @Key;",
+            new { TrackId = trackId, Key = TrackWakeRequests.TaskSettled(settled).CoalesceKey }, cancellationToken: ct)));
+        Assert.Equal(("task_settled", null, "done"), wake);
+        var leadTurn = Assert.Single(host.AgentRuntime.ExecutedTurns.Where(turn => turn.Spec.StateKey == leadId).Skip(priorLeadTurns));
+        Assert.Contains("Task 'rereview'", leadTurn.Input.Prompt);
+
+        var reused = Assert.Single((await store.LoadTrackAggregateAsync(trackId, ct))!.Sessions, s => s.Id == worker.Id);
+        Assert.Equal(original.NativeThreadId, reused.NativeThreadId);
+        Assert.Equal((original.ParentSessionId, original.SpawnDepth, original.NotifyParent),
+            (reused.ParentSessionId, reused.SpawnDepth, reused.NotifyParent));
+        Assert.Null(reused.ArchivedAtMs);
+    }
+
+    [Fact]
     public async Task FlowWorkerLineageSurvivesHostRestart()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
