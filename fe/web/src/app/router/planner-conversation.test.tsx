@@ -593,7 +593,7 @@ it('invalidates history and phase after a successful send', async () => {
     });
   });
 
-it('uses Escape to interrupt once, then closes without repeating the pending request', async () => {
+it.each(['working', 'stopping'] as const)('closes the %s conversation on Escape without sending a stop request', async (state) => {
     let resolveInterrupt!: (response: ApiTransportResponse) => void;
     const pendingInterrupt = new Promise<ApiTransportResponse>((resolve) => { resolveInterrupt = resolve; });
     const { requests } = setup((request) => {
@@ -606,18 +606,16 @@ it('uses Escape to interrupt once, then closes without repeating the pending req
     opener.focus();
     await openConversation();
     const drawer = screen.getByRole('complementary', { name: 'Planner chat' });
-    /* Wait for the committed working view, rather than retry a gesture while
-       the query is still loading (idle Escape legitimately closes the pane). */
-    await within(drawer).findByRole('button', { name: 'Stop' });
-    fireEvent.keyDown(drawer, { key: 'Escape' });
-    await waitFor(() => expect(requests.filter((request) => request.path.endsWith('/control'))).toHaveLength(1));
-    expect(screen.getByRole('complementary', { name: 'Planner chat' })).toBe(drawer);
+    const stop = await within(drawer).findByRole('button', { name: 'Stop' });
+    if (state === 'stopping') {
+      fireEvent.click(stop);
+      await waitFor(() => expect(requests.filter((request) => request.path.endsWith('/control'))).toHaveLength(1));
+    }
     const title = within(drawer).getByRole('heading', { name: 'Planner chat' });
     const field = within(drawer).getByRole('combobox', { name: 'Message' });
     fireEvent.keyDown(drawer, { key: 'Escape' });
-    expect(requests.filter((request) => request.path.endsWith('/control'))).toHaveLength(1);
-    /* A pending stop yields Escape to the drawer owner. Its last tree remains
-       for paint, with interaction and accessibility revoked in this commit. */
+    expect(requests.filter((request) => request.path.endsWith('/control'))).toHaveLength(state === 'stopping' ? 1 : 0);
+    /* The last tree remains for paint, with interaction and accessibility revoked in this commit. */
     expect(screen.queryByRole('complementary', { name: 'Planner chat' })).toBeNull();
     expect(drawer.isConnected).toBe(true);
     expect(drawer.hasAttribute('inert')).toBe(true);

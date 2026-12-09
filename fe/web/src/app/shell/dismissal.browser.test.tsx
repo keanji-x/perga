@@ -1,5 +1,4 @@
-import { useConversationEscape } from '../conversations/pane-lifecycle.ts';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import '../../styles/entry.css';
@@ -18,27 +17,6 @@ it('dismisses the Area Track menu on Escape while keeping the route active', asy
   await userEvent.keyboard('{Escape}');
   expect(router.state.location.pathname).toBe('/area/c1');
   await expect.element(page.getByRole('heading', { name: 'Product', exact: true })).toBeVisible();
-});
-
-it('leaves composing Escape to the IME before the conversation interrupt command', () => {
-  const interrupt = vi.fn();
-  function RunningConversation() {
-    useConversationEscape({ open: {
-      id: 'c1', provider: 'codex', trackId: 't1', trackTitle: 'Track', title: null,
-      kind: 'codex', state: 'running', updatedAt: 0, turns: 1,
-    }, store: { working: true, stopping: false, stopFeedback: null, interrupt } });
-    return <div data-nc-conversation-region="conversation-c1"><input aria-label="Running conversation" /></div>;
-  }
-  render(<RunningConversation />);
-  const field = screen.getByRole('textbox');
-  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
-    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...ime });
-    field.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
-    expect(interrupt).not.toHaveBeenCalled();
-  }
-  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-  expect(interrupt).toHaveBeenCalledOnce();
 });
 
 it('does not give the desktop rail an inactive mobile navigation depth', async () => {

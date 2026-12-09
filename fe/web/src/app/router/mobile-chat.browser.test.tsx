@@ -313,7 +313,7 @@ it('keeps Area editor actions inside the visible viewport when its keyboard open
 });
 
 
-it('interrupts the current working conversation from its portalled mobile editor without dismissing it', async () => {
+it('dismisses the working mobile conversation on Escape without stopping it', async () => {
   await page.viewport(390, 844);
   const { requests } = renderDailyFixture({ initial: '/?day=2026-10-04', emptyWorkspace: true, reply: request => {
     if (request.path.includes('/items?')) return ok(sessionPage(fixtureSession('daily-planner', 'daily'), [], sessionTurn('daily-planner')));
@@ -321,11 +321,13 @@ it('interrupts the current working conversation from its portalled mobile editor
     return undefined;
   } });
   await page.getByRole('textbox', { name: 'Chat message', exact: true }).click();
-  await expect.element(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
-  page.getByRole('button', { name: 'Stop', exact: true }).element().focus();
+  const dialog = page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true });
+  await expect.element(dialog.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  const editor = await dialog.getByRole('combobox', { name: 'Message', exact: true }).findElement();
+  editor.focus();
   await userEvent.keyboard('{Escape}');
-  await expect.poll(() => requests.filter(request => request.path === '/api/v1/sessions/daily-planner/control')).toHaveLength(1);
-  await expect.element(page.getByRole('dialog', { name: 'Daily Planner conversation', exact: true })).toBeVisible();
+  expect(requests.filter(request => request.path === '/api/v1/sessions/daily-planner/control')).toHaveLength(0);
+  await expect.poll(() => document.querySelector('[data-nc-mobile-chat-panel]')?.closest('dialog')?.open ?? false).toBe(false);
 });
 
 it('uses the shared dismissal stack for idle portalled editors and leaves IME Escape alone', async () => {

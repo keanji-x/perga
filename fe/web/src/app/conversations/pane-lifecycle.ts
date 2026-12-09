@@ -1,8 +1,6 @@
-import { isImeKeyEvent } from '../../ui/utils/public.ts';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Conversation } from '../../../../core/domain/conversation.ts';
 import { useConversationCommands, useConversationDraftSlot, useConversationOpenRequest, type ConversationDraft, type ConversationRegistry } from './public.tsx';
-import type { ConversationStore } from './contracts.ts';
 import { useConversationViewTarget } from '../providers/ui-preferences.tsx';
 
 type SetOpenTarget = ReturnType<typeof useConversationViewTarget>[1];
@@ -59,41 +57,6 @@ export function useRequestedConversationOpen({ registry, rows, setOpenTarget, re
     if (focusComposer) requestComposerFocus(requestedOpenId);
     registry.clearOpenRequest();
   }, [registry, request, rows, setOpenTarget, requestComposerFocus, inline]);
-}
-
-export function useConversationEscape({ open, store }: Readonly<{
-  open: Conversation | null;
-  store: Pick<ConversationStore, 'working' | 'stopping' | 'interrupt' | 'stopFeedback'>;
-}>) {
-  useEffect(() => {
-    if (open === null) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || isImeKeyEvent(event)) return;
-      if (!store.working || store.stopping || store.stopFeedback?.kind === 'requesting' || store.stopFeedback?.kind === 'stopping') return;
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      if (target.closest('[data-nc-terminal-card]') !== null) return;
-      const region = target.closest('[data-nc-drawer], [data-nc-conversation-region]');
-      if (region === null || (region.getAttribute('data-nc-conversation-region') ?? region.id) !== `conversation-${open.id}`) return;
-      /* The source panel is a second `complementary` on the same track, and its Escape
-               must not reach the planner; the region is asked whether it holds the panel's marker. */
-      if (region.querySelector('[data-nc-report-source]') !== null) return;
-      /* An open `/` or `@` menu owns Escape first; this capture-phase listener would otherwise
-               take it. The menu says it is open through `aria-expanded` on the combobox. */
-      if (target.closest('[role="combobox"][aria-expanded="true"]') !== null) return;
-      /* Native overlays own their first Escape; let their standard dismissal stack run. */
-      if (typeof HTMLElement.prototype.showPopover === 'function'
-        && document.querySelector('[popover]:popover-open') !== null) return;
-      /* An active composer edit owns Escape before runtime interruption. */
-      const composer = target.closest('[data-nc-composer]');
-      if (composer !== null && composer.querySelector('[data-nc-edit-bar]') !== null) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      store.interrupt();
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [open, store]);
 }
 
 export function useConversationDraftAutoSend({ draftOpen, draft, creating, registry, sendDraft }: Readonly<{
