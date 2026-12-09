@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Perga.AgentKit;
 using Perga.Contracts;
 using Perga.Kernel.Mcp;
+using Perga.Kernel.Ports;
 using Perga.Kernel.Tests.Fakes;
 
 namespace Perga.Kernel.Tests;
@@ -49,9 +50,11 @@ public sealed partial class TrackFlowTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BorrowingAChildIsQuietOnSettlement(bool flowCreated)
+    [InlineData(false, TaskRunStatus.Done)]
+    [InlineData(false, TaskRunStatus.Failed)]
+    [InlineData(true, TaskRunStatus.Done)]
+    [InlineData(true, TaskRunStatus.Failed)]
+    public async Task ReusingAChildWakesLeadOnSettlement(bool flowCreated, TaskRunStatus status)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var ct = deadline.Token;
@@ -62,10 +65,7 @@ public sealed partial class TrackFlowTests
         AgentSessionDto child;
         if (flowCreated)
         {
-            (child, _) = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId, FlowFixture.Worker("original", "Original task"));
-            await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
-            await ctx.Kernel.CompleteTaskDoneAsync(trackId, child.Id, ct: ct);
-            await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+            child = await StartAndSettleFlowWorkerAsync(ctx, trackId, ct);
         }
         else
         {
@@ -73,15 +73,101 @@ public sealed partial class TrackFlowTests
             child = (await ctx.Kernel.CreateSessionAsync(trackId, new(NotifyParent: "none"), "ordinary", lead, ct)).Receipt.Session;
         }
         Assert.Equal((leadId, "none"), (child.ParentSessionId, child.NotifyParent));
-        var priorWakes = await ctx.Store.TrackWakes.ListAsync(trackId, ct);
+        var priorLeadTurns = ctx.Store.GetTurnsForSession(leadId).Count;
 
         var (borrowed, _) = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId,
             FlowFixture.Worker("borrowed", "Use existing child", session: child.Id));
         Assert.Equal(child.Id, borrowed.Id);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
-        await ctx.Kernel.CompleteTaskDoneAsync(trackId, borrowed.Id, ct: ct);
+        var settled = status == TaskRunStatus.Done
+            ? await ctx.Kernel.CompleteTaskDoneAsync(trackId, borrowed.Id, ct: ct)
+            : await ctx.Kernel.CompleteTaskFailAsync(trackId, borrowed.Id, "Review failed", ct: ct);
+        Assert.Equal(status, settled.Status);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
-        Assert.Equal(priorWakes.Select(wake => wake.Id), (await ctx.Store.TrackWakes.ListAsync(trackId, ct)).Select(wake => wake.Id));
+
+        var wake = await ReadTaskWakeAsync(ctx, settled);
+        Assert.Equal(TrackWakeKinds.TaskSettled, wake.Kind);
+        Assert.Null(wake.TargetSessionId);
+        Assert.Equal(TrackWakeStates.Done, wake.State);
+        var leadTurn = Assert.Single(ctx.Store.GetTurnsForSession(leadId).Skip(priorLeadTurns));
+        Assert.Equal((wake.TurnId, "completed"), (leadTurn.Id, leadTurn.Status));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DownstreamRunClaimsReusedWorkerSettlement(bool writesTrackData)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var leadId = snapshot.Track.LeadSessionId!;
+        var worker = await StartAndSettleFlowWorkerAsync(ctx, trackId, ct);
+        var originalWake = Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, ct));
+        var originalLeadTurn = Assert.Single(ctx.Store.GetTurnsForSession(leadId));
+        ctx.CommandRunner.Handler = (_, _) => Task.FromResult(new ShellCommandResult(0, """{"reviewed":true}""", "", false, 1));
+        var downstream = writesTrackData
+            ? new FlowNodeSpecDto("next", new("run", Cmd: "write review data", Into: new()), When: new(After: [new("borrowed")]))
+            : FlowFixture.Worker("next", "Continue the review", after: "borrowed");
+
+        await FlowFixture.AddAsync(ctx.Kernel, trackId,
+            FlowFixture.Worker("borrowed", "Use existing child", session: worker.Id), downstream);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        await ctx.Kernel.CompleteTaskDoneAsync(trackId, worker.Id, ct: ct);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+
+        var next = Assert.Single(await ctx.Kernel.ListTasksAsync(trackId, ct), task => task.TaskKey == downstream.Id);
+        if (writesTrackData)
+        {
+            Assert.Equal((TaskRunStatus.Done, FlowOutcome.Ok), (next.Status, next.Outcome));
+            var track = (await ctx.Kernel.GetTrackAggregateAsync(trackId, ct)).Track;
+            Assert.True(track.Data.GetProperty("reviewed").GetBoolean());
+        }
+        else
+        {
+            Assert.Equal(TaskRunStatus.Running, next.Status);
+            Assert.NotNull(next.SessionId);
+        }
+        Assert.Equal(originalWake.Id, Assert.Single(await ctx.Store.TrackWakes.ListAsync(trackId, ct)).Id);
+        Assert.Equal(originalLeadTurn.Id, Assert.Single(ctx.Store.GetTurnsForSession(leadId)).Id);
+    }
+
+    [Fact]
+    public async Task ExplicitLeadWakeSupersedesReusedWorkerSettlement()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var leadId = snapshot.Track.LeadSessionId!;
+        var worker = await StartAndSettleFlowWorkerAsync(ctx, trackId, ct);
+        var priorLeadTurns = ctx.Store.GetTurnsForSession(leadId).Count;
+        const string prompt = "Review finished";
+
+        await FlowFixture.AddAsync(ctx.Kernel, trackId,
+            FlowFixture.Worker("borrowed", "Use existing child", session: worker.Id),
+            new("notify", new("wake", Session: "lead", Prompt: prompt), When: new(After: [new("borrowed")])));
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        var settled = await ctx.Kernel.CompleteTaskDoneAsync(trackId, worker.Id, ct: ct);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+
+        var leadTurn = Assert.Single(ctx.Store.GetTurnsForSession(leadId).Skip(priorLeadTurns));
+        Assert.Equal("completed", leadTurn.Status);
+        AssertSuperseded(await ReadTaskWakeAsync(ctx, settled), leadTurn.Id);
+        Assert.Single(ctx.AgentRuntime.OpenedSessions.Where(s => s.LaunchSpec.StateKey == leadId).SelectMany(s => s.RecordedInputs),
+            input => input.Prompt.WithoutReportState() == prompt);
+    }
+
+    private static async Task<AgentSessionDto> StartAndSettleFlowWorkerAsync(KernelTestContext ctx, string trackId, CancellationToken ct)
+    {
+        var (worker, _) = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId, FlowFixture.Worker("original", "Original task", session: "new"));
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        await ctx.Kernel.CompleteTaskDoneAsync(trackId, worker.Id, ct: ct);
+        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
+        return worker;
     }
 
     [Fact]
