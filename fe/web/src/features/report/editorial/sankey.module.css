@@ -1,0 +1,92 @@
+@layer features {
+  .scroller {
+    overflow-x: auto;
+    border-block-start: 1px solid var(--hairline);
+  }
+
+  .stage { position: relative; }
+  .stage svg { display: block; }
+
+  .bar, .ribbon, .nodeLabel {
+    --sankey-color: color-mix(in oklab, var(--text-2) 66%, var(--accent) 34%);
+    --sankey-ink: var(--text);
+
+    &[data-nc-tone="accent"] {
+      --sankey-color: var(--accent);
+      --sankey-ink: var(--accent-text, var(--accent));
+    }
+
+    &[data-nc-tone="warn"] {
+      --sankey-color: var(--warn);
+      --sankey-ink: var(--warn-text);
+    }
+
+    &[data-nc-tone="good"] {
+      --sankey-color: var(--good, var(--success));
+      --sankey-ink: var(--success-text);
+    }
+
+    &[data-nc-tone="bad"] {
+      --sankey-color: var(--bad, var(--error));
+      --sankey-ink: var(--error-text);
+    }
+  }
+
+  .bar { fill: var(--sankey-color); }
+
+  .ribbon {
+    fill: none;
+    stroke: var(--sankey-color);
+    stroke-linecap: butt;
+    opacity: 0.34;
+    cursor: pointer;
+
+    &[data-nc-emphasis] { opacity: 0.42; }
+    &[data-nc-flow-state="active"], &:focus-visible { opacity: 0.68; }
+    &[data-nc-flow-state="dimmed"]:not(:focus-visible) { opacity: 0.10; }
+  }
+
+  .nodeLabel {
+    position: absolute;
+    color: var(--text);
+    font: var(--type-label);
+    font-weight: 400;
+    line-height: 14px;
+
+    &[data-nc-side="top"] { text-align: center; transform: translateX(-50%); }
+    &[data-nc-side="left"] { text-align: end; transform: translateX(-100%); }
+    &[data-nc-emphasis] { font-weight: 600; }
+
+    > div {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    > div + div { font-variant-numeric: tabular-nums; }
+    strong { color: var(--sankey-ink); }
+    span { color: var(--text-2); font-weight: 400; }
+  }
+
+  .ledger {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-block-size: 2rem;
+    padding-block: var(--space-2);
+    border-block: 1px solid var(--hairline);
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+    font: var(--type-label);
+
+    button {
+      border: 0;
+      background: none;
+      color: var(--accent-text, var(--accent));
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+  }
+}

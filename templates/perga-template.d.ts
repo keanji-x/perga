@@ -76,6 +76,38 @@ export interface BuiltinMetricsView {
   summary?: string | null;
 }
 
+export interface SankeyNode {
+  /** Unique, well-formed ID of 1–64 UTF-16 code units, excluding __proto__. */
+  id: string;
+  /** 1–120 Unicode code points. */
+  label: string;
+  tone?: EditorialTone | null;
+  emphasis?: boolean | null;
+  display?: string | null;
+  delta?: string | null;
+  note?: string | null;
+}
+
+export interface SankeyLink {
+  source: string;
+  target: string;
+  /** Finite value in [1e-12, 1e15]. */
+  value: number;
+  tone?: EditorialTone | null;
+  note?: string | null;
+}
+
+/** Data shape for `builtin:sankey` with 2–32 nodes and 1–64 unique edges in a DAG. */
+export interface BuiltinSankeyView {
+  title?: string | null;
+  summary?: string | null;
+  unit?: string | null;
+  /** Finite denominator in [1e-12, 1e15]. Defaults to the largest node amount. */
+  baseValue?: number | null;
+  nodes: SankeyNode[];
+  links: SankeyLink[];
+}
+
 export interface EditorialScaleCurrent {
   /** A finite number on the same scale as the points. */
   value: number;

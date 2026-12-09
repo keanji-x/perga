@@ -218,7 +218,7 @@ public static class KernelMcpCatalog
                 - Optional: summary, commitMessage, includeDocument. Set includeDocument=true to add renderedMarkdown and blocks to the receipt.
                 - Report links: {{ReportAuthoring.LinkGuidance}}
                 - Live widgets bind values with from:"val:<path>", from:"data:<path>", or from:"ref:<mount>/<path>". Use {"use":"builtin:flow"} to show committed Flow state.
-                - Inline editorial widgets (no template needed): upsert(blockKind:"widget", payload:{use,data}) for builtin:metrics ({items:[{label,value,delta?,tone?,note?,sparkline?}]}), builtin:scale ({current?,points:[{value,label?,display?,emphasis?,tone?,note?}]}), builtin:table ({columns,rows}), builtin:list ({items}). Use sparingly when structured metrics/scales/tables genuinely sharpen readability; call report_read(includeContract:true) for full schema.
+                - Inline editorial widgets (no template needed): upsert(blockKind:"widget", payload:{use,data}) for builtin:metrics ({items:[{label,value,delta?,tone?,note?,sparkline?}]}), builtin:scale ({current?,points:[{value,label?,display?,emphasis?,tone?,note?}]}), builtin:sankey ({nodes:[{id,label}],links:[{source,target,value}]}), builtin:table ({columns,rows}), builtin:list ({items}). Use sparingly when structured visuals genuinely sharpen readability; call report_read(includeContract:true) for full schema.
                 """,
                 Schema(KernelMcpReportSupport.ReportCommitSchemaJson), localWrite),
             new(KernelMcpToolNames.DataPatch, "Patch structured data on any Track. An active template's schema applies when present. Changed data is stamped with _meta.updatedAt/source.",

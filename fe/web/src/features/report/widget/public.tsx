@@ -11,6 +11,7 @@ import {
 import { projectDeclarativeTable, resolveReportValueBinding, stripFactMetadata } from '../../../../../core/domain/report-value.ts';
 import {
   builtinMetricsViewSchema,
+  builtinSankeyViewSchema,
   builtinScaleViewSchema,
   builtinTableViewSchema,
 } from '../../../../../core/domain/report-editorial.ts';
@@ -18,6 +19,7 @@ import { builtinMemoryViewSchema } from '../../../../../core/domain/report-memor
 import { EditorialMemory } from '../editorial/memory.tsx';
 import { EditorialMetrics } from '../editorial/metrics.tsx';
 import { EditorialScale } from '../editorial/scale.tsx';
+import { EditorialSankey } from '../editorial/sankey.tsx';
 import { EditorialChronicle } from '../editorial/chronicle.tsx';
 import { ReportFlowBlock, type FlowArrival, type ReportFlowBlockProps } from '../flow/public.tsx';
 import { EditorialTable } from '../editorial/table.tsx';
@@ -167,6 +169,11 @@ function BuiltinWidgetData({ payload, data, ...rendering }: WidgetRendering & Re
       const parsed = builtinScaleViewSchema.safeParse(data);
       if (!parsed.success) return <WidgetContractError payload={payload} issues={parsed.error.issues} />;
       return <EditorialScale payload={parsed.data} title={payload.title} {...rendering} />;
+    }
+    case 'builtin:sankey': {
+      const parsed = builtinSankeyViewSchema.safeParse(data);
+      if (!parsed.success) return <WidgetContractError payload={payload} issues={parsed.error.issues} />;
+      return <EditorialSankey payload={parsed.data} title={payload.title} {...rendering} />;
     }
     case 'builtin:list': {
       const parsed = builtinListViewSchema.safeParse(data);
