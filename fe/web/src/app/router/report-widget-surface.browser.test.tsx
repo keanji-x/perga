@@ -39,8 +39,8 @@ afterEach(async () => {
 function renderWidgetReport(theme: string) {
   const track = fixtureTrack('project', { areaId: 'project-area', templateId: 'invest' });
   const report = fixtureWidgetReport([
-    { title: 'Frozen valuation', use: './widgets/legacy.html', view: 'legacy' },
-    { title: 'Valuation range', use: './widgets/range-axis.html', view: 'valuationAxis' },
+    { title: 'Frozen valuation', use: './widgets/legacy.html', id: 'legacy' },
+    { title: 'Valuation range', use: './widgets/range-axis.html', id: 'valuationAxis' },
   ]);
   renderDailyFixture({
     initial: '/track/project',
@@ -51,7 +51,7 @@ function renderWidgetReport(theme: string) {
         return sessionReply({
           templateId: 'invest', diagnostics: [], dataRev: 0, flowRev: 0,
           widgets: { './widgets/legacy.html': legacyHtml, './widgets/range-axis.html': rangeAxisHtml },
-          views: { legacy: {}, valuationAxis: { points: [{ value: 80 }, { value: 100 }] } },
+          computed: { legacy: {}, valuationAxis: { points: [{ value: 80 }, { value: 100 }] } },
         });
       }
     },

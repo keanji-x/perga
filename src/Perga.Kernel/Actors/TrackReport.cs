@@ -29,7 +29,8 @@ public sealed partial class TrackActor
         private readonly Dictionary<string, ReadAnchor> _sessionAnchors = new(StringComparer.Ordinal);
 
         public ReportDocument Document => _report;
-        public void Hydrate(ReportDocument document) => _report = document;
+        public void Hydrate(ReportDocument document) =>
+            _report = LegacyReportWidgets.Normalize(document, actor._track.TemplateId == MemoryTemplate.Id);
 
         public ReadAnchor CreateReadAnchor() => new(_report.DocRev,
             _report.Blocks.ToDictionary(block => block.Id, block => block.Rev, StringComparer.Ordinal),
@@ -85,11 +86,11 @@ public sealed partial class TrackActor
             {
                 await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
                 actor.RequireSessionCore(authorization.SessionId);
-                var includeWidgetViews = actor._memoryBinding is null && _report.Blocks.Any(b => b.Kind == ReportBlockKind.Widget);
-                var (diagnostics, views) = await DiagnoseReportCoreAsync(_report, ct, includeWidgetViews).ConfigureAwait(false);
+                var includeValues = actor._memoryBinding is null && options.Format != "outline";
+                var (diagnostics, values) = await DiagnoseReportCoreAsync(_report, ct, includeValues).ConfigureAwait(false);
                 var result = ReadReportCore(diagnostics);
                 var response = KernelMcpReportSupport.FormatReportReadResponse(
-                    result, options, views, out var anchor);
+                    result, options, values, out var anchor);
 
                 ct.ThrowIfCancellationRequested();
                 if (authorization.RuntimeBindingId is not null)
@@ -108,30 +109,31 @@ public sealed partial class TrackActor
             Diagnostics: diagnostics,
             DataRev: actor._policy is not null || actor._track.DataRev > 0 ? actor._track.DataRev : null);
 
-        private async Task<(IReadOnlyList<ReportDiagnosticDto> Diagnostics, TemplateViewsProjection? Views)>
+        private async Task<(IReadOnlyList<ReportDiagnosticDto> Diagnostics, TemplateViewsProjection? Values)>
             DiagnoseReportCoreAsync(
-                ReportDocument document, CancellationToken ct, bool includeWidgetViews = false, bool isCommit = false)
+                ReportDocument document, CancellationToken ct, bool includeValues = false, bool isCommit = false)
         {
             List<ReportLiveValueDiagnostics.Binding> bindings = [];
             var diagnostics = ReportWidgetValidator.Diagnose(
-                document, actor._policy, actor._policyVm, actor._track.TemplateInputs, isCommit ? _report : null,
+                document, actor._policy, isCommit ? _report : null,
                 rejectInvalidChanges: isCommit, liveBindings: bindings);
-            if (!includeWidgetViews && bindings.Count == 0)
+            if (!includeValues && bindings.Count == 0)
                 return (diagnostics, null);
 
-            var needsCompute = bindings.Any(binding => binding.Root == "val") && actor._computeSource is not null;
+            var needsCompute = (includeValues || bindings.Any(binding => binding.Root == "val")) &&
+                (actor._computeSource is not null || actor._policy?.Manifest.HasCompute == true || actor._policyUnavailableReason is not null);
             var needsRef = bindings.Any(binding => binding.Root == "ref");
             TemplateViewsProjection? projection = null;
-            if (includeWidgetViews || needsCompute || needsRef)
+            if (includeValues || needsCompute || needsRef)
             {
                 try
                 {
-                    projection = await actor.GetTemplateViewsCoreAsync(ct, includeWidgetViews,
-                        includeCompute: includeWidgetViews || needsCompute,
-                        includeMounts: includeWidgetViews || needsRef || needsCompute,
-                        includeFlow: includeWidgetViews || needsCompute).ConfigureAwait(false);
+                    projection = await actor.GetTemplateViewsCoreAsync(ct, includeWidgetAssets: false,
+                        includeCompute: needsCompute,
+                        includeMounts: needsRef || needsCompute,
+                        includeFlow: needsCompute).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (!includeWidgetViews &&
+                catch (Exception ex) when (!includeValues &&
                     ex is (DbException or IOException or UnauthorizedAccessException or TimeoutException
                         or InvalidOperationException or JsonException or KernelException))
                 {
@@ -140,7 +142,7 @@ public sealed partial class TrackActor
             }
             if (bindings.Count != 0)
                 ReportLiveValueDiagnostics.AppendWarnings(diagnostics, bindings, actor._track.Data, projection);
-            return (diagnostics, includeWidgetViews ? projection : null);
+            return (diagnostics, includeValues ? projection : null);
         }
 
         public async Task<ReportReadResult> CommitReportBySessionAsync(

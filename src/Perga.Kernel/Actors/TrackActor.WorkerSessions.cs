@@ -254,11 +254,10 @@ public sealed partial class TrackActor
             return string.Empty;
         }
 
-        var viewNames = _policy.Manifest.ViewNames ?? [];
-        var hasViews = viewNames.Count > 0;
+        var hasCompute = _policy.Manifest.HasCompute;
         var hasState = _track.Data.ValueKind == JsonValueKind.Object &&
                        _track.Data.EnumerateObject().Any();
-        if (!hasViews && !hasState)
+        if (!hasCompute && !hasState)
         {
             return string.Empty;
         }
@@ -269,10 +268,9 @@ public sealed partial class TrackActor
         sb.AppendLine();
         sb.AppendLine($"## Active Template Data ({_policy.TemplateId})");
         sb.AppendLine($"dataRev: {_track.DataRev} (pass expectedDataRev to data_patch to reject stale writes).");
-        if (hasViews)
+        if (hasCompute)
         {
-            var views = string.Join("`, `", viewNames);
-            sb.AppendLine($"Report `perga-block widget` blocks render views (`{views}`) live from structured template data and Track facts, and `{KernelMcpToolNames.ReportRead}` includes view projections when the report contains widget blocks.");
+            sb.AppendLine($"Report widgets can bind template compute results with `from: \"val:<path>\"`. Use `{KernelMcpToolNames.ReportRead}` to inspect computed values and the widget contract.");
             sb.AppendLine($"Update structured facts with `{KernelMcpToolNames.DataPatch}`, keep narrative and layout in `{KernelMcpToolNames.ReportCommit}`, and avoid duplicating widget tables or lists in Markdown prose.");
         }
 

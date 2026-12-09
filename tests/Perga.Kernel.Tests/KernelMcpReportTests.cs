@@ -501,7 +501,7 @@ public sealed class KernelMcpReportTests
         var builtins = widget.GetProperty("builtins");
         Assert.Equal(["builtin:flow", "builtin:metrics", "builtin:scale", "builtin:table", "builtin:list"],
             builtins.EnumerateObject().Select(property => property.Name));
-        var table = builtins.GetProperty("builtin:table").GetProperty("viewResult");
+        var table = builtins.GetProperty("builtin:table").GetProperty("dataShape");
         Assert.Equal("cost", Assert.Single(table.GetProperty("columns").EnumerateArray()).GetProperty("key").GetString());
         Assert.Equal("$24", Assert.Single(table.GetProperty("rows").EnumerateArray()).GetProperty("cost").GetProperty("text").GetString());
         var iframe = widget.GetProperty("iframePostMessage");
@@ -561,7 +561,7 @@ public sealed class KernelMcpReportTests
         ctx.Kernel.Templates.RegisterTemplate("""
             export default defineTemplate({
               id: 'same-track-views', title: 'Same Track views',
-              report: { views: { overview: () => ({ items: ['Local data'] }) } }
+              compute: () => ({ overview: { items: [{ id: 'local', title: 'Local data' }] } })
             });
             """);
         var (_, snap) = await ctx.CreateDefaultTrackAsync(templateId: widget ? "same-track-views" : null);
@@ -569,7 +569,7 @@ public sealed class KernelMcpReportTests
         var local = await Call(ctx, caller, KernelMcpToolNames.ReportRead, new { });
         const string widgetMarkdown = """
             ```perga-block widget
-            {"use":"builtin:list","view":"overview"}
+            {"use":"builtin:list","from":"val:overview"}
             ```
             """;
         await Call(ctx, caller, KernelMcpToolNames.ReportCommit, new
@@ -582,7 +582,7 @@ public sealed class KernelMcpReportTests
             }
         });
         var populated = await Call(ctx, caller, KernelMcpToolNames.ReportRead, new { });
-        Assert.Equal(widget, populated.TryGetProperty("templateViews", out _));
+        Assert.Equal(widget, populated.TryGetProperty("computed", out _));
         var blockId = populated.GetProperty("blocks")[0].GetProperty("id").GetString();
 
         foreach (var options in new object[]
@@ -660,35 +660,33 @@ public sealed class KernelMcpReportTests
             Assert.True(response.GetProperty("readOnly").GetBoolean());
             Assert.False(response.TryGetProperty("anchor", out _));
             Assert.False(response.TryGetProperty("tasks", out _));
-            Assert.False(response.TryGetProperty("templateViews", out _));
+            Assert.False(response.TryGetProperty("computed", out _));
         }
         Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
     }
 
     [Fact]
-    public async Task ReportRead_OnlyLoadsAWidgetTracksTemplateViewsForContentFormats()
+    public async Task ReportRead_ExposesOnlyBindingsInTheSelectedCrossTrackBlocks()
     {
         await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
         var (area, caller) = await ctx.CreateDefaultTrackAsync();
         ctx.Kernel.Templates.RegisterTemplate("""
             export default defineTemplate({
-              id: 'cross-views', title: 'Cross-track views',
-              report: {
-                views: {
-                  privateTasks: (_, kernel) => {
-                    kernel.unreferencedViewRan = true;
-                    return kernel.tasks;
-                  },
-                  overview: (_, kernel) => ({
-                    items: [kernel.unreferencedViewRan ? 'Unreferenced view ran' : 'Visible from another Track']
-                  }),
-                  flow: (_, kernel) => kernel.tasks
-                }
-              }
+              id: 'cross-values', title: 'Cross-track values',
+              data: { initial: { detail: { title: 'Visible from another Track', secret: 'hidden' } } },
+              compute: (data, kernel) => ({
+                overview: { items: [{ id: 'overview', title: data.detail.title }] },
+                track: kernel.trackId,
+                portfolio: { rows: [{ symbol: "one" }], total: 20, secret: "hidden" },
+                shared: { template: true }
+              })
             });
             """);
-        var target = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id, TemplateId: "cross-views"));
+        var target = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id, TemplateId: "cross-values"));
         var trackId = target.Track.Id;
+        await ctx.Kernel.PatchTrackDataAsync(caller.Track.Id,
+            TestJson.Parse("""{"label":"Mounted label","secret":"hidden"}"""), "test");
+        await ctx.Kernel.SetTrackMountsAsync(trackId, [new("market", caller.Track.Id)], new InteropPrincipal.Human());
         var targetCaller = await ctx.OpenMcpCallerAsync(target.Track.LeadSessionId!);
         var local = await Call(ctx, targetCaller, KernelMcpToolNames.ReportRead, new { });
         await Call(ctx, targetCaller, KernelMcpToolNames.ReportCommit, new
@@ -696,45 +694,73 @@ public sealed class KernelMcpReportTests
             anchor = local.GetProperty("anchor"),
             ops = new[]
             {
-                new { op = "replace_section", sectionH1 = "Prose", markdown = "Visible text." },
+                new { op = "replace_section", sectionH1 = "Prose", markdown = """
+                    [Title](perga://data/detail/title) · [Value](perga://val/shared/local?fmt=number)
+                    `[Hidden](perga://data/detail/secret)`
+                    ```txt
+                    [Hidden](perga://val/local)
+                    ```
+                    """ },
                 new { op = "replace_section", sectionH1 = "Widget", markdown = """
                     ```perga-block widget
-                    {"use":"builtin:list","view":"overview"}
+                    {"use":"builtin:list","from":"val:overview"}
+                    ```
+                    """ },
+                new { op = "replace_section", sectionH1 = "Details", markdown = """
+                    ```perga-block widget
+                    {"use":"builtin:table","from":"val:portfolio/rows","columns":[{"key":"symbol","label":"Symbol"},{"key":"title","label":"Title"},{"key":"local","label":"Local"}],"summary":{"symbol":{"from":"val:portfolio/total"},"title":{"from":"data:detail/title"},"local":{"from":"val:shared/local"}}}
+                    ```
+                    """ },
+                new { op = "replace_section", sectionH1 = "Mounted", markdown = """
+                    ```perga-block widget
+                    {"use":"builtin:table","from":"val:portfolio/rows","columns":[{"key":"symbol","label":"Symbol"}],"summary":{"symbol":{"from":"ref:market/label"}}}
                     ```
                     """ },
                 new { op = "replace_section", sectionH1 = "Flow", markdown = """
                     ```perga-block widget
-                    {"use":"builtin:flow","view":"flow"}
+                    {"use":"builtin:flow"}
                     ```
                     """ }
             }
         });
+        await ctx.Kernel.SetTrackComputeAsync(trackId,
+            code: "export default () => ({ shared: { local: true }, local: 3 });");
         await ctx.Kernel.CloseTrackAsync(trackId, target.Track.LeadSessionId!);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId);
         await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
 
         var outline = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId, format = "outline" });
-        Assert.False(outline.TryGetProperty("templateViews", out _));
+        Assert.False(outline.TryGetProperty("data", out _));
+        Assert.False(outline.TryGetProperty("computed", out _));
+        Assert.False(outline.TryGetProperty("refs", out _));
         Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
 
-        var prose = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId, sectionH1 = "Prose" });
-        Assert.False(prose.TryGetProperty("templateViews", out _));
-        var widget = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId, sectionH1 = "Widget" });
-        var view = Assert.Single(widget.GetProperty("templateViews").EnumerateObject());
-        Assert.Equal("overview", view.Name);
-        var widgetBlock = Assert.Single(widget.GetProperty("blocks").EnumerateArray(), block => block.GetProperty("kind").GetString() == "widget");
-        var byId = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new
-        {
-            trackId, blockIds = new[] { widgetBlock.GetProperty("id").GetString() }
-        });
-        Assert.Equal("overview", Assert.Single(byId.GetProperty("templateViews").EnumerateObject()).Name);
-        var flow = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId, sectionH1 = "Flow" });
-        Assert.False(flow.TryGetProperty("templateViews", out _));
-
         var full = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId });
-        Assert.Equal("overview", Assert.Single(full.GetProperty("templateViews").EnumerateObject()).Name);
-        Assert.Equal("Visible from another Track", full.GetProperty("templateViews").GetProperty("overview")
-            .GetProperty("items")[0].GetString());
+        Assert.True(JsonElement.DeepEquals(TestJson.Parse("""{"detail":{"title":"Visible from another Track"}}"""),
+            full.GetProperty("data")));
+        var computed = full.GetProperty("computed");
+        Assert.Equal("Visible from another Track", computed.GetProperty("overview")
+            .GetProperty("items")[0].GetProperty("title").GetString());
+        Assert.True(computed.GetProperty("shared").GetProperty("local").GetBoolean());
+        Assert.False(computed.TryGetProperty("track", out _));
+        Assert.False(computed.TryGetProperty("local", out _));
+        Assert.False(computed.GetProperty("shared").TryGetProperty("template", out _));
+        Assert.False(computed.GetProperty("portfolio").TryGetProperty("secret", out _));
+        Assert.Equal(1, full.GetProperty("computeRev").GetInt64());
+
+        var prose = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId, sectionH1 = "Prose" });
+        Assert.False(prose.TryGetProperty("data", out _));
+        Assert.False(prose.TryGetProperty("computed", out _));
+
+        var scoped = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId, sectionH1 = "Details" });
+        Assert.True(JsonElement.DeepEquals(full.GetProperty("data"), scoped.GetProperty("data")));
+        Assert.True(JsonElement.DeepEquals(
+            TestJson.Parse("""{"shared":{"local":true},"portfolio":{"rows":[{"symbol":"one"}],"total":20}}"""),
+            scoped.GetProperty("computed")));
+        Assert.False(scoped.TryGetProperty("refs", out _));
+
+        var mounted = await Call(ctx, ReadCaller(caller), KernelMcpToolNames.ReportRead, new { trackId, sectionH1 = "Mounted" });
+        Assert.True(JsonElement.DeepEquals(TestJson.Parse("""{"market":{"label":"Mounted label"}}"""), mounted.GetProperty("refs")));
         Assert.False(full.TryGetProperty("anchor", out _));
         Assert.False(full.TryGetProperty("tasks", out _));
 
@@ -827,7 +853,7 @@ public sealed class KernelMcpReportTests
         ctx.Kernel.Templates.RegisterTemplate("""
             export default defineTemplate({
               id: 'markdown-widget', title: 'Markdown widget',
-              report: { views: { summary: () => ({ count: 3 }), unused: (_, kernel) => kernel.tasks } }
+              compute: () => ({ summary: { items: [] } })
             });
             """);
         var target = await ctx.Kernel.CreateTrackAsync(new CreateTrackRequest(area.Id, TemplateId: "markdown-widget"));
@@ -836,16 +862,16 @@ public sealed class KernelMcpReportTests
         await Call(ctx, targetCaller, KernelMcpToolNames.ReportCommit, new
         {
             anchor = local.GetProperty("anchor"),
-            ops = new[] { new { op = "upsert", id = "b_widget", blockKind = "widget", markdown = """{"use":"builtin:list","view":"summary"}""" } }
+            ops = new[] { new { op = "upsert", id = "b_widget", blockKind = "widget", markdown = """{"use":"builtin:list","from":"val:summary"}""" } }
         });
         await ctx.Kernel.WaitForTrackIdleAsync(target.Track.Id);
         await ctx.Kernel.Actors.RemoveAndDisposeAsync(target.Track.Id);
 
         var response = await Call(ctx, ReadCaller(source), KernelMcpToolNames.ReportRead,
             new { trackId = target.Track.Id, blockIds = new[] { "b_widget" }, format = "blocks" });
-        var view = Assert.Single(response.GetProperty("templateViews").EnumerateObject());
+        var view = Assert.Single(response.GetProperty("computed").EnumerateObject());
         Assert.Equal("summary", view.Name);
-        Assert.Equal(3, view.Value.GetProperty("count").GetInt32());
+        Assert.Empty(view.Value.GetProperty("items").EnumerateArray());
         Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(target.Track.Id));
     }
 

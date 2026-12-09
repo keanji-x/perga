@@ -39,7 +39,7 @@ internal static class TemplateReport
         }).ToList();
         document = document with { Blocks = blocks };
         ReportAuthoring.Validate(document);
-        ReportWidgetValidator.Diagnose(document, policy, vm, inputs, rejectInvalidChanges: true);
+        ReportWidgetValidator.Diagnose(document, policy, rejectInvalidChanges: true);
         return document;
     }
 

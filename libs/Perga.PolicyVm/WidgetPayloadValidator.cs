@@ -17,51 +17,74 @@ public static partial class WidgetPayloadValidator
     private const int MaxInlineDataBytes = 32 * 1024;
 
     public static bool TryValidatePayload(
-        JsonElement? payload, out string use, out string view, out string error)
+        JsonElement? payload, out string use, out string error)
     {
         try
         {
-            return TryValidatePayloadCore(payload, out use, out view, out error);
+            return TryValidatePayloadCore(payload, out use, out error);
         }
         catch (InvalidOperationException)
         {
             // JsonElement decodes string values and property names lazily.
-            use = view = string.Empty;
+            use = string.Empty;
             error = "Widget payload must contain valid JSON strings.";
             return false;
         }
     }
 
     private static bool TryValidatePayloadCore(
-        JsonElement? payload, out string use, out string view, out string error)
+        JsonElement? payload, out string use, out string error)
     {
         use = string.Empty;
-        view = string.Empty;
         error = "Expected a JSON object with a non-empty 'use' string.";
         if (payload is not { ValueKind: JsonValueKind.Object } obj || !TryReadIdentifier(obj, "use", out use))
         {
             return false;
         }
 
-        error = "Invalid 'use'. Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, or ./widgets/*.html.";
+        error = "Invalid 'use'. Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, builtin:memory, or ./widgets/*.html.";
         if (use is not ("builtin:flow" or "builtin:memory") && !SupportsInlineData(use) && !IsHtmlAssetPath(use))
         {
             return false;
         }
 
-        var declarative = obj.TryGetProperty("from", out var from);
-        if (declarative)
+        var hasFrom = obj.TryGetProperty("from", out var from);
+        var hasData = obj.TryGetProperty("data", out var data);
+        if (use == "builtin:flow")
         {
-            error = "Only builtin:table supports 'from', and 'from' cannot be combined with 'view' or 'data'.";
-            if (use != "builtin:table" || obj.TryGetProperty("view", out _) || obj.TryGetProperty("data", out _))
-                return false;
-            if (!ValidateTable(obj, from, out error))
+            error = "builtin:flow accepts only presentation fields.";
+            if (hasFrom || hasData)
                 return false;
         }
-        else if (!TryValidateBinding(obj, use, out view, out error))
+        else if (SupportsInlineData(use))
         {
+            error = "Provide exactly one of 'data' or 'from'.";
+            if (hasData == hasFrom)
+                return false;
+            if (hasData && !ValidateInlineData(use, data, out error))
+                return false;
+        }
+        else
+        {
+            error = $"'{use}' requires 'from' and does not support 'data'.";
+            if (!hasFrom || hasData)
+                return false;
+        }
+
+        if (hasFrom)
+        {
+            error = "'from' must be a safe val:, data:, or ref: path of at most 256 characters.";
+            if (!IsBindingPath(from))
+                return false;
+
+            error = "builtin:memory requires from 'val:pinned' or 'val:topics'.";
+            if (use == "builtin:memory" && from.GetString() is not ("val:pinned" or "val:topics"))
+                return false;
+        }
+
+        var declarative = use == "builtin:table" && hasFrom && obj.TryGetProperty("columns", out _);
+        if (declarative && !ValidateTable(obj, out error))
             return false;
-        }
 
         error = $"'height' must be a number between {MinHeightPixels} and {MaxHeightPixels} pixels.";
         if (obj.TryGetProperty("height", out var height) && height.ValueKind != JsonValueKind.Null &&
@@ -89,8 +112,8 @@ public static partial class WidgetPayloadValidator
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in obj.EnumerateObject())
         {
-            if ((property.Name is not ("use" or "view" or "data" or "height" or "chrome" or "title") &&
-                 !(declarative && property.Name is ("from" or "columns" or "summary"))) ||
+            if ((property.Name is not ("use" or "from" or "data" or "height" or "chrome" or "title") &&
+                 !(declarative && property.Name is ("columns" or "summary"))) ||
                 !seen.Add(property.Name))
             {
                 return false;
@@ -101,66 +124,16 @@ public static partial class WidgetPayloadValidator
         return true;
     }
 
-    public static IReadOnlyList<(string Code, string Message)> ValidateReferences(
-        string use,
-        string view,
-        IReadOnlyCollection<string>? declaredViews,
-        IReadOnlySet<string>? widgetAssets)
-    {
-        // A validated inline or declarative payload returns an empty view instead of a template identifier.
-        if (view.Length == 0 && SupportsInlineData(use))
-            return [];
-
-        if (string.Equals(use, "builtin:flow", StringComparison.Ordinal))
-        {
-            return string.Equals(view, "flow", StringComparison.Ordinal)
-                ? []
-                : [("unknown_widget_view", "builtin:flow requires view 'flow'.")];
-        }
-
-        var issues = new List<(string Code, string Message)>(2);
-        if (declaredViews is null || !declaredViews.Contains(view, StringComparer.Ordinal))
-        {
-            issues.Add(("unknown_widget_view", $"View '{view}' is not declared in the active template."));
-        }
-
-        if (use.StartsWith("./widgets/", StringComparison.Ordinal) &&
-            widgetAssets?.Contains(use) != true)
-        {
-            issues.Add(("missing_widget_asset", $"Widget asset '{use}' is missing from the active template."));
-        }
-
-        return issues;
-    }
+    public static string? GetMissingAssetError(string use, IReadOnlySet<string>? widgetAssets) =>
+        IsHtmlAssetPath(use) && widgetAssets?.Contains(use) != true
+            ? $"Widget asset '{use}' is missing from the active template."
+            : null;
 
     private static bool SupportsInlineData(string use) =>
         use is "builtin:metrics" or "builtin:scale" or "builtin:table" or "builtin:list";
 
-    private static bool TryValidateBinding(JsonElement obj, string use, out string view, out string error)
+    private static bool ValidateInlineData(string use, JsonElement data, out string error)
     {
-        view = string.Empty;
-        if (!obj.TryGetProperty("data", out var data))
-        {
-            error = "Expected a non-empty 'view' string of at most 2048 characters.";
-            if (!TryReadIdentifier(obj, "view", out view))
-                return false;
-
-            if (use == "builtin:memory")
-            {
-                error = "builtin:memory requires view 'pinned' or 'topics'.";
-                return view is "pinned" or "topics";
-            }
-
-            error = "builtin:flow requires view 'flow'.";
-            return use != "builtin:flow" || view == "flow";
-        }
-
-        error = SupportsInlineData(use)
-            ? "Provide exactly one of 'view' or 'data'."
-            : $"'{use}' requires 'view' and does not support 'data'.";
-        if (!SupportsInlineData(use) || obj.TryGetProperty("view", out _))
-            return false;
-
         error = $"'data' must be a JSON object of at most {MaxInlineDataBytes} UTF-8 bytes.";
         if (data.ValueKind != JsonValueKind.Object)
             return false;
@@ -181,12 +154,8 @@ public static partial class WidgetPayloadValidator
         return InlineWidgetDataValidator.IsValid(use, data);
     }
 
-    private static bool ValidateTable(JsonElement obj, JsonElement from, out string error)
+    private static bool ValidateTable(JsonElement obj, out string error)
     {
-        error = "'from' must be a safe val:, data:, or ref: path of at most 256 characters.";
-        if (!IsBindingPath(from))
-            return false;
-
         error = "'columns' must contain 1 to 12 columns.";
         if (!obj.TryGetProperty("columns", out var columns) || columns.ValueKind != JsonValueKind.Array ||
             columns.GetArrayLength() is < 1 or > 12)
@@ -244,7 +213,20 @@ public static partial class WidgetPayloadValidator
         var path = value.GetString()!;
         var colon = path.IndexOf(':');
         return colon >= 0 && path[..colon] is ("val" or "data" or "ref") &&
-            DataPath.TryParseReadablePath(path[(colon + 1)..], out _);
+            TryParseBindingPath(path[..colon], path[(colon + 1)..], out _);
+    }
+
+    public static bool TryParseBindingPath(string root, string path, out string[] segments)
+    {
+        if (DataPath.TryParseReadablePath(path, out segments))
+            return true;
+
+        // A former template view name becomes a single computed key.
+        if (root != "val" || !DataPath.IsValidSegment(path, DataPath.MaxPathLength - "val:".Length))
+            return false;
+
+        segments = [path];
+        return true;
     }
 
     private static bool ValidateDisplayOptions(JsonElement obj) =>

@@ -5,7 +5,6 @@ using Jint;
 using Jint.Native;
 using Jint.Native.Function;
 using Jint.Native.Object;
-using Jint.Runtime;
 
 namespace Perga.PolicyVm;
 
@@ -83,77 +82,9 @@ public sealed partial class PolicyVm
         });
     }
 
-    public TemplateViewsProjection ProjectViews(
-        CompiledPolicy policy,
-        JsonElement inputs,
-        JsonElement currentData,
-        JsonElement kernelSnapshot,
-        IReadOnlySet<string>? viewNames = null,
-        JsonElement refs = default)
-    {
-        ArgumentNullException.ThrowIfNull(policy);
-
-        return EvaluateWithEffectiveDefinition(policy, inputs, "ProjectViews", (engine, bundle, def, jsInputs, _) =>
-        {
-            var views = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-            var diagnostics = new List<TemplateViewDiagnostic>();
-            var widgets = ExtractBundledHtmlWidgets(bundle);
-
-            if (TryGetOptionalObject(def, "report", "template.report", out var reportObj) &&
-                TryGetOptionalObject(reportObj, "views", "template.report.views", out var viewsObj))
-            {
-                var dataJs = PrepareSandboxedData(engine, currentData);
-                var kernelJs = ParseJsJson(engine, NormalizeObjectJson(kernelSnapshot).GetRawText());
-                var refsJs = PrepareSandboxedData(engine, refs, freeze: true);
-
-                engine.Call(engine.Intrinsics.Object.Get("freeze"), [jsInputs]);
-
-                foreach (var prop in viewsObj.GetOwnProperties())
-                {
-                    var viewName = prop.Key.AsString();
-                    if (viewNames is not null && !viewNames.Contains(viewName))
-                        continue;
-
-                    var fnVal = prop.Value.Value;
-                    if (fnVal is not Function fn)
-                    {
-                        diagnostics.Add(new TemplateViewDiagnostic(viewName, $"report.views.{viewName} is not a function."));
-                        continue;
-                    }
-
-                    try
-                    {
-                        var projected = engine.Call(fn, viewsObj, [dataJs, kernelJs, jsInputs, refsJs]);
-                        views[viewName] = JsValueToJsonElement(engine, projected, "{}");
-                    }
-                    catch (Exception ex) when (ex is not TimeoutException
-                        and not MemoryLimitExceededException
-                        and not StatementsCountOverflowException
-                        and not RecursionDepthOverflowException)
-                    {
-                        diagnostics.Add(new TemplateViewDiagnostic(viewName, ex.Message));
-                    }
-                }
-            }
-
-            return new TemplateViewsProjection(
-                TemplateId: policy.TemplateId,
-                Views: views,
-                Widgets: widgets,
-                Diagnostics: diagnostics);
-        });
-    }
-
     public IReadOnlyList<FlowNodeSpecDto> ResolveFlow(CompiledPolicy policy, JsonElement inputs) =>
         EvaluateWithEffectiveDefinition(policy, inputs, "ResolveFlow",
             (engine, _, def, _, _) => ReadFlow(engine, def).Nodes);
-
-    public IReadOnlyList<string> ResolveViewNames(CompiledPolicy policy, JsonElement inputs)
-    {
-        ArgumentNullException.ThrowIfNull(policy);
-        return EvaluateWithEffectiveDefinition(policy, inputs, "ResolveViewNames", (_, _, def, _, _) =>
-            CollectViewNames(def));
-    }
 
     private static (JsonElement Json, IReadOnlyList<FlowNodeSpecDto> Nodes) ReadFlow(Engine engine, ObjectInstance definition)
     {
@@ -167,7 +98,7 @@ public sealed partial class PolicyVm
         return (flow, spec.Nodes);
     }
 
-    private static ObjectInstance ResolveEffectiveDefinition(Engine engine, ObjectInstance rawDef, JsValue jsInputs)
+    private static ObjectInstance ResolveEffectiveDefinition(Engine engine, ObjectInstance rawDef, JsValue jsInputs, bool allowLegacyViews)
     {
         var setupVal = rawDef.Get("setup");
         if (setupVal.IsUndefined() || setupVal.IsNull())
@@ -192,7 +123,7 @@ public sealed partial class PolicyVm
             mergedObj.Delete("setup");
         }
 
-        var adapted = engine.Invoke("__adaptTemplate", mergedVal);
+        var adapted = engine.Invoke("__adaptTemplate", mergedVal, allowLegacyViews);
         return adapted as ObjectInstance ?? (mergedVal as ObjectInstance ?? rawDef);
     }
 
@@ -226,27 +157,6 @@ public sealed partial class PolicyVm
         }
 
         return ReadOptionalString(def, "initialMarkdown", "template.initialMarkdown") ?? string.Empty;
-    }
-
-    private static List<string> CollectViewNames(ObjectInstance def)
-    {
-        var names = new List<string>();
-        if (TryGetOptionalObject(def, "report", "template.report", out var reportObj) &&
-            TryGetOptionalObject(reportObj, "views", "template.report.views", out var viewsObj))
-        {
-            foreach (var prop in viewsObj.GetOwnProperties())
-            {
-                var name = prop.Key.AsString();
-                if (prop.Value.Value is not Function)
-                {
-                    throw new InvalidOperationException($"template.report.views.{name} must be a function.");
-                }
-
-                names.Add(name);
-            }
-        }
-
-        return names;
     }
 
     private static TemplateSchemaNode? ExtractTemplateSchemaNode(Engine engine, ObjectInstance def, JsValue tHelper)
@@ -339,14 +249,13 @@ public sealed partial class PolicyVm
         JsValue jsInputs,
         TemplateBundle bundle,
         string initialReportMarkdown,
-        IReadOnlyList<string> viewNames,
         JsValue tHelper,
         bool skipCrossFileChecks = false)
     {
         // 1. Validate widget payloads in the initial report and check any template references.
         if (!skipCrossFileChecks)
         {
-            var viewSet = new HashSet<string>(viewNames, StringComparer.Ordinal);
+            var assets = bundle.WidgetAssetPaths();
             foreach (Match match in WidgetFenceRegex.Matches(initialReportMarkdown))
             {
                 var body = match.Groups["body"].Value.Trim();
@@ -361,47 +270,24 @@ public sealed partial class PolicyVm
                     throw new InvalidOperationException($"Invalid JSON in perga-block widget inside report template: {ex.Message}", ex);
                 }
 
-                if (!WidgetPayloadValidator.TryValidatePayload(payload, out var use, out var viewName, out var payloadError))
+                if (!WidgetPayloadValidator.TryValidatePayload(payload, out var use, out var payloadError))
                 {
                     throw new InvalidOperationException($"perga-block widget invalid: {payloadError}");
                 }
 
-                var refIssues = WidgetPayloadValidator.ValidateReferences(use, viewName, viewSet, bundle.WidgetAssetPaths());
-                if (refIssues.Count > 0)
-                {
-                    throw new InvalidOperationException($"perga-block widget invalid: {refIssues[0].Message}");
-                }
+                if (WidgetPayloadValidator.GetMissingAssetError(use, assets) is { } error)
+                    throw new InvalidOperationException($"perga-block widget invalid: {error}");
             }
         }
 
-        // 2. Trial-run every view with initial data and no runtime flow or mounts.
-        JsonElement initialData = default;
         if (TryGetOptionalObject(def, "data", "template.data", out var dataObj))
-        {
-            initialData = InitializeAndValidateData(
-                engine, def, dataObj, jsInputs, knownTaskKeys: null, tHelper);
-        }
-
-        if (viewNames.Count > 0 &&
-            TryGetOptionalObject(def, "report", "template.report", out var reportObj) &&
-            TryGetOptionalObject(reportObj, "views", "template.report.views", out var viewsObj))
-        {
-            var initialDataJs = PrepareSandboxedData(engine, initialData);
-            var emptyKernel = ParseJsJson(engine, "{\"tasks\":{},\"sessions\":{},\"flow\":{\"rev\":0,\"nodes\":[],\"archived\":[]}}");
-            var emptyRefs = PrepareSandboxedData(engine, default, freeze: true);
-            engine.Call(engine.Intrinsics.Object.Get("freeze"), [jsInputs]);
-            foreach (var name in viewNames)
-            {
-                var fn = (Function)viewsObj.Get(name);
-                engine.Call(fn, viewsObj, [initialDataJs, emptyKernel, jsInputs, emptyRefs]);
-            }
-        }
+            InitializeAndValidateData(engine, def, dataObj, jsInputs, knownTaskKeys: null, tHelper);
     }
 
-    private static Dictionary<string, string> ExtractBundledHtmlWidgets(TemplateBundle bundle)
+    public IReadOnlyDictionary<string, string> GetBundledWidgets(CompiledPolicy policy)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var kv in bundle.Files)
+        foreach (var kv in GetPolicyBundle(policy).Files)
         {
             if (kv.Key.EndsWith(".html", StringComparison.OrdinalIgnoreCase) ||
                 kv.Key.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))

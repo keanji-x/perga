@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Perga.ReportDoc;
 
 namespace Perga.Kernel;
@@ -29,58 +30,62 @@ internal static class ReportBlockSelection
         return selected.ToArray();
     }
 
-    internal static HashSet<string> GetReferencedViews(IReadOnlyList<ReportBlock> blocks)
+    internal static JsonElement? ProjectValues(JsonElement? source, IReadOnlyCollection<string> paths)
     {
-        var views = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var block in blocks)
-        {
-            if (block.Kind != ReportBlockKind.Widget || !TryExtractWidgetView(block, out var name))
-            {
-                continue;
-            }
+        if (source is not { ValueKind: JsonValueKind.Object } root || paths.Count == 0)
+            return null;
 
-            views.Add(name);
-        }
-        return views;
+        var projected = ProjectObject(root, paths);
+        return projected.Count == 0 ? null : JsonSerializer.SerializeToElement(projected);
     }
 
-    private static bool TryExtractWidgetView(ReportBlock block, out string viewName)
+    private static JsonObject ProjectObject(JsonElement source, IEnumerable<string> paths)
     {
-        if (block.Payload is { ValueKind: JsonValueKind.Object } payload)
-            return TryReadNonFlowView(payload, out viewName);
-
-        if (!string.IsNullOrWhiteSpace(block.Markdown))
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(block.Markdown);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                    return TryReadNonFlowView(doc.RootElement, out viewName);
-            }
-            catch (JsonException)
-            {
-            }
-        }
-
-        viewName = string.Empty;
-        return false;
+        var result = new JsonObject();
+        foreach (var group in GroupPaths(paths))
+            if (source.TryGetProperty(group.Key, out var property) && TryProject(property, group, out var value))
+                result[group.Key] = value;
+        return result;
     }
 
-    private static bool TryReadNonFlowView(JsonElement payload, out string viewName)
+    private static bool TryProject(JsonElement source, IEnumerable<string> paths, out JsonNode? value)
     {
-        if (payload.TryGetProperty("use", out var use) &&
-            use.ValueKind == JsonValueKind.String &&
-            use.GetString() != "builtin:flow" &&
-            payload.TryGetProperty("view", out var view) &&
-            view.ValueKind == JsonValueKind.String &&
-            view.GetString() is { } name &&
-            !string.IsNullOrWhiteSpace(name))
+        if (paths.Contains(""))
         {
-            viewName = name;
+            value = JsonNode.Parse(source.GetRawText());
             return true;
         }
 
-        viewName = string.Empty;
+        if (source.ValueKind == JsonValueKind.Object)
+        {
+            var projected = ProjectObject(source, paths);
+            value = projected;
+            return projected.Count > 0;
+        }
+
+        if (source.ValueKind == JsonValueKind.Array)
+        {
+            var projected = new JsonArray();
+            foreach (var group in GroupPaths(paths))
+            {
+                if (!int.TryParse(group.Key, out var index) || index < 0 || index >= source.GetArrayLength() ||
+                    index.ToString(System.Globalization.CultureInfo.InvariantCulture) != group.Key ||
+                    !TryProject(source[index], group, out var item))
+                    continue;
+
+                while (projected.Count <= index)
+                    projected.Add((JsonNode?)null);
+                projected[index] = item;
+            }
+            value = projected;
+            return projected.Count > 0;
+        }
+
+        value = null;
         return false;
     }
+
+    private static IEnumerable<IGrouping<string, string>> GroupPaths(IEnumerable<string> paths) =>
+        paths.Select(path => path.Split('/', 2))
+            .GroupBy(parts => parts[0], parts => parts.Length == 1 ? "" : parts[1], StringComparer.Ordinal);
 }

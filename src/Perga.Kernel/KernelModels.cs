@@ -96,7 +96,7 @@ public sealed record ReportSnapshot(
     IReadOnlyList<ReportBlock> Blocks,
     IReadOnlyList<ReportDiagnosticDto> Diagnostics,
     long? DataRev,
-    IReadOnlyDictionary<string, JsonElement>? TemplateViews);
+    Perga.PolicyVm.TemplateViewsProjection? Values);
 
 public sealed record ReportCommitRequest(
     ReadAnchor? Anchor,

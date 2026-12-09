@@ -202,7 +202,7 @@ public static class KernelMcpCatalog
                   "endLine":{"type":"integer","minimum":1,"maximum":2147483647,"description":"Optional inclusive last line to highlight. Requires line."}
                 }}
                 """), readOnlyLocal),
-            new(KernelMcpToolNames.ReportRead, "Read a Track report. Omit trackId for the current Track and its read anchor, or pass another Track ID for a read-only snapshot. Supports format ('full'|'blocks'|'markdown'|'outline'), sectionH1/blockIds scoping, and includeContract for perga-block authoring specs.",
+            new(KernelMcpToolNames.ReportRead, "Read a Track report. Omit trackId for the current Track and its read anchor, or pass another Track ID for a read-only snapshot. Supports format ('full'|'blocks'|'markdown'|'outline'), sectionH1/blockIds scoping, and includeContract for perga-block authoring specs. Content formats include data and computed values when available.",
                 Schema(KernelMcpReportSupport.ReportReadSchemaJson), readOnlyLocal),
             new(KernelMcpToolNames.ReportCommit,
                 $$"""
@@ -217,6 +217,7 @@ public static class KernelMcpCatalog
                   - { op: "move", id, toIndex }
                 - Optional: summary, commitMessage, includeDocument. Set includeDocument=true to add renderedMarkdown and blocks to the receipt.
                 - Report links: {{ReportAuthoring.LinkGuidance}}
+                - Live widgets bind values with from:"val:<path>", from:"data:<path>", or from:"ref:<mount>/<path>". Use {"use":"builtin:flow"} to show committed Flow state.
                 - Inline editorial widgets (no template needed): upsert(blockKind:"widget", payload:{use,data}) for builtin:metrics ({items:[{label,value,delta?,tone?,note?,sparkline?}]}), builtin:scale ({current?,points:[{value,label?,display?,emphasis?,tone?,note?}]}), builtin:table ({columns,rows}), builtin:list ({items}). Use sparingly when structured metrics/scales/tables genuinely sharpen readability; call report_read(includeContract:true) for full schema.
                 """,
                 Schema(KernelMcpReportSupport.ReportCommitSchemaJson), localWrite),
@@ -509,7 +510,7 @@ public static class KernelMcpDispatcher
                 if (trackId is not null && trackId != caller.TrackId)
                 {
                     var snapshot = await kernel.ReadReportSnapshotAsync(
-                        trackId, options.SectionH1, options.BlockIds, includeTemplateViews: options.Format != "outline", ct)
+                        trackId, options.SectionH1, options.BlockIds, includeValues: options.Format != "outline", ct)
                         .ConfigureAwait(false);
                     return KernelMcpReportSupport.FormatReportSnapshotResponse(trackId, snapshot, options);
                 }

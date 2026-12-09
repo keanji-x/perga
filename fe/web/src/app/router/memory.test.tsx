@@ -15,8 +15,8 @@ const provenanceTrack = 'trk_review';
 
 function renderMemory(initial = '/area/project-area/memory', staleBinding = false) {
   const report = fixtureWidgetReport([
-    { title: 'Always Pinned', use: 'builtin:memory', view: 'pinned' },
-    { title: 'Notes & Topics', use: 'builtin:memory', view: 'topics' },
+    { title: 'Always Pinned', use: 'builtin:memory', id: 'pinned' },
+    { title: 'Notes & Topics', use: 'builtin:memory', id: 'topics' },
   ]);
   const areaId = 'project-area';
   const areaTrackId = 'trk_area_memory';
@@ -57,7 +57,7 @@ function renderMemory(initial = '/area/project-area/memory', staleBinding = fals
     if (request.path === uri + '/views') {
       const meta = { summary: '', sources: [], updatedAtMs: Date.UTC(2026, 10, 24) };
       return sessionReply({
-        templateId: 'memory', views: {
+        templateId: 'memory', computed: {
           pinned: { kind: 'pinned', entries: [{ ...meta, ...(isArea
             ? { ref: 'area/releases', title: updated ? 'Updated release checklist' : 'Release checklist', body: 'Run **smoke tests** before tagging.' }
             : { ref: 'global/writing', title: 'Writing preferences', body: 'Use plain language.' }) }] },

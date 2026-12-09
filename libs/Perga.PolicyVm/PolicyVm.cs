@@ -54,7 +54,11 @@ public sealed partial class PolicyVm : IPolicyVm
         };
         """;
 
-    public CompiledPolicy Compile(string jsModuleSource)
+    public CompiledPolicy Compile(string jsModuleSource) => Compile(jsModuleSource, allowLegacyViews: false);
+
+    CompiledPolicy IPolicyVm.CompilePersistedSnapshot(string source) => Compile(source, allowLegacyViews: true);
+
+    private CompiledPolicy Compile(string jsModuleSource, bool allowLegacyViews)
     {
         if (string.IsNullOrWhiteSpace(jsModuleSource))
         {
@@ -66,7 +70,7 @@ public sealed partial class PolicyVm : IPolicyVm
             var bundle = TemplateBundle.Parse(jsModuleSource);
             using var engine = CreateSandboxedEngine(CompileTimeoutMs, bundle);
             var tHelper = engine.GetValue("t");
-            var rawDef = ValidateDefaultTemplateObject(LoadDefinition(engine, bundle));
+            var rawDef = ValidateDefaultTemplateObject(LoadDefinition(engine, bundle, allowLegacyViews));
 
             var id = ReadRequiredNonEmptyString(rawDef, "id", "template.id");
             var title = ReadRequiredNonEmptyString(rawDef, "title", "template.title");
@@ -76,7 +80,7 @@ public sealed partial class PolicyVm : IPolicyVm
             var extendsId = ReadOptionalString(rawDef, "extends", "template.extends");
 
             var defaultInputsJs = BuildEffectiveJsInputs(engine, rawDef, ParseJsonObject("{}"));
-            var def = ResolveEffectiveDefinition(engine, rawDef, defaultInputsJs);
+            var def = ResolveEffectiveDefinition(engine, rawDef, defaultInputsJs, allowLegacyViews);
 
             EnsureOptionalFunction(def, "headerView", "template.headerView");
             EnsureOptionalFunction(def, "before", "template.before");
@@ -95,28 +99,9 @@ public sealed partial class PolicyVm : IPolicyVm
                 workspaceCloseCmd = ReadOptionalString(workspaceObj, "onCloseCmd", "template.workspace.onCloseCmd");
             }
 
-            // Report spec
-            var viewNames = new List<string>();
-            if (TryGetOptionalObject(def, "report", "template.report", out var reportObj))
-            {
-                if (TryGetOptionalObject(reportObj, "views", "template.report.views", out var viewsObj))
-                {
-                    foreach (var prop in viewsObj.GetOwnProperties())
-                    {
-                        var viewKey = prop.Key.AsString();
-                        if (prop.Value.Value is not Function)
-                        {
-                            throw new InvalidOperationException($"template.report.views.{viewKey} must be a function.");
-                        }
-
-                        viewNames.Add(viewKey);
-                    }
-                }
-            }
-
             var initialReportMarkdown = ResolveInitialReportMarkdown(def, bundle);
             ValidateCrossFileReferencesAndInitialData(
-                engine, def, defaultInputsJs, bundle, initialReportMarkdown, viewNames, tHelper, skipCrossFileChecks: !string.IsNullOrWhiteSpace(extendsId));
+                engine, def, defaultInputsJs, bundle, initialReportMarkdown, tHelper, skipCrossFileChecks: allowLegacyViews || !string.IsNullOrWhiteSpace(extendsId));
 
             // Tasks spec
             var requireGateForReadWrite = false;
@@ -146,10 +131,11 @@ public sealed partial class PolicyVm : IPolicyVm
                 Extends: ReadOptionalString(rawDef, "extends", "template.extends"),
                 HasHeaderView: !def.Get("headerView").IsUndefined(),
                 InitialReportMarkdown: initialReportMarkdown,
-                ViewNames: viewNames.Count > 0 ? viewNames : null,
+                HasCompute: def.Get("compute") is Function || rawDef.Get("setup") is Function ||
+                    (allowLegacyViews && def.Get("report") is ObjectInstance report && report.Get("views") is ObjectInstance),
                 HasBefore: rawDef.Get("before") is Function || rawDef.Get("setup") is Function);
 
-            var policy = new CompiledPolicy(id, jsModuleSource, manifest, bundle.WidgetAssetPaths());
+            var policy = new CompiledPolicy(id, jsModuleSource, manifest, bundle.WidgetAssetPaths()) { AllowLegacyViews = allowLegacyViews };
             PolicyBundles.Add(policy, bundle);
             return policy;
         }, CompileTimeoutMs);
@@ -221,18 +207,22 @@ public sealed partial class PolicyVm : IPolicyVm
         CompiledPolicy policy,
         JsonElement inputs,
         string phase,
-        Func<Engine, TemplateBundle, ObjectInstance, JsValue, JsValue, T> evaluate) =>
+        Func<Engine, TemplateBundle, ObjectInstance, JsValue, JsValue, T> evaluate,
+        CancellationToken ct = default) =>
         ExecuteSandboxed(phase, () =>
         {
             // Use policy identity so record copies with modified source load their own bundle.
-            var bundle = PolicyBundles.GetValue(policy, static compiled => TemplateBundle.Parse(compiled.JsSource));
-            using var engine = CreateSandboxedEngine(ExecutionTimeoutMs, bundle);
+            var bundle = GetPolicyBundle(policy);
+            using var engine = CreateSandboxedEngine(ExecutionTimeoutMs, bundle, ct);
             var schemaBuilder = engine.GetValue("t");
-            var rawDef = ValidateDefaultTemplateObject(LoadDefinition(engine, bundle));
+            var rawDef = ValidateDefaultTemplateObject(LoadDefinition(engine, bundle, policy.AllowLegacyViews));
             var jsInputs = BuildEffectiveJsInputs(engine, rawDef, inputs);
-            var def = ResolveEffectiveDefinition(engine, rawDef, jsInputs);
+            var def = ResolveEffectiveDefinition(engine, rawDef, jsInputs, policy.AllowLegacyViews);
             return evaluate(engine, bundle, def, jsInputs, schemaBuilder);
         });
+
+    private static TemplateBundle GetPolicyBundle(CompiledPolicy policy) =>
+        PolicyBundles.GetValue(policy, static compiled => TemplateBundle.Parse(compiled.JsSource));
 
     private static ObjectInstance ValidateDefaultTemplateObject(JsValue defaultExport)
     {
@@ -485,7 +475,7 @@ public sealed partial class PolicyVm : IPolicyVm
 
     public const int MaxSandboxDataChars = ResourceBudget.MaxTotalStringChars;
 
-    internal static JsValue PrepareSandboxedData(Engine engine, JsonElement data, bool freeze = false)
+    internal static JsValue PrepareSandboxedData(Engine engine, JsonElement data, bool freeze = false, int? maxNodes = null)
     {
         var value = ParseJsJson(engine, NormalizeObjectJson(data).GetRawText());
         if (freeze && value is ObjectInstance root)
@@ -496,7 +486,7 @@ public sealed partial class PolicyVm : IPolicyVm
                 refsRoot.DefineOwnProperty(property.Key, property.Value);
             value = refsRoot;
         }
-        var budget = ResourceBudget.Create();
+        var budget = ResourceBudget.Create(maxNodes: maxNodes);
         HideDataMetadata(value, freeze ? -1 : 0, ref budget, freeze);
         return value;
     }
@@ -515,7 +505,7 @@ public sealed partial class PolicyVm : IPolicyVm
         // Views can receive kernel projections larger than the persisted template-data budget.
         foreach (var property in freeze ? obj.GetOwnProperties().ToArray() : obj.GetOwnProperties())
         {
-            budget.CheckTime("sandbox data");
+            budget.ConsumeNode("sandbox data");
             HideDataMetadata(property.Value.Value, depth + 1, ref budget, freeze);
             if (freeze)
                 obj.DefineOwnProperty(property.Key, new PropertyDescriptor(

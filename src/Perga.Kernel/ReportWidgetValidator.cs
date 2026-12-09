@@ -10,15 +10,11 @@ internal static class ReportWidgetValidator
     internal static List<ReportDiagnosticDto> Diagnose(
         ReportDocument document,
         CompiledPolicy? policy,
-        IPolicyVm vm,
-        JsonElement inputs,
         ReportDocument? previous = null,
         bool rejectInvalidChanges = false,
         List<ReportLiveValueDiagnostics.Binding>? liveBindings = null)
     {
         var priorBlocks = previous?.Blocks.ToDictionary(block => block.Id, StringComparer.Ordinal);
-        IReadOnlyList<string>? declaredViews = null;
-        var viewsResolved = false;
         var diagnostics = new List<ReportDiagnosticDto>();
 
         foreach (var block in document.Blocks)
@@ -32,7 +28,7 @@ internal static class ReportWidgetValidator
             var isUnchanged = priorBlocks?.TryGetValue(block.Id, out var prior) == true &&
                               prior.HasSameContentAs(block);
             var payload = ExtractPayload(block);
-            if (!WidgetPayloadValidator.TryValidatePayload(payload, out var use, out var view, out var error))
+            if (!WidgetPayloadValidator.TryValidatePayload(payload, out var use, out var error))
             {
                 if (rejectInvalidChanges && !isUnchanged)
                     throw KernelException.InvalidArgument($"Widget '{block.Id}': {error}");
@@ -40,8 +36,8 @@ internal static class ReportWidgetValidator
                 continue;
             }
 
-            if (liveBindings is not null && use == "builtin:table")
-                ReportLiveValueDiagnostics.CollectTable(block.Id, payload!.Value, liveBindings);
+            if (liveBindings is not null && use != "builtin:memory")
+                ReportLiveValueDiagnostics.CollectWidget(block.Id, payload!.Value, liveBindings);
 
             if (use == "builtin:memory" && policy?.TemplateId != MemoryTemplate.Id)
             {
@@ -52,17 +48,11 @@ internal static class ReportWidgetValidator
                 continue;
             }
 
-            if (policy is not null && !viewsResolved && view.Length != 0)
-            {
-                declaredViews = ResolveEffectiveViews(policy, vm, inputs);
-                viewsResolved = true;
-            }
-
-            foreach (var (code, message) in WidgetPayloadValidator.ValidateReferences(use, view, declaredViews, policy?.WidgetAssets))
+            if (WidgetPayloadValidator.GetMissingAssetError(use, policy?.WidgetAssets) is { } assetError)
             {
                 if (rejectInvalidChanges && !isUnchanged)
-                    throw KernelException.InvalidArgument($"Widget '{block.Id}': {message}");
-                diagnostics.Add(new("warning", code, message, block.Id));
+                    throw KernelException.InvalidArgument($"Widget '{block.Id}': {assetError}");
+                diagnostics.Add(new("warning", "missing_widget_asset", assetError, block.Id));
             }
         }
 
@@ -83,18 +73,6 @@ internal static class ReportWidgetValidator
         catch (JsonException)
         {
             return null;
-        }
-    }
-
-    private static IReadOnlyList<string> ResolveEffectiveViews(CompiledPolicy policy, IPolicyVm vm, JsonElement inputs)
-    {
-        try
-        {
-            return vm.ResolveViewNames(policy, inputs);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
-        {
-            return policy.Manifest.ViewNames ?? [];
         }
     }
 }

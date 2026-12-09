@@ -1,13 +1,13 @@
 # 价格区间
 
 ```perga-block widget
-{"use":"./widgets/range-axis.html","view":"valuationAxis","chrome":"seamless","height":124}
+{"use":"./widgets/range-axis.html","from":"val:valuationAxis","chrome":"seamless","height":124}
 ```
 
 # 事件时间线
 
 ```perga-block widget
-{"use":"builtin:list","view":"eventChronicle"}
+{"use":"builtin:list","from":"val:eventChronicle"}
 ```
 
 # 核心判断
@@ -21,5 +21,5 @@
 # 复核安排
 
 ```perga-block widget
-{"use":"builtin:flow","view":"flow"}
+{"use":"builtin:flow"}
 ```

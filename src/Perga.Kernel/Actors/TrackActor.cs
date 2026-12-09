@@ -395,7 +395,7 @@ public sealed partial class TrackActor : IAsyncDisposable
         try
         {
             if (!string.IsNullOrWhiteSpace(snapshot.TemplateSnapshotSource))
-                _policy = _templateCatalog.GetOrCompileSnapshot(snapshot.TemplateSnapshotSource!);
+                _policy = _templateCatalog.GetOrCompilePersistedSnapshot(snapshot.TemplateSnapshotSource!);
             else if (!string.IsNullOrWhiteSpace(_track.TemplateId))
                 throw new InvalidOperationException("Active template has no frozen snapshot.");
         }

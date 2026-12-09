@@ -6,7 +6,7 @@ import { builtinTableViewSchema } from './report-editorial.js';
 import { parseMessageWithRefs, parsePergaRef } from './perga-ref.js';
 import { parseReportLink } from './report.js';
 import { parseReportSourceLink } from './report-source.js';
-import { formatLiveValue, parseReportValueLink, projectDeclarativeTable, resolveReportValue } from './report-value.js';
+import { formatLiveValue, parseReportValueLink, projectDeclarativeTable, resolveReportValue, resolveReportValueBinding } from './report-value.js';
 import { parseReportValueBinding, parseReportValuePath } from './report-value-syntax.js';
 import { templateViewsProjectionSchema, widgetBlockPayloadSchema } from './report-widget.js';
 
@@ -190,10 +190,13 @@ describe('resolveReportValue', () => {
     expect(resolveReportValue({ root: 'data', path: 'rows/0/blank' }, projection)).toMatchObject({ status: 'ready', rawValue: undefined });
   });
 
-  it('reports compute errors and keeps facts available', () => {
+  it.each(['$compute', '$template_compute'])('reports %s errors only for missing computed values', (view) => {
     const projection = templateViewsProjectionSchema.parse({
-      data: { price: 23 }, diagnostics: [{ view: '$compute', message: 'Quote calculation failed.' }],
+      data: { price: 23 },
+      computed: { templateValue: 42 },
+      diagnostics: [{ view, message: 'Quote calculation failed.' }],
     });
+    expect(resolveReportValueBinding('val:templateValue', projection)).toMatchObject({ status: 'ready', rawValue: 42 });
     expect(resolveReportValue({ root: 'val', path: 'total' }, projection)).toEqual({
       status: 'error', message: 'Quote calculation failed.',
     });
@@ -226,9 +229,18 @@ describe('formatLiveValue', () => {
 
 function parseTable(value: unknown) {
   const payload = widgetBlockPayloadSchema.parse(value);
-  if (!('from' in payload)) throw new Error('Expected a declarative table');
+  if (!('columns' in payload)) throw new Error('Expected a declarative table');
   return payload;
 }
+
+it('resolves a former template view name as a single val binding', () => {
+  const key = 'a'.repeat(248) + '.FY1';
+  const binding = `val:${key}`;
+  const projection = templateViewsProjectionSchema.parse({ computed: { [key]: { items: [] } } });
+  expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:list', from: binding }).success).toBe(true);
+  expect(resolveReportValueBinding(binding, projection)).toMatchObject({ status: 'ready', rawValue: { items: [] } });
+  expect(widgetBlockPayloadSchema.safeParse({ use: 'builtin:list', from: `${binding}x` }).success).toBe(false);
+});
 
 describe('declarative table', () => {
   it('binds mounted rows and summary values or shows the mount diagnostic', () => {
@@ -249,10 +261,10 @@ describe('declarative table', () => {
     expect(projectDeclarativeTable(payload, missing)).toEqual({ status: 'error', message: 'The source was deleted.' });
   });
 
-  it('validates exclusive bindings and strict display options while accepting view-based widgets', () => {
+  it('validates exclusive bindings and strict display options while accepting direct object bindings', () => {
     const valid = { use: 'builtin:table', from: 'data:holdings', columns: [{ key: 'value', label: 'Value' }] };
     expect(widgetBlockPayloadSchema.parse(valid)).toEqual(valid);
-    expect(widgetBlockPayloadSchema.parse({ use: 'builtin:table', view: 'values' })).toEqual({ use: 'builtin:table', view: 'values' });
+    expect(widgetBlockPayloadSchema.parse({ use: 'builtin:table', from: 'val:values' })).toEqual({ use: 'builtin:table', from: 'val:values' });
     for (const invalid of [
       { ...valid, view: 'values' },
       { ...valid, use: 'builtin:list' },

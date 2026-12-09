@@ -45,7 +45,7 @@ public sealed class CheckpointsBlockTests
             # Price
 
             ```perga-block widget
-            {"use":"./widgets/range-axis.html","view":"valuationAxis","chrome":"seamless"}
+            {"use":"./widgets/range-axis.html","from":"val:valuationAxis","chrome":"seamless"}
             ```
             """;
 

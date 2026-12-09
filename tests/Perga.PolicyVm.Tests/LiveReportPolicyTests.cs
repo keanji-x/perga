@@ -74,26 +74,27 @@ public sealed class LiveReportPolicyTests
     }
 
     [Fact]
-    public void TemplateViewsOnlyEnumerateBusinessKeysEvenDuringCompilation()
+    public void TemplateComputeOnlyEnumeratesBusinessKeys()
     {
         var policy = _vm.Compile("""
             export default {
               id: 'market', title: 'Market',
               data: { initial: () => ({ quotes: { '0700.HK': 9 } }) },
-              report: { views: { quote(data) {
+              compute(data) {
                 const keys = Object.keys(data.quotes);
                 const entries = Object.entries(data.quotes);
                 if (keys.join() !== '0700.HK' || entries.length !== 1 || !data.quotes._meta.updatedAt)
                   throw new Error('Quote metadata leaked or was lost');
-                return { value: entries[0][1], time: data.quotes._meta.updatedAt };
-              } } }
+                return { quote: { value: entries[0][1], time: data.quotes._meta.updatedAt } };
+              }
             };
             """);
         var data = Json("""{"quotes":{"0700.HK":9,"_meta":{"updatedAt":"now"}}}""");
-        var projection = _vm.ProjectViews(policy, Empty, data, Empty);
-        Assert.Empty(projection.Diagnostics);
-        Assert.Equal(9, projection.Views["quote"].GetProperty("value").GetInt32());
-        Assert.Equal("now", projection.Views["quote"].GetProperty("time").GetString());
+        var projection = _vm.EvaluateTemplateCompute(policy, data, Empty, Empty)!;
+        Assert.True(projection.Ok, projection.Error);
+        var quote = projection.Computed!.Value.GetProperty("quote");
+        Assert.Equal(9, quote.GetProperty("value").GetInt32());
+        Assert.Equal("now", quote.GetProperty("time").GetString());
     }
 
     [Fact]
@@ -148,7 +149,7 @@ public sealed class LiveReportPolicyTests
     }
 
     [Fact]
-    public void ComputeAndViewsReceiveDeeplyFrozenMountsWithHiddenMetadata()
+    public void TrackAndTemplateComputeReceiveDeeplyFrozenMountsWithHiddenMetadata()
     {
         const string inspect = """
             function inspect(data, kernel, inputs, refs) {
@@ -167,11 +168,11 @@ public sealed class LiveReportPolicyTests
         Assert.True(compute.Ok, compute.Error);
         var policy = _vm.Compile(inspect + """
 
-            export default { id: 'mounts', title: 'Mounts', report: { views: { quote: inspect } } };
+            export default { id: 'mounts', title: 'Mounts', compute: inspect };
             """);
-        var views = _vm.ProjectViews(policy, Empty, Empty, Empty, refs: refs);
-        Assert.Empty(views.Diagnostics);
-        foreach (var result in new[] { compute.Computed!.Value, views.Views["quote"] })
+        var template = _vm.EvaluateTemplateCompute(policy, Empty, Empty, Empty, refs: refs)!;
+        Assert.True(template.Ok, template.Error);
+        foreach (var result in new[] { compute.Computed!.Value, template.Computed!.Value })
         {
             Assert.True(result.GetProperty("frozen").GetBoolean());
             Assert.True(result.GetProperty("blocked").GetBoolean());
@@ -201,11 +202,11 @@ public sealed class LiveReportPolicyTests
         Assert.True(compute.Ok, compute.Error);
         var policy = _vm.Compile(inspect + """
 
-            export default { id: 'mounts', title: 'Mounts', report: { views: { quote: inspect } } };
+            export default { id: 'mounts', title: 'Mounts', compute: inspect };
             """);
-        var views = _vm.ProjectViews(policy, Empty, Empty, Empty, refs: refs);
-        Assert.Empty(views.Diagnostics);
-        foreach (var result in new[] { compute.Computed!.Value, views.Views["quote"] })
+        var template = _vm.EvaluateTemplateCompute(policy, Empty, Empty, Empty, refs: refs)!;
+        Assert.True(template.Ok, template.Error);
+        foreach (var result in new[] { compute.Computed!.Value, template.Computed!.Value })
         {
             Assert.Equal(missing, result.GetProperty("missing").GetBoolean());
             Assert.True(result.GetProperty("prototypeFree").GetBoolean());
@@ -231,7 +232,7 @@ public sealed class LiveReportPolicyTests
 
     [Theory]
     [InlineData("""{"use":"builtin:table","from":"data:quotes","columns":[{"key":"p","label":"Price","format":"currency:USD:2"}],"summary":{"p":{"from":"val:total","format":"number:1","sign":"always","tone":"sign"}}}""", true)]
-    [InlineData("""{"use":"builtin:table","view":"legacy"}""", true)]
+    [InlineData("""{"use":"builtin:table","view":"legacy"}""", false)]
     [InlineData("""{"use":"builtin:list","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
     [InlineData("""{"use":"builtin:table","view":"legacy","from":"val:rows","columns":[{"key":"x","label":"X"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"data:quotes/__proto__","columns":[{"key":"x","label":"X"}]}""", false)]
@@ -241,5 +242,5 @@ public sealed class LiveReportPolicyTests
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X","sign":"+"}]}""", false)]
     [InlineData("""{"use":"builtin:table","from":"val:rows","columns":[{"key":"x","label":"X","tone":"red"}]}""", false)]
     public void DeclarativeTableContractIsStrict(string json, bool valid) =>
-        Assert.Equal(valid, WidgetPayloadValidator.TryValidatePayload(Json(json), out _, out _, out _));
+        Assert.Equal(valid, WidgetPayloadValidator.TryValidatePayload(Json(json), out _, out _));
 }

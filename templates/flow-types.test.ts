@@ -1,6 +1,6 @@
 import type {
   BuiltinListView, BuiltinTableView, FlowAction, FlowWhen,
-  HtmlWidgetFromHostMessage, HtmlWidgetToHostMessage, PergaTemplateSetupResult, TemplateBeforeAction, TemplateViewFn,
+  HtmlWidgetFromHostMessage, HtmlWidgetToHostMessage, PergaTemplateSetupResult, TemplateBeforeAction, TemplateComputeFn,
 } from "./perga-template";
 
 // @ts-expect-error after requires an array of dependencies
@@ -122,20 +122,25 @@ const invalidTable: BuiltinTableView = {};
 const invalidCell: BuiltinTableView = { columns: table.columns, rows: [{ coverage: { check: true } }] };
 // @ts-expect-error list items do not accept domain-specific fields
 const invalidItem: BuiltinListView = { items: [{ id: "a", title: "A", verdict: "beat" }] };
-const useInputs: TemplateViewFn<{ target: string }> = (data, kernel, inputs) => {
-  // @ts-expect-error view inputs are read-only
+const useInputs: TemplateComputeFn<{ target: string }> = (data, kernel, inputs) => {
+  // @ts-expect-error compute inputs are read-only
   inputs.target = "new target";
   return { target: inputs.target, data, tasks: kernel.tasks };
 };
-const existingView: TemplateViewFn = (data, kernel) => ({ data, tasks: kernel.tasks });
+const existingCompute: TemplateComputeFn = (data, kernel) => ({ data, tasks: kernel.tasks });
 // @ts-expect-error list items use editorial status values
 const invalidList: BuiltinListView = { items: [{ id: "a", title: "A", status: "pass" }] };
 
-const withInputs: PergaTemplateSetupResult<{ target: string }> = { report: { views: { useInputs } } };
+const withInputs: PergaTemplateSetupResult<{ target: string }> = { compute: useInputs };
 
 const template: PergaTemplateSetupResult = {
   before,
-  report: { initialMarkdown: "# Report", views: { checks: () => list, coverage: () => table, existingView } },
+  report: { initialMarkdown: "# Report" },
+  compute: (data, kernel, inputs, refs) => {
+    // @ts-expect-error mounted facts are read-only
+    refs.quote = null;
+    return { ...existingCompute(data, kernel, inputs, refs), checks: list, coverage: table };
+  },
 };
 // @ts-expect-error report.template and report.initialMarkdown are mutually exclusive
 const dualReportTemplate: PergaTemplateSetupResult = { report: { template: "./report.md", initialMarkdown: "# Report" } };

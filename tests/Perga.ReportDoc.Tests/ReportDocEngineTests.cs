@@ -388,7 +388,7 @@ public sealed partial class ReportDocEngineTests
 
             <!-- perga:widget -->
             ```perga-block widget
-            {"use":"builtin:flow","view":"flow"}
+            {"use":"builtin:flow"}
             ```
             """);
 
@@ -450,7 +450,7 @@ public sealed partial class ReportDocEngineTests
 
             <!-- perga:widget -->
             ```perga-block widget
-            {"use":"builtin:flow","view":"flow"}
+            {"use":"builtin:flow"}
             ```
             """, docRev: 5);
         var anchor = new ReadAnchor(doc.DocRev, new Dictionary<string, int>(), WholeDocumentRead: false);
@@ -495,7 +495,7 @@ public sealed partial class ReportDocEngineTests
 
             <!-- perga:widget rev=5 -->
             ```perga-block widget
-            {"use":"builtin:flow","view":"flow"}
+            {"use":"builtin:flow"}
             ```
             """, docRev: 8);
 
@@ -725,7 +725,7 @@ public sealed partial class ReportDocEngineTests
     public void UpsertSectionAndPositionPreserveContentWhenKindAndContentAreOmitted()
     {
         var doc = _engine.Parse("# Notes\n\n<!-- perga:notes -->\nNotes body.");
-        using var widgetPayload = JsonDocument.Parse("""{"use":"builtin:flow","view":"flow"}""");
+        using var widgetPayload = JsonDocument.Parse("""{"use":"builtin:flow"}""");
         var inserted = _engine.ApplyCommit(doc, WholeAnchor(doc),
         [
             new BlockOp.UpsertBlockOp("widget", ReportBlockKind.Widget, null, widgetPayload.RootElement, SectionH1: "# Widget section"),

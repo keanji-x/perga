@@ -1,5 +1,5 @@
 import { schema, initial } from "./schema.js";
-import { views } from "./views.js";
+import { compute } from "./compute.js";
 
 export default defineTemplate({
   id: "okr-loop",
@@ -23,9 +23,9 @@ export default defineTemplate({
     },
   }],
   data: { schema, initial },
+  compute,
   report: {
     template: "./report.md",
-    views,
   },
   tasks: {
     routing: [

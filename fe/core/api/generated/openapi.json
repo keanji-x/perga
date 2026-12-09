@@ -1165,6 +1165,9 @@
           "hasBefore": {
             "type": "boolean"
           },
+          "hasCompute": {
+            "type": "boolean"
+          },
           "hasHeaderView": {
             "type": "boolean"
           },
@@ -1186,19 +1189,6 @@
           },
           "title": {
             "type": "string"
-          },
-          "viewNames": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "workspaceCloseCmd": {
             "anyOf": [
@@ -1244,6 +1234,7 @@
           "extends",
           "flow",
           "hasBefore",
+          "hasCompute",
           "hasHeaderView",
           "id",
           "initialReportMarkdown",
@@ -1251,7 +1242,6 @@
           "requireGateForReadWrite",
           "routing",
           "title",
-          "viewNames",
           "workspaceCloseCmd",
           "workspaceCreateCmd",
           "workspaceDriver",
@@ -6257,10 +6247,6 @@
           "templateId": {
             "type": "string"
           },
-          "views": {
-            "additionalProperties": {},
-            "type": "object"
-          },
           "widgets": {
             "additionalProperties": {
               "type": "string"
@@ -6280,7 +6266,6 @@
           "refs",
           "sourceTrackIds",
           "templateId",
-          "views",
           "widgets"
         ],
         "type": "object"

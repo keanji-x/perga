@@ -9,18 +9,20 @@ namespace Perga.Kernel.Templates;
 
 internal static class TrackSnapshotFacts
 {
-    public static CompiledPolicy? LoadPolicy(ITemplateCatalog templates, TrackAggregateSnapshot snapshot)
+    public static CompiledPolicy? LoadPolicy(ITemplateCatalog templates, TrackAggregateSnapshot snapshot, out string? error)
     {
+        error = null;
         if (string.IsNullOrWhiteSpace(snapshot.TemplateSnapshotSource))
             return null;
 
         try
         {
-            return templates.GetOrCompileSnapshot(snapshot.TemplateSnapshotSource);
+            return templates.GetOrCompilePersistedSnapshot(snapshot.TemplateSnapshotSource);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Snapshot compute and reads can proceed without a usable template.
+            error = ex.Message;
             System.Diagnostics.Trace.TraceWarning("Could not load template snapshot for Track {0}: {1}", snapshot.Track.Id, ex.Message);
             return null;
         }

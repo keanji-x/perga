@@ -19,13 +19,11 @@ export function headerView({ data }) {
   return { metrics };
 }
 
-export const views = {
-  /** @param {{ entries?: MemoryEntry[] }} data */
-  pinned(data) {
-    return { kind: "pinned", entries: (data.entries ?? []).filter(entry => entry.pinned) };
-  },
-  /** @param {{ entries?: MemoryEntry[] }} data */
-  topics(data) {
-    return { kind: "topics", entries: (data.entries ?? []).filter(entry => !entry.pinned) };
-  },
-};
+/** @param {{ entries?: MemoryEntry[] }} data */
+export function compute(data) {
+  const entries = data.entries ?? [];
+  return {
+    pinned: { kind: "pinned", entries: entries.filter(entry => entry.pinned) },
+    topics: { kind: "topics", entries: entries.filter(entry => !entry.pinned) },
+  };
+}

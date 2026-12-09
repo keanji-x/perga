@@ -283,12 +283,11 @@ describe('Perga /api/v1 protocol contracts', () => {
 
     const operation = readTrackViewsOperation('trk_1');
     const views = operation.responseSchema.parse({
-      templateId: 'demo', dataRev: 2, views: { ledger: receipt.data },
+      templateId: 'demo', dataRev: 2,
       data: receipt.data, computed: { total: 1 }, computeRev: 3,
     });
     expect(operation.path).toBe('/api/v1/tracks/trk_1/views');
     expect(views.dataRev).toBe(receipt.dataRev);
-    expect(views.views.ledger).toEqual(receipt.data);
     expect(views.data).toEqual(receipt.data);
     expect(views.computed).toEqual({ total: 1 });
     expect(views.computeRev).toBe(3);

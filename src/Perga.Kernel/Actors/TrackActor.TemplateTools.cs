@@ -95,8 +95,8 @@ public sealed partial class TrackActor
         if (header.Error is { } error)
             warnings.Add($"headerView: {error}");
         var currentDiagnostics = ReportWidgetValidator.Diagnose(
-            _reports.Document, _policy, _policyVm, _track.TemplateInputs).ToHashSet();
-        foreach (var diagnostic in ReportWidgetValidator.Diagnose(_reports.Document, policy, _policyVm, next.TemplateInputs))
+            _reports.Document, _policy).ToHashSet();
+        foreach (var diagnostic in ReportWidgetValidator.Diagnose(_reports.Document, policy))
             if (!currentDiagnostics.Contains(diagnostic))
                 warnings.Add($"Report widget '{diagnostic.BlockId}': {diagnostic.Message}");
 

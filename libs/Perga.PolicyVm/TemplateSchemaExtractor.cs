@@ -34,22 +34,24 @@ internal struct ResourceBudget
     internal const int MaxTotalStringChars = 1_048_576;
     internal const int HostBudgetMs = 200;
 
-        public int NodesRemaining;
-        public int CharsRemaining;
+        private int? _nodesRemaining;
+        private int? _nodeLimit;
+        private int? _charsRemaining;
         public long DeadlineTicks;
 
-        public static ResourceBudget Create(int maxMs = HostBudgetMs) => new()
+        public static ResourceBudget Create(int maxMs = HostBudgetMs, int? maxNodes = MaxNodes, bool limitStringSize = true) => new()
         {
-            NodesRemaining = MaxNodes,
-            CharsRemaining = MaxTotalStringChars,
+            _nodesRemaining = maxNodes,
+            _nodeLimit = maxNodes,
+            _charsRemaining = limitStringSize ? MaxTotalStringChars : null,
             DeadlineTicks = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * (maxMs / 1000.0))
         };
 
         public void ConsumeNode(string phase)
         {
-            if (--NodesRemaining < 0)
+            if (--_nodesRemaining < 0)
             {
-                throw new InvalidOperationException($"Template {phase} exceeds maximum node budget ({MaxNodes}).");
+                throw new InvalidOperationException($"Template {phase} exceeds maximum node budget ({_nodeLimit}).");
             }
 
             CheckTime(phase);
@@ -65,8 +67,8 @@ internal struct ResourceBudget
 
         public void ConsumeChars(int count, string phase)
         {
-            CharsRemaining -= count;
-            if (CharsRemaining < 0)
+            _charsRemaining -= count;
+            if (_charsRemaining < 0)
             {
                 throw new InvalidOperationException($"Template {phase} exceeds maximum string size budget ({MaxTotalStringChars} chars).");
             }
@@ -88,16 +90,16 @@ internal static class TemplateSchemaExtractor
     /// <summary>
     /// Extracts a plain JSON value directly from Jint own enumerable properties without invoking JS prototypes or toJSON.
     /// </summary>
-    public static JsonElement ExtractDataElement(JsValue value, bool strictJson = false)
+    public static JsonElement ExtractDataElement(JsValue value, bool strictJson = false, int? maxNodes = ResourceBudget.MaxNodes, bool limitStringSize = true)
     {
-        var budget = ResourceBudget.Create();
-        return SerializeDataNode(ExtractJsonNode(value, depth: 0, ref budget, strictJson));
+        var budget = ResourceBudget.Create(maxNodes: maxNodes, limitStringSize: limitStringSize);
+        return SerializeDataNode(ExtractJsonNode(value, depth: 0, ref budget, strictJson), limitStringSize);
     }
 
-    private static JsonElement SerializeDataNode(JsonNode? node)
+    private static JsonElement SerializeDataNode(JsonNode? node, bool limitStringSize = true)
     {
         var raw = node?.ToJsonString() ?? "null";
-        if (raw.Length > MaxTotalStringChars)
+        if (limitStringSize && raw.Length > MaxTotalStringChars)
         {
             throw new InvalidOperationException($"Template data exceeds maximum serialized size ({MaxTotalStringChars} chars).");
         }
@@ -349,7 +351,7 @@ internal static class TemplateSchemaExtractor
                 }
 
                 var childVal = prop.Value.Value;
-                if (!strictJson && childVal.IsUndefined())
+                if (childVal.IsUndefined())
                 {
                     continue;
                 }

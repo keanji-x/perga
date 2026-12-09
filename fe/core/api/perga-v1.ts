@@ -167,9 +167,9 @@ export const compiledTemplateManifestDtoSchema = z.object({
   extends: z.string().nullish(),
   hasHeaderView: z.boolean().default(false),
   hasBefore: z.boolean().default(false),
+  hasCompute: z.boolean().default(false),
   initialReportMarkdown: z.string().nullish().transform((v) => v ?? ''),
   routing: z.array(z.unknown()).nullish(),
-  viewNames: z.array(z.string()).nullish(),
 }).transform((raw) => ({
   ...raw,
   title: raw.title ?? raw.id,

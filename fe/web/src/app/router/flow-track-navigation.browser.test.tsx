@@ -43,7 +43,7 @@ it.each([
   const archivedChild = fixtureTrack('trk_storage', { title: 'Storage investigation', areaId: origin.areaId, originTrackId: origin.id });
   const report = fixtureReport();
   if (explicitWidget) report.blocks.push({ id: 'flow', rev: 1, kind: 'widget', payload: null,
-    markdown: JSON.stringify({ use: 'builtin:flow', view: 'flow' }) });
+    markdown: JSON.stringify({ use: 'builtin:flow' }) });
   const { router } = renderDailyFixture({ initial: '/track/project', reply: (request) => {
     const ok = (body: unknown) => ({ status: 200, statusText: 'OK', body });
     if (request.path === '/api/v1/tracks/project/views') return ok({ flowRev: 2, flow: {

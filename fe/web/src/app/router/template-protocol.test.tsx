@@ -20,7 +20,7 @@ it('renders the quiet template protocol identity without fetching or showing an 
     requests.push(request);
     const base = '/api/v1/tracks/protocol';
     if (request.path === base) return Promise.resolve(ok(fixtureSnapshot(track, [], fixtureReport('# Report'))));
-    if (request.path === `${base}/views`) return Promise.resolve(ok({ templateId: 'agents-delivery', views: {}, widgets: {}, diagnostics: [] }));
+    if (request.path === `${base}/views`) return Promise.resolve(ok({ templateId: 'agents-delivery', widgets: {}, diagnostics: [] }));
     if (request.path === `${base}/report`) return Promise.resolve(ok({ taskDiagnostics: [] }));
     if (request.path === '/api/v1/areas') return Promise.resolve(ok([{ id: track.areaId, name: 'Project', color: '#6574cd', sortOrder: 1, createdAtMs: 1, updatedAtMs: 1 }]));
     if (request.path.includes('/tracks?')) return Promise.resolve(ok([track]));
