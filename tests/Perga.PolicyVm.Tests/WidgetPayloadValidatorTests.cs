@@ -72,6 +72,9 @@ public sealed class WidgetPayloadValidatorTests
     [InlineData("""{"use":"builtin:metrics","from":"val:results"}""")]
     [InlineData("""{"use":"builtin:metrics","from":"ref:metrics"}""")]
     [InlineData("""{"use":"builtin:scale","from":"data:results"}""")]
+    [InlineData("""{"use":"builtin:sankey","from":"val:income"}""")]
+    [InlineData("""{"use":"builtin:sankey","from":"data:income"}""")]
+    [InlineData("""{"use":"builtin:sankey","from":"ref:research/income"}""")]
     [InlineData("""{"use":"builtin:list","from":"val:results"}""")]
     [InlineData("""{"use":"builtin:table","from":"data:results"}""")]
     [InlineData("""{"use":"builtin:memory","from":"val:pinned"}""")]
@@ -81,6 +84,40 @@ public sealed class WidgetPayloadValidatorTests
     {
         using var document = JsonDocument.Parse(payload);
         Assert.True(WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out var error), error);
+    }
+
+    [Theory]
+    [InlineData("1e-12", "1e15", true)]
+    [InlineData("1e15", "null", true)]
+    [InlineData("9e-13", "1", false)]
+    [InlineData("1.0000001e15", "1", false)]
+    [InlineData("1e400", "1", false)]
+    [InlineData("1", "0", false)]
+    public void SankeyUsesTheSameBoundsForLinksAndShareDenominator(string value, string denominator, bool expected)
+    {
+        using var document = JsonDocument.Parse($$$"""
+            {"use":"builtin:sankey","data":{"baseValue":{{{denominator}}},"nodes":[{"id":"\ud83d\ude00","label":"Cloud"},{"id":"b","label":"Revenue"}],
+              "links":[{"source":"\ud83d\ude00","target":"b","value":{{{value}}}}]}}
+            """);
+        Assert.Equal(expected, WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _));
+    }
+
+    [Theory]
+    [InlineData("a", "Cloud", "a", "b")]
+    [InlineData("a", "Cloud", "b", "a")]
+    [InlineData("a", "Cloud", "b", "b")]
+    [InlineData("a", "Cloud", "b", "missing")]
+    [InlineData("b", "Cloud", "a", "b")]
+    [InlineData("__proto__", "Cloud", "a", "b")]
+    [InlineData("""\ud800""", "Cloud", "a", "b")]
+    [InlineData("a", """\udc00""", "a", "b")]
+    public void SankeyRejectsInvalidGraphOrUnicode(string firstId, string label, string source, string target)
+    {
+        using var document = JsonDocument.Parse($$$"""
+            {"use":"builtin:sankey","data":{"nodes":[{"id":"{{{firstId}}}","label":"{{{label}}}"},{"id":"b","label":"Revenue"}],
+              "links":[{"source":"a","target":"b","value":1},{"source":"{{{source}}}","target":"{{{target}}}","value":2}]}}
+            """);
+        Assert.False(WidgetPayloadValidator.TryValidatePayload(document.RootElement, out _, out _));
     }
 
     [Theory]

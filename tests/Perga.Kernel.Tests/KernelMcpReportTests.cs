@@ -112,6 +112,7 @@ public sealed class KernelMcpReportTests
         Assert.Contains("""upsert(blockKind:"widget", payload:{use,data})""", inlineHint, StringComparison.Ordinal);
         Assert.Contains("builtin:metrics ({items:[{label,value,", inlineHint, StringComparison.Ordinal);
         Assert.Contains("builtin:scale ({current?,points:[{value,", inlineHint, StringComparison.Ordinal);
+        Assert.Contains("builtin:sankey ({nodes:[{id,label}],links:[{source,target,value}]})", inlineHint, StringComparison.Ordinal);
         Assert.Contains("builtin:table ({columns,rows}), builtin:list ({items})", inlineHint, StringComparison.Ordinal);
         Assert.Contains("report_read(includeContract:true)", inlineHint, StringComparison.Ordinal);
     }
@@ -130,6 +131,8 @@ public sealed class KernelMcpReportTests
         var builtins = contract.GetProperty("kinds").GetProperty("widget").GetProperty("builtins");
         var metrics = builtins.GetProperty("builtin:metrics");
         var scale = builtins.GetProperty("builtin:scale");
+        var sankey = builtins.GetProperty("builtin:sankey");
+        Assert.Equal("val:incomeFlow", sankey.GetProperty("bindingExample").GetProperty("from").GetString());
         var table = builtins.GetProperty("builtin:table");
         Assert.Contains("meter", table.GetProperty("notes").GetString(), StringComparison.Ordinal);
         Assert.Contains("[label](perga://val/<path>?fmt=...&sign=...&tone=...)",
@@ -142,7 +145,7 @@ public sealed class KernelMcpReportTests
         Assert.Equal(0, (await Read(new { })).GetProperty("docRev").GetInt32());
 
         var commit = await Commit(metrics.GetProperty("example").GetRawText(), scale.GetProperty("example").GetRawText(),
-            table.GetProperty("bindingExample").GetRawText(), inlineList);
+            sankey.GetProperty("example").GetRawText(), table.GetProperty("bindingExample").GetRawText(), inlineList);
         Assert.Equal(1, commit.GetProperty("docRev").GetInt32());
         var bindingWarnings = commit.GetProperty("diagnostics");
         Assert.Equal(2, bindingWarnings.GetArrayLength());
@@ -166,7 +169,7 @@ public sealed class KernelMcpReportTests
 
         var persisted = await Read(new { format = "blocks" });
         Assert.Equal(1, persisted.GetProperty("docRev").GetInt32());
-        Assert.Equal(4, persisted.GetProperty("blocks").EnumerateArray().Count(block =>
+        Assert.Equal(5, persisted.GetProperty("blocks").EnumerateArray().Count(block =>
             block.GetProperty("kind").GetString() == "widget"));
         Assert.True(JsonElement.DeepEquals(bindingWarnings, persisted.GetProperty("diagnostics")));
 
@@ -499,7 +502,7 @@ public sealed class KernelMcpReportTests
         Assert.Equal(["prose", "widget"], contract.GetProperty("kinds").EnumerateObject().Select(property => property.Name));
         var widget = contract.GetProperty("kinds").GetProperty("widget");
         var builtins = widget.GetProperty("builtins");
-        Assert.Equal(["builtin:flow", "builtin:metrics", "builtin:scale", "builtin:table", "builtin:list"],
+        Assert.Equal(["builtin:flow", "builtin:metrics", "builtin:scale", "builtin:sankey", "builtin:table", "builtin:list"],
             builtins.EnumerateObject().Select(property => property.Name));
         var table = builtins.GetProperty("builtin:table").GetProperty("dataShape");
         Assert.Equal("cost", Assert.Single(table.GetProperty("columns").EnumerateArray()).GetProperty("key").GetString());

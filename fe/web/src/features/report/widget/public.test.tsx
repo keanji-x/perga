@@ -12,6 +12,46 @@ import { ReportWidgetBlock } from './public.tsx';
 afterEach(() => { cleanup(); });
 
 describe('ReportWidgetBlock', () => {
+  it('renders inline and keeps a live Sankey pin by directed edge across updates', () => {
+    const nodes = [
+      { id: 'a', label: 'Cloud' },
+      { id: 'b', label: 'Revenue', emphasis: true },
+      { id: 'c', label: 'Cost', emphasis: true, delta: '−5% YoY', note: 'Includes infrastructure' },
+    ];
+    const links = [{ source: 'a', target: 'b', value: 60 }, { source: 'b', target: 'c', value: 20 }];
+    const data = { unit: '$B', nodes, links };
+    const inline = widgetBlockPayloadSchema.parse({ use: 'builtin:sankey', title: 'Inline income', data });
+    const live = widgetBlockPayloadSchema.parse({ use: 'builtin:sankey', title: 'Live income', from: 'val:income' });
+    const draw = (flow: typeof data) => <>
+      <ReportWidgetBlock payload={inline} renderText={String} />
+      <ReportWidgetBlock payload={live} renderText={String} projection={templateViewsProjectionSchema.parse({
+        computed: { income: flow },
+      })} />
+    </>;
+    const { rerender } = render(draw(data));
+    expect(within(screen.getByRole('region', { name: 'Inline income' })).getAllByRole('button')).toHaveLength(2);
+    const chart = within(screen.getByRole('region', { name: 'Live income' }));
+    const flow = (name: string) => chart.getByRole('button', { name });
+    const defaultLedger = 'Cost · $20B · 33.3% · −5% YoY · Includes infrastructure';
+    expect(chart.getByText(defaultLedger)).toBeTruthy();
+    fireEvent.click(flow('Revenue → Cost · $20B'));
+    expect(chart.queryByText(defaultLedger)).toBeNull();
+    rerender(draw({ ...data, nodes: nodes.toReversed(), links: [{ ...links[1], value: 18 }, links[0]] }));
+    expect(flow('Revenue → Cost · $18B').getAttribute('aria-pressed')).toBe('true');
+    expect(flow('Cloud → Revenue · $60B').getAttribute('aria-pressed')).toBe('false');
+    rerender(draw({ ...data, links: [links[0]] }));
+    expect(chart.queryByRole('button', { name: 'Unpin' })).toBeNull();
+    rerender(draw(data));
+    expect(flow('Revenue → Cost · $20B').getAttribute('aria-pressed')).toBe('false');
+    const ribbon = flow('Revenue → Cost · $20B');
+    fireEvent.click(ribbon);
+    const unpin = chart.getByRole('button', { name: 'Unpin' });
+    unpin.focus();
+    fireEvent.keyDown(unpin, { key: 'Escape' });
+    expect(ribbon.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(ribbon);
+  });
+
   it('renders inline, live-object, and projected-row tables together from their own inputs', () => {
     const columns = [{ key: 'value', label: 'Value' }];
     const inline = widgetBlockPayloadSchema.parse({

@@ -42,7 +42,7 @@ public static partial class WidgetPayloadValidator
             return false;
         }
 
-        error = "Invalid 'use'. Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, builtin:memory, or ./widgets/*.html.";
+        error = "Invalid 'use'. Use builtin:flow, builtin:list, builtin:table, builtin:metrics, builtin:scale, builtin:sankey, builtin:memory, or ./widgets/*.html.";
         if (use is not ("builtin:flow" or "builtin:memory") && !SupportsInlineData(use) && !IsHtmlAssetPath(use))
         {
             return false;
@@ -130,7 +130,7 @@ public static partial class WidgetPayloadValidator
             : null;
 
     private static bool SupportsInlineData(string use) =>
-        use is "builtin:metrics" or "builtin:scale" or "builtin:table" or "builtin:list";
+        use is "builtin:metrics" or "builtin:scale" or "builtin:sankey" or "builtin:table" or "builtin:list";
 
     private static bool ValidateInlineData(string use, JsonElement data, out string error)
     {

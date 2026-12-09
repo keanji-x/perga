@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Text;
 using System.Text.Json;
 
 namespace Perga.PolicyVm;
@@ -90,6 +92,30 @@ internal static class InlineWidgetDataValidator
         new("unit", Nullish(Text(32))),
         new("current", Nullish(ScaleCurrent)));
 
+    private static readonly Func<JsonElement, bool> SankeyNode = Shape(
+        new("id", SankeyNodeId, Required: true),
+        new("label", Text(120, min: 1), Required: true),
+        new("tone", Nullish(Tone)),
+        new("emphasis", Nullish(Boolean)),
+        new("display", Nullish(ShortText)),
+        new("delta", Nullish(ShortText)),
+        new("note", Nullish(Text(512))));
+
+    private static readonly Func<JsonElement, bool> SankeyLink = Shape(
+        new("source", SankeyNodeId, Required: true),
+        new("target", SankeyNodeId, Required: true),
+        new("value", SankeyAmount, Required: true),
+        new("tone", Nullish(Tone)),
+        new("note", Nullish(Text(512))));
+
+    private static readonly Func<JsonElement, bool> SankeyShape = Shape(
+        new("nodes", ArrayOf(SankeyNode, 2, 32), Required: true),
+        new("links", ArrayOf(SankeyLink, 1, 64), Required: true),
+        new("title", Nullish(EditorialText)),
+        new("summary", Nullish(EditorialText)),
+        new("unit", Nullish(Text(32))),
+        new("baseValue", Nullish(SankeyAmount)));
+
     private static readonly Func<JsonElement, bool> List = Shape(
         new("items", ArrayOf(ListItem, 0, 100), Required: true),
         new("title", Nullish(EditorialText)),
@@ -100,10 +126,47 @@ internal static class InlineWidgetDataValidator
     {
         "builtin:metrics" => Metrics(data),
         "builtin:scale" => Scale(data),
+        "builtin:sankey" => Sankey(data),
         "builtin:table" => Table(data),
         "builtin:list" => List(data),
         _ => false
     };
+
+    private static bool Sankey(JsonElement value)
+    {
+        if (!SankeyShape(value))
+            return false;
+
+        var incoming = new Dictionary<string, int>(StringComparer.Ordinal);
+        var outgoing = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var node in value.GetProperty("nodes").EnumerateArray())
+        {
+            var id = node.GetProperty("id").GetString()!;
+            if (!incoming.TryAdd(id, 0))
+                return false;
+            outgoing.Add(id, new(StringComparer.Ordinal));
+        }
+        foreach (var link in value.GetProperty("links").EnumerateArray())
+        {
+            var source = link.GetProperty("source").GetString()!;
+            var target = link.GetProperty("target").GetString()!;
+            if (source == target || !outgoing.TryGetValue(source, out var targets) ||
+                !incoming.ContainsKey(target) || !targets.Add(target))
+                return false;
+            incoming[target]++;
+        }
+
+        var ready = new Queue<string>(incoming.Keys.Where(id => incoming[id] == 0));
+        var visited = 0;
+        while (ready.TryDequeue(out var id))
+        {
+            visited++;
+            foreach (var target in outgoing[id])
+                if (--incoming[target] == 0)
+                    ready.Enqueue(target);
+        }
+        return visited == incoming.Count;
+    }
 
     private static bool Table(JsonElement value)
     {
@@ -158,11 +221,27 @@ internal static class InlineWidgetDataValidator
 
     private static Func<JsonElement, bool> Text(int max, int min = 0) => value =>
     {
-        if (!String(value))
-            return false;
-        var count = value.GetString()!.EnumerateRunes().Take(max + 1).Count();
-        return count >= min && count <= max;
+        return String(value) && FitsUnicodeText(value.GetString()!, min, max);
     };
+
+    private static bool FitsUnicodeText(string text, int min, int max)
+    {
+        var remaining = text.AsSpan();
+        var count = 0;
+        while (!remaining.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(remaining, out _, out var consumed) != OperationStatus.Done || ++count > max)
+                return false;
+            remaining = remaining[consumed..];
+        }
+        return count >= min;
+    }
+
+    private static bool SankeyNodeId(JsonElement value) =>
+        String(value) && value.GetString() is { Length: >= 1 and <= 64 } id &&
+        id != "__proto__" && FitsUnicodeText(id, 1, 64);
+    private static bool SankeyAmount(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && number is >= 1e-12 and <= 1e15;
 
     private static bool ColumnKey(JsonElement value) => CodeUnits(value, 64) && value.GetString() != "__proto__";
     private static bool CodeUnits(JsonElement value, int max) => String(value) && value.GetString()!.Length >= 1 &&

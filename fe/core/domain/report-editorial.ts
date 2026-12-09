@@ -122,6 +122,79 @@ export const builtinScaleViewSchema = z.preprocess(rejectPrototypeField, z.stric
   points: z.array(z.preprocess(rejectPrototypeField, editorialScalePointSchema)).min(2).max(8),
 }));
 
+const sankeyNodeId = z.string().min(1).max(64)
+  .refine(isWellFormed, 'Expected valid Unicode')
+  .refine(id => id !== '__proto__', 'Node ID cannot be __proto__');
+const sankeyAmount = z.number().finite().min(1e-12).max(1e15);
+const sankeyNodeSchema = z.strictObject({
+  id: sankeyNodeId,
+  label: codePointText(120, z.string().min(1)),
+  tone: z.enum(EDITORIAL_TONES).nullish(),
+  emphasis: z.boolean().nullish(),
+  display: codePointText(64).nullish(),
+  delta: codePointText(64).nullish(),
+  note: codePointText(512).nullish(),
+});
+const sankeyLinkSchema = z.strictObject({
+  source: sankeyNodeId,
+  target: sankeyNodeId,
+  value: sankeyAmount,
+  tone: z.enum(EDITORIAL_TONES).nullish(),
+  note: codePointText(512).nullish(),
+});
+
+export function sankeyEdgeKey(source: string, target: string): string {
+  return JSON.stringify([source, target]);
+}
+
+export const builtinSankeyViewSchema = z.preprocess(rejectPrototypeField, z.strictObject({
+  title: max2048CodePoints(z.string()).nullish(),
+  summary: max2048CodePoints(z.string()).nullish(),
+  unit: codePointText(32).nullish(),
+  baseValue: sankeyAmount.nullish(),
+  nodes: z.array(z.preprocess(rejectPrototypeField, sankeyNodeSchema)).min(2).max(32),
+  links: z.array(z.preprocess(rejectPrototypeField, sankeyLinkSchema)).min(1).max(64),
+}).superRefine(({ nodes, links }, ctx) => {
+  const ids = new Set(nodes.map(node => node.id));
+  if (ids.size !== nodes.length) {
+    ctx.addIssue({ code: 'custom', path: ['nodes'], message: 'Node IDs must be unique' });
+    return;
+  }
+  const edges = new Set<string>();
+  for (const [index, { source, target }] of links.entries()) {
+    const key = sankeyEdgeKey(source, target);
+    if (!ids.has(source) || !ids.has(target) || source === target || edges.has(key)) {
+      ctx.addIssue({ code: 'custom', path: ['links', index], message: 'Expected a unique edge between distinct declared nodes' });
+      return;
+    }
+    edges.add(key);
+  }
+  if (sankeyDepths({ nodes, links }).size !== nodes.length) {
+    ctx.addIssue({ code: 'custom', path: ['links'], message: 'Flow must be acyclic' });
+  }
+}));
+
+/** Longest-path depths for nodes visited by Kahn's algorithm. Endpoints must exist. */
+export function sankeyDepths({ nodes, links }: BuiltinSankeyView): Map<string, number> {
+  const incoming = new Map(nodes.map(({ id }) => [id, 0]));
+  const outgoing = new Map(nodes.map(({ id }) => [id, [] as string[]]));
+  for (const { source, target } of links) {
+    outgoing.get(source)!.push(target);
+    incoming.set(target, incoming.get(target)! + 1);
+  }
+  const ready = nodes.filter(({ id }) => incoming.get(id) === 0).map(({ id }) => id);
+  const depths = new Map(ready.map(id => [id, 0]));
+  for (const id of ready) {
+    for (const target of outgoing.get(id)!) {
+      const count = incoming.get(target)! - 1;
+      incoming.set(target, count);
+      depths.set(target, Math.max(depths.get(target) ?? 0, depths.get(id)! + 1));
+      if (count === 0) ready.push(target);
+    }
+  }
+  return new Map(ready.map(id => [id, depths.get(id)!]));
+}
+
 const editorialCheckSchema = z.strictObject({
   label: max2048CodePoints(z.string().min(1)),
   status: z.enum(EDITORIAL_CHECK_STATUSES),
@@ -152,5 +225,6 @@ export const editorialItemSchema = z.strictObject({
 export type BuiltinTableView = z.infer<typeof builtinTableViewSchema>;
 export type BuiltinMetricsView = z.infer<typeof builtinMetricsViewSchema>;
 export type BuiltinScaleView = z.infer<typeof builtinScaleViewSchema>;
+export type BuiltinSankeyView = z.infer<typeof builtinSankeyViewSchema>;
 export type EditorialCheck = z.infer<typeof editorialCheckSchema>;
 export type EditorialListItem = z.infer<typeof editorialItemSchema>;

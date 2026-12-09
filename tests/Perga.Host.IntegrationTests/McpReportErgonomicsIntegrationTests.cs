@@ -41,11 +41,12 @@ public sealed class McpReportErgonomicsIntegrationTests
             .GetProperty("widget").GetProperty("builtins");
         Assert.True(builtins.TryGetProperty("builtin:metrics", out _));
         Assert.True(builtins.TryGetProperty("builtin:scale", out _));
+        var sankey = builtins.GetProperty("builtin:sankey").GetProperty("example");
 
         var (commitText, commitError) = await McpKernelAndVcsIntegrationTests.CallToolAsync(
             cluster, "/mcp/kernel", token, KernelMcpToolNames.ReportCommit, new
             {
-                ops = new[] { new { op = "upsert", blockKind = "widget", payload = new
+                ops = new object[] { new { op = "upsert", blockKind = "widget", payload = new
                 {
                     use = "builtin:table",
                     data = new
@@ -53,7 +54,7 @@ public sealed class McpReportErgonomicsIntegrationTests
                         columns = new[] { new { key = "ci", label = "CI" } },
                         rows = new[] { new { ci = new { text = "80%", meter = 0.8 } } }
                     }
-                } } }
+                } }, new { op = "upsert", blockKind = "widget", payload = sankey } }
             }, deadline.Token);
         Assert.False(commitError, commitText);
         using var commit = JsonDocument.Parse(commitText);

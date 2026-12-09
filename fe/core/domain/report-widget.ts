@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { trackMountResolutionDtoSchema } from '../api/perga-v1.js';
 import {
   builtinMetricsViewSchema,
+  builtinSankeyViewSchema,
   builtinScaleViewSchema,
   editorialItemSchema,
   isWellFormed,
@@ -17,7 +18,7 @@ export { builtinTableViewSchema } from './report-editorial.js';
 
 export const WIDGET_MIN_HEIGHT = 48;
 export const WIDGET_MAX_HEIGHT = 2400;
-const INLINE_WIDGET_USES = Object.freeze(['builtin:metrics', 'builtin:scale', 'builtin:table', 'builtin:list'] as const);
+const INLINE_WIDGET_USES = Object.freeze(['builtin:metrics', 'builtin:scale', 'builtin:sankey', 'builtin:table', 'builtin:list'] as const);
 
 export const builtinListViewSchema = z.strictObject({
   items: z.array(z.preprocess(rejectPrototypeField, editorialItemSchema)).max(100),
@@ -113,6 +114,7 @@ function inlineWidget<const Use extends (typeof INLINE_WIDGET_USES)[number], Dat
 const inlineWidgetSchema = z.discriminatedUnion('use', [
   inlineWidget('builtin:metrics', builtinMetricsViewSchema),
   inlineWidget('builtin:scale', builtinScaleViewSchema),
+  inlineWidget('builtin:sankey', builtinSankeyViewSchema),
   inlineWidget('builtin:table', z.preprocess(rejectPrototypeField, builtinTableViewSchema)),
   inlineWidget('builtin:list', z.preprocess(rejectPrototypeField, builtinListViewSchema)),
 ]);
