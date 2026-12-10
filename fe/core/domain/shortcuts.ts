@@ -118,19 +118,12 @@ export const overridesEqual = (a: ShortcutOverrides, b: ShortcutOverrides): bool
   return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && (a[k] === null ? b[k] === null : b[k] !== null && chordsEqual(a[k], b[k])));
 };
 
-export function resolveShortcutEntries(catalog: ShortcutCatalog, overrides: ShortcutOverrides): readonly ResolvedShortcutEntry[] {
-  const entries = catalog.map((command): ResolvedShortcutEntry => {
+export const resolveShortcutEntries = (catalog: ShortcutCatalog, overrides: ShortcutOverrides): readonly ResolvedShortcutEntry[] =>
+  catalog.map((command) => {
     if (!Object.hasOwn(overrides, command.id)) return { command, binding: defaultBindingOf(command), isCustomized: false };
     const value = overrides[command.id];
     return { command, binding: value === null ? null : { kind: 'custom', chord: value }, isCustomized: !(value === null && command.defaultKey === undefined) };
   });
-  // A default shipped later can overlap an existing customization.
-  const customBindings = entries.flatMap(({ binding }) => binding?.kind === 'custom' ? [binding] : []);
-  return entries.map(entry =>
-    entry.binding?.kind === 'default' && customBindings.some(binding => bindingsConflict(entry.binding, binding))
-      ? { ...entry, binding: null }
-      : entry);
-}
 export const findEntryConflicts = (entries: readonly ResolvedShortcutEntry[], id: string, target: EffectiveBinding): readonly ResolvedShortcutEntry[] =>
   target === null ? [] : entries.filter((e) => e.command.id !== id && bindingsConflict(target, e.binding));
 export const findConflicts = (catalog: ShortcutCatalog, overrides: ShortcutOverrides, id: string, target: EffectiveBinding): readonly ResolvedShortcutEntry[] =>

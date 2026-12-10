@@ -99,19 +99,6 @@ describe('matching, formatting, conflicts, mutations, and persistence', () => {
     expect(EMPTY_OVERRIDES).toEqual({});
   });
 
-  it('keeps an existing customization when a new default uses its key', () => {
-    const sidebar = { id: 'workspace.toggleSidebar', label: 'Toggle sidebar', category: 'View', defaultKey: '\\' };
-    const expandedCatalog = [...catalog, sidebar];
-    const saved = serializeShortcutOverrides({ 'search.open': { ...ctrlK, key: '\\' } });
-    const restored = parseShortcutOverrides(saved, expandedCatalog);
-    const entries = resolveShortcutEntries(expandedCatalog, restored);
-    expect(entries[0].binding).toEqual({ kind: 'custom', chord: { ...ctrlK, key: '\\' } });
-    expect(entries.at(-1)?.binding).toBeNull();
-
-    const cleared = unbindCommand(expandedCatalog, restored, 'search.open');
-    expect(resolveShortcutEntries(expandedCatalog, cleared).at(-1)?.binding).toEqual(defaultBindingOf(sidebar));
-  });
-
   it('persists fail-closed JSON, drops unknown IDs and invalid chords, and checks structural equality', () => {
     const saved = serializeShortcutOverrides({ 'search.open': ctrlShiftK, 'files.quickOpen': null });
     expect(parseShortcutOverrides(saved, catalog)).toEqual({ 'search.open': ctrlShiftK, 'files.quickOpen': null });
