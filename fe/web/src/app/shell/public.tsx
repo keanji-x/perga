@@ -109,6 +109,11 @@ export function AppShell({
   const mobileFullBleedRoute = controller.settingsOpen || controller.routeOwnsMobileChrome;
 
   const railCollapsed = controller.manualRailCollapsed ?? narrowRail;
+  const toggleSidebar = () => controller.preferences.setRailCollapsed(!railCollapsed);
+  useShortcutAction('workspace.toggleSidebar', narrowRail ? undefined : event => {
+    if (!event.repeat) toggleSidebar();
+  }, { overrideBrowserShortcut: false });
+
   const shellStyle = narrowRail
     ? ({ '--mobile-keyboard-inset': `${visibleViewport.bottomInset}px` } as CSSProperties)
     : undefined;
@@ -136,7 +141,7 @@ export function AppShell({
           executionTargets={controller.executionTargets}
           trackGroups={controller.trackGroups}
           collapsed={railCollapsed}
-          onToggleCollapsed={() => controller.preferences.setRailCollapsed(!railCollapsed)}
+          onToggleCollapsed={toggleSidebar}
           areas={controller.workspace.areas}
           tracksByArea={controller.workspace.tracksByArea}
           tracks={controller.workspace.tracks}
