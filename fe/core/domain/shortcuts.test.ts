@@ -99,6 +99,21 @@ describe('matching, formatting, conflicts, mutations, and persistence', () => {
     expect(EMPTY_OVERRIDES).toEqual({});
   });
 
+  it('preserves a saved custom shortcut when a release adds a conflicting default', () => {
+    const newCommand = { id: 'new.command', label: 'New command', category: 'View', defaultKey: 'Y' };
+    const expandedCatalog = [...catalog, newCommand];
+    const saved = '{"version":1,"bindings":{"search.open":"Control+Y"}}';
+    const overrides = parseShortcutOverrides(saved, expandedCatalog);
+    const entries = resolveShortcutEntries(expandedCatalog, overrides);
+
+    expect(entries[0].binding).toEqual({ kind: 'custom', chord: { ...ctrlK, key: 'Y' } });
+    expect(entries.at(-1)).toMatchObject({ binding: null, isCustomized: false });
+    expect(serializeShortcutOverrides(overrides)).toBe(saved);
+
+    const released = resetCommand(expandedCatalog, overrides, 'search.open');
+    expect(resolveShortcutEntries(expandedCatalog, released).at(-1)?.binding).toEqual(defaultBindingOf(newCommand));
+  });
+
   it('persists fail-closed JSON, drops unknown IDs and invalid chords, and checks structural equality', () => {
     const saved = serializeShortcutOverrides({ 'search.open': ctrlShiftK, 'files.quickOpen': null });
     expect(parseShortcutOverrides(saved, catalog)).toEqual({ 'search.open': ctrlShiftK, 'files.quickOpen': null });
