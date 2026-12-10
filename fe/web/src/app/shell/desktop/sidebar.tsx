@@ -97,6 +97,7 @@ export function Sidebar({
 }: SidebarProps) {
   const preferences = useUiPreferences();
   const searchShortcut = useShortcutDisplay('search.open');
+  const toggleShortcut = useShortcutDisplay('workspace.toggleSidebar');
   const createRef = useRef<HTMLSpanElement | null>(null);
   const railRef = useRef<HTMLElement | null>(null);
   const areaDisclosureRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -272,6 +273,21 @@ export function Sidebar({
     };
   };
 
+  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  const toggleButton = (
+    <button
+      type="button"
+      data-nc-role="icon"
+      className={styles.iconButton}
+      aria-label={toggleLabel}
+      aria-expanded={!collapsed}
+      aria-keyshortcuts={toggleShortcut.ariaKeyshortcuts}
+      title={toggleShortcut.label === null ? toggleLabel : `${toggleLabel} (${toggleShortcut.label})`}
+      onClick={onToggleCollapsed}
+    >
+      <Icon name="panel-left" />
+    </button>
+  );
 
   return (
     <nav ref={railRef} className={`${rowLayout('row')} ${styles.rail} ${collapsed ? styles.railCollapsed : ''}`} aria-label="Workspace">
@@ -288,19 +304,7 @@ export function Sidebar({
             <span className={styles.brandText}>Perga</span>
           </button>
         )}
-        {collapsed && (
-          <button
-            type="button"
-            data-nc-role="icon"
-            className={styles.iconButton}
-            aria-label="Expand sidebar"
-            aria-expanded="false"
-            title="Expand sidebar"
-            onClick={onToggleCollapsed}
-          >
-            <Icon name="panel-left" />
-          </button>
-        )}
+        {collapsed && toggleButton}
         {collapsed && shareScope === null && onSearchConversations !== undefined &&
           <button type="button" data-nc-role="icon" className={styles.iconButton}
             aria-label="Search conversations"
@@ -321,16 +325,7 @@ export function Sidebar({
                 {hiddenGroups.map((group) => <DropdownMenuItem key={group.id} label={`Show ${group.title}`} onClick={group.restore} />)}
               </DropdownMenuSubMenu>
             </DropdownMenu>
-            <button
-              type="button"
-              data-nc-role="icon"
-              className={styles.iconButton}
-              aria-label="Collapse sidebar"
-              aria-expanded="true"
-              onClick={onToggleCollapsed}
-            >
-              <Icon name="panel-left" />
-            </button>
+            {toggleButton}
           </div>
         )}
       </div>

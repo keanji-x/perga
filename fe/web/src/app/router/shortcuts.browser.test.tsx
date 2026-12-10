@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { SHORTCUTS_KEY } from '../../../../core/keys/storage.ts';
+import { createUiPreferences } from '../providers/ui-preferences.tsx';
 import { createShortcutStore, SHORTCUT_COMMANDS, type ShortcutStorage } from '../shortcuts/public.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionReply } from './conversation-session-data.ts';
@@ -91,4 +92,37 @@ it('customizes shortcuts, validates, resolves bind/reset conflicts, cancels with
   await expect.element(reloadedSettings.getByRole('button', { name: 'Open a file shortcut', exact: true })).toHaveTextContent(/(Ctrl\+Shift\+K|⌃⇧K)/);
   await reloadedSettings.getByRole('button', { name: 'Reset all', exact: true }).click();
   expect(storage.map.has(SHORTCUTS_KEY)).toBe(false);
+});
+
+it('toggles the workspace sidebar with the current shortcut and the mouse', async () => {
+  await page.viewport(1440, 900);
+  const storage = memStorage();
+  renderSessionFixture({ initial: '/track/daily', uiPreferences: createUiPreferences(storage) });
+  const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true });
+  const expand = page.getByRole('button', { name: 'Expand sidebar', exact: true });
+
+  await page.getByRole('button', { name: 'Conversation Other conversation', exact: true }).click();
+  const composer = page.getByRole('combobox', { name: 'Message', exact: true });
+  await composer.fill('Draft message');
+  await userEvent.keyboard('{Control>}\\{/Control}');
+  await expect.element(expand).toHaveAttribute('aria-keyshortcuts', 'Control+\\ Meta+\\');
+  await expect.element(composer).toHaveFocus();
+  expect(createUiPreferences(storage).railCollapsed()).toBe(true);
+  await expand.click();
+  await expect.element(collapse).toBeVisible();
+  await collapse.click();
+  await userEvent.keyboard('{Meta>}\\{/Meta}');
+  await expect.element(collapse).toHaveAttribute('aria-keyshortcuts', 'Control+\\ Meta+\\');
+
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+  await settings.getByRole('button', { name: 'Toggle sidebar shortcut', exact: true }).click();
+  const customShortcut = '{Control>}{Shift>}y{/Shift}{/Control}';
+  await userEvent.keyboard(customShortcut);
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect.element(collapse).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+Y');
+  await userEvent.keyboard(customShortcut);
+  await expect.element(expand).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+Y');
+  expect(expand.element().getAttribute('title')).toMatch(/^Expand sidebar \((Ctrl\+Shift\+Y|⌃⇧Y)\)$/);
 });
