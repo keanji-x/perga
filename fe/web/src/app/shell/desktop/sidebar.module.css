@@ -23,6 +23,7 @@
 
   .brandRow,
   .primaryNav,
+  .areasHeader,
   .railFooter,
   .userRow {
     flex-shrink: 0;
@@ -154,9 +155,10 @@
   .sidebarSections {
     --sidebar-section-padding: var(--workspace-group-gap);
     --sidebar-section-gap: var(--workspace-group-gap);
-    --sidebar-area-min: calc(var(--navigation-entry-height) + var(--space-2) + var(--space-px));
+    --sidebar-shortcut-min: var(--navigation-entry-height);
+    --sidebar-area-min: calc(var(--row-h-sm) + var(--space-half) + var(--sidebar-section-gap) + var(--navigation-entry-height));
     flex: 1;
-    min-block-size: calc(var(--navigation-entry-height) + var(--sidebar-section-padding));
+    min-block-size: calc(var(--sidebar-shortcut-min) + var(--sidebar-section-padding));
     display: flex;
     flex-direction: column;
     gap: var(--sidebar-section-gap);
@@ -167,9 +169,14 @@
     min-block-size: calc(var(--sidebar-area-min) + var(--sidebar-section-padding));
   }
 
+  /* Leave space for one complete row below the active shortcut heading. */
+  .sidebarSections:has(.shortcuts .trackList) {
+    --sidebar-shortcut-min: calc(2 * var(--navigation-entry-height) + var(--space-half));
+  }
+
   /* Keep both scrollports clear of the account row even in a short rail. */
   .sidebarSections:has(.shortcuts):has(.areaGroups) {
-    min-block-size: calc(var(--navigation-entry-height) + var(--sidebar-area-min) + var(--sidebar-section-gap) + var(--sidebar-section-padding));
+    min-block-size: calc(var(--sidebar-shortcut-min) + var(--sidebar-area-min) + var(--sidebar-section-gap) + var(--sidebar-section-padding));
   }
 
   /* Natural shortcut height until it needs half of the available tree space.
@@ -177,13 +184,17 @@
   .shortcuts {
     flex: 0 1 auto;
     max-block-size: 50%;
-    min-block-size: var(--navigation-entry-height);
+    min-block-size: var(--sidebar-shortcut-min);
     display: flex;
     flex-direction: column;
     gap: var(--workspace-group-gap);
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
+  }
+
+  .shortcuts:has(.trackList) {
+    scroll-padding-block-start: var(--navigation-entry-height);
   }
 
   .shortcuts > *,
@@ -206,10 +217,7 @@
 
   .areaGroups {
     flex: 1;
-    /* Natural typographic header (`Areas  +`) separates shortcuts from Areas without a hard divider. */
-    border-block-start: 0;
-    padding-block-start: 0;
-    min-block-size: var(--sidebar-area-min);
+    min-block-size: var(--navigation-entry-height);
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -251,6 +259,13 @@
   }
 
   .areaRowWrap { position: relative; display: grid; }
+
+  .shortcuts .areaRowWrap {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: var(--z-raised);
+    background: var(--surface-rail);
+  }
 
   /* Navigation-row owns icon/text/action columns; the shell owns appearance. */
   .areaRow,

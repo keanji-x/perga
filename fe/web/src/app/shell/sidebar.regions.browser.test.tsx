@@ -74,9 +74,11 @@ function reachable(element: Element) {
   }
 }
 
-it('scrolls folders with the wheel while primary navigation, shortcuts and account stay fixed', async () => {
+it('keeps the Areas heading and action fixed with the shortcuts and navigation while scrolling folders', async () => {
   await scene(900);
+  const newArea = button('New area').element();
   const fixed = ['Today', 'Collapse Pinned', 'Collapse Focus', 'Open settings'].map(name => button(name).element());
+  fixed.push(page.getByText('Areas', { exact: true }).element(), newArea);
   const before = fixed.map(top);
   const first = button('Collapse area Folder 0').element();
   const folders = first.closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
@@ -93,11 +95,17 @@ it('scrolls folders with the wheel while primary navigation, shortcuts and accou
   for (const name of ['Pinned', 'Focus']) {
     page.getByRole('group', { name, exact: true }).getByRole('button', { name: /^Track Task/ }).elements().forEach(reachable);
   }
-  const newArea = button('New area').element();
-  newArea.focus();
+  folders.scrollTop = folders.scrollHeight;
+  const bottom = folders.scrollTop;
+  expect(fixed.map(top)).toEqual(before);
+  fixed.forEach(reachable);
+  reachable(button('Collapse area Folder 39').element());
+  reachable(page.getByRole('group', { name: 'area Folder 39' }).getByRole('button', { name: /^Track Task/ }).last().element());
+  await button('New area').click();
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}{Tab}');
   await expect.element(button('New area')).toHaveFocus();
   reachable(newArea);
+  expect(folders.scrollTop).toBe(bottom);
   expect(fixed.map(top)).toEqual(before);
 });
 
@@ -108,10 +116,14 @@ it.each([900, 400])('keeps long shortcuts and folders independently reachable at
   expect(top(button('Collapse Pinned').element())).toBeLessThan(top(first));
   await page.getByRole('button', { name: /^Show \d+ more in Pinned$/ }).click();
   const pinnedFirst = page.getByRole('group', { name: 'Pinned', exact: true }).getByRole('button', { name: /^Track Task/ }).first().element();
+  const pinned = button('Collapse Pinned').element();
+  const headingTop = top(pinned);
   const shortcutTop = top(pinnedFirst);
   const folderTop = top(first);
   await commands.wheelScroll('[aria-label="Pinned"]', 180, { x: 30, y: 45 });
   await expect.poll(() => top(pinnedFirst)).toBeLessThan(shortcutTop);
+  expect(top(pinned)).toBe(headingTop);
+  reachable(pinned);
   expect(top(first)).toBe(folderTop);
   const focus = button('Collapse Focus').element();
   focus.focus();
@@ -123,6 +135,7 @@ it.each([900, 400])('keeps long shortcuts and folders independently reachable at
     const rows = group.getByRole('button', { name: /^Track Task/ }).elements();
     expect(rows).toHaveLength(20);
     for (const row of rows) { row.focus(); reachable(row); }
+    reachable(button(`Collapse ${label}`).element());
     if (label === 'Pinned') {
       const less = group.getByRole('button', { name: 'Show less in Pinned' });
       const revealButton = less.element();
@@ -221,13 +234,20 @@ it.each([200, 250])('reveals complete operation rows through nested scrollports 
   await account.click();
   await expect.element(page.getByRole('menuitem', { name: 'Settings', exact: true })).toBeVisible();
   await userEvent.keyboard('{Escape}');
+
+  for (const label of ['Pinned', 'Focus']) await button(`Collapse ${label}`).click();
+  for (const label of ['Pinned', 'Focus']) {
+    const heading = button(`Expand ${label}`).element();
+    heading.focus();
+    reachable(heading);
+  }
 });
 
 // Fixed chrome (brand row + Today + Memory + Areas header + account footer ≈ 200px) requires >=280px
 // to expose a full 30px folder row inside the scrollport while still overflowing the 40-folder list (~1,520px).
 it.each([280, 320])('keeps folders reachable without shortcuts and after collapse at height %i', async height => {
   const { preferences } = await scene(height, false, false, true);
-  const folders = button('New area').element().closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
+  const folders = button('Collapse area Folder 0').element().closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
   expect(top(folders)).toBeGreaterThan(button('Today').element().getBoundingClientRect().bottom);
   const newArea = button('New area');
   newArea.element().focus();
@@ -244,7 +264,7 @@ it.each([280, 320])('keeps folders reachable without shortcuts and after collaps
   await userEvent.keyboard('{Escape}');
   preferences.setSidebarGroupVisible('areas', true);
   await expect.element(button('New area')).toBeInTheDocument();
-  const restoredFolders = button('New area').element().closest('[data-nc-sidebar-scrollport]')!;
+  const restoredFolders = button('Collapse area Folder 0').element().closest('[data-nc-sidebar-scrollport]')!;
   await button('Collapse sidebar').click();
   expect(restoredFolders.isConnected).toBe(false);
   const expand = button('Expand sidebar');
@@ -312,11 +332,10 @@ it('aligns collapsed shortcuts with Areas and folder labels with Today', async (
     expect(Math.min(top(pinned), top(focus)) - top(memory)).toBeGreaterThan(stride);
     expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
     expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
-    const folders = first.closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
     const lastShortcut = top(focus) > top(pinned) ? focus : pinned;
-    const above = top(folders) - lastShortcut.getBoundingClientRect().bottom;
+    const above = top(areas) - lastShortcut.getBoundingClientRect().bottom;
     expect(above).toBeGreaterThan(stride - today.getBoundingClientRect().height);
-    expect(top(first)).toBeGreaterThan(top(folders));
+    expect(top(first)).toBeGreaterThan(areas.getBoundingClientRect().bottom);
   };
   checkRows();
   // The cadence follows visible siblings, including saved shortcut reordering.
