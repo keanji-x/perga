@@ -2,7 +2,7 @@ import '../../styles/entry.css';
 import { act,cleanup,render } from '@testing-library/react';
 import { afterEach,expect,it,vi } from 'vitest';
 import { page,userEvent } from 'vitest/browser';
-import { transcript } from '../../../../core/events/query-keys.ts';
+import { trackDetail, transcript } from '../../../../core/events/query-keys.ts';
 import { withFontRoleProbe } from '../../../../tools/styles/font-role-fixture.ts';
 import { NewTrackForm } from '../../features/area/new-track/public.tsx';
 import { sessionItem,sessionPage,sessionReply,sessionTurn } from './conversation-session-data.ts';
@@ -10,6 +10,24 @@ import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { fixtureBootstrap,fixtureSession,fixtureSnapshot,fixtureTrack } from './session-contract-fixture.ts';
 
 afterEach(async () => { cleanup(); await page.viewport(1280, 800); });
+
+it('keeps the browser tab title in sync with the displayed page and Track detail', async () => {
+  await page.viewport(1280, 800);
+  const { router, client } = renderDailyFixture({ strict: true });
+  await expect.poll(() => document.title).toBe('Today · Perga');
+  await router.navigate({ to: '/', search: { day: '2026-10-03' } });
+  await expect.element(page.getByText('No daily Track was created for this date.')).toBeVisible();
+  expect(document.title).toBe('Today · Perga');
+  await router.navigate({ to: '/track/project' });
+  await expect.poll(() => document.title).toBe('Project evidence · Project · Perga');
+
+  // A confirmed rename can reach the detail before the sidebar list.
+  client.setQueryData(trackDetail('project'),
+    fixtureSnapshot(fixtureTrack('project', { areaId: 'project-area', title: 'Release checklist' })));
+  await expect.poll(() => document.title).toBe('Release checklist · Project · Perga');
+  await router.navigate({ to: '/settings/appearance' });
+  await expect.poll(() => document.title).toBe('Settings · Perga');
+});
 
 it('gives the daily mobile page one header and opens its scoped conversation switcher', async () => {
   await page.viewport(390, 844);

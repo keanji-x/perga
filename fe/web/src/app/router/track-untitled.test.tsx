@@ -167,6 +167,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('clears the last Track from the tab when the next detail cannot load', async () => {
+  const { router } = setup({ created: OTHER_TRACK, createdDetailFails: true });
+  await goToTrack(router, 'w1');
+  await waitFor(() => expect(document.title).toBe('Untitled track · Work · Perga'));
+  await goToTrack(router, 'w2');
+  await screen.findByRole('button', { name: 'Retry' });
+  expect(document.title).toBe('Perga');
+});
+
 describe('creating a track lands in its planner conversation', () => {
   it('opens the planner conversation with the caret in the composer', async () => {
     setup();

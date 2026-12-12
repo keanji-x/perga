@@ -19,6 +19,7 @@ import { DesktopShellChrome } from './desktop/public.tsx';
 import { SidebarTrackReportPreview } from './desktop/track-report-preview.tsx';
 import { MobileWorkspaceHeader } from './mobile/header.tsx';
 import { MobileWorkspaceRoute, type WorkspaceRoutes } from './mobile/workspace-routes.tsx';
+import { useDocumentTitle } from '../router/document-title.ts';
 import { useRouteParam } from '../router/navigation.ts';
 import { SessionSearchHost, type ActiveSearchTrack } from './session-search.tsx';
 import { SettingsOverlay } from './settings-overlay.tsx';
@@ -32,12 +33,14 @@ export function useRequestCreateArea() { return useContext(CreateAreaContext); }
 const WorkspaceRoutesContext = createContext<WorkspaceRoutes | null>(null);
 
 export function WorkspaceRoute() {
+  useDocumentTitle('Workspace');
   const routes = useContext(WorkspaceRoutesContext);
   return <MobileWorkspaceRoute routes={routes} />;
 }
 
 export function AreaRoute() {
   const routes = useContext(WorkspaceRoutesContext);
+  useDocumentTitle(routes?.controller.liveActiveArea?.name ?? 'Area');
   const areaId = useRouteParam('/area/');
   return <MobileWorkspaceRoute routes={routes} areaId={areaId} />;
 }
