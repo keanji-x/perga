@@ -51,6 +51,7 @@ function renderMemory(initial = '/area/project-area/memory', staleBinding = fals
       ];
       return sessionReply(fixtureSnapshot(fixtureTrack(lead.trackId, {
         title: isArea ? 'Project Memory' : 'Global Memory', areaId: 'sys_memory', leadSessionId: lead.id,
+        data: isArea ? { areaId } : {},
         templateId: 'memory', templateTitle: 'Memory', templateHeaderView: { metrics },
       }), [lead], report));
     }
@@ -85,6 +86,11 @@ function renderMemory(initial = '/area/project-area/memory', staleBinding = fals
   } });
   return { ...harness, areaTrackId, update: () => { updated = true; } };
 }
+
+it.each(['/track/trk_area_memory', '/area/project-area/memory'])('names the Area once in the browser title for %s', async path => {
+  renderMemory(path);
+  await vi.waitFor(() => expect(document.title).toBe('Memory · Project · Perga'));
+});
 
 it.each([
   ['/area/project-area/memory', 'Project Memory', '40 B / 1.2 KB', '/api/v1/memory/areas/project-area/track'],

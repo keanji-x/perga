@@ -62,6 +62,7 @@ import { useMobileHeaderActionsHost,useMobileHeaderTitleHost,useRegisterActiveSe
 import { mobileBackLabel, useMobileShellBack } from './mobile-back.ts';
 import { visibleAreas } from '../../../../core/domain/area.ts';
 import { useHistoryReturnFocus, useHistoryTrack } from './app-history.tsx';
+import { useDocumentTitle } from './document-title.ts';
 import { TrackSelector } from '../shell/mobile/track-selector.tsx';
 import dailyStyles from './daily-planner.module.css';
 import { deriveEmptyTrackCenter, type CenteredStagePresentation } from './centered-stage.tsx';
@@ -81,11 +82,13 @@ import { useFlowNodeControl, useTrackTemplateViews } from './report-views.ts';
 import { useConversationPanel } from './conversation-panel.tsx';
 import { useTrackMailLinksRoute } from './track-mail-links-dialog.tsx';
 export function TrackRouteBody({
+  ownsTabTitle = true,
   transport, unauthorized, snapshot, snapshotReady = true, memoryAreaId, trackPath, showWorkspaceIsolation = true, recentFiles, reportEvidence, reportHeader, reportEmpty, panelContent, mobileReportIntro, mobileReportTitleOnScroll, prepareReport, center, workspaceWaiting = false, workspaceNotice,
 }: {
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   snapshot: TrackAggregateSnapshotDto;
+  ownsTabTitle?: boolean;
   snapshotReady?: boolean;
   memoryAreaId?: string | null | false;
   trackPath?: string;
@@ -172,6 +175,8 @@ export function TrackRouteBody({
   const plannerCard = snapshot.sessions.find(session => session.isLead);
   const registry = useConversationCommands();
   const trackTitle = trackDisplayTitle(track.title);
+  const tabTitle = isMemoryTrack ? 'Memory' : trackTitle;
+  useDocumentTitle(ownsTabTitle ? tabTitle : null, areaName);
   const templateViews = useTrackTemplateViews(transport, track.id, unauthorized);
   const controlFlowNode = useFlowNodeControl(transport, track.id, unauthorized);
   const hasFlowContent = templateViews?.status === 'ready'

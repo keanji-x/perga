@@ -35,6 +35,7 @@ import { runOperation } from '../providers/query-operation.ts';
 import { useTrackLifecycleMutations } from '../providers/track-lifecycle-mutations.ts';
 import { useWorkspace, type Workspace } from '../providers/workspace-queries.ts';
 import { useDraftBackOwner } from './draft-back-owner.tsx';
+import { useDocumentTitle } from './document-title.ts';
 import { isNewTrackPath, routeParamFromPath, useGo, useRouteParam } from './navigation.ts';
 import { useNewTrackSession,type NewTrackSession,type TrackCreationRequest } from './new-track-drafts.tsx';
 
@@ -45,6 +46,7 @@ export function NewTrackRoute({ transport, unauthorized, memoryEnabled = true }:
   const workspace = useWorkspace(transport, unauthorized);
   const area = workspace.areas.find((candidate) => candidate.id === areaId);
   const { store, session } = useNewTrackSession(areaId ?? '', area);
+  useDocumentTitle('New track', area?.name ?? session?.area.name);
   const go = useGo();
   if (session === null) {
     if (workspace.areasLoading) return null;

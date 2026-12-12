@@ -29,6 +29,7 @@ import { AppShell, AreaRoute, WorkspaceRoute } from '../shell/public.tsx';
 import { MathCopy } from '../../ui/markdown/public.tsx';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
 import { DailyTodayRoute } from './daily-planner.tsx';
+import { useDocumentTitle } from './document-title.ts';
 import { MemoryRoute } from './memory-route.tsx';
 import { AppHistoryProvider } from './app-history.tsx';
 import { MobileFocusRoute } from './mobile-focus-route.tsx';
@@ -58,7 +59,10 @@ export type AppRouterDeps = Readonly<{
   onOwnerSetupComplete?: (() => void) | undefined;
 }>;
 
-function renderNothing(): null { return null; }
+function SettingsRoute() {
+  useDocumentTitle('Settings');
+  return null;
+}
 
 export function createRouteTree(deps: AppRouterDeps): AnyRoute {
   const { transport, unauthorized, client, prepareReport } = deps;
@@ -91,17 +95,19 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
     component: function DailyRoute() {
       const compact = useCompactViewport();
       const focusHome = useMobileFocusHomeLocation();
+      const showFocus = compact && focusHome;
+      useDocumentTitle(showFocus ? 'Focus' : 'Today');
       const params = new URLSearchParams(useLocation({ select: (location) => location.searchStr }));
       const day = params.get('day') ?? undefined;
       const go = useGo();
-      if (compact && focusHome) {
+      if (showFocus) {
         return <MobileFocusRoute transport={transport} unauthorized={unauthorized} shareScope={shareScope} />;
       }
       return <DailyTodayRoute transport={transport} unauthorized={unauthorized} selectedDate={day}
         onOpenTrack={(trackId) => go({ name: 'track', trackId })}
         onSelectDate={(nextDay) => go(nextDay === undefined && compact ? { name: 'today', view: 'today' } : { name: 'today', day: nextDay })}
         renderTrack={(detail, evidence, panelContent, intro, supervisor, center, snapshotReady) => <TrackRouteBody memoryAreaId={shareScope === null ? null : false} showWorkspaceIsolation={false} center={center} reportHeader={supervisor} reportEmpty={null} mobileReportIntro={intro} panelContent={panelContent} reportEvidence={evidence} key={detail.track.id} prepareReport={prepareReport} transport={transport} unauthorized={unauthorized}
-          snapshot={detail} snapshotReady={snapshotReady} recentFiles={recentFiles} />} />;
+          ownsTabTitle={false} snapshot={detail} snapshotReady={snapshotReady} recentFiles={recentFiles} />} />;
     },
   });
 
@@ -159,37 +165,37 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
   const settingsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings',
-    component: renderNothing,
+    component: SettingsRoute,
   });
 
   const plannersRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/planners',
-    component: renderNothing,
+    component: SettingsRoute,
   });
 
   const appearanceRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/appearance',
-    component: renderNothing,
+    component: SettingsRoute,
   });
 
   const shortcutsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/shortcuts',
-    component: renderNothing,
+    component: SettingsRoute,
   });
 
   const accountRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/account',
-    component: renderNothing,
+    component: SettingsRoute,
   });
 
   const aboutRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/settings/about',
-    component: renderNothing,
+    component: SettingsRoute,
   });
   return rootRoute.addChildren([
     indexRoute, newTrackRoute, trackRoute, settingsRoute,
