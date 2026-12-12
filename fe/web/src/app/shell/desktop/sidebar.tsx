@@ -355,22 +355,23 @@ export function Sidebar({
                 {...rowPropsFor(id, id)} />;
             })}
           </div>}
-          {sectionVisible('areas') && <div className={styles.areaGroups} data-nc-sidebar-scrollport="">
-              <div className={styles.areasHeader}>
-                <span className={styles.eyebrow}>Areas</span>
-                <span ref={createRef} className={styles.newAreaAnchor}>
-                  <button
-                    type="button"
-                    data-nc-role="icon"
-                    className={styles.newAreaButton}
-                    aria-label="New area"
-                    title="New area"
-                    onClick={() => onRequestCreateArea({ kind: 'anchor', anchor: { ref: createRef }, unavailable: 'surface-center' })}
-                  >
-                    <Icon name="plus" size="sm" />
-                  </button>
-                </span>
-              </div>
+          {areasVisible && <>
+            <div className={styles.areasHeader}>
+              <span className={styles.eyebrow}>Areas</span>
+              <span ref={createRef} className={styles.newAreaAnchor}>
+                <button
+                  type="button"
+                  data-nc-role="icon"
+                  className={styles.newAreaButton}
+                  aria-label="New area"
+                  title="New area"
+                  onClick={() => onRequestCreateArea({ kind: 'anchor', anchor: { ref: createRef }, unavailable: 'surface-center' })}
+                >
+                  <Icon name="plus" size="sm" />
+                </button>
+              </span>
+            </div>
+            <div className={styles.areaGroups} data-nc-sidebar-scrollport="">
               {readError === null && !readLoading && userAreas.length === 0 && (
                 <div className={styles.emptyArea}>
                   <EmptyState variant="compact" icon={<Icon name="folder" />} title="No areas yet" description="Projects and tracks are organized by area." />
@@ -403,7 +404,8 @@ export function Sidebar({
                   {...rowPropsFor(`area:${area.id}`)}
                 />
               ))}
-            </div>}
+            </div>
+          </>}
           </div>
 
         </>
