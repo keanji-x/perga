@@ -3,7 +3,7 @@ import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import type { SidebarTrackGroups } from '../sidebar-track-groups.ts';
 // The workspace rail: shared groups with owner-defined membership and actions.
 import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
-import { useEffect,useRef } from 'react';
+import { useEffect,useRef,type DragEvent,type UIEvent } from 'react';
 
 import { visibleAreas,type Area,type ExecutionTargetDto } from '../../../../../core/domain/area.ts';
 import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../../core/domain/failure-class.ts';
@@ -18,6 +18,7 @@ import { BrandMark } from '../../../ui/brand/mark.tsx';
 import { Icon, type IconName } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { Menu } from '../../../ui/menu/public.tsx';
+import { useState } from '../../../ui/state/public.ts';
 import { navigationRowPresentation,navigationRowClass as rowLayout } from '../../../ui/navigation-row/public.ts';
 import {
 DeleteConfirmDialog,
@@ -131,6 +132,49 @@ export function Sidebar({
   const areaOrder = preferences.sidebarOrder('areas', userAreas.map((area) => area.id));
   const orderedAreas = areaOrder.map((id) => userAreas.find((area) => area.id === id)!);
   const shownAreas = orderedAreas.filter((area) => preferences.sidebarGroupVisible(`area:${area.id}`));
+  const shownAreaIds = shownAreas.map(area => area.id);
+  const areaDrag = useRef<{ id: string; clientY: number | null } | null>(null);
+  const [dropGap, setDropGap] = useState<number | null>(null);
+  const endAreaDrag = () => {
+    areaDrag.current = null;
+    setDropGap(null);
+  };
+  // A removed disclosure can no longer deliver dragend to the list.
+  useEffect(() => {
+    if (areaDrag.current && !areaDisclosureRefs.current.has(areaDrag.current.id)) endAreaDrag();
+  });
+  const updateAreaDrop = (event: DragEvent<HTMLDivElement> | UIEvent<HTMLDivElement>) => {
+    const drag = areaDrag.current;
+    if (drag === null) return;
+    const from = shownAreaIds.indexOf(drag.id);
+    if (from < 0) return endAreaDrag();
+    if ('dataTransfer' in event) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      drag.clientY = event.clientY;
+    }
+    const { clientY } = drag;
+    if (clientY === null) return;
+    // Use header midpoints so expanded Tracks don't change the target of a header drop.
+    const before = shownAreaIds.findIndex(id => {
+      const rect = areaDisclosureRefs.current.get(id)?.getBoundingClientRect();
+      return rect !== undefined && clientY < rect.top + rect.height / 2;
+    });
+    const gap = before < 0 ? shownAreaIds.length : before;
+    const to = gap > from ? gap - 1 : gap;
+    if (event.type === 'drop') {
+      if (to !== from) preferences.setSidebarOrder('areas', moveSidebarGroup(areaOrder, shownAreaIds, drag.id, to));
+      endAreaDrag();
+    } else {
+      setDropGap(to === from ? null : gap);
+      // Some browsers don't auto-scroll nested lists. Scroll events keep the line
+      // and the list moving while the pointer rests at an edge.
+      const { top, bottom } = event.currentTarget.getBoundingClientRect();
+      const edge = 12;
+      if (clientY < top + edge) event.currentTarget.scrollBy(0, clientY - top - edge);
+      else if (clientY > bottom - edge) event.currentTarget.scrollBy(0, clientY - bottom + edge);
+    }
+  };
   const hiddenGroups = [
     ...sectionOrder.filter((id) => !preferences.sidebarGroupVisible(id)).map((id) => ({
       id, title: id === 'areas' ? 'Areas' : groups.find((group) => group.id === id)!.title,
@@ -147,11 +191,19 @@ export function Sidebar({
   const management = (id: SidebarGroupId, menuLabel: string): GroupManagement => {
     const isArea = id.startsWith('area:');
     const key = isArea ? id.slice('area:'.length) : id;
-    const shown: readonly string[] = isArea ? shownAreas.map((area) => area.id) : shownShortcuts;
+    const shown: readonly string[] = isArea ? shownAreaIds : shownShortcuts;
     const order = isArea ? areaOrder : sectionOrder;
     const index = shown.indexOf(key);
     return {
       menuLabel, canMoveUp: index > 0, canMoveDown: index >= 0 && index < shown.length - 1,
+      ...(isArea && shown.length > 1 && {
+        onDragStart: (event: DragEvent<HTMLButtonElement>) => {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('application/x-perga-area', 'move');
+          areaDrag.current = { id: key, clientY: null };
+        },
+        dropEdge: dropGap === index ? 'before' : dropGap === shown.length && index === shown.length - 1 ? 'after' : undefined,
+      }),
       onMove: (direction: SidebarMove) => preferences.setSidebarOrder(isArea ? 'areas' : 'sections', moveSidebarGroup<string>(order, shown, key, direction)),
       onHide: () => { pendingOptionsFocusRef.current = true; preferences.setSidebarGroupVisible(id, false); },
     };
@@ -371,7 +423,14 @@ export function Sidebar({
                 </button>
               </span>
             </div>
-            <div className={styles.areaGroups} data-nc-sidebar-scrollport="">
+            <div className={styles.areaGroups} data-nc-sidebar-scrollport=""
+              onDragEnter={updateAreaDrop} onDragOver={updateAreaDrop} onDrop={updateAreaDrop} onDragEnd={endAreaDrag}
+              onScroll={updateAreaDrop}
+              onDragLeave={event => {
+                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                if (areaDrag.current) areaDrag.current.clientY = null;
+                setDropGap(null);
+              }}>
               {readError === null && !readLoading && userAreas.length === 0 && (
                 <div className={styles.emptyArea}>
                   <EmptyState variant="compact" icon={<Icon name="folder" />} title="No areas yet" description="Projects and tracks are organized by area." />

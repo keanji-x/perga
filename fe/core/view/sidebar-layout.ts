@@ -19,14 +19,15 @@ export function sidebarOrder<T extends string>(available: readonly T[], saved: u
   return ordered;
 }
 
-/** Swap visible siblings only; hidden groups retain their slots in the full order. */
-export function moveSidebarGroup<T extends string>(order: readonly T[], visible: readonly T[], id: T, direction: SidebarMove): T[] {
-  const index = visible.indexOf(id);
-  const neighbor = visible[index + (direction === 'up' ? -1 : 1)];
-  const from = order.indexOf(id);
-  const to = neighbor === undefined ? -1 : order.indexOf(neighbor);
-  const next = [...order];
-  if (index < 0 || from < 0 || to < 0) return next;
-  [next[from], next[to]] = [next[to], next[from]];
-  return next;
+/** Move by one step or to a final visible index. Hidden groups retain their slots. */
+export function moveSidebarGroup<T extends string>(order: readonly T[], visible: readonly T[], id: T, target: SidebarMove | number): T[] {
+  const shown = new Set(visible);
+  const siblings = order.filter(key => shown.has(key));
+  const from = siblings.indexOf(id);
+  const to = typeof target === 'number' ? target : from + (target === 'up' ? -1 : 1);
+  if (from < 0 || !Number.isInteger(to) || to < 0 || to >= siblings.length || from === to) return [...order];
+  siblings.splice(from, 1);
+  siblings.splice(to, 0, id);
+  let index = 0;
+  return order.map(key => shown.has(key) ? siblings[index++] : key);
 }

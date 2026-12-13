@@ -208,6 +208,26 @@
     gap: var(--space-half);
   }
 
+  .areaRow[draggable='true'] { cursor: grab; }
+
+  /* Keep a single drop target when dragging across nested controls. */
+  .areaGroups:has(> [data-nc-drop-edge]) > .areaGroup { pointer-events: none; }
+
+  .areaGroup[data-nc-drop-edge] { position: relative; }
+
+  .areaGroup[data-nc-drop-edge]::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset-inline: var(--navigation-inset);
+    block-size: var(--space-half);
+    background: var(--accent);
+    border-radius: var(--radius-pill);
+  }
+
+  .areaGroup[data-nc-drop-edge='before']::after { inset-block-start: 0; }
+  .areaGroup[data-nc-drop-edge='after']::after { inset-block-end: 0; }
+
   .trackList {
     --navigation-guide-color: color-mix(in srgb, var(--hairline-strong) 48%, transparent);
     display: flex;
