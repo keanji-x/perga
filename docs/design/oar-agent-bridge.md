@@ -2,7 +2,7 @@
 
 ## Goal
 
-Replace all hand-maintained CLI/ACP provider adapters and process-level `bwrap` / `OverlayMounts` wrappers in `Perga.AgentKit` with a thin, clean `IAgentRuntime` / `IAgentSession` isolation boundary backed solely by [`@botiverse/oar`](https://github.com/botiverse/oar) (`>= 0.124.0`, Node.js 24+).
+Replace all hand-maintained CLI/ACP provider adapters and process-level `bwrap` / `OverlayMounts` wrappers in `Perga.AgentKit` with a thin, clean `IAgentRuntime` / `IAgentSession` isolation boundary backed solely by [`@botiverse/oar`](https://github.com/botiverse/oar) (version pinned in [package.json](../../tools/perga-oar-bridge/package.json), Node.js 24+).
 
 ### Core Requirements
 
@@ -44,7 +44,7 @@ Perga Host 在启动时读取 `Perga__SessionCompactionTimeout`，时长使用 `
 
 - `probe`: `{ runtime, cwd, executable?, timeoutMs? }` -> `{ runtime, available, version, reason, supportsNativeSteer, supportsManualCompaction, models[] }`
 - `session/open`: `{ runtime, cwd, model?, effort?, resume?, systemPrompt?, executable?, mcpServers[], env?, launchArgs? }` -> `{ sessionId, model, effort, supportsNativeSteer, supportsNativeCompact, supportsSessionResume, contextUsage? }`
-  - Codex permission policy (`never` / `full`) is passed via `env.OAR_CODEX_SANDBOX` (`workspace-write` / `danger-full-access`) and applied to `process.env.OAR_CODEX_SANDBOX` for `codexRuntime.session(...)`.
+  - For Codex, AgentKit maps `never` to `workspace-write` and `full` to `danger-full-access`. The bridge passes the requested `OAR_CODEX_SANDBOX` in `SessionOptions.env`, overriding the captured shell value without changing the bridge process environment. OAR uses that value for the launch argument and the `sandbox` field on `thread/resume`.
   - Claude permission policy (`dontAsk` / `acceptEdits` / `plan` / `bypassPermissions`) is enforced via `launchArgs: ["--permission-mode", ...]` (or omitted for OAR's default `--dangerously-skip-permissions`).
 - `session/prompt`: `{ prompt, correlationId }` -> `{ status: "completed"|"aborted"|"failed", usage?, error? }`
 - `session/steer`: `{ message, correlationId? }` -> `{ delivery: "accepted"|"declined" }`

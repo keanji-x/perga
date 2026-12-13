@@ -105,6 +105,20 @@ test("withLoopbackNoProxy fills both aliases when neither has a value", () => {
   }
 });
 
+function codexWithStub(command: string) {
+  return {
+    ...codexRuntime,
+    // Only session launches should reach the stub.
+    listModels: undefined,
+    installation: async () => ({
+      kind: "available" as const,
+      via: "executable" as const,
+      command,
+      version: "0.171.0",
+    }),
+  };
+}
+
 test("OarBridgeServer removes blank and explicitly deleted proxy aliases from the Codex child environment", {
   skip: process.platform === "win32" && "Windows treats environment variable names as case-insensitive",
 }, async (t) => {
@@ -122,16 +136,7 @@ test("OarBridgeServer removes blank and explicitly deleted proxy aliases from th
   });
 
   fs.writeFileSync(stubPath, '#!/bin/sh\nprintf \'%s\\n\' "${NO_PROXY-unset}" "${no_proxy-unset}" > proxy-env.txt\nexit 1\n', { mode: 0o755 });
-  const controlledCodex = {
-    ...codexRuntime,
-    listModels: undefined,
-    installation: async () => ({
-      kind: "available" as const,
-      via: "executable" as const,
-      command: stubPath,
-      version: "0.171.0",
-    }),
-  };
+  const controlledCodex = codexWithStub(stubPath);
   const cases = [
     {
       name: "empty uppercase alias inherited from the parent",
@@ -728,7 +733,7 @@ test("OarBridgeServer supports Antigravity slash /compact and enforces timeoutMs
   await bridge.dispose();
 });
 
-test("OarBridgeServer propagates OAR_CODEX_SANDBOX to real codexRuntime process.env and launchArgs to real claudeRuntime", async () => {
+test("OarBridgeServer forwards the requested Codex sandbox and Claude permission flags at launch", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "perga-oar-perm-"));
   const stubPath = path.join(tmpDir, "argv-stub.sh");
   const argvLogPath = path.join(tmpDir, "argv.txt");
@@ -754,17 +759,7 @@ exit 1
 
   try {
     // 1. Real codexRuntime must receive sandbox_mode="workspace-write" (not danger-full-access)
-    const controlledCodex = {
-      ...codexRuntime,
-      // Only session launches should write to the argv capture shared by these cases.
-      listModels: undefined,
-      installation: async () => ({
-        kind: "available" as const,
-        via: "executable" as const,
-        command: stubPath,
-        version: "0.171.0",
-      }),
-    };
+    const controlledCodex = codexWithStub(stubPath);
     const codexTransport1 = new MemoryTransport();
     const codexBridge1 = new OarBridgeServer(codexTransport1, async () => controlledCodex);
     await codexBridge1.handleMessage({
@@ -867,6 +862,50 @@ exit 1
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// On resume, Codex restores persisted permissions unless the RPC also sets sandbox.
+for (const sandbox of ["workspace-write", "danger-full-access"]) {
+  test(`Codex thread/resume receives the requested ${sandbox} sandbox`, { skip: process.platform === "win32" }, async (t) => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "perga-codex-resume-"));
+    const command = path.join(cwd, "codex.cjs");
+    const originalSandbox = process.env.OAR_CODEX_SANDBOX;
+    const inherited = sandbox === "workspace-write" ? "danger-full-access" : "workspace-write";
+    process.env.OAR_CODEX_SANDBOX = inherited;
+    const transport = new MemoryTransport();
+    const bridge = new OarBridgeServer(transport, async () => codexWithStub(command));
+    t.after(async () => {
+      if (originalSandbox === undefined) delete process.env.OAR_CODEX_SANDBOX;
+      else process.env.OAR_CODEX_SANDBOX = originalSandbox;
+      await bridge.dispose();
+      fs.rmSync(cwd, { recursive: true, force: true });
+    });
+
+    fs.writeFileSync(command, `#!/usr/bin/env node
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  const result = {};
+  if (method === "thread/resume") {
+    const launch = { args: process.argv.slice(2), sandbox: params.sandbox };
+    require("node:fs").writeFileSync("resume.json", JSON.stringify(launch));
+    result.thread = { id: params.threadId };
+  }
+  console.log(JSON.stringify({ id, result }));
+});
+`, { mode: 0o700 });
+
+    await bridge.handleMessage({
+      id: 1, method: "session/open",
+      params: { runtime: "codex", cwd, resume: "previous", env: { OAR_CODEX_SANDBOX: sandbox } },
+    });
+    const response = transport.responseFor(1);
+    assert.ok(response.result, JSON.stringify(response));
+    const launch = JSON.parse(fs.readFileSync(path.join(cwd, "resume.json"), "utf8"));
+    assert.deepEqual(launch.args.filter((arg: string) => arg.startsWith("sandbox_mode=")), [`sandbox_mode="${sandbox}"`]);
+    assert.equal(launch.sandbox, sandbox);
+    assert.equal(process.env.OAR_CODEX_SANDBOX, inherited);
+  });
+}
 
 test("OarBridgeServer delivers image-only prompts and steers to the correlated runtime turn", async () => {
   const payload = { mediaType: "image/png", data: Buffer.from([1, 2, 3, 4]).toString("base64") };
