@@ -14,9 +14,16 @@ describe('sidebar presentation order', () => {
     expect(moveSidebarGroup(source, ['a', 'b', 'c'], 'c', 'up')).toEqual(['a', 'hidden', 'c', 'b']);
     expect(source).toEqual(['a', 'hidden', 'b', 'c']);
   });
+  it('moves across visible siblings in either direction without moving hidden slots', () => {
+    const source = ['a', 'hidden', 'b', 'c', 'd'];
+    const moved = moveSidebarGroup(source, ['a', 'b', 'c', 'd'], 'd', 0);
+    expect(moved).toEqual(['d', 'hidden', 'a', 'b', 'c']);
+    expect(moveSidebarGroup(moved, ['d', 'a', 'b', 'c'], 'd', 3)).toEqual(source);
+    expect(moveSidebarGroup(source, ['a', 'b', 'c', 'd'], 'a', 2)).toEqual(['b', 'hidden', 'c', 'a', 'd']);
+  });
   it('does not move past either boundary or move an unavailable ID', () => {
-    for (const [id, direction] of [['a', 'up'], ['b', 'down'], ['deleted', 'down']] as const) {
-      expect(moveSidebarGroup(['a', 'b'], ['a', 'b'], id, direction)).toEqual(['a', 'b']);
+    for (const [id, target] of [['a', 'up'], ['b', 'down'], ['deleted', 'down'], ['a', 2], ['b', -1], ['b', NaN], ['b', 0.5]] as const) {
+      expect(moveSidebarGroup(['a', 'b'], ['a', 'b'], id, target)).toEqual(['a', 'b']);
     }
   });
 });

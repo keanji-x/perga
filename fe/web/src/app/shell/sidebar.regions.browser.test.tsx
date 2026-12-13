@@ -74,6 +74,66 @@ function reachable(element: Element) {
   }
 }
 
+it('drags an Area across multiple headers without toggling it or displacing hidden Areas', async () => {
+  const { preferences } = await scene(900);
+  await button('Area actions for Folder 1').click();
+  await page.getByRole('menuitem', { name: 'Hide group' }).click();
+  await button('Collapse area Folder 4').click();
+  const source = button('Expand area Folder 4');
+  const first = button('Collapse area Folder 0');
+  await userEvent.dragAndDrop(source, first, { targetPosition: { x: 40, y: 4 } });
+  expect(top(source.element())).toBeLessThan(top(first.element()));
+  expect(preferences.sidebarOrder('areas', ['a0', 'a1', 'a2', 'a3', 'a4'])).toEqual(['a4', 'a1', 'a0', 'a2', 'a3']);
+  await userEvent.dragAndDrop(source, button('Collapse area Folder 3'), { targetPosition: { x: 40, y: 25 } });
+  expect(preferences.sidebarOrder('areas', ['a0', 'a1', 'a2', 'a3', 'a4'])).toEqual(['a0', 'a1', 'a2', 'a3', 'a4']);
+});
+
+it('keeps the insertion line under a stationary pointer while scrolling and clears it on cancel', async () => {
+  const { preferences } = await scene(900);
+  const source = button('Collapse area Folder 39').element();
+  const folders = source.closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
+  folders.scrollTop = folders.scrollHeight;
+  const bottom = folders.scrollTop;
+  const dataTransfer = new DataTransfer();
+  const position = { dataTransfer, clientY: top(folders) + 3 };
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(folders, position);
+  expect(folders.scrollTop).toBeLessThan(bottom);
+  const line = () => folders.querySelector('[data-nc-drop-edge]')?.getAttribute('aria-label');
+  expect(line()).toBeTruthy();
+  expect(line()).not.toBe('area Folder 0');
+  folders.scrollTop = 0;
+  fireEvent.scroll(folders);
+  expect(line()).toBe('area Folder 0');
+  fireEvent.dragEnd(source, { dataTransfer });
+  expect(line()).toBeUndefined();
+  expect(preferences.sidebarOrder('areas', ['a0', 'a39'])).toEqual(['a0', 'a39']);
+});
+
+it('previews the last position only inside Areas and forgets the drag if the source disappears', async () => {
+  const { preferences } = await scene(900);
+  for (const name of ['Focus', 'Pinned']) expect(button(`Collapse ${name}`).element().getAttribute('draggable')).not.toBe('true');
+  const source = button('Collapse area Folder 37').element();
+  const folders = source.closest<HTMLElement>('[data-nc-sidebar-scrollport]')!;
+  folders.scrollTop = folders.scrollHeight;
+  const last = page.getByRole('group', { name: 'area Folder 39' }).element();
+  const dataTransfer = new DataTransfer();
+  const position = { dataTransfer, clientY: last.getBoundingClientRect().bottom - 1 };
+  fireEvent.dragStart(source, { dataTransfer });
+  fireEvent.dragOver(last, position);
+  expect(last.getAttribute('data-nc-drop-edge')).toBe('after');
+  fireEvent.dragLeave(last, { relatedTarget: button('Today').element() });
+  expect(last.hasAttribute('data-nc-drop-edge')).toBe(false);
+  fireEvent.dragEnter(last, position);
+  expect(last.getAttribute('data-nc-drop-edge')).toBe('after');
+  fireEvent.click(button('Collapse sidebar').element());
+  await button('Expand sidebar').click();
+  expect(document.querySelector('[data-nc-drop-edge]')).toBeNull();
+  const first = button('Collapse area Folder 0').element();
+  fireEvent.drop(first, { dataTransfer, clientY: top(first) + 3 });
+  expect(preferences.sidebarOrder('areas', ['a0', 'a37'])).toEqual(['a0', 'a37']);
+});
+
 it('keeps the Areas heading and action fixed with the shortcuts and navigation while scrolling folders', async () => {
   await scene(900);
   const newArea = button('New area').element();

@@ -122,7 +122,10 @@ real shell composition, Area routing, modal focus boundaries and panel history.
 ## Persistence
 
 Every sidebar group has the same Move up, Move down and Hide group actions.
-Movement swaps visible siblings at the same level; boundary actions are disabled.
+Move up and Move down shift the group by one visible position and are disabled at the boundaries.
+On desktop, dragging an Area disclosure moves the entire group within Areas.
+The insertion line follows the Area headers as the list scrolls. Only dropping
+inside the list saves a changed order. Escape or a drop outside cancels the move.
 Area editing, closed-Track display and deletion remain Area-owned menu entries.
 The top-row menu provides Hidden groups with Show actions for every hidden
 workspace group (`Focus`, `Pinned`, `Areas`, and individual Areas). Restoring an Area
@@ -182,11 +185,10 @@ line, watch the named test go red) before landing.
   Closing during the await aborts the request, dismisses its owning dialog and
   releases pending immediately.
 
-## Deliberate gaps
+## Area editor
 
-- Area drag-reorder is not in the rail; per-group menus provide personal sibling movement. Edit from the row actions menu opens one
-  Dialog for name, default template, and default folder. Delete lives in the
-  same menu and still uses typed confirmation.
+- Edit from the row actions menu opens one Dialog for name, default template,
+  and default folder. Delete lives in the same menu and still uses typed confirmation.
 - The AppShell Area-editor flow is the sole consumer of `AREA_PALETTE`; it picks
   a colour at random and sends it to the kernel (INV-DUP-006). Hosting it above
   desktop Sidebar and mobile Areas makes both trigger the same Dialog and state.

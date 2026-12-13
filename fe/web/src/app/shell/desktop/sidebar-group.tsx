@@ -3,7 +3,7 @@ import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { EmptyState, type EmptyStateSchema } from '../../../ui/empty-state/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // Shared disclosure and Track list for every desktop sidebar group.
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type DragEventHandler, type ReactNode } from 'react';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuDivider } from '../../../ui/menu/public.tsx';
 import type { SidebarMove } from '../../../../../core/view/sidebar-layout.ts';
 import { useCollapsible } from '../../../ui/collapsible/public.tsx';
@@ -44,6 +44,8 @@ export type GroupManagement = Readonly<{
   canMoveDown: boolean;
   onMove: (direction: SidebarMove) => void;
   onHide: () => void;
+  onDragStart?: DragEventHandler<HTMLButtonElement>;
+  dropEdge?: 'before' | 'after';
 }>;
 
 type GroupProps = Readonly<{
@@ -81,6 +83,8 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
     aria-expanded={disclosure.isOpen}
     aria-label={`${disclosure.isOpen ? 'Collapse' : 'Expand'} ${label}`}
     aria-describedby={collapsedActivity === undefined ? undefined : activityId}
+    draggable={management.onDragStart !== undefined}
+    onDragStart={management.onDragStart}
     onClick={disclosure.toggle}
   >
     {isSection ? <>
@@ -94,7 +98,7 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
       <ActivityIndicator state={collapsedActivity} spoken={activityLabelOf(collapsedActivity)} />
     </span>}
   </button>;
-  return <div role="group" aria-label={label} className={styles.areaGroup}>
+  return <div role="group" aria-label={label} className={styles.areaGroup} data-nc-drop-edge={management.dropEdge}>
     <div className={`${styles.areaRowWrap} ${presentation.className} ${isSection ? '' : rowLayout('revealActions')}`}>
       {isSection ? <h2 className={styles.groupHeading}>{button}</h2> : button}
       <span ref={actionRef} className={`${styles.areaActions} ${rowLayout('inner')}`}>
