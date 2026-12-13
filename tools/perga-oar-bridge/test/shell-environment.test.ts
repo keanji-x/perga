@@ -23,10 +23,14 @@ function fixture(t: { after: (fn: () => void) => void }) {
 test("probe captures in the account home and session captures in the workspace", unixOnly, async (t) => {
   const { cwd, bridgePath, shell } = fixture(t);
   const originalNodeOptions = process.env.NODE_OPTIONS;
+  const originalSandbox = process.env.OAR_CODEX_SANDBOX;
+  process.env.OAR_CODEX_SANDBOX = "danger-full-access";
   process.env.PERGA_TEST_PINNED = "configured";
   process.env.PERGA_TEST_OVERRIDDEN = "configured";
   process.env.PERGA_TEST_REMOVED = "ambient";
   t.after(() => {
+    if (originalSandbox === undefined) delete process.env.OAR_CODEX_SANDBOX;
+    else process.env.OAR_CODEX_SANDBOX = originalSandbox;
     delete process.env.PERGA_TEST_PINNED;
     delete process.env.PERGA_TEST_OVERRIDDEN;
     delete process.env.PERGA_TEST_REMOVED;
@@ -65,7 +69,7 @@ printf '%s\\n' ${quote(JSON.stringify({ env: snapshot }))}`);
     session: async (installation, options) => {
       assert.equal(process.env.NODE_OPTIONS, originalNodeOptions);
       assert.equal(process.env.PERGA_TEST_REMOVED, "ambient");
-      assert.equal(process.env.OAR_CODEX_SANDBOX, "workspace-write");
+      assert.equal(process.env.OAR_CODEX_SANDBOX, "danger-full-access");
       sessionEnv = options.env;
       return base.session(installation, options);
     },
@@ -104,7 +108,7 @@ printf '%s\\n' ${quote(JSON.stringify({ env: snapshot }))}`);
   assert.equal(installations[0]?.PERGA_TEST_OVERRIDDEN, "configured");
   assert.equal(modelLists[0]?.PERGA_TEST_OVERRIDDEN, "configured");
   assert.equal(sessionEnv.PERGA_TEST_OVERRIDDEN, "request");
-  assert.equal(sessionEnv.OAR_CODEX_SANDBOX, null);
+  assert.equal(sessionEnv.OAR_CODEX_SANDBOX, "workspace-write");
   assert.equal(sessionEnv.HTTP_PROXY, "http://proxy.invalid");
   assert.equal(sessionEnv.NO_PROXY, "internal.test,localhost,127.0.0.1,::1");
 });

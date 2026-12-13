@@ -26,7 +26,6 @@ import {
   rpcError,
   statusEmissionKey,
   toValidInputId,
-  withCodexSandboxEnv,
   withLoopbackNoProxy,
 } from "./bridge-helpers.ts";
 import { preparePromptImages } from "./prompt-images.ts";
@@ -308,12 +307,7 @@ export class OarBridgeServer {
       }
     }
 
-    // OAR's codex runtime reads process.env.OAR_CODEX_SANDBOX (not SessionOptions.env).
-    const stripCodexSandboxFromChild =
-      runtimeId === "codex" && rawEnv !== null && Object.prototype.hasOwnProperty.call(rawEnv, "OAR_CODEX_SANDBOX");
-    const childEnv = withLoopbackNoProxy(env && stripCodexSandboxFromChild
-      ? { ...env, OAR_CODEX_SANDBOX: null }
-      : env, preparedMcp.servers, process.env);
+    const childEnv = withLoopbackNoProxy(env, preparedMcp.servers, process.env);
 
     const sessionOptions: SessionOptions = {
       cwd,
@@ -331,7 +325,7 @@ export class OarBridgeServer {
     let session: Session;
     try {
       signal.throwIfAborted();
-      session = await withCodexSandboxEnv(rawEnv, runtimeId, () => runtime.session(installation, sessionOptions));
+      session = await runtime.session(installation, sessionOptions);
     } catch (err) {
       await preparedMcp.close();
       throw err;

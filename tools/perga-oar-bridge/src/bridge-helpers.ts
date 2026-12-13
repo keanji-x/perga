@@ -144,32 +144,6 @@ export function installationVersion(snapshot: AvailableInstallation): string {
   return snapshot.via === "executable" ? (snapshot.version ?? "unknown") : "bundled";
 }
 
-export async function withCodexSandboxEnv<T>(
-  rawEnv: Record<string, string | null> | null,
-  runtimeId: string,
-  run: () => Promise<T>,
-): Promise<T> {
-  if (runtimeId !== "codex" || !rawEnv || !Object.prototype.hasOwnProperty.call(rawEnv, "OAR_CODEX_SANDBOX")) {
-    return await run();
-  }
-  const previous = process.env.OAR_CODEX_SANDBOX;
-  const next = asString(rawEnv.OAR_CODEX_SANDBOX);
-  if (next !== undefined) {
-    process.env.OAR_CODEX_SANDBOX = next;
-  } else {
-    delete process.env.OAR_CODEX_SANDBOX;
-  }
-  try {
-    return await run();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.OAR_CODEX_SANDBOX;
-    } else {
-      process.env.OAR_CODEX_SANDBOX = previous;
-    }
-  }
-}
-
 export async function listEnabledModels(
   runtime: Runtime,
   installation: AvailableInstallation,
