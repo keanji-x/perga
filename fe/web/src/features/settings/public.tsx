@@ -158,8 +158,12 @@ function ReleaseUpdatesSection({ updates, draining }: Readonly<{ updates: Releas
   );
 }
 
-export function AboutPane({ system, updates }: Readonly<{
+// Product releases use the v-prefixed SemVer tags produced by tools/release.sh.
+const releaseTag = /^v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*))*)?$/;
+
+export function AboutPane({ system, systemInfoLoading = false, updates }: Readonly<{
   system?: SystemUpgradeState | null;
+  systemInfoLoading?: boolean;
   updates?: ReleaseUpdates;
 }> = {}) {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
@@ -169,17 +173,22 @@ export function AboutPane({ system, updates }: Readonly<{
     return () => window.clearTimeout(timer);
   }, [copyStatus, setCopyStatus]);
 
+  const info = system?.info;
+  const releaseId = info?.releaseId ?? '';
+  const version = releaseTag.test(releaseId) ? releaseId : null;
+  const missingValue = systemInfoLoading && !info ? 'Loading…' : 'Unavailable';
   const build = [
-    ['Version', __NC_VERSION__],
-    ['Build', __NC_BUILD__],
-    ...(system ? [
-      ['Release', system.info?.releaseId ?? 'Loading…'],
-      ['Web build', system.info?.webBuildId ?? 'Loading…'],
-      ['Host build', system.info?.hostBuildId ?? 'Loading…'],
+    ['Version', version ?? missingValue],
+    ['Web build mode', import.meta.env.MODE],
+    ['Loaded Web commit', __NC_WEB_COMMIT__ ?? 'Unavailable'],
+    ...(info ? [
+      ['Served Web build ID', info.webBuildId],
+      ['Host build ID', info.hostBuildId],
+      ['Terminal bridge build ID', info.bridgeBuildId],
     ] : []),
   ];
   const runtime: readonly (readonly [label: string, value: string, variant?: 'warning' | 'success'])[] = system ? [
-    ['Schema version', system.info ? String(system.info.schemaVersion) : 'Loading…'],
+    ['Schema version', info ? String(info.schemaVersion) : missingValue],
     ['Status', system.draining ? 'Draining' : 'Active', system.draining ? 'warning' : 'success'],
     ['Active dispatches', String(system.activeDispatches)],
     ...(system.receipt ? [['Latest upgrade receipt', upgradeReceiptSummary(system.receipt)] as const] : []),
@@ -187,7 +196,13 @@ export function AboutPane({ system, updates }: Readonly<{
 
   async function copyDiagnostics() {
     setCopyStatus('copying');
-    const lines = [...build, ...runtime].map(([label, value]) => `${label}: ${value}`);
+    const diagnostics = [
+      ...build,
+      ...(releaseId && version === null ? [['Release ID', releaseId]] : []),
+      ['Web production flag', String(import.meta.env.PROD)],
+      ...runtime,
+    ];
+    const lines = diagnostics.map(([label, value]) => `${label}: ${value}`);
     try {
       await copyText(['Perga', ...lines].join('\n'));
       setCopyStatus('copied');
@@ -201,10 +216,7 @@ export function AboutPane({ system, updates }: Readonly<{
     <SettingsPane category="about">
       <div className={styles.colophon}>
         <span className={styles.brandMark} aria-hidden="true" />
-        <div className={styles.brandIdentity}>
-          <span className={styles.brandName}>Perga</span>
-          <span className={styles.brandVersion}>{__NC_VERSION__}</span>
-        </div>
+        <span className={styles.brandName}>Perga</span>
         <Button className={styles.copyDiagnostics} label={copyLabel} variant="secondary" size="sm"
           icon={<Icon name={copyStatus === 'copied' ? 'check' : 'copy'} size="sm" />}
           busy={copyStatus === 'copying'} onClick={() => { void copyDiagnostics(); }}>

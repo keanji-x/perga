@@ -24,7 +24,7 @@ afterEach(cleanup);
 function VersionCard() { return <AboutPane system={useSystemUpgrade()} />; }
 it('keeps draft text through draining, restart, and build changes and displays the version card', async () => {
   await page.viewport(1100, 800);
-  let info: SystemInfoDto = { releaseId: 'r1', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1', schemaVersion: 11, draining: false, activeDispatches: 0 };
+  let info: SystemInfoDto = { releaseId: 'v0.1.4', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1', schemaVersion: 11, draining: false, activeDispatches: 0 };
   const send = vi.fn(() => Promise.resolve({ status: 200, statusText: 'OK', body: info }));
   const transport = { send };
   const unauthorized = createUnauthorizedChannel({ enqueue: callback => callback() }, { report: vi.fn() });
@@ -38,6 +38,8 @@ it('keeps draft text through draining, restart, and build changes and displays t
     <SystemUpgradeBannerHost /><textarea aria-label="Unsent message" /><VersionCard />
   </LiveConnectionProvider></SystemUpgradeProvider></QueryClientProvider>);
   await waitFor(() => expect(screen.getByText('w1')).toBeTruthy());
+  const version = screen.getByText('Version', { selector: 'dt' });
+  expect(version.nextElementSibling?.textContent).toBe('v0.1.4');
   expect(screen.getByText('w1').getBoundingClientRect().height).toBeGreaterThan(0);
   await userEvent.fill(screen.getByRole('textbox'), 'Keep my unsent draft');
   act(() => sink.frame({ type: 'event', meta: { id: 0, eventVersion: 1 }, event: { ev: 'system.upgrade_status', data: { draining: true, activeDispatches: 2 } } }));
@@ -45,11 +47,11 @@ it('keeps draft text through draining, restart, and build changes and displays t
   const upgradeStatus = within(upgradeBanner).getByRole('status');
   expect(upgradeStatus.textContent).toContain('2 active dispatches');
   expect(upgradeBanner.getBoundingClientRect().top).toBeLessThan(screen.getByRole('textbox').getBoundingClientRect().top);
-  info = { ...info, releaseId: 'r2', draining: true, activeDispatches: 2 };
+  info = { ...info, releaseId: 'v0.1.5', draining: true, activeDispatches: 2 };
   act(() => sink.connectionState('disconnected'));
   expect(upgradeStatus.textContent).toContain('Reconnecting during upgrade');
   act(() => sink.connectionState('connected'));
-  await waitFor(() => expect(screen.getAllByText('r2').length).toBeGreaterThanOrEqual(1));
+  await waitFor(() => expect(version.nextElementSibling?.textContent).toBe('v0.1.5'));
   expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   info = { ...info, webBuildId: 'w2', draining: false, activeDispatches: 0 };
   const reads = send.mock.calls.length;
@@ -60,7 +62,7 @@ it('keeps draft text through draining, restart, and build changes and displays t
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Refresh' })).toHaveLength(1));
   expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Keep my unsent draft');
   expect(screen.getByText('w2')).toBeTruthy();
-  act(() => sink.frame({ type: 'event', meta: { id: 0, eventVersion: 1 }, event: { ev: 'system.upgrade_status', data: { draining: false, activeDispatches: 0, receipt: { jobId: 'j1', oldReleaseId: 'r1', newReleaseId: 'r2', status: 'succeeded', error: null, rollbackError: null, notifyTrackId: null, finishedAt: 100, changed: ['web'] } } } }));
+  act(() => sink.frame({ type: 'event', meta: { id: 0, eventVersion: 1 }, event: { ev: 'system.upgrade_status', data: { draining: false, activeDispatches: 0, receipt: { jobId: 'j1', oldReleaseId: 'v0.1.4', newReleaseId: 'v0.1.5', status: 'succeeded', error: null, rollbackError: null, notifyTrackId: null, finishedAt: 100, changed: ['web'] } } } }));
   expect(screen.getByText('Latest upgrade receipt')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Dismiss upgrade receipt' }));
   expect(screen.getAllByText(/Upgrade succeeded/)).toHaveLength(1); // Settings retains the receipt.

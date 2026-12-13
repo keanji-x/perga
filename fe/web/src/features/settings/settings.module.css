@@ -202,29 +202,19 @@
     mask: url('../../ui/brand/perga-mark.svg') center / contain no-repeat;
   }
 
-  .brandIdentity {
-    display: flex;
-    min-inline-size: 0;
-    flex-direction: column;
-    flex: 1 1 auto;
-  }
-
   .brandName {
+    flex: 1 1 auto;
+    min-inline-size: 0;
     font: var(--type-wordmark);
     letter-spacing: var(--type-wordmark-tracking);
     color: var(--text);
   }
 
   .machineValue,
-  .brandVersion,
   .codeChip {
     font: var(--type-code);
     letter-spacing: var(--type-code-tracking);
     font-variant-numeric: tabular-nums;
-  }
-
-  .brandVersion {
-    color: var(--text-2);
   }
 
   .copyDiagnostics {
