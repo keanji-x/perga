@@ -190,6 +190,56 @@ public sealed class NotificationWatermarkTests
     }
 
     [Theory]
+    [InlineData("RUNNING", null, TaskRunStatus.Draft, null, true, false, false)]
+    [InlineData("idle", "agent", TaskRunStatus.Running, "worker", false, true, false)]
+    [InlineData("idle", "agent", TaskRunStatus.Pending, "worker", false, true, false)]
+    [InlineData("idle", "command", TaskRunStatus.Running, null, false, true, false)]
+    [InlineData("idle", "command", TaskRunStatus.Verifying, null, false, true, false)]
+    [InlineData("idle", "FLOW_WATCH", TaskRunStatus.Running, null, false, false, true)]
+    [InlineData("idle", "flow_watch", TaskRunStatus.Done, null, false, false, false)]
+    [InlineData("running", "agent", TaskRunStatus.Running, "lead", true, true, false)]
+    [InlineData("running", "flow_wake", TaskRunStatus.Running, "lead", true, true, false)]
+    [InlineData("running", "command", TaskRunStatus.Running, null, true, true, false)]
+    [InlineData("running", "flow_watch", TaskRunStatus.Running, null, true, false, true)]
+    public async Task ActorOverlayReplacesStaleAgentFlowAndWatchFlags(string leadStatus, string? kind,
+        TaskRunStatus status, string? target, bool agent, bool flow, bool waiting)
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snap) = await ctx.CreateDefaultTrackAsync();
+        var id = snap.Track.Id;
+        var lead = Assert.Single(snap.Sessions);
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(id);
+        await ctx.Store.UpsertSessionAsync(lead with { Status = leadStatus }, null, default);
+        if (target == "worker")
+            await ctx.Store.UpsertSessionAsync(lead with { Id = "worker", IsLead = false, Status = "running" }, null, default);
+        if (kind is not null)
+        {
+            var context = TestJson.FromObject(new { flowNode = true, reuseSession = target == "lead" && kind == "agent" });
+            await ctx.Store.UpsertTaskAsync(new("task", id, "flow:step", "step", 1, kind, null, AccessMode.ReadOnly,
+                true, [], "test", context, null, null, status, null, SemanticVerdict.None, null, 1, 1,
+                SessionId: target == "lead" ? lead.Id : target), null, default);
+        }
+
+        var stored = Assert.Single(await ctx.Store.ListStoredTrackOverlaysAsync());
+        var actor = ctx.Kernel.Actors.GetOrActivate(id);
+        var open = await actor.MergeOverlayAsync(stored with
+        {
+            Overlay = stored.Overlay with
+            {
+                IsWorking = !(agent || flow), IsAgentWorking = !agent, IsFlowWorking = !flow, IsFlowWaiting = !waiting
+            }
+        }, default);
+        Assert.Equal((agent || flow, agent, flow, waiting),
+            (open.IsWorking, open.IsAgentWorking, open.IsFlowWorking, open.IsFlowWaiting));
+
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(id);
+        await ctx.Store.UpdateTrackAndEmitAsync(snap.Track with { ClosedAtMs = 6000 }, null, default);
+        var closed = await ctx.Kernel.Actors.GetOrActivate(id).MergeOverlayAsync(stored with { Overlay = open }, default);
+        Assert.Equal((false, false, false, false),
+            (closed.IsWorking, closed.IsAgentWorking, closed.IsFlowWorking, closed.IsFlowWaiting));
+    }
+
+    [Theory]
     [InlineData(WorkspacePreparationPhase.Ready, false, false)]
     [InlineData(WorkspacePreparationPhase.Pending, true, false)]
     [InlineData(WorkspacePreparationPhase.Provisioning, true, false)]
@@ -215,6 +265,7 @@ public sealed class NotificationWatermarkTests
         ctx.Kernel.Actors.GetOrActivate(id);
         var overlay = Assert.Single((await ctx.Kernel.GetOverlaysAsync()).Tracks);
         Assert.Equal(working, overlay.IsWorking);
+        Assert.Equal((false, working, false), (overlay.IsAgentWorking, overlay.IsFlowWorking, overlay.IsFlowWaiting));
         Assert.Equal(failed, overlay.WorkspaceFailed);
         // An active actor is the single source of truth over contradictory stored flags.
         var active = await PergaKernelService.MergeActiveOverlayAsync(

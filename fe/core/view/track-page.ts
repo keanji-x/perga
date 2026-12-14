@@ -1,8 +1,8 @@
 // The track page's panel view model, derived once for every viewport; the desktop and mobile
 // painters render from it and this file is the authority on the rules and the action wording.
 
-import { groupPanelRows, progressRowFinished } from './panel-groups.js';
-import { activityLabelOf, cardActivityOf, cardActivityState, type CardActivity } from '../domain/activity.js';
+import { groupPanelRows, panelRowGroup, progressRowFinished } from './panel-groups.js';
+import { activityLabelOf, cardActivityOf, cardActivityState, type CardActivity, type ActivityState, type WorkingKind } from '../domain/activity.js';
 import { boundedStatusDetail, type ReportTaskRow } from '../domain/track-task-inventory.js';
 import { taskStatusLabel } from '../domain/task-recovery.js';
 
@@ -20,11 +20,25 @@ function rowActivity(activity: TrackPageActivity, cardId: string | null) {
 }
 
 /** Background execution is observed; these words do not request action from the user. */
-export function executionActivityLabelOf(state: PanelRow['activity']): string | null {
+export function executionActivityLabelOf(state: PanelRow['activity'], workingKind?: WorkingKind): string | null {
   if (state === null) return null;
   if (state === 'failed') return 'Execution failed';
   if (state === 'attention') return 'Execution awaiting input';
-  return activityLabelOf(state);
+  return activityLabelOf(state, workingKind);
+}
+
+export function progressWorkingKind(row: PanelRow): WorkingKind {
+  return row.kind === 'flow_watch' && row.status?.token === 'running' ? 'watch' : 'flow';
+}
+
+/** Keep card metadata distinct from the observed run phase, including sessionless tasks. */
+export function progressActivity(row: PanelRow): ActivityState {
+  if (row.activity === 'failed' || row.activity === 'attention') return row.activity;
+  const group = panelRowGroup(row, 'work');
+  switch (group) {
+    case 'failed': case 'attention': case 'working': return group;
+    default: return row.activity ?? 'quiet';
+  }
 }
 
 /** A compact observed phase. Detailed task and Worker evidence remain separate descriptions. */

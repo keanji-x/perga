@@ -346,6 +346,13 @@ describe('what the painted Tasks module does at PanelRow’s boundaries', () => 
     return root;
   };
 
+  it('distinguishes a sessionless execution from a watch with the same running status', () => {
+    const run = paint(boundaryTasks).querySelector('[data-nc-row="block-7"]');
+    expect(run?.querySelector('[data-nc-working-kind="flow"]')).toBeTruthy();
+    const waiting = paint({ ...tasksModule, rows: [{ ...bareStatus, kind: 'flow_watch' }] });
+    expect(waiting.querySelector('[data-nc-working-kind="watch"]')).toBeTruthy();
+  });
+
   it('still writes the title when the phrase adds nothing to the token', () => {
     const status = paint(boundaryTasks).querySelector('[data-nc-row="block-7"] [data-nc-status]');
     expect(status?.getAttribute('data-nc-status')).toBe('running');

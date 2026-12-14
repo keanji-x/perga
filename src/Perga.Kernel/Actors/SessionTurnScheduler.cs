@@ -74,6 +74,8 @@ public sealed partial class TrackActor
 
         // Active turn
         public bool HasActive(string id) => _sessions.TryGetValue(id, out var state) && state.Active is not null;
+        public bool HasActiveOrDispatching(string id) => _sessions.TryGetValue(id, out var state) &&
+            (state.Active is not null || Volatile.Read(ref state.DispatchInputId) is not null);
         public void SetActive(string id, ActiveTurnState active)
         {
             actor._runtimes.Get(id).ThrowIfStartupCanceled();

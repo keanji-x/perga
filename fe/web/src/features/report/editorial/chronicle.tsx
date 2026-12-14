@@ -19,7 +19,7 @@ import styles from './chronicle.module.css';
 import editorialStyles from './editorial.module.css';
 
 function ChronicleMarker({ status }: Readonly<{ status: EditorialListStatus }>) {
-  if (status === 'running') return <ActivityIndicator state="working" spoken="Working" />;
+  if (status === 'running') return <ActivityIndicator state="working" workingKind="flow" spoken="Flow running" />;
   if (status === 'blocked') return <ActivityIndicator state="failed" />;
   if (status === 'done') return <Icon name="check" size="sm" />;
   return null;

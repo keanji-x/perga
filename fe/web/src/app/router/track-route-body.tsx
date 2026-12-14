@@ -384,7 +384,7 @@ export function TrackRouteBody({
   const quoteFileSelection = useCallback((ref: FilePergaRef) => {
     addDraftRef(ref);
   }, [addDraftRef]);
-  const hasPanelActivity = track.activitySources.some(source => source.state !== 'working' || source.kind === 'task_running');
+  const hasPanelActivity = track.activitySources.some(source => source.state !== 'working' || source.target.kind === 'task');
   const emptyState = workspaceWaiting ? 'workspace-waiting'
     : track.working ? 'working'
     : rows.some(row => (row.turns ?? 0) > 0 || row.lastTurnCompletedAt != null) ? 'conversing' : 'blank';

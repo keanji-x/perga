@@ -775,11 +775,15 @@ describe('Perga /api/v1 protocol contracts', () => {
 
     const overlaysOp = trackOverlaysOperation();
     expect(overlaysOp.path).toBe('/api/v1/overlays?entity_kind=track&includeClosed=true');
+    expect(overlaysOp.responseSchema.parse({ tracks: [hostPayloads.overlay] })).toEqual([hostPayloads.overlay]);
     const overlays = overlaysOp.responseSchema.parse({
       tracks: [{
         trackId: 'trk_1',
         areaId: 'area_1',
         isWorking: true,
+        isAgentWorking: false,
+        isFlowWorking: true,
+        isFlowWaiting: true,
         openAskCount: 1,
         hasFailedTask: false,
         unreadMailCount: 0,
@@ -787,7 +791,7 @@ describe('Perga /api/v1 protocol contracts', () => {
       }],
     });
     const trackAct = trackActivitiesFromOverlays(overlays).get('trk_1');
-    expect(trackAct?.working).toBe(true);
+    expect(trackAct).toMatchObject({ working: true, agentWorking: false, flowWorking: true, flowWaiting: true });
     expect(trackAct?.attention).toBe('input');
   });
 });

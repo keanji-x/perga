@@ -9,6 +9,10 @@ import {
 
 export type TrackGroups = Readonly<Record<'focus' | 'waiting' | 'pinned' | 'unread' | 'running', readonly Track[]>>;
 
+function isFocusUnread(track: Track): boolean {
+  return track.attention === 'none' && !isWorking(track);
+}
+
 /** One visible membership projection for desktop groups, mobile shortcuts, and Focus home. */
 export function workspaceTrackGroups(
   rows: readonly Track[],
@@ -16,17 +20,17 @@ export function workspaceTrackGroups(
   isUnread: (track: Track) => boolean,
 ): TrackGroups {
   const tracks = userVisibleTracks(rows, areas);
-  const unpinned = tracks.filter((track) => track.pinnedAt === null);
-  const failed = sortAreaTracksByRecent(unpinned.filter(hasFailed));
-  const attention = sortAreaTracksByRecent(unpinned.filter((track) => !hasFailed(track) && needsUserAttention(track)));
-  const runningOnly = sortAreaTracksByRecent(unpinned.filter((track) => !hasFailed(track) && !needsUserAttention(track) && isWorking(track)));
-  const waitingFailed = sortAreaTracksByRecent(tracks.filter(hasFailed));
-  const waitingInput = sortAreaTracksByRecent(tracks.filter((track) => !hasFailed(track) && needsUserAttention(track)));
+  const waiting = [
+    ...sortAreaTracksByRecent(tracks.filter(hasFailed)),
+    ...sortAreaTracksByRecent(tracks.filter(needsUserAttention)),
+  ];
+  const unread = sortAreaTracksByRecent(tracks.filter(isUnread));
+  const focusUnread = unread.filter(isFocusUnread);
   return {
-    focus: [...failed, ...attention, ...runningOnly],
-    waiting: [...waitingFailed, ...waitingInput],
+    focus: [...waiting, ...focusUnread].filter(track => track.pinnedAt === null),
+    waiting,
     pinned: tracks.filter((track) => track.pinnedAt !== null).toSorted((left, right) => (right.pinnedAt ?? 0) - (left.pinnedAt ?? 0)),
-    unread: sortAreaTracksByRecent(tracks.filter(isUnread)),
+    unread,
     running: sortAreaTracksByRecent(tracks.filter(isWorking)),
   };
 }
@@ -94,18 +98,18 @@ export function buildFocusFeed({
   const closedTracks = needle === '' ? [] : sortAreaTracksByRecent(scoped.filter(isClosed));
 
   const waitingIds = new Set(groups.waiting.map((track) => track.id));
-  const unreadNotWaiting = groups.unread.filter((track) => !waitingIds.has(track.id));
-  const unreadIds = new Set(groups.unread.map((track) => track.id));
-  const pinnedOnly = groups.pinned.filter((track) => !waitingIds.has(track.id) && !unreadIds.has(track.id));
+  const focusUnread = groups.unread.filter(isFocusUnread);
+  const focusUnreadIds = new Set(focusUnread.map((track) => track.id));
+  const pinnedOnly = groups.pinned.filter((track) => !waitingIds.has(track.id) && !focusUnreadIds.has(track.id));
   const prioritizedIds = new Set([
     ...waitingIds,
-    ...unreadIds,
+    ...focusUnreadIds,
     ...pinnedOnly.map((track) => track.id),
   ]);
   const otherOpenMatches = needle === '' ? [] : openTracks.filter((track) => !prioritizedIds.has(track.id));
   const otherClosedMatches = needle === '' ? [] : closedTracks.filter((track) => !prioritizedIds.has(track.id));
 
-  const focusUnionCount = groups.waiting.length + unreadNotWaiting.length + pinnedOnly.length
+  const focusUnionCount = groups.waiting.length + focusUnread.length + pinnedOnly.length
     + otherOpenMatches.length + otherClosedMatches.length;
   const counts: FocusFeedCounts = {
     focus: focusUnionCount,
@@ -124,10 +128,10 @@ export function buildFocusFeed({
   switch (tab) {
     case 'focus':
       attention = groups.waiting;
-      unread = unreadNotWaiting;
+      unread = focusUnread;
       pinned = pinnedOnly;
       // Searching from the default Focus tab still prioritizes Attention/Unread/Pinned
-      // while surfacing matching quiet open and closed tracks below them.
+      // while surfacing other matching open and closed tracks below them.
       open = otherOpenMatches;
       closed = otherClosedMatches;
       break;

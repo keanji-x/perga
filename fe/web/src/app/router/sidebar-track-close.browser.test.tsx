@@ -8,13 +8,13 @@ import { fixtureTrack } from './session-contract-fixture.ts';
 
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
-function renderSidebar({ rejectFirst = false, working = false } = {}) {
+function renderSidebar({ rejectFirst = false, attention = false } = {}) {
   let project = fixtureTrack('project', { areaId: 'project-area', title: 'Project evidence' });
   const ok = (body: unknown) => ({ status: 200, statusText: 'OK', body });
   const fixture = renderDailyFixture({ initial: '/track/daily', reply: (request) => {
     if (request.path === '/api/v1/areas/project-area/tracks?includeClosed=true') return ok([project]);
     if (request.path.startsWith('/api/v1/overlays?')) {
-      return ok({ tracks: working ? [{ trackId: project.id, areaId: project.areaId, isWorking: true }] : [] });
+      return ok({ tracks: attention ? [{ trackId: project.id, areaId: project.areaId, openAskCount: 1 }] : [] });
     }
     if (request.method !== 'PATCH' || request.path !== '/api/v1/tracks/project') return undefined;
     if (rejectFirst) {
@@ -27,7 +27,7 @@ function renderSidebar({ rejectFirst = false, working = false } = {}) {
   return {
     router: fixture.router,
     clearActivity: () => {
-      working = false;
+      attention = false;
       return fixture.client.invalidateQueries({ queryKey: queryKeys.overlaysByKind('track') });
     },
     patches: () => fixture.requests.filter(request => request.method === 'PATCH')
@@ -83,7 +83,7 @@ it('keeps the sidebar Track available to retry when closing is refused', async (
 
 it('keeps keyboard focus in the sidebar when Focus activity clears after the Track closes', async () => {
   await page.viewport(1280, 800);
-  const { clearActivity } = renderSidebar({ working: true });
+  const { clearActivity } = renderSidebar({ attention: true });
   const focus = page.getByRole('group', { name: 'Focus', exact: true });
   await openProjectActions(focus);
   (await page.getByRole('menuitem', { name: 'Close', exact: true }).findElement()).focus();

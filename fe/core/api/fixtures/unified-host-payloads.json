@@ -1,4 +1,20 @@
 {
+  "overlay": {
+    "trackId": "track",
+    "areaId": "area",
+    "isWorking": true,
+    "isAgentWorking": true,
+    "isFlowWorking": true,
+    "isFlowWaiting": true,
+    "openAskCount": 0,
+    "pendingApprovalCount": 0,
+    "hasBlockedSession": false,
+    "workspaceFailed": false,
+    "notifiableSessions": [],
+    "updatedAtMs": 2,
+    "previewText": null,
+    "previewKind": null
+  },
   "track": {
     "id": "track",
     "areaId": "area",

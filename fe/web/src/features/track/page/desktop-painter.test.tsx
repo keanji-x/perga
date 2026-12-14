@@ -85,3 +85,17 @@ describe('the desktop painter is a faithful projection of a Cards module', () =>
     expect(checkProjection(painter, [emptyCards], mount)).toEqual([]);
   });
 });
+
+it('shows a watch on folded Progress until active Flow execution takes precedence', () => {
+  const watch = { id: 'ci', kind: 'task_waiting', state: 'working', label: 'CI', reason: 'Watching',
+    target: { kind: 'task', taskId: 'ci' } } as const;
+  const run = { ...watch, id: 'run', kind: 'task_running', label: 'Build', reason: 'Running task' } as const;
+  const paint = (open: boolean, active: boolean) => mount([paintModule(makeDesktopPainter({
+    extraProgressSources: active ? [watch, run] : [watch], onRevealActivitySource: vi.fn(),
+    progressDisclosure: { open, onOpenChange: vi.fn() },
+  }), { key: 'work', title: 'Progress', empty: 'No tasks', rows: [] })]);
+  expect(paint(false, false).querySelector('[data-nc-working-kind="watch"]')).toBeTruthy();
+  expect(paint(false, true).querySelector('[data-nc-working-kind="flow"]')).toBeTruthy();
+  const rows = paint(true, true).querySelectorAll('[data-nc-working-kind]');
+  expect([...rows].map(row => row.getAttribute('data-nc-working-kind'))).toEqual(['watch', 'flow']);
+});

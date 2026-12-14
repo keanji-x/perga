@@ -2,6 +2,7 @@ using Perga.AgentKit;
 using Perga.Contracts;
 using Perga.Kernel.Internal;
 using Perga.Kernel.Ports;
+using Perga.Kernel.Tasks;
 
 namespace Perga.Kernel.Actors;
 
@@ -346,8 +347,36 @@ public sealed partial class TrackActor
         await PokeSessionCoreAsync(parentId).ConfigureAwait(false);
     }
 
-    private static bool IsWorkingSessionStatus(string status) =>
-        status is "queued" or "running" or "stopping" or "compacting";
+    private (bool Agent, bool Flow, bool Waiting) ReadOverlayActivityCore(AgentSessionDto[] sessions)
+    {
+        var agent = false;
+        var flow = _workspacePreparation?.Phase is WorkspacePreparationPhase.Pending or
+            WorkspacePreparationPhase.Provisioning or WorkspacePreparationPhase.Mounting or
+            WorkspacePreparationPhase.Initializing or WorkspacePreparationPhase.Provisioned;
+        var waiting = false;
+        foreach (var task in _taskCoordinator.Snapshot())
+        {
+            if (string.Equals(task.Kind, "flow_watch", StringComparison.OrdinalIgnoreCase))
+                waiting |= task.Status == TaskRunStatus.Running;
+            else if (task.Status is TaskRunStatus.Running or TaskRunStatus.Verifying)
+                flow = true;
+        }
+
+        foreach (var session in sessions)
+        {
+            if (session.Status.ToLowerInvariant() is not ("queued" or "running" or "stopping" or "compacting") &&
+                !_scheduler.HasActiveOrDispatching(session.Id)) continue;
+
+            // A canceled run can still hold its lease during teardown, beyond SQLite's active ownership window.
+            if (_taskCoordinator.TryGetActiveOwningTaskCore(session.Id) is { } owner &&
+                owner.Status is TaskRunStatus.Pending or TaskRunStatus.Running or TaskRunStatus.Verifying &&
+                TaskSessionOwnership.OwnsSessionLifecycle(owner))
+                flow = true;
+            else
+                agent = true;
+        }
+        return (agent, flow, waiting);
+    }
 
     private bool IsSessionBlockingTrack(AgentSessionDto session) =>
         _taskCoordinator.TryGetActiveOwningTaskCore(session.Id) is not { } task ||
@@ -359,6 +388,7 @@ public sealed partial class TrackActor
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
             var open = _track.ClosedAtMs is null;
             var sessions = _sessions.Values.Where(s => s.ArchivedAtMs is null).ToArray();
+            var activity = open ? ReadOverlayActivityCore(sessions) : default;
             var openAsks = open ? _interactions.OpenAsks() : [];
             var blockingSessions = open ? sessions.Where(s =>
                 string.Equals(s.Status, "unknown", StringComparison.OrdinalIgnoreCase) && IsSessionBlockingTrack(s)).ToArray() : [];
@@ -381,13 +411,10 @@ public sealed partial class TrackActor
             }, open);
             return stored.Overlay with
             {
-                IsWorking = open && (
-                    IsSessionOrTaskRunning ||
-                    _workspacePreparation?.Phase is WorkspacePreparationPhase.Pending or
-                        WorkspacePreparationPhase.Provisioning or WorkspacePreparationPhase.Mounting or
-                        WorkspacePreparationPhase.Initializing or WorkspacePreparationPhase.Provisioned ||
-                    sessions.Any(s => IsWorkingSessionStatus(s.Status)) ||
-                    _taskCoordinator.Snapshot().Any(t => t.Status is TaskRunStatus.Running or TaskRunStatus.Verifying)),
+                IsWorking = activity.Agent || activity.Flow,
+                IsAgentWorking = activity.Agent,
+                IsFlowWorking = activity.Flow,
+                IsFlowWaiting = activity.Waiting,
                 OpenAskCount = openAsks.Length,
                 PendingApprovalCount = open ? PendingApprovalCount : 0,
                 HasBlockedSession = blockingSessions.Length > 0,

@@ -210,6 +210,7 @@ function renderFocusFixture(options: FocusFixtureOptions = {}) {
         previewKind: 'reply',
         areaId: 'a-back',
         isWorking: true,
+        isFlowWorking: true,
         openAskCount: 0,
         pendingApprovalCount: 0,
         hasBlockedSession: false,
@@ -321,14 +322,14 @@ describe('MobileFocusHome', () => {
     const feed = page.getByRole('list', { name: 'Tracks', exact: true });
     await expect.element(feed).toBeVisible();
     const rows = feed.getByRole('button').elements().filter((button) => button.parentElement?.localName === 'li');
-    expect(rows).toHaveLength(17);
+    expect(rows).toHaveLength(16);
     const failed = feed.getByRole('button', { name: /^Workspace setup.*Needs repair Mount timed out\./ });
     const ask = feed.getByRole('button', { name: /^Mobile layout polish.*Waiting on you: Approve the mobile layout\?/ });
     const reply = feed.getByRole('button', { name: /^Design system review.*Reply: Reviewed spacing and contrast\..* Unread$/ });
-    const running = feed.getByRole('button', { name: /^SQLite WAL checkpoint guard.*Running · Reply: Checking checkpoint timing\./ });
     const summary = feed.getByRole('button', { name: /^Q4 Mobile Roadmap.*Pinned · Summary: The roadmap is ready for review\./ });
     const pinned = feed.getByRole('button', { name: /^Overflow track 1\b.*Pinned$/ });
-    expect(rows.slice(0, 6)).toEqual([failed, ask, reply, running, summary, pinned].map(row => row.element()));
+    expect(rows.slice(0, 5)).toEqual([failed, ask, reply, summary, pinned].map(row => row.element()));
+    expect(feed.getByRole('button', { name: /^SQLite WAL checkpoint guard/ }).query()).toBeNull();
     expect(page.getByRole('heading').elements()).toHaveLength(1);
     expect(feed.element().querySelector('section, footer, li > button svg')).toBeNull();
     expect(getComputedStyle(feed.element()).borderRadius).toBe('0px');
@@ -431,6 +432,8 @@ describe('MobileFocusHome', () => {
     expect(getComputedStyle(attention).outlineColor).toBe(resolvedColor('var(--accent)'));
     expect(getComputedStyle(attention).outlineStyle).toBe('solid');
     await expect.element(page.getByText('2 unread', { exact: true })).toBeVisible();
+    const running = feed.getByRole('button', { name: /^SQLite WAL checkpoint guard.*Flow running · Reply: Checking checkpoint timing\. Unread$/ });
+    expect(running.element().querySelector('[data-nc-working-kind="flow"]')).not.toBeNull();
     const markRead = page.getByRole('button', { name: 'Mark all read', exact: true }).element();
     expect(markRead.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     expect(getComputedStyle(markRead.parentElement!).borderBottomWidth).toBe('1px');
@@ -569,10 +572,11 @@ describe('MobileFocusHome', () => {
       askTrackUnreadSessionId: 'ses-ask',
     });
 
+    await page.getByRole('button', { name: /^Unread/ }).click();
     const rows = [
       page.getByRole('button', { name: new RegExp(`^Workspace setup.*Needs repair ${preview.source} Unread$`) }),
       page.getByRole('button', { name: /^Mobile layout polish.*Waiting on you · Summary: The review report is available\. Unread$/ }),
-      page.getByRole('button', { name: /^SQLite WAL checkpoint guard.*Running · Reply: Checking checkpoint timing\. Unread$/ }),
+      page.getByRole('button', { name: /^SQLite WAL checkpoint guard.*Flow running · Reply: Checking checkpoint timing\. Unread$/ }),
     ];
     for (const row of rows) {
       await expect.element(row).toBeVisible();
@@ -654,6 +658,7 @@ describe('MobileFocusHome', () => {
     const productAreaName = 'I';
     const backendAreaName = 'perga 开发 ' + 'Mobile workspace and design systems '.repeat(5).trimEnd();
     renderFocusFixture({ productAreaName, backendAreaName, omitAskTimestamp: true });
+    await page.getByRole('button', { name: /^All\b/ }).click();
     const untimed = await page.getByRole('button', { name: 'Mobile layout polish Waiting on you: Approve the mobile layout?', exact: true }).findElement();
     const timed = await page.getByRole('button', { name: /^SQLite WAL checkpoint guard\b.*Reply:/ }).findElement();
     const untimedItem = page.elementLocator(untimed.closest('li')!);

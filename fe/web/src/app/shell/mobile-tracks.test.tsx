@@ -101,7 +101,7 @@ describe('Mobile workspace pages', () => {
     expect(onRetryRead).toHaveBeenCalledOnce();
   });
 
-  it('announces overlay activity and unread receipts without status icons', () => {
+  it('announces overlay activity and unread receipts with distinct execution markers', () => {
     const row = (name: RegExp) => screen.getByRole('button', { name });
     const mount = (overrides: Partial<Track>, unread = false) => (
       <AreaLevelTwo backLabel="Workspace" scrollRef={null} onClosedExpandedChange={vi.fn()} onOpenAreaMemory={vi.fn()} areas={[area]} tracksByArea={new Map([['c1', [{ ...track, ...overrides }]]])} areaId="c1" currentTrackId={undefined}
@@ -112,8 +112,14 @@ describe('Mobile workspace pages', () => {
     const view = render(mount({ working: false }));
     expect(row(/^Responsive mobile UI No updates yet$/).querySelector('svg')).toBeNull();
 
-    view.rerender(mount({ closedAt: 5, working: true }));
-    expect(row(/^Responsive mobile UI.* Running .* Closed$/).querySelector('svg')).toBeNull();
+    view.rerender(mount({ working: true, agentWorking: true }));
+    expect(row(/^Responsive mobile UI Agent running$/).querySelector('[data-nc-working-kind="agent"]')).toBeTruthy();
+
+    view.rerender(mount({ flowWaiting: true }));
+    expect(row(/^Responsive mobile UI Watching$/).querySelector('[data-nc-working-kind="watch"]')).toBeTruthy();
+
+    view.rerender(mount({ flowWaiting: true }, true));
+    expect(row(/^Responsive mobile UI Unread update$/).querySelector('svg')).toBeNull();
 
     view.rerender(mount({ attention: 'input' }));
     expect(row(/^Responsive mobile UI Waiting on you$/).querySelector('svg')).toBeNull();
@@ -124,8 +130,11 @@ describe('Mobile workspace pages', () => {
     view.rerender(mount({}, true));
     expect(row(/^Responsive mobile UI Unread update$/).querySelector('svg')).toBeNull();
 
-    view.rerender(mount({ working: true }, true));
-    expect(row(/^Responsive mobile UI Running Unread$/).querySelector('svg')).toBeNull();
+    view.rerender(mount({ working: true, flowWorking: true }, true));
+    expect(row(/^Responsive mobile UI Flow running Unread$/).querySelector('[data-nc-working-kind="flow"]')).toBeTruthy();
+
+    view.rerender(mount({ working: true, agentWorking: true, flowWorking: true }));
+    expect(row(/^Responsive mobile UI Agent and Flow running$/).querySelector('[data-nc-working-kind="agent"]')).toBeTruthy();
 
     view.rerender(mount({ pinnedAt: 5 }, true));
     expect(row(/^Responsive mobile UI Unread update$/).querySelector('svg')).toBeNull();

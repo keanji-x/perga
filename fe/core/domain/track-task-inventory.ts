@@ -59,7 +59,8 @@ export function trackTaskInventory(blocks: readonly ReportBlock[] | null, tasks:
     const task = byBlock.get(block.id);
     if (task === undefined) return [];
     const provider = normalizeWireAgentProvider(task.provider ?? undefined);
-    const kind: TaskWorkerKind = task.kind === 'command' || task.kind === 'terminal' ? 'terminal'
+    const kind: TaskWorkerKind = task.kind.toLowerCase() === 'flow_watch' ? 'flow_watch'
+      : task.kind === 'command' || task.kind === 'terminal' ? 'terminal'
       : task.kind === 'compact' ? 'compact'
         : provider ?? task.kind;
     const status = task.status === 'draft' ? null : task.status;

@@ -22,7 +22,7 @@ toTrack,
 trackActivitiesFromOverlays,
 trackActivityFromOverlay,
 trackActivityFromSnapshot,
-trackActivityState,
+trackActivityState,trackIndicatorOf,trackWorkingKind,groupTrackIndicator,
 trackDetailOperation,trackWorkspaceOptionsOperation,
 trackDisplayTitle,
 trackRecentAt,tracksInAreaOperation,
@@ -196,6 +196,9 @@ describe('trackActivityFromOverlay & trackActivitiesFromOverlays', () => {
     trackId: 't1',
     areaId: 'a1',
     isWorking: false,
+    isAgentWorking: false,
+    isFlowWorking: false,
+    isFlowWaiting: false,
     openAskCount: 0,
     pendingApprovalCount: 0,
     hasBlockedSession: false,
@@ -252,6 +255,37 @@ describe('trackActivityFromOverlay & trackActivitiesFromOverlays', () => {
   });
 });
 
+describe('Track indicator precedence', () => {
+  const watch = track({ flowWaiting: true });
+  const flow = track({ working: true, flowWorking: true, flowWaiting: true });
+  const both = { ...flow, agentWorking: true };
+  it('keeps a watch quiet, preserving unread and execution priority in one slot', () => {
+    expect(trackWorkingKind(NEUTRAL_ACTIVITY)).toBeUndefined();
+    expect(trackIndicatorOf(watch, false)).toEqual({
+      listActivity: 'quiet', indicatorState: 'working', workingKind: 'watch', accessibleBit: 'watching',
+    });
+    expect(trackIndicatorOf(watch, true)).toMatchObject({ listActivity: 'unread', indicatorState: 'unread', accessibleBit: '' });
+    expect(trackIndicatorOf(flow, true)).toMatchObject({ listActivity: 'working', workingKind: 'flow', accessibleBit: 'flow running' });
+    expect(trackIndicatorOf(both, true)).toMatchObject({ workingKind: 'agent', accessibleBit: 'agent and flow running' });
+    expect(trackIndicatorOf({ ...both, attention: 'input' }, true).indicatorState).toBe('attention');
+    expect(trackIndicatorOf({ ...both, attention: 'failed' }, true).indicatorState).toBe('failed');
+  });
+
+  it('bubbles execution over unread and unread over watches irrespective of order', () => {
+    const unread = track({});
+    const isUnread = (item: Track) => item === unread;
+    const items = [track({}), watch, unread, flow, both];
+    for (const expected of ['agent', 'flow', 'unread', 'watch', 'quiet']) {
+      for (const group of [items, items.toReversed()]) {
+        const top = groupTrackIndicator(group, isUnread);
+        expect(top?.workingKind ?? top?.indicatorState).toBe(expected);
+      }
+      items.pop();
+    }
+    expect(limitAreaTracks([watch, flow, both], 0, null)).toEqual({ rows: [flow, both], hiddenCount: 1 });
+  });
+});
+
 describe('Area recent-activity order', () => {
   it('orders by the newest finite row or activity time, then sort and bytewise id', () => {
     const rows = [
@@ -295,6 +329,42 @@ describe('Track snapshot activity sources', () => {
       id, executionId: 'execution', sessionId: 'archived', title: 'Approval', options: [], createdAtMs: 1,
     })),
     openAsks: [{ id: 'ask', delivery: 'wake', trackId: baseWire.id, status: 'open', questions: [], createdAtMs: 1 }],
+  });
+
+  it('separates active session ownership, borrowed Lead runs and passive watches like the overlay', () => {
+    const lead = session('lead', 'running');
+    const worker = session('worker', 'queued');
+    const watch = { ...task('watch', 'running'), kind: 'flow_watch' };
+    const project = (changes: object) => trackActivityFromSnapshot(trackAggregateSnapshotDtoSchema.parse({
+      track: baseWire, report: {}, ...changes,
+    }));
+    const idle = { working: false, agentWorking: false, flowWorking: false, flowWaiting: false };
+    const flow = { ...idle, working: true, flowWorking: true };
+    const agent = { ...idle, working: true, agentWorking: true };
+    expect(project({ sessions: [lead] })).toMatchObject(agent);
+    expect(project({ sessions: [{ ...lead, archivedAtMs: 1 }] })).toMatchObject(idle);
+    expect(project({ sessions: [worker], tasks: [task('build', 'pending', 'worker')] })).toMatchObject(flow);
+    expect(project({ sessions: [worker], tasks: [task('build', 'running', 'worker')] })).toMatchObject(flow);
+    expect(project({ sessions: [worker], tasks: [{ ...task('build', 'running', 'worker'), context: { flowNode: true } }] }))
+      .toMatchObject({ ...flow, cards: { worker: 'working' }, activitySources: [
+        { kind: 'session_working', target: { sessionId: 'worker' } },
+        { kind: 'task_running', target: { blockId: 'flow:build', sessionId: null } },
+      ] });
+    expect(project({ sessions: [worker], tasks: [task('build', 'done', 'worker')] })).toMatchObject(agent);
+    expect(project({ workspacePreparation: 'pending' })).toMatchObject(flow);
+    expect(project({ tasks: [task('gate', 'verifying')] })).toMatchObject(flow);
+    expect(project({ tasks: [watch] })).toMatchObject({ ...idle, flowWaiting: true,
+      activitySources: [{ kind: 'task_waiting', reason: 'Watching' }] });
+    expect(project({ tasks: [{ ...watch, status: 'verifying' }] })).toMatchObject(idle);
+    for (const reuse of [{ kind: 'flow_wake', context: { flowNode: true } },
+      { kind: 'agent', context: { flowNode: true, reuseSession: true } }]) {
+      expect(project({ sessions: [lead], tasks: [{ ...task('call', 'running', 'lead'), ...reuse }] }))
+        .toMatchObject({ ...flow, agentWorking: true });
+    }
+    const parallel = { sessions: [lead], tasks: [watch, task('build', 'running')] };
+    expect(project(parallel)).toMatchObject({ ...flow, agentWorking: true, flowWaiting: true,
+      activitySources: [{ kind: 'session_working' }, { kind: 'task_running' }, { kind: 'task_waiting' }] });
+    expect(project({ ...parallel, track: { ...baseWire, closedAtMs: 10 } })).toMatchObject(idle);
   });
 
   it('groups waiting inputs, preserves archived destinations, and avoids a duplicate worker task', () => {

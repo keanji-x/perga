@@ -1,4 +1,4 @@
-import { activityLabelOf, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
+import { activityLabelOf, sourceWorkingKind, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
 import { byPrimaryThenRecency, conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { DrawerSwitcher, DrawerSwitcherGroup, DrawerSwitcherRow } from '../../../ui/drawer/header-controls.tsx';
@@ -19,17 +19,19 @@ export function ActivitySwitcher({ conversations, currentId, otherSources, track
   const [open, setOpen] = useState(false);
   const active = conversations.filter(row => row.archivedAt == null);
   if (active.length < 2 && otherSources.length === 0) return null;
-  const topState = otherSources[0]?.state;
+  const top = otherSources[0];
+  const topKind = top && sourceWorkingKind(top.kind);
   const located = new Set(otherSources.flatMap(({ target }) => target.kind === 'conversation' ? [target.sessionId] : []));
   const remaining = active.filter(row => !located.has(row.id)).sort(byPrimaryThenRecency);
   const needsYou = otherSources.filter(source => source.state !== 'working');
-  const running = otherSources.filter(source => source.state === 'working');
+  const running = otherSources.filter(source => source.state === 'working' && source.kind !== 'task_waiting');
+  const watches = otherSources.filter(source => source.kind === 'task_waiting');
   const choices = (title: string, sources: readonly TrackActivitySource[]) => sources.length === 0 ? null : (
     <DrawerSwitcherGroup title={title}>
       {sources.map(source => (
         <DrawerSwitcherRow
           key={source.id}
-          icon={<ActivityIndicator state={source.state} />}
+          icon={<ActivityIndicator state={source.state} workingKind={sourceWorkingKind(source.kind)} />}
           label={source.label}
           secondary={source.reason}
           onClick={() => {
@@ -46,13 +48,14 @@ export function ActivitySwitcher({ conversations, currentId, otherSources, track
       width={280}
       isOpen={open}
       onOpenChange={setOpen}
-      triggerLabel={topState === undefined ? 'Switch conversation'
-        : `Switch conversation, ${otherSources.length} active · ${activityLabelOf(topState)}`}
-      leading={topState === undefined ? <Icon name="chat" size="sm" /> : <ActivityIndicator state={topState} />}
-      count={topState === undefined ? undefined : otherSources.length}
+      triggerLabel={top === undefined ? 'Switch conversation'
+        : `Switch conversation, ${otherSources.length} active · ${activityLabelOf(top.state, topKind)}`}
+      leading={top === undefined ? <Icon name="chat" size="sm" /> : <ActivityIndicator state={top.state} workingKind={topKind} />}
+      count={top === undefined ? undefined : otherSources.length}
     >
       {choices('Needs you', needsYou)}
       {choices('Running', running)}
+      {choices('Watching', watches)}
       {remaining.length > 0 && (
         <DrawerSwitcherGroup title="Conversations">
           {remaining.map(row => (

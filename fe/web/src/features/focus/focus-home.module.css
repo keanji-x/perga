@@ -599,8 +599,16 @@
     font-weight: var(--weight-semibold);
   }
 
+  .feedTitle[data-nc-title-activity="quiet"]:not([data-nc-active]) {
+    color: var(--text-3);
+  }
+
+  .feedTitle[data-nc-title-activity="working"]:not([data-nc-active]) {
+    color: var(--text-2);
+  }
+
   .statusWorking {
-    color: var(--success-text);
+    color: var(--text-2);
   }
 
   .statusReply {

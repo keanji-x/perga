@@ -51,6 +51,15 @@ describe('activityLabelOf', () => {
   });
 });
 
+it.each([['agent', 'Working'], ['flow', 'Flow running'], ['watch', 'Watching']] as const)(
+  'names %s only for the working indicator', (kind, label) => {
+    expect(activityLabelOf('working', kind)).toBe(label);
+    expect(activityNameBit('working', kind)).toBe(label.toLowerCase());
+    expect(activityLabelOf('attention', kind)).toBe('Needs input');
+    expect(activityNameBit('unread', kind)).toBe('');
+  },
+);
+
 describe('activityNameBit', () => {
   // `unread` is deliberately silent here — it is the rail row's description, not part of a name.
   it.each<[ActivityState, string]>([

@@ -7,9 +7,20 @@ import {
 /** What an indicator can show. `quiet` renders nothing. */
 export type ActivityState = 'failed' | 'attention' | 'working' | 'unread' | 'quiet';
 
+export type WorkingKind = 'agent' | 'flow' | 'watch';
+
 export type TrackActivitySourceKind =
   | 'approval' | 'ask' | 'session_blocked' | 'session_working'
-  | 'task_running' | 'workspace_failed' | 'workspace_pending';
+  | 'task_running' | 'task_waiting' | 'workspace_failed' | 'workspace_pending';
+
+export function sourceWorkingKind(kind: TrackActivitySourceKind): WorkingKind | undefined {
+  switch (kind) {
+    case 'session_working': return 'agent';
+    case 'task_running': case 'workspace_pending': return 'flow';
+    case 'task_waiting': return 'watch';
+    default: return undefined;
+  }
+}
 
 export type TrackActivityTarget =
   | Readonly<{ kind: 'conversation'; sessionId: string; archived?: boolean }>
@@ -106,10 +117,12 @@ export function activityStateOf(
   return 'quiet';
 }
 
+const WORKING_LABELS = Object.freeze({ agent: 'Working', flow: 'Flow running', watch: 'Watching' });
+
 /** The spoken counterpart of an indicator state — the ONE vocabulary every accessible label of an indicator draws from. `quiet` has nothing to say. */
-export function activityLabelOf(state: ActivityState): string | null {
+export function activityLabelOf(state: ActivityState, workingKind: WorkingKind = 'agent'): string | null {
   switch (state) {
-    case 'working': return 'Working';
+    case 'working': return WORKING_LABELS[workingKind];
     case 'attention': return 'Needs input';
     case 'failed': return 'Needs repair';
     case 'unread': return 'Unread updates';
@@ -118,9 +131,9 @@ export function activityLabelOf(state: ActivityState): string | null {
 }
 
 /** The activity bit a track row's accessible *name* carries; `unread` is never part of a name. Empty string, not `null`: the value is concatenated, never rendered alone. */
-export function activityNameBit(state: ActivityState): string {
+export function activityNameBit(state: ActivityState, workingKind: WorkingKind = 'agent'): string {
   switch (state) {
-    case 'working': return 'working';
+    case 'working': return WORKING_LABELS[workingKind].toLowerCase();
     case 'attention': return 'waiting on you';
     case 'failed': return 'needs attention';
     case 'unread':

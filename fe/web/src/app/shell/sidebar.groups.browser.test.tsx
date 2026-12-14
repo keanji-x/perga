@@ -192,20 +192,21 @@ it('aligns trailing activity markers on one column clear of Track text', async (
   }
 });
 
-it.each(['rail', 'panel'] as const)('centres both activity sizes in the %s action slot', (variant) => {
+it.each(['rail', 'panel'] as const)('centres every activity size in the %s action slot', (variant) => {
   const track: Track = { id: 'slot', title: 'Slot geometry', areaId: 'a', sort: 0, cwd: '/tmp', isolation: 'none', agentCwd: '/tmp',
     pinnedAt: null, closedAt: null, createdAt: 1, updatedAt: 1, ...NEUTRAL_ACTIVITY };
-  const tree = (working: boolean) => <ThemeProvider storage={{ getItem: () => 'light', setItem: () => undefined }}>
-    <div style={{ inlineSize: '15rem' }}><TrackRow track={{ ...track, working }} {...(variant === 'rail' ? { variant, presentation: { kind: 'entry' as const, depth: 0 as const } } : { variant })}
-      unread={!working} onOpen={vi.fn()} onDelete={vi.fn()} onSetPinned={vi.fn()} /></div>
+  const tree = (kind: 'agent' | 'flow' | 'watch' | 'unread') => <ThemeProvider storage={{ getItem: () => 'light', setItem: () => undefined }}>
+    <div style={{ inlineSize: '15rem' }}><TrackRow track={{ ...track, working: kind === 'agent' || kind === 'flow',
+      agentWorking: kind === 'agent', flowWorking: kind === 'flow', flowWaiting: kind === 'watch' }} {...(variant === 'rail' ? { variant, presentation: { kind: 'entry' as const, depth: 0 as const } } : { variant })}
+      unread={kind === 'unread'} onOpen={vi.fn()} onDelete={vi.fn()} onSetPinned={vi.fn()} /></div>
   </ThemeProvider>;
-  const view = render(tree(false));
+  const view = render(tree('unread'));
   const centerX = (element: Element) => {
     const box = element.getBoundingClientRect();
     return box.left + box.width / 2;
   };
-  for (const working of [false, true]) {
-    view.rerender(tree(working));
+  for (const kind of ['unread', 'flow', 'watch', 'agent'] as const) {
+    view.rerender(tree(kind));
     const marker = document.querySelector('[data-nc-activity]')!;
     const control = page.getByRole('button', { name: 'Delete Slot geometry', exact: true }).element();
     expect(centerX(marker)).toBeCloseTo(centerX(control), 1);
@@ -380,7 +381,11 @@ it('keeps pin controls usable and updates live group membership', async () => {
   expect(onGo).toHaveBeenCalledWith({ name: 'track', trackId: 'running' });
   expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   await expect.element(page.getByRole('group', { name: 'Focus', exact: true })).toBeVisible();
-  view.rerender(sidebar(tracks.map((track) => ({ ...track, attention: 'none' as const }))));
+  const reviewed = tracks.map(track => ({ ...track, attention: 'none' as const }));
+  view.rerender(sidebar(reviewed));
+  const focus = page.getByRole('group', { name: 'Focus', exact: true });
+  await expect.element(focus.getByRole('button', { name: /^Track Review result/ })).toHaveAccessibleDescription('Unread updates');
+  view.rerender(sidebar(reviewed.map(track => ({ ...track, notifiableSessions: [] }))));
   await expect.element(page.getByRole('group', { name: 'Focus', exact: true })).not.toBeInTheDocument();
   await expect.element(page.getByRole('group', { name: 'Pinned', exact: true })).toBeVisible();
 });
@@ -411,7 +416,7 @@ it('preserves keyboard focus when pinning from Focus or unpinning from Pinned re
   const focusGroup = page.getByRole('group', { name: 'Focus', exact: true });
   await expect.element(focusGroup.getByRole('button', { name: /^Track Review result/ })).toHaveFocus();
 
-  current = current.map((track) => track.id === 'running' ? { ...track, working: false, notifiableSessions: [] } : track);
+  current = current.map((track) => track.id === 'running' ? { ...track, flowWorking: true, notifiableSessions: [] } : track);
   view.rerender(sidebar(current));
   const pinnedRunningMenu = page.getByRole('group', { name: 'Pinned', exact: true })
     .getByRole('button', { name: 'Actions for track Build frontend', exact: true });
@@ -480,7 +485,8 @@ it('uses the three-dot Track menu with keyboard and keeps actions separate from 
       </div>
     </ThemeProvider>
   </UiPreferencesProvider>));
-  const menu = page.getByRole('button', { name: 'Actions for track Older' });
+  const menu = page.getByRole('group', { name: 'area Work', exact: true })
+    .getByRole('button', { name: 'Actions for track Older' });
   await expect.element(menu).toBeVisible();
   const row = page.getByRole('button', { name: 'Track Older', exact: true }).element();
   await page.elementLocator(row).hover();

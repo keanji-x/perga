@@ -315,7 +315,10 @@ public sealed record TrackOverlayDto(
     long UpdatedAtMs,
     IReadOnlyList<NotifiableSessionWatermarkDto>? NotifiableSessions = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PreviewText = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackOverlayPreviewKind? PreviewKind = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TrackOverlayPreviewKind? PreviewKind = null,
+    bool IsAgentWorking = false,
+    bool IsFlowWorking = false,
+    bool IsFlowWaiting = false);
 
 public sealed record NotifiableSessionWatermarkDto(string SessionId, long LastNotifiableTurnAtMs);
 public sealed record ReadReceiptDto(string Kind, string TargetId, long ReadThroughMs, bool ManualUnread);

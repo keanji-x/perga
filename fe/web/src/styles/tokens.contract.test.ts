@@ -50,7 +50,7 @@ const RADIUS = [
 const SPACING = GENERATED_TOKEN_CATEGORIES.SpacingToken;
 const MOTION = [
   '--motion-quick', '--motion-snappy', '--motion-slow',
-  '--motion-activity-spin', '--motion-loading-spin',
+  '--motion-activity-spin', '--motion-flow-pulse', '--motion-loading-spin', '--motion-watch-breathe',
 ] as const;
 const EASING = ['--ease-feedback', '--ease-emphasis'] as const;
 const STATUS = ['--success', '--error'] as const;
@@ -137,10 +137,12 @@ const INVENTORY = [
   '--menu-w-max',
   '--menu-w-min',
   '--motion-activity-spin',
+  '--motion-flow-pulse',
   '--motion-loading-spin',
   '--motion-quick',
   '--motion-slow',
   '--motion-snappy',
+  '--motion-watch-breathe',
   '--overlay-active',
   '--overlay-hover',
   '--overlay-hover-faint',

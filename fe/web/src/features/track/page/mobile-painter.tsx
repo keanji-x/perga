@@ -10,7 +10,8 @@ import { FIELD, MARKER, paintModule } from '../../../../../core/view/panel.ts';
 import type {
   PanelRow, RowAction, RowBadge, RowModuleView, RowPainter, RowStatus,
 } from '../../../../../core/view/panel.ts';
-import { activityLabelOf } from '../../../../../core/domain/activity.ts';
+import { progressWorkingKind, progressActivity } from '../../../../../core/view/track-page.ts';
+import { activityLabelOf, sourceWorkingKind, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import {
   MobileList, MobileListEmpty, MobileListItem, MobileListPage,
@@ -32,6 +33,8 @@ type ModuleLeaf = Readonly<{ slot: 'module'; node: ReactNode }>;
 export type MobileLeaf = PendingLeaf | ModuleLeaf;
 
 export type MobilePainterDeps = Readonly<{
+  extraProgressSources?: readonly TrackActivitySource[];
+  onRevealActivitySource?: (source: TrackActivitySource) => void;
   /** Reveal a task's block in the document: the one action this surface supports, hosted on the row root. */
   onOpenTask?: (blockId: string) => void;
   /** The mobile page chrome: what the back button says and where it goes. Not view-model content, so it travels in the factory's closure. */
@@ -96,12 +99,13 @@ function reveal(
 /** A Tasks row. The row root is both the row carrier and the action host. `label` becomes `aria-label` only when offered — a fabricated second accessible name would override the visible text (WCAG 2.5.3); `hint` goes to the `<li>`'s `title`, `description` to the generated button. */
 function taskRow(row: PanelRow, deps: MobilePainterDeps): ReactNode {
   const action = reveal(row);
+  const workingKind = progressWorkingKind(row);
+  const state = row.activity ?? (progressActivity(row) === 'working' ? 'working' : null);
   const accessibleDescription = action?.description ?? null;
   const meta: readonly ReactNode[] = [
     ...row.badges.map(taskBadge),
-    /* The same indicator the desktop row paints, spoken for the same reason: no control here names the verdict. */
-    ...(row.activity === null ? [] : [
-      <ActivityIndicator key="activity" state={row.activity} spoken={activityLabelOf(row.activity)} />,
+    ...(state === null ? [] : [
+      <ActivityIndicator key="activity" state={state} workingKind={workingKind} spoken={activityLabelOf(state, workingKind)} />,
     ]),
     ...(row.status === null ? [] : [statusWord(
       row.status,
@@ -190,6 +194,8 @@ export function makeMobilePainter(deps: MobilePainterDeps): RowPainter<MobileLea
     }),
 
     module: (parts) => {
+      const revealActivity = deps.onRevealActivitySource;
+      const extra = parts.key === 'tasks' && revealActivity !== undefined ? deps.extraProgressSources ?? [] : [];
       const leaves = parts.children.map(leaf => ({ leaf, node: finish(leaf, parts.key) }));
       return {
       slot: 'module',
@@ -202,8 +208,13 @@ export function makeMobilePainter(deps: MobilePainterDeps): RowPainter<MobileLea
           moduleMarker={parts.key}
           titleFieldMarker={FIELD.moduleTitle}
         >
+          {extra.length > 0 && revealActivity !== undefined && <MobileList>
+            {extra.map(source => <MobileListItem key={source.id} title={source.label}
+              accessibleDescription={source.reason} onSelect={() => revealActivity(source)}
+              meta={<ActivityIndicator state={source.state} workingKind={sourceWorkingKind(source.kind)} />} />)}
+          </MobileList>}
           {parts.children.some(leaf => leaf.slot !== 'row')
-            ? <MobileList>{parts.children.map(leaf => finish(leaf, parts.key))}</MobileList>
+            ? extra.length === 0 && <MobileList>{parts.children.map(leaf => finish(leaf, parts.key))}</MobileList>
             : <InventoryGroups
               groups={inventorySections(leaves, ({ leaf }) => {
                 if (leaf.slot === 'module') throw new Error('Nested inventory module');

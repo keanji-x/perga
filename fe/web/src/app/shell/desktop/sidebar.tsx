@@ -246,10 +246,11 @@ export function Sidebar({
     const active = document.activeElement;
     if (active !== null && active !== document.body && active !== document.documentElement) return;
     const targetShortcut = pending.from === 'focus' ? 'pinned' : 'focus';
+    const inShortcut = memberships[targetShortcut].some(row => row.id === pending.trackId);
     const target = (track === undefined ? undefined : (
       groupTrackRefs.current.get(`${targetShortcut}:${track.id}`)
       ?? groupTrackRefs.current.get(`area:${track.areaId}:${track.id}`)
-      ?? shortcutDisclosureRefs.current.get(targetShortcut)
+      ?? (inShortcut ? shortcutDisclosureRefs.current.get(targetShortcut) : undefined)
       ?? areaDisclosureRefs.current.get(track.areaId)
     ))
       ?? shortcutDisclosureRefs.current.get(pending.from)
@@ -288,10 +289,10 @@ export function Sidebar({
           && !source?.contains(active);
         if (focusMoved) return;
 
-        // A quiet row already fits in the Area list without activity keeping it above the limit.
-        const quietRow = !track.working && track.attention === 'none';
+        // Only execution or attention can have kept this row above the Area limit.
+        const withinLimit = !track.working && track.attention === 'none';
         const areaKeepsRow = origin === undefined && (track.id === activeTrackId
-          || (quietRow && (preferences.areaShowsClosed(track.areaId) || isUnread(track))));
+          || (withinLimit && (preferences.areaShowsClosed(track.areaId) || isUnread(track))));
         if (source?.isConnected && areaKeepsRow) return;
 
         // The Track row and its shortcut group can disappear on separate refreshes.

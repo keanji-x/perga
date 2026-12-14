@@ -18,7 +18,14 @@ function renderActivityTrack() {
     id: 'approve-review', executionId: 'execution', sessionId: reviewer.id, title: 'Approve the review?',
     options: [{ id: 'approve', label: 'Approve', isApproval: true }], createdAtMs: 1,
   };
-  const snapshot = { ...fixtureSnapshot(track, sessions, fixtureReport('# Project report')), pendingApprovals: [approval] };
+  const snapshot = { ...fixtureSnapshot(track, sessions, fixtureReport('# Project report')), pendingApprovals: [approval],
+    tasks: [
+      { id: 'ci', blockId: 'flow:ci', taskKey: 'ci', trackId: track.id, kind: 'flow_watch',
+        status: 'running', createdAtMs: 1, updatedAtMs: 2 },
+      { id: 'build', blockId: 'flow:build', taskKey: 'build', trackId: track.id, kind: 'command',
+        status: 'running', createdAtMs: 1, updatedAtMs: 2 },
+    ],
+  };
   renderDailyFixture({ initial: '/track/project', reply: ({ path }) => {
     if (path === '/api/v1/tracks/project') return { status: 200, statusText: 'OK', body: snapshot };
     const session = sessions.find(row => path.startsWith(`/api/v1/sessions/${row.id}/items?`));
@@ -41,7 +48,12 @@ it('reveals an approval from the locator, drawer switcher, and cross-session bar
   const switcher = () => page.getByRole('button', { name: /^Switch conversation/ });
   const popover = page.getByRole('dialog', { name: 'Conversations and activity' });
   await switcher().click();
-  await expect.element(popover.getByRole('group', { name: 'Running' }).getByText('Compacting')).toBeVisible();
+  const running = popover.getByRole('group', { name: 'Running' });
+  await expect.element(running.getByText('Compacting')).toBeVisible();
+  expect([...running.element().querySelectorAll('[data-nc-working-kind]')].map(icon => icon.getAttribute('data-nc-working-kind')))
+    .toEqual(['agent', 'flow']);
+  const watches = popover.getByRole('group', { name: 'Watching' });
+  expect(watches.element().querySelector('[data-nc-working-kind="watch"]')).toBeTruthy();
   await popover.getByRole('button', { name: 'Project conversation', exact: true }).click();
   const primary = page.getByRole('complementary', { name: 'Project conversation', exact: true });
   await expect.element(primary).toBeVisible();
@@ -83,6 +95,8 @@ it('keeps sessionless Flow work visible in Progress and selects its node in the 
     if (path === '/api/v1/tracks/project') return ok({
       ...fixtureSnapshot(track, [], fixtureReport('# Project report')),
       tasks: [
+        { id: 'watch-task', blockId: 'flow:ci', taskKey: 'ci', trackId: track.id, kind: 'flow_watch',
+          status: 'running', createdAtMs: 1, updatedAtMs: 2, context: { flowNode: true, title: 'Wait for CI' } },
         { id: 'build-task', blockId: 'flow:build', taskKey: 'build', trackId: track.id, kind: 'command',
           status: 'running', createdAtMs: 1, updatedAtMs: 2, context: { flowNode: true, title: 'Build release' } },
         { id: 'verify-task', blockId: 'flow:verify', taskKey: 'verify', trackId: track.id, kind: 'command',
@@ -90,21 +104,27 @@ it('keeps sessionless Flow work visible in Progress and selects its node in the 
       ],
     });
     if (path === '/api/v1/tracks/project/views') return ok({
-      flow: { nodes: [{ id: 'build', title: 'Build release', status: 'running' },
+      flow: { nodes: [{ id: 'ci', title: 'Wait for CI', doKind: 'watch', status: 'waiting' },
+        { id: 'build', title: 'Build release', status: 'running' },
         { id: 'verify', title: 'Verify release', status: 'verifying' }] },
     });
     return undefined;
   } });
   const progress = page.getByRole('region', { name: 'Progress', exact: true });
   const toggle = progress.getByRole('button', { name: 'Progress', exact: true });
-  await expect.element(toggle).toHaveAccessibleDescription('Working');
+  await expect.element(toggle).toHaveAccessibleDescription('Flow running');
   expect(page.getByRole('region', { name: 'Needs you', exact: true }).query()).toBeNull();
   await toggle.click();
-  await expect.element(toggle).not.toHaveAccessibleDescription('Working');
+  await expect.element(toggle).not.toHaveAccessibleDescription('Flow running');
   const running = progress.getByRole('button', { name: 'Build release Running task', exact: true });
   await expect.element(running).toBeVisible();
   expect(running.element().textContent).toBe('Build release');
-  expect(running.element().querySelector('[data-nc-activity="working"]')).not.toBeNull();
+  expect(running.element().querySelector('[data-nc-working-kind="flow"]')).not.toBeNull();
+  const watch = progress.getByRole('button', { name: 'Wait for CI Watching', exact: true });
+  expect(watch.element().querySelector('[data-nc-working-kind="watch"]')).not.toBeNull();
+  await watch.click();
+  await expect.element(page.getByRole('region', { name: 'Flow', exact: true }).getByRole('button', { name: /Wait for CI/ }))
+    .toHaveAttribute('aria-pressed', 'true');
   const verify = progress.getByRole('button', { name: 'Verify release Verifying' });
   const button = verify.element();
   expect(button.getBoundingClientRect().height).toBe(27);

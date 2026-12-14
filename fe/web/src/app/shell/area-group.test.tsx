@@ -245,7 +245,8 @@ describe('Closed tracks in the rail', () => {
 
   it('shows a closed unread track', async () => {
     renderRail({ byArea: closedAt(3, [2, 3], [2]) });
-    await waitFor(() => expect(shownTitles()).toEqual(['T1', 'T2']));
+    await waitFor(() => expect(shownTitles()).toEqual(['T2', 'T1', 'T2']));
+    expect(screen.getByRole('group', { name: 'Focus' }).querySelector('[data-nc-activity="unread"]')).toBeTruthy();
   });
 
   it('shows the closed track open in the view', () => {

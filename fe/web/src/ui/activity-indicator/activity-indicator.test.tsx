@@ -20,6 +20,22 @@ describe('ActivityIndicator spoken', () => {
     expect(container.querySelectorAll('[data-nc-activity]')).toHaveLength(1);
   });
 
+  it('renders one decorative variant, defaulting to the Agent arc only for working', () => {
+    const { container } = render(<>
+      <ActivityIndicator state="working" />
+      <ActivityIndicator state="working" workingKind="flow" spoken="Flow running" />
+      <ActivityIndicator state="working" workingKind="watch" spoken="Watching" />
+      <ActivityIndicator state="unread" workingKind="flow" />
+    </>);
+    const marks = [...container.querySelectorAll('svg[data-nc-activity="working"][aria-hidden="true"]')];
+    expect(marks.map(mark => mark.getAttribute('data-nc-working-kind'))).toEqual(['agent', 'flow', 'watch']);
+    expect(marks[0].querySelector('path')).toBeTruthy();
+    expect([...marks[1].querySelectorAll('circle')].map(dot => dot.getAttribute('cx'))).toEqual(['2.5', '8', '13.5']);
+    expect(marks[2].querySelector('circle[fill="none"][stroke-width="1.45"]')).toBeTruthy();
+    expect(container.querySelector('[data-nc-activity="unread"]')?.hasAttribute('data-nc-working-kind')).toBe(false);
+    expect(screen.getByText('Watching').previousElementSibling).toBe(marks[2]);
+  });
+
   it('says nothing by default', () => {
     const { container } = render(<ActivityIndicator state="working" />);
     expect(container.querySelector('[data-nc-activity="working"]')).not.toBeNull();

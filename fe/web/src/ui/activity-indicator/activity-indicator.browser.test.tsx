@@ -113,3 +113,31 @@ it('keeps a visible static working mark and disposes the loop under reduced moti
     expect(marker.getAnimations()).toHaveLength(0);
   } finally { await commands.emulateReducedMotion(false); }
 });
+
+it.each(['light', 'dark'])('animates only Flow and Watch opacity, with distinct static marks in %s mode', async theme => {
+  document.documentElement.dataset.theme = theme;
+  const { container } = render(<>
+    <ActivityIndicator state="working" />
+    <ActivityIndicator state="working" workingKind="flow" />
+    <ActivityIndicator state="working" workingKind="watch" />
+  </>);
+  const [arc, flow, watch] = container.querySelectorAll('svg');
+  const dots = [...flow.querySelectorAll('circle')];
+  expect([flow, watch].map(mark => [getComputedStyle(mark).width, getComputedStyle(mark).height]))
+    .toEqual([['14px', '11px'], ['10px', '10px']]);
+  expect(dots.map(dot => getComputedStyle(dot).animationDelay)).toEqual(['0s', '0.22s', '0.44s']);
+  for (const mark of [...dots, watch]) {
+    const style = getComputedStyle(mark);
+    expect(style.color).toBe(getComputedStyle(arc).color);
+    expect(style.animationDuration).toBe(mark === watch ? '3s' : '1.4s');
+    expect(style.animationTimingFunction).toBe('ease-in-out');
+    const frames = (mark.getAnimations()[0].effect as KeyframeEffect).getKeyframes();
+    expect(frames.map(frame => Number(frame.opacity))).toEqual(mark === watch ? [0.34, 0.92, 0.34] : [0.25, 1, 0.25]);
+    expect(frames.some(frame => 'transform' in frame || 'translate' in frame)).toBe(false);
+  }
+  await commands.emulateReducedMotion(true);
+  try {
+    expect([...dots, watch].map(mark => getComputedStyle(mark).opacity)).toEqual(['0.3', '0.62', '1', '0.62']);
+    expect(container.getAnimations({ subtree: true })).toHaveLength(0);
+  } finally { await commands.emulateReducedMotion(false); }
+});

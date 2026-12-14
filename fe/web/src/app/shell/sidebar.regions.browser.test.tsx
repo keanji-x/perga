@@ -24,7 +24,7 @@ async function scene(height: number, longShortcuts = false, initiallyCollapsed =
   const tracks: Track[] = Array.from({ length: noShortcuts ? 0 : longShortcuts ? 40 : 2 }, (_, i) => ({
     id: `t${i}`, title: `Task ${i}`, areaId: 'a39', sort: i, cwd: '/tmp', isolation: 'none', agentCwd: '/tmp',
     pinnedAt: i % 2 ? i : null, closedAt: null, createdAt: 1, updatedAt: i + 1,
-    ...NEUTRAL_ACTIVITY, working: i % 2 === 0,
+    ...NEUTRAL_ACTIVITY, attention: i % 2 === 0 ? 'input' : 'none',
   }));
   const { wrap } = readReceiptsFixture(createReadReceiptsKernel());
   function Scene() {

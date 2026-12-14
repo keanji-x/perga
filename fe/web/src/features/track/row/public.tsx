@@ -4,9 +4,9 @@ import { TrackTitle } from '../title/public.tsx';
 
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { useId, useRef, type ReactNode, type Ref } from 'react';
-import { activityLabelOf, activityNameBit } from '../../../../../core/domain/activity.ts';
+import { activityLabelOf } from '../../../../../core/domain/activity.ts';
 import {
-  isClosed, trackActivityState, trackDisplayTitle, type Track,
+  isClosed, trackIndicatorOf, trackDisplayTitle, type Track,
 } from '../../../../../core/domain/track.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { HoverPreview } from '../../../ui/hover-preview/public.tsx';
@@ -18,7 +18,7 @@ import { TrackActions } from './actions.tsx';
 export type TrackRowVariant = 'default' | 'compact' | 'panel' | 'rail';
 
 export type TrackRowProps = Readonly<{
-  track: Pick<Track, 'id' | 'title' | 'closedAt' | 'pinnedAt' | 'updatedAt' | 'working' | 'attention'>;
+  track: Pick<Track, 'id' | 'title' | 'closedAt' | 'pinnedAt' | 'updatedAt' | 'working' | 'attention' | 'agentWorking' | 'flowWorking' | 'flowWaiting'>;
   /** Area name, when the surface does not already group by area. */
   areaName?: string;
   /** Agenda rows only: the hour bucket of a `ScheduledEvent`. */
@@ -89,8 +89,8 @@ export function TrackRow(props: TrackRowProps) {
   const now = nowMs ?? Date.now();
 
   /* One state from the kernel's activity overlay plus the reader's receipt; the name's activity bit derives from the same value as the dot, never from the open/closed state. `unread` is the button's description, and only in the folded state. */
-  const activity = trackActivityState(track, unread);
-  const activityBit = activityNameBit(activity);
+  const { listActivity, indicatorState: activity, workingKind, accessibleBit: activityBit } = trackIndicatorOf(track, unread);
+  const previewTitle = activity === 'working' ? `${title} · ${activityBit}` : title;
   const label = `Track ${title}${activityBit ? `, ${activityBit}` : ''}${isClosed(track) ? ', closed' : ''}`
     + (areaName === undefined ? '' : `, in area ${areaName}`);
 
@@ -119,12 +119,12 @@ export function TrackRow(props: TrackRowProps) {
       onClick={() => open(dismiss)}
     >
       {!detachedStatus && (
-        <span className={styles.leadingStatus} aria-hidden="true"><ActivityIndicator state={activity} /></span>
+        <span className={styles.leadingStatus} aria-hidden="true"><ActivityIndicator state={activity} workingKind={workingKind} /></span>
       )}
       <span className={styles.titleRow}>
         {hourLabel !== undefined && <span className={styles.hour}>{hourLabel}</span>}
-        <ListText tone={presentation?.tone ?? "primary"} activity={activity} emphasis={active ? 'selected' : undefined}
-          className={styles.title} title={renderReportPreview === undefined ? title : undefined}><TrackTitle track={track} /></ListText>
+        <ListText tone={presentation?.tone ?? "primary"} activity={listActivity} emphasis={active ? 'selected' : undefined}
+          className={styles.title} title={renderReportPreview === undefined ? previewTitle : undefined}><TrackTitle track={track} /></ListText>
       </span>
       {!detachedStatus && (
         <span className={styles.age}>{relativeTime(track.updatedAt, now)}</span>
@@ -138,13 +138,13 @@ export function TrackRow(props: TrackRowProps) {
       variant === 'rail' ? `${styles.wrapperRail} ${presentation!.className} ${actions === undefined ? '' : rowLayout('revealActions')}` : '',
       variant === 'panel' ? styles.wrapperPanel : '',
     ].filter(Boolean).join(' ')}>
-      {renderReportPreview === undefined ? renderButton() : <HoverPreview title={title} trigger={(_activate, dismiss) => renderButton(dismiss)}>
+      {renderReportPreview === undefined ? renderButton() : <HoverPreview title={previewTitle} trigger={(_activate, dismiss) => renderButton(dismiss)}>
         {dismiss => renderReportPreview(() => open(dismiss))}
       </HoverPreview>}
 
       {activity === 'unread' && <span hidden id={descriptionId}>{activityLabelOf('unread')}</span>}
       {detachedStatus && activity !== 'quiet' && <span className={`${styles.statusSlot} ${variant === 'rail' ? rowLayout('outer') : ''}`} aria-hidden="true">
-        <ActivityIndicator state={activity} />
+        <ActivityIndicator state={activity} workingKind={workingKind} />
       </span>}
       {hasPin && onSetPinned !== undefined && (
         <button
