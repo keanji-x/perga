@@ -113,6 +113,33 @@ it('shows a mobile empty state for outline-only prose and restores the report wh
   await browserPage.viewport(1280, 800);
 });
 
+it('keeps title-only sectionH1 chapter anchors visible on compact viewports so mobile Outline jumps land visibly', async () => {
+  await browserPage.viewport(390, 844);
+  render(
+    <ReportDocument
+      report={{
+        summary: '',
+        body: '',
+        blocks: [
+          { id: 'b_one', kind: 'prose', sectionH1: '子文档', payload: { markdown: '' } },
+          { id: 'b_two', kind: 'prose', sectionH1: '历史报文', payload: { markdown: '' } },
+        ],
+      }}
+      empty={null}
+    />,
+  );
+  expect(browserPage.getByText('Progress will be compiled here', { exact: true }).query()).toBeNull();
+  const first = document.getElementById('b_one-h0')!;
+  const second = document.getElementById('b_two-h0')!;
+  expect(first).not.toBeNull();
+  expect(second).not.toBeNull();
+  expect(first.checkVisibility()).toBe(true);
+  expect(second.checkVisibility()).toBe(true);
+  expect(first.getBoundingClientRect().height).toBeGreaterThan(0);
+  expect(second.getBoundingClientRect().height).toBeGreaterThan(0);
+  await browserPage.viewport(1280, 800);
+});
+
 it('aligns report table text with prose', async () => {
   await browserPage.viewport(1200, 800);
   render(

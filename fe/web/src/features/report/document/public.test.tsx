@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReportFileLinkTarget } from '../../../../../core/domain/report-file.ts';
 import type { ReportSourceLinkTarget } from '../../../../../core/domain/report-source.ts';
 import { readTrackReportPayload, type ReportBlock, type TrackReport } from '../../../../../core/domain/report.ts';
+import { reportSourcePosition } from '../source/placement.ts';
 import { SOURCE_PANEL_COPY } from '../source/public.tsx';
-import { ReportDocument, ReportTextLink } from './public.tsx';
+import { PreparedProseBlock, ReportDocument, ReportTextLink } from './public.tsx';
+import { prepareReportDocument } from './preparation.ts';
 
 afterEach(cleanup);
 
@@ -297,6 +299,139 @@ describe('ReportDocument', () => {
       );
       expect(container.querySelector('#b-1-h1')?.textContent).toBe('One');
       expect(container.querySelector('#b-1-h2')?.textContent).toBe('Two');
+    });
+
+    it('renders sectionH1 chapter headings with stable anchors without repeating across same-section blocks', () => {
+      const report = readTrackReportPayload({
+        pergaSnapshot: true,
+        blocks: [
+          { id: 'b_1', kind: 'prose', rev: 1, sectionH1: '子文档', markdown: '### SOP\n\n- item' },
+          { id: 'b_2', kind: 'prose', rev: 1, sectionH1: '子文档', markdown: 'Continuation.' },
+          { id: 'b_3', kind: 'widget', rev: 1, sectionH1: '指标', payload: { use: 'builtin:metrics', data: { items: [{ label: 'Count', value: '3' }] } } },
+        ],
+      });
+      const { container } = render(<ReportDocument report={report} empty={EMPTY} />);
+      expect(container.querySelector('#b_1-h0')?.textContent).toBe('子文档');
+      expect(container.querySelector('#b_2-h0')).toBeNull();
+      expect(container.querySelector('#b_3-h0')?.textContent).toBe('指标');
+      expect(container.querySelectorAll('h2')).toHaveLength(2);
+    });
+
+    it('suppresses DOM heading ids in inert prepared previews so live report anchors stay unique', () => {
+      const report = readTrackReportPayload({
+        pergaSnapshot: true,
+        blocks: [
+          { id: 'b_1', kind: 'prose', rev: 1, sectionH1: 'Overview', markdown: '## Details\n\nBody.' },
+        ],
+      });
+      const prepared = prepareReportDocument(report);
+      expect(prepared.kind).toBe('blocks');
+      if (prepared.kind !== 'blocks') return;
+      const slot = prepared.blocks[0];
+      expect(slot).toBeDefined();
+      if (slot === undefined) return;
+      const { container } = render(
+        <>
+          <ReportDocument report={report} preparation={prepared} empty={EMPTY} />
+          <aside data-testid="inert-preview">
+            {slot.sectionHeading !== null
+              ? <PreparedProseBlock prepared={slot.sectionHeading.prose} density="compact" destinationMode="inert" />
+              : null}
+            {slot.prose !== null
+              ? <PreparedProseBlock prepared={slot.prose} density="compact" destinationMode="inert" />
+              : null}
+          </aside>
+        </>,
+      );
+      expect(container.querySelectorAll('[id="b_1-h0"]')).toHaveLength(1);
+      expect(container.querySelectorAll('[id="b_1-h1"]')).toHaveLength(1);
+      expect(screen.getByTestId('inert-preview').querySelectorAll('[id]')).toHaveLength(0);
+    });
+
+    it('renders inline links in sectionH1 headings, routes chapter vs widget citations distinctly, and preserves BOM-leading headings and indented U+FEFF code', () => {
+      const openFile = vi.fn();
+      const openSource = vi.fn();
+      const report = readTrackReportPayload({
+        pergaSnapshot: true,
+        blocks: [
+          { id: 'chapter', kind: 'prose', rev: 1, sectionH1: '[Docs](./manual.md)', markdown: 'Body paragraph.' },
+          { id: 'chapter-h0', kind: 'prose', rev: 1, sectionH1: '[Docs](./manual.md)', markdown: 'Continuation body.' },
+          { id: 'b_img', kind: 'prose', rev: 1, sectionH1: '![](./logo.png)', markdown: '## Details\n\nBody.' },
+          { id: 'b_bom', kind: 'prose', rev: 1, sectionH1: '[BOM Link](https://github.com/acme/manual/issues/1)', markdown: '\uFEFF## Read me\n\nSee issue #5.' },
+          { id: 'b_code', kind: 'prose', rev: 1, sectionH1: 'Indented BOM Code', markdown: '    \uFEFF' },
+          {
+            id: 'b_widget',
+            kind: 'widget',
+            rev: 1,
+            sectionH1: 'Metrics [S1](perga://source/heading)',
+            payload: {
+              use: 'builtin:metrics',
+              data: {
+                summary: 'Summary [S2](perga://source/widget)',
+                items: [{ label: 'Total', value: '5' }],
+              },
+            },
+          },
+        ],
+      });
+      const baseProps = {
+        report,
+        empty: EMPTY,
+        fileRoot: '/workspace',
+        onOpenFileLink: openFile,
+        onOpenSourceLink: openSource,
+      };
+      const { container, rerender } = render(<ReportDocument {...baseProps} />);
+      const heading = container.querySelector<HTMLElement>('#chapter-s1');
+      expect(heading?.tagName).toBe('H2');
+      expect(heading?.getAttribute('data-nc-report-section-heading')).toBe('');
+      expect(heading?.getAttribute('data-nc-report-markdown-block')).toBe('0');
+      expect(container.querySelectorAll('[id="chapter-h0"]')).toHaveLength(1);
+      expect(container.querySelector('#chapter-h0')?.tagName).toBe('DIV');
+      expect(container.querySelector('#b_img-h1')?.textContent).toBe('Details');
+      expect(container.querySelector('#b_img-h0')).toBeNull();
+      expect(container.querySelector('#b_bom-h0')?.textContent).toBe('BOM Link');
+      expect(container.querySelector('#b_bom-h0 button[data-nc-ref-kind="web"]')?.textContent).toBe('BOM Link');
+      expect(container.querySelector('#b_bom p button[data-nc-ref-kind="web"]')?.textContent).toBe('issue #5');
+      expect(container.querySelector('#b_bom-h1')?.textContent).toBe('Read me');
+      expect(container.querySelector('#b_code pre code')?.textContent).toBe('\uFEFF');
+      const chapterBodyParagraph = container.querySelector<HTMLElement>('#chapter p[data-nc-report-markdown-block="0"]');
+      expect(chapterBodyParagraph?.textContent).toBe('Body paragraph.');
+      expect(reportSourcePosition(heading)).toEqual({ blockId: 'chapter', markdownBlock: 0, sectionHeading: true });
+      expect(reportSourcePosition(chapterBodyParagraph)).toEqual({ blockId: 'chapter', markdownBlock: 0 });
+      screen.getByRole('button', { name: 'Docs' }).click();
+      expect(openFile).toHaveBeenCalledExactlyOnceWith({ path: 'manual.md' });
+
+      const headingCite = screen.getByRole('button', { name: /S1/ });
+      const widgetCite = screen.getByRole('button', { name: /S2/ });
+      const headingPosition = reportSourcePosition(headingCite);
+      const widgetPosition = reportSourcePosition(widgetCite);
+      expect(headingPosition).toEqual({ blockId: 'b_widget', markdownBlock: 0, sectionHeading: true });
+      expect(widgetPosition).toEqual({ blockId: 'b_widget', markdownBlock: 0 });
+
+      // Widget summary citation (markdownBlock: 0, no sectionHeading flag) stays after the widget.
+      rerender(
+        <ReportDocument {...baseProps}
+          sourceInsertion={{
+            position: widgetPosition,
+            content: <div data-testid="widget-source">Widget evidence</div>,
+          }} />,
+      );
+      const widgetBlock = container.querySelector('#b_widget')!;
+      const widgetHeading = widgetBlock.querySelector('#b_widget-h0')!;
+      const widgetSource = screen.getByTestId('widget-source');
+      expect(widgetBlock.lastElementChild).toBe(widgetSource);
+      expect(widgetHeading.nextElementSibling).not.toBe(widgetSource);
+
+      // Chapter heading citation (sectionHeading: true) inserts right after the chapter heading.
+      rerender(
+        <ReportDocument {...baseProps}
+          sourceInsertion={{
+            position: headingPosition,
+            content: <div data-testid="heading-source">Heading evidence</div>,
+          }} />,
+      );
+      expect(widgetHeading.nextElementSibling).toBe(screen.getByTestId('heading-source'));
     });
 
     it('degrades one unreadable block and keeps the rest of the document', () => {

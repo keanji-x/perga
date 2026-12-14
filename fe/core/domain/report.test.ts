@@ -1,8 +1,9 @@
 import { describe,expect,it } from 'vitest';
 
-import { deriveReportOutline, parseReportLink, parseSessionLink, readTrackReportPayload, sessionLinkUrl, trackReportLinkUrl } from './report.js';
-function prose(id: string, markdown: string) {
-  return { id, kind: 'prose', rev: 1, payload: { markdown } };
+import { deriveMarkdownOutline, deriveReportOutline, parseReportLink, parseSessionLink, readTrackReportPayload, reportSectionHeadingId, resolveReportSectionPlan, sessionLinkUrl, trackReportLinkUrl } from './report.js';
+import { reportDocumentReferenceRepository } from './report-references.js';
+function prose(id: string, markdown: string, sectionH1?: string | null) {
+  return { id, kind: 'prose', rev: 1, ...(sectionH1 !== undefined ? { sectionH1 } : {}), payload: { markdown } };
 }
 
 describe('readTrackReport', () => {
@@ -151,6 +152,190 @@ describe('deriveReportOutline', () => {
 
   it('is empty for a v1 report, which has no block ids to anchor to', () => {
     expect(deriveReportOutline(null)).toEqual([]);
+  });
+
+  it('derives top-level chapters from Perga sectionH1 blocks even when body markdown has no H1/H2', () => {
+    const blocks = readTrackReportPayload({
+      pergaSnapshot: true,
+      blocks: [
+        prose('b_08f7', '### SOP 与采集入口\n- [keylog SOP](doc/sop.md)', '子文档'),
+        prose('b_3324', '| 日期 | 版本 |\n|---|---|\n| 2026-12-10 | 3.13.301 |', '历史报文'),
+        prose('b_748f', '**结论：离线静态分析。**\n\n- 明细一', 'Keeta TEE 签名行为核验'),
+      ],
+    })?.blocks ?? null;
+
+    expect(deriveReportOutline(blocks)).toEqual([
+      {
+        blockId: reportSectionHeadingId('b_08f7'),
+        label: '子文档',
+        excerpt: 'keylog SOP',
+        number: 1,
+        children: [],
+      },
+      {
+        blockId: reportSectionHeadingId('b_3324'),
+        label: '历史报文',
+        excerpt: '日期 版本 2026-12-10 3.13.301',
+        number: 2,
+        children: [],
+      },
+      {
+        blockId: reportSectionHeadingId('b_748f'),
+        label: 'Keeta TEE 签名行为核验',
+        excerpt: '结论：离线静态分析。 明细一',
+        number: 3,
+        children: [],
+      },
+    ]);
+  });
+
+  it('emits sectionH1 once across consecutive blocks and attaches H2/widgets as children', () => {
+    const blocks = readTrackReportPayload({
+      pergaSnapshot: true,
+      blocks: [
+        prose('b_1', 'Intro body.\n\n## Sub A\n\nDetails.', 'Analysis'),
+        { id: 'b_2', kind: 'widget', rev: 1, sectionH1: 'Analysis', payload: { use: 'builtin:metrics', from: 'val:kpis', title: 'Summary KPIs' } },
+        prose('b_3', 'Continuation note.', 'Analysis'),
+        { id: 'b_4', kind: 'widget', rev: 1, sectionH1: 'Metrics Only', payload: { use: 'builtin:table', from: 'val:breakdown', title: 'Breakdown' } },
+      ],
+    })?.blocks ?? null;
+
+    const outline = deriveReportOutline(blocks);
+    expect(outline.map(item => [item.number, item.blockId, item.label])).toEqual([
+      [1, 'b_1-h0', 'Analysis'],
+      [2, 'b_4-h0', 'Metrics Only'],
+    ]);
+    expect(outline[0]?.excerpt).toBe('Intro body. Details. Continuation note.');
+    expect(outline[0]?.children).toEqual([
+      { blockId: 'b_1-h1', label: 'Sub A' },
+      { blockId: 'b_2', label: 'Summary KPIs' },
+    ]);
+    expect(outline[1]?.children).toEqual([{ blockId: 'b_4', label: 'Breakdown' }]);
+  });
+
+  it('avoids shadowing block IDs, binds empty-label synthetic headings without hijacking H2 anchors, resolves heading links, and preserves indentation', () => {
+    const blocks = readTrackReportPayload({
+      pergaSnapshot: true,
+      blocks: [
+        prose('chapter', 'Intro.', '[Docs](./manual.md)'),
+        prose('chapter-h0', 'More details.', '[Docs](./manual.md)'),
+        prose('b_img', '## Detail\n\nBody.', '![](./logo.png)'),
+        prose('b_indented', '    # Indented code block'),
+      ],
+    })?.blocks ?? null;
+    expect(blocks).not.toBeNull();
+
+    const plan = resolveReportSectionPlan(blocks!);
+    expect(plan[0]?.sectionHeadingId).toBe('chapter-s1');
+    expect(plan[0]?.sectionHeadingId).not.toBe('chapter-h0');
+    expect(plan[1]?.sectionHeadingId).toBeNull();
+    expect(plan[3]?.sectionHeadingId).toBeNull();
+
+    const outline = deriveReportOutline(blocks);
+    expect(outline).toEqual([
+      {
+        blockId: 'chapter-s1',
+        label: 'Docs',
+        excerpt: 'Intro. More details. Body. # Indented code block',
+        number: 1,
+        children: [{ blockId: 'b_img-h1', label: 'Detail' }],
+      },
+    ]);
+
+    const repoReport = readTrackReportPayload({
+      pergaSnapshot: true,
+      blocks: [
+        prose('b_1', 'See issue #2.', '[Repo A](https://github.com/org-a/repo-a/issues/1)'),
+        prose('b_2', '[Repo B](https://github.com/org-b/repo-b/issues/3)', 'Other'),
+      ],
+    });
+    expect(reportDocumentReferenceRepository(repoReport)).toBeNull();
+    const singleRepo = readTrackReportPayload({
+      pergaSnapshot: true,
+      blocks: [prose('b_1', 'See issue #2.', '[Repo A](https://github.com/org-a/repo-a/issues/1)')],
+    });
+    expect(reportDocumentReferenceRepository(singleRepo)).toEqual({ owner: 'org-a', name: 'repo-a' });
+  });
+
+  it('compares raw sectionH1 values ordinally (preserving U+FEFF), preserves BOM-leading/near-limit bodies, and preserves indented U+FEFF code', () => {
+    const bomReport = readTrackReportPayload({
+      pergaSnapshot: true,
+      blocks: [
+        prose('b_a', 'First body.', 'Chapter'),
+        prose('b_b', 'Second body.', '\uFEFFChapter'),
+        prose('b_bom', '\uFEFF## Read me\n\nSee issue #5.', '[Docs](https://github.com/acme/manual/issues/1)'),
+        prose('b_code', '    \uFEFF', 'Code Chapter'),
+      ],
+    });
+    const blocks = bomReport?.blocks ?? null;
+    expect(blocks).not.toBeNull();
+    expect(blocks![1]?.sectionH1).toBe('\uFEFFChapter');
+
+    const plan = resolveReportSectionPlan(blocks!);
+    expect(plan.map(entry => entry.sectionHeadingId)).toEqual(['b_a-h0', 'b_b-h0', 'b_bom-h0', 'b_code-h0']);
+
+    const outline = deriveReportOutline(blocks);
+    expect(outline.map(item => [item.number, item.blockId, item.label, item.children])).toEqual([
+      [1, 'b_a-h0', 'Chapter', []],
+      [2, 'b_b-h0', 'Chapter', []],
+      [3, 'b_bom-h0', 'Docs', [{ blockId: 'b_bom-h1', label: 'Read me' }]],
+      [4, 'b_code-h0', 'Code Chapter', []],
+    ]);
+    expect(outline[2]?.excerpt).toBe('See issue #5.');
+    expect(reportDocumentReferenceRepository(bomReport)).toEqual({ owner: 'acme', name: 'manual' });
+
+    // A body just below the 2,000,000-character parse cap must stay parsed independently of sectionH1.
+    const bodyPrefix = '## Tail\n\n';
+    const nearLimitBody = `${bodyPrefix}${'a'.repeat(1_999_999 - bodyPrefix.length)}`;
+    expect(nearLimitBody.length).toBe(1_999_999);
+    const nearLimitReport = readTrackReportPayload({
+      pergaSnapshot: true,
+      blocks: [prose('b_big', nearLimitBody, '[Big Docs](https://github.com/acme/large/issues/9)')],
+    });
+    const bigOutline = deriveReportOutline(nearLimitReport?.blocks ?? null);
+    expect(bigOutline.map(item => [item.blockId, item.label, item.children])).toEqual([
+      ['b_big-h0', 'Big Docs', [{ blockId: 'b_big-h1', label: 'Tail' }]],
+    ]);
+    expect(reportDocumentReferenceRepository(nearLimitReport)).toEqual({ owner: 'acme', name: 'large' });
+  });
+});
+
+describe('deriveMarkdownOutline', () => {
+  it('keeps multi-H1 files at H1 top level with H2 children using file-viewer heading ids', () => {
+    const outline = deriveMarkdownOutline('# Alpha\n\nAlpha body.\n\n## Alpha Sub\n\nSub body.\n\n# Beta\n\nBeta body.');
+    expect(outline).toEqual([
+      {
+        blockId: 'md-h-0',
+        label: 'Alpha',
+        excerpt: 'Alpha body. Sub body.',
+        number: 1,
+        children: [{ blockId: 'md-h-1', label: 'Alpha Sub' }],
+      },
+      {
+        blockId: 'md-h-2',
+        label: 'Beta',
+        excerpt: 'Beta body.',
+        number: 2,
+        children: [],
+      },
+    ]);
+  });
+
+  it('promotes H2 sections when a Markdown file has a single H1 title so the rail stays navigable', () => {
+    const outline = deriveMarkdownOutline('# Guide\n\nIntro.\n\n## Setup\n\nInstall steps.\n\n### Prereqs\n\nNode 24.\n\n## Usage\n\nRun it.');
+    expect(outline).toEqual([
+      { blockId: 'md-h-0', label: 'Guide', excerpt: 'Intro.', number: 1, children: [] },
+      { blockId: 'md-h-1', label: 'Setup', excerpt: 'Install steps. Node 24.', number: 2, children: [{ blockId: 'md-h-2', label: 'Prereqs' }] },
+      { blockId: 'md-h-3', label: 'Usage', excerpt: 'Run it.', number: 3, children: [] },
+    ]);
+  });
+
+  it('falls back to H3 headings when a Markdown file has fewer than two H1/H2 headings and resolves document-wide reference links in excerpts', () => {
+    const outline = deriveMarkdownOutline('### First\n\nSee [Guide][ref].\n\n### Second\n\nTwo.\n\n[ref]: https://example.com/guide');
+    expect(outline.map(item => [item.blockId, item.label, item.excerpt])).toEqual([
+      ['md-h-0', 'First', 'See Guide.'],
+      ['md-h-1', 'Second', 'Two.'],
+    ]);
   });
 });
 

@@ -39,12 +39,21 @@ function markAfterSmoothScroll(element: ArrivalElement, root: Document, run: num
   requestAnimationFrame(sample);
 }
 
+function findAnchorElement(anchorId: string, root: Document | Element): ArrivalElement | null {
+  if (root instanceof Document) return root.getElementById(anchorId);
+  for (const candidate of root.querySelectorAll<ArrivalElement>('[id]')) {
+    if (candidate.id === anchorId) return candidate;
+  }
+  return null;
+}
+
 export function revealReportAnchor(
   anchorId: string,
-  root: Document = document,
+  root: Document | Element = document,
   behavior: ScrollBehavior = 'auto',
 ): void {
-  const element: ArrivalElement | null = root.getElementById(anchorId);
+  const ownerDocument = root instanceof Document ? root : root.ownerDocument;
+  const element = findAnchorElement(anchorId, root);
   if (element === null) return;
 
   // A reader-supplied fragment must not unfold details outside a report.
@@ -60,14 +69,14 @@ export function revealReportAnchor(
     ancestor.open = true;
   }
 
-  const reducedMotion = root.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches ?? false;
+  const reducedMotion = ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches ?? false;
   const effectiveBehavior = reducedMotion ? 'auto' : behavior;
   const run = (element.__pergaReportArrivalRun ?? 0) + 1;
   element.__pergaReportArrivalRun = run;
   element.removeAttribute(ARRIVAL_ATTRIBUTE);
   element.scrollIntoView({ block: 'start', behavior: effectiveBehavior });
   if (effectiveBehavior === 'smooth') {
-    markAfterSmoothScroll(element, root, run);
+    markAfterSmoothScroll(element, ownerDocument, run);
     return;
   }
   requestAnimationFrame(() => {

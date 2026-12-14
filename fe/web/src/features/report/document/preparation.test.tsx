@@ -43,14 +43,15 @@ it('shares syntax without merging distinct block anchors or changing core metada
   expect(new Set(headings.map(heading => heading.id)).size).toBe(2);
 });
 
-it('parses each exact report source and excerpt slice once', () => {
+it('parses each exact report source once without reparsing excerpt slices', () => {
   const parse = vi.spyOn(markdown, 'parse');
   const source = '# Heading\n\nVisible **body**.';
-  prepareReportDocument({ summary: '', body: '', blocks: [
+  const prepared = prepareReportDocument({ summary: '', body: '', blocks: [
     { id: 'one', kind: 'prose', payload: { markdown: source } },
     { id: 'two', kind: 'prose', payload: { markdown: source } },
   ] });
-  expect(parse.mock.calls.map(([text]) => text)).toEqual([source, '', '\n\nVisible **body**.']);
+  expect(parse.mock.calls.map(([text]) => text)).toEqual([source]);
+  expect(prepared.outline.map(item => item.excerpt)).toEqual(['Visible body.', 'Visible body.']);
 });
 
 it('preserves empty and legacy report handling and fail-soft raw rendering', () => {

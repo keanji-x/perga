@@ -260,3 +260,74 @@ it('dismisses a native preview menu and preview before its file viewer', async (
   await userEvent.keyboard('{Escape}');
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('renders the left-gutter outline rail for multi-section Markdown previews and jumps to headings', async () => {
+  await page.viewport(1400, 900);
+  const filler = Array.from({ length: 18 }, (_, i) => `Filler paragraph ${i + 1}.`).join('\n\n');
+  const doc = [
+    '# System Architecture',
+    '',
+    'Top-level introduction.',
+    '',
+    '## Storage Layer',
+    '',
+    filler,
+    '',
+    '## Runtime Pipeline',
+    '',
+    'Pipeline conclusion.',
+  ].join('\n');
+
+  render(
+    <>
+      <div data-testid="underlying-report" data-nc-report="" style={{ blockSize: 120, overflow: 'auto' }}>
+        <div id="md-h-2" style={{ marginBlockStart: 200 }}>Underlying report block</div>
+      </div>
+      <div style={{
+        position: 'relative', inlineSize: 960, blockSize: 500,
+        ['--document-measure' as string]: '640px',
+        ['--document-start' as string]: '160px',
+      }}>
+        <WorkspaceFileOverlay
+          path="docs/architecture.md"
+          files={files('docs/architecture.md', doc)}
+          renderMarkdown={args => <WorkspaceMarkdownDocument {...args} fileRoot="/repo" />}
+          wide
+          onClose={vi.fn()}
+        />
+      </div>
+    </>,
+  );
+
+  await waitFor(() => {
+    expect(document.querySelector('nav[aria-label="Outline"]')).not.toBeNull();
+  });
+  const rail = document.querySelector<HTMLElement>('nav[aria-label="Outline"]')!;
+  const dots = [...rail.querySelectorAll<HTMLButtonElement>('button')];
+  expect(dots.map(dot => dot.getAttribute('aria-label'))).toEqual([
+    'System Architecture',
+    'Storage Layer',
+    'Runtime Pipeline',
+  ]);
+
+  await page.getByRole('button', { name: 'Runtime Pipeline' }).hover();
+  await waitFor(() => expect(document.querySelector('[data-nc-rail-preview]')).not.toBeNull());
+  expect(document.querySelector('[data-nc-rail-preview]')?.textContent).toContain('Runtime Pipeline');
+  expect(document.querySelector('[data-nc-rail-preview]')?.textContent).toContain('Pipeline conclusion.');
+
+  const underlying = document.querySelector<HTMLElement>('[data-testid="underlying-report"]')!;
+  const layer = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!;
+  expect(layer.scrollTop).toBe(0);
+  expect(underlying.scrollTop).toBe(0);
+  await page.getByRole('button', { name: 'Runtime Pipeline' }).click();
+  await waitFor(() => {
+    expect(layer.scrollTop).toBeGreaterThan(0);
+    expect(underlying.scrollTop).toBe(0);
+    const target = layer.querySelector<HTMLElement>('[id="md-h-2"]')!;
+    expect(target).not.toBeNull();
+    const layerRect = layer.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    expect(targetRect.top).toBeGreaterThanOrEqual(layerRect.top - 2);
+    expect(targetRect.top).toBeLessThan(layerRect.bottom);
+  });
+});

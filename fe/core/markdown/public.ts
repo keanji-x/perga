@@ -534,14 +534,13 @@ export function parse(markdown: string): MarkdownParseResult {
       for (const child of node.children ?? []) collectDefinitions(child);
     };
     collectDefinitions(root);
-    const value: NormalizedMarkdownAst = {
-      type: 'root', dialect: 'gfm', children: normalizeBlocks(root.children, definitions),
-      diagnostics: diagnosticsFor(lines, root), position: positionOf(root),
-      sourceLines: lines,
-    };
     return {
       status: 'ready',
-      value,
+      value: {
+        type: 'root', dialect: 'gfm', children: normalizeBlocks(root.children, definitions),
+        diagnostics: diagnosticsFor(lines, root), position: positionOf(root),
+        sourceLines: lines,
+      },
     };
   } catch (cause) {
     return {
@@ -564,10 +563,8 @@ function inlineText(nodes: readonly NormalizedInline[], referenceText: 'visible'
   }).join('').replace(/\s+/g, ' ').trim();
 }
 
-/** Plain visible body text for compact previews; headings and raw HTML are omitted. */
-export function markdownExcerpt(markdown: string, readMarkdown: typeof parse = parse): string {
-  const parsed = readMarkdown(markdown);
-  if (parsed.status === 'failed') return '';
+/** Plain visible body text for already-parsed AST blocks; headings and raw HTML are omitted. */
+export function markdownBlocksExcerpt(blocks: readonly NormalizedBlock[]): string {
   const text = (nodes: readonly NormalizedBlock[]): string[] => nodes.flatMap(node => {
     if (node.type === 'paragraph') return [inlineText(node.children, 'visible')];
     if (node.type === 'code' || node.type === 'math') return [node.value];
@@ -576,7 +573,14 @@ export function markdownExcerpt(markdown: string, readMarkdown: typeof parse = p
     if (node.type === 'table') return node.children.flatMap(row => row.children.map(cell => inlineText(cell.children, 'visible')));
     return [];
   });
-  return text(parsed.value.children).join(' ').replace(/\s+/g, ' ').trim();
+  return text(blocks).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Plain visible body text for compact previews; headings and raw HTML are omitted. */
+export function markdownExcerpt(markdown: string, readMarkdown: typeof parse = parse): string {
+  const parsed = readMarkdown(markdown);
+  if (parsed.status === 'failed') return '';
+  return markdownBlocksExcerpt(parsed.value.children);
 }
 
 export function extractOutline<Context>(
