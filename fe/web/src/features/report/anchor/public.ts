@@ -1,15 +1,22 @@
 export const ARRIVAL_ATTRIBUTE = 'data-nc-arrived';
 type ArrivalElement = HTMLElement & { __pergaReportArrivalRun?: number };
 
-function scrollBounds(element: HTMLElement, root: Document): Readonly<{ top: number; bottom: number }> {
+function nearestScrollContainer(element: HTMLElement, root: Document): HTMLElement | null {
   const view = root.defaultView;
   for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
     const overflow = view?.getComputedStyle(parent).overflowY ?? '';
-    if (!/(auto|scroll|overlay)/.test(overflow) || parent.scrollHeight <= parent.clientHeight) continue;
-    const box = parent.getBoundingClientRect();
+    if (/(auto|scroll|overlay)/.test(overflow) && parent.scrollHeight > parent.clientHeight) return parent;
+  }
+  return null;
+}
+
+function scrollBounds(element: HTMLElement, root: Document): Readonly<{ top: number; bottom: number }> {
+  const scroller = nearestScrollContainer(element, root);
+  if (scroller !== null) {
+    const box = scroller.getBoundingClientRect();
     return { top: box.top, bottom: box.bottom };
   }
-  return { top: 0, bottom: view?.innerHeight ?? Number.POSITIVE_INFINITY };
+  return { top: 0, bottom: root.defaultView?.innerHeight ?? Number.POSITIVE_INFINITY };
 }
 
 function markAfterSmoothScroll(element: ArrivalElement, root: Document, run: number): void {
@@ -74,7 +81,16 @@ export function revealReportAnchor(
   const run = (element.__pergaReportArrivalRun ?? 0) + 1;
   element.__pergaReportArrivalRun = run;
   element.removeAttribute(ARRIVAL_ATTRIBUTE);
-  element.scrollIntoView({ block: 'start', behavior: effectiveBehavior });
+  const scroller = root instanceof Element ? nearestScrollContainer(element, ownerDocument) : null;
+  if (scroller !== null && typeof scroller.scrollTo === 'function') {
+    const scrollMarginTop = Number.parseFloat(ownerDocument.defaultView?.getComputedStyle(element).scrollMarginTop ?? '0') || 0;
+    const targetTop = scroller.scrollTop
+      + (element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop)
+      - scrollMarginTop;
+    scroller.scrollTo({ top: Math.max(0, targetTop), behavior: effectiveBehavior });
+  } else {
+    element.scrollIntoView({ block: 'start', behavior: effectiveBehavior });
+  }
   if (effectiveBehavior === 'smooth') {
     markAfterSmoothScroll(element, ownerDocument, run);
     return;

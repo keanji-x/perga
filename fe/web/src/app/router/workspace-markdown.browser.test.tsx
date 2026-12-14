@@ -7,6 +7,7 @@ import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
 import { WorkspaceFileOverlay } from '../../features/files/viewer/public.tsx';
 import { DropdownMenu, DropdownMenuItem } from '../../ui/menu/public.tsx';
 import { WorkspaceMarkdownDocument } from './use-track-file-viewer.tsx';
+import { README_TRACK_ID, README_TRACK_URL, renderReadmeFixture } from './report-readme-fixture.tsx';
 
 afterEach(() => { cleanup(); document.getSelection()?.removeAllRanges(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 
@@ -330,4 +331,52 @@ it('renders the left-gutter outline rail for multi-section Markdown previews and
     expect(targetRect.top).toBeGreaterThanOrEqual(layerRect.top - 2);
     expect(targetRect.top).toBeLessThan(layerRect.bottom);
   });
+});
+
+it('jumps to the last file heading inside a real TrackPage without scrolling the ancestor Track page', async () => {
+  await page.viewport(1600, 900);
+  const { router } = renderReadmeFixture(README_TRACK_URL);
+
+  await expect.element(page.getByRole('button', { name: 'docs/README.md', exact: true })).toBeVisible();
+  const trackPage = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
+  expect(trackPage.scrollHeight).toBeGreaterThan(trackPage.clientHeight);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await router.navigate({
+    to: '/track/$trackId',
+    params: { trackId: README_TRACK_ID },
+    search: { file: 'docs/README.md' },
+  });
+  await expect.element(page.getByRole('heading', { name: 'Documentation', exact: true })).toBeVisible();
+  const layer = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!;
+  expect(layer.closest('[data-nc-track-page]')).toBe(trackPage);
+  expect(trackPage.scrollTop).toBe(0);
+  expect(layer.scrollTop).toBe(0);
+
+  await waitFor(() => {
+    expect(layer.querySelector('nav[aria-label="Outline"]')).not.toBeNull();
+  });
+  const lastDot = [...layer.querySelectorAll<HTMLButtonElement>('nav[aria-label="Outline"] button')].at(-1);
+  expect(lastDot?.getAttribute('aria-label')).toBe('Documentation topic 17');
+  await userEvent.click(lastDot!);
+
+  let previous = -1;
+  let stable = 0;
+  await expect.poll(() => {
+    const current = layer.scrollTop;
+    stable = current === previous && current > 0 ? stable + 1 : 0;
+    previous = current;
+    return stable;
+  }, { interval: 50, timeout: 5_000 }).toBeGreaterThanOrEqual(3);
+
+  expect(layer.scrollTop).toBeGreaterThan(200);
+  expect(trackPage.scrollTop).toBe(0);
+  await waitFor(() => {
+    const target = layer.querySelector<HTMLElement>('[data-nc-arrived]');
+    expect(target?.textContent).toBe('Documentation topic 17');
+  });
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('region', { name: 'File docs/README.md' })).not.toBeInTheDocument();
+  expect(trackPage.scrollTop).toBe(0);
 });
