@@ -64,7 +64,8 @@ function formatLayerNumber(index: number): string {
 }
 
 function NodeStateMarker({ state }: Readonly<{ state: FlowVisualState }>) {
-  if (state === 'running') return <ActivityIndicator state="working" spoken="Working" />;
+  if (state === 'running') return <ActivityIndicator state="working" workingKind="flow" spoken="Flow running" />;
+  if (state === 'waiting') return <ActivityIndicator state="working" workingKind="watch" spoken="Watching" />;
   if (state === 'attention') return <ActivityIndicator state="attention" />;
   if (state === 'failed' || state === 'blocked') return <ActivityIndicator state="failed" />;
   if (state === 'ok') return <Icon name="check" size="sm" />;
@@ -129,7 +130,7 @@ function FlowDagNodeCard({
       onClick={() => { onSelect(node.id); }}
     >
       <span className={styles.nodeTopLine}>
-        <span className={styles.stateMarker}><NodeStateMarker state={visual} /></span>
+        <span className={styles.stateMarker}><NodeStateMarker state={visual} /></span>{' '}
         <span className={styles.nodeTitle}>{node.title}</span>
       </span>
 
@@ -198,7 +199,7 @@ function FlowPeriodicNodeCard({
       onClick={() => { onSelect(node.id); }}
     >
       <span className={styles.nodeTopLine}>
-        <span className={styles.stateMarker}><NodeStateMarker state={visual} /></span>
+        <span className={styles.stateMarker}><NodeStateMarker state={visual} /></span>{' '}
         <span className={styles.nodeTitle}>{node.title}</span>
       </span>
 

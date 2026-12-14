@@ -1,4 +1,4 @@
-import { activityLabelOf, activityOrder, type ActivityState } from '../../../../../core/domain/activity.ts';
+import { activityLabelOf } from '../../../../../core/domain/activity.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { EmptyState, type EmptyStateSchema } from '../../../ui/empty-state/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
@@ -9,7 +9,7 @@ import type { SidebarMove } from '../../../../../core/view/sidebar-layout.ts';
 import { useCollapsible } from '../../../ui/collapsible/public.tsx';
 
 import { areaOf, type Area } from '../../../../../core/domain/area.ts';
-import { AREA_TRACK_LIMIT, limitAreaTracks, trackActivityState, type Track } from '../../../../../core/domain/track.ts';
+import { AREA_TRACK_LIMIT, limitAreaTracks, groupTrackIndicator, type Track, type TrackIndicator } from '../../../../../core/domain/track.ts';
 import { TrackRow } from '../../../features/track/row/public.tsx';
 import { SpringRotation } from '../../../ui/motion/rotation.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
@@ -58,7 +58,7 @@ type GroupProps = Readonly<{
   management: GroupManagement;
   extraMenuItems?: (origin: DialogOrigin) => ReactNode;
   actions?: ReactNode;
-  activity?: ActivityState;
+  activity?: TrackIndicator;
   disclosureRef?: (element: HTMLButtonElement | null) => void;
 }>;
 
@@ -71,7 +71,7 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
   const presentation = navigationRowPresentation({ kind: 'entry', depth: 0 });
   const disclosure = useCollapsible({ isCollapsible: { isOpen: expanded, onOpenChange: onToggle } });
   const isSection = level === 'section';
-  const collapsedActivity = !expanded && activity !== undefined && activity !== 'quiet' ? activity : undefined;
+  const collapsedActivity = !expanded && activity?.indicatorState !== 'quiet' ? activity : undefined;
   const chevron = <SpringRotation className={styles.disclosureChevron} angle={disclosure.isOpen ? 90 : 0}>
     <Icon name="chevron-right" size="sm" />
   </SpringRotation>;
@@ -95,7 +95,10 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
       <ListText tone={presentation.tone} emphasis="medium" className={styles.areaName} title={title}>{title}</ListText>
     </>}
     {collapsedActivity !== undefined && <span id={activityId} className={`${styles.groupActivity} ${isSection ? '' : rowLayout('outer')}`}>
-      <ActivityIndicator state={collapsedActivity} spoken={activityLabelOf(collapsedActivity)} />
+      <ActivityIndicator state={collapsedActivity.indicatorState} workingKind={collapsedActivity.workingKind}
+        spoken={collapsedActivity.workingKind === 'agent'
+          ? collapsedActivity.accessibleBit.replace(/^./, first => first.toUpperCase())
+          : activityLabelOf(collapsedActivity.indicatorState, collapsedActivity.workingKind)} />
     </span>}
   </button>;
   return <div role="group" aria-label={label} className={styles.areaGroup} data-nc-drop-edge={management.dropEdge}>
@@ -145,10 +148,7 @@ export function SidebarTrackGroup({
     revealSidebarRow(toggleRef.current);
   }, [showAll]);
 
-  const activity = group.expanded ? undefined : tracks.reduce<ActivityState>((top, track) => {
-    const state = trackActivityState(track, false);
-    return activityOrder[state] < activityOrder[top] ? state : top;
-  }, 'quiet');
+  const activity = group.expanded ? undefined : groupTrackIndicator(tracks, isUnread);
 
   return <SidebarGroup {...group} activity={activity}>
     {navigation}

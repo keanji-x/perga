@@ -1,12 +1,13 @@
 import type { ReactElement, ReactNode } from 'react';
 
-import { notificationPlainText, type ActivityState } from '../../../../core/domain/activity.ts';
+import { activityLabelOf, notificationPlainText } from '../../../../core/domain/activity.ts';
 import type { Area } from '../../../../core/domain/area.ts';
 import { formatRelativeTimestamp, type RelativeTimeFormatters } from '../../../../core/domain/relative-time.ts';
 import type { FocusFeedProjection, FocusTab } from '../../../../core/domain/track-groups.ts';
 import {
-  isClosed, trackActivityState, trackDisplayTitle, trackRecentAt, type Track, type TrackPreviewKind,
+  isClosed, trackIndicatorOf, type TrackIndicator, trackDisplayTitle, trackRecentAt, type Track, type TrackPreviewKind,
 } from '../../../../core/domain/track.ts';
+import { ActivityIndicator } from '../../ui/activity-indicator/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
 import { returnFocusProps } from '../../ui/return-focus/public.ts';
 import styles from './focus-home.module.css';
@@ -36,11 +37,13 @@ function highlightMatch(text: string, query: string): ReactNode {
 
 type RowLabel = Readonly<{ text: string; tone?: string; pill?: true }>;
 
-function activityLabel(track: Track, activity: ActivityState): RowLabel | null {
+function activityLabel(track: Track, { indicatorState: activity, workingKind }: TrackIndicator): RowLabel | null {
   switch (activity) {
     case 'failed': return contentLabel('error');
     case 'attention': return contentLabel('ask');
-    case 'working': return { text: 'Running', tone: styles.statusWorking };
+    case 'working':
+      if (workingKind === 'agent') return { text: track.flowWorking ? 'Agent and Flow running' : 'Agent running', tone: styles.statusWorking };
+      return { text: activityLabelOf(activity, workingKind)!, tone: workingKind === 'watch' ? styles.statusMuted : styles.statusWorking };
     case 'unread': return isClosed(track) ? { text: 'Closed' } : null;
     case 'quiet':
       if (isClosed(track)) return { text: 'Closed' };
@@ -91,9 +94,10 @@ export function MobileTrackFeedRow({
   const title = highlightMatch(trackDisplayTitle(track.title), query);
   const time = formatRelativeTimestamp(timestampMs, now, formatters);
   const closed = isClosed(track);
-  const activity = trackActivityState(track, unread);
+  const indicator = trackIndicatorOf(track, unread);
+  const { listActivity: activity, indicatorState, workingKind } = indicator;
   const preview = track.previewText === null ? '' : notificationPlainText(track.previewText).trim();
-  const status = activityLabel(track, activity);
+  const status = activityLabel(track, indicator);
   const content = preview === '' ? null : contentLabel(track.previewKind);
   const prefix = content ?? status;
   const failed = activity === 'failed';
@@ -121,12 +125,14 @@ export function MobileTrackFeedRow({
       >
         <span
           className={styles.feedTitle}
-          data-nc-active={current || unread || (!closed && activity !== 'quiet') || undefined}
+          data-nc-title-activity={activity}
+          data-nc-active={current || activity === 'unread' || activity === 'failed' || activity === 'attention' || undefined}
         >
           {renderTitle === undefined ? title : renderTitle(track, title)}
         </span>
         {' '}
         <span className={styles.feedPreview}>
+          {indicatorState === 'working' && <><ActivityIndicator state={indicatorState} workingKind={workingKind} />{' '}</>}
           {status !== null && content !== null && status.text !== content.text && (
             <><span className={status.tone ?? styles.statusMuted}>{status.text}</span>{status.pill || content.pill ? ' ' : ' · '}</>
           )}

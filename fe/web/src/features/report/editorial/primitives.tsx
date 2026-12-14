@@ -52,7 +52,7 @@ function GateMarker({ status }: Readonly<{ status: EditorialCheck['status'] }>) 
     case 'pass':
       return <span className={styles.gateCheckIcon} aria-hidden="true"><Icon name="check" size="sm" /></span>;
     case 'running':
-      return <ActivityIndicator state="working" spoken="Running" />;
+      return <ActivityIndicator state="working" workingKind="flow" spoken="Flow running" />;
     case 'fail':
       return <span className={styles.gateFailIcon} aria-hidden="true">×</span>;
     case 'pending':

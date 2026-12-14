@@ -104,6 +104,18 @@ describe('buildFlowLayout', () => {
 });
 
 describe('ReportFlowBlock (builtin:flow)', () => {
+  it('distinguishes active steps, gate verification and waiting watches', () => {
+    const { container } = render(<ReportFlowBlock flow={{ rev: 1, archived: [], nodes: [
+      makeNode({ id: 'run', title: 'Run', status: 'running' }),
+      makeNode({ id: 'gate', title: 'Verify', status: 'verifying' }),
+      makeNode({ id: 'ci', title: 'CI', doKind: 'watch', status: 'waiting' }),
+    ] }} />);
+    expect(container.querySelectorAll('[data-nc-working-kind="flow"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-nc-working-kind="watch"]')).toHaveLength(1);
+    expect(screen.getAllByText('Flow running')).toHaveLength(2);
+    expect(screen.getByText('Watching')).toBeTruthy();
+  });
+
   it('shows archive-only Flow as a compact disclosure with an accessible region name', () => {
     const flow: FlowProjection = {
       rev: 1,
@@ -274,7 +286,7 @@ describe('ReportFlowBlock (builtin:flow)', () => {
     expect(onOpenWorker).toHaveBeenCalledWith('ses_ci_fixer');
 
     // 3. Clicking wait-ci shows watch progress details without any report mutation button
-    fireEvent.click(screen.getByRole('button', { name: /^等待 PR #115 CI/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Watching 等待 PR #115 CI/ }));
     const watchPanel = screen.getByRole('article', { name: '等待 PR #115 CI' });
     expect(within(watchPanel).getByRole('region', { name: 'Watch probe progress' }).textContent).toContain('2 checks still queued');
     expect(within(watchPanel).queryByRole('button', { name: '取消节点' })).toBeNull();

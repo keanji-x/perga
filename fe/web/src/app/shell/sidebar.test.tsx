@@ -476,7 +476,7 @@ it('reads each conversation completion watermark, not track metadata', async () 
       track({ id: 'never', title: 'Never', updatedAt: 1_000, notifiableSessions: [] }),
     ],
   }, createUiPreferences(memoryStorage()), createReadReceiptsKernel({ baselineMs: 100 }));
-  const marker = (title: string) => screen.getByRole('button', { name: new RegExp(`^Track ${title}`) })
+  const marker = (title: string) => within(screen.getByRole('group', { name: 'area Work' })).getByRole('button', { name: new RegExp(`^Track ${title}`) })
     .parentElement?.querySelector('[data-nc-activity]')?.getAttribute('data-nc-activity') ?? null;
   await waitFor(() => expect(marker('Fresh')).toBe('unread'));
   expect(marker('Seen')).toBeNull();
@@ -528,9 +528,10 @@ describe('shared sidebar groups', () => {
     expect(headings()).toEqual(['Focus', 'Pinned']);
   });
 
-  it('orders Focus by failed, waiting, then running while excluding pinned tracks', () => {
+  it('orders Focus by failed, waiting, then unread while excluding pinned and running-only tracks', async () => {
     const tracks = [
-      track({ id: 'run', title: 'Running job', working: true, updatedAt: 30 }),
+      track({ id: 'run', title: 'Running job', working: true, flowWorking: true, updatedAt: 30 }),
+      track({ id: 'read', title: 'New reply', notifiableSessions: [{ sessionId: 's1', lastNotifiableTurnAtMs: 20 }] }),
       track({ id: 'wait', title: 'Waiting ask', attention: 'input', updatedAt: 10 }),
       track({ id: 'fail', title: 'Failed gate', attention: 'failed', updatedAt: 20 }),
       track({ id: 'pin-fail', title: 'Pinned failure', attention: 'failed', pinnedAt: 5, updatedAt: 40 }),
@@ -538,12 +539,13 @@ describe('shared sidebar groups', () => {
     ];
     const { update } = renderSidebar({ tracks });
     const focusGroup = screen.getByRole('group', { name: 'Focus' });
+    await within(focusGroup).findByRole('button', { name: /^Track New reply/ });
     const pinnedGroup = screen.getByRole('group', { name: 'Pinned' });
     expect(within(focusGroup).getAllByRole('button', { name: /^Track / })
       .map((row) => row.getAttribute('aria-label'))).toEqual([
       'Track Failed gate, needs attention, in area Work',
       'Track Waiting ask, waiting on you, in area Work',
-      'Track Running job, working, in area Work',
+      'Track New reply, in area Work',
     ]);
     expect(within(pinnedGroup).getAllByRole('button', { name: /^Track / })
       .map((row) => row.getAttribute('aria-label'))).toEqual([

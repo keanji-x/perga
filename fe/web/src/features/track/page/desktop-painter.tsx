@@ -19,8 +19,8 @@ import { FIELD, MARKER, paintPanel } from '../../../../../core/view/panel.ts';
 import type {
   ActionSupport, PanelRow, RowAction, RowModuleView, RowPainter, TrackPageView,
 } from '../../../../../core/view/panel.ts';
-import { executionActivityLabelOf, progressStatusLabel } from '../../../../../core/view/track-page.ts';
-import { activityLabelOf, activityOrder, type ActivityState, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
+import { executionActivityLabelOf, progressActivity, progressStatusLabel, progressWorkingKind } from '../../../../../core/view/track-page.ts';
+import { activityLabelOf, activityOrder, sourceWorkingKind, type WorkingKind, type ActivityState, type TrackActivitySource } from '../../../../../core/domain/activity.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { PanelModule } from '../../../ui/panel-card/public.tsx';
 import { InventoryIcon, InventoryKind } from './inventory-kind.tsx';
@@ -29,6 +29,7 @@ import { InventoryIcon, InventoryKind } from './inventory-kind.tsx';
 type PendingLeaf = Readonly<{
   slot: 'row' | 'empty';
   activity: ActivityState;
+  workingKind?: WorkingKind;
   needsAttention: (moduleKey: RowModuleView['key']) => boolean;
   group: (moduleKey: RowModuleView['key']) => InventoryGroupKey;
   paint: (moduleKey: RowModuleView['key']) => ReactNode;
@@ -109,6 +110,8 @@ function rowMetadata(row: PanelRow, moduleKey: RowModuleView['key'], activityTex
 /** The reveal button covers the task row, including its provider label. */
 function taskRow(row: PanelRow, deps: DesktopPainterDeps): ReactNode {
   const reveal = control(row, 'reveal-block');
+  const state = progressActivity(row);
+  const workingKind = progressWorkingKind(row);
   const revealControl = (
     <button
       type="button"
@@ -117,7 +120,8 @@ function taskRow(row: PanelRow, deps: DesktopPainterDeps): ReactNode {
       onClick={reveal === null ? undefined : () => deps.onOpenTask?.(reveal.id)}
     >
       <ListText tone="primary" className={inventoryStyles.taskKey} {...mark(MARKER.field, FIELD.title)}>{row.title}</ListText>
-      {rowMetadata(row, 'tasks', row.activity === null ? null : activityLabelOf(row.activity))}
+      <ActivityIndicator state={state} workingKind={workingKind} />
+      {rowMetadata(row, 'tasks', row.activity === null ? null : activityLabelOf(row.activity, workingKind))}
     </button>
   );
   return (
@@ -129,17 +133,8 @@ function taskRow(row: PanelRow, deps: DesktopPainterDeps): ReactNode {
   );
 }
 
-function progressActivity(row: PanelRow): ActivityState {
-  if (row.activity === 'failed' || row.activity === 'attention') return row.activity;
-  const group = panelRowGroup(row, 'work');
-  switch (group) {
-    case 'failed': case 'attention': case 'working': return group;
-    default: return row.activity ?? 'quiet';
-  }
-}
-
 function progressSuffix(label: string | null, activity: ActivityState): string | null {
-  if (label === 'Finished' || (activity === 'working' && (label === 'Working' || label === 'Running' || label === 'Running task'))) return null;
+  if (label === 'Finished' || (activity === 'working' && (label === 'Working' || label === 'Running' || label === 'Running task' || label === 'Watching'))) return null;
   return label;
 }
 
@@ -152,17 +147,19 @@ function ContextRow({ row, rowActivity, deps }: { row: PanelRow; rowActivity: Ac
   const isTask = reveal !== null;
   const remove = control(row, 'delete-card');
   const icon = row.kind === null ? (isTask ? 'tasks' : 'file') : <InventoryIcon kind={row.kind} />;
+  const workingKind = isTask ? progressWorkingKind(row) : undefined;
+  const activityText = executionActivityLabelOf(row.activity, workingKind);
   const phase = row.status?.token === 'verifying' ? 'Verifying' : progressStatusLabel(row);
   const suffix = progressSuffix(phase, rowActivity);
-  const detail = [row.title, row.kind === null ? null : providerPresentation(row.kind).label, row.status?.phrase, executionActivityLabelOf(row.activity)].filter(Boolean).join(' · ');
+  const detail = [row.title, row.kind === null ? null : providerPresentation(row.kind).label, row.status?.phrase, activityText].filter(Boolean).join(' · ');
   return <li ref={sourceRef} key={row.id} title={detail} {...mark(MARKER.row, row.id)}>
     <ContextItem icon={icon} label={<span className={row.badges.some(badge => badge.struck) ? inventoryStyles.taskWithdrawn : undefined}
         {...mark(MARKER.field, FIELD.title)}>{row.title}</span>}
       companion={{ activity: rowActivity, suffix: suffix === null ? undefined : <span aria-hidden="true">{suffix}</span> }}
-      trailing={rowActivity === 'quiet' ? undefined : <ActivityIndicator state={rowActivity} />}
+      trailing={rowActivity === 'quiet' ? undefined : <ActivityIndicator state={rowActivity} workingKind={workingKind} />}
       metadata={<>
         {row.kind !== null && <VisuallyHidden aria-hidden="true" {...mark(MARKER.field, FIELD.kind)}>{row.kind}</VisuallyHidden>}
-        {rowMetadata(row, isTask ? 'tasks' : 'cards', executionActivityLabelOf(row.activity))}
+        {rowMetadata(row, isTask ? 'tasks' : 'cards', activityText)}
         {!isTask && row.status !== null && <VisuallyHidden><span aria-hidden="true" {...mark(MARKER.status, row.status.token)} title={row.status.phrase}>{row.status.token}</span></VisuallyHidden>}
         {!isTask && row.badges.filter(badge => badge.id === 'task').map(badge => <VisuallyHidden key={badge.id} {...mark(MARKER.badge, badge.id)}>{badge.text}</VisuallyHidden>)}
       </>}
@@ -194,6 +191,7 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
       return {
         slot: 'row',
         activity,
+        workingKind: progressWorkingKind(row),
         needsAttention: key => inventoryNeedsAttention(row, key),
         group: key => panelRowGroup(row, key),
         paint: moduleKey => moduleKey === 'tasks' ? taskRow(row, deps) : <ContextRow key={row.id} row={row}
@@ -215,6 +213,8 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
       const revealActivity = deps.onRevealActivitySource;
       const extraProgress = revealActivity === undefined ? [] : deps.extraProgressSources ?? [];
       const hasProgress = rows || extraProgress.length > 0;
+      const progressKind = parts.children.some(leaf => leaf.slot === 'row' && leaf.activity === 'working' && leaf.workingKind === 'flow')
+        || extraProgress.some(source => source.state === 'working' && source.kind !== 'task_waiting') ? 'flow' : 'watch';
       const progressState = parts.children.reduce<ActivityState>((top, leaf) =>
         leaf.slot === 'row' && activityOrder[leaf.activity] < activityOrder[top] ? leaf.activity : top,
       extraProgress.reduce<ActivityState>((top, source) =>
@@ -226,14 +226,14 @@ export function makeDesktopPainter(deps: DesktopPainterDeps): RowPainter<Desktop
             ? (deps.suppressEmpty ? <VisuallyHidden>{children()}</VisuallyHidden> : children())
             : <ContextGroup title={parts.title} collapsible companion="section"
               collapsedIndicator={activityOrder[progressState] <= activityOrder.working
-                ? <ActivityIndicator state={progressState} spoken={activityLabelOf(progressState)} /> : undefined}
+                ? <ActivityIndicator state={progressState} workingKind={progressKind} spoken={activityLabelOf(progressState, progressKind)} /> : undefined}
               {...deps.progressDisclosure}>
               {open => open ? <ContextList companion aria-label="Execution progress">
                 {rows && children()}
                 {revealActivity !== undefined && extraProgress.map(source => <li key={source.id}>
                   <ContextItem icon="tasks" label={source.label}
                     companion={{ activity: source.state, suffix: progressSuffix(source.reason, source.state) ?? undefined }}
-                    trailing={<ActivityIndicator state={source.state} />}
+                    trailing={<ActivityIndicator state={source.state} workingKind={sourceWorkingKind(source.kind)} />}
                     buttonProps={{ 'aria-label': `${source.label} ${source.reason}`, title: `${source.label} · ${source.reason}`,
                       onClick: () => revealActivity(source) }} />
                 </li>)}

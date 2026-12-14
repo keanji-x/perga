@@ -265,6 +265,8 @@
     "--dot-sm": "6px",
     "--activity-arc-size": "11px",
     "--motion-activity-spin": "1.2s",
+    "--motion-flow-pulse": "1.4s",
+    "--motion-watch-breathe": "3s",
     "--motion-loading-spin": "0.9s",
     "--rule-hairline": "1px",
     "--rule-marginalia": "1.5px",

@@ -138,8 +138,12 @@ appends newly created Areas. Layout is a browser-local per-origin/per-user choic
 that survives server restarts; it never writes the shared Area sort value. Hidden
 Area choices also apply to the collapsed strip. Shortcut membership still uses
 all user-visible Areas, so hiding an Area's tree does not hide its work from `Focus`
-or `Pinned`. `Focus` aggregates unpinned failed, waiting-on-you and running Tracks so
-pinned Tracks never duplicate across `Focus` and `Pinned`. Empty shortcut groups are
+or `Pinned`. `Focus` lists unpinned Tracks in order of failure, input needed,
+then unread updates. A Track with several reasons appears once. Mobile Focus
+also includes pinned Tracks, deduplicated against those reasons. Execution or
+passive watching alone never adds a Track to Focus. Active Agent and Flow work
+stays visible past the Area row limit. A watch alone has quiet title ink and
+a subtle ring, and it follows the normal limit. Empty shortcut groups are
 omitted automatically (`emptyState={null}`). `Focus`, `Pinned` and `Areas` start visible
 and can be hidden or reordered.
 
@@ -156,10 +160,11 @@ storage the choices remain in memory for the app instance.
 the behaviour; every invariant below was mutation-verified (break the production
 line, watch the named test go red) before landing.
 
-- **INV-SIDEBAR-007** — default sections render **Focus → Pinned → Areas**, and
-  **pinning is not relocation**: a pinned track appears under `Pinned` *and* in its
-  area's list, while unpinned attention/running tracks appear under `Focus` *and* in
-  their area's list without duplicating pinned items in `Focus`.
+- **INV-SIDEBAR-007** — default sections render **Focus → Pinned → Areas**.
+  Area membership survives pinning. Desktop Focus contains only unpinned
+  failed, waiting-on-you and unread Tracks. A collapsed group summarizes
+  failure, input, Agent work, Flow execution, unread and Watch in that order.
+  Unpinning a running-only Track returns keyboard focus to its Area when visible.
 - **E2E-INV-SHELL-003** — the kernel system area must never reach the rail. The
   server filters it, `areaListQueryOptions` filters it again, and `Sidebar`
   filters it a third time with `visibleAreas`.

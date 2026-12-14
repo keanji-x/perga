@@ -8,6 +8,7 @@ using Perga.Kernel.Mcp;
 using Perga.Kernel.Ports;
 using Perga.Kernel.Tests.Fakes;
 using Perga.ReportDoc;
+using Perga.Storage.Sqlite;
 using Perga.VcsKit;
 
 namespace Perga.Kernel.Tests;
@@ -593,6 +594,10 @@ public sealed partial class TrackFlowTests
             var f = await ctx.Kernel.GetTrackFlowAsync(trackId);
             return f.Projection.Nodes.Any(n => n.Id == "watch-deploy" && n.Status == "waiting" && n.WatchProgress?.Detail == "still rolling out");
         });
+        var overlay = Assert.Single((await ctx.Kernel.GetOverlaysAsync()).Tracks);
+        Assert.False(overlay.IsWorking);
+        Assert.True(overlay.IsFlowWaiting);
+        Assert.True(ctx.Kernel.Actors.GetOrActivate(trackId).HasActiveWork);
 
         // Advance controllable clock by 5s -> second probe returns 0 -> watch settles Ok -> after-deploy runs!
         clock.Advance(TimeSpan.FromSeconds(5));
@@ -716,6 +721,9 @@ public sealed partial class TrackFlowTests
         var c1 = await ctx.Kernel.CommitTrackFlowAsync(trackId, dryRun: false, expectedFlowRev: 0, Human);
         Assert.True(c1.Ok);
         var reviewerSessionId = await round1TurnStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var running = Assert.Single((await ctx.Kernel.GetOverlaysAsync()).Tracks);
+        Assert.True(running.IsFlowWorking);
+        Assert.False(running.IsAgentWorking);
 
         // Complete r1-review via real MCP task_done DURING its active turn with outcome="attention" & summary!
         var openedR1 = ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == reviewerSessionId);
@@ -1168,6 +1176,93 @@ public sealed partial class TrackFlowTests
         var task = Assert.Single(track.Tasks, task => task.TaskKey == "watch");
         Assert.DoesNotContain("returned before cancellation", task.Meta?.GetRawText() ?? "");
         Assert.DoesNotContain(ctx.CommandRunner.ExecutedCommands, req => req.Command == "consumer");
+    }
+
+    [Fact]
+    public async Task CanceledWorkerMatchesStoredOverlayWhileItsTurnIsStillRunning()
+    {
+        await using var ctx = new KernelTestContext();
+        var (area, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        await using var sqlite = await SqliteTrackStore.OpenAsync(Path.Combine(ctx.DataDir, "overlay.db"), ctx.DataDir);
+        await sqlite.UpsertAreaAsync(area, default);
+        await sqlite.CreateTrackAsync(snapshot.Track, snapshot.Report, null, Assert.Single(snapshot.Sessions), default);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<UnifiedAgentEvent> RunWorker([EnumeratorCancellation] CancellationToken ct)
+        {
+            using var registration = ct.Register(() => stopping.TrySetResult());
+            started.TrySetResult();
+            await exit.Task;
+            ct.ThrowIfCancellationRequested();
+            yield return new UnifiedAgentEvent.TurnCompleted(null);
+        }
+        ctx.AgentRuntime.TurnScript = (_, _, ct) => RunWorker(ct);
+        var worker = await FlowFixture.StartWorkerAsync(ctx.Kernel, trackId, FlowFixture.Worker("worker", "Worker"));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var cancel = ctx.Kernel.CancelTaskAsync(trackId, null, worker.Task.Id);
+        try
+        {
+            await stopping.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var teardown = await ctx.Kernel.GetTrackAggregateAsync(trackId);
+            var task = Assert.Single(teardown.Tasks);
+            var session = Assert.Single(teardown.Sessions, s => s.Id == worker.Session.Id);
+            Assert.Equal(TaskRunStatus.Canceled, task.Status);
+            Assert.Equal("running", session.Status);
+            await sqlite.UpsertTaskAsync(task, null, default, session);
+            var actor = ctx.Kernel.Actors.GetOrActivate(trackId);
+            var stored = Assert.Single(await sqlite.ListStoredTrackOverlaysAsync());
+            var cold = stored.Overlay;
+            var hot = await actor.MergeOverlayAsync(stored, default);
+            Assert.True(actor.HasActiveWork);
+            Assert.Equal((true, true, false, false), (cold.IsWorking, cold.IsAgentWorking, cold.IsFlowWorking, cold.IsFlowWaiting));
+            Assert.Equal((cold.IsWorking, cold.IsAgentWorking, cold.IsFlowWorking, cold.IsFlowWaiting),
+                (hot.IsWorking, hot.IsAgentWorking, hot.IsFlowWorking, hot.IsFlowWaiting));
+        }
+        finally
+        {
+            exit.TrySetResult();
+        }
+        await cancel.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Theory]
+    [InlineData("watch")]
+    [InlineData("run")]
+    public async Task CanceledCommandClearsOverlayButKeepsActorActiveUntilExit(string kind)
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var trackId = snapshot.Track.Id;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.CommandRunner.Handler = async (_, ct) =>
+        {
+            using var registration = ct.Register(() => stopping.TrySetResult());
+            started.TrySetResult();
+            await exit.Task;
+            return new ShellCommandResult(0, "", "", false, 1);
+        };
+        await FlowFixture.AddAsync(ctx.Kernel, trackId, new FlowNodeSpecDto("probe", new(kind, Cmd: "probe")));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var cancel = ctx.Kernel.CancelTaskAsync(trackId, null, "probe");
+        try
+        {
+            await stopping.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(TaskRunStatus.Canceled, Assert.Single(await ctx.Kernel.ListTasksAsync(trackId)).Status);
+            var overlay = Assert.Single((await ctx.Kernel.GetOverlaysAsync()).Tracks);
+            Assert.False(overlay.IsFlowWaiting);
+            Assert.False(overlay.IsFlowWorking);
+            Assert.False(overlay.IsWorking);
+            Assert.True(ctx.Kernel.Actors.GetOrActivate(trackId).HasActiveWork);
+        }
+        finally
+        {
+            exit.TrySetResult();
+        }
+        await cancel.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]

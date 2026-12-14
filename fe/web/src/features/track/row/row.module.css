@@ -22,7 +22,7 @@
     --track-row-background: transparent;
     background: var(--track-row-background);
     display: grid;
-    grid-template-columns: var(--activity-arc-size) minmax(0, 1fr) auto;
+    grid-template-columns: var(--glyph-sm) minmax(0, 1fr) auto;
     column-gap: var(--space-1);
     row-gap: var(--space-half);
     align-items: center;
@@ -274,7 +274,7 @@
 
   /*
    * Status and delete share one 20px slot. The full-width grid centres both
-   * 6px dots and 10px working rings without overflow. Nothing shifts on hover:
+   * 6px dots and up to 14px working markers without overflow. Nothing shifts on hover:
    * one mark simply becomes the other.
    */
   .statusSlot {

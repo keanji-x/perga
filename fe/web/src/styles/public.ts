@@ -36,7 +36,7 @@ export type RadiusToken =
 
 export type MotionToken =
   | '--motion-quick' | '--motion-snappy' | '--motion-slow'
-  | '--motion-activity-spin' | '--motion-loading-spin';
+  | '--motion-activity-spin' | '--motion-flow-pulse' | '--motion-loading-spin' | '--motion-watch-breathe';
 
 export type EasingToken = '--ease-feedback' | '--ease-emphasis';
 

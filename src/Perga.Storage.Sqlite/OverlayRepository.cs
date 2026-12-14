@@ -19,6 +19,10 @@ internal sealed class OverlayRepository
         NOT EXISTS (SELECT 1 FROM tasks tk WHERE tk.session_id = s.id AND tk.owns_session = 1 AND LOWER(tk.status) IN ('pending', 'running', 'verifying'))
         """;
 
+    private const string WorkingSessionSql = """
+        s.track_id = tr.id AND s.archived_at_ms IS NULL AND LOWER(s.status) IN ('queued', 'running', 'stopping', 'compacting')
+        """;
+
     private const string BlockingSessionSql = $"""
         LOWER(s.status) = 'unknown' AND (
             {ExcludeTaskOwnedSessionSql}
@@ -61,13 +65,19 @@ internal sealed class OverlayRepository
         SELECT tr.id AS TrackId,
                tr.area_id AS AreaId,
                tr.closed_at_ms AS ClosedAtMs,
+               EXISTS (
+                   SELECT 1 FROM agent_sessions s WHERE {{WorkingSessionSql}} AND {{ExcludeTaskOwnedSessionSql}}
+               ) AS IsAgentWorking,
                CASE WHEN EXISTS (
-                   SELECT 1 FROM agent_sessions s WHERE s.track_id = tr.id AND s.archived_at_ms IS NULL
-                   AND LOWER(s.status) IN ('queued', 'running', 'stopping', 'compacting')
-               ) OR EXISTS (
                    SELECT 1 FROM tasks t WHERE t.track_id = tr.id AND LOWER(t.status) IN ('running', 'verifying')
+                   AND LOWER(t.kind) != 'flow_watch'
+               ) OR EXISTS (
+                   SELECT 1 FROM agent_sessions s WHERE {{WorkingSessionSql}} AND NOT ({{ExcludeTaskOwnedSessionSql}})
                ) OR {{WorkspacePhaseSql}} IN ({{(int)WorkspacePreparationPhase.Pending}}, {{(int)WorkspacePreparationPhase.Provisioning}}, {{(int)WorkspacePreparationPhase.Mounting}}, {{(int)WorkspacePreparationPhase.Initializing}}, {{(int)WorkspacePreparationPhase.Provisioned}})
-               THEN 1 ELSE 0 END AS IsWorking,
+               THEN 1 ELSE 0 END AS IsFlowWorking,
+               EXISTS (
+                   SELECT 1 FROM tasks t WHERE t.track_id = tr.id AND LOWER(t.kind) = 'flow_watch' AND LOWER(t.status) = 'running'
+               ) AS IsFlowWaiting,
                (SELECT COUNT(1) FROM asks a WHERE a.track_id = tr.id AND LOWER(a.status) = 'open') AS OpenAskCount,
                EXISTS (
                    SELECT 1 FROM agent_sessions s WHERE s.track_id = tr.id AND s.archived_at_ms IS NULL
@@ -156,13 +166,15 @@ internal sealed class OverlayRepository
         return rows.Select(r =>
         {
             var open = r.ClosedAtMs is null;
+            var agentWorking = open && r.IsAgentWorking != 0;
+            var flowWorking = open && r.IsFlowWorking != 0;
             var previews = new TrackOverlayPreviewCandidates(
                 r.AskPreview, r.BlockedErrorPreview, r.WorkspaceErrorPreview, r.ReplyPreview, r.SummaryPreview);
             var (text, kind) = TrackOverlayPreview.Select(previews, open);
-            var overlay = new TrackOverlayDto(r.TrackId, r.AreaId, open && r.IsWorking != 0,
+            var overlay = new TrackOverlayDto(r.TrackId, r.AreaId, agentWorking || flowWorking,
                 open ? (int)r.OpenAskCount : 0, 0, open && r.HasBlockedSession != 0, open && r.WorkspaceFailed != 0,
                 r.UpdatedAtMs, watermarks[r.TrackId].Select(w => new NotifiableSessionWatermarkDto(w.SessionId, w.LastNotifiableTurnAtMs!.Value)).ToArray(),
-                text, kind);
+                text, kind, agentWorking, flowWorking, open && r.IsFlowWaiting != 0);
             return new StoredTrackOverlay(overlay, previews)
             {
                 BlockedErrorSource = r.BlockedErrorSessionId is { } sessionId && r.BlockedErrorTurnId is { } turnId
@@ -182,7 +194,9 @@ internal sealed class OverlayRepository
     {
         public string TrackId { get; init; } = string.Empty;
         public string AreaId { get; init; } = string.Empty;
-        public long IsWorking { get; init; }
+        public long IsAgentWorking { get; init; }
+        public long IsFlowWorking { get; init; }
+        public long IsFlowWaiting { get; init; }
         public long OpenAskCount { get; init; }
         public long? ClosedAtMs { get; init; }
         public long HasBlockedSession { get; init; }

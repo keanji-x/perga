@@ -273,10 +273,11 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   const desktopConversations = conversationContextList ?? conversationList;
   const hasDesktopConversations = desktopConversations !== undefined || onStartConversation !== undefined;
   const [workbenchOpen, setWorkbenchOpen] = useState<boolean>();
+  const extraProgressSources = track.activitySources.filter(({ target }) => target.kind === 'task'
+    && !tasks.some(task => task.blockId === target.blockId));
   const desktopPainter = makeDesktopPainter({ cardsAction, onOpenCard, onOpenTask, onDeleteCard, progressDisclosure,
     workbenchDisclosure: { open: workbenchOpen, onOpenChange: setWorkbenchOpen },
-    extraProgressSources: track.activitySources.filter(({ target }) => target.kind === 'task'
-      && !tasks.some(task => task.blockId === target.blockId)),
+    extraProgressSources,
     onRevealActivitySource,
     suppressEmpty: hasDesktopConversations || recentFiles !== undefined || panelHeader !== undefined,
   });
@@ -350,6 +351,8 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   /* Rebuilt per render, like the desktop's: the page chrome it closes over —
      where Back goes — is a fact about this render. */
   const mobilePainter = makeMobilePainter({
+    extraProgressSources,
+    onRevealActivitySource,
     // Task reveal owns clearing its panel route; do not close it a second time.
     onOpenTask,
     backLabel: mobileSurfaceBackLabel,

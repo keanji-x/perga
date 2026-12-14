@@ -86,6 +86,24 @@ describe('INV-SIDEBAR-007 Focus, Pinned and peer Areas, and pinning is not reloc
     expect(screen.getAllByRole('button', { name: /^Track Both/ })).toHaveLength(2);
   });
 
+  it('keeps unpinned background work in its Area and bubbles the highest working kind', async () => {
+    renderSidebar({ tracks: [
+      track({ id: 'watch', title: 'CI', flowWaiting: true }),
+      track({ id: 'flow', title: 'Build', working: true, flowWorking: true }),
+      track({ id: 'both', title: 'Review', working: true, agentWorking: true, flowWorking: true }),
+    ] });
+    expect(screen.queryByRole('group', { name: 'Focus' })).toBeNull();
+    const watch = screen.getByRole('button', { name: 'Track CI, watching' });
+    expect(watch.querySelector('[data-nc-title-activity="quiet"]')).toBeTruthy();
+    expect(watch.parentElement?.querySelector('[data-nc-working-kind="watch"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Track Build, flow running' })).toBeTruthy();
+    const both = screen.getByRole('button', { name: 'Track Review, agent and flow running' });
+    expect(both.parentElement?.querySelectorAll('[data-nc-working-kind]')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse area Work' }));
+    const collapsed = screen.getByRole('button', { name: 'Expand area Work', description: 'Agent and flow running' });
+    expect(collapsed.querySelector('[data-nc-working-kind="agent"]')).toBeTruthy();
+  });
+
   it('omits empty shortcut sections completely while keeping Area disclosures visible', () => {
     renderSidebar({ tracks: [track()] });
     expect(screen.queryAllByRole('heading')).toHaveLength(0);

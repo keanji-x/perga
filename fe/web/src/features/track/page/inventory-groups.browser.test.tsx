@@ -195,11 +195,17 @@ it.each([false, true])('left-aligns type icons beside names with removable=%s', 
     const icon = row.querySelector('svg')!.getBoundingClientRect();
     const name = row.querySelector<HTMLElement>('[data-nc-field="title"]')!.getBoundingClientRect();
     expect(icon.width).toBe(14);
-    expect(name.left - icon.right).toBeCloseTo(8, 0);
+    // A 14px glyph is centered in a 16px column, followed by a 6px gutter.
+    expect(name.left - icon.right).toBeCloseTo(7, 0);
   }
-  for (const row of [cardRow, taskRow]) {
-    expect(row.querySelector<HTMLElement>('[data-nc-inventory-metadata]')!.getBoundingClientRect().width).toBeLessThanOrEqual(1);
-    expect(getComputedStyle(row.querySelector('[data-nc-activity]')!).animationName).toBe('none');
+  for (const [row, kind] of [[cardRow, 'agent'], [taskRow, 'flow']] as const) {
+    const metadata = row.querySelector<HTMLElement>('[data-nc-inventory-metadata]')!;
+    expect(metadata.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    expect(getComputedStyle(metadata.querySelector('[data-nc-activity]')!).animationName).toBe('none');
+    const marker = row.querySelector('svg[data-nc-working-kind]')!;
+    expect(marker.getAttribute('data-nc-working-kind')).toBe(kind);
+    expect(marker.parentElement!.getBoundingClientRect().width).toBe(18);
+    expect(marker.getAnimations({ subtree: true })).toHaveLength(kind === 'flow' ? 3 : 1);
   }
   if (removable) {
     await userEvent.hover(cardRow);
@@ -232,8 +238,11 @@ it('keeps inventory activity metadata nonvisual and free of animation', async ()
     if (metadata !== null) expect(metadata.getBoundingClientRect().width).toBeLessThanOrEqual(1);
     else expect(label.getBoundingClientRect().width).toBeGreaterThan(1);
   }
-  expect(document.querySelectorAll('[data-nc-activity="working"]')).toHaveLength(2);
-  for (const marker of document.querySelectorAll('[data-nc-activity]')) expect(getComputedStyle(marker).animationName).toBe('none');
+  const metadata = document.querySelectorAll('[data-nc-inventory-metadata] [data-nc-activity="working"]');
+  expect(metadata).toHaveLength(2);
+  for (const marker of metadata) expect(getComputedStyle(marker).animationName).toBe('none');
+  expect(document.querySelectorAll('[data-nc-module="tasks"] svg[data-nc-working-kind="flow"]')).toHaveLength(1);
+  expect(document.querySelectorAll('[data-nc-module="cards"] svg[data-nc-working-kind="agent"]')).toHaveLength(1);
 });
 
 it('keeps a visible task anchored when rows above it are inserted and removed', async () => {
@@ -270,8 +279,9 @@ it('lists tools directly while keeping kernel attention visible', async () => {
   render(<div style={{ inlineSize: 300 }}><PanelCard>{paintDesktopPanel(makeDesktopPainter({ onOpenCard }), view)}</PanelCard></div>);
   const inventory = document.querySelector<HTMLElement>('[data-nc-module="cards"]')!;
   expect(inventory.querySelectorAll('details')).toHaveLength(0);
-  expect(inventory.textContent).toContain('Needs input');
-  await page.getByRole('button', { name: 'Needs a reply' }).click();
+  const button = page.getByRole('button', { name: 'Needs a reply Execution awaiting input', exact: true });
+  expect(button.element().querySelector('[data-nc-activity="attention"]:not([data-nc-inventory-metadata] *)')).toBeTruthy();
+  await button.click();
   expect(onOpenCard).toHaveBeenCalledWith(worker.id);
 });
 
@@ -337,10 +347,12 @@ it.each(['input', 'failed'] as const)('keeps kernel %s visible alongside a runni
     activity: { cards: { [worker.id]: activity } } });
   render(<PanelCard>{paintDesktopPanel(makeDesktopPainter({}), view)}</PanelCard>);
   const name = document.querySelector('[data-nc-row="busy-worker"]')!;
-  const expected = activity === 'input' ? 'Needs input' : 'Needs repair';
-  const label = [...name.querySelectorAll('span')].find(element => element.textContent === expected);
-  expect(label, 'attention must be in the visible name area, outside clipped metadata').toBeDefined();
-  expect(label!.getBoundingClientRect().width).toBeGreaterThan(1);
+  const expected = activity === 'input' ? 'Execution awaiting input' : 'Execution failed';
+  await expect.element(page.getByRole('button', { name: `Preview ${expected}`, exact: true })).toBeVisible();
+  const marker = name.querySelector('[data-nc-activity]:not([data-nc-inventory-metadata] *)')!;
+  expect(marker.getAttribute('data-nc-activity')).toBe(activity === 'input' ? 'attention' : 'failed');
+  expect(marker.getBoundingClientRect().width).toBe(6);
+  expect(marker.hasAttribute('data-nc-working-kind')).toBe(false);
   expect(name.querySelector('[data-nc-status]')?.textContent).toBe('running');
 });
 

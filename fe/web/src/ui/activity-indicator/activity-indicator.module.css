@@ -13,13 +13,34 @@
   .success { background: var(--success); }
   .neutral { background: var(--text-4); }
 
-  .working {
+  .agent, .flow, .watch {
     display: inline-block;
     flex: none;
+    color: var(--accent);
+  }
+
+  .agent {
     inline-size: var(--activity-arc-size);
     block-size: var(--activity-arc-size);
-    color: var(--accent);
     animation: activity-turn var(--motion-activity-spin) linear infinite;
+  }
+
+  .flow {
+    inline-size: var(--glyph-sm);
+    block-size: var(--activity-arc-size);
+  }
+
+  .flow circle {
+    animation: flow-pulse var(--motion-flow-pulse) ease-in-out infinite;
+  }
+
+  .flow circle:nth-child(2) { animation-delay: 0.22s; }
+  .flow circle:nth-child(3) { animation-delay: 0.44s; }
+
+  .watch {
+    inline-size: calc(var(--glyph-meta) - var(--space-half));
+    block-size: calc(var(--glyph-meta) - var(--space-half));
+    animation: watch-breathe var(--motion-watch-breathe) ease-in-out infinite;
   }
 
   .loading {
@@ -36,7 +57,20 @@
 
   @keyframes activity-turn { to { rotate: 360deg; } }
 
+  @keyframes flow-pulse {
+    0%, 100% { opacity: 0.25; }
+    50% { opacity: 1; }
+  }
+
+  @keyframes watch-breathe {
+    0%, 100% { opacity: 0.34; }
+    50% { opacity: 0.92; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .working, .loading { animation: none; }
+    .agent, .flow circle, .watch, .loading { animation: none; }
+    .flow circle:first-child { opacity: 0.30; }
+    .flow circle:nth-child(2), .watch { opacity: 0.62; }
+    .flow circle:last-child { opacity: 1; }
   }
 }

@@ -79,6 +79,65 @@ describe('workspaceTrackGroups & buildFocusFeed', () => {
     expect(groups.pinned.map((t) => t.id)).toEqual(['t-failed', 't-pinned']);
   });
 
+  it('keeps execution and watches alone out of Focus', () => {
+    const rows = [...tracks,
+      makeTrack('failed', 'a-prod', 'Check', { attention: 'failed' }),
+      makeTrack('agent', 'a-prod', 'Agent', { working: true, agentWorking: true }),
+      makeTrack('flow', 'a-prod', 'Build', { working: true, flowWorking: true }),
+      makeTrack('watch', 'a-prod', 'CI', { flowWaiting: true }),
+    ];
+    const groups = workspaceTrackGroups(rows, areas, isUnread);
+    expect(groups.focus.map(t => t.id)).toEqual(['failed', 't-ask', 't-unread']);
+    expect(groups.running.map(t => t.id)).toEqual(['agent', 'flow']);
+    const mobile = buildFocusFeed({ tracks: rows, areas, isUnread, tab: 'focus', areaId: null, query: '' });
+    expect([...mobile.attention, ...mobile.unread, ...mobile.pinned].map(t => t.id))
+      .toEqual(['t-failed', 'failed', 't-ask', 't-unread', 't-pinned']);
+  });
+
+  it('defers unread Agent and Flow tracks in both Focus feeds until execution ends without hiding receipts', () => {
+    const agent = makeTrack('agent', 'a-prod', 'Agent', { working: true, agentWorking: true });
+    const flow = makeTrack('flow', 'a-prod', 'Build', { working: true, flowWorking: true });
+    const watch = makeTrack('watch', 'a-prod', 'CI', { flowWaiting: true });
+    const rows = [agent, flow, watch];
+    const scope = { areas, isUnread: () => true, areaId: null, query: '' };
+    const groups = workspaceTrackGroups(rows, areas, scope.isUnread);
+    const focus = buildFocusFeed({ ...scope, tracks: rows, tab: 'focus' });
+    expect(groups.focus).toEqual([watch]);
+    expect(focus.unread).toEqual([watch]);
+    expect(focus.counts.focus).toBe(1);
+    expect(groups.unread).toEqual(rows);
+    expect(focus.allUnreadInScope).toEqual(rows);
+    expect(buildFocusFeed({ ...scope, tracks: rows, tab: 'unread' }).unread).toEqual(rows);
+
+    const finished = rows.map(track => ({ ...track, working: false, agentWorking: false, flowWorking: false }));
+    expect(workspaceTrackGroups(finished, areas, scope.isUnread).focus).toEqual(finished);
+    expect(buildFocusFeed({ ...scope, tracks: finished, tab: 'focus' }).unread).toEqual(finished);
+  });
+
+  it.each([
+    { section: 'pinned', pinnedAt: 1, query: '' },
+    { section: 'open', pinnedAt: null, query: 'build' },
+  ] as const)('keeps a working track in Focus $section before and after marking it read', ({ section, pinnedAt, query }) => {
+    const track = makeTrack('flow', 'a-prod', 'Build', { working: true, flowWorking: true, pinnedAt });
+    for (const unread of [true, false]) {
+      const feed = buildFocusFeed({ tracks: [track], areas, isUnread: () => unread, tab: 'focus', areaId: null, query });
+      expect(feed[section]).toEqual([track]);
+      expect(feed.totalShown).toBe(1);
+      expect(feed.counts.unread).toBe(unread ? 1 : 0);
+    }
+  });
+
+  it('keeps working tracks that need repair or input in Focus ahead of unread receipts', () => {
+    const failed = makeTrack('failed', 'a-prod', 'Check', { attention: 'failed', working: true, flowWorking: true });
+    const ask = makeTrack('ask', 'a-prod', 'Review', { attention: 'input', working: true, agentWorking: true });
+    const rows = [ask, failed];
+    const unread = () => true;
+    expect(workspaceTrackGroups(rows, areas, unread).focus).toEqual([failed, ask]);
+    const focus = buildFocusFeed({ tracks: rows, areas, isUnread: unread, tab: 'focus', areaId: null, query: '' });
+    expect(focus.attention).toEqual([failed, ask]);
+    expect(focus.unread).toEqual([]);
+  });
+
   it('preserves a deduplicated Focus stream and all unread tracks for Mark all read', () => {
     const feed = buildFocusFeed({
       tracks, areas, isUnread, tab: 'focus', areaId: null, query: '',

@@ -256,11 +256,11 @@ describe('TrackPage task inventory', () => {
       if (found === undefined) throw new Error(`no row ${id}`);
       return found as HTMLElement;
     };
-    expect(within(row('task:b-impl')).getByText('Working')).toBeTruthy();
+    expect(within(row('task:b-impl')).getByText('Flow running')).toBeTruthy();
     expect(within(row('task:b-doc').querySelector<HTMLElement>('[data-nc-inventory-metadata]')!).getByText('Execution failed')).toBeTruthy();
     expect(row('task:b-impl').querySelector('[data-nc-inventory-metadata] [data-nc-activity="working"]')).not.toBeNull();
-    expect(row('task:b-impl').querySelector('svg[data-nc-activity="working"]')).not.toBeNull();
-    expect(within(row('task:b-impl')).getByText('Working').getAttribute('data-nc-activity')).toBeNull();
+    expect(row('task:b-impl').querySelector('svg[data-nc-activity="working"][data-nc-working-kind="flow"]')).not.toBeNull();
+    expect(within(row('task:b-impl')).getByText('Flow running').getAttribute('data-nc-activity')).toBeNull();
     for (const id of ['tool:quiet', 'task:b-plain']) {
       expect(within(row(id)).queryByText(/^(Working|Needs input|Needs attention|Unread updates)$/)).toBeNull();
     }
@@ -337,7 +337,7 @@ describe('TrackPage task inventory', () => {
       .toEqual(['running', 'pending']);
     expect(inventory!.querySelector('[data-nc-task-status-text=""][title="pending — Track busy"]')).not.toBeNull();
     expect(inventory!.querySelectorAll('[data-nc-row]')).toHaveLength(2);
-    expect(inventory!.querySelector('[data-nc-row="task:b-alpha"] svg[data-nc-activity="working"]')).not.toBeNull();
+    expect(inventory!.querySelector('[data-nc-row="task:b-alpha"] svg[data-nc-activity="working"][data-nc-working-kind="flow"]')).not.toBeNull();
     expect(within(inventory!).queryByText('Running', { exact: true })).toBeNull();
     expect(screen.queryAllByRole('img', { name: /^Status: / })).toEqual([]);
   });
@@ -366,6 +366,18 @@ describe('TrackPage task inventory', () => {
     expect(status?.getAttribute('data-nc-status')).toBe('failed');
     expect(screen.getByRole('button', { name: 'delta' }).getAttribute('aria-description'))
       .toBe('failed — track 9a4c is not a git repository');
+  });
+
+  it('offers a sessionless watch in mobile Tasks even without a task declaration block', () => {
+    const source = { id: 'task:ci', state: 'working', kind: 'task_waiting', label: 'CI', reason: 'Watching',
+      target: { kind: 'task', taskId: 'ci', blockId: 'flow:ci' } } as const;
+    const onRevealActivitySource = vi.fn();
+    const { container } = renderPage({ panel: 'tasks', track: track({ activitySources: [source], flowWaiting: true }),
+      onRevealActivitySource });
+    const mobile = container.querySelector<HTMLElement>('[data-nc-mobile-panel]')!;
+    expect(mobile.querySelector('[data-nc-working-kind="watch"]')).toBeTruthy();
+    within(mobile).getByRole('button', { name: 'CI' }).click();
+    expect(onRevealActivitySource).toHaveBeenCalledWith(source);
   });
 
   it('gives the mobile Task row the same reason, as its control’s description', () => {

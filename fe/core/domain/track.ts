@@ -10,7 +10,8 @@ import { compiledTemplateManifestDtoSchema, overlaysListDtoSchema, terminalDtoSc
 import type { ApiFailure,ApiOperation } from '../api/types.js';
 import { imageMessageBody, type MultipartFile } from '../api/multipart.js';
 import {
-activityStateOf,type ActivityItem,type ActivityState,type AttentionKind,type CardActivity,type TrackActivitySource,
+  activityNameBit, activityStateOf, type ActivityItem, type ActivityState, type AttentionKind,
+  type CardActivity, type TrackActivitySource, type WorkingKind,
 } from './activity.js';
 import { visibleAreas,type Area } from './area.js';
 import { agentSessionDtoToConversation, conversationDisplayTitle } from './conversation.js';
@@ -27,6 +28,9 @@ export type TrackPreviewKind = NonNullable<TrackOverlayItemDto['previewKind']>;
 export type TrackActivity = Readonly<{
   notifiableSessions: readonly NotifiableSessionWatermark[];
   working: boolean;
+  agentWorking: boolean;
+  flowWorking: boolean;
+  flowWaiting: boolean;
   attention: AttentionKind;
   /** Latest finite server timestamp from the overlay/snapshot; used for recent-activity ordering. */
   recentAt: number | null;
@@ -44,6 +48,9 @@ export type TrackActivity = Readonly<{
 export const NEUTRAL_ACTIVITY: TrackActivity = Object.freeze({
   notifiableSessions: Object.freeze([]),
   working: false,
+  agentWorking: false,
+  flowWorking: false,
+  flowWaiting: false,
   attention: 'none',
   recentAt: null,
   previewText: null,
@@ -122,7 +129,7 @@ function finiteOrNull(value: number): number | null {
 const WORKING_SESSION_STATUSES: readonly string[] = Object.freeze(['queued', 'running', 'stopping', 'compacting']);
 
 function isWorkingSessionStatus(status: string): boolean {
-  return WORKING_SESSION_STATUSES.includes(status);
+  return WORKING_SESSION_STATUSES.includes(status.toLowerCase());
 }
 
 /** Shared rule for both Track-level and per-session red indicators. */
@@ -142,6 +149,9 @@ export function trackActivityFromOverlay(item: TrackOverlayItemDto): TrackActivi
   return {
     notifiableSessions: item.notifiableSessions,
     working: item.isWorking,
+    agentWorking: item.isAgentWorking,
+    flowWorking: item.isFlowWorking,
+    flowWaiting: item.isFlowWaiting,
     attention,
     recentAt: finiteOrNull(item.updatedAtMs),
     previewText: item.previewText,
@@ -291,6 +301,28 @@ function countsBySession(ids: Iterable<string>): ReadonlyMap<string, number> {
   return counts;
 }
 
+/** FlowConstants.IsFlowTask also accepts the original block ID on an archived generation. */
+function isFlowNode(task: TaskDto): boolean {
+  const archived = task.archivedAtMs != null && task.taskKey === `@archived:${task.id}` && task.blockId.startsWith('flow:');
+  const context = task.context;
+  return (archived || task.blockId === `flow:${task.taskKey}`)
+    && typeof context === 'object' && context !== null && 'flowNode' in context && context.flowNode === true;
+}
+
+/** TaskDto has no ownsSession field. Mirror Kernel TaskSessionOwnership for active bindings. */
+function ownsActiveSession(task: TaskDto): boolean {
+  if (task.sessionId == null || !(task.status === 'pending' || task.status === 'running' || task.status === 'verifying')) return false;
+  if (!isFlowNode(task)) return true;
+  const context = task.context;
+  const reused = typeof context === 'object' && context !== null && 'reuseSession' in context && context.reuseSession === true;
+  return task.kind !== 'flow_wake' && !reused;
+}
+
+function taskActivityKind(task: TaskDto): 'task_running' | 'task_waiting' | undefined {
+  if (task.kind.toLowerCase() === 'flow_watch') return task.status === 'running' ? 'task_waiting' : undefined;
+  return task.status === 'running' || task.status === 'verifying' ? 'task_running' : undefined;
+}
+
 function snapshotActivitySources(
   snapshot: TrackAggregateSnapshotDto, sessions: readonly AgentSessionDto[], openAsks: readonly AskDto[],
 ): TrackActivitySource[] {
@@ -341,20 +373,24 @@ function snapshotActivitySources(
     covered.add(session.id);
   }
   for (const task of snapshot.tasks) {
-    if (task.status !== 'running' && task.status !== 'verifying') continue;
-    if (task.sessionId != null && covered.has(task.sessionId)) continue;
+    const kind = taskActivityKind(task);
+    if (kind === undefined) continue;
+    // A Flow node has its own report destination even when its Worker appears in Conversations.
+    const hasConversation = task.sessionId != null && covered.has(task.sessionId);
+    if (hasConversation && !isFlowNode(task)) continue;
     const context = task.context;
     const title = typeof context === 'object' && context !== null && 'title' in context && typeof context.title === 'string'
       ? context.title : null;
-    sources.push({ id: `task:${task.id}`, state: 'working', kind: 'task_running',
-      label: title || task.taskKey, reason: task.status === 'verifying' ? 'Verifying' : 'Running task',
-      target: { kind: 'task', taskId: task.id, blockId: task.blockId, sessionId: task.sessionId ?? null } });
+    sources.push({ id: `task:${task.id}`, state: 'working', kind,
+      label: title || task.taskKey, reason: kind === 'task_waiting' ? 'Watching' : task.status === 'verifying' ? 'Verifying' : 'Running task',
+      target: { kind: 'task', taskId: task.id, blockId: task.blockId, sessionId: hasConversation ? null : task.sessionId ?? null } });
   }
   if (snapshot.workspacePreparation === 'pending') {
     sources.push({ id: 'workspace', state: 'working', kind: 'workspace_pending', label: 'Workspace',
       reason: 'Preparing workspace', target: { kind: 'workspace' } });
   }
-  return sources;
+  // Switcher triggers follow source order. Passive watches trail every executing source.
+  return sources.sort((a, b) => Number(a.kind === 'task_waiting') - Number(b.kind === 'task_waiting'));
 }
 
 /** Direct activity projection from a Track aggregate snapshot. */
@@ -370,18 +406,23 @@ export function trackActivityFromSnapshot(snapshot: TrackAggregateSnapshotDto): 
       cards[target.sessionId] ??= state === 'attention' ? 'input' : state;
     }
   }
+  // Approvals can mask a running session in the locator. Read liveness independently.
+  const owned = new Set(snapshot.tasks.filter(ownsActiveSession).map(task => task.sessionId));
+  const running = sessions.filter(session => isWorkingSessionStatus(session.status));
+  const agentWorking = !closed && running.some(session => !owned.has(session.id));
+  const flowWorking = !closed && (snapshot.workspacePreparation === 'pending'
+    || running.some(session => owned.has(session.id))
+    || snapshot.tasks.some(task => taskActivityKind(task) === 'task_running'));
+  const flowWaiting = !closed && snapshot.tasks.some(task => taskActivityKind(task) === 'task_waiting');
   const topState = activitySources[0]?.state;
   return {
     notifiableSessions: sessions
       .filter((s): s is AgentSessionDto & { lastNotifiableTurnAtMs: number } => !snapshot.tasks.some(task => task.sessionId === s.id) && s.lastNotifiableTurnAtMs != null)
       .map(s => ({ sessionId: s.id, lastNotifiableTurnAtMs: s.lastNotifiableTurnAtMs })),
-    // Track-level working matches backend liveness even when a running session is paused on approval.
-    working: !closed && (
-      activitySources.some(source => source.state === 'working')
-      || sessions.some(session => isWorkingSessionStatus(session.status))
-      || snapshot.tasks.some(task => task.status === 'running' || task.status === 'verifying')
-      || snapshot.workspacePreparation === 'pending'
-    ),
+    working: agentWorking || flowWorking,
+    agentWorking,
+    flowWorking,
+    flowWaiting,
     attention: topState === 'failed' ? 'failed' : topState === 'attention' ? 'input' : 'none',
     activitySources,
     recentAt: finiteOrNull(snapshot.track.updatedAtMs),
@@ -608,6 +649,44 @@ export function hasFailed(track: Track): boolean {
 /** The one indicator state for a track on every surface; `unread` is the reader's receipt, the rest is the overlay's. */
 export function trackActivityState(track: Pick<Track, 'working' | 'attention'>, unread: boolean): ActivityState {
   return activityStateOf({ working: isWorking(track), attention: track.attention, unread });
+}
+
+type WorkingFlags = Pick<Track, 'agentWorking' | 'flowWorking' | 'flowWaiting'>;
+
+export function trackWorkingKind(track: WorkingFlags): WorkingKind | undefined {
+  if (track.agentWorking) return 'agent';
+  if (track.flowWorking) return 'flow';
+  return track.flowWaiting ? 'watch' : undefined;
+}
+
+export type TrackIndicator = Readonly<{
+  listActivity: ActivityState;
+  indicatorState: ActivityState;
+  workingKind?: WorkingKind;
+  accessibleBit: string;
+}>;
+
+/** A watch shares the working glyph slot but never promotes quiet ink or displaces unread. */
+export function trackIndicatorOf(
+  track: WorkingFlags & Pick<Track, 'working' | 'attention'>, unread: boolean,
+): TrackIndicator {
+  const listActivity = trackActivityState(track, unread);
+  const indicatorState = listActivity === 'quiet' && track.flowWaiting ? 'working' : listActivity;
+  const workingKind = indicatorState === 'working' ? trackWorkingKind(track) ?? 'agent' : undefined;
+  const accessibleBit = workingKind === 'agent' && track.flowWorking
+    ? 'agent and flow running' : activityNameBit(indicatorState, workingKind);
+  return { listActivity, indicatorState, workingKind, accessibleBit };
+}
+
+/** Fold the independent facts first so a collapsed group follows exactly the row precedence. */
+export function groupTrackIndicator(tracks: readonly Track[], isUnread: (track: Track) => boolean): TrackIndicator {
+  return trackIndicatorOf({
+    attention: tracks.some(hasFailed) ? 'failed' : tracks.some(needsUserAttention) ? 'input' : 'none',
+    working: tracks.some(isWorking),
+    agentWorking: tracks.some(track => track.agentWorking),
+    flowWorking: tracks.some(track => track.flowWorking),
+    flowWaiting: tracks.some(track => track.flowWaiting),
+  }, tracks.some(isUnread));
 }
 
 /** A closed track schedules no new work; only the user reopens it. */

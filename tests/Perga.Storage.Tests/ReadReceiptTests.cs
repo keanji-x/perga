@@ -98,6 +98,41 @@ public sealed class ReadReceiptTests
     }
 
     [Theory]
+    [InlineData("idle", "agent", "running", "worker", false, true, false)]
+    [InlineData("idle", "agent", "pending", "worker", false, true, false)]
+    [InlineData("idle", "command", "running", null, false, true, false)]
+    [InlineData("idle", "command", "verifying", null, false, true, false)]
+    [InlineData("idle", "FLOW_WATCH", "RUNNING", null, false, false, true)]
+    [InlineData("idle", "flow_watch", "done", null, false, false, false)]
+    [InlineData("running", "agent", "running", "lead", true, true, false)]
+    [InlineData("running", "flow_wake", "running", "lead", true, true, false)]
+    [InlineData("running", "command", "running", null, true, true, false)]
+    [InlineData("running", "flow_watch", "running", null, true, false, true)]
+    public async Task OverlaySeparatesAgentFlowAndWatch(string leadStatus, string kind, string status,
+        string? sessionId, bool agent, bool flow, bool waiting)
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack(leadSessionId: "lead");
+        await h.Store.CreateTrackAsync(track, report, null, lead with { Status = leadStatus }, default);
+        if (sessionId == "worker")
+            await h.Store.UpsertSessionAsync(lead with { Id = "worker", IsLead = false, Status = "running" }, null, default);
+        await using var conn = h.OpenRawInspectConnection();
+        await conn.ExecuteAsync("""
+            INSERT INTO tasks(id, track_id, block_id, task_key, kind, goal_or_cmd, status, session_id, owns_session, created_at_ms, updated_at_ms)
+            VALUES ('task', @TrackId, 'flow:step', 'step', @Kind, 'test', @Status, @SessionId, @OwnsSession, 1, 1);
+            """, new { TrackId = track.Id, Kind = kind, Status = status, SessionId = sessionId, OwnsSession = sessionId == "lead" ? 0 : 1 });
+
+        var open = Assert.Single(await h.Store.ListTrackOverlaysAsync());
+        Assert.Equal((agent || flow, agent, flow, waiting),
+            (open.IsWorking, open.IsAgentWorking, open.IsFlowWorking, open.IsFlowWaiting));
+        await h.Store.UpdateTrackAndEmitAsync(track with { ClosedAtMs = 6000 }, null, default);
+        var closed = Assert.Single(await h.Store.ListTrackOverlaysAsync(includeClosed: true));
+        Assert.Equal((false, false, false, false),
+            (closed.IsWorking, closed.IsAgentWorking, closed.IsFlowWorking, closed.IsFlowWaiting));
+    }
+
+    [Theory]
     [InlineData(0, true, false)]
     [InlineData(1, true, false)]
     [InlineData(2, true, false)]
@@ -117,6 +152,7 @@ public sealed class ReadReceiptTests
             new { track.Id, Intent = $"{{\"Phase\":{phase}}}" });
         var overlay = Assert.Single(await h.Store.ListTrackOverlaysAsync());
         Assert.Equal(working, overlay.IsWorking);
+        Assert.Equal((false, working, false), (overlay.IsAgentWorking, overlay.IsFlowWorking, overlay.IsFlowWaiting));
         Assert.Equal(failed, overlay.WorkspaceFailed);
         await h.Store.UpdateTrackAndEmitAsync(track with { ClosedAtMs = 6000 }, null, default);
         var closed = Assert.Single(await h.Store.ListTrackOverlaysAsync(true));
@@ -168,6 +204,7 @@ public sealed class ReadReceiptTests
         var open = Assert.Single(await h.Store.ListTrackOverlaysAsync());
         Assert.Equal(1, open.OpenAskCount);
         Assert.Equal(working, open.IsWorking);
+        Assert.Equal((working, false, false), (open.IsAgentWorking, open.IsFlowWorking, open.IsFlowWaiting));
         Assert.Equal(blocked, open.HasBlockedSession);
         await h.Store.UpdateTrackAndEmitAsync(track with { ClosedAtMs = 6000 }, null, default);
         var closed = Assert.Single(await h.Store.ListTrackOverlaysAsync(true));
