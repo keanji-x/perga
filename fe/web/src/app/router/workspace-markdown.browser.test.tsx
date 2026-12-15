@@ -380,3 +380,43 @@ it('jumps to the last file heading inside a real TrackPage without scrolling the
   await expect.element(page.getByRole('region', { name: 'File docs/README.md' })).not.toBeInTheDocument();
   expect(trackPage.scrollTop).toBe(0);
 });
+
+it('keeps the ancestor Track page stationary when clicking an already-visible heading in a short file', async () => {
+  await page.viewport(1600, 900);
+  const { router } = renderReadmeFixture(README_TRACK_URL);
+
+  await expect.element(page.getByRole('button', { name: 'docs/README.md', exact: true })).toBeVisible();
+  const trackPage = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
+  expect(trackPage.scrollHeight).toBeGreaterThan(trackPage.clientHeight);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await router.navigate({
+    to: '/track/$trackId',
+    params: { trackId: README_TRACK_ID },
+    search: { file: 'docs/../README.md' },
+  });
+  await expect.element(page.getByRole('heading', { name: 'Why Perga?', exact: true })).toBeVisible();
+  const layer = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!;
+  expect(layer.closest('[data-nc-track-page]')).toBe(trackPage);
+  expect(layer.scrollHeight).toBeLessThanOrEqual(layer.clientHeight);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await waitFor(() => {
+    expect(layer.querySelector('nav[aria-label="Outline"]')).not.toBeNull();
+  });
+  const secondDot = layer.querySelector<HTMLButtonElement>('nav[aria-label="Outline"] button[aria-label="Why Perga?"]');
+  expect(secondDot).not.toBeNull();
+  await userEvent.click(secondDot!);
+
+  await waitFor(() => {
+    const target = layer.querySelector<HTMLElement>('[data-nc-arrived]');
+    expect(target?.textContent).toBe('Why Perga?');
+  });
+  await new Promise(resolve => setTimeout(resolve, 250));
+  expect(layer.scrollTop).toBe(0);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('region', { name: 'File docs/../README.md' })).not.toBeInTheDocument();
+  expect(trackPage.scrollTop).toBe(0);
+});

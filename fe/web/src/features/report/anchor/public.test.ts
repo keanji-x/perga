@@ -120,4 +120,33 @@ describe('revealReportAnchor', () => {
     expect(removeAttribute).toHaveBeenCalledWith(ARRIVAL_ATTRIBUTE);
     expect(target?.hasAttribute(ARRIVAL_ATTRIBUTE)).toBe(true);
   });
+
+  it('constrains scoped reveals to the overlay scrollport and never falls back to scrollIntoView', () => {
+    document.body.innerHTML =
+      '<div id="page" style="overflow-y: hidden"><div id="overlay" style="overflow-y: auto">'
+      + '<div id="scope"><article data-nc-report=""><h2 id="md-h-1">Second</h2></article></div>'
+      + '</div></div>';
+    const overlay = document.getElementById('overlay') as HTMLElement;
+    const scope = document.getElementById('scope') as HTMLElement;
+    const target = document.getElementById('md-h-1') as HTMLElement;
+    const scrollTo = vi.fn();
+    overlay.scrollTo = scrollTo;
+    const scrollIntoView = vi.spyOn(target, 'scrollIntoView');
+    vi.spyOn(overlay, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 800));
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 120, 400, 32));
+    Object.defineProperty(overlay, 'clientHeight', { configurable: true, value: 800 });
+    Object.defineProperty(overlay, 'scrollHeight', { configurable: true, value: 800 });
+
+    // Non-overflowing overlay: no scrollTo, no scrollIntoView, arrival still fires.
+    revealReportAnchor('md-h-1', scope, 'auto');
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(target.hasAttribute(ARRIVAL_ATTRIBUTE)).toBe(true);
+
+    // Overflowing overlay: scrolls overlay directly without scrollIntoView.
+    Object.defineProperty(overlay, 'scrollHeight', { configurable: true, value: 1600 });
+    revealReportAnchor('md-h-1', scope, 'auto');
+    expect(scrollTo).toHaveBeenCalledWith({ top: 120, behavior: 'auto' });
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
 });

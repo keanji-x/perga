@@ -1,11 +1,13 @@
 export const ARRIVAL_ATTRIBUTE = 'data-nc-arrived';
 type ArrivalElement = HTMLElement & { __pergaReportArrivalRun?: number };
 
-function nearestScrollContainer(element: HTMLElement, root: Document): HTMLElement | null {
+function nearestScrollContainer(element: HTMLElement, root: Document, requireOverflow = true): HTMLElement | null {
   const view = root.defaultView;
   for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
     const overflow = view?.getComputedStyle(parent).overflowY ?? '';
-    if (/(auto|scroll|overlay)/.test(overflow) && parent.scrollHeight > parent.clientHeight) return parent;
+    if (/(auto|scroll|overlay)/.test(overflow) && (!requireOverflow || parent.scrollHeight > parent.clientHeight)) {
+      return parent;
+    }
   }
   return null;
 }
@@ -81,13 +83,15 @@ export function revealReportAnchor(
   const run = (element.__pergaReportArrivalRun ?? 0) + 1;
   element.__pergaReportArrivalRun = run;
   element.removeAttribute(ARRIVAL_ATTRIBUTE);
-  const scroller = root instanceof Element ? nearestScrollContainer(element, ownerDocument) : null;
-  if (scroller !== null && typeof scroller.scrollTo === 'function') {
-    const scrollMarginTop = Number.parseFloat(ownerDocument.defaultView?.getComputedStyle(element).scrollMarginTop ?? '0') || 0;
-    const targetTop = scroller.scrollTop
-      + (element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop)
-      - scrollMarginTop;
-    scroller.scrollTo({ top: Math.max(0, targetTop), behavior: effectiveBehavior });
+  if (root instanceof Element) {
+    const scroller = nearestScrollContainer(element, ownerDocument, false);
+    if (scroller !== null && scroller.scrollHeight > scroller.clientHeight && typeof scroller.scrollTo === 'function') {
+      const scrollMarginTop = Number.parseFloat(ownerDocument.defaultView?.getComputedStyle(element).scrollMarginTop ?? '0') || 0;
+      const targetTop = scroller.scrollTop
+        + (element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop)
+        - scrollMarginTop;
+      scroller.scrollTo({ top: Math.max(0, targetTop), behavior: effectiveBehavior });
+    }
   } else {
     element.scrollIntoView({ block: 'start', behavior: effectiveBehavior });
   }
