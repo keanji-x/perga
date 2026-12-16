@@ -122,6 +122,7 @@ export type NativeTurnContext = Readonly<{
 }>;
 
 export type ConversationTurn = NativeTurnContext & Readonly<{
+  activitySequence?: number;
   id: string;
   author: TurnAuthor;
   /** Present only for actual canonical Human identity; native user echoes have none. */
@@ -443,6 +444,7 @@ export function isPlannerTurnContext(entry: TranscriptEntry): entry is Conversat
 export type ActivityState = 'running' | 'done' | 'failed';
 
 export type ConversationActivity = Readonly<{
+  activitySequence?: number;
   id: string;
   /** Discriminates against `ConversationTurn` inside one sorted transcript. */
   author: 'activity';

@@ -9,7 +9,7 @@ import type { HarnessLiveReplies, HarnessPhaseTag } from '../../../../core/domai
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { ConversationActivity, TranscriptEntry } from '../../../../core/domain/conversation.ts';
 import {
-  LIVE_REPLY_POLL_MS, sessionActivityItemId, awaitsSettling, liveReplyTurns, reconcileLiveReplies, replyMayStream,
+  LIVE_REPLY_POLL_MS, activityReplies, storedThrough, awaitsSettling, liveReplyTurns, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation, type LiveReplyTranscriptRow,
 } from '../../../../core/domain/conversation-live.ts';
 import { cancelThenInvalidate } from '../events/query-refresh.ts';
@@ -119,10 +119,12 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   );
 
   /* Drawn from the copies the current transcript does not retire, plus any WS delta stream in `sessionLive`. */
-  const wsPersistedInTranscript = useMemo(
-    () => wsLive !== undefined && items.some((item) => item.turnId === wsLive.turnId && item.completed && item.itemId?.startsWith('item-')),
-    [items, wsLive],
-  );
+  const wsPersistedInTranscript = useMemo(() => {
+    if (!wsLive) return false;
+    const last = wsLive.textSegments?.at(-1);
+    return last !== undefined ? last.sequence <= storedThrough(items, wsLive.turnId)
+      : items.some(item => item.turnId === wsLive.turnId && item.completed && item.kind === 'assistant_text' && item.sequence === undefined);
+  }, [items, wsLive]);
   useEffect(() => {
     if (wsLive?.completed === true && wsPersistedInTranscript) {
       void client.removeQueries({ queryKey: sessionLiveKey });
@@ -133,16 +135,16 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     () => {
       let current = copies;
       const recent = activity?.events.filter(event => event.kind === 'session.text_delta') ?? [];
-      const snapshot = activity?.truncated === true ? `…\n${activity.text}` : activity?.text ?? '';
-      const tail = wsLive?.turnId === scope.turnId ? wsLive?.parts?.filter(part => part.sequence > (activity?.sequence ?? 0)) : undefined;
-      const liveText = activity == null || scope.turnId === null ? wsLive?.text ?? '' : snapshot + (tail?.map(part => part.delta).join('') ?? '');
-      const liveTurn = activity == null ? wsLive?.turnId : scope.turnId;
-      if (liveTurn != null && liveText.trim() !== '' && !wsPersistedInTranscript) {
+      const liveTurn = scope.turnId ?? wsLive?.turnId;
+      if (liveTurn != null) {
+        const stream = wsLive?.turnId === liveTurn ? wsLive : undefined;
+        const snapshot = activity?.turnId === liveTurn ? activity : null;
+        const replies = activityReplies(liveTurn, snapshot, stream);
         current = reconcileLiveReplies(current, {
           kind: 'poll',
           reply: {
             turn_id: liveTurn,
-            items: [{ item_id: sessionActivityItemId(liveTurn), text: liveText }],
+            items: replies.filter(reply => reply.sequence !== undefined || !wsPersistedInTranscript),
           },
           atMs: Math.max(wsLive?.updatedAtMs ?? 0, recent.at(-1)?.createdAtMs ?? 0),
           activeTurnId: null,
@@ -155,13 +157,16 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
 
   const wsActivities = useMemo((): readonly ConversationActivity[] => {
     const turnId = scope.turnId ?? wsLive?.turnId;
-    if (turnId == null || (wsLive?.turnId === turnId && (wsPersistedInTranscript || wsLive.completed === true))) return [];
+    if (turnId == null || (wsLive?.turnId === turnId && wsLive.completed === true)) return [];
     const stream = wsLive?.turnId === turnId ? wsLive : undefined;
+    const through = storedThrough(items, turnId);
     const activities: ConversationActivity[] = [];
-    if (stream !== undefined && stream.thinking.trim() !== '' && !items.some((item) => item.turnId === turnId && item.itemId?.startsWith('thinking-'))) {
+    if (stream !== undefined && stream.thinking.trim() !== '' && (stream.thinkingSegment !== undefined
+      ? stream.thinkingSegment > through : !items.some(item => item.turnId === turnId && item.itemId?.startsWith('thinking-')))) {
       const doneThinking = stream.text.trim() !== '' || stream.tools.length > 0;
       activities.push({
         id: `live-thinking-${turnId}`,
+        activitySequence: stream.thinkingSegment,
         author: 'activity',
         verb: doneThinking ? 'Thought' : 'Thinking',
         target: null,
@@ -185,6 +190,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       const useStreamState = prior?.phase !== 'completed' || update.phase === 'completed';
       tools.set(update.callId, {
         ...update,
+        segment: update.segment ?? prior?.segment,
         phase: useStreamState ? update.phase : prior.phase,
         isError: update.isError || prior?.isError === true,
         name: update.name ?? prior?.name ?? null,
@@ -197,6 +203,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       const doneTool = tool.phase === 'completed';
       const stored = storedTools.get(tool.callId);
       if (stored !== undefined && (stored.completed || !doneTool)) continue;
+      if (stored === undefined && tool.segment !== undefined && tool.segment <= through) continue;
       if (stored === undefined && doneTool && pagedOut.has(tool.callId)) continue;
       const id = stored === undefined ? `live-tool-${tool.callId}`
         : stored.threadId !== undefined ? nativeTranscriptEntryId(stored.threadId, tool.callId, 0)
@@ -207,6 +214,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       const content = [input, output].filter(Boolean).join('\n\n');
       activities.push({
         id,
+        activitySequence: tool.segment,
         author: 'activity',
         verb: doneTool ? shape.done : shape.running,
         target: shape.target,
@@ -219,7 +227,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       });
     }
     return activities;
-  }, [items, scope.turnId, activity?.events, wsLive, wsPersistedInTranscript]);
+  }, [items, scope.turnId, activity?.events, wsLive]);
 
   /* Only a read started after this point stands for the phase, however late an earlier one lands.
      The transcript is re-read here so that one always starts; the cancel comes first because the
@@ -252,7 +260,8 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     if (visible !== copies) apply({ kind: 'transcript', items, readStart: transcriptStart });
   }, [apply, copies, items, transcriptStart, visible]);
 
-  return useMemo(() => [...wsActivities, ...liveReplyTurns(visible)], [wsActivities, visible]);
+  return useMemo(() => [...wsActivities, ...liveReplyTurns(visible)]
+    .sort((a, b) => (a.activitySequence ?? 0) - (b.activitySequence ?? 0)), [wsActivities, visible]);
 }
 
 

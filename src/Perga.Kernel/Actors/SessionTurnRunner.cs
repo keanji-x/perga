@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Perga.AgentKit;
 using Perga.Contracts;
@@ -31,9 +30,7 @@ public sealed partial class TrackActor
             public MemoryInjection? Memory { get; set; }
             public bool MemoryNoticePersisted { get; set; }
             public bool Conclusive { get; set; }
-            public StringBuilder Text { get; } = new();
-            public StringBuilder Thinking { get; } = new();
-            public Dictionary<string, string> ToolNames { get; } = new(StringComparer.Ordinal);
+            public Dictionary<string, (string Name, long Sequence)> Tools { get; } = new(StringComparer.Ordinal);
         }
 
         public async Task<SessionTurnDto?> RunAsync(ITurnWorkItem work, CancellationToken ct, bool alreadyAdmitted = false, CancellationToken? startupCancellation = null, Action<int>? compactedEpoch = null)
@@ -272,61 +269,10 @@ public sealed partial class TrackActor
                     outcome.BoundThreadId = tb.NativeThreadId;
                     break;
 
-                case UnifiedAgentEvent.TextDelta td:
-                    await FlushThinkingChunkAsync(active, outcome, now).ConfigureAwait(false);
-                    outcome.Text.Append(td.Delta);
-                    actor.PublishTurnActivity(active,
-                        KernelEventKinds.SessionTextDelta,
-                        JsonHelpers.ToElement(new { sessionId = active.SessionId, turnId = active.TurnDto.Id, delta = td.Delta }),
-                        now);
-                    break;
-
-                case UnifiedAgentEvent.ThinkingDelta thd:
-                    outcome.Thinking.Append(thd.Delta);
-                    actor.PublishTurnActivity(active,
-                        KernelEventKinds.SessionThinkingDelta,
-                        JsonHelpers.ToElement(new { sessionId = active.SessionId, turnId = active.TurnDto.Id, delta = thd.Delta }),
-                        now);
-                    break;
-
-                case UnifiedAgentEvent.ToolCallStarted tcs:
-                    await FlushThinkingChunkAsync(active, outcome, now).ConfigureAwait(false);
-                    outcome.ToolNames[tcs.CallId] = tcs.Name;
-                    object args = tcs.Args;
-                    bool? argsTruncated = null;
-                    if (tcs.Args.GetRawText() is { Length: > ToolPreviewLimit } rawArgs)
-                    {
-                        args = TruncatePreview(rawArgs, ToolPreviewLimit);
-                        argsTruncated = true;
-                    }
-                    actor.PublishTurnActivity(active,
-                        KernelEventKinds.SessionToolProgress,
-                        JsonHelpers.ToElement(new
-                        {
-                            sessionId = active.SessionId, turnId = active.TurnDto.Id, phase = "started",
-                            callId = tcs.CallId, name = tcs.Name, args, truncated = argsTruncated
-                        }),
-                        now);
-                    await RecordActivityAsync(TurnItem(active, "tool_call",
-                        JsonHelpers.ToElement(new { v = 1, callId = tcs.CallId, name = tcs.Name, args = tcs.Args }), now)).ConfigureAwait(false);
-                    break;
-
-                case UnifiedAgentEvent.ToolCallCompleted tcc:
-                    await FlushThinkingChunkAsync(active, outcome, now).ConfigureAwait(false);
-                    outcome.ToolNames.TryGetValue(tcc.CallId, out var name);
-                    var truncateOutput = tcc.Output is { Length: > ToolPreviewLimit };
-                    actor.PublishTurnActivity(active,
-                        KernelEventKinds.SessionToolProgress,
-                        JsonHelpers.ToElement(new
-                        {
-                            sessionId = active.SessionId, turnId = active.TurnDto.Id, phase = "completed",
-                            callId = tcc.CallId, name, isError = tcc.IsError,
-                            output = truncateOutput ? TruncatePreview(tcc.Output, ToolPreviewLimit) : tcc.Output,
-                            truncated = truncateOutput ? (bool?)true : null
-                        }),
-                        now);
-                    await RecordActivityAsync(TurnItem(active, "tool_result",
-                        JsonHelpers.ToElement(new { v = 1, callId = tcc.CallId, output = tcc.Output, isError = tcc.IsError }), now)).ConfigureAwait(false);
+                case UnifiedAgentEvent.TextDelta or UnifiedAgentEvent.ThinkingDelta or
+                     UnifiedAgentEvent.ToolCallStarted or UnifiedAgentEvent.ToolCallCompleted:
+                    await actor.EnqueueAsync(_ => RecordOutputCoreAsync(active, outcome, evt, now), CancellationToken.None)
+                        .ConfigureAwait(false);
                     break;
 
                 case UnifiedAgentEvent.ApprovalRequested approval:
@@ -407,14 +353,83 @@ public sealed partial class TrackActor
             }, actor._actorShutdownCts.Token).ConfigureAwait(false);
         }
 
-        private async Task FlushThinkingChunkAsync(ActiveTurnState active, TurnOutcome outcome, long now)
+        // Share the mailbox with steer settlement, including the decision to close
+        // the preceding message. A late result belongs to its existing tool row.
+        private async Task RecordOutputCoreAsync(ActiveTurnState active, TurnOutcome outcome, UnifiedAgentEvent evt, long now)
         {
-            if (outcome.Thinking.Length == 0)
-                return;
-            var chunk = outcome.Thinking.ToString();
-            outcome.Thinking.Clear();
-            await RecordActivityAsync(TurnItem(active, "thinking", JsonHelpers.ToElement(new { v = 1, text = chunk }), now))
-                .ConfigureAwait(false);
+            switch (evt)
+            {
+                case UnifiedAgentEvent.TextDelta text:
+                    await AppendChunkCoreAsync(active, "assistant_text", text.Delta, now, text.MessageId, text.Phase)
+                        .ConfigureAwait(false);
+                    break;
+                case UnifiedAgentEvent.ThinkingDelta thinking:
+                    await AppendChunkCoreAsync(active, "thinking", thinking.Delta, now).ConfigureAwait(false);
+                    break;
+                case UnifiedAgentEvent.ToolCallStarted tcs:
+                    var sequence = active.Activity.NextSequence;
+                    outcome.Tools[tcs.CallId] = (tcs.Name, sequence);
+                    object args = tcs.Args;
+                    bool? argsTruncated = null;
+                    if (tcs.Args.GetRawText() is { Length: > ToolPreviewLimit } rawArgs)
+                    {
+                        args = TruncatePreview(rawArgs, ToolPreviewLimit);
+                        argsTruncated = true;
+                    }
+                    actor.PublishTurnActivity(active,
+                        KernelEventKinds.SessionToolProgress,
+                        JsonHelpers.ToElement(new
+                        {
+                            sessionId = active.SessionId, turnId = active.TurnDto.Id, phase = "started", segment = sequence,
+                            callId = tcs.CallId, name = tcs.Name, args, truncated = argsTruncated
+                        }),
+                        now);
+                    await FlushChunkCoreAsync(active, TurnItem(active, "tool_call",
+                        JsonHelpers.ToElement(new { v = 1, sequence, callId = tcs.CallId, name = tcs.Name, args = tcs.Args }), now)).ConfigureAwait(false);
+                    break;
+
+                case UnifiedAgentEvent.ToolCallCompleted tcc:
+                    outcome.Tools.TryGetValue(tcc.CallId, out var tool);
+                    var name = tool.Name;
+                    var truncateOutput = tcc.Output is { Length: > ToolPreviewLimit };
+                    actor.PublishTurnActivity(active,
+                        KernelEventKinds.SessionToolProgress,
+                        JsonHelpers.ToElement(new
+                        {
+                            sessionId = active.SessionId, turnId = active.TurnDto.Id, phase = "completed",
+                            segment = tool.Sequence == 0 ? (long?)null : tool.Sequence,
+                            callId = tcc.CallId, name, isError = tcc.IsError,
+                            output = truncateOutput ? TruncatePreview(tcc.Output, ToolPreviewLimit) : tcc.Output,
+                            truncated = truncateOutput ? (bool?)true : null
+                        }),
+                        now);
+                    await RecordActivityAsync(TurnItem(active, "tool_result",
+                        JsonHelpers.ToElement(new { v = 1, callId = tcc.CallId, output = tcc.Output, isError = tcc.IsError }), now)).ConfigureAwait(false);
+                    break;
+            }
+        }
+
+        private async Task AppendChunkCoreAsync(ActiveTurnState active, string kind, string delta, long now,
+            string? messageId = null, string? phase = null)
+        {
+            if (delta.Length == 0) return;
+            var activity = active.Activity;
+            if (activity.Pending is { } previous && (previous.Kind != kind || previous.MessageId != messageId))
+                await FlushChunkCoreAsync(active).ConfigureAwait(false);
+            var chunk = activity.Pending ??= new TranscriptChunk(kind, activity.NextSequence, now, messageId, phase);
+            chunk.Text.Append(delta);
+            actor.PublishTurnActivity(active,
+                kind == "thinking" ? KernelEventKinds.SessionThinkingDelta : KernelEventKinds.SessionTextDelta,
+                JsonHelpers.ToElement(new { sessionId = active.SessionId, turnId = active.TurnDto.Id, delta, segment = chunk.Sequence }), now);
+        }
+
+        private async Task FlushChunkCoreAsync(ActiveTurnState active, SessionItemDto? next = null)
+        {
+            var items = new List<SessionItemDto>(2);
+            if (active.Activity.Pending is { } chunk) items.Add(chunk.Item(active));
+            if (next is not null) items.Add(next);
+            await actor._store.AppendSessionItemsAsync(active.SessionId, items, CancellationToken.None).ConfigureAwait(false);
+            active.Activity.Pending = null;
         }
 
         private Task RecordActivityAsync(SessionItemDto item) =>
@@ -423,14 +438,11 @@ public sealed partial class TrackActor
         private static SessionItemDto TurnItem(ActiveTurnState active, string kind, JsonElement payload, long now) =>
             new(Id: 0, SessionId: active.SessionId, TurnId: active.TurnDto.Id, Kind: kind, Payload: payload, CreatedAtMs: now);
 
-        // Items stored with the settled turn: unflushed thinking, the assistant text and any failure outcome.
+        // Only the open chunk remains to be stored with the outcome.
         private static List<SessionItemDto> BuildFinalItems(ActiveTurnState active, TurnOutcome outcome, long now)
         {
             var items = new List<SessionItemDto>();
-            if (outcome.Thinking.Length > 0)
-                items.Add(TurnItem(active, "thinking", JsonHelpers.ToElement(new { v = 1, text = outcome.Thinking.ToString() }), now));
-            if (outcome.Text.Length > 0)
-                items.Add(TurnItem(active, "assistant_text", JsonHelpers.ToElement(new { v = 1, text = outcome.Text.ToString() }), now));
+            if (active.Activity.Pending is { } chunk) items.Add(chunk.Item(active));
             if (outcome.Status is "failed" or "interrupted")
                 items.Add(TurnItem(active, "turn_outcome", JsonHelpers.ToElement(new
                 {
@@ -448,7 +460,6 @@ public sealed partial class TrackActor
         {
             var active = start.Active;
             var endNow = actor.NowMs();
-            var items = BuildFinalItems(active, outcome, endNow);
             (SessionTurnDto? Turn, bool ShouldAutoCompact) settled = default;
 
             if (active.Interrupted && active.CloseRuntimeOnStop)
@@ -467,7 +478,7 @@ public sealed partial class TrackActor
 
             async Task<SessionTurnDto> SettleAsync()
             {
-                var result = await actor.EnqueueAsync(_ => SettleCoreAsync(work, start, prompt, outcome, items, endNow),
+                var result = await actor.EnqueueAsync(_ => SettleCoreAsync(work, start, prompt, outcome, endNow),
                     CancellationToken.None).ConfigureAwait(false);
                 settled = result;
                 return result.Turn;
@@ -479,7 +490,7 @@ public sealed partial class TrackActor
         }
 
         private async Task<(SessionTurnDto Turn, bool ShouldAutoCompact)> SettleCoreAsync(ITurnWorkItem work, TurnStart start,
-            string prompt, TurnOutcome outcome, IReadOnlyList<SessionItemDto> items, long endNow)
+            string prompt, TurnOutcome outcome, long endNow)
         {
             var active = start.Active;
             var sessionId = active.SessionId;
@@ -513,8 +524,10 @@ public sealed partial class TrackActor
                 CompletedAtMs = outcome.Status == "unknown" ? null : endNow
             };
 
+            var items = BuildFinalItems(active, outcome, endNow);
             await work.PersistSettlementCoreAsync(outcome.Delivered, outcome.RejectedBeforePrompt, completedTurn, items, updatedSession)
                 .ConfigureAwait(false);
+            active.Activity.Pending = null;
             if (completedTurn.Status == "completed" && start.ReportState is { } reportState)
                 actor.RecordCompletedLeadTurnCore(reportState);
 

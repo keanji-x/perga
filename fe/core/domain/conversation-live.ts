@@ -4,8 +4,8 @@
 // be briefly absent: on Codex's systemError branch the phase turns `wedged` before the partial row
 // is stored, so the copy can retire a moment before that row arrives.
 
-import type { ConversationLiveReplies, HarnessLiveReplies, HarnessPhaseTag } from './presentation-types.js';
-import { sessionItemsPageDtoSchema } from '../api/perga-v1.js';
+import type { ConversationLiveReplies, HarnessLiveReplies, HarnessLiveReply, HarnessPhaseTag } from './presentation-types.js';
+import { sessionItemsPageDtoSchema, type SessionActivity } from '../api/perga-v1.js';
 import type { ApiOperation } from '../api/types.js';
 import type { ConversationTurn } from './conversation.js';
 
@@ -17,9 +17,32 @@ export function replyMayStream(phase: HarnessPhaseTag | null): boolean {
   return phase === 'issuing_turn' || phase === 'turn_running' || phase === 'issuing_interrupt';
 }
 
-/** Snapshot reads and streamed text share one display identity for the active turn. */
-export function sessionActivityItemId(turnId: string): string {
-  return `ws-${turnId}`;
+type TextSnapshot = { text: string; textSegments?: readonly { sequence: number; length: number }[] | null; truncated?: boolean };
+type StreamedText = TextSnapshot & { parts?: readonly { sequence: number; delta: string; segment?: number }[] };
+
+/** Server spans and WS deltas use the sequence of the first event of the message.
+ * Keep the snapshot prefix even after its events have left the recent-event window. */
+export function activityReplies(turnId: string, activity: SessionActivity | null | undefined, stream?: StreamedText): HarnessLiveReply[] {
+  const snapshot = activity ?? stream;
+  if (!snapshot) return [];
+  const items: HarnessLiveReply[] = [];
+  const append = (text: string, sequence?: number) => {
+    const previous = items.at(-1);
+    if (previous && previous.sequence === sequence) previous.text += text;
+    else items.push({ item_id: sequence === undefined ? `ws-${turnId}` : `ws-${turnId}-${sequence}`, text, sequence });
+  };
+  if (snapshot.textSegments != null) {
+    let offset = 0;
+    for (const { length, sequence } of snapshot.textSegments) {
+      append(snapshot.text.slice(offset, offset + length), sequence);
+      offset += length;
+    }
+  } else if (snapshot.text !== '') append(snapshot.text);
+  if (snapshot.truncated && items.length) items[0].text = `…\n${items[0].text}`;
+  if (activity) for (const part of stream?.parts ?? []) {
+    if (part.sequence > activity.sequence) append(part.delta, part.segment);
+  }
+  return items;
 }
 
 export function conversationLiveOperation(cardId: string): ApiOperation<ConversationLiveReplies> {
@@ -30,17 +53,23 @@ export function conversationLiveOperation(cardId: string): ApiOperation<Conversa
       contract: 'conversation_v1',
       turn: page.activity?.turnId == null ? null : {
         thread_id: page.session.nativeThreadId || `epoch-${page.session.epoch}`, turn_id: page.activity.turnId,
-        items: [{ item_id: sessionActivityItemId(page.activity.turnId), text: page.activity.text }],
+        items: activityReplies(page.activity.turnId, page.activity),
       },
     })),
   };
 }
 
 /** A transcript row, as far as retiring a copy reads it. */
-export type LiveReplyTranscriptRow = Readonly<{ completed: boolean; itemId: string | null; threadId?: string; turnId?: string | null; kind?: string }>;
+export type LiveReplyTranscriptRow = Readonly<{ completed: boolean; itemId: string | null; threadId?: string; turnId?: string | null; kind?: string; sequence?: number }>;
+
+/** A durable row also covers any earlier segments paged out of the current window. */
+export function storedThrough(items: readonly LiveReplyTranscriptRow[], turnId: string): number {
+  return items.reduce((last, item) => item.turnId === turnId ? Math.max(last, item.sequence ?? 0) : last, 0);
+}
 
 /** The client's copy of one streamed reply, item `itemId` of turn `turnId`. */
 export type LiveReplyCopy = Readonly<{
+  sequence?: number;
   turnId: string;
   nativeThreadId:string|null;
   itemId: string;
@@ -95,7 +124,9 @@ export function reconcileLiveReplies(
     }
     case 'transcript': {
       const stored = storedItemIds(observation.items);
-      const kept = copies.filter((copy) => !(copy.nativeThreadId === null ? stored.has(copy.itemId)
+      const through = copies.length === 0 ? 0 : storedThrough(observation.items, copies[0].turnId);
+      const kept = copies.filter((copy) => (copy.sequence === undefined || copy.sequence > through)
+        && !(copy.nativeThreadId === null ? stored.has(copy.itemId)
         : observation.items.some(item=>item.completed && item.itemId === copy.itemId
           && item.threadId === copy.nativeThreadId && item.turnId === copy.turnId))
         && (copy.settledAt === null || observation.readStart <= copy.settledAt));
@@ -130,7 +161,7 @@ function withPoll(
     const index = next.findIndex((copy) => copy.itemId === item.item_id);
     const held = next[index];
     if (held === undefined) {
-      next.push({ turnId, nativeThreadId, itemId: item.item_id, text: item.text, atMs, settledAt: null });
+      next.push({ turnId, nativeThreadId, itemId: item.item_id, text: item.text, sequence: item.sequence, atMs, settledAt: null });
       changed = true;
     } else if (item.text.length > held.text.length) {
       next[index] = { ...held, text: item.text };
@@ -151,6 +182,7 @@ export function liveReplyTurns(copies: readonly LiveReplyCopy[]): readonly Conve
     /* Trimmed as the stored reply is, so the text does not move when the row replaces it. */
     const text = copy.text.trim();
     return text === '' ? [] : [{ id: copy.nativeThreadId === null ? `live-${copy.turnId}-${copy.itemId}` : `live-native:${encodeURIComponent(JSON.stringify([copy.nativeThreadId,copy.turnId,copy.itemId]))}`, author: 'agent' as const, text, atMs: copy.atMs,
+      ...(copy.sequence === undefined ? {} : { activitySequence: copy.sequence }),
       ...(copy.nativeThreadId === null ? {} : { nativeTurn: { threadId: copy.nativeThreadId, turnId: copy.turnId } }),
     }];
   });

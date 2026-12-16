@@ -300,7 +300,7 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
     if (turn.author === 'turn') return turn.imported === true ? <HistoricalOutcomeNotice key={turn.id} outcome={turn} /> : null;
     return (
       <MessageEntry key={turn.id} mobile={compactViewport} atMs={turn.atMs} timestampFormatter={turn.author === 'agent' ? compactClock : null} id={turn.id} entryKey={key} author={turn.author} human={turn.human} imported={turn.imported === true} text={turn.text}
-        attachments={turn.attachments} deliveryError={turn.deliveryError} messageStatus={turn.messageStatus} opens={opensExchange(turns, index)}
+        attachments={turn.attachments} deliveryError={turn.deliveryError} messageStatus={turn.messageStatus} supplemental={turn.supplemental} opens={opensExchange(turns, index)}
         gapLabel={opensAfterGap(turns, index) && index > 0 ? clockTime(gapClock, turn.atMs) : null}
         queued={isQueuedConversationTurn(turn)} edited={edited.has(turn.id)} replacement={turn.id === replacement}
         density={density} imageFiles={imageFiles} renderLink={renderLink} renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} copyText={copyText} />

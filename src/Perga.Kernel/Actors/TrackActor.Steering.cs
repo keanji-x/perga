@@ -53,24 +53,34 @@ public sealed partial class TrackActor
             string result;
             try
             {
+                // Commit the visible prefix and the supplement with the same delivery
+                // receipt. On rollback the prefix stays open for normal settlement.
+                _scheduler.TryGetActive(message.SessionId, out var active);
+                var items = new List<SessionItemDto>(2);
+                if (outcome == "delivered")
+                {
+                    if (active?.TurnDto.Id == turnId && active.Activity.Pending is { } pending)
+                        items.Add(pending.Item(active));
+                    items.Add(CreateSteeredItem(message, turnId));
+                }
                 if (!queued)
-                    result = (await SettleSteerCoreAsync(message, outcome, ct).ConfigureAwait(false)).Delivery;
+                    result = (await SettleSteerCoreAsync(message, outcome, items, ct).ConfigureAwait(false)).Delivery;
                 else
                 {
                     // Only an open (non-frozen) session can take back a declined message for a later turn.
                     if (outcome is "queued" or "rejected" && _taskCoordinator.IsSessionFrozenForDispatchCore(RequireSessionCore(message.SessionId)))
                         outcome = "interrupted";
-                    var item = outcome == "delivered" ? CreateSteeredItem(message, turnId) : null;
                     try
                     {
-                        result = await Messages.SettleQueuedSteerAsync(message, turnId, outcome, item, ct).ConfigureAwait(false);
+                        result = await Messages.SettleQueuedSteerAsync(message, turnId, outcome, items, ct).ConfigureAwait(false);
                     }
-                    catch (Exception) when (item is not null && !ct.IsCancellationRequested)
+                    catch (Exception) when (items.Count != 0 && !ct.IsCancellationRequested)
                     {
-                        result = await Messages.SettleQueuedSteerAsync(message, turnId, "unknown", null, ct).ConfigureAwait(false);
+                        result = await Messages.SettleQueuedSteerAsync(message, turnId, "unknown", [], ct).ConfigureAwait(false);
                     }
                     NotifyQueueChangedCore(message.SessionId);
                 }
+                if (result == "delivered" && active?.TurnDto.Id == turnId) active.Activity.Pending = null;
             }
             finally
             {
@@ -88,17 +98,17 @@ public sealed partial class TrackActor
         new(0, message.SessionId, turnId, "user",
             JsonHelpers.ToElement(new { v = 1, content = message.Content, triggerKind = "user", inputId = message.Id, steered = true }), NowMs());
 
-    private async Task<SessionMessage> SettleSteerCoreAsync(SessionMessage message, string outcome, CancellationToken ct)
+    private async Task<SessionMessage> SettleSteerCoreAsync(SessionMessage message, string outcome,
+        IReadOnlyList<SessionItemDto> items, CancellationToken ct)
     {
         var settled = message with { Delivery = outcome, DeliveredTurnId = outcome == "delivered" ? message.TargetTurnId : null };
         if (_store.SessionMessages is null) return settled;
         bool saved;
         if (outcome == "delivered")
         {
-            var item = CreateSteeredItem(message, message.TargetTurnId!);
             try
             {
-                saved = await Messages.DeliverSteerAsync(settled, item, ct).ConfigureAwait(false);
+                saved = await Messages.DeliverSteerAsync(settled, items, ct).ConfigureAwait(false);
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {

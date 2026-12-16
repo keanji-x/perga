@@ -216,6 +216,7 @@ internal static class KernelMcpReadProjections
         return activity with
         {
             Text = text,
+            TextSegments = null,
             Events = activity.Events.Where(evt => evt.Kind is not
                 (KernelEventKinds.SessionTextDelta or KernelEventKinds.SessionThinkingDelta)).ToArray()
         };

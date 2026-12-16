@@ -89,7 +89,7 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
         }, ct);
 
     Task<string> ISessionMessageStore.SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome,
-        SessionItemDto? item, CancellationToken ct) =>
+        IReadOnlyList<SessionItemDto> items, CancellationToken ct) =>
         _context.Writer.EnqueueAsync(async (conn, tx, innerCt) =>
         {
             var previous = await ReadQueuedSteerAsync(conn, tx, message, turnId, innerCt).ConfigureAwait(false);
@@ -105,27 +105,27 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
                     WHERE session_id = @SessionId AND id = @Id);
                 """, new { message.SessionId, message.Id, Outcome = outcome, TurnId = turnId },
                 tx, cancellationToken: innerCt)).ConfigureAwait(false));
-            if (item is not null)
-                await AppendSteeredItemAsync(conn, tx, message, item, innerCt).ConfigureAwait(false);
+            if (items.Count != 0)
+                await AppendSteeredItemsAsync(conn, tx, message, items, innerCt).ConfigureAwait(false);
             return outcome;
         }, ct);
 
-    Task<bool> ISessionMessageStore.DeliverSteerAsync(SessionMessage message, SessionItemDto item, CancellationToken ct) =>
+    Task<bool> ISessionMessageStore.DeliverSteerAsync(SessionMessage message, IReadOnlyList<SessionItemDto> items, CancellationToken ct) =>
         _context.Writer.EnqueueAsync(async (conn, tx, innerCt) =>
         {
             if (!await SessionMessageSql.TransitionMessageAsync(conn, tx, message, "dispatching", innerCt).ConfigureAwait(false)) return false;
-            await AppendSteeredItemAsync(conn, tx, message, item, innerCt).ConfigureAwait(false);
+            await AppendSteeredItemsAsync(conn, tx, message, items, innerCt).ConfigureAwait(false);
             return true;
         }, ct);
 
-    private async Task AppendSteeredItemAsync(SqliteConnection conn, SqliteTransaction tx, SessionMessage message,
-        SessionItemDto item, CancellationToken ct)
+    private async Task AppendSteeredItemsAsync(SqliteConnection conn, SqliteTransaction tx, SessionMessage message,
+        IReadOnlyList<SessionItemDto> items, CancellationToken ct)
     {
         var trackId = await conn.ExecuteScalarAsync<string>(new CommandDefinition(
             "SELECT track_id FROM agent_sessions WHERE id = @SessionId;", new { message.SessionId },
             tx, cancellationToken: ct)).ConfigureAwait(false);
         var ordinal = await SessionMessageSql.ReadMessageOrdinalAsync(conn, tx, message, ct).ConfigureAwait(false);
-        await _sessionRepository.InsertSessionItemsAsync(conn, tx, trackId, [item], ct, ordinal).ConfigureAwait(false);
+        await _sessionRepository.InsertSessionItemsAsync(conn, tx, trackId, items, ct, ordinal).ConfigureAwait(false);
     }
 
     async Task<IReadOnlyList<SessionMessage>> ISessionMessageStore.ListQueueAsync(string sessionId, CancellationToken ct)

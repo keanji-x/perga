@@ -7,6 +7,9 @@ import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { fixtureSession } from './session-contract-fixture.ts';
 import { sessionItem, sessionPage, sessionTurn } from './conversation-session-data.ts';
 import { queryKeys } from '../providers/query-keys.ts';
+import { decodeEventFrame } from '../../../../core/events/protocol.ts';
+import { initialEventState, reduceEventFrame } from '../../../../core/events/reducer.ts';
+import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 
 const SESSION = 'daily-planner';
 function setup(initial: SessionItemsPageDto) {
@@ -54,6 +57,68 @@ it('refreshes stored reply text without appending a duplicate', async () => {
   await screen.findByText('Updated answer');
   expect(screen.queryByText('Stored answer')).toBeNull();
   expect(historyTexts()).toEqual(['question', 'Updated answer']);
+});
+
+it('keeps earlier progress above a steer and retires only the matching live message', async () => {
+  const makePage = (finished: boolean) => ({
+    ...runningPage(),
+    items: [
+      { ...sessionItem(SESSION, 1, 'Check files', 'user'), messageStatus: 'processing' as const },
+      { ...sessionItem(SESSION, 2, 'Checking files'), payload: { text: 'Checking files', sequence: 1 } },
+      { ...sessionItem(SESSION, 3, 'Add tests', 'user'), messageStatus: 'processing' as const,
+        payload: { content: 'Add tests', inputId: 'input-3', steered: true } },
+      ...(finished ? [{ ...sessionItem(SESSION, 4, 'Including tests'), payload: { text: 'Including tests', sequence: 2 } }] : []),
+    ],
+    activity: { turnId: 'turn-1', sequence: 2, reset: false, truncated: false, events: [],
+      text: 'Checking filesIncluding tests', textSegments: [{ sequence: 1, length: 14 }, { sequence: 2, length: 15 }] },
+  });
+  const fixture = setup(makePage(false));
+  await open();
+  await screen.findByText('Add tests');
+  const order = ['Check files', 'Checking files', 'Add tests', 'Including tests'];
+  await waitFor(() => expect(historyTexts()).toEqual(order));
+  expect(screen.getByText('Steer')).toBeTruthy();
+  expect(screen.queryByText('Processing')).toBeNull();
+  fixture.page(makePage(true));
+  await fixture.refresh();
+  expect(historyTexts()).toEqual(order);
+});
+
+it('joins WebSocket deltas to the right snapshot segment and updates a tool above the steer', async () => {
+  const page = {
+    ...runningPage(),
+    items: [
+      sessionItem(SESSION, 1, 'Start', 'user'),
+      { ...sessionItem(SESSION, 2, 'First'), payload: { sequence: 1, text: 'First' } },
+      { ...sessionItem(SESSION, 3, '', 'tool_call'), payload: { sequence: 2, name: REPORT_READ_TOOLS[0], callId: 'x' } },
+      { ...sessionItem(SESSION, 4, '', 'user'), payload: { inputId: 'b', content: 'Also review', steered: true } },
+    ],
+    activity: { turnId: 'turn-1', sequence: 3, reset: false, truncated: false, events: [],
+      text: 'FirstNext', textSegments: [{ sequence: 1, length: 5 }, { sequence: 3, length: 4 }] },
+  };
+  const fixture = setup(page);
+  const emit = (kind: string, sequence: number, segment: number, payload: object) => {
+    const frame = decodeEventFrame({ kind, eventId: null, trackId: 'daily', createdAtMs: sequence,
+      payload: { sessionId: SESSION, turnId: 'turn-1', sequence, segment, ...payload } });
+    if (frame.status !== 'ready') throw new Error('Expected decoded stream event');
+    applyEventEffects(fixture.client, reduceEventFrame(initialEventState(3, 42), frame.frame).effects);
+  };
+  await open();
+  await screen.findByText('Next');
+  act(() => {
+    emit('session.text_delta', 1, 1, { delta: 'First' });
+    emit('session.text_delta', 3, 3, { delta: 'Next' });
+    emit('session.tool_progress', 4, 2, { phase: 'completed', callId: 'x', name: REPORT_READ_TOOLS[0] });
+    emit('session.text_delta', 5, 3, { delta: ' step' });
+    emit('session.text_delta', 5, 3, { delta: ' step' });
+    emit('session.tool_progress', 6, 6, { phase: 'started', callId: 'y', name: REPORT_READ_TOOLS[0] });
+    emit('session.text_delta', 7, 7, { delta: 'Last' });
+  });
+  await screen.findByText('Last');
+  expect(historyTexts()).toEqual(['Start', 'First', 'Also review', 'Next step', 'Last']);
+  const entries = [...document.querySelectorAll('[data-nc-thread] [data-nc-entry]')].map(el => el.textContent);
+  expect(entries).toEqual(['Start', 'First', 'Read report', 'Also review', 'Next step', 'Reading report', 'Last']
+    .map(text => expect.stringContaining(text)));
 });
 
 it('uses the persisted tool wording and target and announces a truncated live failure', async () => {

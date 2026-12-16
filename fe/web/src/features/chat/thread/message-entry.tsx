@@ -26,6 +26,7 @@ type MessageEntryProps = Readonly<{
   density?: ProseDensity;
   deliveryError?: string | undefined;
   messageStatus?: ConversationTurn['messageStatus'];
+  supplemental?: boolean;
   attachments: ConversationTurn['attachments'];
   opens: boolean;
   gapLabel: string | null;
@@ -39,7 +40,7 @@ type MessageEntryProps = Readonly<{
   copyText: ((text: string) => Promise<void>) | undefined;
 }>;
 
-export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, attachments,
+export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, supplemental, attachments,
   opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText,
 }: MessageEntryProps) {
   return (
@@ -54,7 +55,8 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
       )}
       {author !== 'agent' ? (
         <>
-          {(text !== '' || !attachments?.length) && <OutgoingMessage speaker={author} text={text} mobile={mobile} queued={queued} edited={edited} replacement={replacement} renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} />}
+          {supplemental && <p className={`${styles.queuedNote} ${styles.steerLabel}`}>Steer</p>}
+          {(text !== '' || !attachments?.length) && <OutgoingMessage speaker={author} text={text} mobile={mobile} queued={queued} edited={edited} replacement={replacement} supplemental={supplemental} renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} />}
           {/* Attribution follows the bubble so a real source handoff preserves its position. */}
           {imported && <p className={styles.queuedNote}>Imported history · Unknown author</p>}
           {!imported && author !== 'you' && <p className={styles.queuedNote}>{author === 'human' ? human?.displayName : 'Unknown author'}</p>}
@@ -70,7 +72,7 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
               <span role="status">{deliveryError}</span>
               {copyText !== undefined && <InputCopy id={id} text={text} copyText={copyText} />}
             </div>
-          ) : messageStatus !== undefined && messageStatus !== 'completed' && (
+          ) : messageStatus !== undefined && messageStatus !== 'completed' && messageStatus !== 'processing' && (
             <p className={styles.queuedNote} role="status">{messageStatusLabel(messageStatus)}</p>
           )}
           {replacement && <p className={styles.queuedNote}>Replaces the marked message above</p>}

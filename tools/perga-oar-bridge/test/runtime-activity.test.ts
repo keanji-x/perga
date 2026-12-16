@@ -61,9 +61,14 @@ test("runtime tasks and idle activity are forwarded outside prompts and status t
       { kind: "task_updated", taskId: "task", description: "progress", status: "running" },
       { kind: "task_ended", taskId: "task", status: "completed", outputFile: "/tmp/output", summary: "done" },
     ] });
+    kernel.frame({ type: "text", native: {}, events: [
+      { kind: "text_delta", text: "Progress", messageId: "msg-a", phase: "commentary" },
+    ] });
     for (let index = 0; index < 20; index++)
       kernel.frame({ type: "text", native: {}, events: [{ kind: "text_delta", text: "tick" }] });
     const events = messages.filter(message => message.method === "oar/event").map(message => message.params as Record<string, unknown>);
+    assert.deepEqual(events.find(event => event.kind === "text_delta" && event.delta === "Progress"),
+      { kind: "text_delta", delta: "Progress", messageId: "msg-a", phase: "commentary" });
     assert.ok(events.some(event => event.kind === "task_started" && event.taskId === "startup"));
     assert.deepEqual(events.filter(event => event.taskId === "task").map(event => event.kind),
       ["task_started", "task_updated", "task_ended"]);

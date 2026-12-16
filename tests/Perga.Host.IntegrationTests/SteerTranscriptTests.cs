@@ -1,0 +1,116 @@
+using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Dapper;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Perga.AgentKit;
+using Perga.Contracts;
+using Perga.Host.IntegrationTests.Fixtures;
+using Perga.Host.Serialization;
+using Perga.Kernel;
+
+namespace Perga.Host.IntegrationTests;
+
+public sealed class SteerTranscriptTests
+{
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SteerPreservesProgressAcrossALateToolResult(bool fromQueue, bool rollback)
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-steer-");
+        try
+        {
+            string session, turn;
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+                (session, turn) = await RunAsync(host, fromQueue, rollback);
+            await using var restarted = new PergaHostTestCluster(directory.FullName);
+            var history = await ReadAsync(restarted, session, turn);
+            if (rollback)
+                Assert.Equal(["user", "assistant_text", "tool_call", "tool_result", "assistant_text", "assistant_text"],
+                    history.Select(i => i.Kind));
+            else
+                Assert.Equal(["user", "assistant_text", "tool_call", "assistant_text", "user", "tool_result", "assistant_text"],
+                    history.Select(i => i.Kind));
+            Assert.Equal(["Checking files", "Need confirmation", "Including tests"], history
+                .Where(i => i.Kind == "assistant_text").Select(i => i.Payload.GetProperty("text").GetString()));
+            Assert.Empty(restarted.AgentRuntime.ExecutedTurns);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static async Task<SessionItemDto[]> ReadAsync(PergaHostTestCluster host, string session, string turn)
+    {
+        var page = await host.AuthenticatedClient.GetFromJsonAsync<SessionItemsPageDto>($"/api/v1/sessions/{session}/items",
+            PergaJsonDefaults.ApiOptions);
+        return page!.Items.Where(i => i.TurnId == turn).ToArray();
+    }
+
+    private static async Task<(string Session, string Turn)> RunAsync(PergaHostTestCluster host, bool fromQueue, bool rollback)
+    {
+        var (track, session) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var steers = 0;
+        host.AgentRuntime.SetSteerHandler(_ => { Interlocked.Increment(ref steers); return Task.FromResult(true); });
+        host.AgentRuntime.SetTurnHandler(Stream);
+        async IAsyncEnumerable<UnifiedAgentEvent> Stream(
+            HarnessLaunchSpec spec, TurnInput input, [EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new UnifiedAgentEvent.TextDelta("Checking ");
+            yield return new UnifiedAgentEvent.TextDelta("files");
+            yield return new UnifiedAgentEvent.ToolCallStarted("x", "read", JsonSerializer.SerializeToElement(new { }));
+            yield return new UnifiedAgentEvent.TextDelta("Need confirmation", "before");
+            ready.TrySetResult();
+            await resume.Task.WaitAsync(ct);
+            yield return new UnifiedAgentEvent.ToolCallCompleted("x", "done", false);
+            yield return new UnifiedAgentEvent.TextDelta("Including tests", "after");
+            yield return new UnifiedAgentEvent.TurnCompleted(null);
+        }
+
+        async Task<SessionMessageReceipt> Send(string key, object body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/sessions/{session}/messages") { Content = JsonContent.Create(body) };
+            request.Headers.Add("Idempotency-Key", key);
+            using var response = await host.AuthenticatedClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<SessionMessageReceipt>(PergaJsonDefaults.ApiOptions))!;
+        }
+        var turn = (await Send("start", new { content = "Check files" })).TurnId!;
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try
+        {
+            var queued = fromQueue ? await Send("queue", new { mode = "queue", content = "Add tests" }) : null;
+            var steer = new { mode = "steer", turnId = turn, messageId = queued?.MessageId, content = fromQueue ? null : "Add tests" };
+            if (rollback)
+            {
+                await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+                await db.OpenAsync();
+                await db.ExecuteAsync("""
+                    CREATE TRIGGER fail_steer BEFORE INSERT ON session_items WHEN NEW.kind = 'user'
+                    BEGIN SELECT RAISE(ABORT, 'steer write failed'); END;
+                    """);
+            }
+            Assert.Equal(rollback ? "unknown" : "delivered", (await Send("add", steer)).Delivery);
+            Assert.True((await Send("add", steer)).Replay);
+            var live = await ReadAsync(host, session, turn);
+            Assert.Equal("Checking files", live[1].Payload.GetProperty("text").GetString());
+            if (rollback)
+                Assert.Equal(["user", "assistant_text", "tool_call"], live.Select(i => i.Kind));
+            else
+            {
+                Assert.Equal(["user", "assistant_text", "tool_call", "assistant_text", "user"], live.Select(i => i.Kind));
+                Assert.Equal("Need confirmation", live[3].Payload.GetProperty("text").GetString());
+                Assert.True(live[4].Payload.GetProperty("steered").GetBoolean());
+            }
+        }
+        finally { resume.TrySetResult(); }
+        await kernel.WaitForTrackIdleAsync(track);
+        Assert.Equal(1, steers);
+        return (session, turn);
+    }
+}

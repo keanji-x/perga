@@ -150,6 +150,8 @@ function policies(): PolicyMap {
 'session.state_changed': plan((event) => result([
     eventKeys.overlaysByKind('track'),
     eventKeys.plannerRun(event.data.sessionId),
+    // A queue handoff on another client can also append a steer to this turn.
+    eventKeys.transcript(event.data.sessionId),
   ])),
 'approval.changed': plan((event) => result([
     eventKeys.overlaysByKind('track'),
@@ -177,6 +179,7 @@ function policies(): PolicyMap {
     mode: 'session-delta',
     delta: {
       kind: 'session.text_delta',
+      segment: event.data.segment,
       sessionId: event.data.sessionId,
       turnId: event.data.turnId,
       delta: event.data.delta,
@@ -189,6 +192,7 @@ function policies(): PolicyMap {
     mode: 'session-delta',
     delta: {
       kind: 'session.thinking_delta',
+      segment: event.data.segment,
       sessionId: event.data.sessionId,
       turnId: event.data.turnId,
       delta: event.data.delta,
@@ -200,6 +204,7 @@ function policies(): PolicyMap {
     mode: 'session-delta',
     delta: {
       kind: 'session.tool_progress',
+      segment: event.data.segment,
       sessionId: event.data.sessionId,
       turnId: event.data.turnId,
       phase: event.data.phase,

@@ -69,6 +69,19 @@ public sealed partial class TrackActor
         return string.Concat(value.AsSpan(0, length), "…");
     }
 
+    // All activity and steer boundaries run in the track mailbox. The event that
+    // starts a chunk identifies it in snapshots, WebSocket deltas and storage.
+    private sealed class TranscriptChunk(string kind, long sequence, long now, string? messageId, string? phase)
+    {
+        public string Kind => kind;
+        public long Sequence => sequence;
+        public string? MessageId => messageId;
+        public StringBuilder Text { get; } = new();
+
+        public SessionItemDto Item(ActiveTurnState active) => new(0, active.SessionId, active.TurnDto.Id, kind,
+            JsonHelpers.ToElement(new { v = 1, text = Text.ToString(), sequence, messageId, phase }), now);
+    }
+
     private sealed class TurnActivity
     {
         private const int Capacity = 128;
@@ -76,40 +89,51 @@ public sealed partial class TrackActor
         private const int TextLimit = 65536;
         private readonly Queue<WorkerActivityEvent> _recent = new();
         private readonly StringBuilder _text = new();
+        private readonly List<SessionTextSegment> _segments = [];
         private bool _textTruncated;
         private long _sequence;
+        public long NextSequence => _sequence + 1;
+        public TranscriptChunk? Pending { get; set; }
 
         public long Append(string kind, JsonElement payload, long now)
         {
             var raw = kind == KernelEventKinds.SessionToolProgress ? null : payload.GetRawText();
-            lock (_recent)
+            if (kind == KernelEventKinds.SessionTextDelta && payload.TryGetProperty("delta", out var delta))
             {
-                if (kind == KernelEventKinds.SessionTextDelta && payload.TryGetProperty("delta", out var delta))
+                var sequence = payload.GetProperty("segment").GetInt64();
+                var chunk = delta.GetString()!;
+                if (_segments.Count == 0 || _segments[^1].Sequence != sequence)
+                    _segments.Add(new(sequence, 0));
+                _segments[^1] = new(sequence, _segments[^1].Length + chunk.Length);
+                _text.Append(chunk);
+                if (_text.Length > TextLimit)
                 {
-                    _text.Append(delta.GetString());
-                    if (_text.Length > TextLimit)
+                    var drop = _text.Length - TextLimit;
+                    if (char.IsLowSurrogate(_text[drop])) drop++;
+                    _text.Remove(0, drop);
+                    _textTruncated = true;
+                    while (drop >= _segments[0].Length)
                     {
-                        _text.Remove(0, _text.Length - TextLimit);
-                        _textTruncated = true;
+                        drop -= _segments[0].Length;
+                        _segments.RemoveAt(0);
                     }
+                    _segments[0] = new(_segments[0].Sequence, _segments[0].Length - drop);
                 }
-                if (raw is { Length: > PayloadLimit })
-                    payload = JsonHelpers.ToElement(new { preview = TruncatePreview(raw, PayloadLimit), truncated = true });
-                if (_recent.Count == Capacity)
-                    _recent.Dequeue();
-                _recent.Enqueue(new WorkerActivityEvent(++_sequence, kind, payload, now));
-                return _sequence;
             }
+            if (raw is { Length: > PayloadLimit })
+                payload = JsonHelpers.ToElement(new { preview = TruncatePreview(raw, PayloadLimit), truncated = true });
+            if (_recent.Count == Capacity)
+                _recent.Dequeue();
+            _recent.Enqueue(new WorkerActivityEvent(++_sequence, kind, payload, now));
+            return _sequence;
         }
 
-        public (long Sequence, bool Reset, WorkerActivityEvent[] Events, string Text, bool TextTruncated) Read(long? after, bool sameTurn)
+        public SessionActivityDto Read(string turnId, long? after, bool sameTurn)
         {
-            lock (_recent)
-            {
-                var reset = after is not null && (!sameTurn || after < _sequence - _recent.Count || after > _sequence);
-                return (_sequence, reset, _recent.Where(item => reset || after is null || item.Sequence > after).ToArray(),
-                    sameTurn && after is not null && !reset ? string.Empty : _text.ToString(), _textTruncated);
-            }
+            var reset = after is not null && (!sameTurn || after < _sequence - _recent.Count || after > _sequence);
+            var incremental = sameTurn && after is not null && !reset;
+            return new(turnId, _sequence, reset, _recent.Where(item => reset || after is null || item.Sequence > after).ToArray(),
+                incremental ? string.Empty : _text.ToString(), _textTruncated, incremental ? null : _segments.ToArray());
         }
     }
     private string BuildDefaultSystemPromptCore(AgentSessionDto session)

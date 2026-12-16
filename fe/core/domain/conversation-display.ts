@@ -130,6 +130,7 @@ export function sessionItemsPageDtoToConversationPage(
     const itemId = item.kind === 'tool_call' ? callId : `${item.kind === 'thinking' ? 'thinking' : 'item'}-${item.id}`;
     const completed = item.kind === 'tool_call' ? resultsByCallId.get(callId) : undefined;
     const observation = { id: item.id, outcome, itemId, threadId, turnId: item.turnId,
+      ...(typeof payloadObj.sequence === 'number' ? { sequence: payloadObj.sequence } : {}),
       kind: item.kind, completed: item.kind !== 'tool_call' || completed !== undefined };
     const base = { id: nativeTranscriptEntryId(threadId, outcome ? `outcome-${item.id}` : itemId, 0), atMs: item.createdAtMs, ...context };
     let entry: TranscriptEntry;

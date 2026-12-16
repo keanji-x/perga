@@ -272,7 +272,7 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
         lock (_gate) return Task.FromResult(_messages.GetValueOrDefault(Key(message)) is { Delivery: "queued", TurnId: null } && _queuedSteers.TryAdd((message.Id, turnId), "dispatching"));
     }
 
-    public Task<string> SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome, SessionItemDto? item, CancellationToken ct)
+    public Task<string> SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome, IReadOnlyList<SessionItemDto> items, CancellationToken ct)
     {
         lock (_gate)
         {
@@ -280,16 +280,16 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
             if (outcome == "delivered")
             {
                 _messages[Key(message)] = message with { TurnId = turnId, DeliveredTurnId = turnId, Delivery = outcome };
-                if (item is not null) AppendSessionItemsLocked(message.SessionId, [item]);
+                AppendSessionItemsLocked(message.SessionId, items);
             }
             return Task.FromResult(outcome);
         }
     }
 
-    public async Task<bool> DeliverSteerAsync(SessionMessage message, SessionItemDto item, CancellationToken ct)
+    public async Task<bool> DeliverSteerAsync(SessionMessage message, IReadOnlyList<SessionItemDto> items, CancellationToken ct)
     {
         if (!await TransitionAsync(message, "dispatching", ct)) return false;
-        await AppendSessionItemsAsync(message.SessionId, [item], ct);
+        await AppendSessionItemsAsync(message.SessionId, items, ct);
         return true;
     }
 

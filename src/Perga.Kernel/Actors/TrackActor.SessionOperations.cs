@@ -23,8 +23,7 @@ public sealed partial class TrackActor
     private static SessionActivityDto ReadActivityCore(ActiveTurnState? active, string? turnId, long? after)
     {
         if (active is null) return new(null, 0, turnId is not null, [], "", false);
-        var snapshot = active.Activity.Read(after, active.TurnDto.Id == turnId);
-        return new(active.TurnDto.Id, snapshot.Sequence, snapshot.Reset, snapshot.Events, snapshot.Text, snapshot.TextTruncated);
+        return active.Activity.Read(active.TurnDto.Id, after, active.TurnDto.Id == turnId);
     }
 
     public Task<SessionItemsPageDto> GetSessionItemsAsync(string sessionId, SessionReadQuery query,
