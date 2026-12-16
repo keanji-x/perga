@@ -189,6 +189,30 @@ function toolKey(item: SessionItemDto) {
   return JSON.stringify([item.turnId, item.payload.callId ?? `call-${item.id}`]);
 }
 
+function toolResults(items: readonly ConversationDisplayItem[]) {
+  const results = new Map<string, SessionItemDto>();
+  const runtime = new Map<string, SessionItemDto>();
+  for (const { source } of items) {
+    if (source.kind !== 'tool_result') continue;
+    const { item } = source;
+    if (item.turnId === null && typeof item.payload.callId === 'string') runtime.set(item.payload.callId, item);
+    else results.set(toolKey(item), item);
+  }
+  if (runtime.size === 0) return results;
+  // Runtime notifications after a turn ends can lack a turn ID. Never guess between two open calls.
+  const unique = new Map<string, SessionItemDto | null>();
+  for (const { source } of items) {
+    if (source.kind !== 'tool_call') continue;
+    const { item } = source;
+    const callId = item.payload.callId;
+    if (typeof callId !== 'string' || results.has(toolKey(item))) continue;
+    const result = runtime.get(callId);
+    if (result && result.id > item.id) unique.set(callId, unique.has(callId) ? null : item);
+  }
+  for (const [id, call] of unique) if (call) results.set(toolKey(call), runtime.get(id)!);
+  return results;
+}
+
 function toolEntry(item: SessionItemDto, threadId: string, result?: SessionItemDto): TranscriptEntry {
   const payloadObj = item.payload;
   const callId = typeof payloadObj.callId === 'string' ? payloadObj.callId : `call-${item.id}`;
@@ -215,13 +239,24 @@ function toolEntry(item: SessionItemDto, threadId: string, result?: SessionItemD
     : { ...base, author: 'agent', text: question, origin: 'ask', atMs: completed?.createdAtMs ?? item.createdAtMs };
 }
 
+/** Remembered entries cover a reconnect. Raw observations also cover hidden text and pages of late results. */
+export function nativeDisplayRows(items: readonly ConversationDisplayItem[], entries: readonly TranscriptEntry[]) {
+  const rows = new Map<number, TranscriptObservation>();
+  for (const { observation } of entries) if (observation) rows.set(observation.id, observation);
+  for (const { source } of items) {
+    if (source.kind === 'entry' && source.observation) rows.set(source.observation.id, source.observation);
+    if (source.kind === 'tool_result' && typeof source.item.payload.through === 'number') {
+      rows.set(source.item.id, { id: source.item.id, outcome: false, turnId: source.item.turnId,
+        sequence: source.item.payload.through, itemId: null, completed: true });
+    }
+  }
+  return [...rows.values()];
+}
+
 export function buildConversationTranscript(
   items: readonly ConversationDisplayItem[], viewerId: string | null, viewerIsOwner = false,
 ): readonly TranscriptEntry[] {
-  const results = new Map<string, SessionItemDto>();
-  for (const { source } of items) {
-    if (source.kind === 'tool_result') results.set(toolKey(source.item), source.item);
-  }
+  const results = toolResults(items);
   return retireFollowedThoughts([...items].sort((a, b) => a.cursor.position - b.cursor.position).flatMap(({ source, cursor, turnId, sequence }): TranscriptEntry[] => {
     if (source.kind === 'removed' || source.kind === 'tool_result') return [];
     if (source.kind === 'tool_call') return [toolEntry(source.item, source.threadId, results.get(toolKey(source.item)))];

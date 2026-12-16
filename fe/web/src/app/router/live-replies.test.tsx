@@ -147,6 +147,29 @@ it('does not resurrect progress when a page starts with the steer and contains o
   expect(historyTexts()).toEqual(['Add tests', 'Next']);
 });
 
+it('retires a persisted blank final segment without repeatedly loading history', async () => {
+  const fixture = setup(runningPage());
+  await open();
+  await screen.findByText('Stored answer');
+  const liveKey = queryKeys.sessionLive(SESSION);
+  const reads = () => fixture.requests.filter(request => request.path.includes('limit=60')).length;
+  const before = reads();
+  fixture.page(sessionPage(fixtureSession(SESSION, 'daily'), [
+    sessionItem(SESSION, 1, 'Start', 'user'),
+    { ...sessionItem(SESSION, 2, 'First'), payload: { text: 'First', sequence: 1 } },
+    { ...sessionItem(SESSION, 3, '', 'user'), payload: { content: 'Add tests', steered: true, sequence: 1 } },
+    { ...sessionItem(SESSION, 4, ''), payload: { text: '\n', sequence: 2 } },
+  ]));
+  act(() => {
+    fixture.client.setQueryData(liveKey, { sessionId: SESSION, turnId: 'turn-1', updatedAtMs: 4, completed: true,
+      text: 'First\n', textSegments: [{ sequence: 1, length: 5 }, { sequence: 2, length: 1 }], tools: [] });
+  });
+  await fixture.refresh();
+  await waitFor(() => expect(fixture.client.getQueryData(liveKey)).toBeUndefined());
+  await waitFor(() => expect(historyTexts()).toEqual(['Start', 'First', 'Add tests']));
+  expect(reads() - before).toBeLessThanOrEqual(2);
+});
+
 it('keeps both thoughts around a tool and leaves the latest one running', async () => {
   const fixture = setup({ ...runningPage(), items: [sessionItem(SESSION, 1, 'Start', 'user')] });
   await open();

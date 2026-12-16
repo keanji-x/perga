@@ -165,6 +165,18 @@ it('keeps a failed tool in place when the steer and result are in the next 60 ro
   ]);
 });
 
+it('associates a runtime result only with a unique unresolved call', () => {
+  const call = item(1, 'tool_call', { callId: 'x', name: 'inspect' });
+  const other = item(2, 'tool_call', { callId: 'x', name: 'inspect' }, 'other');
+  const result = item(3, 'tool_result', { callId: 'x', isError: true, output: 'Late error' }, null);
+  const project = (items: unknown[]) => buildConversationTranscript(
+    conversationItemsOperation('session', null).responseSchema.parse(pergaPage(items)).items, null);
+  expect(project([call, result])).toMatchObject([{ state: 'failed', detail: 'Late error' }]);
+  expect(project([call, other, result])).toMatchObject([{ state: 'running' }, { state: 'running' }]);
+  expect(project([call, other, result, item(4, 'tool_result', { callId: 'x' }, 'other')]))
+    .toMatchObject([{ state: 'failed' }, { state: 'done' }]);
+});
+
 it('projects active-turn failures only when their persisted outcome is missing', () => {
   const activeTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 2, triggerKind: 'user',
     status: 'interrupted', errorText: 'Stopped', startedAtMs: 1, completedAtMs: 9 };

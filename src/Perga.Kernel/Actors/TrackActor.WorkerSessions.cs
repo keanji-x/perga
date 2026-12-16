@@ -93,7 +93,7 @@ public sealed partial class TrackActor
         private bool _textTruncated;
         private long _sequence;
         public SemaphoreSlim Output { get; } = new(1, 1);
-        public long NextSequence => _sequence + 1;
+        public long NextSequence { get { lock (_recent) return _sequence + 1; } }
         public TranscriptChunk? Pending { get; set; }
 
         public long Append(string kind, JsonElement payload, long now)
