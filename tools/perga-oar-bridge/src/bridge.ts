@@ -448,7 +448,7 @@ export class OarBridgeServer {
         if (this._activeTurn?.captureText) {
           this._activeTurn.text += event.text;
         }
-        this.emitEvent({ kind: "text_delta", delta: event.text });
+        this.emitEvent({ kind: "text_delta", delta: event.text, messageId: event.messageId, phase: event.phase });
         break;
 
       case "reasoning":

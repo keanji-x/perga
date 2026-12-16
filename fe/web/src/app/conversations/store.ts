@@ -107,7 +107,6 @@ export function useConversationStore(
     () => mergeObservedTurns(history.loadedTurns, run.data?.turns, run.data?.lastTurn == null ? null : [run.data.lastTurn]),
     [history.loadedTurns, run.data?.turns, run.data?.lastTurn],
   );
-  const items = useMemo(() => nativeDisplayRows(displayItems), [displayItems]);
   const rememberedSource = useConversationRememberedTurns(history.data === undefined && scope !== null ? cardId : null);
   const rememberedEntries = history.data === undefined ? rememberedSource : null;
   const queueWriteOut = useConversationQueueWriteOut(scope === null ? null : cardId);
@@ -115,6 +114,7 @@ export function useConversationStore(
   const viewerIsOwner = currentUser?.role === 'owner';
   const historyEntries = useMemo(() => rememberedEntries ?? buildConversationTranscript(displayItems, viewerId, viewerIsOwner),
     [displayItems, rememberedEntries, viewerId, viewerIsOwner]);
+  const items = useMemo(() => nativeDisplayRows(displayItems, historyEntries), [displayItems, historyEntries]);
   const serverTurns = useMemo(() => historyEntries.filter(isConversationMessage), [historyEntries]);
   const servedQueue = useMemo(() => run.data === undefined ? EMPTY_PENDING_QUEUE : conversationPendingQueue(run.data), [run.data]);
   const phase = run.data === undefined ? null : conversationRunPhase(run.data);

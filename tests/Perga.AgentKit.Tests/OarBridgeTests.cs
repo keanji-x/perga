@@ -255,7 +255,8 @@ public sealed class OarBridgeTests : IDisposable
         var streamed = new List<UnifiedAgentEvent>();
         await foreach (var observation in session.StreamTurnAsync(new TurnInput("hello", "turn"), deadline.Token))
             streamed.Add(observation);
-        Assert.Contains(streamed, e => e is UnifiedAgentEvent.TextDelta { Delta: "Reply from antigravity: hello" });
+        Assert.Contains(streamed, e => e is UnifiedAgentEvent.TextDelta
+            { Delta: "Reply from antigravity: hello", MessageId: "reply-1", Phase: "commentary" });
         Assert.Contains(streamed, e => e is UnifiedAgentEvent.ThinkingDelta { Delta: "thinking..." });
         Assert.Contains(streamed, e => e is UnifiedAgentEvent.ToolCallStarted { CallId: "c1" });
         Assert.Contains(streamed, e => e is UnifiedAgentEvent.ToolCallCompleted { CallId: "c1" });
@@ -878,7 +879,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
     send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'thinking_delta', delta: 'thinking...' } });
     send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'tool_call_started', callId: 'c1', name: 'perga:status', args: { ok: true } } });
     send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'tool_call_completed', callId: 'c1', output: 'tool-done', isError: false } });
-    send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'text_delta', delta: `Reply from ${openRuntime}: ${req.params.prompt}` } });
+    send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'text_delta', messageId: 'reply-1', phase: 'commentary', delta: `Reply from ${openRuntime}: ${req.params.prompt}` } });
     send({ jsonrpc: '2.0', id: req.id, result: { status: 'completed', usage: { inputTokens: 100, outputTokens: 50, cachedInputTokens: 10, contextWindowTokens: 200000, usedTokens: 150 } } });
     return;
   }

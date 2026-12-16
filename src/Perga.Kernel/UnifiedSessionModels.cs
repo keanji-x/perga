@@ -34,8 +34,10 @@ public sealed record SessionMessageReceipt(string MessageId, string SessionId, s
 public sealed record SessionControlRequest(string Action, string? TurnId = null, int? ExpectedEpoch = null);
 public sealed record RespondInteractionRequest(string? ExecutionId = null, string? OptionId = null, JsonElement? Answers = null);
 public sealed record SessionInteractionResult(string Id, string Kind);
+// Each span names its first activity event and counts UTF-16 code units in the retained Text snapshot.
+public readonly record struct SessionTextSegment(long Sequence, int Length);
 public sealed record SessionActivityDto(string? TurnId, long Sequence, bool Reset, IReadOnlyList<WorkerActivityEvent> Events,
-    string Text, bool Truncated);
+    string Text, bool Truncated, IReadOnlyList<SessionTextSegment>? TextSegments = null);
 public sealed record SessionSummaryDto(AgentSessionDto Session, string State, string? ReadonlyReason,
     bool WorkerPaused, SessionTurnDto? LastTurn, int PendingInteractionCount, string? TaskId = null);
 

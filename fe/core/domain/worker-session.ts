@@ -24,13 +24,13 @@ export function sessionModelCatalog(config: SessionCapabilities): ModelCatalog |
   };
 }
 
-const toolProgressSchema = z.object({ callId: z.string().min(1), name: z.string().nullish(), phase: z.string(),
+const toolProgressSchema = z.object({ segment: z.number().int().positive().optional(), callId: z.string().min(1), name: z.string().nullish(), phase: z.string(),
   args: z.unknown().optional(), output: z.string().nullish(), isError: z.boolean().optional() });
 
 /** One tool per call in the running turn. The most recent event may only carry completion. */
 export function workerToolActivity(events: SessionActivity['events']) {
   const tools = new Map<string, {
-    callId: string; name: string | null; phase: string; isError: boolean; args: unknown; output: string | null; atMs: number;
+    segment?: number; callId: string; name: string | null; phase: string; isError: boolean; args: unknown; output: string | null; atMs: number;
   }>();
   for (const event of events) {
     if (event.kind !== 'session.tool_progress') continue;
@@ -40,6 +40,7 @@ export function workerToolActivity(events: SessionActivity['events']) {
     const prior = tools.get(callId);
     tools.set(callId, {
       callId,
+      segment: prior?.segment ?? parsed.data.segment,
       name: name ?? prior?.name ?? null,
       phase,
       isError: isError ?? prior?.isError ?? false,

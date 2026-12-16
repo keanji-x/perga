@@ -603,7 +603,7 @@ public sealed class OarAgentSession : IAgentSession
                     TryGetString(p, "error")), includeTurn: false);
                 break;
             case "text_delta" when TryGetRawString(p, "delta") is { Length: > 0 } d:
-                PublishOutput(new UnifiedAgentEvent.TextDelta(d));
+                PublishOutput(new UnifiedAgentEvent.TextDelta(d, TryGetRawString(p, "messageId"), TryGetString(p, "phase")));
                 break;
             case "thinking_delta" when TryGetRawString(p, "delta") is { Length: > 0 } d:
                 PublishOutput(new UnifiedAgentEvent.ThinkingDelta(d));

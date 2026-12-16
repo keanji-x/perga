@@ -69,6 +69,19 @@ public sealed partial class TrackActor
         return string.Concat(value.AsSpan(0, length), "…");
     }
 
+    // Output and accepted steers share a per-turn writer. The event that
+    // starts a chunk identifies it in snapshots, WebSocket deltas and storage.
+    private sealed class TranscriptChunk(string kind, long sequence, long now, string? messageId, string? phase)
+    {
+        public string Kind => kind;
+        public long Sequence => sequence;
+        public string? MessageId => messageId;
+        public StringBuilder Text { get; } = new();
+
+        public SessionItemDto Item(ActiveTurnState active) => new(0, active.SessionId, active.TurnDto.Id, kind,
+            JsonHelpers.ToElement(new { v = 1, text = Text.ToString(), sequence, messageId, phase }), now);
+    }
+
     private sealed class TurnActivity
     {
         private const int Capacity = 128;
@@ -76,8 +89,12 @@ public sealed partial class TrackActor
         private const int TextLimit = 65536;
         private readonly Queue<WorkerActivityEvent> _recent = new();
         private readonly StringBuilder _text = new();
+        private readonly List<SessionTextSegment> _segments = [];
         private bool _textTruncated;
         private long _sequence;
+        public SemaphoreSlim Output { get; } = new(1, 1);
+        public long NextSequence { get { lock (_recent) return _sequence + 1; } }
+        public TranscriptChunk? Pending { get; set; }
 
         public long Append(string kind, JsonElement payload, long now)
         {
@@ -86,11 +103,24 @@ public sealed partial class TrackActor
             {
                 if (kind == KernelEventKinds.SessionTextDelta && payload.TryGetProperty("delta", out var delta))
                 {
-                    _text.Append(delta.GetString());
+                    var sequence = payload.GetProperty("segment").GetInt64();
+                    var chunk = delta.GetString()!;
+                    if (_segments.Count == 0 || _segments[^1].Sequence != sequence)
+                        _segments.Add(new(sequence, 0));
+                    _segments[^1] = new(sequence, _segments[^1].Length + chunk.Length);
+                    _text.Append(chunk);
                     if (_text.Length > TextLimit)
                     {
-                        _text.Remove(0, _text.Length - TextLimit);
+                        var drop = _text.Length - TextLimit;
+                        if (char.IsLowSurrogate(_text[drop])) drop++;
+                        _text.Remove(0, drop);
                         _textTruncated = true;
+                        while (drop >= _segments[0].Length)
+                        {
+                            drop -= _segments[0].Length;
+                            _segments.RemoveAt(0);
+                        }
+                        _segments[0] = new(_segments[0].Sequence, _segments[0].Length - drop);
                     }
                 }
                 if (raw is { Length: > PayloadLimit })
@@ -102,13 +132,14 @@ public sealed partial class TrackActor
             }
         }
 
-        public (long Sequence, bool Reset, WorkerActivityEvent[] Events, string Text, bool TextTruncated) Read(long? after, bool sameTurn)
+        public SessionActivityDto Read(string turnId, long? after, bool sameTurn)
         {
             lock (_recent)
             {
                 var reset = after is not null && (!sameTurn || after < _sequence - _recent.Count || after > _sequence);
-                return (_sequence, reset, _recent.Where(item => reset || after is null || item.Sequence > after).ToArray(),
-                    sameTurn && after is not null && !reset ? string.Empty : _text.ToString(), _textTruncated);
+                var incremental = sameTurn && after is not null && !reset;
+                return new(turnId, _sequence, reset, _recent.Where(item => reset || after is null || item.Sequence > after).ToArray(),
+                    incremental ? string.Empty : _text.ToString(), _textTruncated, incremental ? null : _segments.ToArray());
             }
         }
     }

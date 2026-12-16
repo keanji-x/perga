@@ -4180,6 +4180,19 @@
           "text": {
             "type": "string"
           },
+          "textSegments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SessionTextSegment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "truncated": {
             "type": "boolean"
           },
@@ -4199,6 +4212,7 @@
           "reset",
           "sequence",
           "text",
+          "textSegments",
           "truncated",
           "turnId"
         ],
@@ -5000,6 +5014,21 @@
           "phase",
           "task",
           "waitingReason"
+        ],
+        "type": "object"
+      },
+      "SessionTextSegment": {
+        "properties": {
+          "length": {
+            "type": "integer"
+          },
+          "sequence": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "length",
+          "sequence"
         ],
         "type": "object"
       },

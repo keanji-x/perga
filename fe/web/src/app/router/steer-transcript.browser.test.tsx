@@ -1,0 +1,85 @@
+import '../../styles/entry.css';
+import { cleanup } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
+import { REPORT_READ_TOOLS } from '../../../../core/keys/mcp-tools.ts';
+import { queryKeys } from '../providers/query-keys.ts';
+import { renderSessionFixture } from './conversation-session-fixture.tsx';
+import { sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
+
+afterEach(cleanup);
+
+it.each([1360, 390])('keeps progress above Send now through a late result and history refresh (%ipx)', async width => {
+  await page.viewport(width, width < 600 ? 1090 : 760);
+  const id = 'daily-planner';
+  const initial = 'Check the release checklist.';
+  const progress = 'The build passed. I’m checking the release notes.';
+  const followup = [
+    'Please include the test plan in your review.',
+    'Use the following checks for the preview build.',
+    'Open the preview in a new tab.',
+    'Check the navigation links.',
+    'Verify the empty state.',
+    'Try a slow connection.',
+    'Check keyboard focus after saving.',
+    'Refresh and verify the saved settings.',
+    'Include both desktop and mobile results.',
+    'Keep the release paused until I confirm.',
+  ].join('\n');
+  const answer = 'I’ll check both layouts and wait for your approval before publishing.';
+  const turn = sessionTurn(id);
+  let sent = false;
+  let settled = false;
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations',
+    identity: { sessionId: 'local', userId: 'local-owner', username: 'owner', displayName: 'Owner',
+      role: 'owner', mode: 'owner', expiresAtMs: Date.now() + 60_000 },
+    reply: request => {
+      if (request.method === 'POST' && request.path === `/api/v1/sessions/${id}/messages`) {
+        expect(request.body).toEqual({ mode: 'steer', messageId: 'extra', turnId: turn.id });
+        sent = true;
+        return sessionReply({ sessionId: id, messageId: 'extra', turnId: turn.id, delivery: 'delivered', replay: false });
+      }
+      if (!request.path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+      const status: 'completed' | 'processing' = settled ? 'completed' : 'processing';
+      const items = [
+        { ...sessionItem(id, 1, initial, 'user'), messageStatus: status },
+        { ...sessionItem(id, 2, progress), payload: { text: progress, sequence: 1 } },
+        { ...sessionItem(id, 3, '', 'tool_call'), payload: { name: REPORT_READ_TOOLS[0], callId: 'read', args: { trackId: 'Release notes' }, sequence: 2 } },
+        ...(sent ? [{ ...sessionItem(id, 4, followup, 'user'), payload: { inputId: 'extra', steered: true, sequence: 2, content: followup }, messageStatus: status },
+          { ...sessionItem(id, 5, '', 'tool_result'), payload: { callId: 'read', output: 'Release notes' } }] : []),
+        ...(settled ? [{ ...sessionItem(id, 6, answer), payload: { text: answer, sequence: 4 } }] : []),
+      ].map(item => ({ ...item, createdAtMs: turn.startedAtMs! + item.id }));
+      return sessionReply({ ...sessionPage(view.sessions[0], items, settled ? null : turn),
+        canSteer: true, queueHandoffIds: sent ? ['extra'] : [],
+        queuedMessages: sent ? [] : [{ id: 'extra', text: followup, queuedAtMs: 4, state: 'waiting' }],
+        activity: settled ? null : { turnId: turn.id, sequence: sent ? 4 : 2, reset: false, truncated: false, events: [],
+          text: sent ? progress + answer : progress,
+          textSegments: [{ sequence: 1, length: progress.length }, ...(sent ? [{ sequence: 4, length: answer.length }] : [])] },
+      });
+    },
+  });
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  await expect.element(page.getByText(progress, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  await expect.element(page.getByText(answer, { exact: true })).toBeVisible();
+  const thread = document.querySelector<HTMLElement>('[data-nc-thread]')!;
+  const messages = () => [...thread.querySelectorAll('[data-nc-turn]')].map(row => row.textContent);
+  const order = [initial, expect.stringContaining(progress), expect.stringMatching(/Please include.*until I confirm\./s),
+    expect.stringContaining(answer)];
+  expect(messages()).toEqual(order);
+  expect(thread.textContent).not.toContain('Verify the empty state');
+  expect(thread.textContent).not.toContain('Processing');
+  expect(thread.scrollWidth).toBeLessThanOrEqual(thread.clientWidth + 1);
+  expect(thread.textContent.indexOf('Read report')).toBeGreaterThan(thread.textContent.indexOf(progress));
+  expect(thread.textContent.indexOf('Read report')).toBeLessThan(thread.textContent.indexOf('Steer'));
+  await document.fonts.ready;
+  await page.screenshot({ element: thread.closest('[data-nc-drawer]') ?? thread, path: `../../../../test-results/steer-${width}.png` });
+  await page.getByRole('button', { name: 'Show full message' }).click();
+  expect(messages()[2]).toContain(followup);
+  await page.getByRole('button', { name: 'Show less' }).click();
+  settled = true;
+  await view.client.invalidateQueries({ queryKey: queryKeys.plannerRun(id) });
+  await view.client.invalidateQueries({ queryKey: queryKeys.harnessItems(id) });
+  await expect.poll(messages).toEqual(order);
+  expect(view.requests.filter(request => request.method === 'POST' && request.path.endsWith('/messages'))).toHaveLength(1);
+});

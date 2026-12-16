@@ -192,6 +192,15 @@
     white-space: normal;
   }
 
+  .steerToggle {
+    align-self: flex-start;
+    color: var(--text-3);
+  }
+
+  .steerLabel {
+    margin-block-end: var(--space-half);
+  }
+
   .messageRefs {
     display: flex;
     flex-direction: column;

@@ -8,6 +8,7 @@ import { queryKeys } from '../providers/query-keys.ts';
 import { cancelThenInvalidate } from './query-refresh.ts';
 
 export type SessionLiveToolState = Readonly<{
+  segment?: number;
   callId: string;
   name: string | null;
   args: unknown;
@@ -16,11 +17,12 @@ export type SessionLiveToolState = Readonly<{
 }>;
 
 export type SessionLiveBuffer = Readonly<{
-  parts?: readonly Readonly<{ sequence: number; delta: string }>[];
+  parts?: readonly Readonly<{ sequence: number; delta: string; segment?: number }>[];
+  textSegments?: readonly Readonly<{ sequence: number; length: number }>[];
+  thoughts?: readonly { segment?: number; text: string }[];
   sessionId: string;
   turnId: string;
   text: string;
-  thinking: string;
   tools: readonly SessionLiveToolState[];
   updatedAtMs: number;
   completed?: boolean;
@@ -36,19 +38,31 @@ export function applySessionDeltaToBuffer(
       sessionId: delta.sessionId,
       turnId: delta.turnId,
       text: '',
-      thinking: '',
       tools: [],
       updatedAtMs: delta.createdAtMs,
     };
   if (delta.kind === 'session.text_delta') {
-    const parts = delta.sequence === undefined ? base.parts : [...(base.parts ?? []), { sequence: delta.sequence, delta: delta.delta }].slice(-128);
-    return { ...base, text: base.text + delta.delta, parts, updatedAtMs: delta.createdAtMs };
+    if (delta.sequence !== undefined && delta.sequence <= (base.parts?.at(-1)?.sequence ?? 0)) return base;
+    const parts = delta.sequence === undefined ? base.parts
+      : [...(base.parts ?? []), { sequence: delta.sequence, segment: delta.segment, delta: delta.delta }].slice(-128);
+    const textSegments = delta.segment === undefined ? undefined : [...(base.textSegments ?? [])];
+    if (textSegments && delta.segment !== undefined) {
+      const last = textSegments.at(-1);
+      if (last?.sequence === delta.segment) textSegments[textSegments.length - 1] = { ...last, length: last.length + delta.delta.length };
+      else textSegments.push({ sequence: delta.segment, length: delta.delta.length });
+    }
+    return { ...base, text: base.text + delta.delta, textSegments, parts, updatedAtMs: delta.createdAtMs };
   }
   if (delta.kind === 'session.thinking_delta') {
-    return { ...base, thinking: base.thinking + delta.delta, updatedAtMs: delta.createdAtMs };
+    const thoughts = [...(base.thoughts ?? [])];
+    const last = thoughts.at(-1);
+    if (last && last.segment === delta.segment) thoughts[thoughts.length - 1] = { ...last, text: last.text + delta.delta };
+    else thoughts.push({ segment: delta.segment, text: delta.delta });
+    return { ...base, thoughts, updatedAtMs: delta.createdAtMs };
   }
   const existing = base.tools.findIndex((tool) => tool.callId === delta.callId);
   const nextTool: SessionLiveToolState = {
+    segment: delta.segment ?? base.tools[existing]?.segment,
     callId: delta.callId,
     name: delta.name ?? (existing >= 0 ? base.tools[existing].name : null),
     args: delta.args ?? (existing >= 0 ? base.tools[existing].args : null),

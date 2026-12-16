@@ -23,8 +23,7 @@ public sealed partial class TrackActor
     private static SessionActivityDto ReadActivityCore(ActiveTurnState? active, string? turnId, long? after)
     {
         if (active is null) return new(null, 0, turnId is not null, [], "", false);
-        var snapshot = active.Activity.Read(after, active.TurnDto.Id == turnId);
-        return new(active.TurnDto.Id, snapshot.Sequence, snapshot.Reset, snapshot.Events, snapshot.Text, snapshot.TextTruncated);
+        return active.Activity.Read(active.TurnDto.Id, after, active.TurnDto.Id == turnId);
     }
 
     public Task<SessionItemsPageDto> GetSessionItemsAsync(string sessionId, SessionReadQuery query,
@@ -182,7 +181,7 @@ public sealed partial class TrackActor
                 else if (!await Messages.ClaimQueuedSteerAsync(message, turnId, ct).ConfigureAwait(false))
                     throw KernelException.Conflict("This message is already being sent or has been withdrawn.");
                 _scheduler.TryGetSteering(sessionId, out var previous);
-                var send = RunSteeringAsync(previous.Attempt, message, turnId, existing is not null, startedAt, caller, originatingTurn);
+                var send = RunSteeringAsync(previous.Attempt, message, active, existing is not null, startedAt, caller, originatingTurn);
                 _scheduler.SetSteering(sessionId, (message.Id, send));
                 _ = TrackBackgroundJob(() => send);
                 NotifyQueueChangedCore(sessionId);

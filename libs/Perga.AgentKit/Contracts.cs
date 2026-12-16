@@ -79,7 +79,7 @@ public abstract record UnifiedAgentEvent
     public sealed record RuntimeExited : UnifiedAgentEvent;
     public sealed record TurnAccepted(string? NativeTurnId) : UnifiedAgentEvent;
     public sealed record ThreadBound(string NativeThreadId) : UnifiedAgentEvent;
-    public sealed record TextDelta(string Delta) : UnifiedAgentEvent;
+    public sealed record TextDelta(string Delta, string? MessageId = null, string? Phase = null) : UnifiedAgentEvent;
     public sealed record ThinkingDelta(string Delta) : UnifiedAgentEvent;
     public sealed record ToolCallStarted(string CallId, string Name, JsonElement Args) : UnifiedAgentEvent;
     public sealed record ToolCallCompleted(string CallId, string Output, bool IsError) : UnifiedAgentEvent;

@@ -114,7 +114,12 @@ export function byPrimaryThenRecency(left: Conversation, right: Conversation): n
 export type TurnAuthor = 'you' | 'agent' | 'human' | 'unknown';
 
 /** Known native execution identity; absent for application inputs and unknown historical sources. */
+export type LiveReplyTranscriptRow = Readonly<{ completed: boolean; itemId: string | null; threadId?: string; turnId?: string | null; kind?: string; sequence?: number }>;
+export type TranscriptObservation = LiveReplyTranscriptRow & { id: number; outcome: boolean };
+
 export type NativeTurnContext = Readonly<{
+  /** Remember the identity of persisted entries while a reconnect reloads history. */
+  observation?: TranscriptObservation;
   displayPosition?: number;
   nativeTurn?: Readonly<{ threadId: string; turnId: string }>;
   /** Persisted Perga turn id for entries that do not carry a native response boundary. */
@@ -122,6 +127,7 @@ export type NativeTurnContext = Readonly<{
 }>;
 
 export type ConversationTurn = NativeTurnContext & Readonly<{
+  activitySequence?: number;
   id: string;
   author: TurnAuthor;
   /** Present only for actual canonical Human identity; native user echoes have none. */
@@ -443,6 +449,7 @@ export function isPlannerTurnContext(entry: TranscriptEntry): entry is Conversat
 export type ActivityState = 'running' | 'done' | 'failed';
 
 export type ConversationActivity = Readonly<{
+  activitySequence?: number;
   id: string;
   /** Discriminates against `ConversationTurn` inside one sorted transcript. */
   author: 'activity';

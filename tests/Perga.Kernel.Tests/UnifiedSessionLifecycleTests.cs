@@ -420,6 +420,46 @@ public sealed class UnifiedSessionLifecycleTests
     }
 
     [Fact]
+    public async Task MessageIdentitySurvivesAdjacentRepliesAndTruncatedActivity()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var session = snapshot.Sessions.Single();
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.AgentRuntime.TurnScript = (_, _, ct) => Stream(ct);
+        async IAsyncEnumerable<UnifiedAgentEvent> Stream([EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new UnifiedAgentEvent.TextDelta("Progress", "a", "commentary");
+            yield return new UnifiedAgentEvent.TextDelta("One", "b", "commentary");
+            yield return new UnifiedAgentEvent.TextDelta(" two", "b", "commentary");
+            await resume.Task.WaitAsync(ct);
+            yield return new UnifiedAgentEvent.TextDelta("🙂" + new string('x', 65535), "c", "final_answer");
+            await finish.Task.WaitAsync(ct);
+            yield return new UnifiedAgentEvent.TurnCompleted(null);
+        }
+        await ctx.Kernel.SendSessionMessageAsync(session.Id, new(Content: "Review", RequestKey: "run"), Human, default);
+        try
+        {
+            var page = await WaitForPage(ctx, session.Id, p => p.Activity?.Text == "ProgressOne two");
+            Assert.Equal([new SessionTextSegment(1, 8), new SessionTextSegment(2, 7)], page.Activity!.TextSegments);
+            Assert.Equal("a", page.Items.Last().Payload.GetProperty("messageId").GetString());
+            resume.TrySetResult();
+            var truncated = (await WaitForPage(ctx, session.Id, p => p.Activity?.Truncated == true)).Activity!;
+            Assert.Equal([new SessionTextSegment(4, 65535)], truncated.TextSegments);
+            Assert.Equal(new string('x', 65535), truncated.Text);
+        }
+        finally { resume.TrySetResult(); finish.TrySetResult(); }
+        await ctx.Kernel.WaitForTrackIdleAsync(snapshot.Track.Id);
+        var stored = (await ctx.Kernel.GetSessionItemsAsync(session.Id, new(), Human, default)).Items
+            .Where(item => item.Kind == "assistant_text").ToArray();
+        Assert.Equal(["a", "b", "c"], stored.Select(i => i.Payload.GetProperty("messageId").GetString()));
+        Assert.Equal("One two", stored[1].Payload.GetProperty("text").GetString());
+        Assert.Equal("final_answer", stored[2].Payload.GetProperty("phase").GetString());
+        Assert.Equal(65537, stored[2].Payload.GetProperty("text").GetString()!.Length);
+    }
+
+    [Fact]
     public async Task StopCancelsProviderStartupThroughMailbox()
     {
         await using var ctx = new KernelTestContext();
