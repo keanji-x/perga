@@ -181,7 +181,7 @@ public sealed partial class TrackActor
                 else if (!await Messages.ClaimQueuedSteerAsync(message, turnId, ct).ConfigureAwait(false))
                     throw KernelException.Conflict("This message is already being sent or has been withdrawn.");
                 _scheduler.TryGetSteering(sessionId, out var previous);
-                var send = RunSteeringAsync(previous.Attempt, message, turnId, existing is not null, startedAt, caller, originatingTurn);
+                var send = RunSteeringAsync(previous.Attempt, message, active, existing is not null, startedAt, caller, originatingTurn);
                 _scheduler.SetSteering(sessionId, (message.Id, send));
                 _ = TrackBackgroundJob(() => send);
                 NotifyQueueChangedCore(sessionId);

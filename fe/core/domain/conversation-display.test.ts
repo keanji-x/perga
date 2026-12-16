@@ -145,6 +145,26 @@ it('keeps a running tool identity stable when its result arrives and preserves f
   expect(failed).toMatchObject({ id: running.id, author: 'activity', state: 'failed', content: 'Error\nFailure\nverbatim' });
 });
 
+it('keeps a failed tool in place when the steer and result are in the next 60 rows', () => {
+  const latest = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    item(2, 'assistant_text', { text: 'Progress', sequence: 2 }),
+    item(3, 'user', { content: 'Add tests', steered: true, sequence: 2 }),
+    item(4, 'tool_result', { callId: 'x', isError: true, output: 'Denied' }),
+    ...Array.from({ length: 28 }, (_, n) => [
+      item(5 + n * 2, 'tool_call', { callId: String(n) }),
+      item(6 + n * 2, 'tool_result', { callId: String(n) }),
+    ]).flat(),
+    item(61, 'assistant_text', { text: 'Done' }),
+  ], { hasMoreBefore: true }));
+  const older = conversationItemsOperation('session', latest.next_cursor).responseSchema.parse(pergaPage([
+    item(1, 'tool_call', { callId: 'x', name: 'test', sequence: 1 }),
+  ]));
+  const transcript = buildConversationTranscript([...older.items, ...latest.items], null);
+  expect(transcript.slice(0, 3)).toMatchObject([
+    { author: 'activity', state: 'failed', detail: 'Denied' }, { text: 'Progress' }, { supplemental: true },
+  ]);
+});
+
 it('projects active-turn failures only when their persisted outcome is missing', () => {
   const activeTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 2, triggerKind: 'user',
     status: 'interrupted', errorText: 'Stopped', startedAtMs: 1, completedAtMs: 9 };

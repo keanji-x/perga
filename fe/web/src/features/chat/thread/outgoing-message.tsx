@@ -25,8 +25,9 @@ function renderMentionedText(text: string, renderMemoryMention?: MemoryMentionRe
 
 // A long paste often ends with the actual instruction. Keep both ends in view.
 function steerPreview(body: string): string | null {
-  const lines = body.trim().split(/\r?\n/);
-  if (body.length <= 480 && lines.length <= 8) return null;
+  const trimmed = body.trim();
+  const lines = trimmed.split(/\r?\n/);
+  if (trimmed.length <= 480 && lines.length <= 8) return null;
   const head = Array.from(lines.slice(0, 2).join('\n')).slice(0, 100).join('');
   const tail = Array.from(lines.slice(-2).join('\n')).slice(-140).join('');
   return `${head.trimEnd()}\n…\n${tail.trimStart()}`;
@@ -79,7 +80,7 @@ export function OutgoingMessage({ text, mobile, speaker, queued = false, edited 
         })}
       </div>}
       {parsed.body !== '' && (
-        <p className={styles.saidBody}>{preview !== null && !expanded ? preview : renderMentionedText(parsed.body, renderMemoryMention)}</p>
+        <p className={styles.saidBody}>{renderMentionedText(preview !== null && !expanded ? preview : parsed.body, renderMemoryMention)}</p>
       )}
       {preview !== null && <Button variant="ghost" size="sm" className={styles.steerToggle}
         label={expanded ? 'Show less' : 'Show full message'} aria-expanded={expanded}

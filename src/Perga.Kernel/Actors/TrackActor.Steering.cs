@@ -11,9 +11,10 @@ public sealed partial class TrackActor
     private static readonly TimeSpan SteeringRequestTimeout = TimeSpan.FromSeconds(15);
 
     private async Task<SteeringResult> RunSteeringAsync(Task? previous, SessionMessage message,
-        string turnId, bool queued, long startedAt, InteropPrincipal caller, ActiveTurnState? originatingTurn)
+        ActiveTurnState target, bool queued, long startedAt, InteropPrincipal caller, ActiveTurnState? originatingTurn)
     {
         var ct = _actorShutdownCts.Token;
+        var turnId = target.TurnDto.Id;
         if (previous is not null)
             await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
@@ -48,9 +49,9 @@ public sealed partial class TrackActor
             outcome = "unknown";
         }
 
-        var settled = await EnqueueAsync(async _ =>
+        Task<SteeringResult> CommitAsync() => EnqueueAsync(async _ =>
         {
-            string result;
+            (string Delivery, bool Appended) result;
             try
             {
                 // Commit the visible prefix and the supplement with the same delivery
@@ -61,10 +62,10 @@ public sealed partial class TrackActor
                 {
                     if (active?.TurnDto.Id == turnId && active.Activity.Pending is { } pending)
                         items.Add(pending.Item(active));
-                    items.Add(CreateSteeredItem(message, turnId));
+                    items.Add(CreateSteeredItem(message, turnId, target.Activity.NextSequence - 1));
                 }
                 if (!queued)
-                    result = (await SettleSteerCoreAsync(message, outcome, items, ct).ConfigureAwait(false)).Delivery;
+                    result = await SettleSteerCoreAsync(message, outcome, items, ct).ConfigureAwait(false);
                 else
                 {
                     // Only an open (non-frozen) session can take back a declined message for a later turn.
@@ -80,7 +81,11 @@ public sealed partial class TrackActor
                     }
                     NotifyQueueChangedCore(message.SessionId);
                 }
-                if (result == "delivered" && active?.TurnDto.Id == turnId) active.Activity.Pending = null;
+                // A delivery receipt alone says nothing about the current pending chunk.
+                // After an ambiguous commit, check the recorded input and boundary before retiring it.
+                if (items.Count == 2 && result.Delivery == "delivered" && (result.Appended ||
+                    await HasSteerBoundaryAsync(message, turnId, target.Activity.NextSequence - 1, ct).ConfigureAwait(false)))
+                    target.Activity.Pending = null;
             }
             finally
             {
@@ -88,21 +93,38 @@ public sealed partial class TrackActor
                     _scheduler.EndSteering(message.SessionId);
                 await PokeSessionCoreAsync(message.SessionId).ConfigureAwait(false);
             }
-            return ToSteeringResult(message.Id, result);
-        }, ct).ConfigureAwait(false);
-        if (deterministicFailure is not null) throw deterministicFailure;
-        return settled;
+            return ToSteeringResult(message.Id, result.Delivery);
+        }, ct);
+
+        // Wait for a preceding output write outside the mailbox so Stop can still run.
+        await target.Activity.Output.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var settled = await CommitAsync().ConfigureAwait(false);
+            if (deterministicFailure is not null) throw deterministicFailure;
+            return settled;
+        }
+        finally { target.Activity.Output.Release(); }
     }
 
-    private SessionItemDto CreateSteeredItem(SessionMessage message, string turnId) =>
-        new(0, message.SessionId, turnId, "user",
-            JsonHelpers.ToElement(new { v = 1, content = message.Content, triggerKind = "user", inputId = message.Id, steered = true }), NowMs());
+    private async Task<bool> HasSteerBoundaryAsync(SessionMessage message, string turnId, long sequence, CancellationToken ct)
+    {
+        var rows = await _store.ListSessionItemsAsync(message.SessionId, limit: 1, ct: ct, latest: true, kinds: ["user"])
+            .ConfigureAwait(false);
+        return rows.LastOrDefault() is { } row && row.TurnId == turnId &&
+            row.Payload.TryGetProperty("inputId", out var input) && input.GetString() == message.Id &&
+            row.Payload.TryGetProperty("sequence", out var saved) && saved.GetInt64() == sequence;
+    }
 
-    private async Task<SessionMessage> SettleSteerCoreAsync(SessionMessage message, string outcome,
+    private SessionItemDto CreateSteeredItem(SessionMessage message, string turnId, long sequence) =>
+        new(0, message.SessionId, turnId, "user",
+            JsonHelpers.ToElement(new { v = 1, content = message.Content, triggerKind = "user", inputId = message.Id, steered = true, sequence }), NowMs());
+
+    private async Task<(string Delivery, bool Appended)> SettleSteerCoreAsync(SessionMessage message, string outcome,
         IReadOnlyList<SessionItemDto> items, CancellationToken ct)
     {
         var settled = message with { Delivery = outcome, DeliveredTurnId = outcome == "delivered" ? message.TargetTurnId : null };
-        if (_store.SessionMessages is null) return settled;
+        if (_store.SessionMessages is null) return (settled.Delivery, false);
         bool saved;
         if (outcome == "delivered")
         {
@@ -121,8 +143,9 @@ public sealed partial class TrackActor
             saved = await Messages.TransitionAsync(settled, "dispatching", ct).ConfigureAwait(false);
 
         NotifyQueueChangedCore(message.SessionId);
-        return saved ? settled : (await Messages.GetAsync(message.SessionId, message.Id, ct)
-            .ConfigureAwait(false)) ?? settled;
+        if (saved) return (settled.Delivery, settled.Delivery == "delivered");
+        var existing = await Messages.GetAsync(message.SessionId, message.Id, ct).ConfigureAwait(false);
+        return (existing?.Delivery ?? settled.Delivery, false);
     }
 
     private static SteeringResult ToSteeringResult(string messageId, string delivery) => new(messageId, delivery switch

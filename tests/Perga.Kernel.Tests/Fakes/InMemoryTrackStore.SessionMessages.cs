@@ -272,17 +272,19 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
         lock (_gate) return Task.FromResult(_messages.GetValueOrDefault(Key(message)) is { Delivery: "queued", TurnId: null } && _queuedSteers.TryAdd((message.Id, turnId), "dispatching"));
     }
 
-    public Task<string> SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome, IReadOnlyList<SessionItemDto> items, CancellationToken ct)
+    public Task<(string Delivery, bool Appended)> SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome, IReadOnlyList<SessionItemDto> items, CancellationToken ct)
     {
         lock (_gate)
         {
+            var previous = _queuedSteers.GetValueOrDefault((message.Id, turnId));
+            if (previous != "dispatching") return Task.FromResult((previous ?? "unknown", false));
             _queuedSteers[(message.Id, turnId)] = outcome;
             if (outcome == "delivered")
             {
                 _messages[Key(message)] = message with { TurnId = turnId, DeliveredTurnId = turnId, Delivery = outcome };
                 AppendSessionItemsLocked(message.SessionId, items);
             }
-            return Task.FromResult(outcome);
+            return Task.FromResult((outcome, outcome == "delivered" && items.Count != 0));
         }
     }
 

@@ -23,6 +23,7 @@ public class AnswerPublicationStoreProxy : DispatchProxy
     public Func<CancellationToken, Task>? NextEventRead;
     public Action? AfterNextAskWrite;
     public Action? BeforeNextApprovalAudit;
+    public Action? BeforeNextOutput;
     public Action? AfterNextMailEnqueue;
     public Action<string>? AfterStoreCall;
 
@@ -33,6 +34,8 @@ public class AnswerPublicationStoreProxy : DispatchProxy
             return ReadAfterHook(method, args!, readHook);
         if (method.Name == nameof(ITrackStore.AppendEventAsync) && args?[0] is EventEnvelopeDto { Kind: "approval.decided" })
             Interlocked.Exchange(ref BeforeNextApprovalAudit, null)?.Invoke();
+        if (method.Name == nameof(ITrackStore.AppendSessionItemsAsync))
+            Interlocked.Exchange(ref BeforeNextOutput, null)?.Invoke();
         var result = Forward(method, args);
         AfterStoreCall?.Invoke(method.Name);
         if (method.Name == nameof(ITrackStore.UpsertMailAsync))

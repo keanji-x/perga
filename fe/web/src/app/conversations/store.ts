@@ -4,7 +4,7 @@ import { NotSentError } from '../../../../core/domain/failure-class.ts';
 import { sessionModelCatalog } from '../../../../core/domain/worker-session.ts';
 import { sessionSteeringOutcome, pendingQueueWithCurrentHumanVersions, pendingQueueOwnsHumanEntry } from '../../../../core/domain/conversation-queue-controls.ts';
 import { useCurrentUser } from '../auth/current-user.tsx';
-import { buildConversationTranscript, conversationPendingQueue, conversationRunPhase, nativeDisplayRows } from '../../../../core/domain/conversation-display.ts';
+import { buildConversationTranscript, conversationPendingQueue, conversationRunPhase } from '../../../../core/domain/conversation-display.ts';
 import { useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -107,7 +107,6 @@ export function useConversationStore(
     () => mergeObservedTurns(history.loadedTurns, run.data?.turns, run.data?.lastTurn == null ? null : [run.data.lastTurn]),
     [history.loadedTurns, run.data?.turns, run.data?.lastTurn],
   );
-  const items = useMemo(() => nativeDisplayRows(displayItems), [displayItems]);
   const rememberedSource = useConversationRememberedTurns(history.data === undefined && scope !== null ? cardId : null);
   const rememberedEntries = history.data === undefined ? rememberedSource : null;
   const queueWriteOut = useConversationQueueWriteOut(scope === null ? null : cardId);
@@ -115,6 +114,16 @@ export function useConversationStore(
   const viewerIsOwner = currentUser?.role === 'owner';
   const historyEntries = useMemo(() => rememberedEntries ?? buildConversationTranscript(displayItems, viewerId, viewerIsOwner),
     [displayItems, rememberedEntries, viewerId, viewerIsOwner]);
+  const items = useMemo(() => {
+    const rows = historyEntries.flatMap(entry => entry.observation ? [entry.observation] : []);
+    // The newest window may contain only late results, with every start on a previous page.
+    for (const { source } of displayItems) {
+      if (source.kind !== 'tool_result' || typeof source.item.payload.through !== 'number') continue;
+      rows.push({ id: source.item.id, outcome: false, turnId: source.item.turnId,
+        sequence: source.item.payload.through, itemId: null, completed: true });
+    }
+    return rows;
+  }, [displayItems, historyEntries]);
   const serverTurns = useMemo(() => historyEntries.filter(isConversationMessage), [historyEntries]);
   const servedQueue = useMemo(() => run.data === undefined ? EMPTY_PENDING_QUEUE : conversationPendingQueue(run.data), [run.data]);
   const phase = run.data === undefined ? null : conversationRunPhase(run.data);

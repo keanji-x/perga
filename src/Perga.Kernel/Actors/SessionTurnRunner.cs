@@ -271,8 +271,9 @@ public sealed partial class TrackActor
 
                 case UnifiedAgentEvent.TextDelta or UnifiedAgentEvent.ThinkingDelta or
                      UnifiedAgentEvent.ToolCallStarted or UnifiedAgentEvent.ToolCallCompleted:
-                    await actor.EnqueueAsync(_ => RecordOutputCoreAsync(active, outcome, evt, now), CancellationToken.None)
-                        .ConfigureAwait(false);
+                    await active.Activity.Output.WaitAsync().ConfigureAwait(false);
+                    try { await RecordOutputAsync(active, outcome, evt, now).ConfigureAwait(false); }
+                    finally { active.Activity.Output.Release(); }
                     break;
 
                 case UnifiedAgentEvent.ApprovalRequested approval:
@@ -353,18 +354,17 @@ public sealed partial class TrackActor
             }, actor._actorShutdownCts.Token).ConfigureAwait(false);
         }
 
-        // Share the mailbox with steer settlement, including the decision to close
-        // the preceding message. A late result belongs to its existing tool row.
-        private async Task RecordOutputCoreAsync(ActiveTurnState active, TurnOutcome outcome, UnifiedAgentEvent evt, long now)
+        // Serialized with steer settlement for this turn. A late result keeps its original tool position.
+        private async Task RecordOutputAsync(ActiveTurnState active, TurnOutcome outcome, UnifiedAgentEvent evt, long now)
         {
             switch (evt)
             {
                 case UnifiedAgentEvent.TextDelta text:
-                    await AppendChunkCoreAsync(active, "assistant_text", text.Delta, now, text.MessageId, text.Phase)
+                    await AppendChunkAsync(active, "assistant_text", text.Delta, now, text.MessageId, text.Phase)
                         .ConfigureAwait(false);
                     break;
                 case UnifiedAgentEvent.ThinkingDelta thinking:
-                    await AppendChunkCoreAsync(active, "thinking", thinking.Delta, now).ConfigureAwait(false);
+                    await AppendChunkAsync(active, "thinking", thinking.Delta, now).ConfigureAwait(false);
                     break;
                 case UnifiedAgentEvent.ToolCallStarted tcs:
                     var sequence = active.Activity.NextSequence;
@@ -384,7 +384,7 @@ public sealed partial class TrackActor
                             callId = tcs.CallId, name = tcs.Name, args, truncated = argsTruncated
                         }),
                         now);
-                    await FlushChunkCoreAsync(active, TurnItem(active, "tool_call",
+                    await FlushChunkAsync(active, TurnItem(active, "tool_call",
                         JsonHelpers.ToElement(new { v = 1, sequence, callId = tcs.CallId, name = tcs.Name, args = tcs.Args }), now)).ConfigureAwait(false);
                     break;
 
@@ -404,18 +404,19 @@ public sealed partial class TrackActor
                         }),
                         now);
                     await RecordActivityAsync(TurnItem(active, "tool_result",
-                        JsonHelpers.ToElement(new { v = 1, callId = tcc.CallId, output = tcc.Output, isError = tcc.IsError }), now)).ConfigureAwait(false);
+                        JsonHelpers.ToElement(new { v = 1, callId = tcc.CallId, output = tcc.Output, isError = tcc.IsError,
+                            through = (active.Activity.Pending?.Sequence ?? active.Activity.NextSequence) - 1 }), now)).ConfigureAwait(false);
                     break;
             }
         }
 
-        private async Task AppendChunkCoreAsync(ActiveTurnState active, string kind, string delta, long now,
+        private async Task AppendChunkAsync(ActiveTurnState active, string kind, string delta, long now,
             string? messageId = null, string? phase = null)
         {
             if (delta.Length == 0) return;
             var activity = active.Activity;
             if (activity.Pending is { } previous && (previous.Kind != kind || previous.MessageId != messageId))
-                await FlushChunkCoreAsync(active).ConfigureAwait(false);
+                await FlushChunkAsync(active).ConfigureAwait(false);
             var chunk = activity.Pending ??= new TranscriptChunk(kind, activity.NextSequence, now, messageId, phase);
             chunk.Text.Append(delta);
             actor.PublishTurnActivity(active,
@@ -423,7 +424,7 @@ public sealed partial class TrackActor
                 JsonHelpers.ToElement(new { sessionId = active.SessionId, turnId = active.TurnDto.Id, delta, segment = chunk.Sequence }), now);
         }
 
-        private async Task FlushChunkCoreAsync(ActiveTurnState active, SessionItemDto? next = null)
+        private async Task FlushChunkAsync(ActiveTurnState active, SessionItemDto? next = null)
         {
             var items = new List<SessionItemDto>(2);
             if (active.Activity.Pending is { } chunk) items.Add(chunk.Item(active));

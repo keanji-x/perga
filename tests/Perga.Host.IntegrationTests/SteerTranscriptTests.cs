@@ -1,19 +1,82 @@
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Perga.AgentKit;
 using Perga.Contracts;
 using Perga.Host.IntegrationTests.Fixtures;
 using Perga.Host.Serialization;
 using Perga.Kernel;
+using Perga.Kernel.Ports;
+using Perga.Storage.Sqlite;
 
 namespace Perga.Host.IntegrationTests;
 
 public sealed class SteerTranscriptTests
 {
+    [Fact]
+    public async Task StopReachesProviderWhileOutputWaitsForSQLite()
+    {
+        AnswerPublicationStoreProxy proxy = null!;
+        await using var host = new PergaHostTestCluster(configureExtraServices: services =>
+        {
+            services.RemoveAll<ITrackStore>();
+            services.AddSingleton<ITrackStore>(sp =>
+            {
+                var store = DispatchProxy.Create<ITrackStore, AnswerPublicationStoreProxy>();
+                proxy = (AnswerPublicationStoreProxy)store;
+                var sqlite = sp.GetRequiredService<SqliteTrackStore>();
+                sqlite.InitializeAsync().GetAwaiter().GetResult();
+                proxy.Inner = sqlite;
+                return store;
+            });
+        });
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AgentRuntime.RequiresTerminalStop = true;
+        host.AgentRuntime.CancelHandler = _ => { stopped.TrySetResult(); return Task.CompletedTask; };
+        host.AgentRuntime.SetTurnHandler(Stream);
+        async IAsyncEnumerable<UnifiedAgentEvent> Stream(
+            HarnessLaunchSpec spec, TurnInput input, [EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new UnifiedAgentEvent.TextDelta("Checking files");
+            ready.TrySetResult();
+            await resume.Task.WaitAsync(ct);
+            yield return new UnifiedAgentEvent.ToolCallStarted("x", "read", JsonSerializer.SerializeToElement(new { }));
+            await stopped.Task.WaitAsync(ct);
+            yield return new UnifiedAgentEvent.TurnInterrupted();
+        }
+
+        var (track, session) = await host.CreateTrackAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/sessions/{session}/messages")
+            { Content = JsonContent.Create(new { content = "Check files" }) };
+        request.Headers.Add("Idempotency-Key", "start");
+        using var response = await host.AuthenticatedClient.SendAsync(request);
+        var turn = (await response.Content.ReadFromJsonAsync<SessionMessageReceipt>(PergaJsonDefaults.ApiOptions))!.TurnId;
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+        await db.OpenAsync();
+        await db.ExecuteAsync("BEGIN IMMEDIATE;");
+        try
+        {
+            proxy.BeforeNextOutput = () => writing.TrySetResult();
+            resume.TrySetResult();
+            await writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var stop = await host.AuthenticatedClient.PostAsJsonAsync($"/api/v1/sessions/{session}/control",
+                new { action = "stop", turnId = turn }).WaitAsync(TimeSpan.FromSeconds(5));
+            stop.EnsureSuccessStatusCode();
+            Assert.True(stopped.Task.IsCompletedSuccessfully);
+        }
+        finally { await db.ExecuteAsync("ROLLBACK;"); }
+        await host.Services.GetRequiredService<IPergaKernel>().WaitForTrackIdleAsync(track);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -68,7 +131,7 @@ public sealed class SteerTranscriptTests
             ready.TrySetResult();
             await resume.Task.WaitAsync(ct);
             yield return new UnifiedAgentEvent.ToolCallCompleted("x", "done", false);
-            yield return new UnifiedAgentEvent.TextDelta("Including tests", "after");
+            yield return new UnifiedAgentEvent.TextDelta("Including tests", rollback ? "after" : "before");
             yield return new UnifiedAgentEvent.TurnCompleted(null);
         }
 
@@ -106,6 +169,14 @@ public sealed class SteerTranscriptTests
                 Assert.Equal(["user", "assistant_text", "tool_call", "assistant_text", "user"], live.Select(i => i.Kind));
                 Assert.Equal("Need confirmation", live[3].Payload.GetProperty("text").GetString());
                 Assert.True(live[4].Payload.GetProperty("steered").GetBoolean());
+                Assert.Equal(4, live[4].Payload.GetProperty("sequence").GetInt64());
+                if (queued is not null)
+                {
+                    var store = host.Services.GetRequiredService<ITrackStore>().SessionMessages!;
+                    var delivered = await store.GetAsync(session, queued.MessageId, default);
+                    var replay = await store.SettleQueuedSteerAsync(delivered!, turn, "delivered", [live[3], live[4]], default);
+                    Assert.Equal(("delivered", false), replay);
+                }
             }
         }
         finally { resume.TrySetResult(); }

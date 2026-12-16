@@ -19,11 +19,10 @@ export type SessionLiveToolState = Readonly<{
 export type SessionLiveBuffer = Readonly<{
   parts?: readonly Readonly<{ sequence: number; delta: string; segment?: number }>[];
   textSegments?: readonly Readonly<{ sequence: number; length: number }>[];
-  thinkingSegment?: number;
+  thoughts?: readonly { segment?: number; text: string }[];
   sessionId: string;
   turnId: string;
   text: string;
-  thinking: string;
   tools: readonly SessionLiveToolState[];
   updatedAtMs: number;
   completed?: boolean;
@@ -39,7 +38,6 @@ export function applySessionDeltaToBuffer(
       sessionId: delta.sessionId,
       turnId: delta.turnId,
       text: '',
-      thinking: '',
       tools: [],
       updatedAtMs: delta.createdAtMs,
     };
@@ -56,8 +54,11 @@ export function applySessionDeltaToBuffer(
     return { ...base, text: base.text + delta.delta, textSegments, parts, updatedAtMs: delta.createdAtMs };
   }
   if (delta.kind === 'session.thinking_delta') {
-    const prefix = delta.segment === base.thinkingSegment ? base.thinking : '';
-    return { ...base, thinking: prefix + delta.delta, thinkingSegment: delta.segment, updatedAtMs: delta.createdAtMs };
+    const thoughts = [...(base.thoughts ?? [])];
+    const last = thoughts.at(-1);
+    if (last && last.segment === delta.segment) thoughts[thoughts.length - 1] = { ...last, text: last.text + delta.delta };
+    else thoughts.push({ segment: delta.segment, text: delta.delta });
+    return { ...base, thoughts, updatedAtMs: delta.createdAtMs };
   }
   const existing = base.tools.findIndex((tool) => tool.callId === delta.callId);
   const nextTool: SessionLiveToolState = {

@@ -88,12 +88,12 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
             return true;
         }, ct);
 
-    Task<string> ISessionMessageStore.SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome,
+    Task<(string Delivery, bool Appended)> ISessionMessageStore.SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome,
         IReadOnlyList<SessionItemDto> items, CancellationToken ct) =>
         _context.Writer.EnqueueAsync(async (conn, tx, innerCt) =>
         {
             var previous = await ReadQueuedSteerAsync(conn, tx, message, turnId, innerCt).ConfigureAwait(false);
-            if (previous != "dispatching") return previous ?? "unknown";
+            if (previous != "dispatching") return (previous ?? "unknown", false);
             var delivery = outcome == "rejected" ? "queued" : outcome;
             var settled = message with { Delivery = delivery, DeliveredTurnId = delivery == "delivered" ? turnId : null };
             if (!await SessionMessageSql.TransitionMessageAsync(conn, tx, settled, "dispatching", innerCt).ConfigureAwait(false))
@@ -107,7 +107,7 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
                 tx, cancellationToken: innerCt)).ConfigureAwait(false));
             if (items.Count != 0)
                 await AppendSteeredItemsAsync(conn, tx, message, items, innerCt).ConfigureAwait(false);
-            return outcome;
+            return (outcome, items.Count != 0);
         }, ct);
 
     Task<bool> ISessionMessageStore.DeliverSteerAsync(SessionMessage message, IReadOnlyList<SessionItemDto> items, CancellationToken ct) =>

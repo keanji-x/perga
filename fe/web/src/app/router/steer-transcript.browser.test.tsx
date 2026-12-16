@@ -45,7 +45,7 @@ it.each([1360, 390])('keeps progress above Send now through a late result and hi
         { ...sessionItem(id, 1, initial, 'user'), messageStatus: status },
         { ...sessionItem(id, 2, progress), payload: { text: progress, sequence: 1 } },
         { ...sessionItem(id, 3, '', 'tool_call'), payload: { name: REPORT_READ_TOOLS[0], callId: 'read', args: { trackId: 'Release notes' }, sequence: 2 } },
-        ...(sent ? [{ ...sessionItem(id, 4, followup, 'user'), payload: { inputId: 'extra', steered: true, content: followup }, messageStatus: status },
+        ...(sent ? [{ ...sessionItem(id, 4, followup, 'user'), payload: { inputId: 'extra', steered: true, sequence: 2, content: followup }, messageStatus: status },
           { ...sessionItem(id, 5, '', 'tool_result'), payload: { callId: 'read', output: 'Release notes' } }] : []),
         ...(settled ? [{ ...sessionItem(id, 6, answer), payload: { text: answer, sequence: 4 } }] : []),
       ].map(item => ({ ...item, createdAtMs: turn.startedAtMs! + item.id }));
@@ -70,8 +70,8 @@ it.each([1360, 390])('keeps progress above Send now through a late result and hi
   expect(thread.textContent).not.toContain('Verify the empty state');
   expect(thread.textContent).not.toContain('Processing');
   expect(thread.scrollWidth).toBeLessThanOrEqual(thread.clientWidth + 1);
-  expect(thread.textContent!.indexOf('Read report')).toBeGreaterThan(thread.textContent!.indexOf(progress));
-  expect(thread.textContent!.indexOf('Read report')).toBeLessThan(thread.textContent!.indexOf('Steer'));
+  expect(thread.textContent.indexOf('Read report')).toBeGreaterThan(thread.textContent.indexOf(progress));
+  expect(thread.textContent.indexOf('Read report')).toBeLessThan(thread.textContent.indexOf('Steer'));
   await document.fonts.ready;
   await page.screenshot({ element: thread.closest('[data-nc-drawer]') ?? thread, path: `../../../../test-results/steer-${width}.png` });
   await page.getByRole('button', { name: 'Show full message' }).click();

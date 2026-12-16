@@ -117,8 +117,55 @@ it('joins WebSocket deltas to the right snapshot segment and updates a tool abov
   await screen.findByText('Last');
   expect(historyTexts()).toEqual(['Start', 'First', 'Also review', 'Next step', 'Last']);
   const entries = [...document.querySelectorAll('[data-nc-thread] [data-nc-entry]')].map(el => el.textContent);
-  expect(entries).toEqual(['Start', 'First', 'Read report', 'Also review', 'Next step', 'Reading report', 'Last']
-    .map(text => expect.stringContaining(text)));
+  const labels = ['Start', 'First', 'Read report', 'Also review', 'Next step', 'Reading report', 'Last'];
+  expect(entries).toHaveLength(labels.length);
+  labels.forEach((label, index) => expect(entries[index]).toContain(label));
+});
+
+it('keeps the remembered prefix during a reconnect when history is unavailable', async () => {
+  const fixture = setup({ ...runningPage(), items: [
+    sessionItem(SESSION, 1, 'Start', 'user'),
+    { ...sessionItem(SESSION, 2, 'First'), payload: { sequence: 1, text: 'First' } },
+    { ...sessionItem(SESSION, 3, '', 'user'), payload: { inputId: 'b', content: 'Add tests', steered: true, sequence: 1 } },
+  ], activity: { turnId: 'turn-1', sequence: 2, reset: false, truncated: false, events: [],
+    text: 'FirstNext', textSegments: [{ sequence: 1, length: 5 }, { sequence: 2, length: 4 }] } });
+  await open();
+  await screen.findByText('Next');
+  fixture.fail();
+  await act(async () => { await fixture.client.resetQueries({ queryKey: queryKeys.transcriptPrefix() }); });
+  expect(historyTexts()).toEqual(['Start', 'First', 'Add tests', 'Next']);
+});
+
+it('does not resurrect progress when a page starts with the steer and contains only late results', async () => {
+  setup({ ...runningPage(), hasMoreBefore: true, items: [
+    { ...sessionItem(SESSION, 62, '', 'user'), payload: { content: 'Add tests', steered: true, sequence: 60 } },
+    ...Array.from({ length: 59 }, (_, i) => ({ ...sessionItem(SESSION, 63 + i, '', 'tool_result'), payload: { callId: String(i) } })),
+  ], activity: { turnId: 'turn-1', sequence: 120, reset: false, truncated: false, events: [],
+    text: 'FirstNext', textSegments: [{ sequence: 1, length: 5 }, { sequence: 120, length: 4 }] } });
+  await open();
+  await screen.findByText('Next');
+  expect(historyTexts()).toEqual(['Add tests', 'Next']);
+});
+
+it('keeps both thoughts around a tool and leaves the latest one running', async () => {
+  const fixture = setup({ ...runningPage(), items: [sessionItem(SESSION, 1, 'Start', 'user')] });
+  await open();
+  await screen.findByText('Start');
+  act(() => {
+    const send = (kind: string, segment: number, payload: object) => {
+      const decoded = decodeEventFrame({ kind, eventId: null, trackId: 'daily', createdAtMs: segment,
+        payload: { sessionId: SESSION, turnId: 'turn-1', sequence: segment, segment, ...payload } });
+      if (decoded.status !== 'ready') throw new Error('Expected stream event');
+      applyEventEffects(fixture.client, reduceEventFrame(initialEventState(3, 42), decoded.frame).effects);
+    };
+    send('session.thinking_delta', 1, { delta: 'Inspecting' });
+    send('session.tool_progress', 2, { phase: 'started', name: REPORT_READ_TOOLS[0], callId: 'x' });
+    send('session.thinking_delta', 3, { delta: 'Reviewing' });
+  });
+  const group = await screen.findByRole('group', { name: '3 tool calls' });
+  fireEvent.click(group.querySelector('[aria-expanded="false"]')!);
+  for (const label of ['Thought', 'Reading report', 'Thinking'])
+    expect(within(group).getByText(label, { exact: true })).toBeTruthy();
 });
 
 it('uses the persisted tool wording and target and announces a truncated live failure', async () => {

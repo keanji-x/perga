@@ -67,6 +67,7 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
               Queued · sends when this turn ends
             </p>
           )}
+          {/* The shared running indicator covers every message in the active turn. */}
           {deliveryError !== undefined ? (
             <div className={`${styles.queuedNote} ${styles.deliveryNote}`}>
               <span role="status">{deliveryError}</span>

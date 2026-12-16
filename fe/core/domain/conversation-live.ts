@@ -60,7 +60,7 @@ export function conversationLiveOperation(cardId: string): ApiOperation<Conversa
 }
 
 /** A transcript row, as far as retiring a copy reads it. */
-export type LiveReplyTranscriptRow = Readonly<{ completed: boolean; itemId: string | null; threadId?: string; turnId?: string | null; kind?: string; sequence?: number }>;
+export type LiveReplyTranscriptRow = import('./conversation.js').LiveReplyTranscriptRow;
 
 /** A durable row also covers any earlier segments paged out of the current window. */
 export function storedThrough(items: readonly LiveReplyTranscriptRow[], turnId: string): number {

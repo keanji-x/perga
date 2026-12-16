@@ -119,12 +119,14 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   );
 
   /* Drawn from the copies the current transcript does not retire, plus any WS delta stream in `sessionLive`. */
+  const latestSegment = useMemo(() => wsLive === undefined ? 0 : wsLive.tools.reduce(
+    (latest, tool) => Math.max(latest, tool.segment ?? 0),
+    Math.max(wsLive.textSegments?.at(-1)?.sequence ?? 0, wsLive.thoughts?.at(-1)?.segment ?? 0)), [wsLive]);
   const wsPersistedInTranscript = useMemo(() => {
     if (!wsLive) return false;
-    const last = wsLive.textSegments?.at(-1);
-    return last !== undefined ? last.sequence <= storedThrough(items, wsLive.turnId)
+    return latestSegment > 0 ? latestSegment <= storedThrough(items, wsLive.turnId)
       : items.some(item => item.turnId === wsLive.turnId && item.completed && item.kind === 'assistant_text' && item.sequence === undefined);
-  }, [items, wsLive]);
+  }, [items, wsLive, latestSegment]);
   useEffect(() => {
     if (wsLive?.completed === true && wsPersistedInTranscript) {
       void client.removeQueries({ queryKey: sessionLiveKey });
@@ -157,25 +159,28 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
 
   const wsActivities = useMemo((): readonly ConversationActivity[] => {
     const turnId = scope.turnId ?? wsLive?.turnId;
-    if (turnId == null || (wsLive?.turnId === turnId && wsLive.completed === true)) return [];
+    if (turnId == null || (wsLive?.turnId === turnId && wsLive.completed === true && (latestSegment === 0 || wsPersistedInTranscript))) return [];
     const stream = wsLive?.turnId === turnId ? wsLive : undefined;
     const through = storedThrough(items, turnId);
     const activities: ConversationActivity[] = [];
-    if (stream !== undefined && stream.thinking.trim() !== '' && (stream.thinkingSegment !== undefined
-      ? stream.thinkingSegment > through : !items.some(item => item.turnId === turnId && item.itemId?.startsWith('thinking-')))) {
-      const doneThinking = stream.text.trim() !== '' || stream.tools.length > 0;
+    for (const thought of stream?.thoughts ?? []) {
+      const segment = thought.segment;
+      if (thought.text.trim() === '' || (segment !== undefined ? segment <= through
+        : items.some(item => item.turnId === turnId && item.itemId?.startsWith('thinking-')))) continue;
+      const doneThinking = stream?.completed === true || (segment !== undefined ? latestSegment > segment
+        : !!stream && (stream.text.trim() !== '' || stream.tools.length > 0));
       activities.push({
-        id: `live-thinking-${turnId}`,
-        activitySequence: stream.thinkingSegment,
+        id: `live-thinking-${turnId}-${segment ?? 0}`,
+        activitySequence: segment,
         author: 'activity',
         verb: doneThinking ? 'Thought' : 'Thinking',
         target: null,
         state: doneThinking ? 'done' : 'running',
         durationMs: null,
         detail: null,
-        content: stream.thinking,
+        content: thought.text,
         tool: null,
-        atMs: stream.updatedAtMs,
+        atMs: stream?.updatedAtMs ?? 0,
       });
     }
     const tools = workerToolActivity(scope.turnId === turnId ? activity?.events ?? [] : []);
@@ -227,7 +232,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       });
     }
     return activities;
-  }, [items, scope.turnId, activity?.events, wsLive]);
+  }, [items, scope.turnId, activity?.events, wsLive, latestSegment, wsPersistedInTranscript]);
 
   /* Only a read started after this point stands for the phase, however late an earlier one lands.
      The transcript is re-read here so that one always starts; the cancel comes first because the
