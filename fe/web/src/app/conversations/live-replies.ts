@@ -1,5 +1,4 @@
-import { toolEntryId } from '../../../../core/domain/conversation-display.ts';
-import { conversationToolShape } from '../../../../core/domain/conversation-tool.ts';
+import { conversationToolShape, toolEntryId } from '../../../../core/domain/conversation-tool.ts';
 import { workerToolActivity } from '../../../../core/domain/worker-session.ts';
 import { hashKey, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';

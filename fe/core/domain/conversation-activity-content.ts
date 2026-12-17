@@ -20,14 +20,20 @@ function printable(value: unknown): string | null {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 }
 
-function bounded(text: string) {
-  return text.length > MAX_CONTENT_LENGTH ? `${text.slice(0, MAX_CONTENT_LENGTH)}\n… (truncated)` : text;
+function bounded(text: string, limit = MAX_CONTENT_LENGTH) {
+  const suffix = '\n… (truncated)';
+  return text.length > limit ? text.slice(0, limit - suffix.length) + suffix : text;
 }
 
-/** Bound the complete disclosure as well as the pieces cached on separate pages. */
-export function activityContent(...sections: (string | undefined)[]): { content?: string } {
-  const text = sections.filter(Boolean).join('\n\n');
-  return text.trim() ? { content: bounded(text) } : {};
+/** Give both sections room. A short section leaves its unused space to the other. */
+export function activityContent(first: string, second = ''): { content?: string } {
+  if (!first || !second) {
+    const text = first || second;
+    return text.trim() ? { content: bounded(text) } : {};
+  }
+  const available = MAX_CONTENT_LENGTH - 2;
+  const firstLimit = Math.min(first.length, Math.max(available / 2, available - second.length));
+  return { content: bounded(first, firstLimit) + '\n\n' + bounded(second, available - firstLimit) };
 }
 
 export function toolInput(args: unknown): string {

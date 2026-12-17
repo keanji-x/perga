@@ -26,7 +26,7 @@ export const ActivityRun = memo(function ActivityRun({ activities, entry, ui, up
 });
 
 function toolCallOf(activity: ConversationActivity, live: boolean): ExecutionCall {
-  const body = [activity.detail, activity.content].filter(Boolean).join('\n\n');
+  const body = activity.content || activity.detail || '';
   return {
     key: activity.id,
     name: !live && activity.state === 'running' ? `${activity.verb} · Completion unconfirmed` : activity.verb,

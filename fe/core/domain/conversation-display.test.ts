@@ -204,6 +204,19 @@ it('allows a late completion recorded in a later turn only for one open call', (
   expect(read([call, other, { ...result, turnId: 'other' }])).toMatchObject([{ state: 'running' }, { state: 'failed' }]);
 });
 
+it('does not pair a late result across a context reset or without a call ID', () => {
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    item(1, 'tool_call', { callId: 'x' }),
+    item(2, 'epoch_boundary', { reason: 'reset_context', epoch: 2 }, null),
+    item(3, 'tool_result', { callId: 'x' }, 'new'),
+    item(4, 'tool_call', { callId: '' }, 'new'),
+    item(5, 'tool_result', { callId: '' }, 'new'),
+  ]));
+  expect(buildConversationTranscript(page.items, null)).toMatchObject([
+    { state: 'running' }, { text: 'Context reset · Epoch 2' }, { state: 'running' },
+  ]);
+});
+
 it('bounds tool inputs and results in the cached pages before a match is available', () => {
   const large = 'x'.repeat(256 * 1024);
   const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
@@ -313,4 +326,21 @@ it('preserves persisted turn metadata and user turn ids without adding nativeTur
   expect(entries[0]?.nativeTurn).toBeUndefined();
   expect(entries[1]).toMatchObject({ author: 'agent', text: 'Reply 1', nativeTurn: { turnId: 'trn_1' } });
   expect(entries[2]).toMatchObject({ author: 'human', text: 'Second', sessionTurnId: 'trn_2' });
+});
+
+it.each([
+  { input: 'x'.repeat(40_000), output: 'Write failed\nPath denied', expected: 'Error\nWrite failed\nPath denied', isError: true },
+  { input: 'run tests', output: 'Write failed\n' + 'y'.repeat(40_000), expected: 'Error\nWrite failed', isError: true },
+  { input: 'x'.repeat(40_000), output: 'Saved', expected: 'Output\nSaved', isError: false },
+])('keeps both sides of a long tool disclosure ($expected)', ({ input, output, expected, isError }) => {
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    item(1, 'tool_call', { callId: 'x', args: input }),
+    item(2, 'tool_result', { callId: 'x', output, isError }),
+  ]));
+  const [entry] = buildConversationTranscript(page.items, null);
+  if (entry.author !== 'activity') throw new Error('Expected tool activity');
+  expect(entry.detail).toBe(isError ? 'Write failed' : null);
+  expect(entry.content).toContain(expected);
+  expect(entry.content).toContain('Input\n' + input.slice(0, 9));
+  expect(entry.content?.length).toBeLessThan(33_000);
 });
