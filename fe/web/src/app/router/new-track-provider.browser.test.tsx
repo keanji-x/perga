@@ -253,3 +253,19 @@ it('updates the truncated hover tooltip when switching from Codex to an explicit
   await updatedTrigger.hover();
   await expect.element(page.getByRole('tooltip')).toHaveTextContent('OpenCode deepseek/deepseek-flash-extended-preview');
 });
+
+it.each(['codex', 'acp:antigravity'])('selects an account under one %s family and submits its own model', async family => {
+  const route = `${family}@work`;
+  const { creates } = mount([...new Set(['codex', family, route])]);
+  await openModelMenu('Model: Codex Default');
+  const providers = page.getByRole('group', { name: 'Providers' });
+  if (family !== 'codex') await providers.getByRole('radio', { name: /Antigravity/ }).click();
+  const accounts = page.getByRole('group', { name: 'Accounts' });
+  await accounts.getByRole('button', { name: 'work' }).click();
+  await page.getByRole('radio', { name: `${route}-model`, exact: true }).click();
+  await expect.element(page.getByRole('button', { name: /Model: .* · work/ })).toBeVisible();
+  await page.getByRole('combobox', { name: 'What this track should do' }).fill('Plan the release');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => creates.length).toBe(1);
+  expect(creates[0].body).toMatchObject({ provider: route, model: `${route}-model` });
+});

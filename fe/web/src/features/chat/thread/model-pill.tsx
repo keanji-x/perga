@@ -15,7 +15,7 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject }
 import { unavailableCreationNote } from '../../../../../core/domain/agent-providers.ts';
 import type { ModelSelection } from '../../../../../core/domain/conversation.ts';
 import type { AgentProvider } from '../../../../../core/domain/presentation-types.ts';
-import { providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
+import { providerAccount, providerPresentation } from '../../../../../core/domain/provider-presentation.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { useState } from '../../../ui/state/public.ts';
 import { useVisibleViewport } from '../../../ui/viewport/public.ts';
@@ -114,7 +114,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
   const visibleViewport = useVisibleViewport(open && isCompactTrigger);
   const shown = visibleModelGroups(groups, activeProvider);
   const hasMultipleProviders = shown.length > 1;
-  const grouped = hasMultipleProviders || shown.some((group) => group.selectionProblem !== undefined);
+  const grouped = providerAccount(activeProvider).account !== null || hasMultipleProviders || shown.some((group) => group.selectionProblem !== undefined);
   const activeGroup = groups.find((group) => group.provider === activeProvider);
   const catalog = activeGroup?.catalog ?? null;
   const unreachable = shown.length > 0
@@ -624,6 +624,16 @@ export function ModelPickerBody<Provider extends string = AgentProvider>({
     ?? groups.find((group) => group.provider === activeProvider)
     ?? groups[0];
 
+  const families = new Map<string, ModelGroup<Provider>[]>();
+  for (const group of groups) {
+    const { family } = providerAccount(group.provider);
+    const members = families.get(family);
+    if (members) members.push(group);
+    else families.set(family, [group]);
+  }
+  const viewedFamily = viewedGroup && providerAccount(viewedGroup.provider).family;
+  const accounts = viewedFamily ? families.get(viewedFamily) : undefined;
+
   const modelOptionElements = (): HTMLButtonElement[] => {
     const region = modelsRootRef.current?.querySelector<HTMLElement>('[role="group"][aria-label="Models"]');
     return region == null ? [] : Array.from(region.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'));
@@ -694,15 +704,16 @@ export function ModelPickerBody<Provider extends string = AgentProvider>({
       ) : showSplitRail && viewedGroup !== undefined ? (
         <div className={styles.splitBody}>
           <div className={styles.providerRail} role="group" aria-label="Providers">
-            {groups.map((group) => {
-              const isViewed = group.provider === viewedGroup.provider;
-              const isCurrent = group.provider === activeProvider;
-              const isUnavailable = catalogReason(group).blocked !== null || group.availability?.status === 'unavailable';
+            {[...families].map(([family, members]) => {
+              const target = members.find(group => group.provider === activeProvider) ?? members[0];
+              const isViewed = family === viewedFamily;
+              const isCurrent = target.provider === activeProvider;
+              const isUnavailable = members.every(group => catalogReason(group).blocked !== null || group.availability?.status === 'unavailable');
               return (
-                <button key={group.provider} type="button" role="radio" aria-checked={isViewed}
+                <button key={family} type="button" role="radio" aria-checked={isViewed}
                   data-nc-active={isViewed ? 'true' : 'false'} data-nc-unavailable={isUnavailable ? 'true' : 'false'}
-                  className={styles.providerItem} onClick={() => onViewedProviderChange(group.provider)}>
-                  <span className={styles.providerItemLabel}>{providerLabel(group, group.provider)}</span>
+                  className={styles.providerItem} onClick={() => onViewedProviderChange(target.provider)}>
+                  <span className={styles.providerItemLabel}>{providerPresentation(family).label}</span>
                   {isUnavailable ? <span className={styles.providerDotMuted} aria-hidden="true" />
                     : isCurrent ? <span className={styles.providerDotCurrent} aria-hidden="true" /> : null}
                 </button>
@@ -710,6 +721,17 @@ export function ModelPickerBody<Provider extends string = AgentProvider>({
             })}
           </div>
           <div className={styles.modelPane} role="group" aria-label="Models">
+            {accounts && accounts.length > 1 && (
+              <div className={styles.accounts} role="group" aria-label="Accounts">
+                {accounts.map(group => (
+                  <button key={group.provider} type="button" aria-pressed={group === viewedGroup}
+                    data-nc-active={group === viewedGroup ? 'true' : 'false'} className={styles.providerItem}
+                    onClick={() => onViewedProviderChange(group.provider)}>
+                    {providerAccount(group.provider).account ?? 'Default'}
+                  </button>
+                ))}
+              </div>
+            )}
             <SingleGroupPane group={viewedGroup} activeProvider={activeProvider} selection={selection} onPick={onPick} onRowKeyDown={handleRowKeyDown} />
           </div>
         </div>

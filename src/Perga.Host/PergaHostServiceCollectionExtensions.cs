@@ -120,6 +120,7 @@ public static class PergaHostServiceCollectionExtensions
                 NodeExecutablePath = opts.OarNodeExecutablePath,
                 BridgeScriptPath = opts.OarBridgeScriptPath,
                 ProviderOverrides = opts.GetProviderOverrides(),
+                Accounts = PergaHostOptions.BindAccounts(opts.ProviderAccounts),
                 SubprocessTransport = new LocalSubprocessTransport(async () =>
                 {
                     try

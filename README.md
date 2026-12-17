@@ -41,6 +41,27 @@ A local-first, **report-centric** workspace for multi-day AI work. Keep conversa
 
 </details>
 
+### Additional AGY and Codex accounts
+
+Sign in on the execution machine as the user running the CLI. For example, use `agy acp --gemini-dir .gemini-agy-b --login` or create a private Codex directory and run `CODEX_HOME=/home/me/.codex-work codex login`. Skip login for an existing profile.
+
+Add the profiles you use to the Host configuration and restart the Host. For SSH, set `ProviderAccounts` on the corresponding execution target and use directories on that target.
+
+```json
+{
+  "Perga": {
+    "ProviderAccounts": {
+      "agy@b": ".gemini-agy-b",
+      "codex@work": "/home/me/.codex-work"
+    }
+  }
+}
+```
+
+AGY takes one directory name under the execution user's home. Codex takes an absolute path and reads its configuration from that directory. Account names use letters, digits, underscores and hyphens and are normalized to lowercase. Choose the account in the model picker, then select a model or Default. Existing sessions keep their original provider. To switch accounts, start a new session.
+
+The provider IDs for these profiles are `acp:antigravity@b` and `codex@work`. Keep each ID bound to the same login for the lifetime of its sessions. Removing a profile prevents its sessions from launching until the configuration is restored. All profiles on a target run under the same OS user and are available to callers allowed to choose its providers.
+
 ### Install and launch
 
 ```sh

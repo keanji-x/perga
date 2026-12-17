@@ -141,3 +141,15 @@ it.each(['local', 'jasper'])('restores the persisted execution target %s', (exec
   const reopened = mount();
   expect(reopened.result.current.session?.form?.executionTargetId).toBe(executionTargetId);
 });
+
+it('clears a named account and its model and permissions when changing execution targets', () => {
+  const { area, mount } = draftFixture();
+  const { result } = mount();
+  act(() => result.current.store.update(area.id, {
+    provider: 'codex@work', permissionMode: 'full', model: { model: 'work-model', reasoning_effort: 'high' },
+  }));
+  act(() => result.current.store.update(area.id, { form: { cwd: '', message: '', executionTargetId: 'remote' } }));
+  expect(result.current.session).toMatchObject({
+    provider: null, permissionMode: null, model: { model: null, reasoning_effort: null },
+  });
+});

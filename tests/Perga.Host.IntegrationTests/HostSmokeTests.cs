@@ -42,7 +42,9 @@ public sealed class HostSmokeTests
                 ("claude", "claude", "90.0.3 (Claude Code)", "90.0.3 (Claude Code)", "--help", "Usage: claude"),
                 ("DSH", "dsh", "0.2.0", "0.2.0", "--help", "Usage: dsh --profile <name>")
             };
-            var arguments = new string[providersToProbe.Length];
+            var arguments = new string[providersToProbe.Length + 2];
+            arguments[^2] = "--Perga:ProviderAccounts:agy@b=.gemini-b";
+            arguments[^1] = $"--Perga:ProviderAccounts:codex@work={directory.FullName}/work";
             for (var index = 0; index < providersToProbe.Length; index++)
             {
                 var spec = providersToProbe[index];
@@ -52,7 +54,10 @@ public sealed class HostSmokeTests
                     : $"if [ \"$1\" = --help ]; then echo '{spec.HelpOutput}'; exit 0; fi";
                 File.WriteAllText(
                     executable,
-                    $"#!/bin/sh\nif [ \"$1\" = --version ]; then echo '{spec.VersionOutput}'; exit 0; fi\n{helpCheck}\nexit 1\n");
+                    $"#!/bin/sh\n" +
+                    $"if [ \"$GEMINI_HOME\" = .gemini-b ]; then echo \"$*\" >> '{directory.FullName}/agy-args'; fi\n" +
+                    $"if [ \"$CODEX_HOME\" = '{directory.FullName}/work' ]; then touch '{directory.FullName}/codex-home'; fi\n" +
+                    $"if [ \"$1\" = --version ]; then echo '{spec.VersionOutput}'; exit 0; fi\n{helpCheck}\nexit 1\n");
                 File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
                 arguments[index] = $"--Perga:ProviderExecutables:{spec.Command}={executable}";
             }
@@ -66,6 +71,10 @@ public sealed class HostSmokeTests
             using var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var providers = payload.RootElement.GetProperty("providers").EnumerateArray()
                 .ToDictionary(provider => provider.GetProperty("provider").GetString()!);
+            Assert.True(providers["acp:antigravity@b"].GetProperty("available").GetBoolean());
+            Assert.True(providers["codex@work"].GetProperty("available").GetBoolean());
+            Assert.Contains("--gemini-dir .gemini-b", File.ReadAllText(Path.Combine(directory.FullName, "agy-args")));
+            Assert.True(File.Exists(Path.Combine(directory.FullName, "codex-home")));
             foreach (var spec in providersToProbe)
             {
                 var provider = providers[spec.Provider];

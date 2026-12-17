@@ -178,6 +178,59 @@ public sealed class SubprocessTransportTests
         public void Advance(TimeSpan elapsed) => _now += elapsed;
     }
 
+    [Theory]
+    [InlineData("agy@B", "acp:antigravity@b", "antigravity", "GEMINI_HOME", ".gemini-b")]
+    [InlineData("codex@Work", "codex@work", "codex", "CODEX_HOME", "/home/jasper/.codex-work")]
+    public async Task NamedAccountUsesSameDirectoryForProbeAndResume(
+        string key, string route, string runtimeId, string variable, string directory)
+    {
+        var transport = new RecordingRemoteTransport(_ => true);
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
+        {
+            SubprocessTransport = transport,
+            Accounts = [new ProviderAccount(key, directory)]
+        });
+        var providers = await runtime.ProbeProvidersAsync(CancellationToken.None);
+        Assert.Contains(providers, p => p.Provider == route && p.Available);
+        Assert.Single(transport.StartedInvocations, inv => inv.Environment.ContainsKey(variable));
+        await using var session = runtime.CreateSession(new HarnessLaunchSpec(
+            route, null, "/home/jasper/repo", "remote-ses-1", null, new Dictionary<string, McpServerConfig>()));
+        await session.InitializeAsync(CancellationToken.None);
+        Assert.Equal(directory, transport.StartedInvocations.Last().Environment[variable]);
+        var selected = transport.Requests.Where(r => r.ShellEnvironment.GetProperty("preserveKeys")
+            .EnumerateArray().Any(k => k.GetString() == variable)).ToArray();
+        Assert.Equal(["probe", "session/open"], selected.Select(r => r.Method));
+        Assert.All(selected, r => Assert.Equal(runtimeId, r.Runtime));
+    }
+
+    [Fact]
+    public async Task RemovedAccountCannotResumeUsingDefaultCredentials()
+    {
+        var transport = new RecordingRemoteTransport();
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions { SubprocessTransport = transport });
+        Assert.Throws<InvalidOperationException>(() => runtime.CreateSession(new HarnessLaunchSpec(
+            "codex@removed", null, "/home/jasper/repo", "old", null, new Dictionary<string, McpServerConfig>())));
+        Assert.Empty(transport.StartedInvocations);
+    }
+
+    [Fact]
+    public async Task OarAliasCannotBypassAccountLookup()
+    {
+        var transport = new RecordingRemoteTransport();
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions { SubprocessTransport = transport });
+        Assert.Throws<NotSupportedException>(() => runtime.CreateSession(new HarnessLaunchSpec(
+            "oar:codex@removed", null, "/home/jasper/repo", "old", null, new Dictionary<string, McpServerConfig>())));
+        Assert.Empty(transport.StartedInvocations);
+    }
+
+    [Theory]
+    [InlineData("claude@b", ".test")]
+    [InlineData("agy@", ".test")]
+    [InlineData("agy@b", "../test")]
+    [InlineData("codex@b", "relative")]
+    public void RejectInvalidAccountConfiguration(string key, string directory) =>
+        Assert.Throws<ArgumentException>(() => new ProviderAccount(key, directory));
+
     private sealed class RecordingRemoteTransport(Func<string, bool>? isAvailable = null) : ISubprocessTransport
     {
         public ConcurrentQueue<CommandInvocation> StartedInvocations { get; } = new();

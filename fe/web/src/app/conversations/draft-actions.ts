@@ -1,5 +1,6 @@
 import type { ManagedProviderAvailability } from '../../../../core/domain/agent-providers.ts';
 import { managedProviderProblem } from '../../../../core/domain/agent-providers.ts';
+import { providerAccount } from '../../../../core/domain/provider-presentation.ts';
 import { onlineManager } from '@tanstack/react-query';
 import { CONVERSATION_CREATE_TEXT, conversationCreateFailure, CONVERSATION_TEXT_MAX, FOLLOW_INSTALLATION_DEFAULT, type CreatedConversation, type SubmittedConversationInput } from '../../../../core/domain/conversation.ts';
 import { ApiError, NotSentError } from '../../../../core/domain/failure-class.ts';
@@ -68,7 +69,7 @@ export function createConversationDraftActions({ registry, draft, creating, sour
     const readyProvider = defaultProvider !== undefined
       && (managedProviders === undefined || managedProviders.some((entry) => entry.availability.provider === defaultProvider && entry.availability.status === 'ready'))
       ? defaultProvider
-      : managedProviders?.find((entry) => entry.availability.status === 'ready')?.availability.provider
+      : managedProviders?.find((entry) => entry.availability.status === 'ready' && providerAccount(entry.availability.provider).account === null)?.availability.provider
         ?? defaultProvider
         ?? 'codex';
     registry.startDraft({

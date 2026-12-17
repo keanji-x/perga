@@ -686,6 +686,19 @@
     opacity: 0.6;
   }
 
+  .accounts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding-block-end: var(--space-1);
+    border-block-end: var(--space-px) solid var(--hairline);
+  }
+
+  .accounts .providerItem {
+    inline-size: auto;
+    overflow-wrap: anywhere;
+  }
+
   .modelPane {
     display: flex;
     flex-direction: column;

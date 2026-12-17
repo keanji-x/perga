@@ -52,7 +52,7 @@ public static class ProviderPermissionModes
 
     public static ProviderPermissionProfile GetProfile(string provider)
     {
-        var normalized = AgentRuntime.NormalizeProviderName(provider);
+        var normalized = ProviderAccount.BaseProvider(AgentRuntime.NormalizeProviderName(provider));
         if (string.IsNullOrWhiteSpace(normalized)) return ProviderPermissionProfile.EmptyStatic;
         if (normalized.Equals("codex", StringComparison.OrdinalIgnoreCase)) return CodexProfile;
         if (normalized.Equals("claude", StringComparison.OrdinalIgnoreCase)) return ClaudeProfile;
@@ -82,12 +82,12 @@ public static class ProviderPermissionModes
         string targetProvider,
         PermissionInheritanceScope scope = PermissionInheritanceScope.Collaborator)
     {
-        var normalizedTarget = AgentRuntime.NormalizeProviderName(targetProvider);
+        var normalizedTarget = ProviderAccount.BaseProvider(AgentRuntime.NormalizeProviderName(targetProvider));
         var defaultMode = GetDefaultMode(normalizedTarget);
         if (scope == PermissionInheritanceScope.ReadOnlyTask || string.IsNullOrWhiteSpace(sourceProvider))
             return defaultMode;
 
-        var normalizedSource = AgentRuntime.NormalizeProviderName(sourceProvider);
+        var normalizedSource = ProviderAccount.BaseProvider(AgentRuntime.NormalizeProviderName(sourceProvider));
         var trimmedSource = string.IsNullOrWhiteSpace(sourceMode) ? null : sourceMode.Trim();
 
         if (string.Equals(normalizedSource, normalizedTarget, StringComparison.OrdinalIgnoreCase))
@@ -108,7 +108,7 @@ public static class ProviderPermissionModes
 
     public static bool IsFullAccessMode(string provider, string? mode)
     {
-        var normalized = AgentRuntime.NormalizeProviderName(provider);
+        var normalized = ProviderAccount.BaseProvider(AgentRuntime.NormalizeProviderName(provider));
         var trimmed = string.IsNullOrWhiteSpace(mode) ? null : mode.Trim();
 
         if (IsImplicitFullAccessWorkaround(normalized, trimmed))

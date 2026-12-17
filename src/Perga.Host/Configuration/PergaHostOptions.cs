@@ -25,6 +25,7 @@ public sealed class ExecutionTargetOptions
     public string? McpBaseUriOverride { get; set; }
     public string? SshExecutablePath { get; set; }
     public Dictionary<string, string> ExtraEnv { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> ProviderAccounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProviderExecutables { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
@@ -92,6 +93,7 @@ public sealed class PergaHostOptions
 
     public string DefaultProvider { get; set; } = "codex";
     public string? DefaultModel { get; set; }
+    public Dictionary<string, string> ProviderAccounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProviderExecutables { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string? OarNodeExecutablePath { get; set; }
     public string? OarBridgeScriptPath { get; set; }
@@ -222,6 +224,9 @@ public sealed class PergaHostOptions
         opts.BridgeBuildId ??= Environment.GetEnvironmentVariable("PERGA_TERM_BRIDGE_BUILD_ID");
         return opts;
     }
+
+    internal static ProviderAccount[] BindAccounts(IReadOnlyDictionary<string, string> accounts) =>
+        accounts.Select(entry => new ProviderAccount(entry.Key, entry.Value)).ToArray();
 
     internal Dictionary<string, ProviderCommandOverride> GetProviderOverrides() => ToProviderOverrides(ProviderExecutables);
 

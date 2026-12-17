@@ -34,8 +34,19 @@ export const PROVIDER_PRESENTATION: Readonly<Record<string, Readonly<{
   }),
 });
 
+/** Keep other provider IDs opaque, including IDs that happen to contain @. */
+export function providerAccount(provider: string) {
+  const match = /^(codex|acp:antigravity)@([a-z0-9_-]+)$/u.exec(provider);
+  return { family: match?.[1] ?? provider, account: match?.[2] ?? null };
+}
+
 /** Resolve known product labels without changing the runtime provider identity. */
 export function providerPresentation(provider: string) {
+  const { family, account } = providerAccount(provider);
+  if (account !== null) {
+    const base = PROVIDER_PRESENTATION[family === 'codex' ? 'codex' : 'antigravity'];
+    return { ...base, label: `${base.label} · ${account}`, shortLabel: `${base.shortLabel ?? base.label} · ${account}` };
+  }
   const labelKey = Object.hasOwn(PROVIDER_PRESENTATION, provider) ? provider : provider.slice(provider.lastIndexOf(':') + 1);
   return (Object.hasOwn(PROVIDER_PRESENTATION, labelKey) ? PROVIDER_PRESENTATION[labelKey] : undefined) ?? {
     icon: undefined,

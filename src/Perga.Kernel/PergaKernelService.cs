@@ -802,13 +802,17 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
 
         var configuredDefaultProvider = SessionLaunchValidator.NormalizeProvider(_options.DefaultProvider);
         var leadProvider = SessionLaunchValidator.NormalizeTaskProviderId(req.Provider) ?? DefaultProvider;
-        if (images.Count > 0)
+        var namedAccount = ProviderAccount.NormalizeRoute(leadProvider) is not null;
+        if (images.Count > 0 || namedAccount)
         {
             var canonicalLeadProvider = SessionLaunchValidator.NormalizeProvider(leadProvider);
             var observation = await GetCachedOrProbeProvidersAsync(trackTargetId, forceRefresh: false, ct).ConfigureAwait(false);
-            SessionLaunchValidator.ValidateProvider(observation.Providers, canonicalLeadProvider,
+            var status = SessionLaunchValidator.ValidateProvider(observation.Providers, canonicalLeadProvider,
                 explicitlySelected: !string.IsNullOrWhiteSpace(req.Provider), requireAvailable: false);
-            TrackActor.RequireNewSessionImagesSupported(env.AgentRuntime, canonicalLeadProvider, observation.Providers);
+            if (namedAccount && status is null)
+                throw SessionLaunchValidator.UnknownProvider(canonicalLeadProvider, observation.Providers);
+            if (images.Count > 0)
+                TrackActor.RequireNewSessionImagesSupported(env.AgentRuntime, canonicalLeadProvider, observation.Providers);
         }
         if (prompt is not null)
         {

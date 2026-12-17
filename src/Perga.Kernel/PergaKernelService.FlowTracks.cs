@@ -42,6 +42,9 @@ public sealed partial class PergaKernelService
         var defaultProvider = SessionLaunchValidator.NormalizeProvider(DefaultProvider);
         var sourceProvider = parentLead is not null ? SessionLaunchValidator.NormalizeProvider(parentLead.Provider) : null;
         var requestedProvider = SessionLaunchValidator.NormalizeTaskProviderId(action.Provider);
+        if (targetId != parent.ExecutionTargetId && sourceProvider is not null &&
+            ProviderAccount.NormalizeRoute(sourceProvider) is not null && requestedProvider is null)
+            throw KernelException.InvalidArgument("Select a provider explicitly when moving a named account to another execution target.");
         var provider = requestedProvider is not null
             ? SessionLaunchValidator.NormalizeProvider(requestedProvider)
             : sourceProvider ?? defaultProvider;
