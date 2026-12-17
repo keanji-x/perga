@@ -83,9 +83,11 @@ export function liveToolActivities(
   for (const [key, tool] of workerToolActivity(events, streamed)) {
     let row = stored.get(key);
     const done = tool.phase === 'completed';
-    // A completion reported during a later turn has no start segment in that turn.
+    // A start in this turn always supplies its segment on completion. An unsequenced
+    // result can belong to an earlier turn, even after a retry reuses the call ID.
     if (done && tool.segment === undefined) {
-      const calls = items.filter(item => item.kind === 'tool_call' && item.itemId === tool.callId);
+      const calls = items.filter(item => item.kind === 'tool_call' && item.itemId === tool.callId
+        && (item.turnId !== turnId || item.sequence === undefined));
       const sameTurn = calls.filter(item => item.turnId === turnId);
       const open = (sameTurn.length ? sameTurn : calls).filter(item => !item.completed);
       if (calls.length && open.length !== 1) continue;

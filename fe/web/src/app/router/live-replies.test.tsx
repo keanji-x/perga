@@ -237,7 +237,10 @@ it('keeps a late completion on the only earlier open call through the next histo
   const page = (saved: boolean) => ({ ...runningPage(), items: [
     { ...sessionItem(SESSION, 1, '', 'tool_call', 'previous'), payload: { callId: 'x', name: 'earlier-tool', sequence: 1 } },
     sessionItem(SESSION, 2, 'Help with tests', 'user'),
-    ...(saved ? [{ ...sessionItem(SESSION, 3, '', 'tool_result'), payload: result }] : []),
+    ...(saved ? [
+      { ...sessionItem(SESSION, 3, '', 'tool_result'), payload: result },
+      { ...sessionItem(SESSION, 4, '', 'tool_call'), payload: { callId: 'x', name: 'retry', sequence: 2 } },
+    ] : []),
   ], activity: { turnId: 'turn-1', sequence: 1, reset: false, truncated: false, text: '', events: [
     { sequence: 1, kind: 'session.tool_progress', createdAtMs: 3, payload: { ...result, phase: 'completed' } },
   ] } });
@@ -247,7 +250,8 @@ it('keeps a late completion on the only earlier open call through the next histo
   await screen.findByRole('button', { name: label });
   fixture.page(page(true));
   await fixture.refresh();
-  await waitFor(() => expect(screen.getAllByRole('button', { name: /Read failed/ })).toHaveLength(1));
+  await screen.findByText('retry', { exact: true });
+  expect(screen.getAllByRole('button', { name: /Read failed/ })).toHaveLength(1);
   expect(screen.getByRole('button', { name: label })).toBeTruthy();
 });
 
