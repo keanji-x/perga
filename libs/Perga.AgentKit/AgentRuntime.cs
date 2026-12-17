@@ -18,6 +18,7 @@ public sealed class AgentRuntime : IAgentRuntime
     private readonly AgentRuntimeOptions _options;
     private readonly ISubprocessTransport _transport;
     private readonly ConcurrentDictionary<IAgentSession, byte> _activeSessions = new();
+    private readonly Dictionary<string, ProviderAccount> _accounts;
     private readonly ConcurrentDictionary<string, bool> _resumeCapabilities = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _probeLock = new(1, 1);
     private sealed record ProbeCacheSnapshot(IReadOnlyList<ProviderStatus> Statuses, DateTimeOffset ExpiresAt);
@@ -33,6 +34,7 @@ public sealed class AgentRuntime : IAgentRuntime
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _accounts = options.Accounts.ToDictionary(a => a.Route, StringComparer.OrdinalIgnoreCase);
         _transport = options.SubprocessTransport ?? LocalSubprocessTransport.Instance;
     }
 
@@ -55,6 +57,7 @@ public sealed class AgentRuntime : IAgentRuntime
     {
         if (string.IsNullOrWhiteSpace(provider)) return string.Empty;
         var trimmed = provider.Trim();
+        if (ProviderAccount.NormalizeRoute(trimmed) is { } route) return route;
         if (trimmed.Equals("antigravity", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("agy", StringComparison.OrdinalIgnoreCase))
             return "acp:antigravity";
@@ -106,7 +109,7 @@ public sealed class AgentRuntime : IAgentRuntime
                 return cachedInside.Statuses;
             }
 
-            var providers = GetRegisteredProviderIds(_options.ProviderOverrides.Keys, _transport.IsLocal);
+            var providers = GetRegisteredProviderIds(_options.ProviderOverrides.Keys.Concat(_accounts.Keys), _transport.IsLocal);
             var entries = await Task.WhenAll(providers.Select(async provider =>
             {
                 if (canReuse && _cachedByProvider.TryGetValue(provider, out var entry) && now < entry.ExpiresAt)
@@ -274,11 +277,21 @@ public sealed class AgentRuntime : IAgentRuntime
         return trimmed.Length > 1 ? trimmed.TrimEnd('/') : trimmed;
     }
 
-    private (string? ExecutableOverride, IReadOnlyDictionary<string, string>? ExtraEnv) ResolveOverride(string provider, string oarRuntimeId) =>
-        _options.ProviderOverrides.TryGetValue(provider, out var configured) ||
-        _options.ProviderOverrides.TryGetValue(oarRuntimeId, out configured)
-            ? (configured.FileName, configured.Env)
-            : (null, null);
+    private (string? ExecutableOverride, IReadOnlyDictionary<string, string>? ExtraEnv) ResolveOverride(string provider, string oarRuntimeId)
+    {
+        var family = ProviderAccount.BaseProvider(provider);
+        if (!_options.ProviderOverrides.TryGetValue(family, out var configured))
+            _options.ProviderOverrides.TryGetValue(oarRuntimeId, out configured);
+        if (family == provider)
+            return (configured?.FileName, configured?.Env);
+        if (!_accounts.TryGetValue(provider, out var account))
+            throw new InvalidOperationException($"Provider account '{provider}' is not configured on this target.");
+
+        var env = configured?.Env is { } inherited
+            ? new Dictionary<string, string>(inherited) : new Dictionary<string, string>();
+        env[account.Variable] = account.Directory;
+        return (configured?.FileName, env);
+    }
 
     private string ResolveNodeExecutable(IReadOnlyDictionary<string, string> env) =>
         _options.BaseEnvironment is not null && _transport is LocalSubprocessTransport

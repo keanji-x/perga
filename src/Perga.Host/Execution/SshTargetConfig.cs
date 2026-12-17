@@ -23,6 +23,7 @@ public sealed class SshTargetConfig
     public string? McpBaseUriOverride { get; }
     public string SshExecutablePath { get; }
     public IReadOnlyDictionary<string, string> ExtraEnv { get; }
+    public IReadOnlyList<Perga.AgentKit.ProviderAccount> Accounts { get; }
     public IReadOnlyDictionary<string, string> ProviderExecutables { get; }
     public string ControlDir { get; }
     public string ControlPath { get; }
@@ -111,6 +112,7 @@ public sealed class SshTargetConfig
             : options.SshExecutablePath.Trim();
 
         ExtraEnv = new Dictionary<string, string>(options.ExtraEnv, StringComparer.Ordinal);
+        Accounts = PergaHostOptions.BindAccounts(options.ProviderAccounts);
         ProviderExecutables = new Dictionary<string, string>(options.ProviderExecutables, StringComparer.OrdinalIgnoreCase);
 
         // Keep Unix domain socket paths short (< 104 bytes) and private (0700).

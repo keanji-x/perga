@@ -18,9 +18,12 @@ internal static class OarNodeResolver
     public static string? TryMapProviderToOarRuntime(string provider)
     {
         if (string.IsNullOrWhiteSpace(provider)) return null;
-        var trimmed = provider.Trim();
+        var trimmed = ProviderAccount.BaseProvider(provider.Trim());
         if (trimmed.StartsWith("oar:", StringComparison.OrdinalIgnoreCase))
+        {
             trimmed = trimmed["oar:".Length..].Trim();
+            if (ProviderAccount.BaseProvider(trimmed) != trimmed) return null;
+        }
         if (string.IsNullOrWhiteSpace(trimmed)) return null;
 
         return trimmed.ToLowerInvariant() switch

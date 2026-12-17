@@ -5,6 +5,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
 import type { PermissionModeOptionDto } from '../../../../../core/api/perga-v1.ts';
 import type { ModelSelection } from '../../../../../core/domain/conversation.ts';
+import { providerAccount } from '../../../../../core/domain/provider-presentation.ts';
 import type { AgentProvider } from '../../../../../core/domain/presentation-types.ts';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { Popover } from '../../../ui/popover/public.tsx';
@@ -110,9 +111,12 @@ export function MobileSessionSettingsControl<Provider extends string = AgentProv
   const { efforts, effortDefault } = effortsFor(activeGroup, activeSelection.model);
   const visibleEfforts = activeBlockedReason !== null ? [] : efforts;
   const effectiveEffort = activeSelection.reasoning_effort ?? effortDefault;
-  const triggerLabel = effectiveEffort !== null
+  const modelAndEffort = effectiveEffort !== null
     ? `${modelName} · ${shortEffortLabel(effectiveEffort)}`
     : modelName;
+
+  const { account } = providerAccount(activeProvider);
+  const triggerLabel = account === null ? modelAndEffort : `${account} · ${modelAndEffort}`;
 
   const providerNotices = shown.flatMap((group) => {
     const { blocked, reason } = catalogReason(group);

@@ -32,6 +32,7 @@ public sealed class SshExecutionEnvironment : IExecutionEnvironment
             NodeExecutablePath = config.OarNodeExecutablePath,
             BridgeScriptPath = config.OarBridgeScriptPath ?? config.HostOarBridgeScriptPath,
             SubprocessTransport = transport,
+            Accounts = config.Accounts,
             ProviderOverrides = config.ProviderExecutables.ToDictionary(
                 entry => Perga.AgentKit.AgentRuntime.NormalizeProviderName(entry.Key),
                 entry => new ProviderCommandOverride(entry.Value),

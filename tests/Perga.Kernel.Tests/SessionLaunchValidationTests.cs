@@ -12,6 +12,8 @@ public sealed class SessionLaunchValidationTests
 
     [Theory]
     [InlineData(null, "codex", null, "shared-model")]
+    [InlineData("agy@B", "acp:antigravity@b", null, null)]
+    [InlineData("codex@Work", "codex@work", null, null)]
     [InlineData("dsh", "dsh", null, null)]
     [InlineData(" DSH ", "dsh", null, null)]
     [InlineData("oar:dsh", "oar:dsh", null, null)]
@@ -19,12 +21,25 @@ public sealed class SessionLaunchValidationTests
     public async Task NewTrackStoresCanonicalProviderAndUsesItsOwnModel(string? provider, string expectedProvider, string? model, string? expectedModel)
     {
         await using var ctx = new KernelTestContext(new KernelOptions { DefaultProvider = "codex", DefaultModel = "shared-model" });
+        ctx.AgentRuntime.Providers = [..ctx.AgentRuntime.Providers,
+            new("acp:antigravity@b", true, null, null, []), new("codex@work", true, null, null, [])];
         var area = await ctx.Kernel.CreateAreaAsync(new("Provider model defaults"));
         var snapshot = await ctx.Kernel.CreateTrackAsync(new(AreaId: area.Id, Provider: provider, Model: model));
 
         var lead = Assert.Single(snapshot.Sessions);
         Assert.Equal(expectedProvider, lead.Provider);
         Assert.Equal(expectedModel, lead.Model);
+    }
+
+    [Fact]
+    public async Task TrackRejectsMissingNamedAccountBeforeSaving()
+    {
+        await using var ctx = new KernelTestContext();
+        var area = await ctx.Kernel.CreateAreaAsync(new("Missing account"));
+        var error = await Assert.ThrowsAsync<KernelException>(() =>
+            ctx.Kernel.CreateTrackAsync(new(AreaId: area.Id, Provider: "codex@removed")));
+        Assert.Contains("codex@removed", error.Message);
+        Assert.Empty(ctx.AgentRuntime.OpenedSessions);
     }
 
     [Theory]

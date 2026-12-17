@@ -9,6 +9,7 @@ import { visibleAreas, type Area } from '../../../../core/domain/area.ts';
 import { availabilityOf,permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
 import { agentSessionDtoToConversation } from '../../../../core/domain/conversation.ts';
 import { ApiError,classifyFailure,NotSentError,refusedText,writeFailureOf } from '../../../../core/domain/failure-class.ts';
+import { providerAccount } from '../../../../core/domain/provider-presentation.ts';
 import { resolvePermissionControl } from '../../../../core/domain/planner-permission-mode.ts';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
 import {
@@ -105,7 +106,7 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
 
   const savedProvider = settings.isSuccess ? settings.data.values['planners.default_provider'] : undefined;
   const defaultProvider = typeof savedProvider === 'string' && availabilityOf(availability.data, savedProvider)?.status === 'ready'
-    ? savedProvider : availability.data?.find((entry) => entry.status === 'ready')?.provider ?? 'codex';
+    ? savedProvider : availability.data?.find((entry) => entry.status === 'ready' && providerAccount(entry.provider).account === null)?.provider ?? 'codex';
   const provider = session.request?.body.provider ?? session.provider ?? defaultProvider;
   const available = workspace.areasError === null && !workspace.areasLoading
     && area !== undefined;

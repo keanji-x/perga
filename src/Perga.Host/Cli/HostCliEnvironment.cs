@@ -106,12 +106,15 @@ public sealed record HostCliEnvironment
             .AddJsonFile(Path.Combine(installDir, $"appsettings.{environmentName}.json"), optional: true)
             .AddInMemoryCollection(environment.Select(entry =>
                 KeyValuePair.Create(entry.Key.Replace("__", ":", StringComparison.Ordinal), (string?)entry.Value)));
+        var accounts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        config.GetSection($"{PergaHostOptions.SectionName}:{nameof(PergaHostOptions.ProviderAccounts)}").Bind(accounts);
         var providerExecutables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         config.GetSection($"{PergaHostOptions.SectionName}:{nameof(PergaHostOptions.ProviderExecutables)}").Bind(providerExecutables);
         return new AgentRuntimeOptions
         {
             BridgeScriptPath = Path.Combine(installDir, "oar-bridge", "perga-oar-bridge.mjs"),
             NodeExecutablePath = nodeExecutablePath,
+            Accounts = PergaHostOptions.BindAccounts(accounts),
             ProviderOverrides = PergaHostOptions.ToProviderOverrides(providerExecutables),
             BaseEnvironment = environment,
             ProbeTimeout = TimeSpan.FromSeconds(15)

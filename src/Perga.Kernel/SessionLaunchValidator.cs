@@ -8,6 +8,7 @@ internal static class SessionLaunchValidator
     {
         if (string.IsNullOrWhiteSpace(provider)) return null;
         var trimmed = provider.Trim();
+        if (ProviderAccount.NormalizeRoute(trimmed) is { } route) return route;
         var normalized = trimmed.ToLowerInvariant();
         return normalized switch
         {
@@ -39,7 +40,8 @@ internal static class SessionLaunchValidator
         var normalizedDefault = NormalizeProvider(defaultProvider);
         if (FindProvider(providers, normalizedDefault) is { Available: true })
             return normalizedDefault;
-        var fallback = providers.FirstOrDefault(candidate => candidate.Available);
+        var fallback = providers.FirstOrDefault(candidate =>
+            candidate.Available && ProviderAccount.NormalizeRoute(candidate.Provider) is null);
         return fallback is not null ? NormalizeProvider(fallback.Provider) : normalizedDefault;
     }
 

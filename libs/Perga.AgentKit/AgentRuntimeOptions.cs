@@ -11,6 +11,8 @@ public sealed record AgentRuntimeOptions
 
     public IReadOnlyDictionary<string, string>? BaseEnvironment { get; init; }
 
+    public IReadOnlyList<ProviderAccount> Accounts { get; init; } = [];
+
     public string? NodeExecutablePath { get; init; }
 
     public string? BridgeScriptPath { get; init; }
