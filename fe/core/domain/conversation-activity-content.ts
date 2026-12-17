@@ -20,23 +20,27 @@ function printable(value: unknown): string | null {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 }
 
-/** Bound readable content while preserving its original text. */
-export function thinkingActivityContent(text: string): { content?: string } {
-  if (!text.trim()) return {};
-  return { content: text.length > MAX_CONTENT_LENGTH ? `${text.slice(0, MAX_CONTENT_LENGTH)}\n… (truncated)` : text };
+function bounded(text: string) {
+  return text.length > MAX_CONTENT_LENGTH ? `${text.slice(0, MAX_CONTENT_LENGTH)}\n… (truncated)` : text;
 }
 
-/** Perga tool inputs/results become readable text, without a provider item envelope. */
-export function toolActivityContent(args: unknown, output: unknown, isError: boolean): { content?: string } {
-  const sections: string[] = [];
+/** Bound the complete disclosure as well as the pieces cached on separate pages. */
+export function activityContent(...sections: (string | undefined)[]): { content?: string } {
+  const text = sections.filter(Boolean).join('\n\n');
+  return text.trim() ? { content: bounded(text) } : {};
+}
+
+export function toolInput(args: unknown): string {
   const argsObj = record(args);
   const hasArgs = argsObj !== null ? Object.keys(argsObj).length > 0 : args !== null && args !== undefined && args !== '';
   const input = hasArgs ? printable(args) : null;
-  if (input) sections.push(`Input\n${input}`);
+  return input ? bounded(`Input\n${input}`) : '';
+}
+
+export function toolOutput(output: unknown, isError: boolean): string {
   const result = record(output);
   const body = isError || result === null ? printable(output) : [
     ...textBlocks(result.content), printable(result.structuredContent ?? (Object.hasOwn(result, 'content') ? undefined : result)),
   ].filter(Boolean).join('\n\n');
-  if (body) sections.push(`${isError ? 'Error' : 'Output'}\n${body}`);
-  return thinkingActivityContent(sections.join('\n\n'));
+  return body ? bounded(`${isError ? 'Error' : 'Output'}\n${body}`) : '';
 }

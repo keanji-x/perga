@@ -10,6 +10,8 @@ import {
     TRACK_LIST_TOOL, TRACK_RENAME_TOOL, TRACK_SET_TOOL, TRACK_TOOL_PREFIX,
     USER_ASK_TOOL,
 } from '../keys/mcp-tools.js';
+import { toolInput, toolOutput } from './conversation-activity-content.js';
+
 const ACTIVITY_TARGET_MAX = 64;
 
 function clip(text: string): string | null {
@@ -73,6 +75,16 @@ export function conversationToolShape(recordedTool: string, args: unknown): Acti
   return { running: 'Calling', done: 'Called', target: clip(recordedTool) };
 }
 
+
+export function toolCall(name: string, args: unknown) {
+  return { name, shape: conversationToolShape(name, args), question: conversationToolQuestion(name, args), input: toolInput(args) };
+}
+
+export function toolResult(output: unknown, failed: boolean) {
+  const message = typeof output === 'string' ? output : typeof output === 'object' && output !== null
+    && 'message' in output && typeof output.message === 'string' ? output.message : null;
+  return { failed, detail: failed && message ? clip(message) : null, output: toolOutput(output, failed) };
+}
 
 /** A successful application ask is speech. Refused or incomplete calls remain activities. */
 export function conversationToolQuestion(tool: string, args: unknown): string | null {

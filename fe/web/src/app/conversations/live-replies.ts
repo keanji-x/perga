@@ -1,4 +1,4 @@
-import { nativeTranscriptEntryId } from '../../../../core/domain/conversation-display.ts';
+import { toolEntryId } from '../../../../core/domain/conversation-display.ts';
 import { conversationToolShape } from '../../../../core/domain/conversation-tool.ts';
 import { workerToolActivity } from '../../../../core/domain/worker-session.ts';
 import { hashKey, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,10 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { HarnessLiveReplies, HarnessPhaseTag } from '../../../../core/domain/presentation-types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
-import type { ConversationActivity, TranscriptEntry } from '../../../../core/domain/conversation.ts';
+import type { ConversationActivity, TranscriptEntry, TranscriptObservation } from '../../../../core/domain/conversation.ts';
 import {
   LIVE_REPLY_POLL_MS, activityReplies, storedThrough, awaitsSettling, liveReplyTurns, reconcileLiveReplies, replyMayStream,
-  type LiveReplyCopy, type LiveReplyObservation, type LiveReplyTranscriptRow,
+  type LiveReplyCopy, type LiveReplyObservation,
 } from '../../../../core/domain/conversation-live.ts';
 import { cancelThenInvalidate } from '../events/query-refresh.ts';
 import type { SessionLiveBuffer } from '../events/query-invalidation-adapter.ts';
@@ -45,7 +45,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   /** The numbering that query's reads were tracked with. */
   transcriptReads: TranscriptReads;
   /** Every loaded transcript row. */
-  items: readonly LiveReplyTranscriptRow[];
+  items: readonly TranscriptObservation[];
   activity?: import('../../../../core/api/perga-v1.ts').SessionActivity | null;
 }): readonly TranscriptEntry[] {
   const client = useQueryClient();
@@ -210,9 +210,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       if (stored !== undefined && (stored.completed || !doneTool)) continue;
       if (stored === undefined && tool.segment !== undefined && tool.segment <= through) continue;
       if (stored === undefined && doneTool && pagedOut.has(tool.callId)) continue;
-      const id = stored === undefined ? `live-tool-${tool.callId}`
-        : stored.threadId !== undefined ? nativeTranscriptEntryId(stored.threadId, tool.callId, 0)
-          : `activity-${tool.callId}`;
+      const id = stored === undefined ? `live-tool-${tool.callId}` : toolEntryId(stored.id);
       const shape = conversationToolShape(tool.name ?? 'tool', tool.args ?? {});
       const input = tool.args == null ? null : `Input\n${typeof tool.args === 'string' ? tool.args : JSON.stringify(tool.args, null, 2)}`;
       const output = tool.output === null ? null : `Output\n${tool.output}`;
