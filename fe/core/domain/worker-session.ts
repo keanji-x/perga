@@ -1,5 +1,4 @@
-import { z } from 'zod';
-import { type SessionActivity, type SessionCapabilities } from '../api/perga-v1.js';
+import { toolProgressSchema, type ToolProgress, type SessionActivity, type SessionCapabilities } from '../api/perga-v1.js';
 import type { ModelCatalog } from './conversation-models.js';
 
 /** A task-bound provider can declare a different model catalog from the installation. */
@@ -24,30 +23,40 @@ export function sessionModelCatalog(config: SessionCapabilities): ModelCatalog |
   };
 }
 
-const toolProgressSchema = z.object({ segment: z.number().int().positive().optional(), callId: z.string().min(1), name: z.string().nullish(), phase: z.string(),
-  args: z.unknown().optional(), output: z.string().nullish(), isError: z.boolean().optional() });
+export type WorkerTool = Readonly<{
+  segment?: number; callId: string; name: string | null; phase: string; isError: boolean; args: unknown; output: string | null; atMs: number;
+}>;
 
-/** One tool per call in the running turn. The most recent event may only carry completion. */
-export function workerToolActivity(events: SessionActivity['events']) {
-  const tools = new Map<string, {
-    segment?: number; callId: string; name: string | null; phase: string; isError: boolean; args: unknown; output: string | null; atMs: number;
-  }>();
+/** A segment identifies the start within this turn. Older progress only carries a call ID. */
+export function toolProgressKey(tool: ToolProgress) {
+  return tool.segment ?? tool.callId;
+}
+
+/** A late start can fill in missing arguments, but cannot reopen a completed tool. */
+export function mergeToolProgress(prior: WorkerTool | undefined, update: ToolProgress, atMs: number): WorkerTool {
+  return {
+    callId: update.callId,
+    segment: update.segment ?? prior?.segment,
+    name: update.name ?? prior?.name ?? null,
+    phase: prior?.phase === 'completed' ? prior.phase : update.phase,
+    isError: update.isError === true || prior?.isError === true,
+    args: update.args ?? prior?.args ?? null,
+    output: update.output ?? prior?.output ?? null,
+    atMs: prior?.atMs ?? atMs,
+  };
+}
+
+export function workerToolActivity(events: SessionActivity['events'], streamed: readonly WorkerTool[] = []) {
+  const tools = new Map<string | number, WorkerTool>();
+  function add(update: ToolProgress, atMs: number) {
+    const key = toolProgressKey(update);
+    tools.set(key, mergeToolProgress(tools.get(key), update, atMs));
+  }
   for (const event of events) {
     if (event.kind !== 'session.tool_progress') continue;
     const parsed = toolProgressSchema.safeParse(event.payload);
-    if (!parsed.success) continue;
-    const { callId, name, phase, args, output, isError } = parsed.data;
-    const prior = tools.get(callId);
-    tools.set(callId, {
-      callId,
-      segment: prior?.segment ?? parsed.data.segment,
-      name: name ?? prior?.name ?? null,
-      phase,
-      isError: isError ?? prior?.isError ?? false,
-      args: args ?? prior?.args ?? null,
-      output: output ?? prior?.output ?? null,
-      atMs: prior?.atMs ?? event.createdAtMs,
-    });
+    if (parsed.success) add(parsed.data, event.createdAtMs);
   }
+  for (const tool of streamed) add(tool, tool.atMs);
   return tools;
 }

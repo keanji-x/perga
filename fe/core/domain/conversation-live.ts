@@ -7,7 +7,9 @@
 import type { ConversationLiveReplies, HarnessLiveReplies, HarnessLiveReply, HarnessPhaseTag } from './presentation-types.js';
 import { sessionItemsPageDtoSchema, type SessionActivity } from '../api/perga-v1.js';
 import type { ApiOperation } from '../api/types.js';
-import type { ConversationTurn } from './conversation.js';
+import type { ConversationActivity, ConversationTurn, TranscriptObservation } from './conversation.js';
+import { toolActivity, toolCall, toolEntryId, toolResult } from './conversation-tool.js';
+import { toolProgressKey, workerToolActivity, type WorkerTool } from './worker-session.js';
 
 /** How often the open conversation asks for streamed text while a reply may be streaming. */
 export const LIVE_REPLY_POLL_MS = 300;
@@ -65,6 +67,39 @@ export type LiveReplyTranscriptRow = import('./conversation.js').LiveReplyTransc
 /** A durable row also covers any earlier segments paged out of the current window. */
 export function storedThrough(items: readonly LiveReplyTranscriptRow[], turnId: string): number {
   return items.reduce((last, item) => item.turnId === turnId ? Math.max(last, item.sequence ?? 0) : last, 0);
+}
+
+/** Fill a pending history row in place, or show a new call until its start is stored. */
+export function liveToolActivities(
+  turnId: string, items: readonly TranscriptObservation[], through: number,
+  events: SessionActivity['events'], streamed: readonly WorkerTool[] = [],
+): ConversationActivity[] {
+  const stored = new Map(items.filter(item => item.turnId === turnId && item.kind === 'tool_call')
+    .map(item => [item.sequence ?? item.itemId, item]));
+  // Without segments only the stream has start order. Polling can see completions out of order.
+  const firstStored = streamed.findIndex(tool => stored.has(toolProgressKey(tool)));
+  const pagedOut = new Set(firstStored > 0 ? streamed.slice(0, firstStored).map(toolProgressKey) : []);
+  const activities: ConversationActivity[] = [];
+  for (const [key, tool] of workerToolActivity(events, streamed)) {
+    let row = stored.get(key);
+    const done = tool.phase === 'completed';
+    // A completion reported during a later turn has no start segment in that turn.
+    if (done && tool.segment === undefined) {
+      const calls = items.filter(item => item.kind === 'tool_call' && item.itemId === tool.callId);
+      const sameTurn = calls.filter(item => item.turnId === turnId);
+      const open = (sameTurn.length ? sameTurn : calls).filter(item => !item.completed);
+      if (calls.length && open.length !== 1) continue;
+      row = open[0];
+    }
+    if (row && (row.completed || !done)) continue;
+    if (!row && tool.segment !== undefined && tool.segment <= through) continue;
+    if (!row && tool.segment === undefined && done && pagedOut.has(key)) continue;
+    const call = row?.pendingTool ?? toolCall(tool.name ?? 'tool', tool.args);
+    const result = done ? toolResult(tool.output, tool.isError) : undefined;
+    activities.push({ id: row ? toolEntryId(row.id) : `live-tool-${turnId}-${tool.segment ?? 'call'}-${tool.callId}`,
+      atMs: tool.atMs, activitySequence: tool.segment, ...toolActivity(call, result) });
+  }
+  return activities;
 }
 
 /** The client's copy of one streamed reply, item `itemId` of turn `turnId`. */

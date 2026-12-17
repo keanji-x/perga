@@ -214,6 +214,8 @@ it('uses the persisted tool wording and target and announces a truncated live fa
   expect(within(tool).queryByText('another-track', { exact: true })).not.toBeNull();
   fireEvent.click(tool);
   expect(tool.parentElement?.textContent).toContain('Access denied…');
+  expect(tool.parentElement?.querySelector('[data-nc-detail]')?.textContent)
+    .toBe('Error\nAccess denied…\n\nInput\n{\n  "trackId": "another-track"\n}');
 });
 
 it('updates only the stored call in the active turn when a provider reuses a call ID', async () => {
@@ -228,6 +230,25 @@ it('updates only the stored call in the active turn when a provider reuses a cal
   await open();
   await screen.findByRole('button', { name: /^(Error|Failed).*second-tool$/ });
   expect(screen.getByText('first-tool', { exact: true })).toBeTruthy();
+});
+
+it('keeps a late completion on the only earlier open call through the next history read', async () => {
+  const result = { callId: 'x', isError: true, output: 'Read failed' };
+  const page = (saved: boolean) => ({ ...runningPage(), items: [
+    { ...sessionItem(SESSION, 1, '', 'tool_call', 'previous'), payload: { callId: 'x', name: 'earlier-tool', sequence: 1 } },
+    sessionItem(SESSION, 2, 'Help with tests', 'user'),
+    ...(saved ? [{ ...sessionItem(SESSION, 3, '', 'tool_result'), payload: result }] : []),
+  ], activity: { turnId: 'turn-1', sequence: 1, reset: false, truncated: false, text: '', events: [
+    { sequence: 1, kind: 'session.tool_progress', createdAtMs: 3, payload: { ...result, phase: 'completed' } },
+  ] } });
+  const fixture = setup(page(false));
+  await open();
+  const label = 'Error: Read failed Called earlier-tool';
+  await screen.findByRole('button', { name: label });
+  fixture.page(page(true));
+  await fixture.refresh();
+  await waitFor(() => expect(screen.getAllByRole('button', { name: /Read failed/ })).toHaveLength(1));
+  expect(screen.getByRole('button', { name: label })).toBeTruthy();
 });
 
 it('does not append completed calls preceding the first persisted tool in the live stream', async () => {

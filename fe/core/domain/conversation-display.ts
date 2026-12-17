@@ -226,7 +226,7 @@ function toolEntry(item: ConversationDisplayItem, call: ToolCall, result?: ToolR
   const base = { id: toolEntryId(position), displayPosition: position, atMs: result?.atMs ?? call.atMs,
     ...(turnId === undefined ? {} : { nativeTurn: { threadId, turnId } }),
     observation: { id: position, outcome: false, itemId: call.callId, threadId, turnId, sequence,
-      kind: call.kind, completed: result !== undefined } };
+      kind: call.kind, completed: result !== undefined, pendingTool: result ? undefined : call } };
   if (result && !result.failed && call.question !== null) return { ...base, author: 'agent', text: call.question, origin: 'ask' };
   return { ...base, ...toolActivity(call, result) };
 }
@@ -234,7 +234,10 @@ function toolEntry(item: ConversationDisplayItem, call: ToolCall, result?: ToolR
 /** Remembered entries cover a reconnect. Raw observations also cover hidden text and pages of late results. */
 export function nativeDisplayRows(items: readonly ConversationDisplayItem[], entries: readonly TranscriptEntry[]) {
   const rows = new Map<number, TranscriptObservation>();
-  for (const { observation } of entries) if (observation) rows.set(observation.id, observation);
+  for (const { observation } of entries) {
+    if (observation?.kind === 'epoch_boundary') rows.clear();
+    else if (observation) rows.set(observation.id, observation);
+  }
   for (const { source, cursor, turnId, sequence } of items) {
     if (source.kind === 'entry' && source.observation) rows.set(source.observation.id, source.observation);
     if (source.kind === 'tool_result' && sequence !== undefined) {
@@ -259,6 +262,7 @@ export function buildConversationTranscript(
       label: source.statusLabel ?? SYSTEM_PRESENTATION_LABELS[source.presentation], text: source.text,
       atMs: source.created_at_ms, displayPosition: cursor.position,
       ...(source.quiet === true ? { quiet: true } : {}),
+      ...(source.resetsContext ? { observation: { id: cursor.position, kind: 'epoch_boundary', completed: true, itemId: null, outcome: false } } : {}),
       ...(turnId === undefined ? {} : { sessionTurnId: turnId }) }];
     const authorId = source.author.user_id;
     const authoredByViewer = authorId === viewerId || (viewerIsOwner && authorId === DEPLOYMENT_OWNER_USER_ID);
