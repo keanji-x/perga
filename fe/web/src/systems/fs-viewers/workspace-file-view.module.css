@@ -77,7 +77,8 @@
     margin-block-end: var(--space-3);
   }
 
-  .copy {
+  .markdownViews > button,
+  .pageViews > button {
     margin-inline-start: auto;
   }
 

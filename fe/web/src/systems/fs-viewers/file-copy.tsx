@@ -5,7 +5,6 @@ import { Icon } from '../../ui/icon/public.tsx';
 import { writeClipboardText } from '../../ui/operation-feedback/clipboard.ts';
 import { useState } from '../../ui/state/public.ts';
 import type { FileResource } from './file-resource.ts';
-import styles from './workspace-file-view.module.css';
 
 type TextFile = Extract<FileResource, { kind: 'loaded' | 'html' }>;
 const copyLimitMiB = 16;
@@ -59,7 +58,7 @@ export function useFileCopyAction(file: TextFile | null, files: WorkspaceFilePor
   }
 
   if (file === null) return undefined;
-  return <Button className={styles.copy} label="Copy file contents" size="sm" variant="tertiary"
+  return <Button label="Copy file contents" size="sm" variant="tertiary"
     icon={<Icon name={status === 'Copied' ? 'check' : 'copy'} size="sm" />}
     busy={status === 'Copying…'} onClick={() => { void copy(file); }}>
     <span role="status">{status || 'Copy file'}</span>
