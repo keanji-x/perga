@@ -64,7 +64,7 @@ function readCodeMirrorSelection(view: EditorView): ReadOnlyCodeSelection | null
   };
 }
 
-export function ReadOnlyPane({ text, source, theme, highlightLines, highlightRequest, wrapLines = false, scrollHighlight = true, onSelectionChange }: ReadOnlyCodeProps) {
+export function ReadOnlyPane({ text, source, theme, copyAction, highlightLines, highlightRequest, wrapLines = false, scrollHighlight = true, onSelectionChange }: ReadOnlyCodeProps) {
   const parent = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onSelectionChangeRef = useRef(onSelectionChange);
@@ -205,7 +205,7 @@ export function ReadOnlyPane({ text, source, theme, highlightLines, highlightReq
   return <div className={styles.code} data-nc-code-status={status}>
     <div className={styles.toolbar}>
       <span>{label}</span>
-      <CopyCodeButton text={text} />
+      {copyAction ?? <CopyCodeButton text={text} />}
     </div>
     <div ref={parent} />
   </div>;

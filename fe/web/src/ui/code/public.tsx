@@ -43,7 +43,7 @@ export function ReadOnlyCode({ theme, ...props }: ReadOnlyCodeProps) {
   return <div className={styles.code}>
     <div className={styles.toolbar}>
       <span>{failed ? 'Plain text · code display unavailable' : 'Loading code…'}</span>
-      <CopyCodeButton text={props.text} />
+      {props.copyAction ?? <CopyCodeButton text={props.text} />}
     </div>
     <pre className={styles.fallback}><code>{props.text}</code></pre>
   </div>;

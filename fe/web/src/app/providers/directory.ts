@@ -39,9 +39,9 @@ export function createTrackWorkspaceFilesPort(
   client: QueryClient,
 ): WorkspaceFilePort {
   return Object.freeze({
-    readFile: (path) => runOperation(
+    readFile: (path, options) => runOperation(
       transport,
-      readTrackWorkspaceFileOperation(trackId, path),
+      readTrackWorkspaceFileOperation(trackId, path, options),
       unauthorized,
     ),
     rawUrl: (path) => trackWorkspaceRawFileUrl(trackId, path),

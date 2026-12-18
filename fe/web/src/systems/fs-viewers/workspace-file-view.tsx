@@ -12,6 +12,7 @@ import { PdfViewer, type PdfSelection } from '../../ui/pdf/public.tsx';
 import { SelectionActionPopover } from '../../ui/selection-action/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { useCoarsePointer, useCompactViewport } from '../../ui/viewport/public.ts';
+import { useFileCopyAction } from './file-copy.tsx';
 import { useFileResource, type FileResource } from './file-resource.ts';
 import { FileReadError } from './read-error.tsx';
 import styles from './workspace-file-view.module.css';
@@ -42,6 +43,7 @@ export function WorkspaceFileView({
   const compactViewport = useCompactViewport();
   const coarsePointer = useCoarsePointer();
   const resource = useFileResource(path, files, { renderPage: full, live, resolveImagePath, onOpened });
+  const copyAction = useFileCopyAction(full && (resource.kind === 'loaded' || resource.kind === 'html') ? resource : null, files);
   const highlightLines = useMemo(() => line === undefined ? undefined : { start: line, end: endLine ?? line }, [line, endLine]);
   const ready = resource.kind !== 'loading' && resource.kind !== 'error' && (resource.kind !== 'pdf' || resource.ready);
 
@@ -75,7 +77,7 @@ export function WorkspaceFileView({
       ? `L${activeCodeSelection.line}–${activeCodeSelection.endLine}`
       : `L${activeCodeSelection.line}`;
   const markdownToggle = canToggleMarkdown && <ViewToggle label="Markdown view" previewLabel="Preview"
-    sourceMode={showMarkdownSource} className={showMarkdown ? styles.markdownViews : undefined}
+    sourceMode={showMarkdownSource}
     onChange={sourceMode => {
       setMarkdownSourceKey(sourceMode ? jumpKey : null);
       onSourceModeChange?.(sourceMode);
@@ -104,14 +106,16 @@ export function WorkspaceFileView({
       <p className={styles.notice}>Binary file cannot be previewed.</p>
       <ButtonLink variant="secondary" size="sm" href={resource.downloadUrl} download>Download</ButtonLink>
     </div>}
-    {resource.kind === 'html' && <HtmlFileView key={jumpKey} page={resource} highlightLines={highlightLines}
+    {resource.kind === 'html' && <HtmlFileView key={jumpKey} page={resource} copyAction={copyAction} highlightLines={highlightLines}
       restoreScroll={restoreScroll} initialSourceMode={initialSourceMode} onSourceModeChange={onSourceModeChange} />}
     {resource.kind === 'loaded' && <div className={showMarkdown ? styles.markdown : styles.sourceWrap}>
-      {markdownToggle}
-      {resource.truncated && <p className={styles.notice}>Showing the first 2 MiB of this file.</p>}
+      {showMarkdown && full
+        ? <div className={styles.markdownViews}>{markdownToggle}{copyAction}</div>
+        : markdownToggle}
+      {resource.truncated && <p className={styles.notice}>Showing part of this file.</p>}
       {showMarkdown
         ? markdown({ text: resource.text, basePath: fileParentDirectory(resource.path) ?? '', highlightLines })
-        : <div data-nc-workspace-file-source=""><ReadOnlyCode text={resource.text}
+        : <div data-nc-workspace-file-source=""><ReadOnlyCode text={resource.text} copyAction={copyAction}
           source={{ kind: 'filename', value: full ? resource.path : path }} scrollHighlight={!restoreScroll}
           highlightLines={highlightLines} highlightRequest={openRequest} wrapLines={showMarkdownSource}
           onSelectionChange={canQuoteCode ? handleCodeSelection : undefined} /></div>}
@@ -156,14 +160,13 @@ function WorkspacePdf({ pdf, mode, onQuoteSelection }: Readonly<{
   </div>;
 }
 
-function ViewToggle({ label, previewLabel, sourceMode, className, onChange }: Readonly<{
+function ViewToggle({ label, previewLabel, sourceMode, onChange }: Readonly<{
   label: string;
   previewLabel: string;
   sourceMode: boolean;
-  className?: string;
   onChange: (sourceMode: boolean) => void;
 }>) {
-  return <div className={className === undefined ? styles.views : `${styles.views} ${className}`} role="group" aria-label={label}>
+  return <div className={styles.views} role="group" aria-label={label}>
     <button type="button" className={styles.view} aria-pressed={!sourceMode} onClick={() => onChange(false)}>{previewLabel}</button>
     <button type="button" className={styles.view} aria-pressed={sourceMode} onClick={() => onChange(true)}>Source</button>
   </div>;
@@ -185,8 +188,9 @@ function InspectableImage({ image }: Readonly<{ image: Extract<FileResource, { k
   </figure>;
 }
 
-function HtmlFileView({ page, highlightLines, restoreScroll, initialSourceMode, onSourceModeChange }: Readonly<{
+function HtmlFileView({ page, copyAction, highlightLines, restoreScroll, initialSourceMode, onSourceModeChange }: Readonly<{
   page: Extract<FileResource, { kind: 'html' }>;
+  copyAction: ReactNode;
   highlightLines?: LineRange;
   restoreScroll?: boolean;
   initialSourceMode?: boolean;
@@ -194,13 +198,16 @@ function HtmlFileView({ page, highlightLines, restoreScroll, initialSourceMode, 
 }>) {
   const [sourceMode, setSourceMode] = useState(initialSourceMode ?? highlightLines !== undefined);
   return <div className={styles.pageWrap}>
-    <ViewToggle label="Page view" previewLabel="Page" sourceMode={sourceMode} onChange={next => {
-      setSourceMode(next);
-      onSourceModeChange?.(next);
-    }} />
+    <div className={styles.pageViews}>
+      <ViewToggle label="Page view" previewLabel="Page" sourceMode={sourceMode} onChange={next => {
+        setSourceMode(next);
+        onSourceModeChange?.(next);
+      }} />
+      {!sourceMode && copyAction}
+    </div>
     {sourceMode
       ? <div className={styles.pageSource} data-nc-workspace-file-source=""><ReadOnlyCode
-        text={page.text} source={{ kind: 'filename', value: page.path }} highlightLines={highlightLines}
+        text={page.text} copyAction={copyAction} source={{ kind: 'filename', value: page.path }} highlightLines={highlightLines}
         scrollHighlight={!restoreScroll} /></div>
       : <iframe className={styles.htmlPage} src={page.url} title={page.path} sandbox="allow-scripts"
         referrerPolicy="no-referrer" loading="lazy" />}

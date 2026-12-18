@@ -65,14 +65,19 @@ const readFileWireSchema = z.object({
 });
 export type ReadFileWire = z.infer<typeof readFileWireSchema>;
 
+type FileReadOptions = Readonly<{ maxBytes: number; signal: ApiAbortSignal }>;
+
 /** A Track-scoped read via `GET /api/v1/tracks/{trackId}/files`: the kernel owns the workspace root. */
 export function readTrackWorkspaceFileOperation(
   trackId: string,
   path: string,
+  options?: FileReadOptions,
 ): ApiOperation<ReadFileWire> {
+  const limit = options === undefined ? '' : `&maxBytes=${options.maxBytes}`;
   return {
     method: 'GET',
-    path: `/api/v1/tracks/${encodeURIComponent(trackId)}/files?path=${encodeURIComponent(path)}`,
+    path: `/api/v1/tracks/${encodeURIComponent(trackId)}/files?path=${encodeURIComponent(path)}${limit}`,
+    signal: options?.signal,
     responseSchema: z.union([
       workspaceFileResultDtoSchema.refine(dto => !dto.isDirectory, 'Path is a directory.').transform((dto) => ({
         path: dto.relativePath || path,
@@ -153,7 +158,7 @@ export function trackWorkspaceFileWatchUrl(trackId: string, path: string): strin
 
 /** Filesystem reads bound to the Track execution environment. */
 export type WorkspaceFilePort = Readonly<{
-  readFile: (path: string) => Promise<ReadFileWire>;
+  readFile: (path: string, options?: FileReadOptions) => Promise<ReadFileWire>;
   rawUrl: (path: string) => string;
   downloadUrl?: (path: string) => string;
   watch?: (path: string, onChange: () => void) => () => void;

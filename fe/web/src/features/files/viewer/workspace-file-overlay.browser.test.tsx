@@ -100,7 +100,7 @@ it('shares filename highlighting and original copying in the standalone file rea
   const view = EditorView.findFromDOM(content);
   if (view === null) throw new Error('Standalone code view missing');
   await waitFor(() => { expect(view.state.facet(language)?.name).toBe('rust'); });
-  screen.getByRole('button', { name: 'Copy code' }).click();
+  screen.getByRole('button', { name: 'Copy file contents' }).click();
   expect(write).toHaveBeenCalledExactlyOnceWith(original);
   content.focus();
   content.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -110,6 +110,7 @@ it('shares filename highlighting and original copying in the standalone file rea
 it('opens workspace HTML in the file viewer sandbox and can show its source', async () => {
   render(<WorkspaceFileOverlay path="report.html" files={files('report.html', '<p>Example page</p>')}
     wide onClose={vi.fn()} />);
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   const frame = await waitFor(() => {
     const iframe = document.querySelector('iframe[title="report.html"]');
     expect(iframe).not.toBeNull();
@@ -118,6 +119,8 @@ it('opens workspace HTML in the file viewer sandbox and can show its source', as
   expect(frame.getAttribute('src')).toBe('/raw?path=report.html');
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
+  screen.getByRole('button', { name: 'Copy file contents' }).click();
+  expect(write).toHaveBeenCalledExactlyOnceWith('<p>Example page</p>');
   screen.getByRole('button', { name: /^Source$/ }).click();
   expect(await screen.findByRole('textbox', { name: 'Code' })).toBeTruthy();
   expect(document.querySelector('iframe[title="report.html"]')).toBeNull();
