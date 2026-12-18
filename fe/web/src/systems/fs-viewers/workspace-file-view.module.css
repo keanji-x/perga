@@ -64,8 +64,21 @@
     margin-inline-start: var(--document-start, 0);
   }
 
+  .markdownViews,
+  .pageViews {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
   .markdownViews {
+    max-inline-size: var(--document-measure, var(--measure-reading));
     margin-block-end: var(--space-3);
+  }
+
+  .copy {
+    margin-inline-start: auto;
   }
 
   .sourceWrap {

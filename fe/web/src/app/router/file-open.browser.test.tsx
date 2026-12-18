@@ -528,6 +528,54 @@ it('opens from Ctrl+P, positions the range, and updates recency when returning t
   await expect.element(recent.nth(1)).toHaveAttribute('aria-label', 'src/code.ts');
 });
 
+it('pastes the original Markdown from the rendered file without the async Clipboard API', async () => {
+  await page.viewport(1280, 720);
+  const original = '# Workspace notes\n\nKeep **original formatting** when copying.\n\n- Read the full text\n- Preserve line breaks\n';
+  fileFixture({ reportBody: '[Open notes](docs/notes.md)', reply(request) {
+    if (!request.path.endsWith('/files?path=docs%2Fnotes.md')) return undefined;
+    return { status: 200, statusText: 'OK', body: { relativePath: 'docs/notes.md', isDirectory: false,
+      content: original, truncated: false, isBinary: false } };
+  } });
+  await page.getByRole('button', { name: 'Open notes' }).click();
+  await expect.element(page.getByRole('heading', { name: 'Workspace notes' })).toBeVisible();
+  const target = document.createElement('textarea');
+  const modifier = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  try {
+    await page.getByRole('button', { name: 'Copy file contents' }).click();
+    await expect.element(page.getByText('Copied', { exact: true })).toBeVisible();
+    document.body.append(target);
+    target.focus();
+    await userEvent.keyboard(`{${modifier}>}v{/${modifier}}`);
+    expect(target.value).toBe(original);
+  } finally {
+    target.remove();
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
+it('copies the entire text behind a truncated line preview on demand', async () => {
+  await page.viewport(390, 720);
+  const original = 'first\r\nsecond\r\nlast\r\n';
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  try {
+    fileFixture({ reply(request) {
+      const url = new URL(request.path, 'https://fixture.invalid');
+      if (!url.pathname.endsWith('/files') || url.searchParams.get('path') !== 'docs/example.txt') return undefined;
+      const truncated = Number(url.searchParams.get('maxBytes')) <= 256 * 1024;
+      return { status: 200, statusText: 'OK', body: { relativePath: 'docs/example.txt', isDirectory: false,
+        content: truncated ? 'first' : original, truncated, isBinary: false } };
+    } });
+    await page.getByRole('button', { name: 'Read report file' }).click();
+    await expect.element(page.getByText('Showing part of this file.')).toBeVisible();
+    await expect.element(page.getByRole('textbox', { name: 'Code' })).toBeVisible();
+    await page.getByRole('button', { name: 'Copy file contents' }).click();
+    await expect.poll(() => write.mock.calls).toEqual([[original]]);
+  } finally {
+    write.mockRestore();
+  }
+});
+
 it.each([1280, 390])('copies both file paths from the Ctrl+P viewer header at %ipx', async (width) => {
   await page.viewport(width, 720);
   fileFixture();
