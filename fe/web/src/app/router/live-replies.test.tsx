@@ -163,6 +163,14 @@ it.each([59, 60])('keeps saved progress off the live tail across a failed reconn
   await open();
   await screen.findByText('Next');
   expect(historyTexts()).toEqual(expected);
+  const before = fixture.historyReads();
+  fixture.page(sessionPage(fixtureSession(SESSION, 'daily')));
+  await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) }); });
+  await waitFor(() => expect(fixture.historyReads()).toBeGreaterThan(before));
+  expect(historyTexts()).toEqual(expected);
+  fixture.fail(false);
+  await fixture.refresh();
+  await waitFor(() => expect(historyTexts()).toEqual([]));
 });
 
 it('keeps an earlier failure on its stored row when the next turn starts before history recovers', async () => {

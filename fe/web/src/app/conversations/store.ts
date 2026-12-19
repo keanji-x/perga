@@ -117,11 +117,12 @@ export function useConversationStore(
   const viewerIsOwner = currentUser?.role === 'owner';
   const historyEntries = useMemo(() => rememberedEntries ?? buildConversationTranscript(displayItems, viewerId, viewerIsOwner),
     [displayItems, rememberedEntries, viewerId, viewerIsOwner]);
-  const activeTurn = run.data?.activeTurn?.id;
-  const items = useMemo(() => nativeDisplayRows(displayItems, historyEntries,
-    rememberedBoundary?.turnId === activeTurn ? rememberedBoundary : undefined),
-    [displayItems, historyEntries, rememberedBoundary, activeTurn]);
-  const boundary = useMemo(() => activeTurn == null ? undefined : storedBoundary(items, activeTurn), [items, activeTurn]);
+  // Restore the saved observation with its own turn ID. The live view may still
+  // need the previous turn after activeTurn clears and before history recovers.
+  const items = useMemo(() => nativeDisplayRows(displayItems, historyEntries, rememberedBoundary),
+    [displayItems, historyEntries, rememberedBoundary]);
+  const activeTurnId = run.data?.activeTurn?.id;
+  const boundary = useMemo(() => activeTurnId == null ? undefined : storedBoundary(items, activeTurnId), [items, activeTurnId]);
   const serverTurns = useMemo(() => historyEntries.filter(isConversationMessage), [historyEntries]);
   const servedQueue = useMemo(() => run.data === undefined ? EMPTY_PENDING_QUEUE : conversationPendingQueue(run.data), [run.data]);
   const phase = run.data === undefined ? null : conversationRunPhase(run.data);
