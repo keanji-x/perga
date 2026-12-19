@@ -199,10 +199,10 @@ export function sessionPreviewOperation(sessionId: string): ApiOperation<Session
 function toolResults(ordered: readonly ConversationDisplayItem[]) {
   const calls = new Map<string, ConversationDisplayItem[]>();
   const results = new Map<number, ToolResult>();
-  const late: { prior: ConversationDisplayItem[]; result: ToolResult }[] = [];
-  function match(candidates: ConversationDisplayItem[], result: ToolResult) {
+  const late: { prior: ConversationDisplayItem[]; result: ToolResult; historyRange?: number }[] = [];
+  function uniqueOpen(candidates: ConversationDisplayItem[]) {
     const open = candidates.filter(call => !results.has(call.cursor.position));
-    if (open.length === 1) results.set(open[0].cursor.position, result);
+    return open.length === 1 ? open[0] : undefined;
   }
   for (const item of ordered) {
     const { source, turnId } = item;
@@ -216,11 +216,16 @@ function toolResults(ordered: readonly ConversationDisplayItem[]) {
       continue;
     }
     const sameTurn = turnId === undefined ? [] : previous.filter(call => call.turnId === turnId);
-    if (sameTurn.length) match(sameTurn, source);
-    // An unread page may contain a retry with this ID. Only infer within known coverage.
-    else if (previous.length) late.push({ prior: previous.filter(call => call.historyRange === item.historyRange), result: source });
+    if (sameTurn.length) {
+      const call = uniqueOpen(sameTurn);
+      if (call) results.set(call.cursor.position, source);
+    } else if (previous.length) late.push({ prior: previous.slice(), result: source, historyRange: item.historyRange });
   }
-  for (const { prior, result } of late) match(prior, result);
+  for (const { prior, result, historyRange } of late) {
+    // Unread pages can hide a retry, but a known call across a gap still counts toward ambiguity.
+    const call = uniqueOpen(prior);
+    if (call && call.historyRange === historyRange) results.set(call.cursor.position, result);
+  }
   return results;
 }
 
