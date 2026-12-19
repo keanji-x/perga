@@ -232,6 +232,26 @@ it('updates only the stored call in the active turn when a provider reuses a cal
   expect(screen.getByText('first-tool', { exact: true })).toBeTruthy();
 });
 
+it('waits for missing history before applying an unsequenced live failure to an earlier call', async () => {
+  const original = { ...sessionItem(SESSION, 1, '', 'tool_call', 'previous'),
+    payload: { callId: 'x', name: 'earlier-tool', sequence: 1 } };
+  const fixture = setup({ ...runningPage(), items: [original] });
+  await open();
+  await screen.findByText('earlier-tool', { exact: true });
+  const newer = sessionItem(SESSION, 80, 'New request', 'user');
+  const activity = { turnId: 'turn-1', sequence: 1, reset: false, truncated: false, text: '', events: [
+    { sequence: 1, kind: 'session.tool_progress', createdAtMs: 81,
+      payload: { callId: 'x', phase: 'completed', isError: true, output: 'Read failed' } },
+  ] };
+  fixture.page({ ...runningPage(), items: [newer], hasMoreBefore: true, activity });
+  await fixture.refresh();
+  await screen.findByText('New request');
+  expect(screen.queryByRole('button', { name: /Read failed/ })).toBeNull();
+  fixture.page({ ...runningPage(), items: [original, newer], activity });
+  await fixture.refresh();
+  await screen.findByRole('button', { name: /Read failed.*earlier-tool/ });
+});
+
 it('keeps a late completion on the only earlier open call through the next history read', async () => {
   const result = { callId: 'x', isError: true, output: 'Read failed' };
   const page = (saved: boolean) => ({ ...runningPage(), items: [

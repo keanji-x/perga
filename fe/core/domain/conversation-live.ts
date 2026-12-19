@@ -92,6 +92,7 @@ export function liveToolActivities(
       const open = (sameTurn.length ? sameTurn : calls).filter(item => !item.completed);
       if (calls.length && open.length !== 1) continue;
       row = open[0];
+      if (row?.beforeGap && row.turnId !== turnId) continue;
     }
     if (row && (row.completed || !done)) continue;
     if (!row && tool.segment !== undefined && tool.segment <= through) continue;

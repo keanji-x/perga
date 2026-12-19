@@ -230,7 +230,7 @@ function toolEntry(item: ConversationDisplayItem, call: ToolCall, result?: ToolR
   const base = { id: toolEntryId(position), displayPosition: position, atMs: result?.atMs ?? call.atMs,
     ...(turnId === undefined ? {} : { nativeTurn: { threadId, turnId } }),
     observation: { id: position, outcome: false, itemId: call.callId, threadId, turnId, sequence,
-      kind: call.kind, completed: result !== undefined, pendingTool: result ? undefined : call } };
+      beforeGap: item.historyRange !== undefined, kind: call.kind, completed: result !== undefined, pendingTool: result ? undefined : call } };
   if (result && !result.failed && call.question !== null) return { ...base, author: 'agent', text: call.question, origin: 'ask' };
   return { ...base, ...toolActivity(call, result) };
 }
