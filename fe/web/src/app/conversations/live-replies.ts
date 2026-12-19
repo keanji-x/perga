@@ -1,5 +1,3 @@
-import { conversationToolShape, toolEntryId } from '../../../../core/domain/conversation-tool.ts';
-import { workerToolActivity } from '../../../../core/domain/worker-session.ts';
 import { hashKey, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
@@ -8,7 +6,7 @@ import type { HarnessLiveReplies, HarnessPhaseTag } from '../../../../core/domai
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { ConversationActivity, TranscriptEntry, TranscriptObservation } from '../../../../core/domain/conversation.ts';
 import {
-  LIVE_REPLY_POLL_MS, activityReplies, storedThrough, awaitsSettling, liveReplyTurns, reconcileLiveReplies, replyMayStream,
+  LIVE_REPLY_POLL_MS, activityReplies, liveToolActivities, storedThrough, awaitsSettling, liveReplyTurns, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation,
 } from '../../../../core/domain/conversation-live.ts';
 import { cancelThenInvalidate } from '../events/query-refresh.ts';
@@ -182,54 +180,9 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
         atMs: stream?.updatedAtMs ?? 0,
       });
     }
-    const tools = workerToolActivity(scope.turnId === turnId ? activity?.events ?? [] : []);
-    const streamedTools = stream?.tools ?? [];
-    const storedTools = new Map(items.filter(item => item.turnId === turnId && item.kind === 'tool_call')
-      .map(item => [item.itemId, item]));
-    // Polling may only see completions, which can arrive out of start order.
-    const firstStored = streamedTools.findIndex(tool => storedTools.has(tool.callId));
-    const pagedOut = new Set(firstStored > 0 ? streamedTools.slice(0, firstStored).map(tool => tool.callId) : []);
-    for (const update of streamedTools) {
-      const prior = tools.get(update.callId);
-      const useStreamState = prior?.phase !== 'completed' || update.phase === 'completed';
-      tools.set(update.callId, {
-        ...update,
-        segment: update.segment ?? prior?.segment,
-        phase: useStreamState ? update.phase : prior.phase,
-        isError: update.isError || prior?.isError === true,
-        name: update.name ?? prior?.name ?? null,
-        args: update.args ?? prior?.args,
-        output: prior?.output ?? null,
-        atMs: prior?.atMs ?? stream?.updatedAtMs ?? 0,
-      });
-    }
-    for (const tool of tools.values()) {
-      const doneTool = tool.phase === 'completed';
-      const stored = storedTools.get(tool.callId);
-      if (stored !== undefined && (stored.completed || !doneTool)) continue;
-      if (stored === undefined && tool.segment !== undefined && tool.segment <= through) continue;
-      if (stored === undefined && doneTool && pagedOut.has(tool.callId)) continue;
-      const id = stored === undefined ? `live-tool-${tool.callId}` : toolEntryId(stored.id);
-      const shape = conversationToolShape(tool.name ?? 'tool', tool.args ?? {});
-      const input = tool.args == null ? null : `Input\n${typeof tool.args === 'string' ? tool.args : JSON.stringify(tool.args, null, 2)}`;
-      const output = tool.output === null ? null : `Output\n${tool.output}`;
-      const content = [input, output].filter(Boolean).join('\n\n');
-      activities.push({
-        id,
-        activitySequence: tool.segment,
-        author: 'activity',
-        verb: doneTool ? shape.done : shape.running,
-        target: shape.target,
-        state: tool.isError ? 'failed' : doneTool ? 'done' : 'running',
-        durationMs: null,
-        detail: null,
-        ...(content === '' ? {} : { content }),
-        tool: tool.name,
-        atMs: tool.atMs,
-      });
-    }
+    activities.push(...liveToolActivities(turnId, items, through, activity?.turnId === turnId ? activity.events : [], stream?.tools));
     return activities;
-  }, [items, scope.turnId, activity?.events, wsLive, latestSegment, wsPersistedInTranscript]);
+  }, [items, scope.turnId, activity?.turnId, activity?.events, wsLive, latestSegment, wsPersistedInTranscript]);
 
   /* Only a read started after this point stands for the phase, however late an earlier one lands.
      The transcript is re-read here so that one always starts; the cancel comes first because the

@@ -3,6 +3,9 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { REPORT_READ_TOOLS } from '../../../../core/keys/mcp-tools.ts';
+import { decodeEventFrame } from '../../../../core/events/protocol.ts';
+import { initialEventState, reduceEventFrame } from '../../../../core/events/reducer.ts';
+import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
@@ -82,4 +85,40 @@ it.each([1360, 390])('keeps progress above Send now through a late result and hi
   await view.client.invalidateQueries({ queryKey: queryKeys.harnessItems(id) });
   await expect.poll(messages).toEqual(order);
   expect(view.requests.filter(request => request.method === 'POST' && request.path.endsWith('/messages'))).toHaveLength(1);
+});
+
+it('keeps the same tool failure above a steer from a WebSocket completion through history refresh', async () => {
+  await page.viewport(1360, 760);
+  const id = 'daily-planner';
+  const turn = sessionTurn(id);
+  const call = { callId: 'read', name: REPORT_READ_TOOLS[0] };
+  const result = { callId: 'read', output: 'Access denied', isError: true };
+  let saved = false;
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+    if (!request.path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+    return sessionReply(sessionPage(view.sessions[0], [
+      sessionItem(id, 1, 'Review', 'user'),
+      { ...sessionItem(id, 2, '', 'tool_call'), payload: { ...call, args: { trackId: 'Release notes' }, sequence: 1 } },
+      { ...sessionItem(id, 3, '', 'user'), payload: { content: 'Check tests', steered: true, sequence: 1 } },
+      ...(saved ? [{ ...sessionItem(id, 4, '', 'tool_result'), payload: result }] : []),
+    ], turn));
+  } });
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  await expect.element(page.getByRole('button', { name: /Reading report.*Release notes/ })).toBeVisible();
+  const frame = decodeEventFrame({ kind: 'session.tool_progress', eventId: null, trackId: 'daily', createdAtMs: 4,
+    payload: { sessionId: id, turnId: turn.id, phase: 'completed', segment: 1, ...call, ...result } });
+  if (frame.status !== 'ready') throw new Error('Expected tool completion');
+  applyEventEffects(view.client, reduceEventFrame(initialEventState(3, 42), frame.frame).effects);
+  const tool = page.getByRole('button', { name: /^(Error|Failed).*Read report Release notes$/ });
+  await tool.click();
+  expect(tool.element().getAttribute('aria-label')).toBe('Error: Access denied Read report Release notes');
+  const detail = () => document.querySelector('[data-nc-detail]')?.textContent;
+  const expected = 'Error\nAccess denied\n\nInput\n{\n  "trackId": "Release notes"\n}';
+  await expect.poll(detail).toBe(expected);
+  saved = true;
+  await view.client.invalidateQueries({ queryKey: queryKeys.harnessItems(id) });
+  await expect.element(tool).toBeVisible();
+  await expect.poll(detail).toBe(expected);
+  const entries = [...document.querySelectorAll('[data-nc-thread] [data-nc-entry]')].map(row => row.textContent);
+  expect(entries).toEqual([expect.stringContaining('Review'), expect.stringContaining('Read report'), expect.stringContaining('Check tests')]);
 });

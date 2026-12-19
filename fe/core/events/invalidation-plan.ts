@@ -202,18 +202,7 @@ function policies(): PolicyMap {
 'session.tool_progress': plan((event) => result([], [], [{
     key: eventKeys.sessionLive(event.data.sessionId),
     mode: 'session-delta',
-    delta: {
-      kind: 'session.tool_progress',
-      segment: event.data.segment,
-      sessionId: event.data.sessionId,
-      turnId: event.data.turnId,
-      phase: event.data.phase,
-      callId: event.data.callId,
-      name: event.data.name ?? null,
-      args: event.data.args ?? null,
-      isError: event.data.isError === true,
-      createdAtMs: event.data.createdAtMs,
-    },
+    delta: { kind: 'session.tool_progress', ...event.data },
   }]))
 });
 }

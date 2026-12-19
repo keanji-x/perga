@@ -28,3 +28,15 @@ it('uses the explicit phase and output even if the event has a legacy preview fi
   ]);
   expect(tools.get('read')).toMatchObject({ phase: 'completed', args: '{"path":"README…', output: 'Access denied', isError: true });
 });
+
+it('keeps a completed segment when its start arrives late and a later call reuses the ID', () => {
+  const tools = workerToolActivity([
+    event(1, { callId: 'x', segment: 1, phase: 'completed', output: 'Denied', isError: true }),
+    event(2, { callId: 'x', segment: 1, phase: 'started', name: 'read', args: { path: 'a' } }),
+    event(3, { callId: 'x', segment: 3, phase: 'started', name: 'retry' }),
+  ]);
+  expect([...tools.values()]).toMatchObject([
+    { name: 'read', args: { path: 'a' }, phase: 'completed', isError: true, output: 'Denied' },
+    { name: 'retry', phase: 'started', isError: false, output: null },
+  ]);
+});
