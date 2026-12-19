@@ -561,15 +561,17 @@ describe('Perga /api/v1 protocol contracts', () => {
       .toBe('/api/v1/tracks/trk_1/files?path=src%2Findex.ts');
     expect(listTrackWorkspaceDirectoryOperation('trk_1').path).toBe('/api/v1/tracks/trk_1/files');
 
-    const delta = decodePergaEventEnvelope({
+    const frame = {
       eventId: null,
       areaId: 'area_1',
       trackId: 'trk_1',
       kind: 'session.text_delta',
-      payload: { sessionId: 'ses_lead', turnId: 'turn_2', delta: 'Streaming...' },
+      payload: { sessionId: 'ses_lead', turnId: 'turn_2', sequence: 2, segment: 1, delta: 'Streaming...' },
       createdAtMs: 1500,
-    });
-    expect(delta).toMatchObject({ status: 'ready', kind: 'delta' });
+    };
+    expect(decodePergaEventEnvelope(frame)).toMatchObject({ status: 'failed' });
+    const delta = decodePergaEventEnvelope({ ...frame, payload: { ...frame.payload, offset: 3 } });
+    expect(delta).toMatchObject({ status: 'ready', kind: 'delta', delta: { offset: 3 } });
 
     const persistent = decodeWireEvent({
       eventId: 42,

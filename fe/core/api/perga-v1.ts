@@ -562,7 +562,9 @@ export const sessionMessageReceiptSchema = z.object({
 export const sessionInteractionResultSchema = z.object({ id: z.string(), kind: z.string() });
 export const sessionActivitySchema = z.object({
   turnId: z.string().nullish(), sequence: z.number(), reset: z.boolean(), text: z.string(), truncated: z.boolean(),
-  textSegments: z.array(z.object({ sequence: z.number().int().positive(), length: z.number().int().positive() })).nullish(),
+  textSegments: z.array(z.object({
+    sequence: z.number().int().positive(), length: z.number().int().positive(), offset: z.number().int().nonnegative(),
+  })).nullish(),
   events: z.array(z.object({ sequence: z.number(), kind: z.string(), payload: z.unknown(), createdAtMs: z.number() })),
 });
 export type SessionActivity = z.infer<typeof sessionActivitySchema>;
@@ -891,20 +893,16 @@ export const pergaTransientEventKindSchema = z.enum([
 export type PergaTransientEventKind = z.infer<typeof pergaTransientEventKindSchema>;
 
 export const sessionTextDeltaPayloadSchema = z.object({
-  segment: z.number().int().positive().optional(),
+  offset: z.number().int().nonnegative(),
+  segment: z.number().int().positive(),
   sessionId: z.string(),
   turnId: z.string(),
   delta: z.string(),
-  sequence: z.number().int().positive().optional(),
+  sequence: z.number().int().positive(),
 });
 export type SessionTextDeltaPayload = z.infer<typeof sessionTextDeltaPayloadSchema>;
 
-export const sessionThinkingDeltaPayloadSchema = z.object({
-  segment: z.number().int().positive().optional(),
-  sessionId: z.string(),
-  turnId: z.string(),
-  delta: z.string(),
-});
+export const sessionThinkingDeltaPayloadSchema = sessionTextDeltaPayloadSchema;
 export type SessionThinkingDeltaPayload = z.infer<typeof sessionThinkingDeltaPayloadSchema>;
 
 /** Tool fields shared by activity snapshots and WebSocket envelopes. */
@@ -921,14 +919,15 @@ export type ToolProgress = z.infer<typeof toolProgressSchema>;
 
 export const sessionToolProgressPayloadSchema = z.object({
   ...toolProgressSchema.shape,
+  sequence: z.number().int().positive().optional(),
   sessionId: z.string(),
   turnId: z.string(),
 });
 export type SessionToolProgressPayload = z.infer<typeof sessionToolProgressPayloadSchema>;
 
 export type PergaStreamDelta =
-  | Readonly<{ kind: 'session.text_delta'; sessionId: string; turnId: string; delta: string; sequence?: number; segment?: number; createdAtMs: number }>
-  | Readonly<{ kind: 'session.thinking_delta'; sessionId: string; turnId: string; delta: string; segment?: number; createdAtMs: number }>
+  | Readonly<{ kind: 'session.text_delta'; createdAtMs: number } & SessionTextDeltaPayload>
+  | Readonly<{ kind: 'session.thinking_delta'; createdAtMs: number } & SessionThinkingDeltaPayload>
   | Readonly<SessionToolProgressPayload & { kind: 'session.tool_progress'; createdAtMs: number }>;
 
 export type PergaPersistentEvent =

@@ -2,19 +2,18 @@
 
 import type { PergaStreamDelta } from "../../../../core/api/perga-v1.ts";
 import { newestArea,toArea } from '../../../../core/domain/area.ts';
+import type { StreamedText } from '../../../../core/domain/conversation-live.ts';
 import { mergeToolProgress, toolProgressKey, type WorkerTool } from '../../../../core/domain/worker-session.ts';
 import type { EventEffect } from '../../../../core/events/reducer.ts';
 import { retireAreaQueries,type AreaQueryLifecyclePort } from '../providers/area-query-lifecycle.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { cancelThenInvalidate } from './query-refresh.ts';
 
-export type SessionLiveBuffer = Readonly<{
-  parts?: readonly Readonly<{ sequence: number; delta: string; segment?: number }>[];
-  textSegments?: readonly Readonly<{ sequence: number; length: number }>[];
-  thoughts?: readonly { segment?: number; text: string }[];
+export type SessionLiveBuffer = StreamedText & Readonly<{
+  lastTextSequence?: number;
+  thoughts?: readonly { segment: number; text: string }[];
+  lastThinkingSequence?: number;
   sessionId: string;
-  turnId: string;
-  text: string;
   tools: readonly WorkerTool[];
   updatedAtMs: number;
   completed?: boolean;
@@ -29,28 +28,26 @@ export function applySessionDeltaToBuffer(
     : {
       sessionId: delta.sessionId,
       turnId: delta.turnId,
-      text: '',
+      textSegments: [],
       tools: [],
       updatedAtMs: delta.createdAtMs,
     };
   if (delta.kind === 'session.text_delta') {
-    if (delta.sequence !== undefined && delta.sequence <= (base.parts?.at(-1)?.sequence ?? 0)) return base;
-    const parts = delta.sequence === undefined ? base.parts
-      : [...(base.parts ?? []), { sequence: delta.sequence, segment: delta.segment, delta: delta.delta }].slice(-128);
-    const textSegments = delta.segment === undefined ? undefined : [...(base.textSegments ?? [])];
-    if (textSegments && delta.segment !== undefined) {
-      const last = textSegments.at(-1);
-      if (last?.sequence === delta.segment) textSegments[textSegments.length - 1] = { ...last, length: last.length + delta.delta.length };
-      else textSegments.push({ sequence: delta.segment, length: delta.delta.length });
-    }
-    return { ...base, text: base.text + delta.delta, textSegments, parts, updatedAtMs: delta.createdAtMs };
+    if (delta.sequence <= (base.lastTextSequence ?? 0)) return base;
+    const textSegments = [...base.textSegments];
+    const last = textSegments.at(-1);
+    if (last?.sequence === delta.segment && delta.offset === last.offset + last.text.length) {
+      textSegments[textSegments.length - 1] = { ...last, text: last.text + delta.delta };
+    } else textSegments.push({ sequence: delta.segment, offset: delta.offset, text: delta.delta });
+    return { ...base, textSegments, lastTextSequence: delta.sequence, updatedAtMs: delta.createdAtMs };
   }
   if (delta.kind === 'session.thinking_delta') {
+    if (delta.sequence <= (base.lastThinkingSequence ?? 0)) return base;
     const thoughts = [...(base.thoughts ?? [])];
     const last = thoughts.at(-1);
     if (last && last.segment === delta.segment) thoughts[thoughts.length - 1] = { ...last, text: last.text + delta.delta };
     else thoughts.push({ segment: delta.segment, text: delta.delta });
-    return { ...base, thoughts, updatedAtMs: delta.createdAtMs };
+    return { ...base, thoughts, lastThinkingSequence: delta.sequence, updatedAtMs: delta.createdAtMs };
   }
   const tools = [...base.tools];
   const index = tools.findIndex(tool => toolProgressKey(tool) === toolProgressKey(delta));

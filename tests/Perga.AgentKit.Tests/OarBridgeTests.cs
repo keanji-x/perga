@@ -228,6 +228,31 @@ public sealed class OarBridgeTests : IDisposable
     }
 
     [Fact]
+    public async Task PreservesALatePhaseForAnIdentifiedMessage()
+    {
+        File.WriteAllText(_mockBridgePath, MockBridgeScript.Replace("phase: 'commentary', delta:", "delta:")
+            .Replace("${req.params.prompt}` } });", """
+                ${req.params.prompt}` } });
+                for (const params of [
+                  {kind:'text_delta',delta:'',messageId:'reply-1',phase:'final_answer'},
+                  {kind:'text_delta',delta:'',phase:'final_answer'},
+                  {kind:'text_delta',delta:'',messageId:'reply-1'}
+                ]) send({jsonrpc:'2.0',method:'oar/event',params});
+                """));
+        await using var runtime = new AgentRuntime(new AgentRuntimeOptions { BridgeScriptPath = _mockBridgePath });
+        await using var session = runtime.CreateSession(new HarnessLaunchSpec("codex", null, _workspaceDir,
+            null, null, new Dictionary<string, McpServerConfig>()));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.InitializeAsync(deadline.Token);
+        var text = new List<UnifiedAgentEvent.TextDelta>();
+        await foreach (var observation in session.StreamTurnAsync(new TurnInput("hello", "turn"), deadline.Token))
+            if (observation is UnifiedAgentEvent.TextDelta part) text.Add(part);
+        Assert.Collection(text,
+            part => Assert.Equal(new UnifiedAgentEvent.TextDelta("Reply from codex: hello", "reply-1"), part),
+            part => Assert.Equal(new UnifiedAgentEvent.TextDelta("", "reply-1", "final_answer"), part));
+    }
+
+    [Fact]
     public async Task BackgroundOutputAfterPromptIsDeliveredOnlyAsRuntimeActivity()
     {
         File.WriteAllText(_mockBridgePath, MockBridgeScript.Replace("usedTokens: 150 } } });", """
