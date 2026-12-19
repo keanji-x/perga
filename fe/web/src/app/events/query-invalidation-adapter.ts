@@ -10,9 +10,8 @@ import { queryKeys } from '../providers/query-keys.ts';
 import { cancelThenInvalidate } from './query-refresh.ts';
 
 export type SessionLiveBuffer = StreamedText & Readonly<{
-  eventSequence?: number;
-  missingThrough?: number;
-  thoughts?: readonly { segment?: number; text: string }[];
+  lastTextSequence?: number;
+  thoughts?: readonly { segment: number; text: string }[];
   lastThinkingSequence?: number;
   sessionId: string;
   tools: readonly WorkerTool[];
@@ -24,46 +23,31 @@ export function applySessionDeltaToBuffer(
   previous: SessionLiveBuffer | undefined,
   delta: PergaStreamDelta,
 ): SessionLiveBuffer {
-  let base: SessionLiveBuffer = previous !== undefined && previous.turnId === delta.turnId
+  const base: SessionLiveBuffer = previous !== undefined && previous.turnId === delta.turnId
     ? previous
     : {
       sessionId: delta.sessionId,
       turnId: delta.turnId,
-      text: '',
+      textSegments: [],
       tools: [],
       updatedAtMs: delta.createdAtMs,
     };
-  // For frames without a message offset, track coverage in the shared event sequence.
-  const lastEvent = base.eventSequence ?? 0;
-  if (delta.sequence !== undefined && delta.sequence > lastEvent) {
-    base = { ...base, eventSequence: delta.sequence,
-      missingThrough: delta.sequence > lastEvent + 1 ? delta.sequence - 1 : base.missingThrough };
-  }
   if (delta.kind === 'session.text_delta') {
-    if (delta.sequence !== undefined && delta.sequence <= (base.parts?.at(-1)?.sequence ?? 0)) return base;
-    const parts = [...(base.parts ?? [])];
-    if (delta.sequence !== undefined) parts.push({ sequence: delta.sequence, segment: delta.segment, delta: delta.delta });
-    const evictedThrough = parts.length > 128 ? parts.shift()?.sequence : base.evictedThrough;
-    const textSegments = delta.segment === undefined ? undefined : [...(base.textSegments ?? [])];
-    if (textSegments && delta.segment !== undefined) {
-      const last = textSegments.at(-1);
-      const contiguous = last?.offset !== undefined
-        ? delta.offset === last.offset + last.length
-        : delta.offset === undefined && last?.missingThrough === base.missingThrough;
-      if (last?.sequence === delta.segment && contiguous) {
-        textSegments[textSegments.length - 1] = { ...last, lastEvent: delta.sequence, length: last.length + delta.delta.length };
-      } else textSegments.push({ sequence: delta.segment, offset: delta.offset, length: delta.delta.length,
-        firstEvent: delta.sequence, lastEvent: delta.sequence, missingThrough: base.missingThrough });
-    }
-    return { ...base, text: base.text + delta.delta, textSegments, parts, evictedThrough, updatedAtMs: delta.createdAtMs };
+    if (delta.sequence <= (base.lastTextSequence ?? 0)) return base;
+    const textSegments = [...base.textSegments];
+    const last = textSegments.at(-1);
+    if (last?.sequence === delta.segment && delta.offset === last.offset + last.text.length) {
+      textSegments[textSegments.length - 1] = { ...last, text: last.text + delta.delta };
+    } else textSegments.push({ sequence: delta.segment, offset: delta.offset, text: delta.delta });
+    return { ...base, textSegments, lastTextSequence: delta.sequence, updatedAtMs: delta.createdAtMs };
   }
   if (delta.kind === 'session.thinking_delta') {
-    if (delta.sequence !== undefined && delta.sequence <= (base.lastThinkingSequence ?? 0)) return base;
+    if (delta.sequence <= (base.lastThinkingSequence ?? 0)) return base;
     const thoughts = [...(base.thoughts ?? [])];
     const last = thoughts.at(-1);
     if (last && last.segment === delta.segment) thoughts[thoughts.length - 1] = { ...last, text: last.text + delta.delta };
     else thoughts.push({ segment: delta.segment, text: delta.delta });
-    return { ...base, thoughts, lastThinkingSequence: delta.sequence ?? base.lastThinkingSequence, updatedAtMs: delta.createdAtMs };
+    return { ...base, thoughts, lastThinkingSequence: delta.sequence, updatedAtMs: delta.createdAtMs };
   }
   const tools = [...base.tools];
   const index = tools.findIndex(tool => toolProgressKey(tool) === toolProgressKey(delta));

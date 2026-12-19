@@ -19,83 +19,51 @@ export function replyMayStream(phase: HarnessPhaseTag | null): boolean {
   return phase === 'issuing_turn' || phase === 'turn_running' || phase === 'issuing_interrupt';
 }
 
-/** A span starts at the first event actually seen, which can be later than its message ID. */
 export type StreamedText = Readonly<{
   turnId: string;
-  text: string;
-  textSegments?: readonly Readonly<{
-    sequence: number; length: number; offset?: number; firstEvent?: number; lastEvent?: number; missingThrough?: number;
-  }>[];
-  parts?: readonly { sequence: number; delta: string; segment?: number }[];
-  evictedThrough?: number;
+  textSegments: readonly Readonly<{ sequence: number; offset: number; text: string }>[];
 }>;
 
-/** Server spans and WS deltas use the sequence of the first event of the message.
- * Keep the snapshot prefix even after its events have left the recent-event window. */
+/** Compare positions in the original message, before adding any truncation marker. */
+function endOf(reply: Pick<HarnessLiveReply, 'text' | 'offset'>): number {
+  return (reply.offset ?? 0) + reply.text.length;
+}
+
+/** A sequence identifies the message. Offsets identify the parts of that message we actually have. */
 export function activityReplies(turnId: string, activity: SessionActivity | null | undefined, stream?: StreamedText): HarnessLiveReply[] {
   const snapshot = activity?.turnId === turnId ? activity : null;
-  const items: HarnessLiveReply[] = [];
-  const append = (text: string, sequence?: number) => {
-    const previous = items.at(-1);
-    if (previous && previous.sequence === sequence) previous.text += text;
-    else items.push({ item_id: sequence === undefined ? `ws-${turnId}` : `ws-${turnId}-${sequence}`, text, sequence });
-  };
-  if (snapshot?.textSegments != null) {
-    let offset = 0;
-    for (const { length, sequence } of snapshot.textSegments) {
-      append(snapshot.text.slice(offset, offset + length), sequence);
-      offset += length;
-    }
-  } else if (snapshot?.text) append(snapshot.text);
-  // Add the marker only after matching message offsets, so it never counts as streamed text.
-  let firstOffset = snapshot?.truncated ? snapshot.textSegments?.[0]?.offset : 0;
-  const finish = () => {
-    if (firstOffset !== 0 && items.length) items[0].text = `…\n${items[0].text}`;
-    return items;
-  };
-  if (!stream || stream.turnId !== turnId) return finish();
-  const through = snapshot?.sequence ?? 0;
-  const appendRecent = (until: number) => {
-    if ((stream.evictedThrough ?? 0) > through) return;
-    for (const part of stream.parts ?? []) {
-      if (part.sequence > through && part.sequence <= until) append(part.delta, part.segment);
-    }
-  };
-  if (!stream.textSegments || (snapshot?.text && !snapshot.textSegments)) {
-    if (!snapshot && stream.text) append(stream.text);
-    else appendRecent(Infinity);
-    return finish();
-  }
+  if (snapshot?.text && !snapshot.textSegments) return [{ item_id: `ws-${turnId}`, text: snapshot.text }];
 
-  let offset = 0;
-  for (const span of stream.textSegments) {
-    const start = offset;
-    offset += span.length;
-    if (span.lastEvent !== undefined && span.lastEvent <= through) continue;
-    const previous = items.at(-1);
-    const same = previous?.sequence === span.sequence;
-    const from = items.length === 1 ? firstOffset : 0;
-    if (span.offset === 0 || (span.offset === undefined && span.firstEvent === span.sequence)) {
-      if (same) {
-        items.pop();
-        if (!items.length) firstOffset = 0;
-      }
-    } else if (span.offset !== undefined && from !== undefined) {
-      // Both positions are relative to the original message, even after the snapshot was clipped.
-      if (!same || from + previous.text.length < span.offset) continue;
-      previous.text = previous.text.slice(0, Math.max(0, span.offset - from));
-      if (items.length === 1) firstOffset = Math.min(from, span.offset);
-    } else {
-      // Joined mid-message. Wait for a snapshot covering any missing event.
-      if ((span.missingThrough ?? 0) > through) continue;
-      if (snapshot && (span.firstEvent ?? 0) <= through) {
-        appendRecent(span.lastEvent ?? 0);
+  const items = new Map<number, HarnessLiveReply & { offset: number }>();
+  const add = (sequence: number, offset: number, text: string) => {
+    items.set(sequence, { item_id: `ws-${turnId}-${sequence}`, sequence, offset, text });
+  };
+  if (snapshot?.textSegments) {
+    let cursor = 0;
+    for (const { sequence, offset, length } of snapshot.textSegments) {
+      add(sequence, offset, snapshot.text.slice(cursor, cursor + length));
+      cursor += length;
+    }
+  }
+  if (stream?.turnId === turnId) {
+    for (const { sequence, offset, text } of stream.textSegments) {
+      const item = items.get(sequence);
+      if (!item) {
+        // Don't revive messages outside the retained snapshot or display a suffix across a gap.
+        if (sequence > (snapshot?.sequence ?? 0) && offset === 0) add(sequence, offset, text);
         continue;
       }
+      const end = endOf(item);
+      if (offset > end || offset + text.length < item.offset) continue;
+      // Even a fully caught-up snapshot may have clipped a prefix we already received.
+      if (offset < item.offset) {
+        item.text = text.slice(0, item.offset - offset) + item.text;
+        item.offset = offset;
+      }
+      if (offset + text.length > end) item.text += text.slice(end - offset);
     }
-    append(stream.text.slice(start, offset), span.sequence);
   }
-  return finish();
+  return [...items.values()];
 }
 
 export function conversationLiveOperation(cardId: string): ApiOperation<ConversationLiveReplies> {
@@ -174,7 +142,8 @@ export type LiveReplyCopy = Readonly<{
   turnId: string;
   nativeThreadId:string|null;
   itemId: string;
-  /** The longest text any poll has reported; always a prefix of the stored text. */
+  /** The retained window in the original message, in UTF-16 code units. */
+  offset?: number;
   text: string;
   /** When the client first saw it; nothing has stored a time for it yet. */
   atMs: number;
@@ -204,7 +173,7 @@ export type LiveReplyObservation =
  * T is retired at the first of: (a) X's `item/completed` row is in the transcript; (b) the
  * transcript's newest page comes from a read that started after a non-streaming phase was seen;
  * (c) a poll or confirmed run names a turn other than T. A poll outside a known active turn is ignored. A poll that omits X does not retire it, and no poll
- * shortens a held text.
+ * moves the end of a held reply backwards.
  */
 export function reconcileLiveReplies(
   copies: readonly LiveReplyCopy[], observation: LiveReplyObservation,
@@ -262,12 +231,14 @@ function withPoll(
     const index = next.findIndex((copy) => copy.itemId === item.item_id);
     const held = next[index];
     if (held === undefined) {
-      next.push({ turnId, nativeThreadId, itemId: item.item_id, text: item.text, sequence: item.sequence, atMs, settledAt: null });
-      changed = true;
-    } else if (item.text.length > held.text.length) {
-      next[index] = { ...held, text: item.text };
-      changed = true;
+      next.push({ turnId, nativeThreadId, itemId: item.item_id, text: item.text, offset: item.offset, sequence: item.sequence, atMs, settledAt: null });
+    } else {
+      // Prefer the furthest end, then the most complete prefix at that position.
+      const advance = endOf(item) - endOf(held);
+      if (advance < 0 || (advance === 0 && item.text.length <= held.text.length)) continue;
+      next[index] = { ...held, text: item.text, offset: item.offset };
     }
+    changed = true;
   }
   return changed ? next : active;
 }
@@ -281,7 +252,7 @@ function storedItemIds(items: readonly LiveReplyTranscriptRow[]): ReadonlySet<st
 export function liveReplyTurns(copies: readonly LiveReplyCopy[]): readonly ConversationTurn[] {
   return copies.flatMap((copy) => {
     /* Trimmed as the stored reply is, so the text does not move when the row replaces it. */
-    const text = copy.text.trim();
+    const text = (copy.offset ? `…\n${copy.text}` : copy.text).trim();
     return text === '' ? [] : [{ id: copy.nativeThreadId === null ? `live-${copy.turnId}-${copy.itemId}` : `live-native:${encodeURIComponent(JSON.stringify([copy.nativeThreadId,copy.turnId,copy.itemId]))}`, author: 'agent' as const, text, atMs: copy.atMs,
       ...(copy.sequence === undefined ? {} : { activitySequence: copy.sequence }),
       ...(copy.nativeThreadId === null ? {} : { nativeTurn: { threadId: copy.nativeThreadId, turnId: copy.turnId } }),

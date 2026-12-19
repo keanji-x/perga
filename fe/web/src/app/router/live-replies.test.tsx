@@ -82,7 +82,7 @@ it('keeps earlier progress above a steer and retires only the matching live mess
       ...(finished ? [{ ...sessionItem(SESSION, 4, 'Including tests'), payload: { text: 'Including tests', sequence: 2 } }] : []),
     ],
     activity: { turnId: 'turn-1', sequence: 2, reset: false, truncated: false, events: [],
-      text: 'Checking filesIncluding tests', textSegments: [{ sequence: 1, length: 14 }, { sequence: 2, length: 15 }] },
+      text: 'Checking filesIncluding tests', textSegments: [{ sequence: 1, offset: 0, length: 14 }, { sequence: 2, offset: 0, length: 15 }] },
   });
   const fixture = setup(makePage(false));
   await open();
@@ -106,20 +106,20 @@ it('joins WebSocket deltas to the right snapshot segment and updates a tool abov
       { ...sessionItem(SESSION, 4, '', 'user'), payload: { inputId: 'b', content: 'Also review', steered: true } },
     ],
     activity: { turnId: 'turn-1', sequence: 3, reset: false, truncated: false, events: [],
-      text: 'FirstNext', textSegments: [{ sequence: 1, length: 5 }, { sequence: 3, length: 4 }] },
+      text: 'FirstNext', textSegments: [{ sequence: 1, offset: 0, length: 5 }, { sequence: 3, offset: 0, length: 4 }] },
   };
   const fixture = setup(page);
   const emit = streamTo(fixture);
   await open();
   await screen.findByText('Next');
   act(() => {
-    emit('session.text_delta', 1, 1, { delta: 'First' });
-    emit('session.text_delta', 3, 3, { delta: 'Next' });
+    emit('session.text_delta', 1, 1, { offset: 0, delta: 'First' });
+    emit('session.text_delta', 3, 3, { offset: 0, delta: 'Next' });
     emit('session.tool_progress', 4, 2, { phase: 'completed', callId: 'x', name: REPORT_READ_TOOLS[0] });
-    emit('session.text_delta', 5, 3, { delta: ' step' });
-    emit('session.text_delta', 5, 3, { delta: ' step' });
+    emit('session.text_delta', 5, 3, { offset: 4, delta: ' step' });
+    emit('session.text_delta', 5, 3, { offset: 4, delta: ' step' });
     emit('session.tool_progress', 6, 6, { phase: 'started', callId: 'y', name: REPORT_READ_TOOLS[0] });
-    emit('session.text_delta', 7, 7, { delta: 'Last' });
+    emit('session.text_delta', 7, 7, { offset: 0, delta: 'Last' });
   });
   await screen.findByText('Last');
   expect(historyTexts()).toEqual(['Start', 'First', 'Also review', 'Next step', 'Last']);
@@ -135,7 +135,7 @@ it('keeps the remembered prefix during a reconnect when history is unavailable',
     { ...sessionItem(SESSION, 2, 'First'), payload: { sequence: 1, text: 'First' } },
     { ...sessionItem(SESSION, 3, '', 'user'), payload: { inputId: 'b', content: 'Add tests', steered: true, sequence: 1 } },
   ], activity: { turnId: 'turn-1', sequence: 2, reset: false, truncated: false, events: [],
-    text: 'FirstNext', textSegments: [{ sequence: 1, length: 5 }, { sequence: 2, length: 4 }] } });
+    text: 'FirstNext', textSegments: [{ sequence: 1, offset: 0, length: 5 }, { sequence: 2, offset: 0, length: 4 }] } });
   await open();
   await screen.findByText('Next');
   fixture.fail();
@@ -154,7 +154,7 @@ it.each([[58, false], [59, false], [60, false], [60, true]] as const)(
       ...Array.from({ length: count }, (_, i) => ({ ...sessionItem(SESSION, 63 + i, '', 'tool_result'),
         payload: { callId: String(i), through: 62 + i } })),
     ], activity: { turnId: 'turn-1', sequence: 122, reset: false, truncated: false, events: [],
-      text: 'FirstNext', textSegments: [{ sequence: count === 58 ? 62 : 61, length: 5 }, { sequence: 122, length: 4 }] } });
+      text: 'FirstNext', textSegments: [{ sequence: count === 58 ? 62 : 61, offset: 0, length: 5 }, { sequence: 122, offset: 0, length: 4 }] } });
     await open();
     await screen.findByText('Next');
     const expected = count < 60 ? ['Add tests', 'Next'] : ['Next'];
@@ -201,7 +201,7 @@ it('keeps an earlier failure on its stored row when the next turn starts before 
     { mode: 'session-turn-completed', key: queryKeys.sessionLive(SESSION), turnId: 'turn-1' },
   ] }]));
   await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) }); });
-  act(() => emit('session.text_delta', 1, 1, { delta: 'Next', turnId: turn.id }));
+  act(() => emit('session.text_delta', 1, 1, { offset: 0, delta: 'Next', turnId: turn.id }));
   await screen.findByText('Next');
   expect(screen.getAllByRole('button', tool)).toHaveLength(1);
   fixture.page({ ...runningPage(), activeTurn: turn, lastTurn: turn, items: [...items,
@@ -220,7 +220,7 @@ it.each(['text', 'tool'])('retires an unsaved %s after the first fresh history r
   await open();
   await screen.findByText('First');
   act(() => {
-    if (kind === 'text') emit('session.text_delta', 2, 2, { delta: 'Partial' });
+    if (kind === 'text') emit('session.text_delta', 2, 2, { offset: 0, delta: 'Partial' });
     else emit('session.tool_progress', 2, 2, { phase: 'started', name: REPORT_READ_TOOLS[0], callId: 'read' });
   });
   const preview = kind === 'text' ? 'Partial' : 'Reading report';
@@ -241,15 +241,15 @@ it.each(['text', 'tool'])('retires an unsaved %s after the first fresh history r
 it.each([2, 3])('joins a late stream at event %i only when it continues the snapshot', async start => {
   const snapshot = (text: string, sequence: number) => ({ ...runningPage(), items: [],
     activity: { turnId: 'turn-1', sequence, reset: false, truncated: false, events: [],
-      text, textSegments: [{ sequence: 1, length: text.length }] } });
+      text, textSegments: [{ sequence: 1, offset: 0, length: text.length }] } });
   const fixture = setup(snapshot('Do', 1));
   const emit = streamTo(fixture);
   await open();
   await screen.findByText('Do');
   const tail = ' release.' + 'x'.repeat(128);
   act(() => {
-    if (start === 2) emit('session.text_delta', 2, 1, { delta: ' NOT' });
-    [...tail].forEach((delta, i) => emit('session.text_delta', i + 3, 1, { delta }));
+    if (start === 2) emit('session.text_delta', 2, 1, { offset: 2, delta: ' NOT' });
+    [...tail].forEach((delta, i) => emit('session.text_delta', i + 3, 1, { delta, offset: 6 + i }));
   });
   await waitFor(() => expect(historyTexts()).toEqual([start === 2 ? 'Do NOT' + tail : 'Do']));
   // Supply the missing event, or advance into the retained suffix after a partial join.
@@ -260,7 +260,7 @@ it.each([2, 3])('joins a late stream at event %i only when it continues the snap
 
 it('keeps a confirmed overlap when a partial stream outgrows the event window', async () => {
   const fixture = setup({ ...runningPage(), items: [], activity: { turnId: 'turn-1', sequence: 2,
-    reset: false, truncated: false, events: [], text: 'Do', textSegments: [{ sequence: 1, length: 2 }] } });
+    reset: false, truncated: false, events: [], text: 'Do', textSegments: [{ sequence: 1, offset: 0, length: 2 }] } });
   const emit = streamTo(fixture);
   await open();
   await screen.findByText('Do');
@@ -275,7 +275,7 @@ it('keeps a confirmed overlap when a partial stream outgrows the event window', 
   await screen.findByText(complete);
   fixture.page({ ...runningPage(), items: [sessionItem(SESSION, 1, 'Check', 'user')],
     activity: { turnId: 'turn-1', sequence: 3, reset: false, truncated: false, events: [],
-      text: 'Do NOT release.', textSegments: [{ sequence: 1, length: 15 }] } });
+      text: 'Do NOT release.', textSegments: [{ sequence: 1, offset: 0, length: 15 }] } });
   await fixture.refresh();
   await screen.findByText('Check');
   expect(historyTexts()).toEqual(['Check', complete]);
@@ -284,7 +284,7 @@ it('keeps a confirmed overlap when a partial stream outgrows the event window', 
 it('waits for the snapshot to fill a missing range within a message', async () => {
   const snapshot = (text: string, sequence: number) => ({ ...runningPage(), items: [], activity: {
     turnId: 'turn-1', sequence, reset: false, truncated: false, events: [],
-    text, textSegments: [{ sequence: 1, length: text.length }] } });
+    text, textSegments: [{ sequence: 1, offset: 0, length: text.length }] } });
   const fixture = setup(snapshot('Do', 1));
   const emit = streamTo(fixture);
   await open();
@@ -316,24 +316,24 @@ it('keeps text flowing past a background task update in the same turn', async ()
 
 it('keeps ordered messages across an interleaved tool and waits out a real event gap', async () => {
   const fixture = setup({ ...runningPage(), items: [], activity: { turnId: 'turn-1', sequence: 1,
-    reset: false, truncated: false, events: [], text: 'Yes', textSegments: [{ sequence: 1, length: 3 }] } });
+    reset: false, truncated: false, events: [], text: 'Yes', textSegments: [{ sequence: 1, offset: 0, length: 3 }] } });
   const emit = streamTo(fixture);
   await open();
   await screen.findByText('Yes');
   act(() => {
-    emit('session.text_delta', 1, 1, { delta: 'Yes' });
+    emit('session.text_delta', 1, 1, { offset: 0, delta: 'Yes' });
     emit('session.tool_progress', 2, 2, { phase: 'started', callId: 'x', name: REPORT_READ_TOOLS[0] });
-    emit('session.text_delta', 3, 3, { delta: 'Do' });
+    emit('session.text_delta', 3, 3, { offset: 0, delta: 'Do' });
     emit('session.tool_progress', 4, 2, { phase: 'completed', callId: 'x', name: REPORT_READ_TOOLS[0] });
-    emit('session.text_delta', 5, 3, { delta: ' NOT' });
-    emit('session.text_delta', 5, 3, { delta: ' NOT' });
-    for (let i = 6; i <= 137; i++) emit('session.text_delta', i, 3, { delta: '!' });
+    emit('session.text_delta', 5, 3, { offset: 2, delta: ' NOT' });
+    emit('session.text_delta', 5, 3, { offset: 2, delta: ' NOT' });
+    for (let i = 6; i <= 137; i++) emit('session.text_delta', i, 3, { offset: i, delta: '!' });
   });
   const expected = ['Yes', 'Do NOT' + '!'.repeat(132)];
   await waitFor(() => expect(historyTexts()).toEqual(expected));
   act(() => {
-    emit('session.text_delta', 139, 3, { delta: ' release.' });
-    emit('session.text_delta', 140, 140, { delta: 'Finished' });
+    emit('session.text_delta', 139, 3, { offset: 139, delta: ' release.' });
+    emit('session.text_delta', 140, 140, { offset: 0, delta: 'Finished' });
   });
   await screen.findByText('Finished');
   expect(historyTexts()).toEqual([...expected, 'Finished']);
@@ -342,10 +342,10 @@ it('keeps ordered messages across an interleaved tool and waits out a real event
 it('keeps the snapshot prefix and stream suffix until a failed final history read recovers', async () => {
   const items = [sessionItem(SESSION, 1, 'Start', 'user')];
   const fixture = setup({ ...runningPage(), items, activity: { turnId: 'turn-1', sequence: 1, reset: false, truncated: false,
-    text: 'First', textSegments: [{ sequence: 1, length: 5 }], events: [] } });
+    text: 'First', textSegments: [{ sequence: 1, offset: 0, length: 5 }], events: [] } });
   await open();
   await screen.findByText('First');
-  act(() => streamTo(fixture)('session.text_delta', 2, 1, { delta: ' part' }));
+  act(() => streamTo(fixture)('session.text_delta', 2, 1, { offset: 5, delta: ' part' }));
   await screen.findByText('First part');
   fixture.fail();
   fixture.page(sessionPage(fixtureSession(SESSION, 'daily'), items));
@@ -375,7 +375,7 @@ it('retires a persisted blank final segment without repeatedly loading history',
   ]));
   act(() => {
     fixture.client.setQueryData(liveKey, { sessionId: SESSION, turnId: 'turn-1', updatedAtMs: 4, completed: true,
-      text: 'First\n', textSegments: [{ sequence: 1, length: 5 }, { sequence: 2, length: 1 }], tools: [] });
+      textSegments: [{ sequence: 1, offset: 0, text: 'First' }, { sequence: 2, offset: 0, text: '\n' }], tools: [] });
   });
   await fixture.refresh();
   await waitFor(() => expect(fixture.client.getQueryData(liveKey)).toBeUndefined());
@@ -389,10 +389,10 @@ it('keeps both thoughts around a tool and leaves the latest one running', async 
   await screen.findByText('Start');
   act(() => {
     const send = streamTo(fixture);
-    send('session.thinking_delta', 1, 1, { delta: 'Inspecting' });
+    send('session.thinking_delta', 1, 1, { offset: 0, delta: 'Inspecting' });
     send('session.tool_progress', 2, 2, { phase: 'started', name: REPORT_READ_TOOLS[0], callId: 'x' });
-    send('session.thinking_delta', 3, 3, { delta: 'Reviewing' });
-    send('session.thinking_delta', 3, 3, { delta: 'Reviewing' });
+    send('session.thinking_delta', 3, 3, { offset: 0, delta: 'Reviewing' });
+    send('session.thinking_delta', 3, 3, { offset: 0, delta: 'Reviewing' });
   });
   const group = await screen.findByRole('group', { name: '3 tool calls' });
   fireEvent.click(group.querySelector('[aria-expanded="false"]')!);
@@ -509,7 +509,7 @@ it('does not append completed calls preceding the first persisted tool in the li
   });
   const tool = (callId: string, name: string, phase = 'completed') => ({ callId, name, phase, args: {}, isError: false });
   fixture.client.setQueryData(queryKeys.sessionLive(SESSION), {
-    turnId: 'turn-1', text: '', thinking: '', updatedAtMs: 5,
+    turnId: 'turn-1', textSegments: [], updatedAtMs: 5,
     tools: [tool('older', 'paged-out-tool'), tool('pending', 'pending-tool', 'started'),
       tool('persisted', 'stored-tool'), tool('newer', 'new-tool')],
   });

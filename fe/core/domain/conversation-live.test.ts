@@ -32,6 +32,26 @@ describe('reconcileLiveReplies', () => {
       .toEqual(['T/x:Hello', 'T/y:Second']);
   });
 
+  it('compares the original message positions even when a newer window is shorter', () => {
+    const window = (offset: number, text: string): LiveReplyObservation => ({
+      ...poll('T', {}), reply: { turn_id: 'T', items: [{ item_id: 'X', sequence: 1, offset, text }] },
+    });
+    const old = window(2, 'abcdef');
+    const newer = window(5, 'defgh');
+    const copies = run(old, newer);
+    expect(liveReplyTurns(copies)[0].text).toBe('…\ndefgh');
+    expect(reconcileLiveReplies(copies, old)).toBe(copies);
+    expect(liveReplyTurns(run(old, newer, window(0, '🙂abcdefgh')))[0].text).toBe('🙂abcdefgh');
+  });
+
+  it('never joins disjoint windows or counts the truncation marker as message text', () => {
+    const clipped = { ...poll('T', {}), reply: { turn_id: 'T', items: [{ item_id: 'x', offset: 40, text: 'done' }] } };
+    const copies = run(poll('T', { x: 'start' }), clipped);
+    expect(liveReplyTurns(copies)[0].text).toBe('…\ndone');
+    const full = 'x'.repeat(40) + 'done';
+    expect(liveReplyTurns(reconcileLiveReplies(copies, poll('T', { x: full })))[0].text).toBe(full);
+  });
+
   it('never shortens a held text', () => {
     expect(texts(run(poll('T', { x: 'Hello' }), poll('T', { x: 'He' })))).toEqual(['T/x:Hello']);
   });
@@ -118,28 +138,40 @@ describe('replyMayStream', () => {
   });
 });
 
-it('keeps a partial snapshot when the overlap with a late stream is no longer known', () => {
+it('preserves a complete streamed prefix when a clipped snapshot catches up', () => {
+  const text = 'Important start ' + 'x'.repeat(65536);
+  const snapshot = { turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
+    text: text.slice(-65536), textSegments: [{ sequence: 1, offset: text.length - 65536, length: 65536 }] };
+  const stream = { turnId: 'T', textSegments: [{ sequence: 1, text, offset: 0 }] };
+  expect(activityReplies('T', snapshot, stream)[0].text.startsWith('Important start')).toBe(true);
+});
+
+it('keeps a partial snapshot until it reaches the start of the next span', () => {
   const snapshot = { turnId: 'T', sequence: 3, reset: false, truncated: false, events: [],
-    text: 'Do NOT', textSegments: [{ sequence: 1, length: 6 }] };
-  const stream = { turnId: 'T', text: ' NOT release.', evictedThrough: 4,
-    textSegments: [{ sequence: 1, length: 13, firstEvent: 2, lastEvent: 5, missingThrough: 1 }],
-    parts: [{ sequence: 5, segment: 1, delta: 'release.' }] };
+    text: 'Do NOT', textSegments: [{ sequence: 1, length: 6, offset: 0 }] };
+  const stream = { turnId: 'T', textSegments: [{ sequence: 1, offset: 7, text: 'release.' }] };
   expect(activityReplies('T', snapshot, stream)).toMatchObject([{ text: 'Do NOT' }]);
   expect(activityReplies('other', snapshot, stream)).toEqual([]);
-  const newer = { ...snapshot, sequence: 4, text: 'Do NOT ', textSegments: [{ sequence: 1, length: 7 }] };
+  const newer = { ...snapshot, sequence: 4, text: 'Do NOT ', textSegments: [{ sequence: 1, length: 7, offset: 0 }] };
   expect(activityReplies('T', newer, stream)).toMatchObject([{ text: 'Do NOT release.' }]);
 });
 
-it('joins a clipped snapshot after an overlapping event leaves the 128-delta window', () => {
+it('requires an offset for each snapshot segment', () => {
+  expect(sessionActivitySchema.safeParse({ turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
+    text: 'Do', textSegments: [{ sequence: 1, length: 2 }] }).success).toBe(false);
+});
+
+it('joins a clipped snapshot with a long overlapping stream', () => {
   const text = 'x'.repeat(65533) + 'Do';
   const snapshot = sessionActivitySchema.parse({ turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
     text, textSegments: [{ sequence: 1, length: text.length, offset: 2 }] });
   const tail = ' NOT release.' + '!'.repeat(128);
-  const stream = { turnId: 'T', text: 'o' + tail, evictedThrough: 3,
-    textSegments: [{ sequence: 1, offset: 65536, length: tail.length + 1, firstEvent: 2, lastEvent: 131 }] };
+  const stream = { turnId: 'T', textSegments: [{ sequence: 1, offset: 65536, text: 'o' + tail }] };
   const [reply] = activityReplies('T', snapshot, stream);
   expect(reply.text.slice(-tail.length - 2)).toBe('Do' + tail);
-  expect(reply.text).toBe('…\n' + text + tail);
+  expect(reply.offset).toBe(2);
+  const copies = run({ ...poll('T', {}), reply: { turn_id: 'T', items: [reply] } });
+  expect(liveReplyTurns(copies)[0].text).toBe('…\n' + text + tail);
 });
 
 describe('conversationLiveOperation', () => {

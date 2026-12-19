@@ -57,7 +57,7 @@ it.each([1360, 390])('keeps progress above Send now through a late result and hi
         queuedMessages: sent ? [] : [{ id: 'extra', text: followup, queuedAtMs: 4, state: 'waiting' }],
         activity: settled ? null : { turnId: turn.id, sequence: sent ? 4 : 2, reset: false, truncated: false, events: [],
           text: sent ? progress + answer : progress,
-          textSegments: [{ sequence: 1, length: progress.length }, ...(sent ? [{ sequence: 4, length: answer.length }] : [])] },
+          textSegments: [{ sequence: 1, offset: 0, length: progress.length }, ...(sent ? [{ sequence: 4, offset: 0, length: answer.length }] : [])] },
       });
     },
   });
@@ -137,6 +137,28 @@ it('keeps the same tool failure above a steer from a WebSocket completion throug
   expect(entries).toEqual([expect.stringContaining('Review'), expect.stringContaining('Read report'), expect.stringContaining('Check tests')]);
 });
 
+it('advances a clipped reply when polling returns a window of the same length', async () => {
+  await page.viewport(1360, 760);
+  const id = 'daily-planner';
+  const turn = sessionTurn(id);
+  const first = 'The release review is still running.';
+  const final = 'The build failed. Keep the current version until the check passes.';
+  let complete = false;
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+    if (!request.path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+    const text = '\n'.repeat(65536) + first + (complete ? '\n\n' + final : '');
+    return sessionReply({ ...sessionPage(view.sessions[0], [sessionItem(id, 1, 'Can we release?', 'user')], turn),
+      activity: { turnId: turn.id, sequence: complete ? 258 : 257, truncated: true, reset: false, events: [],
+        text: text.slice(-65536), textSegments: [{ sequence: 1, length: 65536, offset: text.length - 65536 }] } });
+  } });
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  await expect.element(page.getByText(first, { exact: false })).toBeVisible();
+  complete = true;
+  await expect.element(page.getByText(final, { exact: false })).toBeVisible();
+  await document.fonts.ready;
+  await page.screenshot({ element: document.querySelector<HTMLElement>('[data-nc-drawer]')!, path: '../../../../test-results/poll-window.png' });
+});
+
 it.each([128, 129])('keeps the first of %i text deltas while final history is unavailable', async count => {
   await page.viewport(1360, 760);
   const id = 'daily-planner';
@@ -150,7 +172,7 @@ it.each([128, 129])('keeps the first of %i text deltas while final history is un
     if (settled && request.path.includes('limit=60')) return { status: 503, statusText: 'Unavailable', body: null };
     return sessionReply({ ...sessionPage(view.sessions[0], [sessionItem(id, 1, 'Can we release?', 'user')], settled ? null : turn),
       activity: settled ? null : { turnId: turn.id, sequence: 1, reset: false, truncated: false, events: [],
-        text: prefix, textSegments: [{ sequence: 1, length: prefix.length }] } });
+        text: prefix, textSegments: [{ sequence: 1, offset: 0, length: prefix.length }] } });
   } });
   let offset = 0;
   const emit = (delta: string, sequence: number) => {

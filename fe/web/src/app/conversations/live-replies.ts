@@ -131,7 +131,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   const wsLive = !retired && buffer?.turnId === turnId ? buffer : undefined;
   const latestSegment = useMemo(() => wsLive === undefined ? 0 : wsLive.tools.reduce(
     (latest, tool) => Math.max(latest, tool.segment ?? 0),
-    Math.max(wsLive.textSegments?.at(-1)?.sequence ?? 0, wsLive.thoughts?.at(-1)?.segment ?? 0)), [wsLive]);
+    Math.max(wsLive.textSegments.at(-1)?.sequence ?? 0, wsLive.thoughts?.at(-1)?.segment ?? 0)), [wsLive]);
 
   const visible = useMemo(
     () => {
@@ -159,12 +159,10 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     const activities: ConversationActivity[] = [];
     for (const thought of stream?.thoughts ?? []) {
       const segment = thought.segment;
-      if (thought.text.trim() === '' || (segment !== undefined ? segment <= through
-        : items.some(item => item.turnId === turnId && item.itemId?.startsWith('thinking-')))) continue;
-      const doneThinking = stream?.completed === true || (segment !== undefined ? latestSegment > segment
-        : !!stream && (stream.text.trim() !== '' || stream.tools.length > 0));
+      if (thought.text.trim() === '' || segment <= through) continue;
+      const doneThinking = stream?.completed === true || latestSegment > segment;
       activities.push({
-        id: `live-thinking-${turnId}-${segment ?? 0}`,
+        id: `live-thinking-${turnId}-${segment}`,
         activitySequence: segment,
         author: 'activity',
         verb: doneThinking ? 'Thought' : 'Thinking',
@@ -178,7 +176,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       });
     }
     return activities;
-  }, [items, turnId, through, wsLive, latestSegment, retired]);
+  }, [turnId, through, wsLive, latestSegment, retired]);
 
   const updates = useMemo((): readonly ConversationActivity[] => turnId == null || retired ? []
     : liveToolActivities(turnId, items, through, snapshot?.events ?? [], wsLive?.tools),

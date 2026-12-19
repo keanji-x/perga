@@ -563,7 +563,7 @@ export const sessionInteractionResultSchema = z.object({ id: z.string(), kind: z
 export const sessionActivitySchema = z.object({
   turnId: z.string().nullish(), sequence: z.number(), reset: z.boolean(), text: z.string(), truncated: z.boolean(),
   textSegments: z.array(z.object({
-    sequence: z.number().int().positive(), length: z.number().int().positive(), offset: z.number().int().nonnegative().optional(),
+    sequence: z.number().int().positive(), length: z.number().int().positive(), offset: z.number().int().nonnegative(),
   })).nullish(),
   events: z.array(z.object({ sequence: z.number(), kind: z.string(), payload: z.unknown(), createdAtMs: z.number() })),
 });
@@ -893,12 +893,12 @@ export const pergaTransientEventKindSchema = z.enum([
 export type PergaTransientEventKind = z.infer<typeof pergaTransientEventKindSchema>;
 
 export const sessionTextDeltaPayloadSchema = z.object({
-  offset: z.number().int().nonnegative().optional(),
-  segment: z.number().int().positive().optional(),
+  offset: z.number().int().nonnegative(),
+  segment: z.number().int().positive(),
   sessionId: z.string(),
   turnId: z.string(),
   delta: z.string(),
-  sequence: z.number().int().positive().optional(),
+  sequence: z.number().int().positive(),
 });
 export type SessionTextDeltaPayload = z.infer<typeof sessionTextDeltaPayloadSchema>;
 
