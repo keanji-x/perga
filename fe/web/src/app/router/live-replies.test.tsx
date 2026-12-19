@@ -18,10 +18,13 @@ function setup(initial: SessionItemsPageDto, maxHistoryReads = Infinity) {
   let failHistory = false;
   const fixture = renderDailyFixture({ initial: '/track/daily?panel=conversations', extraPlanner: true, reply: request => {
     if (!request.path.includes(`/sessions/${SESSION}/items?`)) return undefined;
-    if (request.path.includes('limit=60') && (failHistory || ++historyReads > maxHistoryReads)) return { status: 503, statusText: 'Unavailable', body: null };
+    if (request.path.includes('limit=60')) {
+      historyReads++;
+      if (failHistory || historyReads > maxHistoryReads) return { status: 503, statusText: 'Unavailable', body: null };
+    }
     return { status: 200, statusText: 'OK', body: page };
   } });
-  return { ...fixture, historyReads: () => historyReads, page: (value: SessionItemsPageDto) => { page = value; }, fail: () => { failHistory = true; },
+  return { ...fixture, historyReads: () => historyReads, page: (value: SessionItemsPageDto) => { page = value; }, fail: (failed = true) => { failHistory = failed; },
     refresh: async () => { await act(async () => {
       await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) });
       await fixture.client.invalidateQueries({ queryKey: queryKeys.harnessItems(SESSION) });
@@ -156,6 +159,38 @@ it.each([59, 60])('keeps saved progress off the live tail across a failed reconn
   await act(async () => { await fixture.client.resetQueries({ queryKey: queryKeys.transcriptPrefix() }); });
   await waitFor(() => expect(fixture.client.getQueryState([...queryKeys.harnessItems(SESSION), 'conversation_v1'])?.status).toBe('error'));
   expect(historyTexts()).toEqual(expected);
+  await open('Other conversation');
+  await open();
+  await screen.findByText('Next');
+  expect(historyTexts()).toEqual(expected);
+});
+
+it('keeps an earlier failure on its stored row when the next turn starts before history recovers', async () => {
+  const call = { name: REPORT_READ_TOOLS[0], callId: 'x' };
+  const items = [sessionItem(SESSION, 1, 'Start', 'user'),
+    { ...sessionItem(SESSION, 2, '', 'tool_call'), payload: { ...call, sequence: 1 } }];
+  const fixture = setup({ ...runningPage(), items });
+  await open();
+  await screen.findByText('Reading report');
+  const emit = streamTo(fixture);
+  const result = { ...call, phase: 'completed', isError: true, output: 'Access denied' };
+  act(() => emit('session.tool_progress', 2, 1, result));
+  const tool = { name: /Error: Access denied Read report/ };
+  await screen.findByRole('button', tool);
+  const turn = sessionTurn(SESSION, 'turn-2');
+  fixture.page({ ...runningPage(), items, activeTurn: turn, lastTurn: turn });
+  act(() => applyEventEffects(fixture.client, [{ type: 'write-through', writes: [
+    { mode: 'session-turn-completed', key: queryKeys.sessionLive(SESSION), turnId: 'turn-1' },
+  ] }]));
+  await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) }); });
+  act(() => emit('session.text_delta', 1, 1, { delta: 'Next', turnId: turn.id }));
+  await screen.findByText('Next');
+  expect(screen.getAllByRole('button', tool)).toHaveLength(1);
+  fixture.page({ ...runningPage(), activeTurn: turn, lastTurn: turn, items: [...items,
+    { ...sessionItem(SESSION, 3, '', 'tool_result'), payload: { ...result, through: 2 } }] });
+  await fixture.refresh();
+  expect(screen.getAllByRole('button', tool)).toHaveLength(1);
+  expect(screen.getByText('Next')).toBeTruthy();
 });
 
 it.each(['text', 'tool'])('retires an unsaved %s after the first fresh history read of an unknown turn', async kind => {
@@ -183,6 +218,27 @@ it.each(['text', 'tool'])('retires an unsaved %s after the first fresh history r
   expect(fixture.historyReads() - reads).toBe(1);
   expect(historyTexts()).toEqual(['Start', 'First']);
   expect(screen.queryByText(/Reading report/)).toBeNull();
+});
+
+it('keeps the snapshot prefix and stream suffix until a failed final history read recovers', async () => {
+  const items = [sessionItem(SESSION, 1, 'Start', 'user')];
+  const fixture = setup({ ...runningPage(), items, activity: { turnId: 'turn-1', sequence: 1, reset: false, truncated: false,
+    text: 'First', textSegments: [{ sequence: 1, length: 5 }], events: [] } });
+  await open();
+  await screen.findByText('First');
+  act(() => streamTo(fixture)('session.text_delta', 2, 1, { delta: ' part' }));
+  await screen.findByText('First part');
+  fixture.fail();
+  fixture.page(sessionPage(fixtureSession(SESSION, 'daily'), items));
+  const before = fixture.historyReads();
+  await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) }); });
+  await waitFor(() => expect(fixture.client.getQueryState(queryKeys.conversationHistory(SESSION))?.status).toBe('error'));
+  expect(historyTexts()).toEqual(['Start', 'First part']);
+  expect(fixture.historyReads() - before).toBe(1);
+  fixture.fail(false);
+  await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.harnessItems(SESSION) }); });
+  await waitFor(() => expect(historyTexts()).toEqual(['Start']));
+  expect(fixture.client.getQueryData(queryKeys.sessionLive(SESSION))).toBeUndefined();
 });
 
 it('retires a persisted blank final segment without repeatedly loading history', async () => {
@@ -213,16 +269,11 @@ it('keeps both thoughts around a tool and leaves the latest one running', async 
   await open();
   await screen.findByText('Start');
   act(() => {
-    const send = (kind: string, segment: number, payload: object) => {
-      const decoded = decodeEventFrame({ kind, eventId: null, trackId: 'daily', createdAtMs: segment,
-        payload: { sessionId: SESSION, turnId: 'turn-1', sequence: segment, segment, ...payload } });
-      if (decoded.status !== 'ready') throw new Error('Expected stream event');
-      applyEventEffects(fixture.client, reduceEventFrame(initialEventState(3, 42), decoded.frame).effects);
-    };
-    send('session.thinking_delta', 1, { delta: 'Inspecting' });
-    send('session.tool_progress', 2, { phase: 'started', name: REPORT_READ_TOOLS[0], callId: 'x' });
-    send('session.thinking_delta', 3, { delta: 'Reviewing' });
-    send('session.thinking_delta', 3, { delta: 'Reviewing' });
+    const send = streamTo(fixture);
+    send('session.thinking_delta', 1, 1, { delta: 'Inspecting' });
+    send('session.tool_progress', 2, 2, { phase: 'started', name: REPORT_READ_TOOLS[0], callId: 'x' });
+    send('session.thinking_delta', 3, 3, { delta: 'Reviewing' });
+    send('session.thinking_delta', 3, 3, { delta: 'Reviewing' });
   });
   const group = await screen.findByRole('group', { name: '3 tool calls' });
   fireEvent.click(group.querySelector('[aria-expanded="false"]')!);

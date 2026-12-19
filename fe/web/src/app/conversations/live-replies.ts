@@ -7,7 +7,7 @@ import type { HarnessLiveReplies, HarnessPhaseTag } from '../../../../core/domai
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { ConversationActivity, TranscriptEntry, TranscriptObservation } from '../../../../core/domain/conversation.ts';
 import {
-  LIVE_REPLY_POLL_MS, activityReplies, liveToolActivities, storedBoundary, liveReplyTurns, reconcileLiveReplies, replyMayStream,
+  LIVE_REPLY_POLL_MS, activityReplies, liveToolActivities, retainToolUpdates, storedBoundary, liveReplyTurns, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation,
 } from '../../../../core/domain/conversation-live.ts';
 import { cancelThenInvalidate } from '../events/query-refresh.ts';
@@ -28,7 +28,7 @@ type HeldCopies = Readonly<{ cardId: string; read: number; copies: readonly Live
  * layer's recovery gating applies as it does to every read. The copies are held per card, so a
  * switch never shows one card's text in another.
  */
-export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase, runningTurnId, nextRead, transcriptKey, transcriptReads, items: rows, historyKnown, activity }: {
+export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase, runningTurnId, nextRead, transcriptKey, transcriptReads, items, activity }: {
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   cardId: string;
@@ -44,7 +44,6 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   transcriptReads: TranscriptReads;
   /** Every loaded transcript row. */
   items: readonly TranscriptObservation[];
-  historyKnown: boolean;
   activity?: import('../../../../core/api/perga-v1.ts').SessionActivity | null;
 }): readonly TranscriptEntry[] {
   const client = useQueryClient();
@@ -123,17 +122,11 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   const [settlement, setSettlement] = useState<{ read: number; turnId?: string; at: number } | null>(null);
   const settledAt = settlement?.read === scope.read && settlement.turnId === turnId ? settlement.at : null;
   const retired = settledAt !== null && transcriptStart > settledAt;
-  // A replay reset temporarily drops hidden rows such as a full page of late results.
-  // Preserve the saved boundary and the last live snapshot only for the same turn.
-  const boundary = useMemo(() => turnId == null ? undefined : storedBoundary(rows, turnId), [rows, turnId]);
-  const [last, setLast] = useState({ cardId, turnId, boundary, activity });
-  const previous = last.cardId === cardId && last.turnId === turnId ? last : undefined;
-  const saved = historyKnown ? boundary : previous?.boundary ?? boundary;
-  const snapshot = retired ? null : activity ?? (streaming ? null : previous?.activity);
-  if (!previous || previous.boundary !== saved || previous.activity !== snapshot)
-    setLast({ cardId, turnId, boundary: saved, activity: snapshot });
-  const items = useMemo(() => saved && saved !== boundary && !rows.some(row => row.id === saved.id)
-    ? [...rows, saved] : rows, [rows, boundary, saved]);
+  // Preserve the snapshot prefix when the run settles before its newest history page arrives.
+  const [last, setLast] = useState({ cardId, turnId, activity });
+  const snapshot = retired ? null : activity ?? (!streaming && last.cardId === cardId && last.turnId === turnId ? last.activity : null);
+  if (last.cardId !== cardId || last.turnId !== turnId || last.activity !== snapshot)
+    setLast({ cardId, turnId, activity: snapshot });
 
   const wsLive = !retired && buffer?.turnId === turnId ? buffer : undefined;
   const latestSegment = useMemo(() => wsLive === undefined ? 0 : wsLive.tools.reduce(
@@ -159,10 +152,10 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     [copies, items, transcriptStart, turnId, wsLive, retired, snapshot],
   );
 
-  const wsActivities = useMemo((): readonly ConversationActivity[] => {
+  const through = useMemo(() => turnId == null ? 0 : storedBoundary(items, turnId)?.sequence ?? 0, [items, turnId]);
+  const thoughts = useMemo((): readonly ConversationActivity[] => {
     if (turnId == null || retired) return [];
     const stream = wsLive;
-    const through = saved?.sequence ?? 0;
     const activities: ConversationActivity[] = [];
     for (const thought of stream?.thoughts ?? []) {
       const segment = thought.segment;
@@ -184,11 +177,22 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
         atMs: stream?.updatedAtMs ?? 0,
       });
     }
-    activities.push(...liveToolActivities(turnId, items, through, snapshot?.events ?? [], stream?.tools));
     return activities;
-  }, [items, turnId, snapshot, wsLive, latestSegment, retired, saved]);
+  }, [items, turnId, through, wsLive, latestSegment, retired]);
 
-  const hasPreview = visible.length > 0 || wsActivities.length > 0;
+  const updates = useMemo(() => turnId == null || retired ? []
+    : liveToolActivities(turnId, items, through, snapshot?.events ?? [], wsLive?.tools),
+  [turnId, retired, items, through, snapshot?.events, wsLive?.tools]);
+  // An automatic queue handoff can replace the stream before an older history read finishes.
+  const [tools, setTools] = useState({ cardId, turnId, after: transcriptStart, source: updates, shown: updates });
+  if (tools.cardId !== cardId || tools.turnId !== turnId || tools.source !== updates || transcriptStart > tools.after) {
+    const after = tools.turnId === turnId ? tools.after : transcriptReads.latest();
+    const shown = tools.cardId === cardId && !retired && transcriptStart <= after
+      ? retainToolUpdates(items, tools.shown, updates) : updates;
+    setTools({ cardId, turnId, after: Math.max(transcriptStart, after), source: updates, shown });
+  }
+
+  const hasPreview = visible.length > 0 || thoughts.length > 0 || updates.length > 0;
   useEffect(() => {
     if (buffer && buffer.turnId === turnId && (retired || (buffer.completed && !hasPreview))
       && client.getQueryData(sessionLiveKey) === buffer)
@@ -229,8 +233,8 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     if (visible !== copies) apply({ kind: 'transcript', items, readStart: transcriptStart });
   }, [apply, copies, items, transcriptStart, visible]);
 
-  return useMemo(() => [...wsActivities, ...liveReplyTurns(visible)]
-    .sort((a, b) => (a.activitySequence ?? 0) - (b.activitySequence ?? 0)), [wsActivities, visible]);
+  return useMemo(() => [...thoughts, ...tools.shown, ...liveReplyTurns(visible)]
+    .sort((a, b) => (a.activitySequence ?? 0) - (b.activitySequence ?? 0)), [thoughts, tools.shown, visible]);
 }
 
 

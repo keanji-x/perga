@@ -210,8 +210,8 @@ export function decodeWireEvent(input: unknown): WireEventDecodeResult {
     if (perga.kind === 'delta') {
       const delta: PergaStreamDelta = perga.delta;
       if (delta.kind !== 'session.tool_progress') {
-        const { kind: ev, ...data } = delta;
-        return { status: 'ready', value: { ev, data } };
+        const { kind: ev, sessionId, turnId, segment, sequence, delta: text, createdAtMs } = delta;
+        return { status: 'ready', value: { ev, data: { sessionId, turnId, segment, sequence, delta: text, createdAtMs } } };
       }
       const { kind: ev, ...data } = delta;
       return { status: 'ready', value: { ev, data } };

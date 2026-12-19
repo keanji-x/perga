@@ -105,6 +105,18 @@ export function liveToolActivities(
   return activities;
 }
 
+/** A new turn can replace the stream before history replaces the old tool starts.
+ * Only keep completions that still update an open stored row, never append old activity. */
+export function retainToolUpdates(
+  items: readonly TranscriptObservation[], previous: readonly ConversationActivity[], current: readonly ConversationActivity[],
+): readonly ConversationActivity[] {
+  if (!previous.length) return current;
+  const open = new Set(items.filter(row => row.kind === 'tool_call' && !row.completed).map(row => toolEntryId(row.id)));
+  for (const activity of current) open.delete(activity.id);
+  const kept = previous.filter(activity => activity.state !== 'running' && open.has(activity.id));
+  return kept.length ? [...kept, ...current] : current;
+}
+
 /** The client's copy of one streamed reply, item `itemId` of turn `turnId`. */
 export type LiveReplyCopy = Readonly<{
   sequence?: number;

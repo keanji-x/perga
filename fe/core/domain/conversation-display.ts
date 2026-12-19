@@ -232,8 +232,9 @@ function toolEntry(item: ConversationDisplayItem, call: ToolCall, result?: ToolR
 }
 
 /** Remembered entries cover a reconnect. Raw observations also cover hidden text and pages of late results. */
-export function nativeDisplayRows(items: readonly ConversationDisplayItem[], entries: readonly TranscriptEntry[]) {
+export function nativeDisplayRows(items: readonly ConversationDisplayItem[], entries: readonly TranscriptEntry[], boundary?: TranscriptObservation) {
   const rows = new Map<number, TranscriptObservation>();
+  if (boundary) rows.set(boundary.id, boundary);
   for (const { observation } of entries) {
     if (observation?.kind === 'epoch_boundary') rows.clear();
     else if (observation) rows.set(observation.id, observation);
