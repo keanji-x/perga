@@ -47,8 +47,13 @@ export function activityReplies(turnId: string, activity: SessionActivity | null
       offset += length;
     }
   } else if (snapshot?.text) append(snapshot.text);
-  if (snapshot?.truncated && items.length) items[0].text = `…\n${items[0].text}`;
-  if (!stream || stream.turnId !== turnId) return items;
+  // Add the marker only after matching message offsets, so it never counts as streamed text.
+  let firstOffset = snapshot?.truncated ? snapshot.textSegments?.[0]?.offset : 0;
+  const finish = () => {
+    if (firstOffset !== 0 && items.length) items[0].text = `…\n${items[0].text}`;
+    return items;
+  };
+  if (!stream || stream.turnId !== turnId) return finish();
   const through = snapshot?.sequence ?? 0;
   const appendRecent = (until: number) => {
     if ((stream.evictedThrough ?? 0) > through) return;
@@ -59,7 +64,7 @@ export function activityReplies(turnId: string, activity: SessionActivity | null
   if (!stream.textSegments || (snapshot?.text && !snapshot.textSegments)) {
     if (!snapshot && stream.text) append(stream.text);
     else appendRecent(Infinity);
-    return items;
+    return finish();
   }
 
   let offset = 0;
@@ -69,12 +74,17 @@ export function activityReplies(turnId: string, activity: SessionActivity | null
     if (span.lastEvent !== undefined && span.lastEvent <= through) continue;
     const previous = items.at(-1);
     const same = previous?.sequence === span.sequence;
+    const from = items.length === 1 ? firstOffset : 0;
     if (span.offset === 0 || (span.offset === undefined && span.firstEvent === span.sequence)) {
-      if (same) items.pop();
-    } else if (span.offset !== undefined && !(snapshot?.truncated && items.length === 1 && same)) {
-      // A partial message can overlap a snapshot long after the event at the cut was evicted.
-      if (!same || previous.text.length < span.offset) continue;
-      previous.text = previous.text.slice(0, span.offset);
+      if (same) {
+        items.pop();
+        if (!items.length) firstOffset = 0;
+      }
+    } else if (span.offset !== undefined && from !== undefined) {
+      // Both positions are relative to the original message, even after the snapshot was clipped.
+      if (!same || from + previous.text.length < span.offset) continue;
+      previous.text = previous.text.slice(0, Math.max(0, span.offset - from));
+      if (items.length === 1) firstOffset = Math.min(from, span.offset);
     } else {
       // Joined mid-message. Wait for a snapshot covering any missing event.
       if ((span.missingThrough ?? 0) > through) continue;
@@ -85,7 +95,7 @@ export function activityReplies(turnId: string, activity: SessionActivity | null
     }
     append(stream.text.slice(start, offset), span.sequence);
   }
-  return items;
+  return finish();
 }
 
 export function conversationLiveOperation(cardId: string): ApiOperation<ConversationLiveReplies> {

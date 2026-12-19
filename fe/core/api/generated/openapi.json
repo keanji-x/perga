@@ -5022,12 +5022,16 @@
           "length": {
             "type": "integer"
           },
+          "offset": {
+            "type": "integer"
+          },
           "sequence": {
             "type": "integer"
           }
         },
         "required": [
           "length",
+          "offset",
           "sequence"
         ],
         "type": "object"

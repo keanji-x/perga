@@ -562,7 +562,9 @@ export const sessionMessageReceiptSchema = z.object({
 export const sessionInteractionResultSchema = z.object({ id: z.string(), kind: z.string() });
 export const sessionActivitySchema = z.object({
   turnId: z.string().nullish(), sequence: z.number(), reset: z.boolean(), text: z.string(), truncated: z.boolean(),
-  textSegments: z.array(z.object({ sequence: z.number().int().positive(), length: z.number().int().positive() })).nullish(),
+  textSegments: z.array(z.object({
+    sequence: z.number().int().positive(), length: z.number().int().positive(), offset: z.number().int().nonnegative().optional(),
+  })).nullish(),
   events: z.array(z.object({ sequence: z.number(), kind: z.string(), payload: z.unknown(), createdAtMs: z.number() })),
 });
 export type SessionActivity = z.infer<typeof sessionActivitySchema>;

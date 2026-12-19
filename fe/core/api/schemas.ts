@@ -209,6 +209,10 @@ export function decodeWireEvent(input: unknown): WireEventDecodeResult {
     if (perga.kind === 'memory-updated') return { status: 'ready', value: { ev: 'memory.updated', data: perga.payload } };
     if (perga.kind === 'delta') {
       const delta: PergaStreamDelta = perga.delta;
+      if (delta.kind !== 'session.tool_progress') {
+        const { kind: ev, sessionId, turnId, segment, sequence, offset, delta: text, createdAtMs } = delta;
+        return { status: 'ready', value: { ev, data: { sessionId, turnId, segment, sequence, offset, delta: text, createdAtMs } } };
+      }
       const { kind: ev, ...data } = delta;
       return { status: 'ready', value: { ev, data } };
     }

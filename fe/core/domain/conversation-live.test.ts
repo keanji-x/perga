@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { sessionActivitySchema } from '../api/perga-v1.js';
 import type { HarnessLiveReplies, HarnessPhaseTag } from './presentation-types.js';
 import {
   activityReplies, awaitsSettling, conversationLiveOperation, liveReplyTurns, liveToolActivities, reconcileLiveReplies, replyMayStream,
@@ -127,6 +128,18 @@ it('keeps a partial snapshot when the overlap with a late stream is no longer kn
   expect(activityReplies('other', snapshot, stream)).toEqual([]);
   const newer = { ...snapshot, sequence: 4, text: 'Do NOT ', textSegments: [{ sequence: 1, length: 7 }] };
   expect(activityReplies('T', newer, stream)).toMatchObject([{ text: 'Do NOT release.' }]);
+});
+
+it('joins a clipped snapshot after an overlapping event leaves the 128-delta window', () => {
+  const text = 'x'.repeat(65533) + 'Do';
+  const snapshot = sessionActivitySchema.parse({ turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
+    text, textSegments: [{ sequence: 1, length: text.length, offset: 2 }] });
+  const tail = ' NOT release.' + '!'.repeat(128);
+  const stream = { turnId: 'T', text: 'o' + tail, evictedThrough: 3,
+    textSegments: [{ sequence: 1, offset: 65536, length: tail.length + 1, firstEvent: 2, lastEvent: 131 }] };
+  const [reply] = activityReplies('T', snapshot, stream);
+  expect(reply.text.slice(-tail.length - 2)).toBe('Do' + tail);
+  expect(reply.text).toBe('…\n' + text + tail);
 });
 
 describe('conversationLiveOperation', () => {
