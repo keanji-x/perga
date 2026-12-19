@@ -443,6 +443,8 @@ public sealed class UnifiedSessionLifecycleTests
         {
             var page = await WaitForPage(ctx, session.Id, p => p.Activity?.Text == "ProgressOne two");
             Assert.Equal([new SessionTextSegment(1, 8), new SessionTextSegment(2, 7)], page.Activity!.TextSegments);
+            Assert.Equal([0, 0, 3], page.Activity.Events.Where(e => e.Kind == KernelEventKinds.SessionTextDelta)
+                .Select(e => e.Payload.GetProperty("offset").GetInt32()));
             Assert.Equal("a", page.Items.Last().Payload.GetProperty("messageId").GetString());
             resume.TrySetResult();
             var truncated = (await WaitForPage(ctx, session.Id, p => p.Activity?.Truncated == true)).Activity!;

@@ -24,7 +24,7 @@ export type StreamedText = Readonly<{
   turnId: string;
   text: string;
   textSegments?: readonly Readonly<{
-    sequence: number; length: number; firstEvent?: number; lastEvent?: number; missingThrough?: number;
+    sequence: number; length: number; offset?: number; firstEvent?: number; lastEvent?: number; missingThrough?: number;
   }>[];
   parts?: readonly { sequence: number; delta: string; segment?: number }[];
   evictedThrough?: number;
@@ -67,9 +67,14 @@ export function activityReplies(turnId: string, activity: SessionActivity | null
     const start = offset;
     offset += span.length;
     if (span.lastEvent !== undefined && span.lastEvent <= through) continue;
-    if (span.firstEvent === span.sequence) {
-      // A complete message supersedes its own prefix, never another message.
-      if (items.at(-1)?.sequence === span.sequence) items.pop();
+    const previous = items.at(-1);
+    const same = previous?.sequence === span.sequence;
+    if (span.offset === 0 || (span.offset === undefined && span.firstEvent === span.sequence)) {
+      if (same) items.pop();
+    } else if (span.offset !== undefined && !(snapshot?.truncated && items.length === 1 && same)) {
+      // A partial message can overlap a snapshot long after the event at the cut was evicted.
+      if (!same || previous.text.length < span.offset) continue;
+      previous.text = previous.text.slice(0, span.offset);
     } else {
       // Joined mid-message. Wait for a snapshot covering any missing event.
       if ((span.missingThrough ?? 0) > through) continue;

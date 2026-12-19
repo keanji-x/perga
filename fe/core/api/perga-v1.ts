@@ -891,6 +891,7 @@ export const pergaTransientEventKindSchema = z.enum([
 export type PergaTransientEventKind = z.infer<typeof pergaTransientEventKindSchema>;
 
 export const sessionTextDeltaPayloadSchema = z.object({
+  offset: z.number().int().nonnegative().optional(),
   segment: z.number().int().positive().optional(),
   sessionId: z.string(),
   turnId: z.string(),

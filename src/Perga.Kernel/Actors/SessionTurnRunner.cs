@@ -422,10 +422,12 @@ public sealed partial class TrackActor
             if (activity.Pending is { } previous && (previous.Kind != kind || previous.MessageId != messageId))
                 await FlushChunkAsync(active).ConfigureAwait(false);
             var chunk = activity.Pending ??= new TranscriptChunk(kind, activity.NextSequence, now, messageId, phase);
+            // C# and the web client both index the message in UTF-16 code units.
+            var offset = chunk.Text.Length;
             chunk.Text.Append(delta);
             actor.PublishTurnActivity(active,
                 kind == "thinking" ? KernelEventKinds.SessionThinkingDelta : KernelEventKinds.SessionTextDelta,
-                JsonHelpers.ToElement(new { sessionId = active.SessionId, turnId = active.TurnDto.Id, delta, segment = chunk.Sequence }), now);
+                JsonHelpers.ToElement(new { sessionId = active.SessionId, turnId = active.TurnDto.Id, delta, segment = chunk.Sequence, offset }), now);
         }
 
         private async Task FlushChunkAsync(ActiveTurnState active, SessionItemDto? next = null)

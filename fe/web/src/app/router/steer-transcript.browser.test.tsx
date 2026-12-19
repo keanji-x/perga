@@ -152,9 +152,11 @@ it.each([128, 129])('keeps the first of %i text deltas while final history is un
       activity: settled ? null : { turnId: turn.id, sequence: 1, reset: false, truncated: false, events: [],
         text: prefix, textSegments: [{ sequence: 1, length: prefix.length }] } });
   } });
+  let offset = 0;
   const emit = (delta: string, sequence: number) => {
     const frame = decodeEventFrame({ kind: 'session.text_delta', eventId: null, trackId: 'daily', createdAtMs: sequence,
-      payload: { sessionId: id, turnId: turn.id, sequence, segment: 1, delta } });
+      payload: { sessionId: id, turnId: turn.id, sequence, segment: 1, delta, offset } });
+    offset += delta.length;
     if (frame.status !== 'ready') throw new Error('Expected text delta');
     applyEventEffects(view.client, reduceEventFrame(initialEventState(3, 42), frame.frame).effects);
   };

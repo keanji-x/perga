@@ -33,7 +33,7 @@ export function applySessionDeltaToBuffer(
       tools: [],
       updatedAtMs: delta.createdAtMs,
     };
-  // Text, thoughts and tools share a sequence. Split a message only at a real gap.
+  // For frames without a message offset, track coverage in the shared event sequence.
   const lastEvent = base.eventSequence ?? 0;
   if (delta.sequence !== undefined && delta.sequence > lastEvent) {
     base = { ...base, eventSequence: delta.sequence,
@@ -47,9 +47,12 @@ export function applySessionDeltaToBuffer(
     const textSegments = delta.segment === undefined ? undefined : [...(base.textSegments ?? [])];
     if (textSegments && delta.segment !== undefined) {
       const last = textSegments.at(-1);
-      if (last?.sequence === delta.segment && last.missingThrough === base.missingThrough) {
+      const contiguous = last?.offset !== undefined
+        ? delta.offset === last.offset + last.length
+        : delta.offset === undefined && last?.missingThrough === base.missingThrough;
+      if (last?.sequence === delta.segment && contiguous) {
         textSegments[textSegments.length - 1] = { ...last, lastEvent: delta.sequence, length: last.length + delta.delta.length };
-      } else textSegments.push({ sequence: delta.segment, length: delta.delta.length,
+      } else textSegments.push({ sequence: delta.segment, offset: delta.offset, length: delta.delta.length,
         firstEvent: delta.sequence, lastEvent: delta.sequence, missingThrough: base.missingThrough });
     }
     return { ...base, text: base.text + delta.delta, textSegments, parts, evictedThrough, updatedAtMs: delta.createdAtMs };

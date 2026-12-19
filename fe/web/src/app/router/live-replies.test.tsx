@@ -258,6 +258,62 @@ it.each([2, 3])('joins a late stream at event %i only when it continues the snap
   await screen.findByText('Do NOT' + tail);
 });
 
+it('keeps a confirmed overlap when a partial stream outgrows the event window', async () => {
+  const fixture = setup({ ...runningPage(), items: [], activity: { turnId: 'turn-1', sequence: 2,
+    reset: false, truncated: false, events: [], text: 'Do', textSegments: [{ sequence: 1, length: 2 }] } });
+  const emit = streamTo(fixture);
+  await open();
+  await screen.findByText('Do');
+  act(() => {
+    emit('session.text_delta', 2, 1, { delta: 'o', offset: 1 });
+    emit('session.text_delta', 3, 1, { delta: ' NOT release.', offset: 2 });
+    for (let i = 4; i <= 130; i++) emit('session.text_delta', i, 1, { delta: '!', offset: 15 + i - 4 });
+  });
+  await screen.findByText('Do NOT release.' + '!'.repeat(127));
+  act(() => emit('session.text_delta', 131, 1, { delta: ' End', offset: 142 }));
+  const complete = 'Do NOT release.' + '!'.repeat(127) + ' End';
+  await screen.findByText(complete);
+  fixture.page({ ...runningPage(), items: [sessionItem(SESSION, 1, 'Check', 'user')],
+    activity: { turnId: 'turn-1', sequence: 3, reset: false, truncated: false, events: [],
+      text: 'Do NOT release.', textSegments: [{ sequence: 1, length: 15 }] } });
+  await fixture.refresh();
+  await screen.findByText('Check');
+  expect(historyTexts()).toEqual(['Check', complete]);
+});
+
+it('waits for the snapshot to fill a missing range within a message', async () => {
+  const snapshot = (text: string, sequence: number) => ({ ...runningPage(), items: [], activity: {
+    turnId: 'turn-1', sequence, reset: false, truncated: false, events: [],
+    text, textSegments: [{ sequence: 1, length: text.length }] } });
+  const fixture = setup(snapshot('Do', 1));
+  const emit = streamTo(fixture);
+  await open();
+  await screen.findByText('Do');
+  act(() => {
+    emit('session.text_delta', 1, 1, { delta: 'Do', offset: 0 });
+    emit('session.text_delta', 3, 1, { delta: ' release.', offset: 6 });
+    emit('session.text_delta', 4, 4, { delta: 'Finished', offset: 0 });
+  });
+  await screen.findByText('Finished');
+  expect(historyTexts()).toEqual(['Do', 'Finished']);
+  fixture.page(snapshot('Do NOT', 2));
+  await fixture.refresh();
+  await screen.findByText('Do NOT release.');
+  expect(historyTexts()).toEqual(['Do NOT release.', 'Finished']);
+});
+
+it('keeps text flowing past a background task update in the same turn', async () => {
+  const fixture = setup({ ...runningPage(), items: [] });
+  const emit = streamTo(fixture);
+  await open();
+  act(() => {
+    emit('session.text_delta', 1, 1, { delta: 'Do', offset: 0 });
+    emit('session.task_progress', 2, 1, { task: { taskId: 'task', status: 'running' } });
+    emit('session.text_delta', 3, 1, { delta: ' NOT release.', offset: 2 });
+  });
+  await screen.findByText('Do NOT release.');
+});
+
 it('keeps ordered messages across an interleaved tool and waits out a real event gap', async () => {
   const fixture = setup({ ...runningPage(), items: [], activity: { turnId: 'turn-1', sequence: 1,
     reset: false, truncated: false, events: [], text: 'Yes', textSegments: [{ sequence: 1, length: 3 }] } });
@@ -275,8 +331,12 @@ it('keeps ordered messages across an interleaved tool and waits out a real event
   });
   const expected = ['Yes', 'Do NOT' + '!'.repeat(132)];
   await waitFor(() => expect(historyTexts()).toEqual(expected));
-  act(() => emit('session.text_delta', 139, 3, { delta: ' release.' }));
-  await waitFor(() => expect(historyTexts()).toEqual(expected));
+  act(() => {
+    emit('session.text_delta', 139, 3, { delta: ' release.' });
+    emit('session.text_delta', 140, 140, { delta: 'Finished' });
+  });
+  await screen.findByText('Finished');
+  expect(historyTexts()).toEqual([...expected, 'Finished']);
 });
 
 it('keeps the snapshot prefix and stream suffix until a failed final history read recovers', async () => {
