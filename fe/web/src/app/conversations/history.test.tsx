@@ -11,6 +11,7 @@ import { conversationHistoryQueryOptions as pageOptions } from '../providers/con
 import { latestHistory as applyLatestPage,earlierReadingPosition,historyRows,mergeObservedTurns,observedWindow as observePage,patchHistoryTurns,useTranscriptHistory,useTranscriptReads,type History } from './history.ts';
 
 import type { ConversationCursor } from '../../../../core/domain/presentation-types.ts';
+import { buildConversationTranscript, conversationItemsOperation } from '../../../../core/domain/conversation-display.ts';
 import type { ConversationDisplayItem,ConversationPage } from '../../../../core/domain/conversation-display.ts';
 type Row = ConversationDisplayItem;
 function cursor(position: number): ConversationCursor {
@@ -375,4 +376,21 @@ it('retains observed terminal turn completion timestamps across overlapping comp
   // Stale snapshots arriving after a confirmed terminal observation also refuse to downgrade t2.
   const noDowngrade = mergeObservedTurns([t2Completed], [t2Running]);
   expect(noDowngrade.find(entry => entry.id === 'trn_2')).toMatchObject({ status: 'completed', completedAtMs: 5000 });
+});
+
+it('matches a late result over a sparse cursor only after loading the intervening page', () => {
+  const read = (items: ReturnType<typeof sessionItem>[], hasMoreBefore = false) =>
+    conversationItemsOperation('card', null).responseSchema.parse({
+      ...sessionPage(fixtureSession('card', 'track'), items), hasMoreBefore,
+    });
+  const call = { ...sessionItem('card', 2, '', 'tool_call', 'earlier'), payload: { callId: 'x', name: 'read' } };
+  const result = { ...sessionItem('card', 90, '', 'tool_result', 'later'), payload: { callId: 'x', isError: true } };
+  const sparse = applyLatestPage(applyLatestPage(undefined, read([call])), read([result], true));
+  const state = (data: History) => buildConversationTranscript(historyRows(data), null);
+  expect(state(sparse)).toMatchObject([{ state: 'running' }]);
+  const before = earlierReadingPosition(sparse)!;
+  const contiguous = { latest: sparse.latest, retained: [observePage(read([call]), before)] };
+  expect(state(contiguous)).toMatchObject([{ state: 'failed' }]);
+  const beyondGap = applyLatestPage(contiguous, read([sessionItem('card', 250, 'More')], true));
+  expect(state(beyondGap)[0]).toMatchObject({ state: 'failed' });
 });

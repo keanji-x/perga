@@ -17,9 +17,11 @@ const ACTIVITY_TARGET_MAX = 64;
 function clip(text: string): string | null {
   const line = text.trim().split('\n', 1)[0]?.trim() ?? '';
   if (line === '') return null;
-  return line.length <= ACTIVITY_TARGET_MAX
+  const label = line.length <= ACTIVITY_TARGET_MAX
     ? line
     : `${line.slice(0, ACTIVITY_TARGET_MAX - 1).trimEnd()}…`;
+  // Even a short first line may be a slice of a much larger error.
+  return text.length > ACTIVITY_TARGET_MAX ? Array.from(label).join('') : label;
 }
 
 type ActivityShape = Readonly<{ running: string; done: string; target: string | null }>;
