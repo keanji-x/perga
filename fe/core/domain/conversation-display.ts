@@ -200,9 +200,10 @@ function toolResults(ordered: readonly ConversationDisplayItem[]) {
   const calls = new Map<string, ConversationDisplayItem[]>();
   const results = new Map<number, ToolResult>();
   const late: { prior: ConversationDisplayItem[]; result: ToolResult; historyRange?: number }[] = [];
-  function uniqueOpen(candidates: ConversationDisplayItem[]) {
+  function match(candidates: ConversationDisplayItem[], result: ToolResult, historyRange?: number) {
     const open = candidates.filter(call => !results.has(call.cursor.position));
-    return open.length === 1 ? open[0] : undefined;
+    // A gap can hide a retry even in this turn. All known calls still count toward ambiguity.
+    if (open.length === 1 && open[0].historyRange === historyRange) results.set(open[0].cursor.position, result);
   }
   for (const item of ordered) {
     const { source, turnId } = item;
@@ -216,16 +217,10 @@ function toolResults(ordered: readonly ConversationDisplayItem[]) {
       continue;
     }
     const sameTurn = turnId === undefined ? [] : previous.filter(call => call.turnId === turnId);
-    if (sameTurn.length) {
-      const call = uniqueOpen(sameTurn);
-      if (call) results.set(call.cursor.position, source);
-    } else if (previous.length) late.push({ prior: previous.slice(), result: source, historyRange: item.historyRange });
+    if (sameTurn.length) match(sameTurn, source, item.historyRange);
+    else if (previous.length) late.push({ prior: previous.slice(), result: source, historyRange: item.historyRange });
   }
-  for (const { prior, result, historyRange } of late) {
-    // Unread pages can hide a retry, but a known call across a gap still counts toward ambiguity.
-    const call = uniqueOpen(prior);
-    if (call && call.historyRange === historyRange) results.set(call.cursor.position, result);
-  }
+  for (const { prior, result, historyRange } of late) match(prior, result, historyRange);
   return results;
 }
 
