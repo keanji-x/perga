@@ -216,6 +216,20 @@ it('uses the persisted tool wording and target and announces a truncated live fa
   expect(tool.parentElement?.textContent).toContain('Access denied…');
 });
 
+it('updates only the stored call in the active turn when a provider reuses a call ID', async () => {
+  setup({ ...runningPage(), items: [
+    { ...sessionItem(SESSION, 1, '', 'tool_call'), turnId: 'previous', payload: { callId: 'x', name: 'first-tool' } },
+    sessionItem(SESSION, 2, 'Try again', 'user'),
+    { ...sessionItem(SESSION, 3, '', 'tool_call'), payload: { callId: 'x', name: 'second-tool', sequence: 1 } },
+  ], activity: { turnId: 'turn-1', sequence: 2, reset: false, truncated: false, text: '', events: [
+    { sequence: 2, kind: 'session.tool_progress', createdAtMs: 4,
+      payload: { segment: 1, callId: 'x', name: 'second-tool', phase: 'completed', isError: true, output: 'Denied' } },
+  ] } });
+  await open();
+  await screen.findByRole('button', { name: /^(Error|Failed).*second-tool$/ });
+  expect(screen.getByText('first-tool', { exact: true })).toBeTruthy();
+});
+
 it('does not append completed calls preceding the first persisted tool in the live stream', async () => {
   const items = [
     sessionItem(SESSION, 1, 'question', 'user'),

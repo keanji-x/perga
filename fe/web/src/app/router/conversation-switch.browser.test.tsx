@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import type { ApiTransportResponse } from '../../../../core/api/types.ts';
 import { fixtureReport, fixtureTrack, fixtureSession, fixtureSnapshot } from './session-contract-fixture.ts';
+import { REPORT_READ_TOOLS } from '../../../../core/keys/mcp-tools.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { historyRows, type History } from '../conversations/history.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
@@ -150,4 +151,41 @@ it('retains expanded Track A → B → A histories without requesting earlier pa
   expect(view.requests.filter(request => request.path.includes('beforeId='))).toHaveLength(0);
   expect(historyRows(view.client.getQueryData<History>(transcriptKey('daily-planner')))).toHaveLength(60);
   expect(historyRows(view.client.getQueryData<History>(transcriptKey('project-planner')))).toHaveLength(60);
+});
+
+it.each(['turn-1', 'turn-2'])('waits for a missing page before assigning a retry failure in %s', async turn => {
+  await page.viewport(1360, 760);
+  const id = 'daily-planner';
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations' });
+  const sameTurn = turn === 'turn-1';
+  const retrySequence = sameTurn ? 4 : 1;
+  const call = (row: number, turnId: string, target: string, sequence: number) => ({
+    ...sessionItem(id, row, '', 'tool_call', turnId),
+    payload: { callId: 'read', name: REPORT_READ_TOOLS[0], args: { trackId: target }, sequence },
+  });
+  const original = [sessionItem(id, 1, 'Review the release notes', 'user'), call(2, 'turn-1', 'Original', 1)];
+  view.items.set(id, original);
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  const first = page.getByRole('button', { name: /Original/ });
+  await expect.element(first).toBeVisible();
+  view.items.set(id, [
+    ...original,
+    ...(sameTurn ? [{ ...sessionItem(id, 3, '', 'tool_result', turn), payload: { callId: 'read', isError: false, through: 2 } }] : []),
+    sessionItem(id, 4, 'Try the updated copy', sameTurn ? 'assistant_text' : 'user', turn),
+    call(8, turn, 'Retry', retrySequence),
+    ...Array.from({ length: 58 }, (_, i) => ({ ...sessionItem(id, i + 10, '', 'tool_result', turn),
+      payload: { callId: 'other-' + i, through: retrySequence } })),
+    { ...sessionItem(id, 70, '', 'tool_result', turn), payload: { callId: 'read', isError: true, output: 'Access denied', through: retrySequence } },
+    sessionItem(id, 72, 'The retry failed.', 'assistant_text', turn),
+  ]);
+  await view.client.invalidateQueries({ queryKey: transcriptKey(id) });
+  await expect.element(page.getByText('The retry failed.')).toBeVisible();
+  await first.click();
+  const drawer = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
+  await document.fonts.ready;
+  await page.screenshot({ element: drawer, path: `../../../../test-results/tool-gap-${turn}.png` });
+  await expect.element(first).toHaveAccessibleName(/Completion unconfirmed.*Original/);
+  await commands.wheelScroll('[data-nc-drawer-scroll]', -100000);
+  await expect.element(page.getByRole('button', { name: /Access denied.*Retry/ })).toBeVisible();
+  await expect.element(first).toHaveAccessibleName(sameTurn ? /Completed.*Original/ : /Completion unconfirmed.*Original/);
 });

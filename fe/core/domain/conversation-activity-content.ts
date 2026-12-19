@@ -20,23 +20,34 @@ function printable(value: unknown): string | null {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 }
 
-/** Bound readable content while preserving its original text. */
-export function thinkingActivityContent(text: string): { content?: string } {
-  if (!text.trim()) return {};
-  return { content: text.length > MAX_CONTENT_LENGTH ? `${text.slice(0, MAX_CONTENT_LENGTH)}\n… (truncated)` : text };
+function bounded(text: string, limit = MAX_CONTENT_LENGTH) {
+  const suffix = '\n… (truncated)';
+  // Join the clipped pieces so V8 can release the full response behind the slice.
+  return text.length > limit ? [text.slice(0, limit - suffix.length), suffix].join('') : text;
 }
 
-/** Perga tool inputs/results become readable text, without a provider item envelope. */
-export function toolActivityContent(args: unknown, output: unknown, isError: boolean): { content?: string } {
-  const sections: string[] = [];
+/** Give both sections room. A short section leaves its unused space to the other. */
+export function activityContent(first: string, second = ''): { content?: string } {
+  if (!first || !second) {
+    const text = first || second;
+    return text.trim() ? { content: bounded(text) } : {};
+  }
+  const available = MAX_CONTENT_LENGTH - 2;
+  const firstLimit = Math.min(first.length, Math.max(available / 2, available - second.length));
+  return { content: bounded(first, firstLimit) + '\n\n' + bounded(second, available - firstLimit) };
+}
+
+export function toolInput(args: unknown): string {
   const argsObj = record(args);
   const hasArgs = argsObj !== null ? Object.keys(argsObj).length > 0 : args !== null && args !== undefined && args !== '';
   const input = hasArgs ? printable(args) : null;
-  if (input) sections.push(`Input\n${input}`);
+  return input ? bounded(`Input\n${input}`) : '';
+}
+
+export function toolOutput(output: unknown, isError: boolean): string {
   const result = record(output);
   const body = isError || result === null ? printable(output) : [
     ...textBlocks(result.content), printable(result.structuredContent ?? (Object.hasOwn(result, 'content') ? undefined : result)),
   ].filter(Boolean).join('\n\n');
-  if (body) sections.push(`${isError ? 'Error' : 'Output'}\n${body}`);
-  return thinkingActivityContent(sections.join('\n\n'));
+  return body ? bounded(`${isError ? 'Error' : 'Output'}\n${body}`) : '';
 }

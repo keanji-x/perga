@@ -2,19 +2,23 @@
 
 import { DEPLOYMENT_OWNER_USER_ID } from '../api/auth.js';
 import type { ConversationCursor, ConversationDisplayItem as WireDisplayItem } from './presentation-types.js';
-import { sessionItemsPageDtoSchema, type SessionItemDto, type SessionItemsPageDto, type SessionTurnDto } from '../api/perga-v1.js';
+import { sessionItemsPageDtoSchema, type SessionItemsPageDto, type SessionTurnDto } from '../api/perga-v1.js';
 import type { ApiOperation } from '../api/types.js';
-import { thinkingActivityContent,toolActivityContent } from './conversation-activity-content.js';
-import { conversationToolQuestion,conversationToolShape } from './conversation-tool.js';
+import { activityContent } from './conversation-activity-content.js';
+import { toolActivity, toolCall, toolEntryId, toolResult } from './conversation-tool.js';
 import { retireFollowedThoughts,SYSTEM_PRESENTATION_LABELS,systemInputPresentationSchema,type TranscriptEntry, type TranscriptObservation } from './conversation.js';
 
 /** Authored fixtures and canonical human/system metadata use the same renderer contract. */
 type AuthoredSource = Exclude<Extract<WireDisplayItem['source'], { kind: 'human' | 'system' | 'removed' }>, { kind: 'system' }>
-  | (Extract<WireDisplayItem['source'], { kind: 'system' }> & { statusLabel?: string; quiet?: true });
+  | (Extract<WireDisplayItem['source'], { kind: 'system' }> & { statusLabel?: string; quiet?: true; resetsContext?: true });
+type ToolCall = { kind: 'tool_call'; threadId: string; callId: string | null; atMs: number } & ReturnType<typeof toolCall>;
+type ToolResult = { kind: 'tool_result'; callId: string | null; atMs: number } & ReturnType<typeof toolResult>;
 export type ConversationDisplayItem = Readonly<{ cursor: ConversationCursor; turnId?: string; source: AuthoredSource
   | { kind: 'entry'; entry: TranscriptEntry; observation?: TranscriptObservation }
-  | { kind: 'tool_call'; item: SessionItemDto; threadId: string }
-  | { kind: 'tool_result'; item: SessionItemDto; threadId: string }; sequence?: number }>;
+  | ToolCall | ToolResult; sequence?: number;
+  /** Connected history containing this tool. Absent in the latest range. */
+  historyRange?: number;
+}>;
 export type ConversationPage = Readonly<{
   contract: 'conversation_v1';
   source: 'presentation' | 'historical_raw';
@@ -24,7 +28,7 @@ export type ConversationPage = Readonly<{
 }>;
 const TRANSCRIPT_PAGE_LIMIT = 60;
 
-export function nativeTranscriptEntryId(threadId: string, itemId: string | null, index: number): string {
+function nativeTranscriptEntryId(threadId: string, itemId: string | null, index: number): string {
   return `native:${encodeURIComponent(JSON.stringify([threadId, itemId]))}:${index}`;
 }
 
@@ -46,8 +50,14 @@ export function sessionItemsPageDtoToConversationPage(
     const itemTurn = item.turnId === null ? {} : { turnId: item.turnId };
 
     if (item.kind === 'tool_call' || item.kind === 'tool_result') {
-      // Keep both records until the loaded history windows have been combined.
-      return [{ cursor: itemCursor, ...itemTurn, source: { kind: item.kind, item, threadId } }];
+      // Pages can split a call from its result. Cache only what each side contributes to the row.
+      const callId = typeof payloadObj.callId === 'string' && payloadObj.callId ? payloadObj.callId : null;
+      const atMs = item.createdAtMs;
+      const sequence = item.kind === 'tool_call' ? payloadObj.sequence : payloadObj.through;
+      return [{ cursor: itemCursor, ...itemTurn, ...(typeof sequence === 'number' ? { sequence } : {}),
+        source: item.kind === 'tool_call'
+          ? { kind: item.kind, callId, atMs, threadId, ...toolCall(typeof payloadObj.name === 'string' ? payloadObj.name : 'tool', payloadObj.args) }
+          : { kind: item.kind, callId, atMs, ...toolResult(payloadObj.output, payloadObj.isError === true) } }];
     }
 
     if (item.kind === 'epoch_boundary') {
@@ -56,7 +66,7 @@ export function sessionItemsPageDtoToConversationPage(
       return [{ cursor: itemCursor, source: {
         kind: 'system', observation_id: `epoch-${item.id}`, presentation: 'system',
         text: `${label} · Epoch ${String(payloadObj.epoch)}`,
-        ...(compacted ? { quiet: true, statusLabel: label } : {}),
+        ...(compacted ? { quiet: true, statusLabel: label } : { resetsContext: true }),
         created_at_ms: item.createdAtMs,
       } }];
     }
@@ -132,7 +142,7 @@ export function sessionItemsPageDtoToConversationPage(
     } else if (item.kind === 'thinking') {
       const text = typeof payloadObj.text === 'string' ? payloadObj.text : '';
       entry = { ...base, author: 'activity', verb: 'Thought', target: null, state: 'done', durationMs: null,
-        detail: null, tool: null, ...thinkingActivityContent(text) };
+        detail: null, tool: null, ...activityContent(text) };
     } else if (outcome) {
       const status = typeof payloadObj.status === 'string' ? payloadObj.status : 'failed';
       const error = typeof payloadObj.error === 'string' ? payloadObj.error : typeof payloadObj.errorText === 'string'
@@ -185,69 +195,54 @@ export function sessionPreviewOperation(sessionId: string): ApiOperation<Session
   };
 }
 
-function toolKey(item: SessionItemDto) {
-  return JSON.stringify([item.turnId, item.payload.callId ?? `call-${item.id}`]);
-}
-
-function toolResults(items: readonly ConversationDisplayItem[]) {
-  const results = new Map<string, SessionItemDto>();
-  const runtime = new Map<string, SessionItemDto>();
-  for (const { source } of items) {
-    if (source.kind !== 'tool_result') continue;
-    const { item } = source;
-    if (item.turnId === null && typeof item.payload.callId === 'string') runtime.set(item.payload.callId, item);
-    else results.set(toolKey(item), item);
+/** Prefer same-turn evidence before assigning late results to the only earlier unresolved call. */
+function toolResults(ordered: readonly ConversationDisplayItem[]) {
+  const calls = new Map<string, ConversationDisplayItem[]>();
+  const results = new Map<number, ToolResult>();
+  const late: { prior: ConversationDisplayItem[]; result: ToolResult; historyRange?: number }[] = [];
+  function match(candidates: ConversationDisplayItem[], result: ToolResult, historyRange?: number) {
+    const open = candidates.filter(call => !results.has(call.cursor.position));
+    // A gap can hide a retry even in this turn. All known calls still count toward ambiguity.
+    if (open.length === 1 && open[0].historyRange === historyRange) results.set(open[0].cursor.position, result);
   }
-  if (runtime.size === 0) return results;
-  // Runtime notifications after a turn ends can lack a turn ID. Never guess between two open calls.
-  const unique = new Map<string, SessionItemDto | null>();
-  for (const { source } of items) {
-    if (source.kind !== 'tool_call') continue;
-    const { item } = source;
-    const callId = item.payload.callId;
-    if (typeof callId !== 'string' || results.has(toolKey(item))) continue;
-    const result = runtime.get(callId);
-    if (result && result.id > item.id) unique.set(callId, unique.has(callId) ? null : item);
+  for (const item of ordered) {
+    const { source, turnId } = item;
+    if (source.kind === 'system' && source.resetsContext) calls.clear();
+    if (source.kind !== 'tool_call' && source.kind !== 'tool_result') continue;
+    if (source.callId === null) continue;
+    const previous = calls.get(source.callId) ?? [];
+    if (source.kind === 'tool_call') {
+      previous.push(item);
+      calls.set(source.callId, previous);
+      continue;
+    }
+    const sameTurn = turnId === undefined ? [] : previous.filter(call => call.turnId === turnId);
+    if (sameTurn.length) match(sameTurn, source, item.historyRange);
+    else if (previous.length) late.push({ prior: previous.slice(), result: source, historyRange: item.historyRange });
   }
-  for (const [id, call] of unique) if (call) results.set(toolKey(call), runtime.get(id)!);
+  for (const { prior, result, historyRange } of late) match(prior, result, historyRange);
   return results;
 }
 
-function toolEntry(item: SessionItemDto, threadId: string, result?: SessionItemDto): TranscriptEntry {
-  const payloadObj = item.payload;
-  const callId = typeof payloadObj.callId === 'string' ? payloadObj.callId : `call-${item.id}`;
-  const completed = result === undefined ? undefined : { output: result.payload.output ?? null,
-    isError: result.payload.isError === true, createdAtMs: result.createdAtMs };
-  const base = { id: nativeTranscriptEntryId(threadId, callId, 0), displayPosition: item.id,
-    ...(item.turnId === null ? {} : { nativeTurn: { threadId, turnId: item.turnId } }),
-    observation: { id: item.id, outcome: false, itemId: callId, threadId, turnId: item.turnId,
-      ...(typeof payloadObj.sequence === 'number' ? { sequence: payloadObj.sequence } : {}),
-      kind: item.kind, completed: completed !== undefined } };
-  const name = typeof payloadObj.name === 'string' ? payloadObj.name : 'tool';
-  const args = payloadObj.args ?? {};
-  const shape = conversationToolShape(name, args);
-  const failed = completed?.isError === true;
-  const error = completed?.output;
-  const detail = typeof error === 'string' ? error : typeof error === 'object' && error !== null
-    && 'message' in error && typeof error.message === 'string' ? error.message : null;
-  const question = completed !== undefined && !failed ? conversationToolQuestion(name, args) : null;
-  return question === null ? { ...base, author: 'activity', verb: completed === undefined ? shape.running : shape.done, target: shape.target,
-    state: failed ? 'failed' : completed === undefined ? 'running' : 'done', durationMs: null,
-    detail: failed ? detail : null, tool: name,
-    ...toolActivityContent(args, completed?.output, failed),
-    atMs: completed?.createdAtMs ?? item.createdAtMs }
-    : { ...base, author: 'agent', text: question, origin: 'ask', atMs: completed?.createdAtMs ?? item.createdAtMs };
+function toolEntry(item: ConversationDisplayItem, call: ToolCall, result?: ToolResult): TranscriptEntry {
+  const { cursor: { position }, turnId, sequence } = item;
+  const { threadId } = call;
+  const base = { id: toolEntryId(position), displayPosition: position, atMs: result?.atMs ?? call.atMs,
+    ...(turnId === undefined ? {} : { nativeTurn: { threadId, turnId } }),
+    observation: { id: position, outcome: false, itemId: call.callId, threadId, turnId, sequence,
+      kind: call.kind, completed: result !== undefined } };
+  if (result && !result.failed && call.question !== null) return { ...base, author: 'agent', text: call.question, origin: 'ask' };
+  return { ...base, ...toolActivity(call, result) };
 }
 
 /** Remembered entries cover a reconnect. Raw observations also cover hidden text and pages of late results. */
 export function nativeDisplayRows(items: readonly ConversationDisplayItem[], entries: readonly TranscriptEntry[]) {
   const rows = new Map<number, TranscriptObservation>();
   for (const { observation } of entries) if (observation) rows.set(observation.id, observation);
-  for (const { source } of items) {
+  for (const { source, cursor, turnId, sequence } of items) {
     if (source.kind === 'entry' && source.observation) rows.set(source.observation.id, source.observation);
-    if (source.kind === 'tool_result' && typeof source.item.payload.through === 'number') {
-      rows.set(source.item.id, { id: source.item.id, outcome: false, turnId: source.item.turnId,
-        sequence: source.item.payload.through, itemId: null, completed: true });
+    if (source.kind === 'tool_result' && sequence !== undefined) {
+      rows.set(cursor.position, { id: cursor.position, outcome: false, turnId, sequence, itemId: null, completed: true });
     }
   }
   return [...rows.values()];
@@ -256,10 +251,12 @@ export function nativeDisplayRows(items: readonly ConversationDisplayItem[], ent
 export function buildConversationTranscript(
   items: readonly ConversationDisplayItem[], viewerId: string | null, viewerIsOwner = false,
 ): readonly TranscriptEntry[] {
-  const results = toolResults(items);
-  return retireFollowedThoughts([...items].sort((a, b) => a.cursor.position - b.cursor.position).flatMap(({ source, cursor, turnId, sequence }): TranscriptEntry[] => {
+  const ordered = [...items].sort((a, b) => a.cursor.position - b.cursor.position);
+  const results = toolResults(ordered);
+  return retireFollowedThoughts(ordered.flatMap((item): TranscriptEntry[] => {
+    const { source, cursor, turnId, sequence } = item;
     if (source.kind === 'removed' || source.kind === 'tool_result') return [];
-    if (source.kind === 'tool_call') return [toolEntry(source.item, source.threadId, results.get(toolKey(source.item)))];
+    if (source.kind === 'tool_call') return [toolEntry(item, source, results.get(cursor.position))];
     if (source.kind === 'entry') return source.entry.author === 'agent' && source.entry.text.trim() === '' ? []
       : [{ ...source.entry, displayPosition: cursor.position, observation: source.observation }];
     if (source.kind === 'system') return [{ id: `system:${source.observation_id}`, author: 'system',
