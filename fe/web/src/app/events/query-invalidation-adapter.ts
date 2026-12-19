@@ -12,6 +12,7 @@ export type SessionLiveBuffer = Readonly<{
   parts?: readonly Readonly<{ sequence: number; delta: string; segment?: number }>[];
   textSegments?: readonly Readonly<{ sequence: number; length: number }>[];
   thoughts?: readonly { segment?: number; text: string }[];
+  lastThinkingSequence?: number;
   sessionId: string;
   turnId: string;
   text: string;
@@ -46,11 +47,12 @@ export function applySessionDeltaToBuffer(
     return { ...base, text: base.text + delta.delta, textSegments, parts, updatedAtMs: delta.createdAtMs };
   }
   if (delta.kind === 'session.thinking_delta') {
+    if (delta.sequence !== undefined && delta.sequence <= (base.lastThinkingSequence ?? 0)) return base;
     const thoughts = [...(base.thoughts ?? [])];
     const last = thoughts.at(-1);
     if (last && last.segment === delta.segment) thoughts[thoughts.length - 1] = { ...last, text: last.text + delta.delta };
     else thoughts.push({ segment: delta.segment, text: delta.delta });
-    return { ...base, thoughts, updatedAtMs: delta.createdAtMs };
+    return { ...base, thoughts, lastThinkingSequence: delta.sequence ?? base.lastThinkingSequence, updatedAtMs: delta.createdAtMs };
   }
   const tools = [...base.tools];
   const index = tools.findIndex(tool => toolProgressKey(tool) === toolProgressKey(delta));

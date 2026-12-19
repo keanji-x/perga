@@ -168,7 +168,7 @@ export function useConversationStore(
   const liveReplies = useLiveReplies({
     transport, unauthorized, cardId, enabled: scope !== null && run.data !== undefined, phase,
     runningTurnId: run.data?.activeTurn?.status === 'running' ? run.data.activeTurn.id : null, nextRead: registry.nextRead,
-    transcriptKey: transcriptQuery.queryKey, transcriptReads, items, activity: run.data?.activity?.turnId === run.data?.activeTurn?.id ? run.data?.activity : null,
+    transcriptKey: transcriptQuery.queryKey, transcriptReads, items, historyKnown, activity: run.data?.activity?.turnId === run.data?.activeTurn?.id ? run.data?.activity : null,
   });
   const acceptedTurnId = useConversationAcceptedTurn(cardId);
   const startupTurn = run.data?.lastTurn;

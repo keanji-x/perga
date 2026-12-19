@@ -93,15 +93,18 @@ it('keeps the same tool failure above a steer from a WebSocket completion throug
   const turn = sessionTurn(id);
   const call = { callId: 'read', name: REPORT_READ_TOOLS[0] };
   const result = { callId: 'read', output: 'Access denied', isError: true };
-  let saved = false;
-  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+  let release!: () => void;
+  const history = new Promise<void>(resolve => { release = resolve; });
+  let settled = false;
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: async request => {
     if (!request.path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+    if (settled && request.path.includes('limit=60')) await history;
     return sessionReply(sessionPage(view.sessions[0], [
       sessionItem(id, 1, 'Review', 'user'),
       { ...sessionItem(id, 2, '', 'tool_call'), payload: { ...call, args: { trackId: 'Release notes' }, sequence: 1 } },
       { ...sessionItem(id, 3, '', 'user'), payload: { content: 'Check tests', steered: true, sequence: 1 } },
-      ...(saved ? [{ ...sessionItem(id, 4, '', 'tool_result'), payload: result }] : []),
-    ], turn));
+      ...(settled ? [{ ...sessionItem(id, 4, '', 'tool_result'), payload: { ...result, through: 2 } }] : []),
+    ], settled ? null : turn));
   } });
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
   await expect.element(page.getByRole('button', { name: /Reading report.*Release notes/ })).toBeVisible();
@@ -115,8 +118,19 @@ it('keeps the same tool failure above a steer from a WebSocket completion throug
   const detail = () => document.querySelector('[data-nc-detail]')?.textContent;
   const expected = 'Error\nAccess denied\n\nInput\n{\n  "trackId": "Release notes"\n}';
   await expect.poll(detail).toBe(expected);
-  saved = true;
+  settled = true;
+  const key = queryKeys.sessionLive(id);
+  applyEventEffects(view.client, [{ type: 'write-through', writes: [{ key, mode: 'session-turn-completed', turnId: turn.id }] }]);
+  await view.client.invalidateQueries({ queryKey: queryKeys.plannerRun(id) });
+  await expect.element(page.getByRole('button', { name: 'Stop', exact: true })).not.toBeInTheDocument();
+  await document.fonts.ready;
+  const thread = document.querySelector<HTMLElement>('[data-nc-thread]')!;
+  await page.screenshot({ element: thread.closest('[data-nc-drawer]') ?? thread, path: '../../../../test-results/chat-settle.png' });
+  await expect.element(tool).toBeVisible();
+  expect(detail()).toBe(expected);
+  release();
   await view.client.invalidateQueries({ queryKey: queryKeys.harnessItems(id) });
+  await expect.poll(() => view.client.getQueryData(key)).toBeUndefined();
   await expect.element(tool).toBeVisible();
   await expect.poll(detail).toBe(expected);
   const entries = [...document.querySelectorAll('[data-nc-thread] [data-nc-entry]')].map(row => row.textContent);

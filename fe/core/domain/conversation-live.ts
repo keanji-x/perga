@@ -65,8 +65,9 @@ export function conversationLiveOperation(cardId: string): ApiOperation<Conversa
 export type LiveReplyTranscriptRow = import('./conversation.js').LiveReplyTranscriptRow;
 
 /** A durable row also covers any earlier segments paged out of the current window. */
-export function storedThrough(items: readonly LiveReplyTranscriptRow[], turnId: string): number {
-  return items.reduce((last, item) => item.turnId === turnId ? Math.max(last, item.sequence ?? 0) : last, 0);
+export function storedBoundary<Row extends LiveReplyTranscriptRow>(items: readonly Row[], turnId: string): Row | undefined {
+  return items.reduce<Row | undefined>((last, row) =>
+    row.turnId === turnId && (row.sequence ?? 0) > (last?.sequence ?? 0) ? row : last, undefined);
 }
 
 /** Fill a pending history row in place, or show a new call until its start is stored. */
@@ -161,7 +162,7 @@ export function reconcileLiveReplies(
     }
     case 'transcript': {
       const stored = storedItemIds(observation.items);
-      const through = copies.length === 0 ? 0 : storedThrough(observation.items, copies[0].turnId);
+      const through = copies.length === 0 ? 0 : storedBoundary(observation.items, copies[0].turnId)?.sequence ?? 0;
       const kept = copies.filter((copy) => (copy.sequence === undefined || copy.sequence > through)
         && !(copy.nativeThreadId === null ? stored.has(copy.itemId)
         : observation.items.some(item=>item.completed && item.itemId === copy.itemId

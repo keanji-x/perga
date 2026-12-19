@@ -12,19 +12,28 @@ import { initialEventState, reduceEventFrame } from '../../../../core/events/red
 import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 
 const SESSION = 'daily-planner';
-function setup(initial: SessionItemsPageDto) {
+function setup(initial: SessionItemsPageDto, maxHistoryReads = Infinity) {
+  let historyReads = 0;
   let page = initial;
   let failHistory = false;
   const fixture = renderDailyFixture({ initial: '/track/daily?panel=conversations', extraPlanner: true, reply: request => {
     if (!request.path.includes(`/sessions/${SESSION}/items?`)) return undefined;
-    if (failHistory && !request.path.includes('limit=1')) return { status: 503, statusText: 'Unavailable', body: null };
+    if (request.path.includes('limit=60') && (failHistory || ++historyReads > maxHistoryReads)) return { status: 503, statusText: 'Unavailable', body: null };
     return { status: 200, statusText: 'OK', body: page };
   } });
-  return { ...fixture, page: (value: SessionItemsPageDto) => { page = value; }, fail: () => { failHistory = true; },
+  return { ...fixture, historyReads: () => historyReads, page: (value: SessionItemsPageDto) => { page = value; }, fail: () => { failHistory = true; },
     refresh: async () => { await act(async () => {
       await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) });
       await fixture.client.invalidateQueries({ queryKey: queryKeys.harnessItems(SESSION) });
     }); } };
+}
+function streamTo(fixture: ReturnType<typeof setup>) {
+  return (kind: string, sequence: number, segment: number, payload: object) => {
+    const frame = decodeEventFrame({ kind, eventId: null, trackId: 'daily', createdAtMs: sequence,
+      payload: { sessionId: SESSION, turnId: 'turn-1', sequence, segment, ...payload } });
+    if (frame.status !== 'ready') throw new Error('Expected decoded stream event');
+    applyEventEffects(fixture.client, reduceEventFrame(initialEventState(3, 42), frame.frame).effects);
+  };
 }
 function runningPage() {
   return sessionPage(fixtureSession(SESSION, 'daily', { status: 'running' }),
@@ -97,12 +106,7 @@ it('joins WebSocket deltas to the right snapshot segment and updates a tool abov
       text: 'FirstNext', textSegments: [{ sequence: 1, length: 5 }, { sequence: 3, length: 4 }] },
   };
   const fixture = setup(page);
-  const emit = (kind: string, sequence: number, segment: number, payload: object) => {
-    const frame = decodeEventFrame({ kind, eventId: null, trackId: 'daily', createdAtMs: sequence,
-      payload: { sessionId: SESSION, turnId: 'turn-1', sequence, segment, ...payload } });
-    if (frame.status !== 'ready') throw new Error('Expected decoded stream event');
-    applyEventEffects(fixture.client, reduceEventFrame(initialEventState(3, 42), frame.frame).effects);
-  };
+  const emit = streamTo(fixture);
   await open();
   await screen.findByText('Next');
   act(() => {
@@ -136,15 +140,49 @@ it('keeps the remembered prefix during a reconnect when history is unavailable',
   expect(historyTexts()).toEqual(['Start', 'First', 'Add tests', 'Next']);
 });
 
-it('does not resurrect progress when a page starts with the steer and contains only late results', async () => {
-  setup({ ...runningPage(), hasMoreBefore: true, items: [
-    { ...sessionItem(SESSION, 62, '', 'user'), payload: { content: 'Add tests', steered: true, sequence: 60 } },
-    ...Array.from({ length: 59 }, (_, i) => ({ ...sessionItem(SESSION, 63 + i, '', 'tool_result'), payload: { callId: String(i) } })),
-  ], activity: { turnId: 'turn-1', sequence: 120, reset: false, truncated: false, events: [],
-    text: 'FirstNext', textSegments: [{ sequence: 1, length: 5 }, { sequence: 120, length: 4 }] } });
+it.each([59, 60])('keeps saved progress off the live tail across a failed reconnect after %i late results', async count => {
+  const steer = { ...sessionItem(SESSION, 62, '', 'user'), payload: { content: 'Add tests', steered: true, sequence: 61 } };
+  const fixture = setup({ ...runningPage(), hasMoreBefore: true, items: [
+    ...(count === 59 ? [steer] : []),
+    ...Array.from({ length: count }, (_, i) => ({ ...sessionItem(SESSION, 63 + i, '', 'tool_result'),
+      payload: { callId: String(i), through: 62 + i } })),
+  ], activity: { turnId: 'turn-1', sequence: 122, reset: false, truncated: false, events: [],
+    text: 'FirstNext', textSegments: [{ sequence: 61, length: 5 }, { sequence: 122, length: 4 }] } });
   await open();
   await screen.findByText('Next');
-  expect(historyTexts()).toEqual(['Add tests', 'Next']);
+  const expected = count === 59 ? ['Add tests', 'Next'] : ['Next'];
+  expect(historyTexts()).toEqual(expected);
+  fixture.fail();
+  await act(async () => { await fixture.client.resetQueries({ queryKey: queryKeys.transcriptPrefix() }); });
+  await waitFor(() => expect(fixture.client.getQueryState([...queryKeys.harnessItems(SESSION), 'conversation_v1'])?.status).toBe('error'));
+  expect(historyTexts()).toEqual(expected);
+});
+
+it.each(['text', 'tool'])('retires an unsaved %s after the first fresh history read of an unknown turn', async kind => {
+  const items = [sessionItem(SESSION, 1, 'Start', 'user'),
+    { ...sessionItem(SESSION, 2, 'First'), payload: { text: 'First', sequence: 1 } }];
+  const fixture = setup({ ...runningPage(), items }, 5);
+  const emit = streamTo(fixture);
+  const key = queryKeys.sessionLive(SESSION);
+  await open();
+  await screen.findByText('First');
+  act(() => {
+    if (kind === 'text') emit('session.text_delta', 2, 2, { delta: 'Partial' });
+    else emit('session.tool_progress', 2, 2, { phase: 'started', name: REPORT_READ_TOOLS[0], callId: 'read' });
+  });
+  const preview = kind === 'text' ? 'Partial' : 'Reading report';
+  await screen.findByText(preview);
+  const reads = fixture.historyReads();
+  const unknown = sessionTurn(SESSION, 'turn-1', 'unknown');
+  fixture.page({ ...sessionPage(fixtureSession(SESSION, 'daily', { status: 'unknown' }), items, null, 'unknown'), lastTurn: unknown });
+  act(() => applyEventEffects(fixture.client, [{ type: 'write-through', writes: [
+    { mode: 'session-turn-completed', key, turnId: unknown.id },
+  ] }]));
+  await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) }); });
+  await waitFor(() => expect(fixture.client.getQueryData(key)).toBeUndefined());
+  expect(fixture.historyReads() - reads).toBe(1);
+  expect(historyTexts()).toEqual(['Start', 'First']);
+  expect(screen.queryByText(/Reading report/)).toBeNull();
 });
 
 it('retires a persisted blank final segment without repeatedly loading history', async () => {
@@ -184,11 +222,14 @@ it('keeps both thoughts around a tool and leaves the latest one running', async 
     send('session.thinking_delta', 1, { delta: 'Inspecting' });
     send('session.tool_progress', 2, { phase: 'started', name: REPORT_READ_TOOLS[0], callId: 'x' });
     send('session.thinking_delta', 3, { delta: 'Reviewing' });
+    send('session.thinking_delta', 3, { delta: 'Reviewing' });
   });
   const group = await screen.findByRole('group', { name: '3 tool calls' });
   fireEvent.click(group.querySelector('[aria-expanded="false"]')!);
   for (const label of ['Thought', 'Reading report', 'Thinking'])
     expect(within(group).getByText(label, { exact: true })).toBeTruthy();
+  fireEvent.click(within(group).getByText('Thinking'));
+  expect(within(group).getByText('Reviewing', { exact: true })).toBeTruthy();
 });
 
 it('uses the persisted tool wording and target and announces a truncated live failure', async () => {

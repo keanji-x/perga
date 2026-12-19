@@ -1,12 +1,13 @@
 import { hashKey, notifyManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
+import { activityContent } from '../../../../core/domain/conversation-activity-content.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { HarnessLiveReplies, HarnessPhaseTag } from '../../../../core/domain/presentation-types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { ConversationActivity, TranscriptEntry, TranscriptObservation } from '../../../../core/domain/conversation.ts';
 import {
-  LIVE_REPLY_POLL_MS, activityReplies, liveToolActivities, storedThrough, awaitsSettling, liveReplyTurns, reconcileLiveReplies, replyMayStream,
+  LIVE_REPLY_POLL_MS, activityReplies, liveToolActivities, storedBoundary, liveReplyTurns, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation,
 } from '../../../../core/domain/conversation-live.ts';
 import { cancelThenInvalidate } from '../events/query-refresh.ts';
@@ -27,7 +28,7 @@ type HeldCopies = Readonly<{ cardId: string; read: number; copies: readonly Live
  * layer's recovery gating applies as it does to every read. The copies are held per card, so a
  * switch never shows one card's text in another.
  */
-export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase, runningTurnId, nextRead, transcriptKey, transcriptReads, items, activity }: {
+export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase, runningTurnId, nextRead, transcriptKey, transcriptReads, items: rows, historyKnown, activity }: {
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   cardId: string;
@@ -43,6 +44,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   transcriptReads: TranscriptReads;
   /** Every loaded transcript row. */
   items: readonly TranscriptObservation[];
+  historyKnown: boolean;
   activity?: import('../../../../core/api/perga-v1.ts').SessionActivity | null;
 }): readonly TranscriptEntry[] {
   const client = useQueryClient();
@@ -110,55 +112,57 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
       if (event.query.queryHash === sessionLiveHash) scheduled();
     });
   }, [client, sessionLiveHash]);
-  const wsLive = useSyncExternalStore(
+  const buffer = useSyncExternalStore(
     subscribeToSessionLive,
     () => client.getQueryData<SessionLiveBuffer>(sessionLiveKey),
   );
 
-  /* Drawn from the copies the current transcript does not retire, plus any WS delta stream in `sessionLive`. */
+  const turnId = scope.turnId ?? buffer?.turnId;
+  // The run can finish before history catches up. Only a later latest-page read can
+  // discard unmatched previews. A stored tool start says nothing about its result.
+  const [settlement, setSettlement] = useState<{ read: number; turnId?: string; at: number } | null>(null);
+  const settledAt = settlement?.read === scope.read && settlement.turnId === turnId ? settlement.at : null;
+  const retired = settledAt !== null && transcriptStart > settledAt;
+  // A replay reset temporarily drops hidden rows such as a full page of late results.
+  // Preserve the saved boundary and the last live snapshot only for the same turn.
+  const boundary = useMemo(() => turnId == null ? undefined : storedBoundary(rows, turnId), [rows, turnId]);
+  const [last, setLast] = useState({ cardId, turnId, boundary, activity });
+  const previous = last.cardId === cardId && last.turnId === turnId ? last : undefined;
+  const saved = historyKnown ? boundary : previous?.boundary ?? boundary;
+  const snapshot = retired ? null : activity ?? (streaming ? null : previous?.activity);
+  if (!previous || previous.boundary !== saved || previous.activity !== snapshot)
+    setLast({ cardId, turnId, boundary: saved, activity: snapshot });
+  const items = useMemo(() => saved && saved !== boundary && !rows.some(row => row.id === saved.id)
+    ? [...rows, saved] : rows, [rows, boundary, saved]);
+
+  const wsLive = !retired && buffer?.turnId === turnId ? buffer : undefined;
   const latestSegment = useMemo(() => wsLive === undefined ? 0 : wsLive.tools.reduce(
     (latest, tool) => Math.max(latest, tool.segment ?? 0),
     Math.max(wsLive.textSegments?.at(-1)?.sequence ?? 0, wsLive.thoughts?.at(-1)?.segment ?? 0)), [wsLive]);
-  const wsPersistedInTranscript = useMemo(() => {
-    if (!wsLive) return false;
-    return latestSegment > 0 ? latestSegment <= storedThrough(items, wsLive.turnId)
-      : items.some(item => item.turnId === wsLive.turnId && item.completed && item.kind === 'assistant_text' && item.sequence === undefined);
-  }, [items, wsLive, latestSegment]);
-  useEffect(() => {
-    if (wsLive?.completed === true && wsPersistedInTranscript) {
-      void client.removeQueries({ queryKey: sessionLiveKey });
-    }
-  }, [client, sessionLiveKey, wsLive?.completed, wsPersistedInTranscript]);
 
   const visible = useMemo(
     () => {
       let current = copies;
-      const recent = activity?.events.filter(event => event.kind === 'session.text_delta') ?? [];
-      const liveTurn = scope.turnId ?? wsLive?.turnId;
-      if (liveTurn != null) {
-        const stream = wsLive?.turnId === liveTurn ? wsLive : undefined;
-        const snapshot = activity?.turnId === liveTurn ? activity : null;
-        const replies = activityReplies(liveTurn, snapshot, stream);
+      if (turnId != null && !retired) {
+        const recent = snapshot?.events.findLast(event => event.kind === 'session.text_delta');
+        const replies = activityReplies(turnId, snapshot, wsLive);
+        const storedText = items.some(item => item.turnId === turnId && item.completed && item.kind === 'assistant_text' && item.sequence === undefined);
         current = reconcileLiveReplies(current, {
           kind: 'poll',
-          reply: {
-            turn_id: liveTurn,
-            items: replies.filter(reply => reply.sequence !== undefined || !wsPersistedInTranscript),
-          },
-          atMs: Math.max(wsLive?.updatedAtMs ?? 0, recent.at(-1)?.createdAtMs ?? 0),
+          reply: { turn_id: turnId, items: replies.filter(reply => reply.sequence !== undefined || !storedText) },
+          atMs: Math.max(wsLive?.updatedAtMs ?? 0, recent?.createdAtMs ?? 0),
           activeTurnId: null,
         });
       }
       return reconcileLiveReplies(current, { kind: 'transcript', items, readStart: transcriptStart });
     },
-    [copies, items, transcriptStart, scope.turnId, wsLive, wsPersistedInTranscript, activity],
+    [copies, items, transcriptStart, turnId, wsLive, retired, snapshot],
   );
 
   const wsActivities = useMemo((): readonly ConversationActivity[] => {
-    const turnId = scope.turnId ?? wsLive?.turnId;
-    if (turnId == null || (wsLive?.turnId === turnId && wsLive.completed === true && (latestSegment === 0 || wsPersistedInTranscript))) return [];
-    const stream = wsLive?.turnId === turnId ? wsLive : undefined;
-    const through = storedThrough(items, turnId);
+    if (turnId == null || retired) return [];
+    const stream = wsLive;
+    const through = saved?.sequence ?? 0;
     const activities: ConversationActivity[] = [];
     for (const thought of stream?.thoughts ?? []) {
       const segment = thought.segment;
@@ -175,14 +179,21 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
         state: doneThinking ? 'done' : 'running',
         durationMs: null,
         detail: null,
-        content: thought.text,
+        ...activityContent(thought.text),
         tool: null,
         atMs: stream?.updatedAtMs ?? 0,
       });
     }
-    activities.push(...liveToolActivities(turnId, items, through, activity?.turnId === turnId ? activity.events : [], stream?.tools));
+    activities.push(...liveToolActivities(turnId, items, through, snapshot?.events ?? [], stream?.tools));
     return activities;
-  }, [items, scope.turnId, activity?.turnId, activity?.events, wsLive, latestSegment, wsPersistedInTranscript]);
+  }, [items, turnId, snapshot, wsLive, latestSegment, retired, saved]);
+
+  const hasPreview = visible.length > 0 || wsActivities.length > 0;
+  useEffect(() => {
+    if (buffer && buffer.turnId === turnId && (retired || (buffer.completed && !hasPreview))
+      && client.getQueryData(sessionLiveKey) === buffer)
+      client.removeQueries({ queryKey: sessionLiveKey, exact: true });
+  }, [client, sessionLiveKey, buffer, hasPreview, turnId, retired]);
 
   /* Only a read started after this point stands for the phase, however late an earlier one lands.
      The transcript is re-read here so that one always starts; the cancel comes first because the
@@ -193,10 +204,13 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     void cancelThenInvalidate(client, transcriptKey);
   }, [client, transcriptKey, transcriptReads]);
   useEffect(() => {
-    if (phase === null || !awaitsSettling(visible, phase)) return;
-    apply({ kind: 'phase', phase, latestReadStart: transcriptReads.latest() });
+    if (phase === null || replyMayStream(phase) || !hasPreview || settledAt !== null) return;
+    if (scope.turnId === null && wsLive && !wsLive.completed) return;
+    const at = transcriptReads.latest();
+    setSettlement({ read: scope.read, turnId, at });
+    apply({ kind: 'phase', phase, latestReadStart: at });
     reread();
-  }, [apply, phase, reread, transcriptReads, visible]);
+  }, [apply, phase, reread, transcriptReads, hasPreview, scope.read, scope.turnId, turnId, settledAt, wsLive]);
   /* Another reader can supersede the re-read and keep the stored latest observation,
      so while a settled copy still shows, an idle transcript is read again until a later read lands.
      Not after a failed read: the query layer's retries are spent by then, and starting another here
@@ -205,7 +219,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     const state = client.getQueryState(transcriptKey);
     return state?.fetchStatus === 'idle' && state.status === 'success';
   });
-  const awaitsRead = visible.some((copy) => copy.settledAt !== null);
+  const awaitsRead = hasPreview && settledAt !== null && !retired;
   useEffect(() => {
     const after = rereadAfter.current;
     if (!transcriptLanded || !awaitsRead || after === null || transcriptReads.latest() <= after) return;

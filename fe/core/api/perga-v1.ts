@@ -899,12 +899,7 @@ export const sessionTextDeltaPayloadSchema = z.object({
 });
 export type SessionTextDeltaPayload = z.infer<typeof sessionTextDeltaPayloadSchema>;
 
-export const sessionThinkingDeltaPayloadSchema = z.object({
-  segment: z.number().int().positive().optional(),
-  sessionId: z.string(),
-  turnId: z.string(),
-  delta: z.string(),
-});
+export const sessionThinkingDeltaPayloadSchema = sessionTextDeltaPayloadSchema;
 export type SessionThinkingDeltaPayload = z.infer<typeof sessionThinkingDeltaPayloadSchema>;
 
 /** Tool fields shared by activity snapshots and WebSocket envelopes. */
@@ -927,8 +922,8 @@ export const sessionToolProgressPayloadSchema = z.object({
 export type SessionToolProgressPayload = z.infer<typeof sessionToolProgressPayloadSchema>;
 
 export type PergaStreamDelta =
-  | Readonly<{ kind: 'session.text_delta'; sessionId: string; turnId: string; delta: string; sequence?: number; segment?: number; createdAtMs: number }>
-  | Readonly<{ kind: 'session.thinking_delta'; sessionId: string; turnId: string; delta: string; segment?: number; createdAtMs: number }>
+  | Readonly<{ kind: 'session.text_delta'; createdAtMs: number } & SessionTextDeltaPayload>
+  | Readonly<{ kind: 'session.thinking_delta'; createdAtMs: number } & SessionThinkingDeltaPayload>
   | Readonly<SessionToolProgressPayload & { kind: 'session.tool_progress'; createdAtMs: number }>;
 
 export type PergaPersistentEvent =
