@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import type { ApiTransportResponse } from '../../../../core/api/types.ts';
 import { fixtureReport, fixtureTrack, fixtureSession, fixtureSnapshot } from './session-contract-fixture.ts';
+import { REPORT_READ_TOOLS } from '../../../../core/keys/mcp-tools.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { historyRows, type History } from '../conversations/history.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
@@ -150,4 +151,36 @@ it('retains expanded Track A → B → A histories without requesting earlier pa
   expect(view.requests.filter(request => request.path.includes('beforeId='))).toHaveLength(0);
   expect(historyRows(view.client.getQueryData<History>(transcriptKey('daily-planner')))).toHaveLength(60);
   expect(historyRows(view.client.getQueryData<History>(transcriptKey('project-planner')))).toHaveLength(60);
+});
+
+it('waits for a missing page before assigning a retry failure to a reused tool ID', async () => {
+  await page.viewport(1360, 760);
+  const id = 'daily-planner';
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations' });
+  const call = (row: number, turn: string, target: string) => ({
+    ...sessionItem(id, row, '', 'tool_call', turn),
+    payload: { callId: 'read', name: REPORT_READ_TOOLS[0], args: { trackId: target }, sequence: 1 },
+  });
+  const original = [sessionItem(id, 1, 'Review the release notes', 'user'), call(2, 'turn-1', 'Original')];
+  view.items.set(id, original);
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  const first = page.getByRole('button', { name: /Original/ });
+  await expect.element(first).toBeVisible();
+  view.items.set(id, [
+    ...original, sessionItem(id, 4, 'Try the updated copy', 'user', 'turn-2'), call(8, 'turn-2', 'Retry'),
+    ...Array.from({ length: 58 }, (_, i) => ({ ...sessionItem(id, i + 10, '', 'tool_result', 'turn-2'),
+      payload: { callId: 'other-' + i, through: 1 } })),
+    { ...sessionItem(id, 70, '', 'tool_result', 'turn-2'), payload: { callId: 'read', isError: true, output: 'Access denied', through: 1 } },
+    sessionItem(id, 72, 'The retry failed.', 'assistant_text', 'turn-2'),
+  ]);
+  await view.client.invalidateQueries({ queryKey: transcriptKey(id) });
+  await expect.element(page.getByText('The retry failed.')).toBeVisible();
+  await first.click();
+  const drawer = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
+  await document.fonts.ready;
+  await page.screenshot({ element: drawer, path: '../../../../test-results/tool-gap.png' });
+  await expect.element(first).toHaveAccessibleName(/Completion unconfirmed.*Original/);
+  await commands.wheelScroll('[data-nc-drawer-scroll]', -100000);
+  await expect.element(page.getByRole('button', { name: /Access denied.*Retry/ })).toBeVisible();
+  await expect.element(first).toHaveAccessibleName(/Completion unconfirmed.*Original/);
 });

@@ -222,8 +222,10 @@ it('bounds tool inputs and results in the cached pages before a match is availab
   const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
     item(1, 'tool_call', { callId: 'x', name: 'test', args: { text: large } }),
     item(2, 'tool_result', { callId: 'y', isError: true, output: { message: large } }),
+    item(3, 'tool_result', { callId: 'z', isError: true, output: 'Access denied\n' + large }),
   ]));
   for (const row of page.items) expect(JSON.stringify(row).length).toBeLessThan(34_000);
+  expect(page.items[2].source).toMatchObject({ detail: 'Access denied' });
 });
 
 it('projects active-turn failures only when their persisted outcome is missing', () => {

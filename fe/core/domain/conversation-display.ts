@@ -15,7 +15,10 @@ type ToolCall = { kind: 'tool_call'; threadId: string; callId: string | null; at
 type ToolResult = { kind: 'tool_result'; callId: string | null; atMs: number } & ReturnType<typeof toolResult>;
 export type ConversationDisplayItem = Readonly<{ cursor: ConversationCursor; turnId?: string; source: AuthoredSource
   | { kind: 'entry'; entry: TranscriptEntry; observation?: TranscriptObservation }
-  | ToolCall | ToolResult; sequence?: number }>;
+  | ToolCall | ToolResult; sequence?: number;
+  /** Connected history containing this tool. Absent in the latest range. */
+  historyRange?: number;
+}>;
 export type ConversationPage = Readonly<{
   contract: 'conversation_v1';
   source: 'presentation' | 'historical_raw';
@@ -214,7 +217,8 @@ function toolResults(ordered: readonly ConversationDisplayItem[]) {
     }
     const sameTurn = turnId === undefined ? [] : previous.filter(call => call.turnId === turnId);
     if (sameTurn.length) match(sameTurn, source);
-    else if (previous.length) late.push({ prior: previous.slice(), result: source });
+    // An unread page may contain a retry with this ID. Only infer within known coverage.
+    else if (previous.length) late.push({ prior: previous.filter(call => call.historyRange === item.historyRange), result: source });
   }
   for (const { prior, result } of late) match(prior, result);
   return results;
