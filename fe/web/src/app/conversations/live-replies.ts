@@ -7,7 +7,7 @@ import type { HarnessLiveReplies, HarnessPhaseTag } from '../../../../core/domai
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { ConversationActivity, TranscriptEntry, TranscriptObservation } from '../../../../core/domain/conversation.ts';
 import {
-  LIVE_REPLY_POLL_MS, activityReplies, liveToolActivities, retainToolUpdates, storedBoundary, liveReplyTurns, reconcileLiveReplies, replyMayStream,
+  LIVE_REPLY_POLL_MS, activityReplies, liveToolActivities, retainToolUpdates, storedThrough, liveReplyTurns, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation,
 } from '../../../../core/domain/conversation-live.ts';
 import { cancelThenInvalidate } from '../events/query-refresh.ts';
@@ -152,7 +152,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     [copies, items, transcriptStart, turnId, wsLive, retired, snapshot],
   );
 
-  const through = useMemo(() => turnId == null ? 0 : storedBoundary(items, turnId)?.sequence ?? 0, [items, turnId]);
+  const through = useMemo(() => turnId == null ? 0 : storedThrough(items, turnId), [items, turnId]);
   const thoughts = useMemo((): readonly ConversationActivity[] => {
     if (turnId == null || retired) return [];
     const stream = wsLive;
@@ -180,9 +180,9 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     return activities;
   }, [items, turnId, through, wsLive, latestSegment, retired]);
 
-  const updates = useMemo(() => turnId == null || retired ? []
+  const updates = useMemo((): readonly ConversationActivity[] => turnId == null || retired ? []
     : liveToolActivities(turnId, items, through, snapshot?.events ?? [], wsLive?.tools),
-  [turnId, retired, items, through, snapshot?.events, wsLive?.tools]);
+    [turnId, retired, items, through, snapshot?.events, wsLive?.tools]);
   // An automatic queue handoff can replace the stream before an older history read finishes.
   const [tools, setTools] = useState({ cardId, turnId, after: transcriptStart, source: updates, shown: updates });
   if (tools.cardId !== cardId || tools.turnId !== turnId || tools.source !== updates || transcriptStart > tools.after) {

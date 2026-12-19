@@ -143,35 +143,42 @@ it('keeps the remembered prefix during a reconnect when history is unavailable',
   expect(historyTexts()).toEqual(['Start', 'First', 'Add tests', 'Next']);
 });
 
-it.each([59, 60])('keeps saved progress off the live tail across a failed reconnect after %i late results', async count => {
-  const steer = { ...sessionItem(SESSION, 62, '', 'user'), payload: { content: 'Add tests', steered: true, sequence: 61 } };
-  const fixture = setup({ ...runningPage(), hasMoreBefore: true, items: [
-    ...(count === 59 ? [steer] : []),
-    ...Array.from({ length: count }, (_, i) => ({ ...sessionItem(SESSION, 63 + i, '', 'tool_result'),
-      payload: { callId: String(i), through: 62 + i } })),
-  ], activity: { turnId: 'turn-1', sequence: 122, reset: false, truncated: false, events: [],
-    text: 'FirstNext', textSegments: [{ sequence: 61, length: 5 }, { sequence: 122, length: 4 }] } });
-  await open();
-  await screen.findByText('Next');
-  const expected = count === 59 ? ['Add tests', 'Next'] : ['Next'];
-  expect(historyTexts()).toEqual(expected);
-  fixture.fail();
-  await act(async () => { await fixture.client.resetQueries({ queryKey: queryKeys.transcriptPrefix() }); });
-  await waitFor(() => expect(fixture.client.getQueryState([...queryKeys.harnessItems(SESSION), 'conversation_v1'])?.status).toBe('error'));
-  expect(historyTexts()).toEqual(expected);
-  await open('Other conversation');
-  await open();
-  await screen.findByText('Next');
-  expect(historyTexts()).toEqual(expected);
-  const before = fixture.historyReads();
-  fixture.page(sessionPage(fixtureSession(SESSION, 'daily')));
-  await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) }); });
-  await waitFor(() => expect(fixture.historyReads()).toBeGreaterThan(before));
-  expect(historyTexts()).toEqual(expected);
-  fixture.fail(false);
-  await fixture.refresh();
-  await waitFor(() => expect(historyTexts()).toEqual([]));
-});
+it.each([[59, false], [60, false], [60, true]] as const)(
+  'keeps saved progress off the live tail after %i late results (settle first = %s)', async (count, settleFirst) => {
+    const steer = { ...sessionItem(SESSION, 62, '', 'user'), payload: { content: 'Add tests', steered: true, sequence: 61 } };
+    const fixture = setup({ ...runningPage(), hasMoreBefore: true, items: [
+      ...(count === 59 ? [steer] : []),
+      ...Array.from({ length: count }, (_, i) => ({ ...sessionItem(SESSION, 63 + i, '', 'tool_result'),
+        payload: { callId: String(i), through: 62 + i } })),
+    ], activity: { turnId: 'turn-1', sequence: 122, reset: false, truncated: false, events: [],
+      text: 'FirstNext', textSegments: [{ sequence: 61, length: 5 }, { sequence: 122, length: 4 }] } });
+    await open();
+    await screen.findByText('Next');
+    const expected = count === 59 ? ['Add tests', 'Next'] : ['Next'];
+    expect(historyTexts()).toEqual(expected);
+    fixture.fail();
+    const settle = async () => {
+      const before = fixture.historyReads();
+      fixture.page(sessionPage(fixtureSession(SESSION, 'daily')));
+      await act(async () => { await fixture.client.invalidateQueries({ queryKey: queryKeys.plannerRun(SESSION) }); });
+      await waitFor(() => expect(fixture.historyReads()).toBeGreaterThan(before));
+      expect(historyTexts()).toEqual(expected);
+    };
+    if (settleFirst) await settle();
+    await act(async () => { await fixture.client.resetQueries({ queryKey: queryKeys.transcriptPrefix() }); });
+    await waitFor(() => expect(fixture.client.getQueryState(queryKeys.conversationHistory(SESSION))?.status).toBe('error'));
+    expect(historyTexts()).toEqual(expected);
+    if (!settleFirst) {
+      await open('Other conversation');
+      await open();
+      await screen.findByText('Next');
+      expect(historyTexts()).toEqual(expected);
+      await settle();
+    }
+    fixture.fail(false);
+    await fixture.refresh();
+    await waitFor(() => expect(historyTexts()).toEqual([]));
+  });
 
 it('keeps an earlier failure on its stored row when the next turn starts before history recovers', async () => {
   const call = { name: REPORT_READ_TOOLS[0], callId: 'x' };

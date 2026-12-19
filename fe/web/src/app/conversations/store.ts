@@ -1,4 +1,3 @@
-import { storedBoundary } from '../../../../core/domain/conversation-live.ts';
 import { conversationStopTurn } from '../../../../core/domain/conversation-action.ts';
 import { formatSessionContextUsage } from '../../../../core/domain/session-context-usage.ts';
 import { NotSentError } from '../../../../core/domain/failure-class.ts';
@@ -117,12 +116,8 @@ export function useConversationStore(
   const viewerIsOwner = currentUser?.role === 'owner';
   const historyEntries = useMemo(() => rememberedEntries ?? buildConversationTranscript(displayItems, viewerId, viewerIsOwner),
     [displayItems, rememberedEntries, viewerId, viewerIsOwner]);
-  // Restore the saved observation with its own turn ID. The live view may still
-  // need the previous turn after activeTurn clears and before history recovers.
-  const items = useMemo(() => nativeDisplayRows(displayItems, historyEntries, rememberedBoundary),
+  const { items, boundary } = useMemo(() => nativeDisplayRows(displayItems, historyEntries, rememberedBoundary),
     [displayItems, historyEntries, rememberedBoundary]);
-  const activeTurnId = run.data?.activeTurn?.id;
-  const boundary = useMemo(() => activeTurnId == null ? undefined : storedBoundary(items, activeTurnId), [items, activeTurnId]);
   const serverTurns = useMemo(() => historyEntries.filter(isConversationMessage), [historyEntries]);
   const servedQueue = useMemo(() => run.data === undefined ? EMPTY_PENDING_QUEUE : conversationPendingQueue(run.data), [run.data]);
   const phase = run.data === undefined ? null : conversationRunPhase(run.data);
