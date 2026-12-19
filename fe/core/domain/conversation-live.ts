@@ -19,30 +19,66 @@ export function replyMayStream(phase: HarnessPhaseTag | null): boolean {
   return phase === 'issuing_turn' || phase === 'turn_running' || phase === 'issuing_interrupt';
 }
 
-type TextSnapshot = { text: string; textSegments?: readonly { sequence: number; length: number }[] | null; truncated?: boolean };
-type StreamedText = TextSnapshot & { parts?: readonly { sequence: number; delta: string; segment?: number }[] };
+/** A span starts at the first event actually seen, which can be later than its message ID. */
+export type StreamedText = Readonly<{
+  turnId: string;
+  text: string;
+  textSegments?: readonly Readonly<{
+    sequence: number; length: number; firstEvent?: number; lastEvent?: number; missingThrough?: number;
+  }>[];
+  parts?: readonly { sequence: number; delta: string; segment?: number }[];
+  evictedThrough?: number;
+}>;
 
 /** Server spans and WS deltas use the sequence of the first event of the message.
  * Keep the snapshot prefix even after its events have left the recent-event window. */
 export function activityReplies(turnId: string, activity: SessionActivity | null | undefined, stream?: StreamedText): HarnessLiveReply[] {
-  const snapshot = activity ?? stream;
-  if (!snapshot) return [];
+  const snapshot = activity?.turnId === turnId ? activity : null;
   const items: HarnessLiveReply[] = [];
   const append = (text: string, sequence?: number) => {
     const previous = items.at(-1);
     if (previous && previous.sequence === sequence) previous.text += text;
     else items.push({ item_id: sequence === undefined ? `ws-${turnId}` : `ws-${turnId}-${sequence}`, text, sequence });
   };
-  if (snapshot.textSegments != null) {
+  if (snapshot?.textSegments != null) {
     let offset = 0;
     for (const { length, sequence } of snapshot.textSegments) {
       append(snapshot.text.slice(offset, offset + length), sequence);
       offset += length;
     }
-  } else if (snapshot.text !== '') append(snapshot.text);
-  if (snapshot.truncated && items.length) items[0].text = `…\n${items[0].text}`;
-  if (activity) for (const part of stream?.parts ?? []) {
-    if (part.sequence > activity.sequence) append(part.delta, part.segment);
+  } else if (snapshot?.text) append(snapshot.text);
+  if (snapshot?.truncated && items.length) items[0].text = `…\n${items[0].text}`;
+  if (!stream || stream.turnId !== turnId) return items;
+  const through = snapshot?.sequence ?? 0;
+  const appendRecent = (until: number) => {
+    if ((stream.evictedThrough ?? 0) > through) return;
+    for (const part of stream.parts ?? []) {
+      if (part.sequence > through && part.sequence <= until) append(part.delta, part.segment);
+    }
+  };
+  if (!stream.textSegments || (snapshot?.text && !snapshot.textSegments)) {
+    if (!snapshot && stream.text) append(stream.text);
+    else appendRecent(Infinity);
+    return items;
+  }
+
+  let offset = 0;
+  for (const span of stream.textSegments) {
+    const start = offset;
+    offset += span.length;
+    if (span.lastEvent !== undefined && span.lastEvent <= through) continue;
+    if (span.firstEvent === span.sequence) {
+      // A complete message supersedes its own prefix, never another message.
+      if (items.at(-1)?.sequence === span.sequence) items.pop();
+    } else {
+      // Joined mid-message. Wait for a snapshot covering any missing event.
+      if ((span.missingThrough ?? 0) > through) continue;
+      if (snapshot && (span.firstEvent ?? 0) <= through) {
+        appendRecent(span.lastEvent ?? 0);
+        continue;
+      }
+    }
+    append(stream.text.slice(start, offset), span.sequence);
   }
   return items;
 }

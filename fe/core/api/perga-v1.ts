@@ -916,6 +916,7 @@ export type ToolProgress = z.infer<typeof toolProgressSchema>;
 
 export const sessionToolProgressPayloadSchema = z.object({
   ...toolProgressSchema.shape,
+  sequence: z.number().int().positive().optional(),
   sessionId: z.string(),
   turnId: z.string(),
 });

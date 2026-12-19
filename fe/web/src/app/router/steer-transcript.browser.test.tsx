@@ -136,3 +136,47 @@ it('keeps the same tool failure above a steer from a WebSocket completion throug
   const entries = [...document.querySelectorAll('[data-nc-thread] [data-nc-entry]')].map(row => row.textContent);
   expect(entries).toEqual([expect.stringContaining('Review'), expect.stringContaining('Read report'), expect.stringContaining('Check tests')]);
 });
+
+it.each([128, 129])('keeps the first of %i text deltas while final history is unavailable', async count => {
+  await page.viewport(1360, 760);
+  const id = 'daily-planner';
+  const turn = sessionTurn(id);
+  const prefix = 'Do';
+  const note = ' The final check failed. Keep the current version until the build and release notes have been reviewed by the engineer on call.';
+  const suffix = [' NOT', ' release.', ...note.slice(0, count - 3), note.slice(count - 3)];
+  let settled = false;
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+    if (!request.path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+    if (settled && request.path.includes('limit=60')) return { status: 503, statusText: 'Unavailable', body: null };
+    return sessionReply({ ...sessionPage(view.sessions[0], [sessionItem(id, 1, 'Can we release?', 'user')], settled ? null : turn),
+      activity: settled ? null : { turnId: turn.id, sequence: 1, reset: false, truncated: false, events: [],
+        text: prefix, textSegments: [{ sequence: 1, length: prefix.length }] } });
+  } });
+  const emit = (delta: string, sequence: number) => {
+    const frame = decodeEventFrame({ kind: 'session.text_delta', eventId: null, trackId: 'daily', createdAtMs: sequence,
+      payload: { sessionId: id, turnId: turn.id, sequence, segment: 1, delta } });
+    if (frame.status !== 'ready') throw new Error('Expected text delta');
+    applyEventEffects(view.client, reduceEventFrame(initialEventState(3, 42), frame.frame).effects);
+  };
+  emit(prefix, 1);
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  await expect.element(page.getByText(prefix, { exact: true })).toBeVisible();
+  expect(suffix).toHaveLength(count);
+  suffix.forEach((part, i) => emit(part, i + 2));
+  const reply = () => [...document.querySelectorAll('[data-nc-thread] [data-nc-turn]')].at(-1)?.textContent;
+  await expect.element(page.getByText(/The final check failed/)).toBeVisible();
+  const running = reply();
+  settled = true;
+  const key = queryKeys.sessionLive(id);
+  applyEventEffects(view.client, [{ type: 'write-through', writes: [{ key, mode: 'session-turn-completed', turnId: turn.id }] }]);
+  await view.client.invalidateQueries({ queryKey: queryKeys.plannerRun(id) });
+  await expect.poll(() => view.client.getQueryState(queryKeys.conversationHistory(id))?.status).toBe('error');
+  await expect.element(page.getByRole('button', { name: 'Stop', exact: true })).not.toBeInTheDocument();
+  if (count === 129) {
+    await document.fonts.ready;
+    await page.screenshot({ element: document.querySelector<HTMLElement>('[data-nc-drawer]')!, path: '../../../../test-results/long-reply.png' });
+  }
+  const expected = (prefix + suffix.join('')).trimEnd();
+  expect(running).toBe(expected);
+  expect(reply()).toBe(expected);
+});

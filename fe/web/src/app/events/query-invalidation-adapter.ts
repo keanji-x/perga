@@ -2,20 +2,19 @@
 
 import type { PergaStreamDelta } from "../../../../core/api/perga-v1.ts";
 import { newestArea,toArea } from '../../../../core/domain/area.ts';
+import type { StreamedText } from '../../../../core/domain/conversation-live.ts';
 import { mergeToolProgress, toolProgressKey, type WorkerTool } from '../../../../core/domain/worker-session.ts';
 import type { EventEffect } from '../../../../core/events/reducer.ts';
 import { retireAreaQueries,type AreaQueryLifecyclePort } from '../providers/area-query-lifecycle.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { cancelThenInvalidate } from './query-refresh.ts';
 
-export type SessionLiveBuffer = Readonly<{
-  parts?: readonly Readonly<{ sequence: number; delta: string; segment?: number }>[];
-  textSegments?: readonly Readonly<{ sequence: number; length: number }>[];
+export type SessionLiveBuffer = StreamedText & Readonly<{
+  eventSequence?: number;
+  missingThrough?: number;
   thoughts?: readonly { segment?: number; text: string }[];
   lastThinkingSequence?: number;
   sessionId: string;
-  turnId: string;
-  text: string;
   tools: readonly WorkerTool[];
   updatedAtMs: number;
   completed?: boolean;
@@ -25,7 +24,7 @@ export function applySessionDeltaToBuffer(
   previous: SessionLiveBuffer | undefined,
   delta: PergaStreamDelta,
 ): SessionLiveBuffer {
-  const base: SessionLiveBuffer = previous !== undefined && previous.turnId === delta.turnId
+  let base: SessionLiveBuffer = previous !== undefined && previous.turnId === delta.turnId
     ? previous
     : {
       sessionId: delta.sessionId,
@@ -34,17 +33,26 @@ export function applySessionDeltaToBuffer(
       tools: [],
       updatedAtMs: delta.createdAtMs,
     };
+  // Text, thoughts and tools share a sequence. Split a message only at a real gap.
+  const lastEvent = base.eventSequence ?? 0;
+  if (delta.sequence !== undefined && delta.sequence > lastEvent) {
+    base = { ...base, eventSequence: delta.sequence,
+      missingThrough: delta.sequence > lastEvent + 1 ? delta.sequence - 1 : base.missingThrough };
+  }
   if (delta.kind === 'session.text_delta') {
     if (delta.sequence !== undefined && delta.sequence <= (base.parts?.at(-1)?.sequence ?? 0)) return base;
-    const parts = delta.sequence === undefined ? base.parts
-      : [...(base.parts ?? []), { sequence: delta.sequence, segment: delta.segment, delta: delta.delta }].slice(-128);
+    const parts = [...(base.parts ?? [])];
+    if (delta.sequence !== undefined) parts.push({ sequence: delta.sequence, segment: delta.segment, delta: delta.delta });
+    const evictedThrough = parts.length > 128 ? parts.shift()?.sequence : base.evictedThrough;
     const textSegments = delta.segment === undefined ? undefined : [...(base.textSegments ?? [])];
     if (textSegments && delta.segment !== undefined) {
       const last = textSegments.at(-1);
-      if (last?.sequence === delta.segment) textSegments[textSegments.length - 1] = { ...last, length: last.length + delta.delta.length };
-      else textSegments.push({ sequence: delta.segment, length: delta.delta.length });
+      if (last?.sequence === delta.segment && last.missingThrough === base.missingThrough) {
+        textSegments[textSegments.length - 1] = { ...last, lastEvent: delta.sequence, length: last.length + delta.delta.length };
+      } else textSegments.push({ sequence: delta.segment, length: delta.delta.length,
+        firstEvent: delta.sequence, lastEvent: delta.sequence, missingThrough: base.missingThrough });
     }
-    return { ...base, text: base.text + delta.delta, textSegments, parts, updatedAtMs: delta.createdAtMs };
+    return { ...base, text: base.text + delta.delta, textSegments, parts, evictedThrough, updatedAtMs: delta.createdAtMs };
   }
   if (delta.kind === 'session.thinking_delta') {
     if (delta.sequence !== undefined && delta.sequence <= (base.lastThinkingSequence ?? 0)) return base;

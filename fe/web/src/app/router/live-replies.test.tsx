@@ -238,6 +238,47 @@ it.each(['text', 'tool'])('retires an unsaved %s after the first fresh history r
   expect(screen.queryByText(/Reading report/)).toBeNull();
 });
 
+it.each([2, 3])('joins a late stream at event %i only when it continues the snapshot', async start => {
+  const snapshot = (text: string, sequence: number) => ({ ...runningPage(), items: [],
+    activity: { turnId: 'turn-1', sequence, reset: false, truncated: false, events: [],
+      text, textSegments: [{ sequence: 1, length: text.length }] } });
+  const fixture = setup(snapshot('Do', 1));
+  const emit = streamTo(fixture);
+  await open();
+  await screen.findByText('Do');
+  const tail = ' release.' + 'x'.repeat(128);
+  act(() => {
+    if (start === 2) emit('session.text_delta', 2, 1, { delta: ' NOT' });
+    [...tail].forEach((delta, i) => emit('session.text_delta', i + 3, 1, { delta }));
+  });
+  await waitFor(() => expect(historyTexts()).toEqual([start === 2 ? 'Do NOT' + tail : 'Do']));
+  // Supply the missing event, or advance into the retained suffix after a partial join.
+  fixture.page(start === 3 ? snapshot('Do NOT', 2) : snapshot('Do NOT' + tail.slice(0, 20), 22));
+  await fixture.refresh();
+  await screen.findByText('Do NOT' + tail);
+});
+
+it('keeps ordered messages across an interleaved tool and waits out a real event gap', async () => {
+  const fixture = setup({ ...runningPage(), items: [], activity: { turnId: 'turn-1', sequence: 1,
+    reset: false, truncated: false, events: [], text: 'Yes', textSegments: [{ sequence: 1, length: 3 }] } });
+  const emit = streamTo(fixture);
+  await open();
+  await screen.findByText('Yes');
+  act(() => {
+    emit('session.text_delta', 1, 1, { delta: 'Yes' });
+    emit('session.tool_progress', 2, 2, { phase: 'started', callId: 'x', name: REPORT_READ_TOOLS[0] });
+    emit('session.text_delta', 3, 3, { delta: 'Do' });
+    emit('session.tool_progress', 4, 2, { phase: 'completed', callId: 'x', name: REPORT_READ_TOOLS[0] });
+    emit('session.text_delta', 5, 3, { delta: ' NOT' });
+    emit('session.text_delta', 5, 3, { delta: ' NOT' });
+    for (let i = 6; i <= 137; i++) emit('session.text_delta', i, 3, { delta: '!' });
+  });
+  const expected = ['Yes', 'Do NOT' + '!'.repeat(132)];
+  await waitFor(() => expect(historyTexts()).toEqual(expected));
+  act(() => emit('session.text_delta', 139, 3, { delta: ' release.' }));
+  await waitFor(() => expect(historyTexts()).toEqual(expected));
+});
+
 it('keeps the snapshot prefix and stream suffix until a failed final history read recovers', async () => {
   const items = [sessionItem(SESSION, 1, 'Start', 'user')];
   const fixture = setup({ ...runningPage(), items, activity: { turnId: 'turn-1', sequence: 1, reset: false, truncated: false,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HarnessLiveReplies, HarnessPhaseTag } from './presentation-types.js';
 import {
-  awaitsSettling, conversationLiveOperation, liveReplyTurns, liveToolActivities, reconcileLiveReplies, replyMayStream,
+  activityReplies, awaitsSettling, conversationLiveOperation, liveReplyTurns, liveToolActivities, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation, type LiveReplyTranscriptRow,
 } from './conversation-live.js';
 
@@ -115,6 +115,18 @@ describe('replyMayStream', () => {
     expect(all.filter(replyMayStream)).toEqual(['issuing_turn', 'issuing_interrupt', 'turn_running']);
     expect(replyMayStream(null)).toBe(false);
   });
+});
+
+it('keeps a partial snapshot when the overlap with a late stream is no longer known', () => {
+  const snapshot = { turnId: 'T', sequence: 3, reset: false, truncated: false, events: [],
+    text: 'Do NOT', textSegments: [{ sequence: 1, length: 6 }] };
+  const stream = { turnId: 'T', text: ' NOT release.', evictedThrough: 4,
+    textSegments: [{ sequence: 1, length: 13, firstEvent: 2, lastEvent: 5, missingThrough: 1 }],
+    parts: [{ sequence: 5, segment: 1, delta: 'release.' }] };
+  expect(activityReplies('T', snapshot, stream)).toMatchObject([{ text: 'Do NOT' }]);
+  expect(activityReplies('other', snapshot, stream)).toEqual([]);
+  const newer = { ...snapshot, sequence: 4, text: 'Do NOT ', textSegments: [{ sequence: 1, length: 7 }] };
+  expect(activityReplies('T', newer, stream)).toMatchObject([{ text: 'Do NOT release.' }]);
 });
 
 describe('conversationLiveOperation', () => {
