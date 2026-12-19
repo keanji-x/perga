@@ -325,7 +325,7 @@ public sealed partial class TrackActor
         private async Task RecordDeliveryEvidenceAsync(ITurnWorkItem work, ActiveTurnState active, TurnOutcome outcome,
             UnifiedAgentEvent evt)
         {
-            var confirmsDelivery = evt is UnifiedAgentEvent.TurnAccepted or UnifiedAgentEvent.TextDelta or
+            var confirmsDelivery = evt is UnifiedAgentEvent.TurnAccepted or UnifiedAgentEvent.TextDelta { Delta.Length: > 0 } or
                 UnifiedAgentEvent.ThinkingDelta or UnifiedAgentEvent.ToolCallStarted or
                 UnifiedAgentEvent.ToolCallCompleted or UnifiedAgentEvent.ApprovalRequested or
                 UnifiedAgentEvent.TurnCompleted or UnifiedAgentEvent.TurnInterrupted or
@@ -413,8 +413,12 @@ public sealed partial class TrackActor
         private async Task AppendChunkAsync(ActiveTurnState active, string kind, string delta, long now,
             string? messageId = null, string? phase = null)
         {
-            if (delta.Length == 0) return;
             var activity = active.Activity;
+            // Phase-only updates neither flush a different message nor advance the activity sequence.
+            if (phase is { Length: > 0 } && messageId is not null && activity.Pending is { } pending &&
+                pending.Kind == kind && pending.MessageId == messageId)
+                pending.Phase = phase;
+            if (delta.Length == 0) return;
             if (activity.Pending is { } previous && (previous.Kind != kind || previous.MessageId != messageId))
                 await FlushChunkAsync(active).ConfigureAwait(false);
             var chunk = activity.Pending ??= new TranscriptChunk(kind, activity.NextSequence, now, messageId, phase);

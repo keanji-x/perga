@@ -76,10 +76,11 @@ public sealed partial class TrackActor
         public string Kind => kind;
         public long Sequence => sequence;
         public string? MessageId => messageId;
+        public string? Phase { get; set; } = phase;
         public StringBuilder Text { get; } = new();
 
         public SessionItemDto Item(ActiveTurnState active) => new(0, active.SessionId, active.TurnDto.Id, kind,
-            JsonHelpers.ToElement(new { v = 1, text = Text.ToString(), sequence, messageId, phase }), now);
+            JsonHelpers.ToElement(new { v = 1, text = Text.ToString(), sequence, messageId, phase = Phase }), now);
     }
 
     private sealed class TurnActivity
