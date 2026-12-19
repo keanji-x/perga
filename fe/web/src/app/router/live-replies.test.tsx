@@ -143,18 +143,21 @@ it('keeps the remembered prefix during a reconnect when history is unavailable',
   expect(historyTexts()).toEqual(['Start', 'First', 'Add tests', 'Next']);
 });
 
-it.each([[59, false], [60, false], [60, true]] as const)(
+// Fill a 60-row page. With a reset, the saved prefix extends past the visible Steer.
+it.each([[58, false], [59, false], [60, false], [60, true]] as const)(
   'keeps saved progress off the live tail after %i late results (settle first = %s)', async (count, settleFirst) => {
     const steer = { ...sessionItem(SESSION, 62, '', 'user'), payload: { content: 'Add tests', steered: true, sequence: 61 } };
     const fixture = setup({ ...runningPage(), hasMoreBefore: true, items: [
-      ...(count === 59 ? [steer] : []),
+      ...(count === 58 ? [{ id: 61, sessionId: SESSION, turnId: null, kind: 'epoch_boundary',
+        payload: { epoch: 2, reason: 'reset_context' }, createdAtMs: 1 }] : []),
+      ...(count < 60 ? [steer] : []),
       ...Array.from({ length: count }, (_, i) => ({ ...sessionItem(SESSION, 63 + i, '', 'tool_result'),
         payload: { callId: String(i), through: 62 + i } })),
     ], activity: { turnId: 'turn-1', sequence: 122, reset: false, truncated: false, events: [],
-      text: 'FirstNext', textSegments: [{ sequence: 61, length: 5 }, { sequence: 122, length: 4 }] } });
+      text: 'FirstNext', textSegments: [{ sequence: count === 58 ? 62 : 61, length: 5 }, { sequence: 122, length: 4 }] } });
     await open();
     await screen.findByText('Next');
-    const expected = count === 59 ? ['Add tests', 'Next'] : ['Next'];
+    const expected = count < 60 ? ['Add tests', 'Next'] : ['Next'];
     expect(historyTexts()).toEqual(expected);
     fixture.fail();
     const settle = async () => {
