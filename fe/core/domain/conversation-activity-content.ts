@@ -22,7 +22,8 @@ function printable(value: unknown): string | null {
 
 function bounded(text: string, limit = MAX_CONTENT_LENGTH) {
   const suffix = '\n… (truncated)';
-  return text.length > limit ? text.slice(0, limit - suffix.length) + suffix : text;
+  // Join the clipped pieces so V8 can release the full response behind the slice.
+  return text.length > limit ? [text.slice(0, limit - suffix.length), suffix].join('') : text;
 }
 
 /** Give both sections room. A short section leaves its unused space to the other. */

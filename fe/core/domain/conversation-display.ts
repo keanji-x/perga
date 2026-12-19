@@ -15,7 +15,10 @@ type ToolCall = { kind: 'tool_call'; threadId: string; callId: string | null; at
 type ToolResult = { kind: 'tool_result'; callId: string | null; atMs: number } & ReturnType<typeof toolResult>;
 export type ConversationDisplayItem = Readonly<{ cursor: ConversationCursor; turnId?: string; source: AuthoredSource
   | { kind: 'entry'; entry: TranscriptEntry; observation?: TranscriptObservation }
-  | ToolCall | ToolResult; sequence?: number }>;
+  | ToolCall | ToolResult; sequence?: number;
+  /** Connected history containing this tool. Absent in the latest range. */
+  historyRange?: number;
+}>;
 export type ConversationPage = Readonly<{
   contract: 'conversation_v1';
   source: 'presentation' | 'historical_raw';
@@ -214,7 +217,8 @@ function toolResults(ordered: readonly ConversationDisplayItem[]) {
     }
     const sameTurn = turnId === undefined ? [] : previous.filter(call => call.turnId === turnId);
     if (sameTurn.length) match(sameTurn, source);
-    else if (previous.length) late.push({ prior: previous.slice(), result: source });
+    // An unread page may contain a retry with this ID. Only infer within known coverage.
+    else if (previous.length) late.push({ prior: previous.filter(call => call.historyRange === item.historyRange), result: source });
   }
   for (const { prior, result } of late) match(prior, result);
   return results;
@@ -226,7 +230,7 @@ function toolEntry(item: ConversationDisplayItem, call: ToolCall, result?: ToolR
   const base = { id: toolEntryId(position), displayPosition: position, atMs: result?.atMs ?? call.atMs,
     ...(turnId === undefined ? {} : { nativeTurn: { threadId, turnId } }),
     observation: { id: position, outcome: false, itemId: call.callId, threadId, turnId, sequence,
-      kind: call.kind, completed: result !== undefined, pendingTool: result ? undefined : call } };
+      beforeGap: item.historyRange !== undefined, kind: call.kind, completed: result !== undefined, pendingTool: result ? undefined : call } };
   if (result && !result.failed && call.question !== null) return { ...base, author: 'agent', text: call.question, origin: 'ask' };
   return { ...base, ...toolActivity(call, result) };
 }

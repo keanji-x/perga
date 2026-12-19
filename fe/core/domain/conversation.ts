@@ -119,6 +119,8 @@ export type LiveReplyTranscriptRow = Readonly<{ completed: boolean; itemId: stri
 export type TranscriptObservation = LiveReplyTranscriptRow & {
   id: number;
   outcome: boolean;
+  /** Unnumbered live results cannot identify an earlier call across unread history. */
+  beforeGap?: boolean;
   /** A completion-only preview still needs the original target and input. */
   pendingTool?: ReturnType<typeof toolCall>;
 };
