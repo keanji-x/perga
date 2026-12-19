@@ -378,13 +378,13 @@ it('retains observed terminal turn completion timestamps across overlapping comp
   expect(noDowngrade.find(entry => entry.id === 'trn_2')).toMatchObject({ status: 'completed', completedAtMs: 5000 });
 });
 
-it('matches a late result over a sparse cursor only after loading the intervening page', () => {
+it.each(['earlier', 'later'])('matches a result in the %s turn only after loading the intervening page', turn => {
   const read = (items: ReturnType<typeof sessionItem>[], hasMoreBefore = false) =>
     conversationItemsOperation('card', null).responseSchema.parse({
       ...sessionPage(fixtureSession('card', 'track'), items), hasMoreBefore,
     });
   const call = { ...sessionItem('card', 2, '', 'tool_call', 'earlier'), payload: { callId: 'x', name: 'read' } };
-  const result = { ...sessionItem('card', 90, '', 'tool_result', 'later'), payload: { callId: 'x', isError: true } };
+  const result = { ...sessionItem('card', 90, '', 'tool_result', turn), payload: { callId: 'x', isError: true } };
   const sparse = applyLatestPage(applyLatestPage(undefined, read([call])), read([result], true));
   const state = (data: History) => buildConversationTranscript(historyRows(data), null);
   expect(state(sparse)).toMatchObject([{ state: 'running' }]);
