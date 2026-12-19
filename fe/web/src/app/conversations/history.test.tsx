@@ -388,6 +388,9 @@ it('matches a late result over a sparse cursor only after loading the intervenin
   const sparse = applyLatestPage(applyLatestPage(undefined, read([call])), read([result], true));
   const state = (data: History) => buildConversationTranscript(historyRows(data), null);
   expect(state(sparse)).toMatchObject([{ state: 'running' }]);
+  const retry = { ...call, id: 70, turnId: 'retry' };
+  const ambiguous = applyLatestPage(applyLatestPage(undefined, read([call])), read([retry, result], true));
+  expect(state(ambiguous)).toMatchObject([{ state: 'running' }, { state: 'running' }]);
   const before = earlierReadingPosition(sparse)!;
   const contiguous = { latest: sparse.latest, retained: [observePage(read([call]), before)] };
   expect(state(contiguous)).toMatchObject([{ state: 'failed' }]);
