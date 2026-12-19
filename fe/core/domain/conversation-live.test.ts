@@ -156,6 +156,16 @@ it('keeps a partial snapshot until it reaches the start of the next span', () =>
   expect(activityReplies('T', newer, stream)).toMatchObject([{ text: 'Do NOT release.' }]);
 });
 
+it('keeps a new streamed message after the last snapshot message without reviving older ones', () => {
+  const snapshot = { turnId: 'T', sequence: 5, reset: false, truncated: true, events: [],
+    text: 'second', textSegments: [{ sequence: 3, length: 6, offset: 2 }] };
+  const stream = { turnId: 'T', textSegments: [
+    { sequence: 1, offset: 0, text: 'first' },
+    { sequence: 5, offset: 0, text: 'third' },
+  ] };
+  expect(activityReplies('T', snapshot, stream).map(item => item.text)).toEqual(['second', 'third']);
+});
+
 it('requires an offset for each snapshot segment', () => {
   expect(sessionActivitySchema.safeParse({ turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
     text: 'Do', textSegments: [{ sequence: 1, length: 2 }] }).success).toBe(false);

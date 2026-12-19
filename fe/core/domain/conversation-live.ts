@@ -46,11 +46,13 @@ export function activityReplies(turnId: string, activity: SessionActivity | null
     }
   }
   if (stream?.turnId === turnId) {
+    // Task events can advance the snapshot counter between reserving a segment and publishing its text.
+    const lastMessage = snapshot?.textSegments?.at(-1)?.sequence ?? 0;
     for (const { sequence, offset, text } of stream.textSegments) {
       const item = items.get(sequence);
       if (!item) {
         // Don't revive messages outside the retained snapshot or display a suffix across a gap.
-        if (sequence > (snapshot?.sequence ?? 0) && offset === 0) add(sequence, offset, text);
+        if (sequence > lastMessage && offset === 0) add(sequence, offset, text);
         continue;
       }
       const end = endOf(item);

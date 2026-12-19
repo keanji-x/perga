@@ -302,6 +302,17 @@ it('waits for the snapshot to fill a missing range within a message', async () =
   expect(historyTexts()).toEqual(['Do NOT release.', 'Finished']);
 });
 
+it('shows a message when a background task was published after its segment was allocated', async () => {
+  const fixture = setup({ ...runningPage(), items: [], activity: {
+    turnId: 'turn-1', sequence: 1, text: '', textSegments: [], reset: false, truncated: false,
+    events: [{ kind: 'session.task_progress', sequence: 1, createdAtMs: 1, payload: { task: { taskId: 'task', status: 'running' } } }],
+  } });
+  await open();
+  await screen.findByRole('button', { name: 'Stop' });
+  act(() => streamTo(fixture)('session.text_delta', 2, 1, { offset: 0, delta: 'First message' }));
+  await screen.findByText('First message');
+});
+
 it('keeps text flowing past a background task update in the same turn', async () => {
   const fixture = setup({ ...runningPage(), items: [] });
   const emit = streamTo(fixture);
