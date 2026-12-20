@@ -17,7 +17,6 @@ public sealed partial class TrackActor
             public volatile bool Recovering;
             public Guid? Reservation;
             public (string InputId, Task Attempt)? Steering;
-            public bool PokedWhileSteering;
             public string? DispatchInputId;
         }
 
@@ -131,11 +130,10 @@ public sealed partial class TrackActor
             var state = State(id);
             lock (state) state.Steering = value;
         }
-        public bool EndSteering(string id)
+        public void EndSteering(string id)
         {
             var state = State(id);
             lock (state) state.Steering = null;
-            return state.PokedWhileSteering;
         }
         public bool TryGetSteering(string id, out (string InputId, Task Attempt) value)
         {
@@ -186,14 +184,8 @@ public sealed partial class TrackActor
             var id = session.Id;
             if (delay < TimeSpan.Zero || !_sessions.TryGetValue(id, out var state) ||
                 state.Active is not { } active || !active.CanSteerWake || state.Compacting || state.Recovering ||
-                state.Reservation is not null || actor._runtimes.IsShutdownUnconfirmed(id))
-                return;
-            if (state.Steering is not null)
-            {
-                state.PokedWhileSteering = true;
-                return;
-            }
-            if (actor.PendingApprovalNotificationsCore(id).Any() ||
+                state.Reservation is not null || state.Steering is not null || actor._runtimes.IsShutdownUnconfirmed(id) ||
+                actor.PendingApprovalNotificationsCore(id).Any() ||
                 await HasQueuedMessageAsync(session, CancellationToken.None).ConfigureAwait(false))
                 return;
 
@@ -202,6 +194,8 @@ public sealed partial class TrackActor
             var wakes = actor._store.TrackWakes;
             var pending = await wakes.ListAsync(actor.TrackId, CancellationToken.None).ConfigureAwait(false);
             var now = actor.NowMs();
+            var cooldown = active.WakeSteerRetryAfterMs is { } retryAt
+                ? TimeSpan.FromMilliseconds(Math.Max(0, retryAt - now)) : TimeSpan.Zero;
             TimeSpan? next = null;
             var due = new List<TrackWake>();
             foreach (var wake in pending)
@@ -210,7 +204,8 @@ public sealed partial class TrackActor
                     excluded?.Contains(wake.Id) == true) continue;
 
                 var start = Math.Max(wake.CreatedAtMs, active.TurnDto.StartedAtMs ?? wake.CreatedAtMs);
-                var remaining = delay - TimeSpan.FromMilliseconds(Math.Max(0, now - start));
+                var maturity = delay - TimeSpan.FromMilliseconds(Math.Max(0, now - start));
+                var remaining = maturity > cooldown ? maturity : cooldown;
                 if (remaining <= TimeSpan.Zero)
                     due.Add(wake);
                 else
@@ -229,22 +224,12 @@ public sealed partial class TrackActor
                     null, dueTime, Timeout.InfiniteTimeSpan);
 
             if (due.Count == 0) return;
-            const int limit = 32;
-            var dueMaxOrdinal = due.Max(w => w.Ordinal);
-            if (active.WakeSteerDeclinedIds is { Count: > 0 } declined)
-            {
-                if (!due.Any(w => !declined.Contains(w.Id))) return;
-                // A full refunded batch must not crowd out newly eligible wakes.
-                if (due.Count > limit) (excluded ??= []).UnionWith(declined);
-            }
             // A receipt can be inserted outside the mailbox after the maturity check.
-            var batch = await wakes.ClaimBatchAsync(actor.TrackId, id, limit, CancellationToken.None, excluded,
-                throughOrdinal: dueMaxOrdinal).ConfigureAwait(false);
+            var batch = await wakes.ClaimBatchAsync(actor.TrackId, id, 32, CancellationToken.None, excluded,
+                throughOrdinal: due.Max(w => w.Ordinal)).ConfigureAwait(false);
             if (batch.Count == 0) return;
             var slot = "wake:" + batch[0].Id;
-            var accepted = active.ProviderAccepted;
-            var task = actor.TrackBackgroundJob(() => actor.RunWakeSteeringAsync(active, new WakeBatch(actor, batch), slot, accepted));
-            state.PokedWhileSteering = false;
+            var task = actor.TrackBackgroundJob(() => actor.RunWakeSteeringAsync(active, new WakeBatch(actor, batch), slot));
             SetSteering(id, (slot, task));
         }
 

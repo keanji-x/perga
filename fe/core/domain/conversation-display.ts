@@ -98,6 +98,7 @@ export function sessionItemsPageDtoToConversationPage(
         return [{
           cursor: itemCursor,
           ...itemTurn,
+          ...(typeof payloadObj.sequence === 'number' ? { sequence: payloadObj.sequence } : {}),
           source: {
             kind: 'system',
             observation_id: String(item.id),
@@ -281,7 +282,9 @@ export function buildConversationTranscript(
       label: source.statusLabel ?? SYSTEM_PRESENTATION_LABELS[source.presentation], text: source.text,
       atMs: source.created_at_ms, displayPosition: cursor.position,
       ...(source.quiet === true ? { quiet: true } : {}),
-      ...(source.resetsContext ? { observation: { id: cursor.position, kind: 'epoch_boundary', completed: true, itemId: null, outcome: false } } : {}),
+      ...(source.resetsContext
+        ? { observation: { id: cursor.position, kind: 'epoch_boundary', completed: true, itemId: null, outcome: false } }
+        : sequence === undefined ? {} : { observation: { id: cursor.position, turnId, sequence, outcome: false, itemId: null, completed: true } }),
       ...(source.supplemental === true ? { supplemental: true } : {}),
       ...(turnId === undefined ? {} : { sessionTurnId: turnId }) }];
     const authorId = source.author.user_id;

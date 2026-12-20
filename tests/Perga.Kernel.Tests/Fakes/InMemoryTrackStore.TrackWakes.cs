@@ -55,10 +55,8 @@ internal sealed partial class InMemoryTrackStore : ITrackWakeStore
         n.TrackId == w.TrackId && n.CoalesceKey == w.CoalesceKey &&
         (n.State == TrackWakeStates.Pending || n.State == TrackWakeStates.Delivering && n.Ordinal > w.Ordinal));
 
-    public Action? BeforeWakeRelease { get; set; }
     public Task ReleaseClaimAsync(IReadOnlyList<TrackWake> batch, CancellationToken ct)
     {
-        BeforeWakeRelease?.Invoke();
         lock (_gate)
         {
             var now = NowMs();
@@ -84,12 +82,7 @@ internal sealed partial class InMemoryTrackStore : ITrackWakeStore
         }
         return Task.CompletedTask;
     }
-    public Action? BeforeWakeDone { get; set; }
-    public Task MarkDoneAsync(IReadOnlyList<TrackWake> batch, string reason, string turnId, CancellationToken ct)
-    {
-        BeforeWakeDone?.Invoke();
-        return TransitionAsync(batch, TrackWakeStates.Done, reason, turnId);
-    }
+    public Task MarkDoneAsync(IReadOnlyList<TrackWake> batch, string reason, string turnId, CancellationToken ct) => TransitionAsync(batch, TrackWakeStates.Done, reason, turnId);
     public Task MarkDroppedAsync(IReadOnlyList<TrackWake> batch, string reason, string? turnId, CancellationToken ct)
     {
         OnBeforeMarkWakeDropped?.Invoke(reason);

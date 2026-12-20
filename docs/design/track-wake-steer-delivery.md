@@ -54,11 +54,11 @@ When a session is **occupied**, `PokeAsync` checks active-turn wake steering onl
 5. Higher-priority work does not exist: `!hasAcceptedInput`, `!await HasQueuedMessageAsync(session)`, and `!PendingApprovalNotificationsCore(sessionId).Any()`.
 6. Compute deferred Flow wake IDs via `GetDeferredLeadWakeIdsCoreAsync(sessionId)`.
 7. For each pending wake targeting this session, including dynamic wakes for the current Lead, exclude deferred Flow IDs and compute its own overlap from `max(wake.CreatedAtMs, turn.StartedAtMs)`. Use the wake creation time if the turn lacks a start time.
-   - Exclude every immature wake ID from the claim. An older mail becoming due cannot shorten the observation window for a fresh child `turn_end`.
-   - Arm or update the one-shot `active.WakeSteerTimer` with the earliest remaining delay using the actor's injected time provider. Disarm it when no immature wakes remain. A callback only pokes the same active turn. Recompute eligibility after every poke, including after an older wake is dismissed.
-   - Skip steering when no wakes are due or every due ID is in `active.WakeSteerDeclinedIds`. Any newly eligible ID can trigger an attempt, including an older wake released by Flow or a Lead transfer. Bound the claim by the highest due ordinal so concurrent inserts keep their grace period. If more than 32 rows are due, exclude already declined rows so a full refunded batch cannot crowd out new arrivals. Claim up to 32 eligible rows in ordinal order, then register the background job in the shared steering slot under `"wake:" + batch[0].Id`.
+   - Compute remaining delay as `max(delay - (now - start), retryAfter - now)` where `retryAfter` is the turn's decline backoff deadline (when set). Exclude every non-due wake ID from the claim. An older mail becoming due cannot shorten the observation window for a fresh child `turn_end`.
+   - Arm or update the one-shot `active.WakeSteerTimer` with the earliest remaining delay using the actor's injected time provider. Disarm it when no non-due wakes remain. A callback only pokes the same active turn. Recompute eligibility after every poke, including after an older wake is dismissed.
+   - Skip steering when no wakes are due. Bound the claim by the highest due ordinal (`throughOrdinal`) so concurrent inserts keep their grace period. Claim up to 32 eligible rows in ordinal order, then register the background job in the shared steering slot under `"wake:" + batch[0].Id`.
 
-`ObserveTurnAsync` queues a non-blocking poke on the transition from `Starting` to `Running`. Detaching an approval also pokes its active delegate. On first delivery evidence, `RecordDeliveryEvidenceAsync` sets `ProviderAccepted`, clears `WakeSteerDeclinedIds` and queues a non-blocking `PokeActiveTurn`. A failed lookup or claim cannot abort foreground event processing. This retries a startup refusal when the initial prompt becomes available for steering, even if acceptance races refusal cleanup.
+`ObserveTurnAsync` queues a non-blocking poke on the transition from `Starting` to `Running`. Detaching an approval also pokes its active delegate. On first delivery evidence, `RecordDeliveryEvidenceAsync` sets `ProviderAccepted`, clears any decline backoff (`WakeSteerRetryAfterMs = null`, `WakeSteerDeclines = 0`), and queues a non-blocking `PokeActiveTurn`. A failed lookup or claim cannot abort foreground event processing. This retries a startup refusal as soon as the initial prompt is accepted.
 
 Turn release, abandoned-turn cleanup and actor disposal all dispose the turn's timer.
 
@@ -69,17 +69,18 @@ Turn release, abandoned-turn cleanup and actor disposal all dispose the turn's t
 3. **Provider call**: Call `target.AgentSession.SteerAsync(new TurnInput(prompt, target.TurnDto.Id), deadline.Token, AuthorizeWriteAsync)` with `SteeringTimeout` (5s).
 4. **Settlement**:
    - **`Accepted`**
-     1. Mark the batch `done` with reason `delivered` and the active turn ID. On a transient persistence error, retry only this idempotent write up to twice, 50 ms apart.
-     2. In the mailbox, append a `user` item with `content`, `triggerKind`, `presentation` and `steered: true` together with `SessionUpdatedEvent(session)`. Publish the persisted `session.updated` event to refresh the live transcript. A failed append or publication cannot undo `done`. In `fe/core`, steered system observations retain `supplemental: true` through transcript projection. Copy and Regenerate skip these entries while ordinary system observations still start a new response.
+     1. Mark the batch `done` with reason `delivered` and the active turn ID.
+     2. Acquire `active.Activity.Output` outside the mailbox (matching human steering), flush any `active.Activity.Pending` assistant text prefix alongside the steered wake `user` item (`steered: true`, `sequence: active.Activity.NextSequence - 1`), and publish `SessionUpdatedEvent(session)` to refresh the live transcript in exact `prefix -> wake -> continuation` order. A failed append or publication cannot undo `done`. In `fe/core`, steered system observations retain `supplemental: true` and `sequence` through transcript projection so Copy and Regenerate skip them while ordinary system observations still start a new response.
      3. Acknowledge any `system_upgrade` receipts.
-   - **`ProviderDeclined`** means the provider explicitly returned `Declined`. Record those IDs in `WakeSteerDeclinedIds` only on the same active turn and only if initial acceptance has not changed since claim.
-   - **`AdmissionDeclined`** covers a local dispatch denial or failure before write authorization, including timeout and cancellation. Leave the IDs eligible for a later poke or resume on the same turn. Honor any poke that arrived during the attempt, but do not let the local failure trigger its own retry loop.
-   - Both declines refund via `ReleaseClaimAsync` before releasing the slot and leave upgrade receipts eligible. Retry transient refund failures twice at 50 ms intervals and log the affected IDs on failure. Poke the current Lead for refunded dynamic wakes after a Lead transfer.
+   - **`Declined`** covers both explicit provider refusal and local rejection/failure before write authorization.
+     1. Refund the batch via `ReleaseClaimAsync` before releasing the slot and leave upgrade receipts eligible.
+     2. If the same turn is still active, apply bounded exponential backoff (`max(delay, 10s)` doubling up to 5 minutes via `WakeSteerRetryAfterMs` / `WakeSteerDeclines`) so neither self-retries nor 1s upgrade polling can spin, while transient refusals or resumed drains recover automatically via the existing `WakeSteerTimer`.
+     3. Poke the current Lead for refunded dynamic wakes after a Lead transfer.
    - **`Unconfirmed`** includes a lost acknowledgment after write authorization.
      1. Link the rows to the active turn with reason `steer_unconfirmed`. Use the shared `WakeBatch.FailBeforeSettlementAsync` disposition. Drop exhausted rows as `max_attempts_exceeded` and non-critical rows below the limit as `runtime_failed`. Keep other critical rows in `delivering`.
      2. Mark upgrade receipts failed. Receipt polling skips `steer_unconfirmed`. Boot recovery resets pending receipts in the same transaction as wake recovery so polling cannot release an in-flight retry.
      3. On open tracks, the 14-day maintenance cutoff exempts `steer_unconfirmed`. Closed tracks still expire those rows and apply normal terminal history pruning.
-5. **Cleanup** releases the slot only if its ID still matches. After the final steer, reschedule ready Flow tasks before poking the queue. Shutdown blocks new session and Flow dispatch, including queued resume callbacks, while draining accepted mailbox work and steering refunds. If the mailbox is closed, refund directly against the store using the same retry rules.
+5. **Cleanup** releases the slot only if its ID still matches. Follow-up Flow scheduling and queue poking are isolated from settled steering receipts so a scheduling failure cannot fail an already-delivered human steer. Shutdown blocks new session and Flow dispatch, including queued resume callbacks, while draining accepted mailbox work and steering refunds. If the mailbox is closed, refund directly against the store.
 
 ## Concurrency with Human Steer
 
@@ -90,16 +91,16 @@ Turn release, abandoned-turn cleanup and actor disposal all dispose the turn's t
 ## Verification Plan (L2)
 
 1. **Storage tests** (`TrackWakeStoreTests`): `ReleaseClaimAsync` restores `pending` and decrements `attempts`; ignores rows with `turn_id` set or non-`delivering` state; marks row `dropped`/`coalesced` when superseded by a newer pending wake with the same `coalesce_key`.
-2. **Kernel tests** (`TrackWakeSchedulingTests`):
-   - Active steerable turn steers pending wake after `ActiveTurnWakeSteerDelay` (using `ControllableTimeProvider`) and records `user` item with `steered: true`, `triggerKind`, `presentation`.
+2. **Kernel tests** (`TrackWakeSteerSchedulingTests`):
+   - Active steerable turn steers pending wake after `ActiveTurnWakeSteerDelay` (using `ControllableTimeProvider`) and records `user` item with `steered: true`, `triggerKind`, `presentation`, and `sequence`.
    - Short turn finishing before `ActiveTurnWakeSteerDelay` runs wake as a normal separate turn without steering.
-   - Provider and admission decline rollback preserves `attempts == 0`, does not drop on 3+ races, and delivers normally once turn settles.
+   - `Declined` rollback preserves `attempts == 0`, backs off exponentially (`10s -> 20s -> 40s`, reset on acceptance), and delivers normally once turn settles.
    - `Unconfirmed` links `turn_id`, drops non-critical wakes, leaves critical wakes dormant in `delivering` (no duplicate steer), and recovers cleanly on boot.
    - Priority & gates: queued human message, pending approval, frozen/paused worker, draining, deferred Flow wake, and `SupportsNativeSteer == false` all prevent wake steering.
-   - Concurrency with human `steer` serializes `SteerAsync` calls cleanly without replay collision.
+   - Concurrency with human `steer` serializes `SteerAsync` calls cleanly without replay collision, and isolates follow-up scheduling errors from committed human receipts.
    - Blank wakes in a steered batch are suppressed without calling `SteerAsync`.
-3. **Host integration tests** (`SessionSchedulingTests` / `SystemUpgradeTests`):
-   - Cross-track `mail` and `system_upgrade` mail steer into a long-running steerable turn, acknowledge upgrade receipt (`wake_pending = 0`), and survive reopen/restart without duplicate delivery.
-   - Hold steering before the write, dispose the actor, then reopen SQLite before boot and verify both critical and non-critical claims are pending with zero attempts. Verify a declining provider receives only one attempt under repeated receipt polling on an accepted turn.
-4. **Additional regressions** cover mixed-age claims, dismissal and timer rearming, startup acceptance, ready Flow work after steering, Lead transfer during refusal, live transcript invalidation, local write retry, and maintenance on open and closed tracks.
+3. **Host integration tests** (`SessionSchedulingTests` / `SystemUpgradeTests` / `SteerTranscriptTests`):
+   - Cross-track `mail` and `system_upgrade` mail steer into a long-running steerable turn, acknowledge upgrade receipt (`wake_pending = 0`), preserve streamed `prefix -> wake -> continuation` transcript order, and survive reopen/restart without duplicate delivery.
+   - Hold steering before the write, dispose the actor, then reopen SQLite before boot and verify both critical and non-critical claims are pending with zero attempts. Verify a declining provider receives only one attempt under repeated receipt polling within the backoff window.
+4. **Additional regressions** cover mixed-age claims, dismissal and timer rearming, startup acceptance, ready Flow work after steering, Lead transfer during refusal, live transcript invalidation, and maintenance on open and closed tracks.
 5. **Full suite + mutation check**: `dotnet test Perga.sln` + targeted mutation verification on `ReleaseClaimAsync` rollback / `Unconfirmed` duplicate prevention.

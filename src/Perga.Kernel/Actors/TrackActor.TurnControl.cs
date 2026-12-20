@@ -319,7 +319,8 @@ public sealed partial class TrackActor
         public CancellationTokenSource TurnCts { get; } = turnCts;
         public ExecutionControl Control { get; } = new(starting: true);
         public TurnActivity Activity { get; } = new();
-        public HashSet<string>? WakeSteerDeclinedIds { get; set; }
+        public long? WakeSteerRetryAfterMs { get; set; }
+        public int WakeSteerDeclines { get; set; }
         public ITimer? WakeSteerTimer { get; set; }
         public void DisarmWakeSteerTimer()
         {

@@ -86,10 +86,10 @@ it('keeps Copy and Regenerate on the completed response when a steered wake arri
     { kind: 'user', payload: { content: 'Prompt' } },
     { kind: 'assistant_text', payload: { text: 'Reply' } },
     { kind: 'turn_outcome', payload: { status: 'completed' } },
-    { kind: 'user', payload: { triggerKind: 'wake', presentation: 'system_mail', content: 'Mail', steered: true } },
+    { kind: 'user', payload: { triggerKind: 'wake', presentation: 'system_mail', content: 'Mail', steered: true, sequence: 4 } },
   ].map((item, i) => ({ ...item, id: i + 1, createdAtMs: i + 1, sessionId: 'session', turnId: 'turn' }))));
   const turns = buildConversationTranscript(page.items, null, true);
-  expect(turns[3]).toMatchObject({ author: 'system', label: 'Mail', supplemental: true });
+  expect(turns[3]).toMatchObject({ author: 'system', label: 'Mail', supplemental: true, observation: { sequence: 4, turnId: 'turn', completed: true } });
   expect(lastResponseEntryIndex(turns)).toBe(2);
   expect(currentResponseMessage(turns, true)).toBe(turns[1]);
   expect(latestUserMessage(turns)).toBe(turns[0]);

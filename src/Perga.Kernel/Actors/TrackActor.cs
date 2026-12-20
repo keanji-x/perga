@@ -129,12 +129,11 @@ public sealed partial class TrackActor : IAsyncDisposable
     public long LastActivityAtMs => Volatile.Read(ref _lastActivityAtMs);
 
     private bool IsShuttingDown => _disposed || _actorShutdownCts.IsCancellationRequested;
-    internal int QueuedMailboxOperations => Volatile.Read(ref _queuedMailboxOps);
 
     public bool HasActiveWork =>
         _taskCoordinator.HasActiveWork ||
         _activeWatches.Count > 0 ||
-        QueuedMailboxOperations > 0 ||
+        Volatile.Read(ref _queuedMailboxOps) > 0 ||
         Volatile.Read(ref _inFlightExternalOps) > 0 ||
         !_backgroundJobs.IsEmpty ||
         _scheduler.HasActiveWork;
