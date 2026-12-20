@@ -1,5 +1,5 @@
 import type { KeepConversationInputRequest, AgentProvider } from '../../../../core/domain/presentation-types.ts';
-import type { Conversation, CreatedConversation, ModelSelection, SideConversation, ConversationAttachment, SubmittedConversationInput, TranscriptEntry } from '../../../../core/domain/conversation.ts';
+import type { Conversation, CreatedConversation, ModelSelection, SideConversation, ConversationAttachment, SubmittedConversationInput, TranscriptEntry, TranscriptObservation } from '../../../../core/domain/conversation.ts';
 import type { ConversationOutboxOp, SendOp } from '../../../../core/domain/conversation-outbox.ts';
 import type { ComposerContent } from '../../../../core/domain/conversation-composer.ts';
 import type { PergaRef } from '../../../../core/domain/perga-ref.ts';
@@ -102,6 +102,8 @@ export function moveDraft(slots: DraftSlots, move: DraftMove): DraftSlots {
 export type RememberedConversation = Readonly<{
   conversation: Conversation;
   turns: readonly TranscriptEntry[];
+  /** A page of late results can advance the saved prefix without adding any visible entries. */
+  boundary?: TranscriptObservation;
 }>;
 
 export type InputResolutionIntent = Readonly<{ decision: 'keep' | 'retry'; key: string; args: Readonly<KeepConversationInputRequest>; status: 'sending' | 'unknown' }>;
@@ -112,7 +114,7 @@ export type ConversationRegistry = Readonly<{
   turnsOf: (conversationId: string) => readonly TranscriptEntry[];
   /** Stored canonical source only. Never feed the display's outbox fold back into memory. */
   rememberedTurnsOf: (conversationId: string) => readonly TranscriptEntry[];
-  remember: (conversation: Conversation, turns: readonly TranscriptEntry[]) => void;
+  remember: (conversation: Conversation, turns: readonly TranscriptEntry[], boundary?: TranscriptObservation | null) => void;
   /**
    * Amend an existing entry using the owner's current canonical fact, never an async caller's captured render.
    * `amend` must be pure. Creates nothing that `rememberOn` declined.

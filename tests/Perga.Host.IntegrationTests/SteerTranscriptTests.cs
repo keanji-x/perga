@@ -100,6 +100,12 @@ public sealed class SteerTranscriptTests
                     history.Select(i => i.Kind));
             Assert.Equal(["Checking files", "Need confirmation", "Including tests"], history
                 .Where(i => i.Kind == "assistant_text").Select(i => i.Payload.GetProperty("text").GetString()));
+            var result = Assert.Single(history, i => i.Kind == "tool_result");
+            // A failed steer leaves "Need confirmation" pending at sequence 4.
+            Assert.Equal(rollback ? 3 : 5, result.Payload.GetProperty("through").GetInt64());
+            var answer = history.Last().Payload;
+            Assert.Equal(6, answer.GetProperty("sequence").GetInt64());
+            Assert.Equal("final_answer", answer.GetProperty("phase").GetString());
             Assert.Empty(restarted.AgentRuntime.ExecutedTurns);
         }
         finally { directory.Delete(recursive: true); }
@@ -131,7 +137,10 @@ public sealed class SteerTranscriptTests
             ready.TrySetResult();
             await resume.Task.WaitAsync(ct);
             yield return new UnifiedAgentEvent.ToolCallCompleted("x", "done", false);
-            yield return new UnifiedAgentEvent.TextDelta("Including tests", rollback ? "after" : "before");
+            var messageId = rollback ? "after" : "before";
+            yield return new UnifiedAgentEvent.TextDelta("Including tests", messageId, rollback ? "commentary" : null);
+            yield return new UnifiedAgentEvent.TextDelta("", messageId, "final_answer");
+            yield return new UnifiedAgentEvent.TextDelta("", "unrelated", "commentary");
             yield return new UnifiedAgentEvent.TurnCompleted(null);
         }
 

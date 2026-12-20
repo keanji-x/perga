@@ -177,27 +177,12 @@ function policies(): PolicyMap {
 'session.text_delta': plan((event) => result([], [], [{
     key: eventKeys.sessionLive(event.data.sessionId),
     mode: 'session-delta',
-    delta: {
-      kind: 'session.text_delta',
-      segment: event.data.segment,
-      sessionId: event.data.sessionId,
-      turnId: event.data.turnId,
-      delta: event.data.delta,
-      sequence: event.data.sequence,
-      createdAtMs: event.data.createdAtMs,
-    },
+    delta: { kind: 'session.text_delta', ...event.data },
   }])),
 'session.thinking_delta': plan((event) => result([], [], [{
     key: eventKeys.sessionLive(event.data.sessionId),
     mode: 'session-delta',
-    delta: {
-      kind: 'session.thinking_delta',
-      segment: event.data.segment,
-      sessionId: event.data.sessionId,
-      turnId: event.data.turnId,
-      delta: event.data.delta,
-      createdAtMs: event.data.createdAtMs,
-    },
+    delta: { kind: 'session.thinking_delta', ...event.data },
   }])),
 'session.tool_progress': plan((event) => result([], [], [{
     key: eventKeys.sessionLive(event.data.sessionId),

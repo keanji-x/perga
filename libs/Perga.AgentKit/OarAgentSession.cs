@@ -602,8 +602,12 @@ public sealed class OarAgentSession : IAgentSession
                 PublishRuntimeActivity(new UnifiedAgentEvent.McpServerStatusChanged("perga", "failed",
                     TryGetString(p, "error")), includeTurn: false);
                 break;
-            case "text_delta" when TryGetRawString(p, "delta") is { Length: > 0 } d:
-                PublishOutput(new UnifiedAgentEvent.TextDelta(d, TryGetRawString(p, "messageId"), TryGetString(p, "phase")));
+            case "text_delta" when TryGetRawString(p, "delta") is { } d:
+                var messageId = TryGetRawString(p, "messageId");
+                var phase = TryGetString(p, "phase");
+                // OAR can refine a streamed message's phase at completion without repeating its text.
+                if (d.Length > 0 || (turn is not null && !string.IsNullOrWhiteSpace(messageId) && phase is { Length: > 0 }))
+                    PublishOutput(new UnifiedAgentEvent.TextDelta(d, messageId, phase));
                 break;
             case "thinking_delta" when TryGetRawString(p, "delta") is { Length: > 0 } d:
                 PublishOutput(new UnifiedAgentEvent.ThinkingDelta(d));
