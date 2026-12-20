@@ -5,6 +5,7 @@ import { agentSessionDtoSchema, type AgentSessionDto } from '../api/perga-v1.js'
 import { sessionCreationReceiptSchema, sessionSummarySchema, type SessionInputReceipt } from '../api/perga-v1.js';
 
 import type { AgentProvider, HarnessInputPresentation, HarnessInterruptionReason, HarnessPhaseTag, HarnessTimeoutEvidence, PlannerAttachment, SystemInputPresentation } from './presentation-types.js';
+import type { toolCall } from './conversation-tool.js';
 import type { ApiFailure, ApiOperation } from '../api/types.js';
 import { imageMessageBody, type MultipartFile } from '../api/multipart.js';
 
@@ -115,7 +116,14 @@ export type TurnAuthor = 'you' | 'agent' | 'human' | 'unknown';
 
 /** Known native execution identity; absent for application inputs and unknown historical sources. */
 export type LiveReplyTranscriptRow = Readonly<{ completed: boolean; itemId: string | null; threadId?: string; turnId?: string | null; kind?: string; sequence?: number }>;
-export type TranscriptObservation = LiveReplyTranscriptRow & { id: number; outcome: boolean };
+export type TranscriptObservation = LiveReplyTranscriptRow & {
+  id: number;
+  outcome: boolean;
+  /** Unnumbered live results cannot identify an earlier call across unread history. */
+  beforeGap?: boolean;
+  /** A completion-only preview still needs the original target and input. */
+  pendingTool?: ReturnType<typeof toolCall>;
+};
 
 export type NativeTurnContext = Readonly<{
   /** Remember the identity of persisted entries while a reconnect reloads history. */

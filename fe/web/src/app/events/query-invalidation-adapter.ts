@@ -2,19 +2,11 @@
 
 import type { PergaStreamDelta } from "../../../../core/api/perga-v1.ts";
 import { newestArea,toArea } from '../../../../core/domain/area.ts';
+import { mergeToolProgress, toolProgressKey, type WorkerTool } from '../../../../core/domain/worker-session.ts';
 import type { EventEffect } from '../../../../core/events/reducer.ts';
 import { retireAreaQueries,type AreaQueryLifecyclePort } from '../providers/area-query-lifecycle.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { cancelThenInvalidate } from './query-refresh.ts';
-
-export type SessionLiveToolState = Readonly<{
-  segment?: number;
-  callId: string;
-  name: string | null;
-  args: unknown;
-  phase: string;
-  isError: boolean;
-}>;
 
 export type SessionLiveBuffer = Readonly<{
   parts?: readonly Readonly<{ sequence: number; delta: string; segment?: number }>[];
@@ -23,7 +15,7 @@ export type SessionLiveBuffer = Readonly<{
   sessionId: string;
   turnId: string;
   text: string;
-  tools: readonly SessionLiveToolState[];
+  tools: readonly WorkerTool[];
   updatedAtMs: number;
   completed?: boolean;
 }>;
@@ -60,18 +52,11 @@ export function applySessionDeltaToBuffer(
     else thoughts.push({ segment: delta.segment, text: delta.delta });
     return { ...base, thoughts, updatedAtMs: delta.createdAtMs };
   }
-  const existing = base.tools.findIndex((tool) => tool.callId === delta.callId);
-  const nextTool: SessionLiveToolState = {
-    segment: delta.segment ?? base.tools[existing]?.segment,
-    callId: delta.callId,
-    name: delta.name ?? (existing >= 0 ? base.tools[existing].name : null),
-    args: delta.args ?? (existing >= 0 ? base.tools[existing].args : null),
-    phase: delta.phase,
-    isError: delta.isError,
-  };
-  const tools = existing >= 0
-    ? base.tools.map((tool, index) => (index === existing ? nextTool : tool))
-    : [...base.tools, nextTool];
+  const tools = [...base.tools];
+  const index = tools.findIndex(tool => toolProgressKey(tool) === toolProgressKey(delta));
+  const next = mergeToolProgress(tools[index], delta, delta.createdAtMs);
+  if (index === -1) tools.push(next);
+  else tools[index] = next;
   return { ...base, tools, updatedAtMs: delta.createdAtMs };
 }
 

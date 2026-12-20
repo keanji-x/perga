@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HarnessLiveReplies, HarnessPhaseTag } from './presentation-types.js';
 import {
-  awaitsSettling, conversationLiveOperation, liveReplyTurns, reconcileLiveReplies, replyMayStream,
+  awaitsSettling, conversationLiveOperation, liveReplyTurns, liveToolActivities, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation, type LiveReplyTranscriptRow,
 } from './conversation-live.js';
 
@@ -145,4 +145,18 @@ it('canonical live copies retire only against the actual thread, turn and item t
     thread_id:'C',turn_id:'T',items:[{item_id:'X',text:'C'}],
   }},atMs:2});
   expect(switched[0].nativeThreadId).toBe('C');expect(switched[0].text).toBe('C');
+});
+
+it('keeps an unsequenced call ID distinct from a numeric segment and skips ambiguous completions', () => {
+  const events = [
+    { sequence: 1, kind: 'session.tool_progress', createdAtMs: 1, payload: { segment: 1, callId: 'x', phase: 'started' } },
+    { sequence: 2, kind: 'session.tool_progress', createdAtMs: 2, payload: { callId: '1', phase: 'completed', output: 'Done' } },
+  ];
+  const tools = liveToolActivities('active', [], 0, events);
+  expect(tools).toMatchObject([{ state: 'running' }, { state: 'done' }]);
+  expect(tools[0].id).not.toBe(tools[1].id);
+
+  const pending = { kind: 'tool_call', itemId: '1', completed: false, outcome: false };
+  const earlier = [{ ...pending, id: 1, turnId: 'one' }, { ...pending, id: 2, turnId: 'two' }];
+  expect(liveToolActivities('active', earlier, 0, events)).toMatchObject([{ state: 'running' }]);
 });
