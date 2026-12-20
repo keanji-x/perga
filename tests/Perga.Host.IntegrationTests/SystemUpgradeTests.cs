@@ -875,6 +875,147 @@ public sealed class SystemUpgradeTests
     }
 
     [Fact]
+    public async Task ReceiptPollingDoesNotRetryDeclinedWakeOnSameTurn()
+    {
+        var source = new MutableReceipt();
+        await using var host = new PergaHostTestCluster(
+            configureHostOptions: options => options.ActiveTurnWakeSteerDelay = TimeSpan.Zero,
+            configureExtraServices: services =>
+            {
+                services.AddSingleton<ISystemUpgradeReceiptSource>(source);
+                services.Remove(services.Single(d => d.ImplementationType == typeof(UpgradeReceiptHostedService)));
+            });
+        var (track, lead) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var wakes = host.Services.GetRequiredService<ITrackStore>().TrackWakes;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        host.AgentRuntime.SetTurnHandler((_, _, ct) => SessionSchedulingTests.Stream(finish.Task, started, ct));
+        host.AgentRuntime.SetSteerHandler(_ => { Interlocked.Increment(ref calls); return Task.FromResult(false); });
+        await kernel.SendSessionMessageAsync(lead, new("busy", "busy"), new InteropPrincipal.Human(), default);
+        try
+        {
+            await started.Task.WaitAsync(Deadline);
+            source.Value = new("declined", "old", "new", "succeeded", null, null, track, 1234, []);
+            await kernel.UpgradeReceipts.ImportAsync(default);
+            await Until(async () => Volatile.Read(ref calls) > 0 && (await wakes.ListAsync(track, default)).Single().State == "pending");
+            for (var i = 0; i < 5; i++)
+            {
+                host.TimeProvider.Advance(TimeSpan.FromSeconds(1));
+                await kernel.UpgradeReceipts.ImportAsync(default);
+                var row = Assert.Single(await wakes.ListAsync(track, default));
+                Assert.Equal(("pending", 0L), (row.State, row.Attempts));
+            }
+            Assert.Equal(1, calls);
+        }
+        finally { finish.TrySetResult(); }
+        await kernel.WaitForTrackIdleAsync(track).WaitAsync(Deadline);
+        Assert.Equal(2, host.AgentRuntime.ExecutedTurns.Count);
+        Assert.Equal("done", Assert.Single(await wakes.ListAsync(track, default)).State);
+    }
+
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("item_failure")]
+    [InlineData("lost_ack")]
+    public async Task SteeredReceiptSurvivesPollingAndRestart(string outcome)
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-steered-upgrade-");
+        var source = new MutableReceipt();
+        var unconfirmed = outcome == "lost_ack";
+        try
+        {
+            string track;
+            await using (var host = new PergaHostTestCluster(directory.FullName,
+                configureHostOptions: options => options.ActiveTurnWakeSteerDelay = TimeSpan.Zero,
+                configureExtraServices: services =>
+                {
+                    services.AddSingleton<ISystemUpgradeReceiptSource>(source);
+                    services.Remove(services.Single(d => d.ImplementationType == typeof(UpgradeReceiptHostedService)));
+                }))
+            {
+                var created = await host.CreateTrackAsync();
+                track = created.TrackId;
+                var lead = created.SessionId;
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var store = host.Services.GetRequiredService<ITrackStore>();
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var calls = 0;
+                host.AgentRuntime.SetTurnHandler((_, _, ct) => SessionSchedulingTests.Stream(finish.Task, started, ct));
+                host.AgentRuntime.SetSteerHandler(_ =>
+                {
+                    Interlocked.Increment(ref calls);
+                    if (unconfirmed) throw new IOException("lost acknowledgement");
+                    return Task.FromResult(true);
+                });
+                var turn = await kernel.SendSessionMessageAsync(lead, new("busy", "busy"), new InteropPrincipal.Human(), default);
+                await using var db = Open(host.DataDir);
+                try
+                {
+                    await started.Task.WaitAsync(Deadline);
+                    if (outcome == "item_failure")
+                        await db.ExecuteAsync("""
+                            CREATE TRIGGER fail_item BEFORE INSERT ON session_items WHEN NEW.kind='user'
+                            BEGIN SELECT RAISE(ABORT, 'injected item failure'); END;
+                            """);
+                    source.Value = new("steered", "old", "new", "succeeded", null, null, track, 1234, []);
+                    await kernel.UpgradeReceipts.ImportAsync(default);
+                    await Until(async () =>
+                    {
+                        var status = await db.ExecuteScalarAsync<string>("SELECT notification_status FROM system_upgrade_receipts;");
+                        return unconfirmed ? status?.StartsWith("delivery_failed:", StringComparison.Ordinal) == true : status == "notified";
+                    });
+                    await kernel.UpgradeReceipts.ImportAsync(default);
+                    Assert.Equal(unconfirmed ? 1 : 0, await db.ExecuteScalarAsync<int>("SELECT wake_pending FROM mails WHERE id='system-upgrade:steered';"));
+                    var wake = Assert.Single(await store.TrackWakes.ListAsync(track, default));
+                    Assert.Equal((unconfirmed ? "delivering" : "done", turn.TurnId, 1L), (wake.State, wake.TurnId, wake.Attempts));
+                    var items = (await store.ListSessionItemsAsync(lead)).Where(i => i.Kind == "user" && i.Payload.TryGetProperty("steered", out _));
+                    if (outcome == "accepted") Assert.Equal("system", Assert.Single(items).Payload.GetProperty("triggerKind").GetString());
+                    else Assert.Empty(items);
+                }
+                finally { finish.TrySetResult(); }
+                await kernel.WaitForTrackIdleAsync(track).WaitAsync(Deadline);
+                await kernel.UpgradeReceipts.ImportAsync(default);
+                await kernel.WaitForTrackIdleAsync(track).WaitAsync(Deadline);
+                Assert.Equal(1, calls);
+                Assert.Single(host.AgentRuntime.ExecutedTurns);
+            }
+            var recovering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var restarted = new PergaHostTestCluster(directory.FullName,
+                configureHostOptions: options => options.DispatchWakesInBackground = true,
+                configureExtraServices: services => services.AddSingleton<ISystemUpgradeReceiptSource>(source),
+                configureAgentRuntime: runtime => runtime.BeforeTurn = (_, ct) =>
+                {
+                    recovering.TrySetResult();
+                    return resume.Task.WaitAsync(ct);
+                });
+            var recovered = restarted.Services.GetRequiredService<IPergaKernel>();
+            try
+            {
+                if (unconfirmed)
+                {
+                    await recovering.Task.WaitAsync(Deadline);
+                    await recovered.UpgradeReceipts.ImportAsync(default);
+                    var wakes = restarted.Services.GetRequiredService<ITrackStore>().TrackWakes;
+                    var retry = Assert.Single(await wakes.ListAsync(track, default));
+                    Assert.Equal(("delivering", 2L), (retry.State, retry.Attempts));
+                }
+            }
+            finally { resume.TrySetResult(); }
+            await recovered.WaitForTrackIdleAsync(track).WaitAsync(Deadline);
+            if (unconfirmed) Assert.Contains("system-upgrade:steered", Assert.Single(restarted.AgentRuntime.ExecutedTurns).Input.Prompt);
+            else Assert.Empty(restarted.AgentRuntime.ExecutedTurns);
+            await using var reopened = Open(restarted.DataDir);
+            Assert.Equal("notified", await reopened.ExecuteScalarAsync<string>("SELECT notification_status FROM system_upgrade_receipts;"));
+            Assert.Equal(0, await reopened.ExecuteScalarAsync<int>("SELECT wake_pending FROM mails WHERE id='system-upgrade:steered';"));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task ReceiptPollingDoesNotDuplicateWakeWhileLeadIsBusy()
     {
         var source = new MutableReceipt();

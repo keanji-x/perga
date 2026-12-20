@@ -16,10 +16,11 @@ public interface ITrackWakeStore
     Task<IReadOnlyList<TrackWake>> ListAsync(string trackId, CancellationToken ct);
     Task<IReadOnlyList<string>> ListPendingTracksAsync(CancellationToken ct);
     Task<IReadOnlyList<TrackWake>> ClaimBatchAsync(string trackId, string targetSessionId, int limit, CancellationToken ct,
-        IReadOnlyCollection<string>? excludeWakeIds = null);
+        IReadOnlyCollection<string>? excludeWakeIds = null, long throughOrdinal = long.MaxValue);
+    Task ReleaseClaimAsync(IReadOnlyList<TrackWake> batch, CancellationToken ct);
     Task MarkDoneAsync(IReadOnlyList<TrackWake> batch, string reason, string turnId, CancellationToken ct);
     Task MarkDroppedAsync(IReadOnlyList<TrackWake> batch, string reason, string? turnId, CancellationToken ct);
-    Task LinkTurnAsync(IReadOnlyList<TrackWake> batch, string turnId, CancellationToken ct);
+    Task LinkTurnAsync(IReadOnlyList<TrackWake> batch, string turnId, CancellationToken ct, string? reason = null);
     Task<bool> CancelPendingWakeAsync(string trackId, string wakeId, CancellationToken ct);
     Task<IReadOnlyList<string>> RecoverOnBootAsync(CancellationToken ct);
 }

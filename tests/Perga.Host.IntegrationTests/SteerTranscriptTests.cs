@@ -193,4 +193,64 @@ public sealed class SteerTranscriptTests
         Assert.Equal(1, steers);
         return (session, turn);
     }
+
+    [Fact]
+    public async Task WakeSteerPreservesStreamedTextOrder()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-wake-steer-order-");
+        try
+        {
+            await using var host = new PergaHostTestCluster(directory.FullName,
+                configureHostOptions: options => options.ActiveTurnWakeSteerDelay = TimeSpan.Zero);
+            var (track, session) = await host.CreateTrackAsync();
+            var kernel = host.Services.GetRequiredService<IPergaKernel>();
+            var store = host.Services.GetRequiredService<ITrackStore>();
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.AgentRuntime.SetSteerHandler(_ => Task.FromResult(true));
+            host.AgentRuntime.SetTurnHandler(Stream);
+            async IAsyncEnumerable<UnifiedAgentEvent> Stream(
+                HarnessLaunchSpec spec, TurnInput input, [EnumeratorCancellation] CancellationToken ct)
+            {
+                yield return new UnifiedAgentEvent.TextDelta("Before wake", "msg-1");
+                ready.TrySetResult();
+                await resume.Task.WaitAsync(ct);
+                yield return new UnifiedAgentEvent.TextDelta("After wake", "msg-1");
+                yield return new UnifiedAgentEvent.TurnCompleted(null);
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/sessions/{session}/messages")
+            { Content = JsonContent.Create(new { content = "Start" }) };
+            request.Headers.Add("Idempotency-Key", "start");
+            using var response = await host.AuthenticatedClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var turn = (await response.Content.ReadFromJsonAsync<SessionMessageReceipt>(PergaJsonDefaults.ApiOptions))!.TurnId!;
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            try
+            {
+                await store.TrackWakes.EnqueueAsync(TrackWakeRequests.Prompt(track, "mail", null, "Incoming mail", "system_mail"), default);
+                await kernel.Actors.GetOrActivate(track).PokePendingWakesAsync();
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                SessionItemDto[] live;
+                do
+                {
+                    live = await ReadAsync(host, session, turn);
+                    if (live.Length >= 3) break;
+                    await Task.Delay(20);
+                } while (DateTime.UtcNow < deadline);
+                Assert.Equal(["user", "assistant_text", "user"], live.Select(i => i.Kind));
+                Assert.Equal("Before wake", live[1].Payload.GetProperty("text").GetString());
+                Assert.True(live[2].Payload.GetProperty("steered").GetBoolean());
+                Assert.Equal("system_mail", live[2].Payload.GetProperty("presentation").GetString());
+                Assert.True(live[2].Payload.TryGetProperty("sequence", out _));
+            }
+            finally { resume.TrySetResult(); }
+            await kernel.WaitForTrackIdleAsync(track);
+            var history = await ReadAsync(host, session, turn);
+            Assert.Equal(["user", "assistant_text", "user", "assistant_text"], history.Select(i => i.Kind));
+            Assert.Equal(["Before wake", "After wake"], history
+                .Where(i => i.Kind == "assistant_text").Select(i => i.Payload.GetProperty("text").GetString()));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
 }

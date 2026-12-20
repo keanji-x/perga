@@ -29,17 +29,22 @@ internal sealed class SystemUpgradeRepository
             "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;", cancellationToken: ct)).ConfigureAwait(false);
     }
 
+    internal const string ResetPendingReceiptsSql = $"""
+        UPDATE system_upgrade_receipts SET notification_status='queued'
+        WHERE notification_status LIKE 'delivery_failed:%' AND EXISTS (
+            SELECT 1 FROM track_wakes w WHERE w.coalesce_key='{UpgradeWakeKeyPrefix}' || job_id AND w.state='{TrackWakeStates.Pending}');
+        """;
+
     public Task<IReadOnlyList<string>> PrepareUpgradeNotificationRetriesAsync(CancellationToken ct) =>
         _context.Writer.EnqueueAsync<IReadOnlyList<string>>(async (conn, tx, token) =>
         {
             await conn.ExecuteAsync(new CommandDefinition($"""
                 UPDATE track_wakes SET state='{TrackWakeStates.Pending}', turn_id=NULL, reason='{TrackWakeReasons.UpgradeRetry}'
-                WHERE state='{TrackWakeStates.Delivering}' AND coalesce_key IN (
+                -- An unconfirmed steer may already have reached the provider. Only boot recovery can retry it.
+                WHERE state='{TrackWakeStates.Delivering}' AND reason IS NOT '{TrackWakeReasons.SteerUnconfirmed}' AND coalesce_key IN (
                     SELECT '{UpgradeWakeKeyPrefix}' || job_id FROM system_upgrade_receipts
                     WHERE notification_status LIKE 'delivery_failed:%');
-                UPDATE system_upgrade_receipts SET notification_status='queued'
-                WHERE notification_status LIKE 'delivery_failed:%' AND EXISTS (
-                    SELECT 1 FROM track_wakes w WHERE w.coalesce_key='{UpgradeWakeKeyPrefix}' || job_id AND w.state='{TrackWakeStates.Pending}');
+                {ResetPendingReceiptsSql}
                 -- Repair projections if delivery committed before receipt acknowledgement.
                 UPDATE system_upgrade_receipts SET notification_status='notified'
                 WHERE notification_status='queued' AND EXISTS (

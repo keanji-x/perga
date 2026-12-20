@@ -256,6 +256,7 @@ public static class PergaHostServiceCollectionExtensions
                 SessionStartupTimeout = opts.SessionStartupTimeout,
                 SessionIdleTimeout = opts.SessionIdleTimeout,
                 SessionCompactionTimeout = opts.SessionCompactionTimeout,
+                ActiveTurnWakeSteerDelay = opts.ActiveTurnWakeSteerDelay,
                 ProviderCancelDispatchGrace = opts.ProviderCancelDispatchGrace,
                 ProviderTerminalStopGrace = opts.ProviderTerminalStopGrace
             };

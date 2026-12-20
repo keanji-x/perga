@@ -187,7 +187,7 @@ public sealed partial class TrackActor
 
         public async Task ScheduleEligibleTasksCoreAsync(CancellationToken ct, IReadOnlyList<ProviderStatus>? providers = null)
         {
-            if (actor._options.DispatchAdmission.Draining || actor._deletingTrack || actor._closingTrack || actor._track.ClosedAtMs is not null)
+            if (actor.IsShuttingDown || actor._options.DispatchAdmission.Draining || actor._deletingTrack || actor._closingTrack || actor._track.ClosedAtMs is not null)
             {
                 return;
             }

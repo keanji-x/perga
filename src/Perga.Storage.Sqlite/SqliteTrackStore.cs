@@ -531,8 +531,11 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         _trackWakesRepository.ListPendingTracksAsync(ct);
 
     public Task<IReadOnlyList<TrackWake>> ClaimBatchAsync(string trackId, string targetSessionId, int limit, CancellationToken ct,
-        IReadOnlyCollection<string>? excludeWakeIds = null) =>
-        _trackWakesRepository.ClaimBatchAsync(trackId, targetSessionId, limit, ct, excludeWakeIds);
+        IReadOnlyCollection<string>? excludeWakeIds = null, long throughOrdinal = long.MaxValue) =>
+        _trackWakesRepository.ClaimBatchAsync(trackId, targetSessionId, limit, ct, excludeWakeIds, throughOrdinal);
+
+    public Task ReleaseClaimAsync(IReadOnlyList<TrackWake> batch, CancellationToken ct) =>
+        _trackWakesRepository.ReleaseClaimAsync(batch, ct);
 
     public Task MarkDoneAsync(IReadOnlyList<TrackWake> batch, string reason, string turnId, CancellationToken ct) =>
         _trackWakesRepository.MarkDoneAsync(batch, reason, turnId, ct);
@@ -540,8 +543,8 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     public Task MarkDroppedAsync(IReadOnlyList<TrackWake> batch, string reason, string? turnId, CancellationToken ct) =>
         _trackWakesRepository.MarkDroppedAsync(batch, reason, turnId, ct);
 
-    public Task LinkTurnAsync(IReadOnlyList<TrackWake> batch, string turnId, CancellationToken ct) =>
-        _trackWakesRepository.LinkTurnAsync(batch, turnId, ct);
+    public Task LinkTurnAsync(IReadOnlyList<TrackWake> batch, string turnId, CancellationToken ct, string? reason = null) =>
+        _trackWakesRepository.LinkTurnAsync(batch, turnId, ct, reason);
 
     public Task<bool> CancelPendingWakeAsync(string trackId, string wakeId, CancellationToken ct) =>
         _trackWakesRepository.CancelPendingWakeAsync(trackId, wakeId, ct);

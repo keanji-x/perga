@@ -10,6 +10,181 @@ public sealed partial class TrackActor
     private static readonly TimeSpan SteeringTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SteeringRequestTimeout = TimeSpan.FromSeconds(15);
 
+    private void PokeActiveTurn(ActiveTurnState active)
+    {
+        if (IsShuttingDown) return;
+        ObserveTaskFault(EnqueueAsync(_ =>
+            _scheduler.TryGetActive(active.SessionId, out var current) && ReferenceEquals(current, active)
+                ? PokeSessionCoreAsync(active.SessionId) : Task.CompletedTask));
+    }
+
+    private async Task RunWakeSteeringAsync(ActiveTurnState active, WakeBatch batch, string slot)
+    {
+        var id = active.SessionId;
+        var turnId = active.TurnDto.Id;
+        var declined = false;
+        try
+        {
+            var prompt = await batch.PreparePromptAsync().ConfigureAwait(false);
+            if (prompt is null) return;
+            var delivery = await AttemptWakeSteeringAsync(active, prompt).ConfigureAwait(false);
+            if (delivery == SteerDelivery.Declined)
+            {
+                declined = true;
+                return;
+            }
+
+            batch.TurnId = turnId;
+            if (delivery == SteerDelivery.Unconfirmed)
+            {
+                await batch.FailBeforeSettlementAsync(TrackWakeReasons.SteerUnconfirmed).ConfigureAwait(false);
+                await batch.NotifyUpgradeOutcomeAsync(null, "Wake steering unconfirmed.").ConfigureAwait(false);
+                return;
+            }
+
+            await batch.MarkDoneAsync(TrackWakeReasons.Delivered, turnId).ConfigureAwait(false);
+
+            try
+            {
+                // Serialize with foreground output writes so streamed text stays above the steered wake.
+                await active.Activity.Output.WaitAsync(_actorShutdownCts.Token).ConfigureAwait(false);
+                try
+                {
+                    await EnqueueAsync(async _ =>
+                    {
+                        active.WakeSteerRetryAfterMs = null;
+                        active.WakeSteerDeclines = 0;
+                        var items = new List<SessionItemDto>(2);
+                        var flushedPending = _scheduler.TryGetActive(id, out var current) &&
+                            ReferenceEquals(current, active) && active.Activity.Pending is not null;
+                        if (flushedPending)
+                            items.Add(active.Activity.Pending!.Item(active));
+                        var item = new SessionItemDto(0, id, turnId, "user", JsonHelpers.ToElement(new
+                        {
+                            v = 1, content = prompt, triggerKind = batch.TriggerKind, presentation = batch.Presentation,
+                            steered = true, sequence = active.Activity.NextSequence - 1
+                        }), NowMs());
+                        items.Add(item);
+                        var evt = SessionUpdatedEvent(RequireSessionCore(id)) with { CreatedAtMs = item.CreatedAtMs };
+                        await _eventHub.EnsureInitializedFromStoreAsync(_store, CancellationToken.None).ConfigureAwait(false);
+                        await _store.AppendSessionItemsAsync(id, items, CancellationToken.None, evt).ConfigureAwait(false);
+                        if (flushedPending) active.Activity.Pending = null;
+                        await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, CancellationToken.None).ConfigureAwait(false);
+                    }).ConfigureAwait(false);
+                }
+                finally { active.Activity.Output.Release(); }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("Could not record delivered wake for turn {0}: {1}", turnId, ex);
+            }
+            await batch.NotifyUpgradeOutcomeAsync(null, null).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await batch.FailBeforeSettlementAsync(TrackWakeReasons.SteerUnconfirmed).ConfigureAwait(false);
+            await batch.NotifyUpgradeOutcomeAsync(null, ex.Message).ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            await FinishWakeSteeringAsync(active, slot, batch.Rows, declined).ConfigureAwait(false);
+        }
+    }
+
+    private async Task FinishWakeSteeringAsync(ActiveTurnState active, string slot, IReadOnlyList<TrackWake> rows, bool declined)
+    {
+        var id = active.SessionId;
+        if (!IsShuttingDown)
+        {
+            try
+            {
+                await EnqueueAsync(async _ =>
+                {
+                    try
+                    {
+                        if (!declined) return;
+                        await _store.TrackWakes.ReleaseClaimAsync(rows, CancellationToken.None).ConfigureAwait(false);
+                        if (_scheduler.TryGetActive(id, out var current) && ReferenceEquals(current, active))
+                        {
+                            var baseMs = Math.Max((long)_options.ActiveTurnWakeSteerDelay.TotalMilliseconds,
+                                (long)KernelOptions.DefaultActiveTurnWakeSteerDelay.TotalMilliseconds);
+                            var backoffMs = Math.Min(300_000L, baseMs << Math.Min(active.WakeSteerDeclines++, 5));
+                            active.WakeSteerRetryAfterMs = NowMs() + backoffMs;
+                        }
+
+                        if (_track.LeadSessionId is { } lead && !string.Equals(lead, id, StringComparison.Ordinal) &&
+                            rows.Any(w => w.TargetSessionId is null))
+                            await PokeSessionCoreAsync(lead).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await EndSteeringCoreAsync(id, slot).ConfigureAwait(false);
+                    }
+                }).ConfigureAwait(false);
+                return;
+            }
+            catch (ObjectDisposedException) when (_disposed) { }
+        }
+
+        // Shutdown closes the mailbox before the store. Unwritten claims still need a durable refund.
+        if (!declined) return;
+        try { await _store.TrackWakes.ReleaseClaimAsync(rows, CancellationToken.None).ConfigureAwait(false); }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError("Could not refund wake claims {0} during shutdown: {1}",
+                string.Join(", ", rows.Select(w => w.Id)), ex);
+        }
+    }
+
+    private async Task<SteerDelivery> AttemptWakeSteeringAsync(ActiveTurnState active, string prompt)
+    {
+        var mayHaveWritten = 0;
+        Task AuthorizeWriteAsync(CancellationToken token) => EnqueueAsync(_ =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (!_scheduler.CanWriteWake(active))
+                throw KernelException.Conflict("The target turn is no longer available for wake steering.");
+            Volatile.Write(ref mayHaveWritten, 1);
+            return Task.CompletedTask;
+        }, token);
+
+        try
+        {
+            if (!await EnqueueAsync(_ => Task.FromResult(_scheduler.CanWriteWake(active))).ConfigureAwait(false))
+                return SteerDelivery.Declined;
+
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_actorShutdownCts.Token);
+            deadline.CancelAfter(SteeringTimeout);
+            // A provider can explicitly decline after transport authorization. Only a lost reply is ambiguous.
+            return await active.AgentSession.SteerAsync(new TurnInput(prompt, active.TurnDto.Id),
+                deadline.Token, AuthorizeWriteAsync).WaitAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return Volatile.Read(ref mayHaveWritten) == 0 ? SteerDelivery.Declined : SteerDelivery.Unconfirmed;
+        }
+    }
+
+    private async Task EndSteeringCoreAsync(string sessionId, string slot)
+    {
+        if (!_scheduler.TryGetSteering(sessionId, out var latest) || latest.InputId != slot) return;
+        _scheduler.EndSteering(sessionId);
+        if (IsShuttingDown) return;
+        // Follow-up scheduling must not change the settled delivery receipt.
+        try
+        {
+            if (HasPendingFlowTaskForSessionCore(sessionId))
+                await _taskCoordinator.ScheduleEligibleTasksCoreAsync(CancellationToken.None).ConfigureAwait(false);
+            await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError("Could not schedule work after steering session {0}: {1}", sessionId, ex);
+        }
+    }
+
     private async Task<SteeringResult> RunSteeringAsync(Task? previous, SessionMessage message,
         ActiveTurnState target, bool queued, long startedAt, InteropPrincipal caller, ActiveTurnState? originatingTurn)
     {
@@ -89,9 +264,7 @@ public sealed partial class TrackActor
             }
             finally
             {
-                if (_scheduler.TryGetSteering(message.SessionId, out var latest) && latest.InputId == message.Id)
-                    _scheduler.EndSteering(message.SessionId);
-                await PokeSessionCoreAsync(message.SessionId).ConfigureAwait(false);
+                await EndSteeringCoreAsync(message.SessionId, message.Id).ConfigureAwait(false);
             }
             return ToSteeringResult(message.Id, result.Delivery);
         }, ct);

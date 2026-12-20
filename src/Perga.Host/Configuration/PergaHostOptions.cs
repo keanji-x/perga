@@ -116,6 +116,7 @@ public sealed class PergaHostOptions
     public TimeSpan SessionIdleTimeout { get; set; } = TimeSpan.FromMinutes(15);
     public TimeSpan SessionCompactionTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
+    public TimeSpan ActiveTurnWakeSteerDelay { get; set; } = KernelOptions.DefaultActiveTurnWakeSteerDelay;
     public TimeSpan ProviderCancelDispatchGrace { get; set; } = KernelOptions.DefaultProviderCancelDispatchGrace;
     public TimeSpan ProviderTerminalStopGrace { get; set; } = KernelOptions.DefaultProviderTerminalStopGrace;
 

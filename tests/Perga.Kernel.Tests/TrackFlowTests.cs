@@ -206,7 +206,7 @@ public sealed partial class TrackFlowTests
         public Task<IssueInfo> ViewIssueAsync(string repoOrPath, int issueNumber, CancellationToken ct) => throw new NotImplementedException();
     }
 
-    private sealed class ControllableTimeProvider : TimeProvider
+    internal sealed class ControllableTimeProvider : TimeProvider
     {
         private readonly object _lock = new();
         private readonly List<ControllableTimer> _timers = [];
@@ -267,6 +267,7 @@ public sealed partial class TrackFlowTests
                 {
                     if (Disposed) return false;
                     DueTime = owner._now.Add(dueTime);
+                    if (!owner._timers.Contains(this)) owner._timers.Add(this);
                     return true;
                 }
             }

@@ -107,6 +107,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
     public int ProbeCount => Volatile.Read(ref _probeCount);
     public int ForceRefreshProbeCount => Volatile.Read(ref _forceRefreshProbeCount);
 
+    public Func<CancellationToken, Task>? BeforeSteerWrite { get; set; }
     public Func<TurnInput, CancellationToken, Task>? BeforeTurn { get; set; }
 
     public void SetTurnHandler(
@@ -332,6 +333,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
 
         public async Task<SteerDelivery> SteerAsync(string turnCorrelationId, string message, CancellationToken ct, Func<CancellationToken, Task>? beforeWrite = null)
         {
+            if (_owner.BeforeSteerWrite is { } wait) await wait(ct);
             if (beforeWrite is not null) await beforeWrite(ct);
             var accepted = _owner._steerHandler is null || await _owner._steerHandler(message).WaitAsync(ct);
             return accepted ? SteerDelivery.Accepted : SteerDelivery.Declined;

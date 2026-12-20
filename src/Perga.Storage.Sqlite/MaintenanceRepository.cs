@@ -146,7 +146,7 @@ internal sealed class MaintenanceRepository
                 UPDATE track_wakes SET state='{TrackWakeStates.Dropped}', reason='{TrackWakeReasons.MaintenanceExpired}', updated_at_ms=@Now
                 WHERE (state IN ('{TrackWakeStates.Pending}','{TrackWakeStates.Delivering}') AND EXISTS (
                     SELECT 1 FROM tracks t WHERE t.id=track_id AND t.closed_at_ms IS NOT NULL))
-                   OR (state='{TrackWakeStates.Delivering}' AND updated_at_ms < @Stale);
+                   OR (state='{TrackWakeStates.Delivering}' AND reason IS NOT '{TrackWakeReasons.SteerUnconfirmed}' AND updated_at_ms < @Stale);
                 """, new { Now = nowMs, Stale = nowMs - 14 * DayMs }, tx, cancellationToken: token)).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
         return await RunMaintenanceBatchesAsync(() => _context.Writer.EnqueueAsync<int>(async (conn, tx, token) =>

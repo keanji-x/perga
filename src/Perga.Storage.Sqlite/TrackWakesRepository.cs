@@ -82,20 +82,21 @@ internal sealed class TrackWakesRepository
     }
 
     public Task<IReadOnlyList<TrackWake>> ClaimBatchAsync(string trackId, string targetSessionId, int limit, CancellationToken ct,
-        IReadOnlyCollection<string>? excludeWakeIds = null) =>
+        IReadOnlyCollection<string>? excludeWakeIds = null, long throughOrdinal = long.MaxValue) =>
         _context.Writer.EnqueueAsync<IReadOnlyList<TrackWake>>(async (conn, tx, token) =>
         {
             var excludeIdsJson = excludeWakeIds is { Count: > 0 } ? JsonSerializer.Serialize(excludeWakeIds) : null;
             await DropExhaustedWakesAsync(conn, tx, trackId, null, token, excludeIdsJson: excludeIdsJson).ConfigureAwait(false);
             var exclude = excludeIdsJson is not null ? ExcludeWakeIdsSql : "";
             var wakes = (await conn.QueryAsync<TrackWake>(new CommandDefinition(WakeSelect + $"""
-                 WHERE track_id=@TrackId AND state='{TrackWakeStates.Pending}'
+                 WHERE track_id=@TrackId AND state='{TrackWakeStates.Pending}' AND ordinal<=@ThroughOrdinal
                    AND (target_session_id=@TargetSessionId OR (target_session_id IS NULL AND EXISTS(
                        SELECT 1 FROM tracks WHERE id=@TrackId AND lead_session_id=@TargetSessionId)))
                    AND EXISTS(SELECT 1 FROM tracks WHERE id=@TrackId AND closed_at_ms IS NULL)
                    {exclude}
                  ORDER BY ordinal LIMIT @Limit;
-                """, new { TrackId = trackId, TargetSessionId = targetSessionId, Limit = Math.Clamp(limit, 1, 32), ExcludeIdsJson = excludeIdsJson },
+                """, new { TrackId = trackId, TargetSessionId = targetSessionId, ThroughOrdinal = throughOrdinal,
+                    Limit = Math.Clamp(limit, 1, 32), ExcludeIdsJson = excludeIdsJson },
                 tx, cancellationToken: token)).ConfigureAwait(false)).AsList();
             if (wakes.Count == 0) return wakes;
             var now = _context.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds();
@@ -135,14 +136,33 @@ internal sealed class TrackWakesRepository
         }
     }
 
+    private const string SupersededSql = $"""
+        w.coalesce_key IS NOT NULL AND EXISTS (
+            SELECT 1 FROM track_wakes n WHERE n.track_id=w.track_id AND n.coalesce_key=w.coalesce_key
+              AND (n.state='{TrackWakeStates.Pending}' OR (n.state='{TrackWakeStates.Delivering}' AND n.ordinal>w.ordinal)))
+        """;
+
+    public Task ReleaseClaimAsync(IReadOnlyList<TrackWake> batch, CancellationToken ct) =>
+        _context.Writer.EnqueueAsync(async (conn, tx, token) =>
+        {
+            if (batch.Count == 0) return;
+            await conn.ExecuteAsync(new CommandDefinition($"""
+                UPDATE track_wakes AS w SET state='{TrackWakeStates.Dropped}', reason='{TrackWakeReasons.Coalesced}', updated_at_ms=@Now
+                WHERE w.id IN @Ids AND w.state='{TrackWakeStates.Delivering}' AND w.turn_id IS NULL AND {SupersededSql};
+                UPDATE track_wakes SET state='{TrackWakeStates.Pending}', attempts=MAX(0, attempts-1), updated_at_ms=@Now
+                WHERE id IN @Ids AND state='{TrackWakeStates.Delivering}' AND turn_id IS NULL;
+                """, new { Ids = batch.Select(w => w.Id), Now = _context.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds() },
+                tx, cancellationToken: token)).ConfigureAwait(false);
+        }, ct);
+
     public Task MarkDoneAsync(IReadOnlyList<TrackWake> batch, string reason, string turnId, CancellationToken ct) =>
         TransitionWakesAsync(batch, TrackWakeStates.Done, reason, turnId, ct);
 
     public Task MarkDroppedAsync(IReadOnlyList<TrackWake> batch, string reason, string? turnId, CancellationToken ct) =>
         TransitionWakesAsync(batch, TrackWakeStates.Dropped, reason, turnId, ct);
 
-    public Task LinkTurnAsync(IReadOnlyList<TrackWake> batch, string turnId, CancellationToken ct) =>
-        TransitionWakesAsync(batch, TrackWakeStates.Delivering, null, turnId, ct);
+    public Task LinkTurnAsync(IReadOnlyList<TrackWake> batch, string turnId, CancellationToken ct, string? reason = null) =>
+        TransitionWakesAsync(batch, TrackWakeStates.Delivering, reason, turnId, ct);
 
     private Task TransitionWakesAsync(IReadOnlyList<TrackWake> batch, string state, string? reason, string? turnId, CancellationToken ct) =>
         _context.Writer.EnqueueAsync(async (conn, tx, token) =>
@@ -174,13 +194,13 @@ internal sealed class TrackWakesRepository
             await DropExhaustedWakesAsync(conn, tx, null, null, token, includeDelivering: true).ConfigureAwait(false);
             await conn.ExecuteAsync(new CommandDefinition($"""
                 UPDATE track_wakes AS w SET state='{TrackWakeStates.Dropped}', reason='{TrackWakeReasons.BootSuperseded}', updated_at_ms=@Now
-                WHERE w.state='{TrackWakeStates.Delivering}' AND w.coalesce_key IS NOT NULL AND EXISTS (
-                    SELECT 1 FROM track_wakes n WHERE n.track_id=w.track_id AND n.coalesce_key=w.coalesce_key
-                      AND (n.state='{TrackWakeStates.Pending}' OR (n.state='{TrackWakeStates.Delivering}' AND n.ordinal>w.ordinal)));
+                WHERE w.state='{TrackWakeStates.Delivering}' AND {SupersededSql};
                 UPDATE track_wakes SET state='{TrackWakeStates.Dropped}', reason='{TrackWakeReasons.BootDropped}', updated_at_ms=@Now
                 WHERE state='{TrackWakeStates.Delivering}' AND kind IN ({NonCriticalKindsSql});
                 UPDATE track_wakes SET state='{TrackWakeStates.Pending}', reason='{TrackWakeReasons.BootRequeued}', turn_id=NULL, updated_at_ms=@Now
                 WHERE state='{TrackWakeStates.Delivering}' AND kind IN ({CriticalKindsSql});
+                -- Clear stale delivery failures before the poller can release a newly claimed recovery attempt.
+                {SystemUpgradeRepository.ResetPendingReceiptsSql}
                 """, new { Now = _context.TimeProvider.GetUtcNow().ToUnixTimeMilliseconds() }, tx, cancellationToken: token)).ConfigureAwait(false);
             return affected;
         }, ct);

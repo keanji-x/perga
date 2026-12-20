@@ -1,8 +1,12 @@
 import { isUserConversationTurn, isOptimisticConversationTurn, isQueuedConversationTurn, type ConversationTurn, type TranscriptEntry } from './conversation.js';
 
-/** A supplemental user entry can arrive after the stored outcome of its target turn. */
+function isSupplemental(entry: TranscriptEntry): boolean {
+  return (entry.author === 'system' || isUserConversationTurn(entry)) && entry.supplemental === true;
+}
+
+/** A supplement can arrive after the stored outcome of its target turn. */
 export function lastResponseEntryIndex(turns: readonly TranscriptEntry[]): number {
-  return turns.findLastIndex(entry => !isUserConversationTurn(entry) || entry.supplemental !== true);
+  return turns.findLastIndex(entry => !isSupplemental(entry));
 }
 
 /** The last visible assistant message in this response; never an older response behind a new prompt. */
@@ -11,7 +15,7 @@ export function currentResponseMessage(turns: readonly TranscriptEntry[], termin
   for (let index = last; index >= 0; index -= 1) {
     const entry = turns[index];
     if (entry.author === 'turn' && index === last && terminal) continue;
-    if (isQueuedConversationTurn(entry) || (isUserConversationTurn(entry) && entry.supplemental === true)) continue;
+    if (isQueuedConversationTurn(entry) || isSupplemental(entry)) continue;
     if (entry.author === 'turn' || entry.author === 'system' || isUserConversationTurn(entry)) return null;
     if (entry.author === 'agent' && entry.text.trim() !== '') return entry;
   }
@@ -24,7 +28,7 @@ export function latestUserMessage(turns: readonly TranscriptEntry[], terminal = 
   for (let index = last; index >= 0; index -= 1) {
     const entry = turns[index];
     if (entry.author === 'turn' && index === last && terminal) continue;
-    if (isQueuedConversationTurn(entry) || (isUserConversationTurn(entry) && entry.supplemental === true)) continue;
+    if (isQueuedConversationTurn(entry) || isSupplemental(entry)) continue;
     if (entry.author === 'turn' || entry.author === 'system') return null;
     if (isUserConversationTurn(entry)) return isOptimisticConversationTurn(entry) ? null : entry;
   }

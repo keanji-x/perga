@@ -20,6 +20,55 @@ public sealed class TrackWakeStoreTests
     }
 
     [Fact]
+    public async Task ClaimDoesNotIncludeWakesInsertedAfterEligibilityCheck()
+    {
+        await using var h = await SeedAsync();
+        var wakes = h.Store.TrackWakes;
+        await wakes.EnqueueAsync(Wake(key: "mail:first"), default);
+        var first = Assert.Single(await wakes.ListAsync("trk_1", default));
+        await wakes.EnqueueAsync(Wake(key: "mail:system-upgrade:late"), default);
+        var batch = await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 32, default, throughOrdinal: first.Ordinal);
+        Assert.Equal(first.Id, Assert.Single(batch).Id);
+        var late = (await wakes.ListAsync("trk_1", default))[1];
+        Assert.Equal(("pending", 0L), (late.State, late.Attempts));
+    }
+
+    [Fact]
+    public async Task ReleaseClaimRefundsOnlyUnlinkedDeliveriesOnce()
+    {
+        await using var h = await SeedAsync();
+        var wakes = h.Store.TrackWakes;
+        for (var i = 0; i < 3; i++) await wakes.EnqueueAsync(Wake(key: null), default);
+        var batch = await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 32, default);
+        await wakes.LinkTurnAsync([batch[1]], "linked", default);
+        await wakes.MarkDroppedAsync([batch[2]], "canceled", null, default);
+        await wakes.ReleaseClaimAsync(batch, default);
+        await wakes.ReleaseClaimAsync(batch, default);
+        var rows = await wakes.ListAsync("trk_1", default);
+        Assert.Equal(("pending", 0L), (rows[0].State, rows[0].Attempts));
+        Assert.Equal(("delivering", 1L, "linked"), (rows[1].State, rows[1].Attempts, rows[1].TurnId));
+        Assert.Equal(("dropped", 1L), (rows[2].State, rows[2].Attempts));
+        Assert.Equal(1, Assert.Single(await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 32, default)).Attempts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReleaseClaimCoalescesSupersededWake(bool claimed)
+    {
+        await using var h = await SeedAsync();
+        var wakes = h.Store.TrackWakes;
+        await wakes.EnqueueAsync(Wake(), default);
+        var batch = await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 32, default);
+        await wakes.EnqueueAsync(Wake(), default);
+        if (claimed) await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 32, default);
+        await wakes.ReleaseClaimAsync(batch, default);
+        var rows = await wakes.ListAsync("trk_1", default);
+        Assert.Equal(("dropped", "coalesced"), (rows[0].State, rows[0].Reason));
+        Assert.Equal(claimed ? "delivering" : "pending", rows[1].State);
+    }
+
+    [Fact]
     public async Task CriticalWakeStopsAfterThreeAttemptsAndLeavesOneVisibleSystemItem()
     {
         await using var h = await SeedAsync();
@@ -219,6 +268,26 @@ public sealed class TrackWakeStoreTests
         await h.Store.SaveReportAsync("trk_1", snapshot.Report with { DocRev = 2 }, [], null, "Human edit",
             evt, default);
         Assert.Single(await h.Store.TrackWakes.ListAsync("trk_1", default), w => w.Kind == "report_edited");
+    }
+
+    [Fact]
+    public async Task MaintenanceRetainsUnconfirmedSteerUntilTrackCloses()
+    {
+        await using var h = await SeedAsync();
+        var wakes = h.Store.TrackWakes;
+        await wakes.EnqueueAsync(Wake(key: "mail:system-upgrade:lost"), default);
+        var batch = await wakes.ClaimBatchAsync("trk_1", "sess_lead_1", 32, default);
+        await wakes.LinkTurnAsync(batch, "turn", default, TrackWakeReasons.SteerUnconfirmed);
+        var now = Assert.Single(await wakes.ListAsync("trk_1", default)).UpdatedAtMs + (long)TimeSpan.FromDays(15).TotalMilliseconds;
+        await h.Store.PruneTrackWakesAsync(now, default);
+        var retained = Assert.Single(await wakes.ListAsync("trk_1", default));
+        Assert.Equal(("delivering", "steer_unconfirmed"), (retained.State, retained.Reason));
+
+        using var db = h.OpenRawInspectConnection();
+        await db.ExecuteAsync("UPDATE tracks SET closed_at_ms=@Now WHERE id='trk_1';", new { Now = now });
+        await h.Store.PruneTrackWakesAsync(now, default);
+        var expired = Assert.Single(await wakes.ListAsync("trk_1", default));
+        Assert.Equal(("dropped", "maintenance_expired"), (expired.State, expired.Reason));
     }
 
     [Fact]

@@ -171,6 +171,7 @@ export type OptimisticConversationTurn = ConversationTurn & Readonly<{
 export type ConversationSystemEntry = Readonly<{
   id: string;
   author: 'system';
+  supplemental?: true;
   /** Present for a canonical source's actual conversation cursor. */
   displayPosition?: number;
   imported?: boolean;

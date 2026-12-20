@@ -36,6 +36,7 @@ public static class TrackWakeReasons
     public const string ObservedByParent = "observed_by_parent";
     public const string ConclusiveError = "conclusive_error";
     public const string Interrupted = "interrupted";
+    public const string SteerUnconfirmed = "steer_unconfirmed";
     public const string RuntimeFailed = "runtime_failed";
     public const string TrackClosed = "track_closed";
     public const string TemplateChanged = "template_changed";

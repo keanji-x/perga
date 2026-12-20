@@ -128,6 +128,7 @@ public sealed partial class TrackActor : IAsyncDisposable
 
     public long LastActivityAtMs => Volatile.Read(ref _lastActivityAtMs);
 
+    private bool IsShuttingDown => _disposed || _actorShutdownCts.IsCancellationRequested;
 
     public bool HasActiveWork =>
         _taskCoordinator.HasActiveWork ||
@@ -355,20 +356,9 @@ public sealed partial class TrackActor : IAsyncDisposable
 
     private async Task ProcessMailboxLoopAsync()
     {
-        try
-        {
-            while (await _mailbox.Reader.WaitToReadAsync(_actorShutdownCts.Token).ConfigureAwait(false))
-            {
-                while (_mailbox.Reader.TryRead(out var item))
-                {
-                    await item(this).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal actor shutdown.
-        }
+        // Completing the writer stops admission. Drain every accepted callback before awaiting steering.
+        await foreach (var item in _mailbox.Reader.ReadAllAsync().ConfigureAwait(false))
+            await item(this).ConfigureAwait(false);
     }
 
     private async Task EnsureHydratedCoreAsync(CancellationToken ct, bool projectFlowFile = true)
@@ -533,15 +523,10 @@ public sealed partial class TrackActor : IAsyncDisposable
         _actorShutdownCts.Cancel();
         SetApprovalAdmissionClosed(true);
 
-        try
-        {
-            await _mailboxLoopTask.ConfigureAwait(false);
-        }
-        catch
-        {
-            // Ignore shutdown cancellation.
-        }
-
+        await _mailboxLoopTask.ConfigureAwait(false);
+        foreach (var active in _scheduler.ActiveTurns) active.DisarmWakeSteerTimer();
+        // Keep the store alive through shutdown refunds. Each steering slot awaits its predecessor.
+        await _scheduler.DrainSteeringAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         CancelAllActiveWatchesCore();
         await _runtimes.DisposeAllAsync(_options.SessionStartupTimeout).ConfigureAwait(false);
 

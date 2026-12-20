@@ -10,7 +10,7 @@ import { retireFollowedThoughts,SYSTEM_PRESENTATION_LABELS,systemInputPresentati
 
 /** Authored fixtures and canonical human/system metadata use the same renderer contract. */
 type AuthoredSource = Exclude<Extract<WireDisplayItem['source'], { kind: 'human' | 'system' | 'removed' }>, { kind: 'system' }>
-  | (Extract<WireDisplayItem['source'], { kind: 'system' }> & { statusLabel?: string; quiet?: true; resetsContext?: true });
+  | (Extract<WireDisplayItem['source'], { kind: 'system' }> & { statusLabel?: string; quiet?: true; resetsContext?: true; supplemental?: true });
 type ToolCall = { kind: 'tool_call'; threadId: string; callId: string | null; atMs: number } & ReturnType<typeof toolCall>;
 type ToolResult = { kind: 'tool_result'; callId: string | null; atMs: number } & ReturnType<typeof toolResult>;
 export type ConversationDisplayItem = Readonly<{ cursor: ConversationCursor; turnId?: string; source: AuthoredSource
@@ -98,11 +98,13 @@ export function sessionItemsPageDtoToConversationPage(
         return [{
           cursor: itemCursor,
           ...itemTurn,
+          ...(typeof payloadObj.sequence === 'number' ? { sequence: payloadObj.sequence } : {}),
           source: {
             kind: 'system',
             observation_id: String(item.id),
             presentation: presentation.success ? presentation.data : 'system',
             text: content,
+            ...(payloadObj.steered === true ? { supplemental: true } : {}),
             created_at_ms: item.createdAtMs,
           },
         }];
@@ -280,7 +282,10 @@ export function buildConversationTranscript(
       label: source.statusLabel ?? SYSTEM_PRESENTATION_LABELS[source.presentation], text: source.text,
       atMs: source.created_at_ms, displayPosition: cursor.position,
       ...(source.quiet === true ? { quiet: true } : {}),
-      ...(source.resetsContext ? { observation: { id: cursor.position, kind: 'epoch_boundary', completed: true, itemId: null, outcome: false } } : {}),
+      ...(source.resetsContext
+        ? { observation: { id: cursor.position, kind: 'epoch_boundary', completed: true, itemId: null, outcome: false } }
+        : sequence === undefined ? {} : { observation: { id: cursor.position, turnId, sequence, outcome: false, itemId: null, completed: true } }),
+      ...(source.supplemental === true ? { supplemental: true } : {}),
       ...(turnId === undefined ? {} : { sessionTurnId: turnId }) }];
     const authorId = source.author.user_id;
     const authoredByViewer = authorId === viewerId || (viewerIsOwner && authorId === DEPLOYMENT_OWNER_USER_ID);
