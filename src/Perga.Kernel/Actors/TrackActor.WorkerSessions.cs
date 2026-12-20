@@ -76,10 +76,11 @@ public sealed partial class TrackActor
         public string Kind => kind;
         public long Sequence => sequence;
         public string? MessageId => messageId;
+        public string? Phase { get; set; } = phase;
         public StringBuilder Text { get; } = new();
 
         public SessionItemDto Item(ActiveTurnState active) => new(0, active.SessionId, active.TurnDto.Id, kind,
-            JsonHelpers.ToElement(new { v = 1, text = Text.ToString(), sequence, messageId, phase }), now);
+            JsonHelpers.ToElement(new { v = 1, text = Text.ToString(), sequence, messageId, phase = Phase }), now);
     }
 
     private sealed class TurnActivity
@@ -107,7 +108,7 @@ public sealed partial class TrackActor
                     var chunk = delta.GetString()!;
                     if (_segments.Count == 0 || _segments[^1].Sequence != sequence)
                         _segments.Add(new(sequence, 0));
-                    _segments[^1] = new(sequence, _segments[^1].Length + chunk.Length);
+                    _segments[^1] = _segments[^1] with { Length = _segments[^1].Length + chunk.Length };
                     _text.Append(chunk);
                     if (_text.Length > TextLimit)
                     {
@@ -120,7 +121,8 @@ public sealed partial class TrackActor
                             drop -= _segments[0].Length;
                             _segments.RemoveAt(0);
                         }
-                        _segments[0] = new(_segments[0].Sequence, _segments[0].Length - drop);
+                        var first = _segments[0];
+                        _segments[0] = first with { Length = first.Length - drop, Offset = first.Offset + drop };
                     }
                 }
                 if (raw is { Length: > PayloadLimit })

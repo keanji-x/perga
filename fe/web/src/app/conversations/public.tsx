@@ -66,6 +66,10 @@ export function useConversationRememberedTurns(cardId: string | null) {
   return useSnapshot(useCallback((state: ConversationSnapshot) => cardId === null ? NO_TURNS : state.entries[cardId]?.turns ?? NO_TURNS, [cardId]), cardId !== null);
 }
 
+export function useRememberedBoundary(cardId: string | null) {
+  return useSnapshot(useCallback((state: ConversationSnapshot) => cardId === null ? undefined : state.entries[cardId]?.boundary, [cardId]), cardId !== null);
+}
+
 export function useRememberedConversations() {
   return useSnapshot(useCallback((state: ConversationSnapshot) => state.conversations, []));
 }
