@@ -148,6 +148,8 @@ public sealed partial class TrackActor
         if (!_approvals.TryRemove(approval.Dto.Id, out _))
             return false;
         approval.Cancellation.Unregister();
+        if (approval.Dto.DelegateSessionId is { } id && _scheduler.TryGetActive(id, out var active))
+            PokeActiveTurn(active);
         return true;
     }
 
@@ -563,9 +565,12 @@ public sealed partial class TrackActor
 
     // The pending approval itself owns its notification. Detaching it on decision,
     // expiry or shutdown also removes all undispatched notification work.
+    private IEnumerable<PendingApproval> PendingApprovalNotificationsCore(string sessionId) =>
+        _approvals.Values.Where(a => a.Dto.DelegateSessionId == sessionId && !a.NotificationScheduled);
+
     private bool TryScheduleApprovalNotificationCore(string sessionId)
     {
-        var pending = _approvals.Values.Where(a => a.Dto.DelegateSessionId == sessionId && !a.NotificationScheduled).ToArray();
+        var pending = PendingApprovalNotificationsCore(sessionId).ToArray();
         if (pending.Length == 0) return false;
         foreach (var approval in pending) approval.NotificationScheduled = true;
         var reservation = Guid.NewGuid();

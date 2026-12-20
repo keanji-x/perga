@@ -348,8 +348,10 @@ public sealed partial class TrackActor
             await actor.EnqueueAsync(_ =>
             {
                 active.ProviderAccepted = true;
+                active.WakeSteerDeclinedIds = null;
                 if (work.IsQueuedMessage)
                     actor.NotifyQueueChangedCore(active.SessionId);
+                actor.PokeActiveTurn(active);
                 return Task.CompletedTask;
             }, actor._actorShutdownCts.Token).ConfigureAwait(false);
         }

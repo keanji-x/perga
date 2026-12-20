@@ -21,6 +21,14 @@ public sealed record KernelOptions
     public int DefaultHookTimeoutSecs { get; init; } = 300;
     public static readonly TimeSpan DefaultProviderCancelDispatchGrace = TimeSpan.FromSeconds(2);
     public static readonly TimeSpan DefaultProviderTerminalStopGrace = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan DefaultActiveTurnWakeSteerDelay = TimeSpan.FromSeconds(10);
+    public TimeSpan ActiveTurnWakeSteerDelay
+    {
+        get;
+        init => field = value == Timeout.InfiniteTimeSpan || value >= TimeSpan.Zero && value <= MaxTimerDelay
+            ? value : DefaultActiveTurnWakeSteerDelay;
+    } = DefaultActiveTurnWakeSteerDelay;
+
     public TimeSpan SessionStartupTimeout
     {
         get;

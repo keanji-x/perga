@@ -1,4 +1,5 @@
 import { describe,it,expect } from 'vitest';
+import { currentResponseMessage, lastResponseEntryIndex, latestUserMessage } from './conversation-actions.js';
 import { buildConversationTranscript, conversationItemsOperation, conversationRunOperation, sessionPreviewOperation } from './conversation-display.js';
 describe('system wake projection', () => {
   it.each([
@@ -78,6 +79,23 @@ const pergaPage = (items: unknown[], extra = {}) => ({
   session: { id: 'session', trackId: 'track', provider: 'codex', nativeThreadId: 'native-thread', epoch: 2,
     contextUsage: null, createdAtMs: 1, updatedAtMs: 10 },
   state: 'idle', readonlyReason: null, canReopen: false, workerPaused: false, lastTurn: null, unknownDetail: null, mcpHealth: null, attachmentsSupported: false, items, ...extra,
+});
+
+it('keeps Copy and Regenerate on the completed response when a steered wake arrives', () => {
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    { kind: 'user', payload: { content: 'Prompt' } },
+    { kind: 'assistant_text', payload: { text: 'Reply' } },
+    { kind: 'turn_outcome', payload: { status: 'completed' } },
+    { kind: 'user', payload: { triggerKind: 'wake', presentation: 'system_mail', content: 'Mail', steered: true } },
+  ].map((item, i) => ({ ...item, id: i + 1, createdAtMs: i + 1, sessionId: 'session', turnId: 'turn' }))));
+  const turns = buildConversationTranscript(page.items, null, true);
+  expect(turns[3]).toMatchObject({ author: 'system', label: 'Mail', supplemental: true });
+  expect(lastResponseEntryIndex(turns)).toBe(2);
+  expect(currentResponseMessage(turns, true)).toBe(turns[1]);
+  expect(latestUserMessage(turns)).toBe(turns[0]);
+  const beforeOutcome = [turns[0], turns[1], turns[3], turns[2]];
+  expect(currentResponseMessage(beforeOutcome, true)).toBe(turns[1]);
+  expect(latestUserMessage(beforeOutcome)).toBe(turns[0]);
 });
 
 it('projects a compaction as a quiet system event with its recorded epoch', () => {

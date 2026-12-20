@@ -1690,12 +1690,13 @@ internal sealed class ScriptableFakeAgentSession : IAgentSession
     }
 
     public Func<CancellationToken, Task>? WaitForSteerWrite { get; set; }
+    public bool DeclineBeforeSteerWrite { get; set; }
     public SteerDelivery SteerResult { get; set; } = SteerDelivery.Accepted;
     public Func<string, CancellationToken, Task<SteerDelivery>>? SteerHandler { get; set; }
 
     public async Task<SteerDelivery> SteerAsync(string turnCorrelationId, string message, CancellationToken ct, Func<CancellationToken, Task>? beforeWrite = null)
     {
-        if (!SupportsNativeSteer)
+        if (!SupportsNativeSteer || DeclineBeforeSteerWrite)
             return SteerDelivery.Declined;
 
         if (WaitForSteerWrite is { } wait) await wait(ct);

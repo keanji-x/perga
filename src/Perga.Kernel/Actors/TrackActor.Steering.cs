@@ -10,6 +10,199 @@ public sealed partial class TrackActor
     private static readonly TimeSpan SteeringTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SteeringRequestTimeout = TimeSpan.FromSeconds(15);
 
+    private void PokeActiveTurn(ActiveTurnState active)
+    {
+        if (IsShuttingDown) return;
+        ObserveTaskFault(EnqueueAsync(_ =>
+            _scheduler.TryGetActive(active.SessionId, out var current) && ReferenceEquals(current, active)
+                ? PokeSessionCoreAsync(active.SessionId) : Task.CompletedTask));
+    }
+
+    private enum WakeSteerOutcome { Accepted, ProviderDeclined, AdmissionDeclined, Unconfirmed }
+
+    private async Task RunWakeSteeringAsync(ActiveTurnState active, WakeBatch batch, string slot, bool acceptedAtClaim)
+    {
+        var id = active.SessionId;
+        var turnId = active.TurnDto.Id;
+        WakeSteerOutcome? decline = null;
+        try
+        {
+            var prompt = await batch.PreparePromptAsync().ConfigureAwait(false);
+            if (prompt is null) return;
+            var delivery = await AttemptWakeSteeringAsync(active, prompt).ConfigureAwait(false);
+            if (delivery is WakeSteerOutcome.ProviderDeclined or WakeSteerOutcome.AdmissionDeclined)
+            {
+                decline = delivery;
+                return;
+            }
+
+            batch.TurnId = turnId;
+            if (delivery == WakeSteerOutcome.Unconfirmed)
+            {
+                await batch.FailBeforeSettlementAsync(TrackWakeReasons.SteerUnconfirmed).ConfigureAwait(false);
+                await batch.NotifyUpgradeOutcomeAsync(null, "Wake steering unconfirmed.").ConfigureAwait(false);
+                return;
+            }
+
+            // Only retry the idempotent ledger write. The provider has already accepted the prompt.
+            await RetryTransientStoreWriteAsync(() => batch.MarkDoneAsync(TrackWakeReasons.Delivered, turnId)).ConfigureAwait(false);
+
+            try
+            {
+                await EnqueueAsync(async _ =>
+                {
+                    var item = new SessionItemDto(0, id, turnId, "user", JsonHelpers.ToElement(new
+                    {
+                        v = 1, content = prompt, triggerKind = batch.TriggerKind, presentation = batch.Presentation, steered = true
+                    }), NowMs());
+                    var evt = SessionUpdatedEvent(RequireSessionCore(id)) with { CreatedAtMs = item.CreatedAtMs };
+                    await _eventHub.EnsureInitializedFromStoreAsync(_store, CancellationToken.None).ConfigureAwait(false);
+                    await _store.AppendSessionItemsAsync(id, [item], CancellationToken.None, evt).ConfigureAwait(false);
+                    await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, CancellationToken.None).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("Could not record delivered wake for turn {0}: {1}", turnId, ex);
+            }
+            await batch.NotifyUpgradeOutcomeAsync(null, null).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await batch.FailBeforeSettlementAsync(TrackWakeReasons.SteerUnconfirmed).ConfigureAwait(false);
+            await batch.NotifyUpgradeOutcomeAsync(null, ex.Message).ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            await FinishWakeSteeringAsync(active, slot, batch.Rows, decline, acceptedAtClaim).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RetryTransientStoreWriteAsync(Func<Task> write)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await write().ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (attempt < 3 && ex is IOException or TimeoutException or System.Data.Common.DbException)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), _timeProvider, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task RefundWakeClaimAsync(IReadOnlyList<TrackWake> rows)
+    {
+        try
+        {
+            await RetryTransientStoreWriteAsync(() => _store.TrackWakes.ReleaseClaimAsync(rows, CancellationToken.None)).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError("Could not refund wake claims {0}: {1}", string.Join(", ", rows.Select(w => w.Id)), ex);
+            throw;
+        }
+    }
+
+    private async Task FinishWakeSteeringAsync(ActiveTurnState active, string slot, IReadOnlyList<TrackWake> rows,
+        WakeSteerOutcome? decline, bool acceptedAtClaim)
+    {
+        var id = active.SessionId;
+        if (!IsShuttingDown)
+        {
+            try
+            {
+                await EnqueueAsync(async _ =>
+                {
+                    try
+                    {
+                        if (decline is null) return;
+                        await RefundWakeClaimAsync(rows).ConfigureAwait(false);
+                        // Acceptance may have raced the refusal. Preserve its opportunity to retry.
+                        if (decline == WakeSteerOutcome.ProviderDeclined && active.ProviderAccepted == acceptedAtClaim &&
+                            _scheduler.TryGetActive(id, out var current) && ReferenceEquals(current, active))
+                            (active.WakeSteerDeclinedIds ??= []).UnionWith(rows.Select(w => w.Id));
+
+                        if (_track.LeadSessionId is { } lead && !string.Equals(lead, id, StringComparison.Ordinal) &&
+                            rows.Any(w => w.TargetSessionId is null))
+                            await PokeSessionCoreAsync(lead).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await EndSteeringCoreAsync(id, slot, decline == WakeSteerOutcome.AdmissionDeclined).ConfigureAwait(false);
+                    }
+                }).ConfigureAwait(false);
+                return;
+            }
+            catch (ObjectDisposedException) when (_disposed) { }
+        }
+
+        // Shutdown closes the mailbox before the store. Unwritten claims still need a durable refund.
+        if (decline is null) return;
+        try { await RefundWakeClaimAsync(rows).ConfigureAwait(false); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task<WakeSteerOutcome> AttemptWakeSteeringAsync(ActiveTurnState active, string prompt)
+    {
+        var mayHaveWritten = 0;
+        Task AuthorizeWriteAsync(CancellationToken token) => EnqueueAsync(_ =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (!_scheduler.CanWriteWake(active))
+                throw KernelException.Conflict("The target turn is no longer available for wake steering.");
+            Volatile.Write(ref mayHaveWritten, 1);
+            return Task.CompletedTask;
+        }, token);
+
+        try
+        {
+            if (!await EnqueueAsync(_ => Task.FromResult(_scheduler.CanWriteWake(active))).ConfigureAwait(false))
+                return WakeSteerOutcome.AdmissionDeclined;
+
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_actorShutdownCts.Token);
+            deadline.CancelAfter(SteeringTimeout);
+            // A provider can explicitly decline after transport authorization. Only a lost reply is ambiguous.
+            var result = await active.AgentSession.SteerAsync(new TurnInput(prompt, active.TurnDto.Id),
+                deadline.Token, AuthorizeWriteAsync).WaitAsync(deadline.Token).ConfigureAwait(false);
+            return result switch
+            {
+                SteerDelivery.Accepted => WakeSteerOutcome.Accepted,
+                SteerDelivery.Declined => Volatile.Read(ref mayHaveWritten) != 0
+                    ? WakeSteerOutcome.ProviderDeclined : WakeSteerOutcome.AdmissionDeclined,
+                _ => WakeSteerOutcome.Unconfirmed
+            };
+        }
+        catch (Exception)
+        {
+            return Volatile.Read(ref mayHaveWritten) == 0 ? WakeSteerOutcome.AdmissionDeclined : WakeSteerOutcome.Unconfirmed;
+        }
+    }
+
+    private async Task EndSteeringCoreAsync(string sessionId, string slot, bool admissionDeclined = false)
+    {
+        if (!_scheduler.TryGetSteering(sessionId, out var latest) || latest.InputId != slot) return;
+        var poked = _scheduler.EndSteering(sessionId);
+        if (IsShuttingDown) return;
+        // Follow-up scheduling must not change the settled delivery receipt.
+        try
+        {
+            if (HasPendingFlowTaskForSessionCore(sessionId))
+                await _taskCoordinator.ScheduleEligibleTasksCoreAsync(CancellationToken.None).ConfigureAwait(false);
+            // A local failure must not recursively retry itself. Honor intervening pokes and turn settlement.
+            if (!admissionDeclined || poked || !_scheduler.HasActive(sessionId))
+                await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError("Could not schedule work after steering session {0}: {1}", sessionId, ex);
+        }
+    }
+
     private async Task<SteeringResult> RunSteeringAsync(Task? previous, SessionMessage message,
         ActiveTurnState target, bool queued, long startedAt, InteropPrincipal caller, ActiveTurnState? originatingTurn)
     {
@@ -89,9 +282,7 @@ public sealed partial class TrackActor
             }
             finally
             {
-                if (_scheduler.TryGetSteering(message.SessionId, out var latest) && latest.InputId == message.Id)
-                    _scheduler.EndSteering(message.SessionId);
-                await PokeSessionCoreAsync(message.SessionId).ConfigureAwait(false);
+                await EndSteeringCoreAsync(message.SessionId, message.Id).ConfigureAwait(false);
             }
             return ToSteeringResult(message.Id, result.Delivery);
         }, ct);

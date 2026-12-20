@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Perga.AgentKit;
 using Perga.Contracts;
@@ -11,6 +12,106 @@ namespace Perga.Host.IntegrationTests;
 public sealed class SessionSchedulingTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public async Task ShutdownBeforeSteerWriteRefundsCriticalAndNoncriticalClaims()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-wake-shutdown-");
+        try
+        {
+            await using (var host = new PergaHostTestCluster(directory.FullName,
+                configureHostOptions: options => options.ActiveTurnWakeSteerDelay = TimeSpan.Zero))
+            {
+                var (id, lead) = await host.CreateTrackAsync();
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var wakes = host.Services.GetRequiredService<ITrackStore>().TrackWakes;
+                var actor = kernel.Actors.GetOrActivate(id);
+                var running = Signal();
+                var blocked = Signal();
+                host.AgentRuntime.SetTurnHandler((_, _, ct) => Stream(Task.Delay(Timeout.Infinite, ct), running, ct));
+                host.AgentRuntime.BeforeSteerWrite = ct =>
+                {
+                    blocked.TrySetResult();
+                    return Task.Delay(Timeout.Infinite, ct);
+                };
+                await kernel.SendSessionMessageAsync(lead, new("busy", "busy"), new InteropPrincipal.Human(), default);
+                await running.Task.WaitAsync(Deadline);
+                await actor.EnqueueAsync(_ => Task.CompletedTask);
+                foreach (var kind in new[] { "mail", "schedule" })
+                    await wakes.EnqueueAsync(TrackWakeRequests.Prompt(id, kind, null, kind), default);
+                await actor.PokePendingWakesAsync();
+                await blocked.Task.WaitAsync(Deadline);
+                Assert.All(await wakes.ListAsync(id, default), row => Assert.Equal("delivering", row.State));
+                var entered = Signal();
+                var release = Signal();
+                var busy = actor.EnqueueAsync(_ => { entered.SetResult(); return release.Task; });
+                await entered.Task.WaitAsync(Deadline);
+                var queued = actor.EnqueueAsync(_ => Task.CompletedTask);
+                var disposing = kernel.Actors.RemoveAndDisposeAsync(id);
+                release.SetResult();
+                await Task.WhenAll(busy, queued, disposing).WaitAsync(Deadline);
+                Assert.All(await wakes.ListAsync(id, default), row => Assert.Equal(("pending", 0L), (row.State, row.Attempts)));
+            }
+
+            // Inspect the durable state before a fresh host can run boot recovery.
+            await using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(directory.FullName, "perga.db"), Pooling = false, Mode = SqliteOpenMode.ReadOnly
+            }.ToString());
+            await db.OpenAsync();
+            await using var command = db.CreateCommand();
+            command.CommandText = "SELECT count(*) FROM track_wakes WHERE state='pending' AND attempts=0 AND turn_id IS NULL;";
+            Assert.Equal(2L, await command.ExecuteScalarAsync());
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task CrossTrackMailSteersOnceAndSurvivesRestart()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-steered-mail-");
+        try
+        {
+            string target, lead;
+            await using (var host = new PergaHostTestCluster(directory.FullName,
+                configureHostOptions: options => options.ActiveTurnWakeSteerDelay = TimeSpan.Zero))
+            {
+                var (sender, senderLead) = await host.CreateTrackAsync();
+                (target, lead) = await host.CreateTrackAsync();
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var store = host.Services.GetRequiredService<ITrackStore>();
+                var started = Signal();
+                var release = Signal();
+                var steers = new System.Collections.Concurrent.ConcurrentQueue<string>();
+                host.AgentRuntime.SetTurnHandler((_, _, ct) => Stream(release.Task, started, ct));
+                host.AgentRuntime.SetSteerHandler(message => { steers.Enqueue(message); return Task.FromResult(true); });
+                var turn = await kernel.SendSessionMessageAsync(lead, new("busy", "busy"), new InteropPrincipal.Human(), default);
+                try
+                {
+                    await started.Task.WaitAsync(Deadline);
+                    var mail = await kernel.SendMailAsync(sender, senderLead, target, "Review", "Check the diff");
+                    using var timeout = new CancellationTokenSource(Deadline);
+                    while ((await store.ListSessionItemsAsync(lead)).Count(i => i.Kind == "user") < 2)
+                        await Task.Delay(10, timeout.Token);
+                    Assert.Contains(mail.Id, Assert.Single(steers));
+                    var wake = Assert.Single(await store.TrackWakes.ListAsync(target, default));
+                    Assert.Equal(("done", turn.TurnId), (wake.State, wake.TurnId));
+                }
+                finally { release.TrySetResult(); }
+                await kernel.WaitForTrackIdleAsync(target).WaitAsync(Deadline);
+                Assert.Single(steers);
+                Assert.Single(host.AgentRuntime.ExecutedTurns);
+            }
+            await using var restarted = new PergaHostTestCluster(directory.FullName);
+            await restarted.Services.GetRequiredService<IPergaKernel>().WaitForTrackIdleAsync(target).WaitAsync(Deadline);
+            Assert.Empty(restarted.AgentRuntime.ExecutedTurns);
+            var items = await restarted.Services.GetRequiredService<ITrackStore>().ListSessionItemsAsync(lead);
+            var item = Assert.Single(items, i => i.Kind == "user" && i.Payload.TryGetProperty("steered", out _));
+            Assert.Equal("wake", item.Payload.GetProperty("triggerKind").GetString());
+            Assert.Equal("system_mail", item.Payload.GetProperty("presentation").GetString());
+        }
+        finally { directory.Delete(true); }
+    }
 
     [Fact]
     public async Task DrainKeepsWakeAndQueuedMessagePendingUntilResume()
@@ -153,7 +254,7 @@ public sealed class SessionSchedulingTests
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static async IAsyncEnumerable<UnifiedAgentEvent> Stream(Task release, TaskCompletionSource started,
+    internal static async IAsyncEnumerable<UnifiedAgentEvent> Stream(Task release, TaskCompletionSource started,
         [EnumeratorCancellation] CancellationToken ct)
     {
         yield return new UnifiedAgentEvent.TurnAccepted("provider-turn");

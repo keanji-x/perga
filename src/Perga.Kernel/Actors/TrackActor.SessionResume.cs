@@ -504,15 +504,16 @@ public sealed partial class TrackActor
 
     private async Task RunReservedWakeAsync(string sessionId, IReadOnlyList<TrackWake> batch, Guid reservation, CancellationToken ct)
     {
-        var work = new TrackWakeBatchWorkItem(this, sessionId, batch, reservation);
+        var wakes = new WakeBatch(this, batch);
+        var work = new TrackWakeBatchWorkItem(this, sessionId, wakes, reservation);
         try
         {
             await _turnRunner.RunAsync(work, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            await work.FailBeforeSettlementAsync().ConfigureAwait(false);
-            await work.NotifyUpgradeOutcomeAsync(null, ex.Message).ConfigureAwait(false);
+            await wakes.FailBeforeSettlementAsync().ConfigureAwait(false);
+            await wakes.NotifyUpgradeOutcomeAsync(null, ex.Message).ConfigureAwait(false);
             throw;
         }
         finally

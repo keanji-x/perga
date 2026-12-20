@@ -194,6 +194,7 @@ public sealed partial class TrackActor
                         observation.Token.ThrowIfCancellationRequested();
                         active.PromptDispatchStarted = true;
                         active.Control.Phase = ExecutionPhase.Running;
+                        PokeActiveTurn(active);
                         // Enter the adapter before allowing Stop to target this binding.
                         return events.MoveNextAsync();
                     }
@@ -318,6 +319,24 @@ public sealed partial class TrackActor
         public CancellationTokenSource TurnCts { get; } = turnCts;
         public ExecutionControl Control { get; } = new(starting: true);
         public TurnActivity Activity { get; } = new();
+        public HashSet<string>? WakeSteerDeclinedIds { get; set; }
+        public ITimer? WakeSteerTimer { get; set; }
+        public void DisarmWakeSteerTimer()
+        {
+            WakeSteerTimer?.Dispose();
+            WakeSteerTimer = null;
+        }
+
+        public bool CanSteerWake
+        {
+            get
+            {
+                lock (Control.Sync)
+                    return PromptDispatchStarted && Control.Phase == ExecutionPhase.Running &&
+                        !Control.StopRequested && AgentSession.SupportsNativeSteer;
+            }
+        }
+
         public bool PromptDispatchStarted { get; set; }
         public bool CloseRuntimeOnStop { get; set; }
         public long OpenGeneration { get; } = openGeneration;

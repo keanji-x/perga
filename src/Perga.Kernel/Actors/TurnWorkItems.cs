@@ -247,124 +247,108 @@ public sealed partial class TrackActor
         }
     }
 
-    private sealed class TrackWakeBatchWorkItem(TrackActor actor, string sessionId, IReadOnlyList<TrackWake> batch, Guid reservation)
-        : ReservedTurnWorkItem(actor, sessionId, reservation)
+    private sealed class WakeBatch(TrackActor actor, IReadOnlyList<TrackWake> batch)
     {
-        public override string TriggerKind
-        {
-            get
+        public IReadOnlyList<TrackWake> Rows { get; private set; } = batch;
+        private bool Acked { get; set; }
+        public string? TurnId { get; set; }
+        public string TriggerKind => Rows.Count != 1 || TrackWakeRequests.IsSystemUpgradeMail(Rows[0])
+            ? "system" : Rows[0].Kind switch
             {
-                if (DispatchBatch.Count != 1) return "system";
-                if (TrackWakeRequests.IsSystemUpgradeMail(DispatchBatch[0])) return "system";
-                return DispatchBatch[0].Kind switch
-                {
-                    TrackWakeKinds.Schedule => "scheduler",
-                    TrackWakeKinds.Boot => "system",
-                    _ => "wake"
-                };
-            }
-        }
-        protected override string? Presentation
-        {
-            get
-            {
-                if (DispatchBatch.Count != 1) return TrackWakePresentations.System;
-                var payload = _preparedPayloads is { Count: 1 } prepared ? prepared[0] : TrackWakePayload.Parse(DispatchBatch[0].PayloadJson);
-                return payload.Presentation ?? TrackWakePresentations.System;
-            }
-        }
+                TrackWakeKinds.Schedule => "scheduler",
+                TrackWakeKinds.Boot => "system",
+                _ => "wake"
+            };
+        public string Presentation { get; private set; } = TrackWakePresentations.System;
 
-        // A Conflict thrown by PrepareDispatchCoreAsync (for example a provider-open conflict or a paused Worker) still
-        // records a failed turn, so claimed wakes link to it. That runs after the occupancy check has passed; an
-        // occupied session is rejected earlier and records nothing.
-        protected override bool RecordsSetupConflicts => true;
-        private bool _acked;
-        private string? _turnId;
-        private IReadOnlyList<TrackWake>? _preparedBatch;
-        private IReadOnlyList<TrackWakePayload>? _preparedPayloads;
-        private IReadOnlyList<TrackWake> DispatchBatch => _preparedBatch ?? batch;
-
-        // Wakes whose prompt is blank are suppressed. With none left the batch is acknowledged without a turn.
-        public override async Task<string?> PreparePromptAsync(CancellationToken ct)
+        public async Task<string?> PreparePromptAsync()
         {
             var prompts = new List<string>();
             var dispatch = new List<TrackWake>();
-            var payloads = new List<TrackWakePayload>();
-            foreach (var wake in batch)
+            foreach (var wake in Rows)
             {
                 var payload = TrackWakePayload.Parse(wake.PayloadJson);
                 var prompt = payload.Prompt ?? throw new InvalidOperationException($"Track wake '{wake.Id}' has no prompt.");
                 if (string.IsNullOrWhiteSpace(prompt))
-                    await Actor._store.TrackWakes.MarkDroppedAsync([wake], TrackWakeReasons.Canceled, null, CancellationToken.None).ConfigureAwait(false);
+                    await actor._store.TrackWakes.MarkDroppedAsync([wake], TrackWakeReasons.Canceled, null, CancellationToken.None).ConfigureAwait(false);
                 else
                 {
                     prompts.Add(prompt);
                     dispatch.Add(wake);
-                    payloads.Add(payload);
+                    Presentation = dispatch.Count == 1
+                        ? payload.Presentation ?? TrackWakePresentations.System
+                        : TrackWakePresentations.System;
                 }
             }
-            _preparedBatch = dispatch;
-            _preparedPayloads = payloads;
-            if (dispatch.Count == 0)
-            {
-                _acked = true;
-                return null;
-            }
-            return string.Join("\n\n", prompts);
+            Rows = dispatch;
+            Acked = dispatch.Count == 0;
+            return Acked ? null : string.Join("\n\n", prompts);
         }
-        public override async Task OnTurnCreatedAsync(SessionTurnDto turn)
+
+        public async Task MarkDoneAsync(string reason, string turnId)
         {
-            _turnId = turn.Id;
-            await Actor._store.TrackWakes.LinkTurnAsync(DispatchBatch, turn.Id, CancellationToken.None).ConfigureAwait(false);
+            if (Acked) return;
+            await actor._store.TrackWakes.MarkDoneAsync(Rows, reason, turnId, CancellationToken.None).ConfigureAwait(false);
+            Acked = true;
         }
-        public override async Task OnProviderDeliveredAsync(SessionTurnDto turn, UnifiedAgentEvent evt, string? nativeThreadId)
-        {
-            _turnId = turn.Id;
-            if (_acked) return;
-            var reason = evt switch
-            {
-                UnifiedAgentEvent.TurnError => TrackWakeReasons.ConclusiveError,
-                UnifiedAgentEvent.TurnInterrupted => TrackWakeReasons.Interrupted,
-                _ => TrackWakeReasons.Delivered
-            };
-            await Actor._store.TrackWakes.MarkDoneAsync(DispatchBatch, reason, turn.Id, CancellationToken.None).ConfigureAwait(false);
-            _acked = true;
-        }
-        public override async Task OnTurnSettledAsync(TurnSettlement settlement)
-        {
-            _turnId = settlement.TurnId;
-            if (!_acked && (settlement.Interrupted || settlement.Status == "interrupted"))
-            {
-                await Actor._store.TrackWakes.MarkDoneAsync(DispatchBatch, TrackWakeReasons.Interrupted, settlement.TurnId, CancellationToken.None).ConfigureAwait(false);
-                _acked = true;
-            }
-            if (!_acked) await FailBeforeSettlementAsync().ConfigureAwait(false);
-            var turn = await settlement.SettleAsync().ConfigureAwait(false);
-            await NotifyUpgradeOutcomeAsync(turn.Status, turn.ErrorText).ConfigureAwait(false);
-        }
+
         public async Task NotifyUpgradeOutcomeAsync(string? status, string? error)
         {
-            if (Actor._store is not ISystemUpgradeStore upgrades) return;
-            foreach (var wake in DispatchBatch)
+            if (actor._store is not ISystemUpgradeStore upgrades) return;
+            foreach (var wake in Rows)
             {
                 if (!TrackWakeRequests.TryGetSystemUpgradeMailId(wake, out var mailId)) continue;
                 // Once acked, the wake is already 'done' and will never be retried, so a later turn
                 // failure must not leave the receipt stuck in delivery_failed.
-                if (_acked)
+                if (Acked)
                     await upgrades.AcknowledgeUpgradeNotificationAsync(mailId, CancellationToken.None).ConfigureAwait(false);
                 else
                     await upgrades.MarkUpgradeNotificationFailedAsync(mailId, error ?? status ?? "Wake setup failed.", CancellationToken.None).ConfigureAwait(false);
             }
         }
-        public async Task FailBeforeSettlementAsync()
+
+        public async Task FailBeforeSettlementAsync(string? linkReason = null)
         {
-            if (_acked) return;
-            if (_turnId is not null)
-                await Actor._store.TrackWakes.LinkTurnAsync(DispatchBatch, _turnId, CancellationToken.None).ConfigureAwait(false);
-            await Actor._store.TrackWakes.MarkDroppedAsync(DispatchBatch.Where(w => w.Attempts >= 3).ToArray(),
-                "max_attempts_exceeded", _turnId, CancellationToken.None).ConfigureAwait(false);
-            await Actor._store.TrackWakes.MarkDroppedAsync(DispatchBatch.Where(w => !w.IsCritical && w.Attempts < 3).ToArray(),
-                TrackWakeReasons.RuntimeFailed, _turnId, CancellationToken.None).ConfigureAwait(false);
+            if (Acked) return;
+            if (TurnId is not null)
+                await actor._store.TrackWakes.LinkTurnAsync(Rows, TurnId, CancellationToken.None, linkReason).ConfigureAwait(false);
+            await actor._store.TrackWakes.MarkDroppedAsync(Rows.Where(w => w.Attempts >= 3).ToArray(),
+                "max_attempts_exceeded", TurnId, CancellationToken.None).ConfigureAwait(false);
+            await actor._store.TrackWakes.MarkDroppedAsync(Rows.Where(w => !w.IsCritical && w.Attempts < 3).ToArray(),
+                TrackWakeReasons.RuntimeFailed, TurnId, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class TrackWakeBatchWorkItem(TrackActor actor, string sessionId, WakeBatch batch, Guid reservation)
+        : ReservedTurnWorkItem(actor, sessionId, reservation)
+    {
+        public override string TriggerKind => batch.TriggerKind;
+        protected override string Presentation => batch.Presentation;
+        protected override bool RecordsSetupConflicts => true;
+        public override Task<string?> PreparePromptAsync(CancellationToken ct) => batch.PreparePromptAsync();
+
+        public override Task OnTurnCreatedAsync(SessionTurnDto turn)
+        {
+            batch.TurnId = turn.Id;
+            return Actor._store.TrackWakes.LinkTurnAsync(batch.Rows, turn.Id, CancellationToken.None);
+        }
+
+        public override Task OnProviderDeliveredAsync(SessionTurnDto turn, UnifiedAgentEvent evt, string? nativeThreadId) =>
+            batch.MarkDoneAsync(evt switch
+            {
+                UnifiedAgentEvent.TurnError => TrackWakeReasons.ConclusiveError,
+                UnifiedAgentEvent.TurnInterrupted => TrackWakeReasons.Interrupted,
+                _ => TrackWakeReasons.Delivered
+            }, turn.Id);
+
+        public override async Task OnTurnSettledAsync(TurnSettlement settlement)
+        {
+            batch.TurnId = settlement.TurnId;
+            if (settlement.Interrupted || settlement.Status == "interrupted")
+                await batch.MarkDoneAsync(TrackWakeReasons.Interrupted, settlement.TurnId).ConfigureAwait(false);
+            await batch.FailBeforeSettlementAsync().ConfigureAwait(false);
+            var turn = await settlement.SettleAsync().ConfigureAwait(false);
+            await batch.NotifyUpgradeOutcomeAsync(turn.Status, turn.ErrorText).ConfigureAwait(false);
         }
     }
 
