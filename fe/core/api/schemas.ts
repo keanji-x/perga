@@ -209,29 +209,12 @@ export function decodeWireEvent(input: unknown): WireEventDecodeResult {
     if (perga.kind === 'memory-updated') return { status: 'ready', value: { ev: 'memory.updated', data: perga.payload } };
     if (perga.kind === 'delta') {
       const delta: PergaStreamDelta = perga.delta;
-      if (delta.kind === 'session.text_delta') {
-        return { status: 'ready', value: { ev: 'session.text_delta', data: { segment: delta.segment, sessionId: delta.sessionId, turnId: delta.turnId, delta: delta.delta, sequence: delta.sequence, createdAtMs: delta.createdAtMs } } };
+      if (delta.kind !== 'session.tool_progress') {
+        const { kind: ev, sessionId, turnId, segment, sequence, offset, delta: text, createdAtMs } = delta;
+        return { status: 'ready', value: { ev, data: { sessionId, turnId, segment, sequence, offset, delta: text, createdAtMs } } };
       }
-      if (delta.kind === 'session.thinking_delta') {
-        return { status: 'ready', value: { ev: 'session.thinking_delta', data: { segment: delta.segment, sessionId: delta.sessionId, turnId: delta.turnId, delta: delta.delta, createdAtMs: delta.createdAtMs } } };
-      }
-      return {
-        status: 'ready',
-        value: {
-          ev: 'session.tool_progress',
-          data: {
-            segment: delta.segment,
-            sessionId: delta.sessionId,
-            turnId: delta.turnId,
-            phase: delta.phase,
-            callId: delta.callId,
-            name: delta.name,
-            args: delta.args,
-            isError: delta.isError,
-            createdAtMs: delta.createdAtMs,
-          },
-        },
-      };
+      const { kind: ev, ...data } = delta;
+      return { status: 'ready', value: { ev, data } };
     }
     const evt = perga.event;
     switch (evt.kind) {

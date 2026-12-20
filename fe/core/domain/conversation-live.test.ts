@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { sessionActivitySchema } from '../api/perga-v1.js';
 import type { HarnessLiveReplies, HarnessPhaseTag } from './presentation-types.js';
 import {
-  awaitsSettling, conversationLiveOperation, liveReplyTurns, reconcileLiveReplies, replyMayStream,
+  activityReplies, awaitsSettling, conversationLiveOperation, liveReplyTurns, liveToolActivities, reconcileLiveReplies, replyMayStream,
   type LiveReplyCopy, type LiveReplyObservation, type LiveReplyTranscriptRow,
 } from './conversation-live.js';
 
@@ -29,6 +30,26 @@ describe('reconcileLiveReplies', () => {
   it('holds each item of the polled turn and grows its text', () => {
     expect(texts(run(poll('T', { x: 'Hel' }), poll('T', { x: 'Hello', y: 'Second' }))))
       .toEqual(['T/x:Hello', 'T/y:Second']);
+  });
+
+  it('compares the original message positions even when a newer window is shorter', () => {
+    const window = (offset: number, text: string): LiveReplyObservation => ({
+      ...poll('T', {}), reply: { turn_id: 'T', items: [{ item_id: 'X', sequence: 1, offset, text }] },
+    });
+    const old = window(2, 'abcdef');
+    const newer = window(5, 'defgh');
+    const copies = run(old, newer);
+    expect(liveReplyTurns(copies)[0].text).toBe('…\ndefgh');
+    expect(reconcileLiveReplies(copies, old)).toBe(copies);
+    expect(liveReplyTurns(run(old, newer, window(0, '🙂abcdefgh')))[0].text).toBe('🙂abcdefgh');
+  });
+
+  it('never joins disjoint windows or counts the truncation marker as message text', () => {
+    const clipped = { ...poll('T', {}), reply: { turn_id: 'T', items: [{ item_id: 'x', offset: 40, text: 'done' }] } };
+    const copies = run(poll('T', { x: 'start' }), clipped);
+    expect(liveReplyTurns(copies)[0].text).toBe('…\ndone');
+    const full = 'x'.repeat(40) + 'done';
+    expect(liveReplyTurns(reconcileLiveReplies(copies, poll('T', { x: full })))[0].text).toBe(full);
   });
 
   it('never shortens a held text', () => {
@@ -117,6 +138,52 @@ describe('replyMayStream', () => {
   });
 });
 
+it('preserves a complete streamed prefix when a clipped snapshot catches up', () => {
+  const text = 'Important start ' + 'x'.repeat(65536);
+  const snapshot = { turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
+    text: text.slice(-65536), textSegments: [{ sequence: 1, offset: text.length - 65536, length: 65536 }] };
+  const stream = { turnId: 'T', textSegments: [{ sequence: 1, text, offset: 0 }] };
+  expect(activityReplies('T', snapshot, stream)[0].text.startsWith('Important start')).toBe(true);
+});
+
+it('keeps a partial snapshot until it reaches the start of the next span', () => {
+  const snapshot = { turnId: 'T', sequence: 3, reset: false, truncated: false, events: [],
+    text: 'Do NOT', textSegments: [{ sequence: 1, length: 6, offset: 0 }] };
+  const stream = { turnId: 'T', textSegments: [{ sequence: 1, offset: 7, text: 'release.' }] };
+  expect(activityReplies('T', snapshot, stream)).toMatchObject([{ text: 'Do NOT' }]);
+  expect(activityReplies('other', snapshot, stream)).toEqual([]);
+  const newer = { ...snapshot, sequence: 4, text: 'Do NOT ', textSegments: [{ sequence: 1, length: 7, offset: 0 }] };
+  expect(activityReplies('T', newer, stream)).toMatchObject([{ text: 'Do NOT release.' }]);
+});
+
+it('keeps a new streamed message after the last snapshot message without reviving older ones', () => {
+  const snapshot = { turnId: 'T', sequence: 5, reset: false, truncated: true, events: [],
+    text: 'second', textSegments: [{ sequence: 3, length: 6, offset: 2 }] };
+  const stream = { turnId: 'T', textSegments: [
+    { sequence: 1, offset: 0, text: 'first' },
+    { sequence: 5, offset: 0, text: 'third' },
+  ] };
+  expect(activityReplies('T', snapshot, stream).map(item => item.text)).toEqual(['second', 'third']);
+});
+
+it('requires an offset for each snapshot segment', () => {
+  expect(sessionActivitySchema.safeParse({ turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
+    text: 'Do', textSegments: [{ sequence: 1, length: 2 }] }).success).toBe(false);
+});
+
+it('joins a clipped snapshot with a long overlapping stream', () => {
+  const text = 'x'.repeat(65533) + 'Do';
+  const snapshot = sessionActivitySchema.parse({ turnId: 'T', sequence: 2, reset: false, truncated: true, events: [],
+    text, textSegments: [{ sequence: 1, length: text.length, offset: 2 }] });
+  const tail = ' NOT release.' + '!'.repeat(128);
+  const stream = { turnId: 'T', textSegments: [{ sequence: 1, offset: 65536, text: 'o' + tail }] };
+  const [reply] = activityReplies('T', snapshot, stream);
+  expect(reply.text.slice(-tail.length - 2)).toBe('Do' + tail);
+  expect(reply.offset).toBe(2);
+  const copies = run({ ...poll('T', {}), reply: { turn_id: 'T', items: [reply] } });
+  expect(liveReplyTurns(copies)[0].text).toBe('…\n' + text + tail);
+});
+
 describe('conversationLiveOperation', () => {
   it('reads top-level activity through the unified items resource and rejects old live shapes', () => {
     const operation = conversationLiveOperation('card/1');
@@ -145,4 +212,18 @@ it('canonical live copies retire only against the actual thread, turn and item t
     thread_id:'C',turn_id:'T',items:[{item_id:'X',text:'C'}],
   }},atMs:2});
   expect(switched[0].nativeThreadId).toBe('C');expect(switched[0].text).toBe('C');
+});
+
+it('keeps an unsequenced call ID distinct from a numeric segment and skips ambiguous completions', () => {
+  const events = [
+    { sequence: 1, kind: 'session.tool_progress', createdAtMs: 1, payload: { segment: 1, callId: 'x', phase: 'started' } },
+    { sequence: 2, kind: 'session.tool_progress', createdAtMs: 2, payload: { callId: '1', phase: 'completed', output: 'Done' } },
+  ];
+  const tools = liveToolActivities('active', [], 0, events);
+  expect(tools).toMatchObject([{ state: 'running' }, { state: 'done' }]);
+  expect(tools[0].id).not.toBe(tools[1].id);
+
+  const pending = { kind: 'tool_call', itemId: '1', completed: false, outcome: false };
+  const earlier = [{ ...pending, id: 1, turnId: 'one' }, { ...pending, id: 2, turnId: 'two' }];
+  expect(liveToolActivities('active', earlier, 0, events)).toMatchObject([{ state: 'running' }]);
 });

@@ -125,15 +125,18 @@ export function createConversationOwner() {
     }
     for (const listener of listeners) listener();
   };
-  const rememberEntry = (id: string, conversation: Conversation, given: readonly TranscriptEntry[]) => {
+  const rememberEntry = (id: string, conversation: Conversation, given: readonly TranscriptEntry[],
+    observed?: RememberedConversation['boundary'] | null) => {
     if (retiredTracks.has(conversation.trackId)) return;
     conversationTracks.set(id, conversation.trackId);
     const canonical = given.some(isOptimisticConversationTurn) ? given.filter(turn => !isOptimisticConversationTurn(turn)) : given;
     const previous = state.entries[id];
     const summary = previous !== undefined && equalRecord(previous.conversation, conversation) ? previous.conversation : conversation;
     const turns = previous !== undefined && sameTurns(previous.turns, canonical) ? previous.turns : canonical;
-    if (previous?.conversation === summary && previous.turns === turns) return;
-    const entries = put(state.entries, id, { conversation: summary, turns });
+    // List-only updates do not observe history. An explicit null clears an old boundary.
+    const boundary = observed === undefined ? previous?.boundary : observed ?? undefined;
+    if (previous?.conversation === summary && previous.turns === turns && previous.boundary === boundary) return;
+    const entries = put(state.entries, id, { conversation: summary, turns, boundary });
     // Canonical history changes do not invalidate summary/list readers.
     const conversations = previous?.conversation === summary ? state.conversations : Object.values(entries).map(entry => entry.conversation);
     commit({ ...state, entries, conversations });
@@ -161,7 +164,7 @@ export function createConversationOwner() {
     },
     rememberedTurnsOf: id => state.entries[id]?.turns ?? NO_TURNS,
     turnsOf: id => state.entries[id]?.turns ?? NO_TURNS,
-    remember: (conversation, turns) => { rememberEntry(conversation.id, conversation, turns); },
+    remember: (conversation, turns, boundary) => { rememberEntry(conversation.id, conversation, turns, boundary); },
     updateExisting: (id, amend) => {
       const entry = state.entries[id];
       if (entry === undefined) return;

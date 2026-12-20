@@ -24,7 +24,7 @@ import { conversationHistoryQueryOptions, plannerRunQueryOptions } from '../prov
 import { modelCatalogQueryOptions } from '../providers/model-queries.ts';
 import { usePlannerMutations } from '../providers/planner-mutations.ts';
 import { useState } from '../../ui/state/public.ts';
-import { useConversationAcceptedTurn, useConversationCommands, useConversationQueueWriteOut, useConversationRememberedTurns, useRememberedConversations } from './public.tsx';
+import { useConversationAcceptedTurn, useConversationCommands, useConversationQueueWriteOut, useConversationRememberedTurns, useRememberedBoundary, useRememberedConversations } from './public.tsx';
 import { NO_TURNS } from './registry-owner.ts';
 import { useConversationStop } from './stop.ts';
 import { useLiveReplies } from './live-replies.ts';
@@ -107,14 +107,17 @@ export function useConversationStore(
     () => mergeObservedTurns(history.loadedTurns, run.data?.turns, run.data?.lastTurn == null ? null : [run.data.lastTurn]),
     [history.loadedTurns, run.data?.turns, run.data?.lastTurn],
   );
-  const rememberedSource = useConversationRememberedTurns(history.data === undefined && scope !== null ? cardId : null);
+  const fallback = !historyKnown && scope !== null ? cardId : null;
+  const rememberedSource = useConversationRememberedTurns(fallback);
+  const rememberedBoundary = useRememberedBoundary(fallback);
   const rememberedEntries = history.data === undefined ? rememberedSource : null;
   const queueWriteOut = useConversationQueueWriteOut(scope === null ? null : cardId);
   const viewerId = currentUser?.userId ?? null;
   const viewerIsOwner = currentUser?.role === 'owner';
   const historyEntries = useMemo(() => rememberedEntries ?? buildConversationTranscript(displayItems, viewerId, viewerIsOwner),
     [displayItems, rememberedEntries, viewerId, viewerIsOwner]);
-  const items = useMemo(() => nativeDisplayRows(displayItems, historyEntries), [displayItems, historyEntries]);
+  const { items, boundary } = useMemo(() => nativeDisplayRows(displayItems, historyEntries, rememberedBoundary),
+    [displayItems, historyEntries, rememberedBoundary]);
   const serverTurns = useMemo(() => historyEntries.filter(isConversationMessage), [historyEntries]);
   const servedQueue = useMemo(() => run.data === undefined ? EMPTY_PENDING_QUEUE : conversationPendingQueue(run.data), [run.data]);
   const phase = run.data === undefined ? null : conversationRunPhase(run.data);
@@ -236,8 +239,8 @@ export function useConversationStore(
     /* Server rows enter the registry only under the Track that supplied them. */
     if (durableConversation.trackId !== rememberOn) return;
     /* What the reads showed; the registry adds this conversation's confirmed sends back from its outbox. */
-    remember(durableConversation, serverEntries);
-  }, [serverEntries, durableConversation, remember, rememberOn]);
+    remember(durableConversation, serverEntries, historyKnown ? boundary ?? null : undefined);
+  }, [serverEntries, durableConversation, remember, rememberOn, historyKnown, boundary]);
   useEffect(() => {
     /* A `'rows'` route remembers every row it lists; `rememberOn` is compared against
          each row so another Track's row cannot write into this scope. */

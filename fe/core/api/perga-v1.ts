@@ -562,7 +562,9 @@ export const sessionMessageReceiptSchema = z.object({
 export const sessionInteractionResultSchema = z.object({ id: z.string(), kind: z.string() });
 export const sessionActivitySchema = z.object({
   turnId: z.string().nullish(), sequence: z.number(), reset: z.boolean(), text: z.string(), truncated: z.boolean(),
-  textSegments: z.array(z.object({ sequence: z.number().int().positive(), length: z.number().int().positive() })).nullish(),
+  textSegments: z.array(z.object({
+    sequence: z.number().int().positive(), length: z.number().int().positive(), offset: z.number().int().nonnegative(),
+  })).nullish(),
   events: z.array(z.object({ sequence: z.number(), kind: z.string(), payload: z.unknown(), createdAtMs: z.number() })),
 });
 export type SessionActivity = z.infer<typeof sessionActivitySchema>;
@@ -891,49 +893,42 @@ export const pergaTransientEventKindSchema = z.enum([
 export type PergaTransientEventKind = z.infer<typeof pergaTransientEventKindSchema>;
 
 export const sessionTextDeltaPayloadSchema = z.object({
-  segment: z.number().int().positive().optional(),
+  offset: z.number().int().nonnegative(),
+  segment: z.number().int().positive(),
   sessionId: z.string(),
   turnId: z.string(),
   delta: z.string(),
-  sequence: z.number().int().positive().optional(),
+  sequence: z.number().int().positive(),
 });
 export type SessionTextDeltaPayload = z.infer<typeof sessionTextDeltaPayloadSchema>;
 
-export const sessionThinkingDeltaPayloadSchema = z.object({
-  segment: z.number().int().positive().optional(),
-  sessionId: z.string(),
-  turnId: z.string(),
-  delta: z.string(),
-});
+export const sessionThinkingDeltaPayloadSchema = sessionTextDeltaPayloadSchema;
 export type SessionThinkingDeltaPayload = z.infer<typeof sessionThinkingDeltaPayloadSchema>;
 
-export const sessionToolProgressPayloadSchema = z.object({
+/** Tool fields shared by activity snapshots and WebSocket envelopes. */
+export const toolProgressSchema = z.object({
   segment: z.number().int().positive().optional(),
-  sessionId: z.string(),
-  turnId: z.string(),
-  phase: z.enum(['started', 'completed']).or(z.string()),
-  callId: z.string(),
+  phase: z.string(),
+  callId: z.string().min(1),
   name: z.string().nullish(),
   args: z.unknown().nullish(),
+  output: z.string().nullish(),
   isError: z.boolean().nullish(),
+});
+export type ToolProgress = z.infer<typeof toolProgressSchema>;
+
+export const sessionToolProgressPayloadSchema = z.object({
+  ...toolProgressSchema.shape,
+  sequence: z.number().int().positive().optional(),
+  sessionId: z.string(),
+  turnId: z.string(),
 });
 export type SessionToolProgressPayload = z.infer<typeof sessionToolProgressPayloadSchema>;
 
 export type PergaStreamDelta =
-  | Readonly<{ kind: 'session.text_delta'; sessionId: string; turnId: string; delta: string; sequence?: number; segment?: number; createdAtMs: number }>
-  | Readonly<{ kind: 'session.thinking_delta'; sessionId: string; turnId: string; delta: string; segment?: number; createdAtMs: number }>
-  | Readonly<{
-    kind: 'session.tool_progress';
-    segment?: number;
-    sessionId: string;
-    turnId: string;
-    phase: string;
-    callId: string;
-    name: string | null;
-    args: unknown;
-    isError: boolean;
-    createdAtMs: number;
-  }>;
+  | Readonly<{ kind: 'session.text_delta'; createdAtMs: number } & SessionTextDeltaPayload>
+  | Readonly<{ kind: 'session.thinking_delta'; createdAtMs: number } & SessionThinkingDeltaPayload>
+  | Readonly<SessionToolProgressPayload & { kind: 'session.tool_progress'; createdAtMs: number }>;
 
 export type PergaPersistentEvent =
   | Readonly<{ kind: 'area.updated'; eventId: number; areaId: string | null; trackId: string | null; payload: AreaDto; createdAtMs: number }>
@@ -1038,22 +1033,7 @@ export function decodePergaEventEnvelope(input: unknown): PergaEventDecodeResult
   if (kind === 'session.tool_progress') {
     const parsed = sessionToolProgressPayloadSchema.safeParse(payload);
     if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid session.tool_progress payload', cause: parsed.error } };
-    return {
-      status: 'ready',
-      kind: 'delta',
-      delta: {
-        kind: 'session.tool_progress',
-        segment: parsed.data.segment,
-        sessionId: parsed.data.sessionId,
-        turnId: parsed.data.turnId,
-        phase: parsed.data.phase,
-        callId: parsed.data.callId,
-        name: parsed.data.name ?? null,
-        args: parsed.data.args ?? null,
-        isError: parsed.data.isError === true,
-        createdAtMs,
-      },
-    };
+    return { status: 'ready', kind: 'delta', delta: { kind, ...parsed.data, createdAtMs } };
   }
 
   const resolvedId = eventId ?? 0;

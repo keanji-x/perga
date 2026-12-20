@@ -103,7 +103,7 @@ export type HarnessLiveReply = {
 /**
  * The `item.id` its `item/completed` row will carry as `item_uuid`.
  */
-item_id: string, text: string, sequence?: number, };
+item_id: string, text: string, sequence?: number, offset?: number, };
 
 export type HarnessPhaseTag = "pending_thread_start" | "idle" | "issuing_turn" | "compacting" | "issuing_interrupt" | "turn_running" | "turn_completed" | "resumed" | "wedged";
 

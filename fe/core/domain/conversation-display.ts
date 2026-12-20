@@ -230,22 +230,39 @@ function toolEntry(item: ConversationDisplayItem, call: ToolCall, result?: ToolR
   const base = { id: toolEntryId(position), displayPosition: position, atMs: result?.atMs ?? call.atMs,
     ...(turnId === undefined ? {} : { nativeTurn: { threadId, turnId } }),
     observation: { id: position, outcome: false, itemId: call.callId, threadId, turnId, sequence,
-      kind: call.kind, completed: result !== undefined } };
+      beforeGap: item.historyRange !== undefined, kind: call.kind, completed: result !== undefined, pendingTool: result ? undefined : call } };
   if (result && !result.failed && call.question !== null) return { ...base, author: 'agent', text: call.question, origin: 'ask' };
   return { ...base, ...toolActivity(call, result) };
 }
 
-/** Remembered entries cover a reconnect. Raw observations also cover hidden text and pages of late results. */
-export function nativeDisplayRows(items: readonly ConversationDisplayItem[], entries: readonly TranscriptEntry[]) {
+/**
+ * A page of late results can advance the saved prefix without adding a visible entry.
+ * Keep its latest hidden observation alongside the visible rows, even after the run ends.
+ */
+export function nativeDisplayRows(items: readonly ConversationDisplayItem[], entries: readonly TranscriptEntry[], remembered?: TranscriptObservation) {
   const rows = new Map<number, TranscriptObservation>();
-  for (const { observation } of entries) if (observation) rows.set(observation.id, observation);
+  let reset = 0;
+  for (const { observation } of entries) {
+    if (observation?.kind === 'epoch_boundary') {
+      rows.clear();
+      reset = observation.id;
+    } else if (observation) rows.set(observation.id, observation);
+  }
+  if (remembered && remembered.id > reset) rows.set(remembered.id, remembered);
+  let boundary: TranscriptObservation | undefined;
   for (const { source, cursor, turnId, sequence } of items) {
-    if (source.kind === 'entry' && source.observation) rows.set(source.observation.id, source.observation);
+    if (cursor.position <= reset) continue;
+    if (source.kind === 'entry' && source.observation) {
+      const row = source.observation;
+      if (row.sequence !== undefined && !rows.has(row.id)) boundary = row;
+      rows.set(row.id, row);
+    }
     if (source.kind === 'tool_result' && sequence !== undefined) {
-      rows.set(cursor.position, { id: cursor.position, outcome: false, turnId, sequence, itemId: null, completed: true });
+      boundary = { id: cursor.position, outcome: false, turnId, sequence, itemId: null, completed: true };
+      rows.set(boundary.id, boundary);
     }
   }
-  return [...rows.values()];
+  return { items: [...rows.values()], boundary };
 }
 
 export function buildConversationTranscript(
@@ -263,6 +280,7 @@ export function buildConversationTranscript(
       label: source.statusLabel ?? SYSTEM_PRESENTATION_LABELS[source.presentation], text: source.text,
       atMs: source.created_at_ms, displayPosition: cursor.position,
       ...(source.quiet === true ? { quiet: true } : {}),
+      ...(source.resetsContext ? { observation: { id: cursor.position, kind: 'epoch_boundary', completed: true, itemId: null, outcome: false } } : {}),
       ...(turnId === undefined ? {} : { sessionTurnId: turnId }) }];
     const authorId = source.author.user_id;
     const authoredByViewer = authorId === viewerId || (viewerIsOwner && authorId === DEPLOYMENT_OWNER_USER_ID);

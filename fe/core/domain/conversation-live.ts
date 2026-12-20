@@ -7,7 +7,9 @@
 import type { ConversationLiveReplies, HarnessLiveReplies, HarnessLiveReply, HarnessPhaseTag } from './presentation-types.js';
 import { sessionItemsPageDtoSchema, type SessionActivity } from '../api/perga-v1.js';
 import type { ApiOperation } from '../api/types.js';
-import type { ConversationTurn } from './conversation.js';
+import type { ConversationActivity, ConversationTurn, TranscriptObservation } from './conversation.js';
+import { toolActivity, toolCall, toolEntryId, toolResult } from './conversation-tool.js';
+import { toolProgressKey, workerToolActivity, type WorkerTool } from './worker-session.js';
 
 /** How often the open conversation asks for streamed text while a reply may be streaming. */
 export const LIVE_REPLY_POLL_MS = 300;
@@ -17,32 +19,53 @@ export function replyMayStream(phase: HarnessPhaseTag | null): boolean {
   return phase === 'issuing_turn' || phase === 'turn_running' || phase === 'issuing_interrupt';
 }
 
-type TextSnapshot = { text: string; textSegments?: readonly { sequence: number; length: number }[] | null; truncated?: boolean };
-type StreamedText = TextSnapshot & { parts?: readonly { sequence: number; delta: string; segment?: number }[] };
+export type StreamedText = Readonly<{
+  turnId: string;
+  textSegments: readonly Readonly<{ sequence: number; offset: number; text: string }>[];
+}>;
 
-/** Server spans and WS deltas use the sequence of the first event of the message.
- * Keep the snapshot prefix even after its events have left the recent-event window. */
+/** Compare positions in the original message, before adding any truncation marker. */
+function endOf(reply: Pick<HarnessLiveReply, 'text' | 'offset'>): number {
+  return (reply.offset ?? 0) + reply.text.length;
+}
+
+/** A sequence identifies the message. Offsets identify the parts of that message we actually have. */
 export function activityReplies(turnId: string, activity: SessionActivity | null | undefined, stream?: StreamedText): HarnessLiveReply[] {
-  const snapshot = activity ?? stream;
-  if (!snapshot) return [];
-  const items: HarnessLiveReply[] = [];
-  const append = (text: string, sequence?: number) => {
-    const previous = items.at(-1);
-    if (previous && previous.sequence === sequence) previous.text += text;
-    else items.push({ item_id: sequence === undefined ? `ws-${turnId}` : `ws-${turnId}-${sequence}`, text, sequence });
+  const snapshot = activity?.turnId === turnId ? activity : null;
+  if (snapshot?.text && !snapshot.textSegments) return [{ item_id: `ws-${turnId}`, text: snapshot.text }];
+
+  const items = new Map<number, HarnessLiveReply & { offset: number }>();
+  const add = (sequence: number, offset: number, text: string) => {
+    items.set(sequence, { item_id: `ws-${turnId}-${sequence}`, sequence, offset, text });
   };
-  if (snapshot.textSegments != null) {
-    let offset = 0;
-    for (const { length, sequence } of snapshot.textSegments) {
-      append(snapshot.text.slice(offset, offset + length), sequence);
-      offset += length;
+  if (snapshot?.textSegments) {
+    let cursor = 0;
+    for (const { sequence, offset, length } of snapshot.textSegments) {
+      add(sequence, offset, snapshot.text.slice(cursor, cursor + length));
+      cursor += length;
     }
-  } else if (snapshot.text !== '') append(snapshot.text);
-  if (snapshot.truncated && items.length) items[0].text = `…\n${items[0].text}`;
-  if (activity) for (const part of stream?.parts ?? []) {
-    if (part.sequence > activity.sequence) append(part.delta, part.segment);
   }
-  return items;
+  if (stream?.turnId === turnId) {
+    // Task events can advance the snapshot counter between reserving a segment and publishing its text.
+    const lastMessage = snapshot?.textSegments?.at(-1)?.sequence ?? 0;
+    for (const { sequence, offset, text } of stream.textSegments) {
+      const item = items.get(sequence);
+      if (!item) {
+        // Don't revive messages outside the retained snapshot or display a suffix across a gap.
+        if (sequence > lastMessage && offset === 0) add(sequence, offset, text);
+        continue;
+      }
+      const end = endOf(item);
+      if (offset > end || offset + text.length < item.offset) continue;
+      // Even a fully caught-up snapshot may have clipped a prefix we already received.
+      if (offset < item.offset) {
+        item.text = text.slice(0, item.offset - offset) + item.text;
+        item.offset = offset;
+      }
+      if (offset + text.length > end) item.text += text.slice(end - offset);
+    }
+  }
+  return [...items.values()];
 }
 
 export function conversationLiveOperation(cardId: string): ApiOperation<ConversationLiveReplies> {
@@ -67,13 +90,62 @@ export function storedThrough(items: readonly LiveReplyTranscriptRow[], turnId: 
   return items.reduce((last, item) => item.turnId === turnId ? Math.max(last, item.sequence ?? 0) : last, 0);
 }
 
+/** Fill a pending history row in place, or show a new call until its start is stored. */
+export function liveToolActivities(
+  turnId: string, items: readonly TranscriptObservation[], through: number,
+  events: SessionActivity['events'], streamed: readonly WorkerTool[] = [],
+): ConversationActivity[] {
+  const stored = new Map(items.filter(item => item.turnId === turnId && item.kind === 'tool_call')
+    .map(item => [item.sequence ?? item.itemId, item]));
+  // Without segments only the stream has start order. Polling can see completions out of order.
+  const firstStored = streamed.findIndex(tool => stored.has(toolProgressKey(tool)));
+  const pagedOut = new Set(firstStored > 0 ? streamed.slice(0, firstStored).map(toolProgressKey) : []);
+  const activities: ConversationActivity[] = [];
+  for (const [key, tool] of workerToolActivity(events, streamed)) {
+    let row = stored.get(key);
+    const done = tool.phase === 'completed';
+    // A start in this turn always supplies its segment on completion. An unsequenced
+    // result can belong to an earlier turn, even after a retry reuses the call ID.
+    if (done && tool.segment === undefined) {
+      const calls = items.filter(item => item.kind === 'tool_call' && item.itemId === tool.callId
+        && (item.turnId !== turnId || item.sequence === undefined));
+      const sameTurn = calls.filter(item => item.turnId === turnId);
+      const open = (sameTurn.length ? sameTurn : calls).filter(item => !item.completed);
+      if (calls.length && open.length !== 1) continue;
+      row = open[0];
+      if (row?.beforeGap && row.turnId !== turnId) continue;
+    }
+    if (row && (row.completed || !done)) continue;
+    if (!row && tool.segment !== undefined && tool.segment <= through) continue;
+    if (!row && tool.segment === undefined && done && pagedOut.has(key)) continue;
+    const call = row?.pendingTool ?? toolCall(tool.name ?? 'tool', tool.args);
+    const result = done ? toolResult(tool.output, tool.isError) : undefined;
+    activities.push({ id: row ? toolEntryId(row.id) : `live-tool-${turnId}-${tool.segment ?? 'call'}-${tool.callId}`,
+      atMs: tool.atMs, activitySequence: tool.segment, ...toolActivity(call, result) });
+  }
+  return activities;
+}
+
+/** A new turn can replace the stream before history replaces the old tool starts.
+ * Only keep completions that still update an open stored row, never append old activity. */
+export function retainToolUpdates(
+  items: readonly TranscriptObservation[], previous: readonly ConversationActivity[], current: readonly ConversationActivity[],
+): readonly ConversationActivity[] {
+  if (!previous.length) return current;
+  const open = new Set(items.filter(row => row.kind === 'tool_call' && !row.completed).map(row => toolEntryId(row.id)));
+  for (const activity of current) open.delete(activity.id);
+  const kept = previous.filter(activity => activity.state !== 'running' && open.has(activity.id));
+  return kept.length ? [...kept, ...current] : current;
+}
+
 /** The client's copy of one streamed reply, item `itemId` of turn `turnId`. */
 export type LiveReplyCopy = Readonly<{
   sequence?: number;
   turnId: string;
   nativeThreadId:string|null;
   itemId: string;
-  /** The longest text any poll has reported; always a prefix of the stored text. */
+  /** The retained window in the original message, in UTF-16 code units. */
+  offset?: number;
   text: string;
   /** When the client first saw it; nothing has stored a time for it yet. */
   atMs: number;
@@ -103,7 +175,7 @@ export type LiveReplyObservation =
  * T is retired at the first of: (a) X's `item/completed` row is in the transcript; (b) the
  * transcript's newest page comes from a read that started after a non-streaming phase was seen;
  * (c) a poll or confirmed run names a turn other than T. A poll outside a known active turn is ignored. A poll that omits X does not retire it, and no poll
- * shortens a held text.
+ * moves the end of a held reply backwards.
  */
 export function reconcileLiveReplies(
   copies: readonly LiveReplyCopy[], observation: LiveReplyObservation,
@@ -161,12 +233,14 @@ function withPoll(
     const index = next.findIndex((copy) => copy.itemId === item.item_id);
     const held = next[index];
     if (held === undefined) {
-      next.push({ turnId, nativeThreadId, itemId: item.item_id, text: item.text, sequence: item.sequence, atMs, settledAt: null });
-      changed = true;
-    } else if (item.text.length > held.text.length) {
-      next[index] = { ...held, text: item.text };
-      changed = true;
+      next.push({ turnId, nativeThreadId, itemId: item.item_id, text: item.text, offset: item.offset, sequence: item.sequence, atMs, settledAt: null });
+    } else {
+      // Prefer the furthest end, then the most complete prefix at that position.
+      const advance = endOf(item) - endOf(held);
+      if (advance < 0 || (advance === 0 && item.text.length <= held.text.length)) continue;
+      next[index] = { ...held, text: item.text, offset: item.offset };
     }
+    changed = true;
   }
   return changed ? next : active;
 }
@@ -180,7 +254,7 @@ function storedItemIds(items: readonly LiveReplyTranscriptRow[]): ReadonlySet<st
 export function liveReplyTurns(copies: readonly LiveReplyCopy[]): readonly ConversationTurn[] {
   return copies.flatMap((copy) => {
     /* Trimmed as the stored reply is, so the text does not move when the row replaces it. */
-    const text = copy.text.trim();
+    const text = (copy.offset ? `…\n${copy.text}` : copy.text).trim();
     return text === '' ? [] : [{ id: copy.nativeThreadId === null ? `live-${copy.turnId}-${copy.itemId}` : `live-native:${encodeURIComponent(JSON.stringify([copy.nativeThreadId,copy.turnId,copy.itemId]))}`, author: 'agent' as const, text, atMs: copy.atMs,
       ...(copy.sequence === undefined ? {} : { activitySequence: copy.sequence }),
       ...(copy.nativeThreadId === null ? {} : { nativeTurn: { threadId: copy.nativeThreadId, turnId: copy.turnId } }),
