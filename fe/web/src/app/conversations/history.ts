@@ -59,15 +59,19 @@ export function observedWindow<Upper extends TranscriptPosition>(page: Conversat
 
 type BeforePosition = Extract<TranscriptPosition, { kind: 'before' }>;
 
+// An explicit before cursor connects pages even when the underlying IDs are sparse.
+function coversBefore(older: ObservedWindow | undefined, cursor: ConversationCursor): boolean {
+  return older !== undefined && ((older.rows.at(-1)?.cursor.position ?? 0) >= cursor.position
+    || (older.coverage.upper.kind === 'before' && older.coverage.upper.cursor.position === cursor.position));
+}
+
 export function earlierReadingPosition(data: History | undefined): BeforePosition | undefined {
   if (data === undefined) return undefined;
   const windows = [data.latest, ...data.retained];
   for (const [index, window] of windows.entries()) {
     const { lower } = window.coverage;
     if (lower.kind === 'start') return undefined;
-    const next = windows[index + 1];
-    if (next === undefined || ((next.rows.at(-1)?.cursor.position ?? 0) < lower.cursor.position
-      && !(next.coverage.upper.kind === 'before' && next.coverage.upper.cursor.position === lower.cursor.position))) return { kind: 'before', cursor: lower.cursor };
+    if (!coversBefore(windows[index + 1], lower.cursor)) return { kind: 'before', cursor: lower.cursor };
   }
   return undefined;
 }
@@ -75,11 +79,17 @@ export function earlierReadingPosition(data: History | undefined): BeforePositio
 function rowsOfWindows(windows: readonly ObservedWindow[]): Row[] {
   const rows = new Map<number, Row>();
   const covered: ObservedWindow['coverage'][] = [];
-  for (const window of windows) {
+  let historyRange = 0;
+  for (const [index, window] of windows.entries()) {
     for (const row of window.rows) {
-      if (!rows.has(row.cursor.position) && !covered.some(({ lower, upper }) =>
-        (lower.kind === 'start' || row.cursor.position >= lower.cursor.position) && (upper.kind === 'latest' || row.cursor.position < upper.cursor.position))) rows.set(row.cursor.position, row);
+      const position = row.cursor.position;
+      if (rows.has(position) || covered.some(({ lower, upper }) =>
+        (lower.kind === 'start' || position >= lower.cursor.position) && (upper.kind === 'latest' || position < upper.cursor.position))) continue;
+      const tool = row.source.kind === 'tool_call' || row.source.kind === 'tool_result';
+      rows.set(position, tool && historyRange > 0 ? { ...row, historyRange } : row);
     }
+    const { lower } = window.coverage;
+    if (lower.kind === 'from' && !coversBefore(windows[index + 1], lower.cursor)) historyRange++;
     covered.push(window.coverage);
   }
   return [...rows.values()].sort((a, b) => a.cursor.position - b.cursor.position);
@@ -163,8 +173,7 @@ function compactWindows(windows: readonly ObservedWindow[]): ObservedWindow[] {
     const previous = compacted.at(-1);
     const lower = previous?.coverage.lower;
     if (previous !== undefined && lower?.kind === 'from' && window.coverage.lower.kind === 'from'
-      && ((window.rows.at(-1)?.cursor.position ?? 0) >= lower.cursor.position
-        || (window.coverage.upper.kind === 'before' && window.coverage.upper.cursor.position === lower.cursor.position))) {
+      && coversBefore(window, lower.cursor)) {
       const mergedTurns = mergePageTurns([previous, window]);
       compacted[compacted.length - 1] = { rows: rowsOfWindows([previous, window]),
         page: previous.page,

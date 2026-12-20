@@ -177,6 +177,57 @@ it('associates a runtime result only with a unique unresolved call', () => {
     .toMatchObject([{ state: 'failed' }, { state: 'done' }]);
 });
 
+it('matches repeated runtime calls in transcript order across pages, never backwards', () => {
+  const page = (items: unknown[]) => conversationItemsOperation('session', null).responseSchema.parse(pergaPage(items)).items;
+  const older = page([
+    item(1, 'tool_result', { callId: 'x', output: 'Orphan' }, null),
+    item(2, 'tool_call', { callId: 'x', name: 'read' }, null),
+    item(3, 'tool_result', { callId: 'x', output: 'Denied', isError: true }, null),
+  ]);
+  const newer = page([
+    item(4, 'tool_call', { callId: 'x', name: 'retry' }, null),
+    item(5, 'tool_result', { callId: 'x', output: 'Success' }, null),
+  ]);
+  const entries = buildConversationTranscript([...newer, ...older], null);
+  expect(entries).toMatchObject([{ state: 'failed', detail: 'Denied' }, { state: 'done', content: 'Output\nSuccess' }]);
+  expect(entries[0].id).not.toBe(entries[1].id);
+});
+
+it('allows a late completion recorded in a later turn only for one open call', () => {
+  const call = item(1, 'tool_call', { callId: 'x' });
+  const other = item(2, 'tool_call', { callId: 'x' }, 'other');
+  const result = item(3, 'tool_result', { callId: 'x', output: 'Late', isError: true }, 'later');
+  const read = (rows: unknown[]) => buildConversationTranscript(
+    conversationItemsOperation('session', null).responseSchema.parse(pergaPage(rows)).items, null);
+  expect(read([call, result])).toMatchObject([{ state: 'failed', detail: 'Late' }]);
+  expect(read([call, other, result])).toMatchObject([{ state: 'running' }, { state: 'running' }]);
+  expect(read([call, other, { ...result, turnId: 'other' }])).toMatchObject([{ state: 'running' }, { state: 'failed' }]);
+});
+
+it('does not pair a late result across a context reset or without a call ID', () => {
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    item(1, 'tool_call', { callId: 'x' }),
+    item(2, 'epoch_boundary', { reason: 'reset_context', epoch: 2 }, null),
+    item(3, 'tool_result', { callId: 'x' }, 'new'),
+    item(4, 'tool_call', { callId: '' }, 'new'),
+    item(5, 'tool_result', { callId: '' }, 'new'),
+  ]));
+  expect(buildConversationTranscript(page.items, null)).toMatchObject([
+    { state: 'running' }, { text: 'Context reset · Epoch 2' }, { state: 'running' },
+  ]);
+});
+
+it('bounds tool inputs and results in the cached pages before a match is available', () => {
+  const large = 'x'.repeat(256 * 1024);
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    item(1, 'tool_call', { callId: 'x', name: 'test', args: { text: large } }),
+    item(2, 'tool_result', { callId: 'y', isError: true, output: { message: large } }),
+    item(3, 'tool_result', { callId: 'z', isError: true, output: 'Access denied\n' + large }),
+  ]));
+  for (const row of page.items) expect(JSON.stringify(row).length).toBeLessThan(34_000);
+  expect(page.items[2].source).toMatchObject({ detail: 'Access denied' });
+});
+
 it('projects active-turn failures only when their persisted outcome is missing', () => {
   const activeTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 2, triggerKind: 'user',
     status: 'interrupted', errorText: 'Stopped', startedAtMs: 1, completedAtMs: 9 };
@@ -277,4 +328,21 @@ it('preserves persisted turn metadata and user turn ids without adding nativeTur
   expect(entries[0]?.nativeTurn).toBeUndefined();
   expect(entries[1]).toMatchObject({ author: 'agent', text: 'Reply 1', nativeTurn: { turnId: 'trn_1' } });
   expect(entries[2]).toMatchObject({ author: 'human', text: 'Second', sessionTurnId: 'trn_2' });
+});
+
+it.each([
+  { input: 'x'.repeat(40_000), output: 'Write failed\nPath denied', expected: 'Error\nWrite failed\nPath denied', isError: true },
+  { input: 'run tests', output: 'Write failed\n' + 'y'.repeat(40_000), expected: 'Error\nWrite failed', isError: true },
+  { input: 'x'.repeat(40_000), output: 'Saved', expected: 'Output\nSaved', isError: false },
+])('keeps both sides of a long tool disclosure ($expected)', ({ input, output, expected, isError }) => {
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    item(1, 'tool_call', { callId: 'x', args: input }),
+    item(2, 'tool_result', { callId: 'x', output, isError }),
+  ]));
+  const [entry] = buildConversationTranscript(page.items, null);
+  if (entry.author !== 'activity') throw new Error('Expected tool activity');
+  expect(entry.detail).toBe(isError ? 'Write failed' : null);
+  expect(entry.content).toContain(expected);
+  expect(entry.content).toContain('Input\n' + input.slice(0, 9));
+  expect(entry.content?.length).toBeLessThan(33_000);
 });
