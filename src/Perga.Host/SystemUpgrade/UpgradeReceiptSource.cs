@@ -8,6 +8,9 @@ namespace Perga.Host.SystemUpgrade;
 
 public sealed class UpgradeReceiptSource(PergaHostOptions options) : ISystemUpgradeReceiptSource
 {
+    internal static bool IsJobId(string? id) =>
+        id is not null && System.Text.RegularExpressions.Regex.IsMatch(id, @"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z");
+
     public async Task<SystemUpgradeReceipt?> ReadAsync(CancellationToken ct)
     {
         if (options.InstallationRoot is null)
@@ -28,7 +31,7 @@ public sealed class UpgradeReceiptSource(PergaHostOptions options) : ISystemUpgr
             throw new InvalidOperationException("Input must be a regular file.");
         var receipt = JsonSerializer.Deserialize<SystemUpgradeReceipt>(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false),
             new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? throw KernelException.InvalidArgument("Invalid upgrade receipt.");
-        if (!System.Text.RegularExpressions.Regex.IsMatch(receipt.JobId ?? "", @"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z") ||
+        if (!IsJobId(receipt.JobId) ||
             receipt.Status is not ("succeeded" or "rolled-back" or "failed" or "recovery-required") ||
             receipt.Changed is null || receipt.Changed.Any(c => c is not ("host" or "web" or "templates" or "termBridge")) ||
             !double.IsFinite(receipt.FinishedAt) || receipt.FinishedAt <= 0)
