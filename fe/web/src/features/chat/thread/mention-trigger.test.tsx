@@ -143,6 +143,21 @@ function field(): HTMLElement {
   return screen.getByRole('combobox', { name: 'Message' });
 }
 
+it('restores the same inline Track token when switching between drafts', () => {
+  const saved = 'Review @`[Notes](perga://track/trk_release)` now';
+  function Draft({ text }: { text: string }) {
+    const trigger = useMentionTrigger(() => Promise.resolve([]));
+    return <ChatComposer onSend={vi.fn()} mentionTrigger={trigger} draft={{ text, onChange: vi.fn() }} />;
+  }
+  const view = render(<Draft text={saved} />);
+  expect(field().textContent).toBe('Review Notes now');
+  view.rerender(<Draft text="Unrelated" />);
+  expect(field().textContent).toBe('Unrelated');
+  view.rerender(<Draft text={saved} />);
+  expect(field().querySelector('[data-nc-composer-token]')?.getAttribute('data-nc-composer-token'))
+    .toBe('@`[Notes](perga://track/trk_release)`');
+});
+
 describe('the @ menu in the real composer', () => {
   /* jsdom has no layout; Astryx scrolls the highlighted row into view on every arrow key. */
   const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');

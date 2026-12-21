@@ -61,7 +61,6 @@ import { ConversationSwitcherSheet } from '../../features/chat/dock/conversation
 import { ChatList } from '../../features/chat/list/public.tsx';
 import { RenameConversationDialog } from '../../features/chat/rename-dialog.tsx';
 import { ContextRing } from '../../features/chat/thread/context-ring.tsx';
-import { useMentionTrigger } from '../../features/chat/thread/mention-trigger.tsx';
 import { ModelPill,PermissionModePill } from '../../features/chat/thread/model-pill.tsx';
 import {
   MobileConversationMetaBar,
@@ -93,7 +92,7 @@ useConversationRefs,
 type ConversationDraftId
 } from '../conversations/public.tsx';
 import { createTrackWorkspaceFilesPort } from '../providers/directory.ts';
-import { useMentionSearch } from '../providers/mentions.ts';
+import { useAreaMentionTrigger } from '../providers/mentions.ts';
 import { useTrackFileMentionSearch } from '../providers/file-mention-search.ts';
 import { useReadReceipt,useReadReceipts,useViewReadReceipt } from '../providers/read-receipts.tsx';
 import { trackDetailQueryOptions } from '../providers/track-queries.ts';
@@ -195,8 +194,8 @@ export function useConversationPane(
   const memoryAreaId = source.planner?.memoryAreaId === undefined
     ? source.planner?.areaId ?? null : source.planner.memoryAreaId;
   const fileSearch = useTrackFileMentionSearch(transport, unauthorized, scope?.id ?? source.scopeId);
-  const mentionTrigger = useMentionTrigger(useMentionSearch(transport, unauthorized,
-    plannerRow?.areaId ?? null, source.scopeId, undefined, memoryAreaId, fileSearch), memoryAreaId !== false, fileSearch);
+  const mentionTrigger = useAreaMentionTrigger(transport, unauthorized,
+    plannerRow?.areaId ?? null, source.scopeId, memoryAreaId, fileSearch);
   const renderMemoryMention = useCallback<MemoryMentionRenderer>((scope, pill) => {
     if (memoryAreaId === false) return pill;
     if (scope === 'global') return <Link to={pathFor({ name: 'memory' })}>{pill}</Link>;

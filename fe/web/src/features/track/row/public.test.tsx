@@ -205,7 +205,7 @@ it('offers Share track after Mark as unread while Pin globally remains first', a
     onSetAreaPinned={vi.fn()} onMarkUnread={vi.fn()} onShare={onShare} />);
   await userEvent.click(screen.getByRole('button', { name: 'Actions for track Open track' }));
   expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual([
-    'Pin globally', 'Pin within area', 'Mark as unread', 'Share track',
+    'Pin globally', 'Pin within area', 'Mark as unread', 'Share track', 'Copy',
   ]);
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Share track' }));
   expect(onShare).toHaveBeenCalledWith('w1', expect.objectContaining({ kind: 'anchor' }));

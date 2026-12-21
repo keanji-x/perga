@@ -7,7 +7,7 @@ import { Icon } from '../../../ui/icon/public.tsx';
 
 import { useMemo, useRef } from 'react';
 
-import { fileMentionQueryStart, mentionQueryOf, type MentionKind, type MentionSearch, type MentionSuggestion } from '../../../../../core/domain/mentions.ts';
+import { fileMentionQueryStart, mentionQueryOf, sentMentionParts, type MentionKind, type MentionSearch, type MentionSuggestion } from '../../../../../core/domain/mentions.ts';
 import styles from './mention-trigger.module.css';
 
 /** Group headings follow the order of the returned suggestions. */
@@ -156,6 +156,8 @@ export function mentionTrigger(source: MentionSource, filesEnabled = false): Com
   return {
     character: '@',
     menuLabel: 'Mention',
+    restore: text => sentMentionParts(text).map(part =>
+      part.trackId && part.label ? { value: part.text, label: part.label } : part.text),
     queryStart: filesEnabled ? fileMentionQueryStart : undefined,
     requiresSelection: filesEnabled ? query => mentionQueryOf(query).kind === 'file' : undefined,
     cancel: source.cancel,

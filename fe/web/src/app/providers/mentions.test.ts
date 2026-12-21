@@ -1,3 +1,4 @@
+import { fixtureTrack } from '../router/session-contract-fixture.ts';
 import { expect,it,vi } from 'vitest';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
@@ -28,4 +29,21 @@ it('queries only Memory for a Memory prefix and keeps Area and Global suggestion
   const sharedSearch = mentionSearchOf({ send }, unauthorized, 'area', null, undefined, false);
   expect(await sharedSearch('memory:', signal)).toEqual([]);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the selected Track ID in the message even when a namesake is outside the first eight results', async () => {
+  const ids = ['trk_11111111111111111111111111111111', 'trk_22222222222222222222222222222222'];
+  const tracks = [fixtureTrack(ids[0], { title: 'Release notes' }),
+    ...Array.from({ length: 8 }, (_, n) => fixtureTrack('other' + n)),
+    fixtureTrack(ids[1], { title: 'Release notes' })];
+  const transport: ApiTransportPort = { send: () => Promise.resolve({ status: 200, statusText: 'OK', body: tracks }) };
+  const search = mentionSearchOf(transport, createUnauthorizedChannel({ enqueue: task => task() }), 'daily-area', null);
+  const signal = new AbortController().signal;
+  const [first] = await search('/', signal);
+  const [second] = await search('/' + ids[1], signal);
+  expect(first.insert).toContain('perga://track/' + ids[0]);
+  expect(second.insert).toContain('perga://track/' + ids[1]);
+  expect(first.chip).not.toEqual(second.chip);
+  expect(first.detail).not.toEqual(second.detail);
+  expect((await search('/release', signal)).map(t => t.insert)).toEqual([first.insert, second.insert]);
 });

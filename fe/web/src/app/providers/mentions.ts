@@ -1,10 +1,17 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { memoryMentionsOperation } from '../../../../core/domain/memory.ts';
-import { memoryMentionSuggestion,mentionQueryOf,templateMentionSuggestions,type MentionSearch,type MentionSuggestion } from '../../../../core/domain/mentions.ts';
-import { tracksInAreaOperation,trackTemplatesOperation,type TrackTemplate } from '../../../../core/domain/track.ts';
+import {
+  memoryMentionSuggestion, mentionQueryOf, templateMentionSuggestions, TRACK_DRAG_TYPE,
+  trackMentionSuggestion, transferredTrackMention, type MentionSearch, type MentionSuggestion,
+} from '../../../../core/domain/mentions.ts';
+import { formatCompactAge } from '../../../../core/domain/relative-time.ts';
+import { tracksInAreaOperation, trackTemplatesOperation, type Track, type TrackTemplate } from '../../../../core/domain/track.ts';
+import { mentionToken, useMentionTrigger } from '../../features/chat/thread/mention-trigger.tsx';
+import { queryKeys } from './query-keys.ts';
 import { runOperation } from './query-operation.ts';
 
 /** `trackId` is the track the message is written in, or `null` before there is one. */
@@ -30,17 +37,7 @@ export function mentionSearchOf(
               tracks
                 .filter((t) => t.id !== trackId && `${t.title} ${t.id}`.toLocaleLowerCase().includes(needle))
                 .slice(0, 8)
-                .map((t): MentionSuggestion => {
-                  const label = t.title.trim() !== '' ? t.title : t.id;
-                  return {
-                    id: `track:${t.id}`,
-                    kind: 'track',
-                    label,
-                    detail: t.cwd ?? null,
-                    chip: label,
-                    insert: `@\`/~${encodeURIComponent(areaId)}/${encodeURIComponent(label)}/report.md\``,
-                  };
-                })),
+                .map(track => trackMentionSuggestion(track, tracks, formatCompactAge(track.updatedAtMs, Date.now())))),
         );
       }
       if (query.kind === null || query.kind === 'template') {
@@ -63,14 +60,30 @@ export function mentionSearchOf(
   };
 }
 
-export function useMentionSearch(
+export function useAreaMentionTrigger(
   transport: ApiTransportPort, unauthorized: UnauthorizedChannel, areaId: string | null, trackId: string | null,
-  onTemplates?: (templates: readonly TrackTemplate[]) => void,
-  memoryAreaId: string | null | false = areaId,
-  fileSearch?: MentionSearch,
-): MentionSearch {
-  return useMemo(
-    () => mentionSearchOf(transport, unauthorized, areaId, trackId, onTemplates, memoryAreaId, fileSearch),
-    [transport, unauthorized, areaId, trackId, onTemplates, memoryAreaId, fileSearch],
-  );
+  memoryAreaId: string | null | false, fileSearch?: MentionSearch,
+) {
+  const client = useQueryClient();
+  const search = mentionSearchOf(transport, unauthorized, areaId, trackId, undefined, memoryAreaId, fileSearch);
+  const trigger = useMentionTrigger(search, memoryAreaId !== false, fileSearch);
+  return useMemo(() => {
+    if (trigger === undefined || areaId === null) return trigger;
+    return {
+      ...trigger,
+      transfer: {
+        type: TRACK_DRAG_TYPE,
+        replacesQuery(text: string) {
+          const query = mentionQueryOf(text);
+          return text === '' || (query.kind === 'track' && query.text === '');
+        },
+        resolve(text: string) {
+          // The shell already loads each Area. Resolve synchronously so a late reply cannot edit another draft.
+          const tracks = client.getQueryData<Track[]>(queryKeys.tracksInArea(areaId));
+          const match = tracks && transferredTrackMention(text, tracks, trackId);
+          return match ? mentionToken(match) : null;
+        },
+      },
+    };
+  }, [trigger, areaId, trackId, client]);
 }

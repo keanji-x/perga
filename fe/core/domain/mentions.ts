@@ -1,7 +1,8 @@
 // Mention candidates: ranked Area report references and plugin catalog documentation.
 // Report addresses come from the server; plugin reference text is built from catalog metadata.
 
-import type { TrackTemplate } from './track.js';
+import { parseReportLink, trackReportLinkUrl } from './report.js';
+import { trackDisplayTitle, type TrackTemplate } from './track.js';
 import { parseMemoryMentionAddress, type MemoryMention } from './memory.js';
 
 import type { ApiAbortSignal } from '../api/types.js';
@@ -71,8 +72,53 @@ export function fileMentionQueryStart(prefix: string, continued: boolean): numbe
   return -1;
 }
 
+export const TRACK_DRAG_TYPE = 'application/x-perga-track';
+
+type MentionTrack = Readonly<{ id: string; title: string; cwd: string }>;
+
+function trackLabel(track: MentionTrack) {
+  return trackDisplayTitle(track.title).replace(/\s+/g, ' ');
+}
+
+/** Check for namesakes across the Area before filtering or limiting the menu. */
+export function trackMentionSuggestion(track: MentionTrack, area: readonly MentionTrack[], age?: string): MentionSuggestion {
+  const label = trackLabel(track);
+  const namesakes = area.filter(other => other.id !== track.id && trackLabel(other) === label);
+  const duplicate = namesakes.length > 0;
+  const prefix = (id: string) => id.replace(/^trk_/, '').slice(0, 8);
+  const shortId = namesakes.some(other => prefix(other.id) === prefix(track.id)) ? track.id : prefix(track.id);
+  const chip = duplicate ? `${label} · ${shortId}` : label;
+  // Keep a title snapshot inside the existing mention syntax, even for titles containing backticks.
+  const fence = '`'.repeat(1 + (chip.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0));
+  return {
+    id: `track:${track.id}`, kind: 'track', label, chip,
+    detail: duplicate ? [shortId, age].filter(Boolean).join(' · ') : track.cwd,
+    insert: `@${fence}[${chip}](${trackReportLinkUrl(track.id)})${fence}`,
+  };
+}
+
+/** Only whole canonical links and exact IDs from this Area are eligible for implicit insertion. */
+export function transferredTrackMention(text: string, area: readonly MentionTrack[], currentId: string | null): MentionSuggestion | null {
+  const value = text.trim();
+  const id = parseReportLink(value)?.trackId ?? value;
+  if (id === currentId || (value !== id && value !== trackReportLinkUrl(id))) return null;
+  const track = area.find(candidate => candidate.id === id);
+  return track === undefined ? null : trackMentionSuggestion(track, area);
+}
+
 /** A persisted message keeps the server address, not the composer's transient chip metadata. */
-export type SentMentionPart = Readonly<{ text: string; label: string | null; memoryScope?: MemoryMention['scope'] }>;
+export type SentMentionPart = Readonly<{
+  text: string; label: string | null; memoryScope?: MemoryMention['scope']; trackId?: string;
+}>;
+
+function parseTrackMention(address: string) {
+  const match = /^\[(.+)\]\(([^()\s]+)\)$/.exec(address);
+  if (match === null) return null;
+  const target = parseReportLink(match[2]);
+  if (target === null || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(target.trackId)
+    || trackReportLinkUrl(target.trackId) !== match[2]) return null;
+  return { trackId: target.trackId, label: match[1] };
+}
 
 function memoryLabel({ scope, key }: Pick<MemoryMention, 'scope' | 'key'>): string {
   const title = scope === 'area' ? 'Area' : 'Global';
@@ -124,13 +170,14 @@ function parseMentionParts(text: string, onMention?: (address: string) => void):
     let address = text.slice(start, closing.index);
     if (address.startsWith(' ') && address.endsWith(' ')) address = address.slice(1, -1);
     const memory = parseMemoryMentionAddress(address);
-    const label = memory === null ? sentMentionLabel(address) : memoryLabel(memory);
+    const track = parseTrackMention(address);
+    const label = track?.label ?? (memory === null ? sentMentionLabel(address) : memoryLabel(memory));
     if (label === null) continue;
     onMention?.(address);
     openings.lastIndex = fences.lastIndex;
     if (opening.index > end) parts.push({ text: text.slice(end, opening.index), label: null });
     end = fences.lastIndex;
-    parts.push({ text: text.slice(opening.index, end), label, ...(memory === null ? {} : { memoryScope: memory.scope }) });
+    parts.push({ text: text.slice(opening.index, end), label, ...(track === null ? {} : { trackId: track.trackId }), ...(memory === null ? {} : { memoryScope: memory.scope }) });
   }
   if (end < text.length) parts.push({ text: text.slice(end), label: null });
   return parts;

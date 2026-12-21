@@ -14,6 +14,14 @@ export type ComposerOption = Readonly<{
 export type ComposerTrigger = Readonly<{
   character: string;
   menuLabel: string;
+  /** Resolve a whole paste or a custom drag payload in the current scope. */
+  transfer?: Readonly<{
+    type: string;
+    resolve: (text: string) => ComposerToken | null;
+    replacesQuery: (query: string) => boolean;
+  }>;
+  /** Recover inline tokens when an external draft replaces the editor contents. */
+  restore?: (text: string) => readonly (string | ComposerToken)[];
   /** Start of a query spanning multiple words, or -1 to use the ordinary word rule. */
   queryStart?: (prefix: string, continued: boolean) => number;
   /** Keep Enter inside an active query until it matches a choice or the menu is dismissed. */

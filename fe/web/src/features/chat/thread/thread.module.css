@@ -244,6 +244,25 @@
     vertical-align: top;
   }
 
+  button.mentionToken {
+    gap: var(--space-1);
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--surface-chip);
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button.mentionToken > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  button.mentionToken:hover > span { text-decoration: underline; }
+
   .mentionToken > a {
     display: inline-flex;
     align-items: center;
