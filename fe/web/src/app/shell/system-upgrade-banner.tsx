@@ -11,6 +11,7 @@ import styles from './system-upgrade-banner.module.css';
 export type SystemUpgradeVariant = 'sidebar' | 'collapsed' | 'floating';
 
 function headlineFor(state: SystemUpgradeState, receiptStatus: string | null): string {
+  if (receiptStatus === 'recovery-required') return 'Upgrade recovery required';
   if (receiptStatus === 'rolled-back') return 'Upgrade rolled back';
   if (receiptStatus === 'failed') return 'Upgrade failed';
   if (state.draining || state.info?.upgradeProgress) return 'Upgrading';
@@ -30,9 +31,9 @@ export function SystemUpgradeBanner({ state, connected, onRefresh, onDismiss, va
   if (!state) return null;
   const progress = state.info?.upgradeProgress;
   const active = state.draining || Boolean(progress);
-  const receipt = !active && state.receipt?.jobId !== state.dismissedReceipt ? state.receipt : null;
+  const receipt = !progress && state.receipt?.jobId !== state.dismissedReceipt ? state.receipt : null;
   if (!active && !state.webRefreshAvailable && !receipt) return null;
-  const tone = receipt?.status === 'rolled-back' || receipt?.status === 'failed'
+  const tone = receipt?.status === 'rolled-back' || receipt?.status === 'failed' || receipt?.status === 'recovery-required'
     ? 'error' : active ? 'warning' : 'accent';
   const headline = headlineFor(state, receipt?.status ?? null);
   const hasActions = state.webRefreshAvailable || receipt !== null;
@@ -44,11 +45,11 @@ export function SystemUpgradeBanner({ state, connected, onRefresh, onDismiss, va
         <span className={styles.title}>{headline}</span>
       </div>
       <div className={styles.messages} role="status">
-        {state.draining && <p>Upgrade draining · {state.activeDispatches} active dispatches</p>}
-        {state.draining && !connected && <p>Reconnecting during upgrade…</p>}
-        {!state.draining && progress && (
-          <p>{upgradePhaseLabel(progress, { connected, activeDispatches: state.activeDispatches })}</p>
-        )}
+        {progress ? <p>{upgradePhaseLabel(progress, { connected, draining: state.draining, activeDispatches: state.activeDispatches })}</p>
+          : state.draining && <>
+            <p>Upgrade draining · {state.activeDispatches} active dispatches</p>
+            {!connected && <p>Reconnecting during upgrade…</p>}
+          </>}
         {state.webRefreshAvailable && <p>A web update is available. Your unsent text stays here until you refresh.</p>}
         {receipt && <p>{upgradeReceiptSummary(receipt)}</p>}
       </div>

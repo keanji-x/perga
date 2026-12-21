@@ -560,6 +560,9 @@ public sealed class SystemUpgradeTests
             var activating = (await Info(host)).UpgradeProgress;
             Assert.Equal(new SystemUpgradeProgress("job-42", "activating", null, "reload"), activating);
 
+            await File.WriteAllTextAsync(statePath, """{"jobId":"job-42","phase":"restoring-database"}""");
+            Assert.Equal("restoring-database", (await Info(host)).UpgradeProgress?.Phase);
+
             foreach (var terminal in new[] { "succeeded", "failed", "rolled-back", "recovery-required", "unknown" })
             {
                 await File.WriteAllTextAsync(statePath,
@@ -582,6 +585,33 @@ public sealed class SystemUpgradeTests
                 """{"jobId":"job-42","phase":"staging","newReleaseId":"v1.2.0","mode":"restart"}""");
             File.Delete(statePath);
             File.CreateSymbolicLink(statePath, target);
+            Assert.Null((await Info(host)).UpgradeProgress);
+            File.Delete(statePath);
+            Directory.CreateDirectory(statePath);
+            Assert.Null((await Info(host)).UpgradeProgress);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SystemInfoIgnoresStaleProgressOnlyForAMatchingTerminalReceipt()
+    {
+        var root = CreateManagedRelease();
+        try
+        {
+            var runtime = Directory.CreateDirectory(Path.Combine(root.FullName, "runtime"));
+            var resultPath = Path.Combine(runtime.FullName, "upgrade-result.json");
+            await using var host = ReleaseHost(new ReleaseClient(), root);
+            await File.WriteAllTextAsync(Path.Combine(runtime.FullName, "upgrade-state.json"),
+                """{"jobId":"job-42","phase":"staging"}""");
+            var receipt = new SystemUpgradeReceipt("job-42", "old", null, "failed", "download failed", null, null, 1234, []);
+            await File.WriteAllTextAsync(resultPath, JsonSerializer.Serialize(receipt with { JobId = "previous" }));
+            Assert.Equal("job-42", (await Info(host)).UpgradeProgress?.JobId);
+            await File.WriteAllTextAsync(resultPath, JsonSerializer.Serialize(receipt with { Status = "unknown" }));
+            Assert.Equal("job-42", (await Info(host)).UpgradeProgress?.JobId);
+
+            // The controller can be interrupted after writing the receipt but before replacing the state.
+            await File.WriteAllTextAsync(resultPath, JsonSerializer.Serialize(receipt));
             Assert.Null((await Info(host)).UpgradeProgress);
         }
         finally { root.Delete(true); }

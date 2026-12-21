@@ -145,5 +145,9 @@ describe('system upgrade store', () => {
       .toBe('Reconnecting during upgrade…');
     expect(upgradePhaseLabel({ jobId: 'j', phase: 'rolling-back', newReleaseId: 'v1.2.0', mode: 'restart' }))
       .toBe('Rolling back upgrade…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'prepared', newReleaseId: 'v1.2.0', mode: 'restart' }, { draining: true }))
+      .toBe('Draining active dispatches before restart…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'restoring-database', newReleaseId: null, mode: 'restart' }))
+      .toBe('Restoring database backup…');
   });
 });

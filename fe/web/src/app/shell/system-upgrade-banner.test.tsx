@@ -59,3 +59,20 @@ it('shows active staging upgrade progress in the banner before draining begins',
   expect(screen.queryByText(/Previous failure/)).toBeNull();
   expect(screen.getByRole('status').textContent).toContain('Downloading and verifying v1.2.0…');
 });
+it('shows the recovery receipt even if the Host is still draining after a failed rollback', () => {
+  const store = new SystemUpgradeStore();
+  store.acceptInfo({ releaseId: 'r1', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+    schemaVersion: 11, draining: true, activeDispatches: 0,
+    upgradeProgress: { jobId: 'rollback', phase: 'rolling-back', newReleaseId: 'r2', mode: 'restart' } });
+  const banner = () => <SystemUpgradeBanner state={store.read()} connected onRefresh={vi.fn()} onDismiss={vi.fn()} />;
+  const view = render(banner());
+  expect(screen.getByRole('status').textContent).toContain('Rolling back upgrade…');
+  store.acceptStatus({ draining: true, activeDispatches: 0, receipt: {
+    jobId: 'rollback', oldReleaseId: 'r1', newReleaseId: 'r2', status: 'recovery-required',
+    error: 'Update failed', rollbackError: 'Cannot restart Host', notifyTrackId: null, finishedAt: 10, changed: ['host'],
+  } });
+  view.rerender(banner());
+  expect(screen.getByText('Upgrade recovery required')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('Cannot restart Host');
+  expect(screen.getByRole('button', { name: 'Dismiss upgrade receipt' })).toBeTruthy();
+});

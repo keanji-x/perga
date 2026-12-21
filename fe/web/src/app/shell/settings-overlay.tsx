@@ -17,6 +17,7 @@ import { PlannersPane } from '../../features/settings/planners.tsx';
 import {
   AboutPane, AppearancePane,
   SettingsSurface, ShortcutsPane,
+  type QueuedUpdate,
   type ThemeMode as SettingsThemeMode,
 } from '../../features/settings/public.tsx';
 import { Dialog } from '../../ui/dialog/public.tsx';
@@ -130,15 +131,25 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   const connected = useConnectionStatus()?.connected ?? true;
   const [pending, setPending] = useState<'check' | 'apply' | null>(null);
   const [result, setResult] = useState<SystemReleaseCheckResponse | null>(null);
-  const [queued, setQueued] = useState<Readonly<{ jobId: string; tag: string }> | null>(null);
+  const [queued, setQueued] = useState<QueuedUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const receipt = system?.receipt;
+  const progress = system?.info?.upgradeProgress;
+  const installed = system?.info?.releaseId;
+  const draining = system?.draining;
   useEffect(() => {
-    if (queued === null || receipt?.jobId !== queued.jobId) return;
-    setQueued(null);
-    if (receipt.status === 'succeeded') setResult(null);
-  }, [queued, receipt, setQueued, setResult]);
+    if (queued && receipt?.jobId === queued.jobId) {
+      setQueued(null);
+      if (receipt.status === 'succeeded') setResult(null);
+    } else if (!progress && !draining && result?.updateAvailable && installed === result.latestTag) {
+      // A different tab or the CLI may have installed this release.
+      setResult(null);
+      setQueued(null);
+    } else if (queued && !queued.started && (draining || (progress?.jobId === queued.jobId && progress.phase !== 'queued'))) {
+      setQueued({ ...queued, started: true });
+    }
+  }, [queued, receipt, progress, draining, installed, result, setQueued, setResult]);
 
   async function check() {
     setPending('check');
@@ -159,7 +170,7 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
     setError(null);
     try {
       const { jobId } = await runOperation(transport, applySystemReleaseOperation({ tag, restartTermBridge }), unauthorized);
-      setQueued({ jobId, tag });
+      setQueued({ jobId, tag, started: false });
       void queryClient.invalidateQueries({ queryKey: queryKeys.systemInfo() });
     } catch (failure) {
       setError(readErrorText(failure, 'Could not confirm that the update was queued.'));

@@ -12,7 +12,28 @@ internal sealed class UpgradeProgressSource(PergaHostOptions options)
         if (options.InstallationRoot is null)
             return null;
 
-        var path = Path.Combine(options.InstallationRoot, "runtime", "upgrade-state.json");
+        var runtime = Path.Combine(options.InstallationRoot, "runtime");
+        var raw = await ReadSnapshotAsync<SystemUpgradeProgress>(Path.Combine(runtime, "upgrade-state.json"), ct);
+        if (raw is null || !UpgradeReceiptSource.IsJobId(raw.JobId))
+            return null;
+        if (raw.Phase is not ("queued" or "staging" or "prepared" or "draining" or "stopping-host"
+            or "activating" or "rolling-back" or "draining-rollback" or "restoring-database"))
+            return null;
+
+        // finish() writes the receipt first. An interruption can leave the old active phase on disk.
+        var receipt = await ReadSnapshotAsync<SystemUpgradeReceipt>(Path.Combine(runtime, "upgrade-result.json"), ct);
+        if (receipt?.JobId == raw.JobId && UpgradeReceiptSource.IsValid(receipt))
+            return null;
+
+        return raw with
+        {
+            NewReleaseId = ReleaseManifest.IsReleaseId(raw.NewReleaseId) ? raw.NewReleaseId : null,
+            Mode = raw.Mode is "reload" or "restart" ? raw.Mode : null
+        };
+    }
+
+    private static async Task<T?> ReadSnapshotAsync<T>(string path, CancellationToken ct) where T : class
+    {
         try
         {
             // The controller atomically replaces this file. Bound the read on the same open handle.
@@ -23,20 +44,10 @@ internal sealed class UpgradeProgressSource(PergaHostOptions options)
 
             var bytes = new byte[length];
             await stream.ReadExactlyAsync(bytes, ct).ConfigureAwait(false);
-            var raw = JsonSerializer.Deserialize<SystemUpgradeProgress>(bytes, JsonSerializerOptions.Web);
-            if (raw is null || !UpgradeReceiptSource.IsJobId(raw.JobId))
-                return null;
-            if (raw.Phase is not ("queued" or "staging" or "prepared" or "draining"
-                or "stopping-host" or "activating" or "rolling-back" or "draining-rollback"))
-                return null;
-
-            return raw with
-            {
-                NewReleaseId = ReleaseManifest.IsReleaseId(raw.NewReleaseId) ? raw.NewReleaseId : null,
-                Mode = raw.Mode is "reload" or "restart" ? raw.Mode : null
-            };
+            return JsonSerializer.Deserialize<T>(bytes, JsonSerializerOptions.Web);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or PlatformNotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+            or ArgumentException or PlatformNotSupportedException)
         {
             // Progress is optional. Health checks must work even if it is unavailable.
             return null;

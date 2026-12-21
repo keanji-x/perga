@@ -84,11 +84,13 @@ export function AppearancePane({ themeMode, onThemeModeChange }: Readonly<{
   );
 }
 
+export type QueuedUpdate = Readonly<{ jobId: string; tag: string; started: boolean }>;
+
 type ReleaseUpdates = Readonly<{
   checking: boolean;
   applying: boolean;
   result: SystemReleaseCheckResponse | null;
-  queued: Readonly<{ jobId: string; tag: string }> | null;
+  queued: QueuedUpdate | null;
   error: string | null;
   connected: boolean;
   onCheck: () => void;
@@ -154,27 +156,25 @@ function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseU
   const draining = system?.draining ?? false;
   const activeProgress = system?.info?.upgradeProgress ?? null;
   const inProgress = queued !== null || activeProgress !== null || draining;
+  const recoveryRequired = draining && !activeProgress && !queued && system?.receipt?.status === 'recovery-required';
   const busy = checking || applying || inProgress;
   const checkLabel = result === null ? 'Check for updates' : 'Check again';
   const notes = result?.body?.trim();
 
   let status = 'Checks GitHub Releases only when you click.';
-  if (inProgress && !connected) {
+  if (recoveryRequired) {
+    status = 'Upgrade recovery required. See the latest upgrade receipt.';
+  } else if (inProgress && !connected) {
     status = 'Reconnecting during upgrade…';
-  } else if (draining) {
-    status = activeProgress?.phase === 'draining-rollback'
-      ? upgradePhaseLabel(activeProgress, { connected, activeDispatches: system?.activeDispatches })
-      : system?.activeDispatches
-        ? `Draining active dispatches (${system.activeDispatches})…`
-        : 'Draining active dispatches before restart…';
-  } else if (activeProgress !== null) {
+  } else if (draining || activeProgress !== null) {
     status = upgradePhaseLabel(activeProgress, {
-      connected,
+      draining,
       activeDispatches: system?.activeDispatches,
-      fallbackTag: queued !== null && activeProgress.jobId === queued.jobId ? queued.tag : null,
+      fallbackTag: queued !== null && activeProgress?.jobId === queued.jobId ? queued.tag : null,
     });
   } else if (queued !== null) {
-    status = `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
+    status = queued.started ? `Finalizing update to ${queued.tag}…`
+      : `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
   } else if (checking) {
     status = 'Checking for updates…';
   } else if (applying) {
@@ -217,7 +217,7 @@ function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseU
     <SettingsSection title="Updates">
       <SettingsList>
         <SettingRow title="Release updates" description={<span className={styles.releaseStatus} role="status">
-          {busy && <ActivityIndicator state="working" />}
+          {busy && !recoveryRequired && <ActivityIndicator state="working" />}
           <span>{status}</span>
         </span>}
           control={controls} />

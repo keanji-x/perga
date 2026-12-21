@@ -168,7 +168,7 @@ describe('Settings About updates', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pull & update' }));
     expect(updates.onApply.mock.calls).toEqual([['v1.1.0', false]]);
     expect(screen.queryByRole('button', { name: 'Confirm update' })).toBeNull();
-    view.rerender(<AboutPane updates={{ ...updates, queued: { jobId: 'job-1', tag: 'v1.1.0' } }} />);
+    view.rerender(<AboutPane updates={{ ...updates, queued: { jobId: 'job-1', tag: 'v1.1.0', started: false } }} />);
     expect(statuses()).toContain('Update to v1.1.0 queued. Follow progress in the upgrade banner.');
     expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
   });
@@ -239,10 +239,27 @@ describe('Settings About updates', () => {
     expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
 
     view.rerender(<AboutPane
+      system={{ ...baseSystem, draining: true, info: { ...info, draining: true,
+        upgradeProgress: { ...info.upgradeProgress, phase: 'stopping-host' } } }}
+      updates={{ ...updatesFor(null), connected: true, onRefresh }}
+    />);
+    expect(statuses()).toContain('Stopping Host for v1.1.0…');
+
+    view.rerender(<AboutPane
       system={{ ...baseSystem, info }}
       updates={{ ...updatesFor(release), connected: false, onRefresh }}
     />);
     expect(statuses()).toContain('Reconnecting during upgrade…');
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, draining: true, receipt: {
+        jobId: 'job-1', oldReleaseId: 'v1.0.0', newReleaseId: 'v1.1.0', status: 'recovery-required',
+        error: 'Update failed', rollbackError: 'Cannot restart Host', notifyTrackId: null, finishedAt: 10, changed: ['host'],
+      } }}
+      updates={updatesFor(null)}
+    />);
+    expect(statuses()).toContain('Upgrade recovery required. See the latest upgrade receipt.');
+    expect(updatesRegion.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeNull();
 
     view.rerender(<AboutPane
       system={{ ...baseSystem, webRefreshAvailable: true }}

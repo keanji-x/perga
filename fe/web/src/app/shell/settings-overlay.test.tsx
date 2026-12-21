@@ -101,7 +101,7 @@ function renderReleaseSettings() {
         error: null, rollbackError: null, notifyTrackId: null, finishedAt, changed: ['web'] },
     }));
   };
-  return { check, receiveReceipt };
+  return { check, receiveReceipt, getStore: () => store };
 }
 
 describe('settingsSectionForPath', () => {
@@ -159,6 +159,35 @@ describe('Settings overlay', () => {
 });
 
 describe('Settings About release updates', () => {
+  const info = {
+    releaseId: 'v1.0.0', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+    schemaVersion: 11, draining: false, activeDispatches: 0,
+  };
+  it('does not revert to queued when progress ends before the receipt arrives', async () => {
+    const { getStore, receiveReceipt } = renderReleaseSettings();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+    await screen.findByText(/Update to v1.1.0 queued/);
+    act(() => getStore().acceptInfo({ ...info, upgradeProgress: {
+      jobId: 'job-1', phase: 'staging', newReleaseId: null, mode: null,
+    } }));
+    expect(screen.getByText('Downloading and verifying v1.1.0…')).toBeTruthy();
+    act(() => getStore().acceptInfo({ ...info, upgradeProgress: null }));
+    expect(screen.getByText('Finalizing update to v1.1.0…')).toBeTruthy();
+    receiveReceipt('job-1', 'failed', 201);
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+  });
+
+  it('clears an obsolete update offer when another client installs the checked release', async () => {
+    const { getStore } = renderReleaseSettings();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await screen.findByRole('button', { name: 'Pull & update' });
+    act(() => getStore().acceptInfo(info));
+    act(() => getStore().acceptInfo({ ...info, releaseId: release.latestTag, webBuildId: 'w2' }));
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+  });
+
   it.each(['failed', 'succeeded'])('reconciles a matching %s receipt after an unrelated receipt', async (status) => {
     const { receiveReceipt } = renderReleaseSettings();
     await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));

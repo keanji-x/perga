@@ -232,7 +232,7 @@ public static class PergaHostServiceCollectionExtensions
             http.Timeout = TimeSpan.FromSeconds(15);
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.TryAddSingleton<ISystemUpgradeReceiptSource, UpgradeReceiptSource>();
-        services.AddSingleton<UpgradeProgressSource>();
+        services.TryAddSingleton<UpgradeProgressSource>();
 
         services.TryAddSingleton(sp =>
         {
