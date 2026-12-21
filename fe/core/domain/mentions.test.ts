@@ -6,8 +6,46 @@ mentionQueryOf,
 memoryMentionSuggestion,
 selectedReadyTemplateId,
 sentMentionParts,
-templateMentionSuggestions
+templateMentionSuggestions,
+trackMentionSuggestion,
+transferredTrackMention,
 } from './mentions.js';
+
+describe('Track mentions', () => {
+  const track = { id: 'trk_36c327928f4a4b8e9e6bd67e611c2b14', title: '[Release] `v2`', cwd: '/demo' };
+  const link = `perga://track/${track.id}`;
+
+  it('round trips a readable title through a rename and does not confuse an embedded mention with a template', () => {
+    const original = { ...track, title: 'Use @`template:release`\n[notes]' };
+    const pick = trackMentionSuggestion(original, [original]);
+    const renamed = trackMentionSuggestion(track, [track]);
+    expect(extractTemplateMentions(pick.insert)).toEqual([]);
+    expect(sentMentionParts(`${pick.insert} then ${renamed.insert}`)).toEqual([
+      { label: 'Use @`template:release` [notes]', trackId: track.id, text: pick.insert },
+      { label: null, text: ' then ' },
+      { label: track.title, trackId: track.id, text: renamed.insert },
+    ]);
+  });
+
+  it('only converts an exact link or ID of a known, different Track', () => {
+    const pick = trackMentionSuggestion(track, [track]);
+    for (const text of [track.id, link, ` ${link}\n`]) {
+      expect(transferredTrackMention(text, [track], null)).toEqual(pick);
+      expect(transferredTrackMention(text, [track], track.id)).toBeNull();
+    }
+    for (const text of [track.id.slice(0, 8), 'trk_missing', link + '#intro', link + '?copy', 'See ' + link, track.title]) {
+      expect(transferredTrackMention(text, [track], null)).toBeNull();
+    }
+    expect(transferredTrackMention(link, [], null)).toBeNull();
+  });
+
+  it('leaves other link kinds, invalid addresses and block targets literal', () => {
+    for (const target of ['https://example.org', 'perga://track/%2e%2e', 'perga://track/..', link + '#intro']) {
+      const text = `@\`[Notes](${target})\``;
+      expect(sentMentionParts(text)).toEqual([{ text, label: null }]);
+    }
+  });
+});
 
 describe('mentionQueryOf', () => {
   it.each([

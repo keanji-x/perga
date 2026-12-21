@@ -1,4 +1,6 @@
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
+import { TRACK_DRAG_TYPE } from '../../../../../core/domain/mentions.ts';
+import { trackReportLinkUrl } from '../../../../../core/domain/report.ts';
 import { TrackTitle } from '../title/public.tsx';
 // The one track row, rendered by the sidebar rail and Today. It stays under `features/track` because it reads track predicates, which `ui/` may not.
 
@@ -104,6 +106,11 @@ export function TrackRow(props: TrackRowProps) {
   const renderButton = (dismiss?: () => void) => (
     <button
       ref={rowRef}
+      draggable={variant === 'rail'}
+      onDragStart={variant === 'rail' ? event => {
+        event.dataTransfer.effectAllowed = 'copy';
+        event.dataTransfer.setData(TRACK_DRAG_TYPE, trackReportLinkUrl(track.id));
+      } : undefined}
       type="button"
       data-nc-role="row"
       className={[

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, type ClipboardEvent, type CS
 import { createPortal } from 'react-dom';
 import { useState } from '../state/public.ts';
 import { isImeKeyEvent } from '../utils/public.ts';
-import { atEnd, editorSelection, placeCaret, readDraft, replaceSelection, type ComposerToken } from './editor.ts';
+import { atEnd, dropRange, editorSelection, placeCaret, readDraft, replaceSelection, TOKEN_GAP, type ComposerToken } from './editor.ts';
 import { PastedText } from './pasted-text.tsx';
 import { ComposerSuggestions } from './suggestions.tsx';
 import { groupOptions, queryAtCaret, type ComposerOption, type ComposerTrigger, type TriggerQuery } from './trigger.ts';
@@ -10,7 +10,6 @@ import styles from './composer.module.css';
 
 const NO_TRIGGERS = Object.freeze([] as ComposerTrigger[]);
 const LONG_PASTE_LENGTH = 200;
-const TOKEN_GAP = '\u00a0';
 
 type Query = Readonly<{ text: string; character: string }>;
 type DismissedWord = Readonly<{ character: string; node: Node; offset: number }>;
@@ -22,6 +21,15 @@ function makeToken(document: Document, token: ComposerToken) {
   chip.dataset.ncComposerToken = token.value;
   chip.className = styles.token;
   chip.title = token.value;
+  return chip;
+}
+
+function labeledToken(doc: Document, token: ComposerToken) {
+  const chip = makeToken(doc, token);
+  const label = doc.createElement('span');
+  label.className = styles.tokenLabel;
+  label.textContent = token.label;
+  chip.append(label);
   return chip;
 }
 
@@ -55,6 +63,8 @@ export function ComposerInput({
   onFiles?: (files: File[]) => void;
 }>) {
   const editor = useRef<HTMLDivElement>(null);
+  const transfer = triggers.find(candidate => candidate.transfer)?.transfer;
+  const restore = triggers.find(candidate => candidate.restore)?.restore;
   const menuId = useId();
   const composing = useRef(false);
   const pasteSequence = useRef(0);
@@ -77,11 +87,14 @@ export function ComposerInput({
     if (readDraft(field) === value) return;
     dismissed.current = null;
     continuedNode.current = null;
-    field.textContent = value;
+    if (restore) {
+      field.replaceChildren(...restore(value).map(part =>
+        typeof part === 'string' ? part : labeledToken(field.ownerDocument, part)));
+    } else field.textContent = value;
     if (field.ownerDocument.activeElement === field) placeCaret(field, atEnd(field));
     setPastes(previous => previous.length === 0 ? previous : []);
     setQuery(null);
-  }, [value]);
+  }, [value, restore]);
 
   useLayoutEffect(() => { if (disabled) setQuery(null); }, [disabled]);
 
@@ -153,12 +166,7 @@ export function ComposerInput({
       continuedNode.current = replacement.continueQuery === true ? replacementNode : null;
       publish(field, replacement.continueQuery === true);
     } else {
-      const chip = makeToken(field.ownerDocument, replacement);
-      const label = field.ownerDocument.createElement('span');
-      label.className = styles.tokenLabel;
-      label.textContent = replacement.label;
-      chip.append(label);
-      insertToken(field, current.range, chip);
+      insertToken(field, current.range, labeledToken(field.ownerDocument, replacement));
       publish(field, false);
     }
   };
@@ -286,7 +294,13 @@ export function ComposerInput({
         if (text === '') return;
         const doc = field.ownerDocument;
         const range = editorSelection(field) ?? atEnd(field);
-        if (text.length > LONG_PASTE_LENGTH) {
+        const token = files.length === 0 && !composing.current ? transfer?.resolve(text) : null;
+        if (token) {
+          const current = readQuery(field);
+          const target = current && transfer && current.trigger.transfer === transfer && transfer.replacesQuery(current.text)
+            ? current.range : range;
+          insertToken(field, target, labeledToken(doc, token));
+        } else if (text.length > LONG_PASTE_LENGTH) {
           const label = `${text.length} chars`;
           const chip = makeToken(doc, { value: text, label });
           const id = ++pasteSequence.current;
@@ -303,12 +317,36 @@ export function ComposerInput({
       onCopy={event => copySelection(event)}
       onCut={event => copySelection(event, true)}
       onDragOver={event => {
-        if (!disabled && onFiles !== undefined && event.dataTransfer.types.includes('Files')) event.preventDefault();
+        if (disabled) return;
+        if (event.dataTransfer.types.includes('Files')) {
+          if (onFiles) event.preventDefault();
+        } else if (transfer && !composing.current && event.dataTransfer.types.includes(transfer.type)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          event.currentTarget.dataset.dropTarget = '';
+        }
+      }}
+      onDragLeave={event => {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+        delete event.currentTarget.dataset.dropTarget;
       }}
       onDrop={event => {
-        if (!event.dataTransfer.types.includes('Files')) return;
+        const field = event.currentTarget;
+        delete field.dataset.dropTarget;
+        if (event.dataTransfer.types.includes('Files')) {
+          event.preventDefault();
+          if (!disabled) onFiles?.(Array.from(event.dataTransfer.files));
+          return;
+        }
+        if (!transfer || !event.dataTransfer.types.includes(transfer.type)) return;
         event.preventDefault();
-        if (!disabled) onFiles?.(Array.from(event.dataTransfer.files));
+        if (disabled || composing.current) return;
+        const token = transfer.resolve(event.dataTransfer.getData(transfer.type));
+        if (!token) return;
+        const range = dropRange(field, event.clientX, event.clientY);
+        field.focus({ preventScroll: true });
+        insertToken(field, range, labeledToken(field.ownerDocument, token));
+        publish(field, false);
       }}
     />
     {pastes.map(paste => createPortal(

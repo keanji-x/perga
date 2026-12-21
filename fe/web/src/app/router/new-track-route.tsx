@@ -17,7 +17,6 @@ isBlankForKernel,selectTrackWorkspaceOption,TRACK_CREATE_FAILURES,TRACK_CREATE_T
 trackWorkspaceOptionsOperation,type NewTrackBody,
 } from '../../../../core/domain/track.ts';
 import { NewTrackForm,type NewTrackDraft,type NewTrackFormState } from '../../features/area/new-track/public.tsx';
-import { useMentionTrigger } from '../../features/chat/thread/mention-trigger.tsx';
 import { ModelPill,PermissionModePill } from '../../features/chat/thread/model-pill.tsx';
 import { PlannerAttachButton, usePlannerAttachments, type AttachmentDraft } from '../../features/planner/attachments.tsx';
 import { ComposerAttachmentStrip } from '../../ui/composer-attachments/public.tsx';
@@ -30,7 +29,7 @@ import { createDirectoryLister } from '../providers/directory.ts';
 import { useDraftFileMentionSearch } from '../providers/file-mention-search.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
 import { useManagedProviderCatalogs } from '../providers/managed-providers.ts';
-import { useMentionSearch } from '../providers/mentions.ts';
+import { useAreaMentionTrigger } from '../providers/mentions.ts';
 import { executionTargetsQueryOptions, useCreateExecutionTarget } from '../providers/execution-target-queries.ts';
 import { runOperation } from '../providers/query-operation.ts';
 import { useTrackLifecycleMutations } from '../providers/track-lifecycle-mutations.ts';
@@ -101,8 +100,8 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     : { id: session.form.workspaceOptionId, cwd: session.form.workspaceOptionCwd ?? session.form.cwd };
   const workspaceOptionId = selectTrackWorkspaceOption(workspaceOptions, optionCwd, workspaceChoice);
   const fileSearch = useDraftFileMentionSearch(transport, unauthorized, { areaId, targetId, cwd: optionCwd, workspaceOptionId });
-  const mentionTrigger = useMentionTrigger(useMentionSearch(transport, unauthorized, areaId, null, undefined,
-    memoryEnabled ? areaId : false, fileSearch), memoryEnabled, fileSearch);
+  const mentionTrigger = useAreaMentionTrigger(transport, unauthorized, areaId, null,
+    memoryEnabled ? areaId : false, fileSearch);
 
   const savedProvider = settings.isSuccess ? settings.data.values['planners.default_provider'] : undefined;
   const defaultProvider = typeof savedProvider === 'string' && availabilityOf(availability.data, savedProvider)?.status === 'ready'

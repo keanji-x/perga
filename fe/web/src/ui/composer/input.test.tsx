@@ -1,10 +1,24 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from '../state/public.ts';
+import { dropRange } from './editor.ts';
 import { ComposerInput } from './input.tsx';
 import type { ComposerOption, ComposerTrigger } from './trigger.ts';
 
 afterEach(cleanup);
+
+it('falls back to the end of the field for a missing or outside drag caret', () => {
+  const doc = document.implementation.createHTMLDocument();
+  const editor = doc.createElement('div');
+  editor.textContent = 'Draft';
+  for (const offsetNode of [null, doc.body]) {
+    Object.defineProperty(doc, 'caretPositionFromPoint', { configurable: true, value: () => ({ offsetNode, offset: 0 }) });
+    const range = dropRange(editor, 1, 1);
+    expect(range.startContainer).toBe(editor);
+    expect(range.startOffset).toBe(1);
+    expect(range.collapsed).toBe(true);
+  }
+});
 
 function typeQuery(input: HTMLElement, text: string) {
   input.textContent = text;

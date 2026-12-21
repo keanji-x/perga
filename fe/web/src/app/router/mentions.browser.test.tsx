@@ -9,7 +9,7 @@ import { prepareReportDocument } from '../../features/report/document/preparatio
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ApiRequest, ApiTransportPort, ApiTransportResponse } from '../../../../core/api/types.ts';
 import type { TrackTemplate } from '../../../../core/domain/track.ts';
@@ -18,7 +18,7 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { createAppRouter } from './public.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 
-afterEach(async () => { cleanup(); await page.viewport(1280, 720); });
+afterEach(async () => { vi.restoreAllMocks(); cleanup(); await page.viewport(1280, 720); });
 
 const AREA = { id: 'c1', name: 'Work', color: '#5B8DEF', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 };
 const TRACK = fixtureTrack('w1', { areaId: 'c1', title: 'Test track' });
@@ -78,7 +78,7 @@ function mount(path: string, storedText: string | null = null, pluginDescription
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   render(<QueryClientProvider client={client}><ThemeProvider><RouterProvider router={router} /></ThemeProvider></QueryClientProvider>);
   const mentionReads = () => requests.filter((request) => request.path.startsWith('/api/areas/c1/mentions?')).map((request) => request.path);
-  return { requests, mentionReads };
+  return { requests, mentionReads, router };
 }
 
 async function openConversation(name: RegExp) {
@@ -89,6 +89,115 @@ async function openConversation(name: RegExp) {
 }
 
 const menu = () => page.getByRole('listbox', { name: 'Mention' });
+
+function paste(field: Element, value: string) {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', value);
+  field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}
+
+it('copies a sidebar Track link or ID without navigating and pastes either into a new Track', async () => {
+  await page.viewport(1440, 900);
+  const { requests, router } = mount('/area/c1/new');
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  const group = page.getByRole('group', { name: 'area Work' });
+  for (const [name, value] of [['Track link', 'perga://track/w9'], ['Track ID', 'w9']]) {
+    (await group.getByRole('button', { name: 'Actions for track Deploy notes' }).findElement()).focus();
+    await userEvent.keyboard('{Enter}');
+    const submenu = page.getByRole('menuitem', { name: 'Copy', exact: true });
+    if (name === 'Track ID') {
+      (await submenu.findElement()).focus();
+      await userEvent.keyboard('{ArrowRight}');
+      await expect.element(page.getByRole('menuitem', { name: 'Track link' })).toHaveFocus();
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+    } else {
+      await submenu.hover();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    }
+    expect(copy).toHaveBeenLastCalledWith(value);
+    expect(router.state.location.pathname).toBe('/area/c1/new');
+    await field.click();
+    await userEvent.keyboard('{End}');
+    if (name === 'Track ID') await userEvent.keyboard('@/');
+    paste(field.element(), value);
+  }
+  expect(field.element().querySelectorAll('[data-nc-composer-token]')).toHaveLength(2);
+  await page.getByRole('button', { name: 'Create track' }).click();
+  const created = () => requests.find(request => request.method === 'POST' && request.path === '/api/v1/tracks');
+  await expect.poll(() => created()?.body).toMatchObject({ prompt: '@`[Deploy notes](perga://track/w9)`\u00a0'.repeat(2) });
+});
+
+it('drops a sidebar Track into a sentence and opens the exact Track from the sent message', async () => {
+  await page.viewport(1440, 900);
+  const { requests, router } = mount('/track/w1');
+  await openConversation(/Conversation Planner chat/);
+  const field = page.getByRole('combobox', { name: 'Message' });
+  await userEvent.keyboard('Check before launch');
+  const row = page.getByRole('group', { name: 'area Work' }).getByRole('button', { name: /^Track Deploy notes/ });
+  const range = document.createRange();
+  range.setStart(field.element().firstChild!, 6);
+  range.collapse(true);
+  const point = range.getBoundingClientRect();
+  const rect = field.element().getBoundingClientRect();
+  await userEvent.dragAndDrop(await row.findElement(), field.element(), {
+    targetPosition: { x: point.left - rect.left, y: point.top + point.height / 2 - rect.top },
+  });
+  await expect.element(field).toHaveTextContent('Check Deploy notes before launch');
+  expect(router.state.location.pathname).toBe('/track/w1');
+  const sends = () => requests.filter(request => request.path.endsWith('/messages'));
+  expect(sends()).toHaveLength(0);
+  await userEvent.keyboard('again {Enter}');
+  await expect.poll(sends).toHaveLength(1);
+  expect(sends()[0].body).toMatchObject({ content: 'Check @`[Deploy notes](perga://track/w9)`\u00a0again before launch' });
+  await page.getByRole('button', { name: 'Open track Deploy notes' }).click();
+  await expect.poll(() => router.state.location.pathname).toBe('/track/w9');
+});
+
+it('keeps the gap with the original chip when another Track is dropped on its label', async () => {
+  await page.viewport(1280, 720);
+  mount('/area/c1/new');
+  const field = page.getByRole('combobox', { name: 'What this track should do' });
+  const source = page.getByRole('group', { name: 'area Work' }).getByRole('button', { name: /^Track Test track/ });
+  await expect.element(source).toBeVisible();
+  await field.click();
+  paste(field.element(), 'perga://track/w9');
+  const chip = field.getByText('Deploy notes');
+  await userEvent.dragAndDrop(source.element(), await chip.findElement());
+  expect(field.element().textContent).toBe('Deploy notes\u00a0Test track\u00a0');
+  await userEvent.keyboard('{Backspace}');
+  expect(field.element().textContent).toBe('Deploy notes\u00a0');
+});
+
+it('keeps the selected ID when choosing between identical Track titles', async () => {
+  await page.viewport(1440, 900);
+  const { requests } = mount('/track/w1', null, '', false, [], {
+    reply: request => request.path === '/api/v1/areas/c1/tracks?includeClosed=true'
+      ? { status: 200, statusText: 'OK', body: [TRACK, ...['trk_a1234567', 'trk_b1234567'].map(id =>
+          fixtureTrack(id, { areaId: 'c1', title: 'Release notes', cwd: '/demo' }))] }
+      : undefined,
+  });
+  await openConversation(/Conversation Planner chat/);
+  await userEvent.keyboard('Compare @/Release');
+  await expect.element(menu().getByText(/a1234567/)).toBeVisible();
+  await menu().getByText(/b1234567/).click();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => requests.find(request => request.path.endsWith('/messages'))?.body)
+    .toMatchObject({ content: 'Compare @`[Release notes · b1234567](perga://track/trk_b1234567)`' });
+});
+
+it('keeps unknown, own and mixed Track links as text and ignores self drops', async () => {
+  await page.viewport(1440, 900);
+  mount('/track/w1');
+  await openConversation(/Conversation Planner chat/);
+  const field = page.getByRole('combobox', { name: 'Message' });
+  const values = ['perga://track/w1', 'perga://track/missing', 'See perga://track/w9'];
+  for (const text of values) paste(field.element(), text);
+  const self = page.getByRole('group', { name: 'area Work' }).getByRole('button', { name: /^Track Test track/ });
+  await userEvent.dragAndDrop(await self.findElement(), field.element());
+  expect(field.element().textContent).toBe(values.join(''));
+  expect(field.element().querySelector('[data-nc-composer-token]')).toBeNull();
+});
 
 it('keeps the / command in the Planner conversation', async () => {
   await page.viewport(1440, 900);

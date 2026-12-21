@@ -1,3 +1,5 @@
+export const TOKEN_GAP = '\u00a0';
+
 export type ComposerToken = Readonly<{ value: string; label: string }>;
 
 export function readDraft(node: Node): string {
@@ -37,6 +39,26 @@ export function atEnd(editor: HTMLElement): Range {
   const range = editor.ownerDocument.createRange();
   range.selectNodeContents(editor);
   range.collapse(false);
+  return range;
+}
+
+export function dropRange(editor: HTMLElement, x: number, y: number): Range {
+  const doc = editor.ownerDocument;
+  const caret = doc.caretPositionFromPoint?.(x, y);
+  const fallback = caret ? null : doc.caretRangeFromPoint?.(x, y);
+  const node = caret?.offsetNode ?? fallback?.startContainer;
+  const offset = caret?.offset ?? fallback?.startOffset;
+  if (!node || offset === undefined || !editor.contains(node)) return atEnd(editor);
+  const range = doc.createRange();
+  range.setStart(node, offset);
+  // Keep each chip and its separator together, including the live spacer of a long paste.
+  const chip = (node instanceof Element ? node : node.parentElement)?.closest('[data-nc-composer-token]');
+  if (chip && editor.contains(chip)) {
+    const gap = chip.nextSibling;
+    if (gap instanceof Text && gap.data.startsWith(TOKEN_GAP)) range.setStart(gap, TOKEN_GAP.length);
+    else range.setStartAfter(chip);
+  }
+  range.collapse(true);
   return range;
 }
 
