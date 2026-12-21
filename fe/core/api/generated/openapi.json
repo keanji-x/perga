@@ -5469,6 +5469,16 @@
           "schemaVersion": {
             "type": "integer"
           },
+          "upgradeProgress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemUpgradeProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "webBuildId": {
             "type": "string"
           }
@@ -5480,6 +5490,7 @@
           "hostBuildId",
           "releaseId",
           "schemaVersion",
+          "upgradeProgress",
           "webBuildId"
         ],
         "type": "object"
@@ -5660,6 +5671,43 @@
         "required": [
           "jobId",
           "status"
+        ],
+        "type": "object"
+      },
+      "SystemUpgradeProgress": {
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "newReleaseId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId",
+          "mode",
+          "newReleaseId",
+          "phase"
         ],
         "type": "object"
       },

@@ -6,14 +6,15 @@ import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider,createMemoryHistory } from '@tanstack/react-router';
 import { act,cleanup,render,screen,waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 
-import type { SystemReleaseCheckResponse,SystemUpgradeReceipt } from '../../../../core/api/perga-v1.ts';
+import type { SystemReleaseCheckResponse,SystemUpgradeProgress,SystemUpgradeReceipt } from '../../../../core/api/perga-v1.ts';
 import type { ApiTransportPort,ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import type { SystemUpgradeStore } from '../../../../core/domain/system-upgrade.ts';
 import { SystemUpgradeProvider,useSystemUpgradeStore } from '../providers/connection-status.tsx';
+import { SystemUpgradeMonitor } from '../providers/system-upgrade.tsx';
 import { createAppRouter } from '../router/public.tsx';
 import { ThemeProvider } from '../theme/public.tsx';
 import { settingsSectionForPath } from './settings-overlay.tsx';
@@ -55,7 +56,7 @@ function ObserveUpgradeStore({ observe }: Readonly<{ observe: (store: SystemUpgr
   return null;
 }
 
-function renderApp(initialEntry: string, transport = defaultTransport, observeUpgrade?: (store: SystemUpgradeStore) => void) {
+function renderApp(initialEntry: string, transport = defaultTransport, upgradeObserver?: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter({ prepareReport: prepareReportDocument,
     transport, unauthorized, client,
@@ -65,7 +66,7 @@ function renderApp(initialEntry: string, transport = defaultTransport, observeUp
     <QueryClientProvider client={client}>
       <ThemeProvider storage={{ getItem: () => null, setItem: () => undefined }}>
         <SystemUpgradeProvider>
-          {observeUpgrade && <ObserveUpgradeStore observe={observeUpgrade} />}
+          {upgradeObserver}
           <RouterProvider router={router} />
         </SystemUpgradeProvider>
       </ThemeProvider>
@@ -92,7 +93,7 @@ function renderReleaseSettings() {
       }
       return defaultTransport.send(request);
     },
-  }, (value) => { store = value; });
+  }, <ObserveUpgradeStore observe={value => { store = value; }} />);
   const receiveReceipt = (jobId: string, status: SystemUpgradeReceipt['status'], finishedAt: number) => {
     act(() => store.acceptStatus({
       draining: false, activeDispatches: 0,
@@ -100,7 +101,7 @@ function renderReleaseSettings() {
         error: null, rollbackError: null, notifyTrackId: null, finishedAt, changed: ['web'] },
     }));
   };
-  return { check, receiveReceipt };
+  return { check, receiveReceipt, getStore: () => store };
 }
 
 describe('settingsSectionForPath', () => {
@@ -158,6 +159,35 @@ describe('Settings overlay', () => {
 });
 
 describe('Settings About release updates', () => {
+  const info = {
+    releaseId: 'v1.0.0', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+    schemaVersion: 11, draining: false, activeDispatches: 0,
+  };
+  it('does not revert to queued when progress ends before the receipt arrives', async () => {
+    const { getStore, receiveReceipt } = renderReleaseSettings();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+    await screen.findByText(/Update to v1.1.0 queued/);
+    act(() => getStore().acceptInfo({ ...info, upgradeProgress: {
+      jobId: 'job-1', phase: 'staging', newReleaseId: null, mode: null,
+    } }));
+    expect(screen.getByText('Downloading and verifying v1.1.0…')).toBeTruthy();
+    act(() => getStore().acceptInfo({ ...info, upgradeProgress: null }));
+    expect(screen.getByText('Finalizing update to v1.1.0…')).toBeTruthy();
+    receiveReceipt('job-1', 'failed', 201);
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+  });
+
+  it('clears an obsolete update offer when another client installs the checked release', async () => {
+    const { getStore } = renderReleaseSettings();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await screen.findByRole('button', { name: 'Pull & update' });
+    act(() => getStore().acceptInfo(info));
+    act(() => getStore().acceptInfo({ ...info, releaseId: release.latestTag, webBuildId: 'w2' }));
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+  });
+
   it.each(['failed', 'succeeded'])('reconciles a matching %s receipt after an unrelated receipt', async (status) => {
     const { receiveReceipt } = renderReleaseSettings();
     await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
@@ -191,5 +221,63 @@ describe('Settings About release updates', () => {
     expect(screen.getByText(/v1\.1\.0 is available/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pull & update' })).toBeTruthy();
     expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains expanded Markdown release notes when the upgrade request times out', async () => {
+    renderApp('/settings/about', {
+      async send(request) {
+        if (request.path === '/api/v1/system/updates/check') {
+          return { status: 200, statusText: 'OK', body: { ...release, body: '## Install\n\n[Changelog](https://github.com/keanji-x/perga)' } };
+        }
+        if (request.path === '/api/v1/system/updates/apply') {
+          return { status: 409, statusText: 'Conflict', body: { code: 'conflict', error: 'GitHub release request timed out.' } };
+        }
+        return defaultTransport.send(request);
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    const summary = await screen.findByText('Release notes', { selector: 'summary' });
+    await userEvent.click(summary);
+    await userEvent.click(screen.getByRole('button', { name: 'Pull & update' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('GitHub release request timed out.');
+    expect(summary.closest('details')?.open).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Install' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Changelog' })).toBeTruthy();
+  });
+
+  it('invalidates system info on apply so About immediately displays live upgrade progress', async () => {
+    let infoCalls = 0;
+    let progress: SystemUpgradeProgress | null = null;
+    const transport: ApiTransportPort = {
+      send(request) {
+        if (request.path === '/api/v1/system/info') {
+          infoCalls++;
+          return Promise.resolve({
+            status: 200, statusText: 'OK',
+            body: {
+              releaseId: 'v1.0.0', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+              schemaVersion: 11, draining: false, activeDispatches: 0, upgradeProgress: progress,
+            },
+          });
+        }
+        if (request.path === '/api/v1/system/updates/check') {
+          return Promise.resolve({ status: 200, statusText: 'OK', body: release });
+        }
+        if (request.path === '/api/v1/system/updates/apply') {
+          progress = { jobId: 'job-1', phase: 'staging', newReleaseId: null, mode: 'restart' };
+          return Promise.resolve({ status: 202, statusText: 'Accepted', body: { jobId: 'job-1', status: 'queued' } });
+        }
+        return defaultTransport.send(request);
+      },
+    };
+    renderApp('/settings/about', transport, <SystemUpgradeMonitor transport={transport} unauthorized={unauthorized} />);
+
+    await waitFor(() => expect(infoCalls).toBeGreaterThanOrEqual(1));
+    const readsBeforeApply = infoCalls;
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+
+    await waitFor(() => expect(infoCalls).toBeGreaterThan(readsBeforeApply));
+    expect(await screen.findByText('Downloading and verifying v1.1.0…')).toBeTruthy();
   });
 });

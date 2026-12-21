@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applySystemReleaseOperation, checkSystemReleaseOperation, SystemUpgradeStore, systemInfoOperation } from './system-upgrade.js';
+import {
+  applySystemReleaseOperation, checkSystemReleaseOperation, SystemUpgradeStore, systemInfoOperation, upgradePhaseLabel,
+} from './system-upgrade.js';
 import { decodeEventFrame } from '../events/protocol.js';
 import { performApiRequest } from '../api/client.js';
 import type { SystemInfoDto, SystemUpgradeReceipt } from '../api/perga-v1.js';
@@ -101,5 +103,51 @@ describe('system upgrade store', () => {
     store.acceptReceipt(older);
     store.acceptStatus({ draining: false, activeDispatches: 0, receipt: older });
     expect(store.read().receipt).toEqual(result);
+  });
+
+  it('tracks active upgradeProgress from system info and clears it when the matching receipt arrives', () => {
+    const store = new SystemUpgradeStore();
+    const progress = { jobId: 'job-9', phase: 'staging', newReleaseId: 'v1.2.0', mode: 'restart' };
+    store.acceptInfo({ ...info, upgradeProgress: progress });
+    expect(store.read().info?.upgradeProgress).toEqual(progress);
+
+    // Unrelated receipt leaves active progress intact.
+    store.acceptReceipt({ ...receipt, jobId: 'other-job', finishedAt: 200 });
+    expect(store.read().info?.upgradeProgress).toEqual(progress);
+
+    // Matching receipt clears progress immediately and suppresses stale HTTP polls for the same job.
+    store.acceptReceipt({ ...receipt, jobId: 'job-9', status: 'succeeded', finishedAt: 201 });
+    expect(store.read().info?.upgradeProgress).toBeNull();
+    store.acceptInfo({ ...info, upgradeProgress: progress });
+    expect(store.read().info?.upgradeProgress).toBeNull();
+  });
+
+  it('clears progress on a matching status snapshot and accepts the next job', () => {
+    const store = new SystemUpgradeStore();
+    const progress = { jobId: receipt.jobId, phase: 'queued', newReleaseId: null, mode: null };
+    store.acceptInfo({ ...info, upgradeProgress: progress });
+    store.acceptStatus({ draining: false, activeDispatches: 0, receipt });
+    expect(store.read().info?.upgradeProgress).toBeNull();
+    store.acceptInfo({ ...info, upgradeProgress: { ...progress, jobId: 'next' } });
+    expect(store.read().info?.upgradeProgress?.jobId).toBe('next');
+  });
+
+  it('formats human-readable phase labels for upgrade progress', () => {
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'staging', newReleaseId: null, mode: 'restart' }, { fallbackTag: 'v1.2.0' }))
+      .toBe('Downloading and verifying v1.2.0…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'draining', newReleaseId: 'v1.2.0', mode: 'restart' }, { activeDispatches: 3 }))
+      .toBe('Draining active dispatches (3)…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'activating', newReleaseId: 'v1.2.0', mode: 'reload' }))
+      .toBe('Reloading v1.2.0…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'activating', newReleaseId: 'v1.2.0', mode: 'restart' }, { connected: false }))
+      .toBe('Reconnecting during upgrade…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'staging', newReleaseId: 'v1.2.0', mode: 'restart' }, { connected: false }))
+      .toBe('Reconnecting during upgrade…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'rolling-back', newReleaseId: 'v1.2.0', mode: 'restart' }))
+      .toBe('Rolling back upgrade…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'prepared', newReleaseId: 'v1.2.0', mode: 'restart' }, { draining: true }))
+      .toBe('Draining active dispatches before restart…');
+    expect(upgradePhaseLabel({ jobId: 'j', phase: 'restoring-database', newReleaseId: null, mode: 'restart' }))
+      .toBe('Restoring database backup…');
   });
 });

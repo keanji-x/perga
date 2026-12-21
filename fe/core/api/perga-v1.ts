@@ -13,6 +13,14 @@ import type {
 } from './generated/wire.js';
 import type { ApiDecodeFailure, ApiOperation } from './types.js';
 
+export const systemUpgradeProgressSchema = z.object({
+  jobId: z.string(),
+  phase: z.string(),
+  newReleaseId: z.string().nullable(),
+  mode: z.string().nullable(),
+});
+export type SystemUpgradeProgress = z.infer<typeof systemUpgradeProgressSchema>;
+
 export const systemInfoDtoSchema = z.object({
   releaseId: z.string(),
   webBuildId: z.string(),
@@ -21,6 +29,7 @@ export const systemInfoDtoSchema = z.object({
   schemaVersion: z.number().int().nonnegative(),
   draining: z.boolean(),
   activeDispatches: z.number().int().nonnegative(),
+  upgradeProgress: systemUpgradeProgressSchema.nullish(),
 });
 export type SystemInfoDto = z.infer<typeof systemInfoDtoSchema>;
 export const systemDrainRequestSchema = z.object({ draining: z.boolean() });

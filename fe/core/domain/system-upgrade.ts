@@ -2,7 +2,7 @@ import type { ApiOperation } from '../api/types.js';
 import {
   systemInfoDtoSchema, systemReleaseApplyRequestSchema, systemReleaseCheckResponseSchema, systemUpgradeHandoffSchema,
   type SystemInfoDto, type SystemReleaseApplyRequest, type SystemReleaseCheckResponse,
-  type SystemUpgradeHandoff, type SystemUpgradeReceipt, type SystemUpgradeStatusPayload,
+  type SystemUpgradeHandoff, type SystemUpgradeProgress, type SystemUpgradeReceipt, type SystemUpgradeStatusPayload,
 } from '../api/perga-v1.js';
 
 export function systemInfoOperation(): ApiOperation<SystemInfoDto> {
@@ -75,8 +75,52 @@ export class SystemUpgradeStore {
       ? receipt : this.state.receipt;
   }
   private update(state: SystemUpgradeState): void {
-    this.state = state;
+    // A terminal receipt wins even when a poll for the same job arrives late.
+    const { info, receipt } = state;
+    this.state = receipt && info?.upgradeProgress?.jobId === receipt.jobId
+      ? { ...state, info: { ...info, upgradeProgress: null } }
+      : state;
     for (const listener of this.listeners) listener();
+  }
+}
+
+export function upgradePhaseLabel(
+  progress: SystemUpgradeProgress | null,
+  options: Readonly<{ connected?: boolean; draining?: boolean; activeDispatches?: number; fallbackTag?: string | null }> = {},
+): string {
+  const target = progress?.newReleaseId ?? options.fallbackTag ?? null;
+  if (options.connected === false) {
+    return 'Reconnecting during upgrade…';
+  }
+  // A drain event can precede the poll, but the Host stays draining through stop and rollback.
+  const phase = options.draining && (!progress || ['queued', 'staging', 'prepared'].includes(progress.phase))
+    ? 'draining' : progress?.phase;
+  switch (phase) {
+    case 'queued':
+      return target ? `Update to ${target} queued. Waiting for the upgrade runner…` : 'Upgrade queued. Waiting for the upgrade runner…';
+    case 'staging':
+      return target ? `Downloading and verifying ${target}…` : 'Downloading and verifying update…';
+    case 'prepared':
+      return target ? `Prepared ${target}. Applying update…` : 'Prepared update. Applying…';
+    case 'draining':
+      return options.activeDispatches
+        ? `Draining active dispatches (${options.activeDispatches})…`
+        : 'Draining active dispatches before restart…';
+    case 'draining-rollback':
+      return options.activeDispatches
+        ? `Draining active dispatches (${options.activeDispatches}) before rollback…`
+        : 'Draining active dispatches before rollback…';
+    case 'stopping-host':
+      return target ? `Stopping Host for ${target}…` : 'Stopping Host for upgrade…';
+    case 'activating':
+      if (progress?.mode === 'reload') return target ? `Reloading ${target}…` : 'Reloading update…';
+      return target ? `Restarting Host for ${target}…` : 'Restarting Host…';
+    case 'rolling-back':
+      return 'Rolling back upgrade…';
+    case 'restoring-database':
+      return 'Restoring database backup…';
+    default:
+      return target ? `Updating to ${target}…` : 'Updating…';
   }
 }
 

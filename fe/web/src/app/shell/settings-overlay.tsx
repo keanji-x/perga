@@ -1,7 +1,7 @@
 // One Settings visit: a desktop dialog or a mobile route page, mounted above the
 // shell's persistent route stage so section routes keep one surface. The URL selects the section.
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
@@ -17,6 +17,7 @@ import { PlannersPane } from '../../features/settings/planners.tsx';
 import {
   AboutPane, AppearancePane,
   SettingsSurface, ShortcutsPane,
+  type QueuedUpdate,
   type ThemeMode as SettingsThemeMode,
 } from '../../features/settings/public.tsx';
 import { Dialog } from '../../ui/dialog/public.tsx';
@@ -27,7 +28,9 @@ import { agentProvidersQueryOptions,useAgentProvidersRecheck } from '../provider
 import { appSettingsQueryOptions, usePatchAppSettings } from '../providers/app-settings.ts';
 import type { Area } from '../../../../core/domain/area.ts';
 import { managedProvidersQueryOptions } from '../providers/managed-providers.ts';
+import { queryKeys } from '../providers/query-keys.ts';
 import { runOperation } from '../providers/query-operation.ts';
+import { useConnectionStatus } from '../providers/connection-status.tsx';
 import { useSystemUpgrade } from '../providers/system-upgrade.tsx';
 import { useCurrentUser } from '../auth/current-user.tsx';
 import { setupOwnerWithTransport } from '../auth/login.ts';
@@ -123,18 +126,30 @@ function AccountPaneHost({ transport, onComplete }: Readonly<{
 }
 
 function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
+  const queryClient = useQueryClient();
   const system = useSystemUpgrade();
+  const connected = useConnectionStatus()?.connected ?? true;
   const [pending, setPending] = useState<'check' | 'apply' | null>(null);
   const [result, setResult] = useState<SystemReleaseCheckResponse | null>(null);
-  const [queued, setQueued] = useState<Readonly<{ jobId: string; tag: string }> | null>(null);
+  const [queued, setQueued] = useState<QueuedUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const receipt = system?.receipt;
+  const progress = system?.info?.upgradeProgress;
+  const installed = system?.info?.releaseId;
+  const draining = system?.draining;
   useEffect(() => {
-    if (queued === null || receipt?.jobId !== queued.jobId) return;
-    setQueued(null);
-    if (receipt.status === 'succeeded') setResult(null);
-  }, [queued, receipt, setQueued, setResult]);
+    if (queued && receipt?.jobId === queued.jobId) {
+      setQueued(null);
+      if (receipt.status === 'succeeded') setResult(null);
+    } else if (!progress && !draining && result?.updateAvailable && installed === result.latestTag) {
+      // A different tab or the CLI may have installed this release.
+      setResult(null);
+      setQueued(null);
+    } else if (queued && !queued.started && (draining || (progress?.jobId === queued.jobId && progress.phase !== 'queued'))) {
+      setQueued({ ...queued, started: true });
+    }
+  }, [queued, receipt, progress, draining, installed, result, setQueued, setResult]);
 
   async function check() {
     setPending('check');
@@ -155,7 +170,8 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
     setError(null);
     try {
       const { jobId } = await runOperation(transport, applySystemReleaseOperation({ tag, restartTermBridge }), unauthorized);
-      setQueued({ jobId, tag });
+      setQueued({ jobId, tag, started: false });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.systemInfo() });
     } catch (failure) {
       setError(readErrorText(failure, 'Could not confirm that the update was queued.'));
     } finally {
@@ -164,8 +180,10 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   }
 
   return <AboutPane system={system} updates={{
-    checking: pending === 'check', applying: pending === 'apply', result, queued, error,
-    onCheck: () => { void check(); }, onApply: (tag, restartTermBridge) => { void apply(tag, restartTermBridge); },
+    checking: pending === 'check', applying: pending === 'apply', result, queued, error, connected,
+    onCheck: () => { void check(); },
+    onApply: (tag, restartTermBridge) => { void apply(tag, restartTermBridge); },
+    onRefresh: () => window.location.reload(),
   }} />;
 }
 

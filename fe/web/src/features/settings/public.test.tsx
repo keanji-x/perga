@@ -123,7 +123,7 @@ const release: SystemReleaseCheckResponse = Object.freeze({
 });
 
 function updatesFor(result: SystemReleaseCheckResponse | null) {
-  return { result, checking: false, applying: false, queued: null, error: null, onCheck: vi.fn(), onApply: vi.fn() };
+  return { result, checking: false, applying: false, queued: null, error: null, connected: true, onRefresh: vi.fn(), onCheck: vi.fn(), onApply: vi.fn() };
 }
 
 const statuses = () => screen.getAllByRole('status').map((status) => status.textContent);
@@ -168,7 +168,7 @@ describe('Settings About updates', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pull & update' }));
     expect(updates.onApply.mock.calls).toEqual([['v1.1.0', false]]);
     expect(screen.queryByRole('button', { name: 'Confirm update' })).toBeNull();
-    view.rerender(<AboutPane updates={{ ...updates, queued: { jobId: 'job-1', tag: 'v1.1.0' } }} />);
+    view.rerender(<AboutPane updates={{ ...updates, queued: { jobId: 'job-1', tag: 'v1.1.0', started: false } }} />);
     expect(statuses()).toContain('Update to v1.1.0 queued. Follow progress in the upgrade banner.');
     expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
   });
@@ -208,5 +208,122 @@ describe('Settings About updates', () => {
     expect(screen.getByRole('alert').textContent).toBe('Could not check GitHub Releases.');
     expect(statuses()).toContain('v1.1.0 is available. The Host will restart.');
     expect(screen.getByRole('button', { name: 'Pull & update' })).toBeTruthy();
+  });
+
+  it('shows live upgrade phases with a spinner and offers inline refresh when a web update is ready', async () => {
+    const onRefresh = vi.fn();
+    const info = {
+      releaseId: 'v1.0.0', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+      draining: false, activeDispatches: 0, schemaVersion: 11,
+      upgradeProgress: { jobId: 'job-1', phase: 'staging', newReleaseId: 'v1.1.0', mode: 'restart' },
+    };
+    const baseSystem = {
+      info: null, baselineWebBuildId: 'w1', webRefreshAvailable: false,
+      draining: false, activeDispatches: 0, receipt: null, dismissedReceipt: null,
+    };
+    const view = render(<AboutPane
+      system={{ ...baseSystem, info }}
+      updates={{ ...updatesFor(release), connected: true, onRefresh }}
+    />);
+    const updatesRegion = within(screen.getByRole('region', { name: 'Updates' }));
+    expect(statuses()).toContain('Downloading and verifying v1.1.0…');
+    expect(updatesRegion.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, draining: true, activeDispatches: 2 }}
+      updates={{ ...updatesFor(null), connected: true, onRefresh }}
+    />);
+    expect(statuses()).toContain('Draining active dispatches (2)…');
+    expect(updatesRegion.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, draining: true, info: { ...info, draining: true,
+        upgradeProgress: { ...info.upgradeProgress, phase: 'stopping-host' } } }}
+      updates={{ ...updatesFor(null), connected: true, onRefresh }}
+    />);
+    expect(statuses()).toContain('Stopping Host for v1.1.0…');
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, info }}
+      updates={{ ...updatesFor(release), connected: false, onRefresh }}
+    />);
+    expect(statuses()).toContain('Reconnecting during upgrade…');
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, draining: true, receipt: {
+        jobId: 'job-1', oldReleaseId: 'v1.0.0', newReleaseId: 'v1.1.0', status: 'recovery-required',
+        error: 'Update failed', rollbackError: 'Cannot restart Host', notifyTrackId: null, finishedAt: 10, changed: ['host'],
+      } }}
+      updates={updatesFor(null)}
+    />);
+    expect(statuses()).toContain('Upgrade recovery required. See the latest upgrade receipt.');
+    expect(updatesRegion.getByRole('status').querySelector('[data-nc-activity="working"]')).toBeNull();
+
+    view.rerender(<AboutPane
+      system={{ ...baseSystem, webRefreshAvailable: true }}
+      updates={{ ...updatesFor(null), onRefresh }}
+    />);
+    expect(statuses()).toContain('A web update is ready. Refresh to load the new interface.');
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders release notes as sanitized Markdown with rebased headings and safe external links', () => {
+    const body = [
+      '# Release v1.1.0',
+      '',
+      '## Install',
+      '',
+      '```sh',
+      'perga upgrade v1.1.0',
+      '```',
+      '',
+      '[Changelog](https://github.com/keanji-x/perga)',
+      '[BadJs](javascript:alert(1))',
+      '[ObfJs](<java&#x09;script:alert(1)>)',
+      '[Data](data:text/html,<script>alert(1)</script>)',
+      '[RelPath](/local/path)',
+      '[ProtoPath](//evil.example/a)',
+      '![Logo](https://evil.example/a.png)',
+      '',
+      '```html',
+      '<h1>Example</h1>',
+      '```',
+      '',
+      '<script>window.__xss = 1</script>',
+    ].join('\n');
+    render(<AboutPane updates={updatesFor({ ...release, body })} />);
+    const details = screen.getByText('Release notes', { selector: 'summary' }).closest('details')!;
+    const region = within(details);
+    expect(region.getByRole('heading', { name: 'Release v1.1.0', level: 5 })).toBeTruthy();
+    expect(region.getByRole('heading', { name: 'Install', level: 6 })).toBeTruthy();
+    expect(region.queryByRole('heading', { level: 4 })).toBeNull();
+    expect(region.getByText('perga upgrade v1.1.0')).toBeTruthy();
+    const safeLink = region.getByRole('link', { name: 'Changelog' });
+    expect(safeLink.getAttribute('href')).toBe('https://github.com/keanji-x/perga');
+    expect(safeLink.getAttribute('target')).toBe('_blank');
+    expect(safeLink.getAttribute('rel')).toBe('noopener noreferrer');
+    for (const unsafe of ['BadJs', 'ObfJs', 'Data', 'RelPath', 'ProtoPath']) {
+      expect(region.queryByRole('link', { name: unsafe })).toBeNull();
+      expect(details.textContent).toContain(unsafe);
+    }
+    expect(details.querySelector('img')).toBeNull();
+    expect(details.querySelector('script')).toBeNull();
+    expect(details.querySelector('iframe')).toBeNull();
+    expect(region.queryByRole('button', { name: 'Preview' })).toBeNull();
+    expect(details.textContent).toContain('<h1>Example</h1>');
+    expect(details.textContent).toContain('<script>window.__xss = 1</script>');
+  });
+
+  it('rebases nested blockquote and list headings safely to h5/h6', () => {
+    const body = '> # Breaking Change\n\n- ## Migration note';
+    render(<AboutPane updates={updatesFor({ ...release, body })} />);
+    const details = screen.getByText('Release notes', { selector: 'summary' }).closest('details')!;
+    const region = within(details);
+    expect(region.getByRole('heading', { name: 'Breaking Change', level: 5 })).toBeTruthy();
+    expect(region.getByRole('heading', { name: 'Migration note', level: 6 })).toBeTruthy();
+    expect(details.querySelector('h0, h1, h2, h3, h4')).toBeNull();
   });
 });
