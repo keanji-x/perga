@@ -5,6 +5,8 @@ import { useId, type ReactNode } from 'react';
 import { useState } from '../../../ui/state/public.ts';
 import { DropdownMenu, DropdownMenuItem } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
+import { useConversationCopy } from '../conversation-copy.tsx';
 import { ConversationGroups } from './groups.tsx';
 import { activityLabelOf, activityOrder, type ActivityState, type CardActivity } from '../../../../../core/domain/activity.ts';
 import { conversationDisplayTitle, CONVERSATION_KIND_LABEL, type Conversation } from '../../../../../core/domain/conversation.ts';
@@ -52,8 +54,7 @@ export function ChatList({
             const active = conversation.id === activeId;
             const trackTitle = conversation.trackTitle;
             const turns = conversation.turns;
-            const actions = rowActions(conversation, { onArchive, onRequestRename });
-            const hasActions = actions.onArchive !== undefined || actions.onRequestRename !== undefined;
+            const hasActions = conversation.kind === 'agent';
             return (
               <li key={conversation.id} className={`${styles.item} ${hasActions ? styles.withActions : ''}`}>
                 <button
@@ -76,7 +77,8 @@ export function ChatList({
                   </span>
                 </button>
                 {description !== null && <span hidden id={descriptionId}>{description}</span>}
-                {hasActions && <ConversationActions conversation={conversation} {...actions} className={styles.actions} triggerClassName={variant === 'mobile-page' ? styles.mobileActionButton : undefined} />}
+                {hasActions && <ConversationActions conversation={conversation} onArchive={onArchive} onRequestRename={onRequestRename}
+                  className={styles.actions} triggerClassName={variant === 'mobile-page' ? styles.mobileActionButton : undefined} />}
                 {activity !== 'quiet' && <span className={styles.statusSlot} aria-hidden="true">
                   <ActivityIndicator state={activity} />
                 </span>}
@@ -101,14 +103,6 @@ type CompanionActions = RowActions & Readonly<{
   onOpen: ChatListProps['onOpen'];
   descriptionPrefix: string;
 }>;
-
-function rowActions(conversation: Conversation, { onArchive, onRequestRename }: RowActions): RowActions {
-  const isSession = conversation.kind === 'agent';
-  return {
-    onArchive: isSession && conversation.isLead !== true ? onArchive : undefined,
-    onRequestRename: isSession ? onRequestRename : undefined,
-  };
-}
 
 const INITIAL_CHILDREN = 6;
 
@@ -189,7 +183,7 @@ function CompanionRow({ row, activeId, onOpen, onArchive, onRequestRename, descr
   const description = [name === role ? null : role, childActivityTitle ?? (activity === 'working' ? null : activityLabelOf(activity))].filter(Boolean).join(' · ');
   const descriptionId = `${descriptionPrefix}-${encodeURIComponent(conversation.id)}`;
   const suffix = childActivityTitle !== undefined ? 'Child active' : primary ? (count === undefined ? 'Primary' : `Primary · ${count}`) : count;
-  return <ContextConversationItem conversation={conversation} {...rowActions(conversation, { onArchive, onRequestRename })}
+  return <ContextConversationItem conversation={conversation} onArchive={onArchive} onRequestRename={onRequestRename}
     icon={primary ? 'primary' : 'chat'} label={name} companion={{ child, disclosure, suffix, activity }}
     trailing={activity === 'quiet' ? undefined : <ActivityIndicator state={activity} />}
     selected={active} buttonProps={{
@@ -206,17 +200,18 @@ function ConversationActions({ conversation, className, triggerClassName, ...act
   className?: string;
   triggerClassName?: string;
 }>) {
-  const { pending, error, menu } = useConversationMenu(conversation, actions);
+  const { pending, menu, copied, feedback } = useConversationMenu(conversation, actions);
   return <>
     <div className={className}>
       <DropdownMenu placement="below" alignment="end" button={{
-        label: `Actions for conversation: ${conversationDisplayTitle(conversation)}`, icon: <Icon name="more" size="sm" />,
+        label: `Actions for conversation: ${conversationDisplayTitle(conversation)}`, title: copied || undefined,
+        icon: <Icon name={copied ? 'check' : 'more'} size="sm" />,
         isIconOnly: true, variant: 'ghost', size: 'sm', isDisabled: pending, className: triggerClassName,
       }}>
         {menu}
       </DropdownMenu>
     </div>
-    {error !== null && <p role="alert" className={styles.archiveError}>{error}</p>}
+    {feedback}
   </>;
 }
 
@@ -236,23 +231,33 @@ function useArchiveAction(conversation: Conversation, onArchive: ((cardId: strin
 }
 
 function useConversationMenu(conversation: Conversation, { onArchive, onRequestRename }: RowActions) {
-  const { pending, error, change } = useArchiveAction(conversation, onArchive);
-  const menu = onArchive === undefined && onRequestRename === undefined ? undefined : <>
+  const archive = conversation.isLead ? undefined : onArchive;
+  const { pending, error, change } = useArchiveAction(conversation, archive);
+  const copy = useConversationCopy(conversation, pending);
+  const menu = conversation.kind !== 'agent' ? undefined : <>
     {onRequestRename !== undefined && <DropdownMenuItem label="Rename conversation"
       isDisabled={pending} onClick={() => onRequestRename(conversation)} />}
-    {onArchive !== undefined && <DropdownMenuItem label={conversation.archivedAt != null ? 'Restore conversation' : 'Archive conversation'}
+    {copy.menu}
+    {archive !== undefined && <DropdownMenuItem label={conversation.archivedAt != null ? 'Restore conversation' : 'Archive conversation'}
       isDisabled={pending} onClick={() => { void change(); }} />}
   </>;
-  return { pending, error, menu };
+  const copied = copy.status === 'Copied' ? copy.status : '';
+  const failure = copy.status === 'Copy failed' ? copy.status : error;
+  const feedback = <>
+    <VisuallyHidden role="status">{copied}</VisuallyHidden>
+    {failure !== null && <p role="alert" className={styles.archiveError}>{failure}</p>}
+  </>;
+  return { pending, menu, copied, feedback };
 }
 
 /** ContextItem owns the row geometry. Both list renderers share the same actions. */
 function ContextConversationItem({ conversation, onArchive, onRequestRename, ...props }: React.ComponentProps<typeof ContextItem> & RowActions & Readonly<{
   conversation: Conversation;
 }>) {
-  const { error, menu } = useConversationMenu(conversation, { onArchive, onRequestRename });
+  const { menu, copied, feedback } = useConversationMenu(conversation, { onArchive, onRequestRename });
   return <>
-    <ContextItem {...props} menuLabel={`Actions for conversation: ${conversationDisplayTitle(conversation)}`} menu={menu} />
-    {error !== null && <p role="alert" className={styles.archiveError}>{error}</p>}
+    <ContextItem {...props} menuLabel={`Actions for conversation: ${conversationDisplayTitle(conversation)}`} menu={menu}
+      companion={{ ...props.companion, suffix: copied || props.companion?.suffix }} />
+    {feedback}
   </>;
 }

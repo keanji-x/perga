@@ -108,7 +108,10 @@ it.each([false, true])('archives through either renderer and preserves failed ro
   render(<ChatList context={context} cards={{}} onOpen={vi.fn()} onArchive={onArchive} conversations={[
     conversation(), conversation({ id: 'planner', kind: 'agent', isLead: true, title: 'Planner' }),
   ]} />);
-  expect(screen.queryByRole('button', { name: 'Actions for conversation: Planner' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for conversation: Planner' }));
+  expect(await screen.findByRole('menuitem', { name: 'Copy' })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: 'Archive conversation' })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: 'Rename conversation' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Actions for conversation: Assistant' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive conversation' }));
   await waitFor(() => expect(onArchive).toHaveBeenCalledWith('c1', true));

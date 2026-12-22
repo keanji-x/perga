@@ -1,4 +1,5 @@
 import { ActivitySwitcher, type ActivitySwitcherProps } from './activity-switcher.tsx';
+import { useConversationCopy } from '../conversation-copy.tsx';
 import { Button } from '../../../ui/button/public.tsx';
 import { Divider } from '../../../ui/divider/public.tsx';
 import {
@@ -10,6 +11,7 @@ import {
 } from '../../../ui/drawer/header-controls.tsx';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
+import { VisuallyHidden } from '../../../ui/visually-hidden/public.tsx';
 import type { AgentSessionDto, SessionItemsPageDto } from '../../../../../core/api/perga-v1.ts';
 import { conversationDisplayTitle, type Conversation } from '../../../../../core/domain/conversation.ts';
 import styles from './session-header.module.css';
@@ -40,6 +42,7 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
   activitySwitcher?: ActivitySwitcherProps;
   childSwitcher?: Readonly<{ conversations: readonly Conversation[]; onSelect: (conversation: Conversation) => void }>;
 }>) {
+  const copy = useConversationCopy(session);
   const roleLabel = session === null ? null : taskId !== null ? 'Worker' : session.isLead ? 'Primary' : 'Assistant';
   // Live execution phases and background task liveness belong to the bottom turn status bar.
   // Keep the header quiet unless a session-level condition or readonly lock needs attention.
@@ -59,7 +62,9 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
           : readonlyReason === 'task_verifying' ? 'Verifying' : 'Ended';
 
   return <DrawerHeaderControls data-nc-session-header="">
+    <VisuallyHidden role="status">{copy.status}</VisuallyHidden>
     <div className={styles.signals}>
+      {copy.status && <DrawerHeaderNotice label={copy.status} tone={copy.status === 'Copied' ? 'muted' : 'error'} />}
       {sessionNotice !== null && <DrawerHeaderNotice label={sessionNotice.label} tone={sessionNotice.tone} />}
       {mcpHealth != null && <DrawerHeaderNotice label="Tools disconnected" tone="error" />}
       {readonlyLabel !== null && <DrawerHeaderNotice label={readonlyLabel} tone="muted" />}
@@ -76,6 +81,7 @@ export function ConversationSessionHeader({ session, state, taskId, readonlyReas
         {childSwitcher.conversations.map(child => <DropdownMenuItem key={child.id}
           label={conversationDisplayTitle(child)} onClick={() => childSwitcher.onSelect(child)} />)}
       </DropdownMenuSubMenu>}
+      {copy.menu}
       <DropdownMenuItem label="Compact context /compact" isDisabled={!compactEnabled} onClick={onCompact} />
       <DropdownMenuItem label="Reset context /reset" variant="destructive" isDisabled={!resetEnabled} onClick={onReset} />
       {onArchive !== undefined && <DropdownMenuItem label={readonlyReason === 'archived' ? 'Restore conversation' : 'Archive conversation'} onClick={onArchive} />}
