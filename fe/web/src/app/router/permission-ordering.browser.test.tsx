@@ -18,7 +18,7 @@ it.each([false, true])('orders permission ACK before a browser send, without wai
   let changing = false;
   const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
     if (request.path === '/api/v1/bootstrap?scope=managed') return sessionReply({ version: 'test', providers: [{
-      provider: 'codex', available: true, models: [], permissionModes: [
+      provider: 'codex', supportsFork: false, available: true, models: [], permissionModes: [
         { id: 'ask', label: 'Ask', description: 'Ask first', tone: 'neutral', isDefault: true },
         { id: 'full', label: 'Full', description: 'Act directly', tone: 'warning', isDefault: false },
       ],
@@ -51,7 +51,7 @@ it('restores a refused browser send and keeps another conversation independent',
   const put = new Promise<ApiTransportResponse>(resolve => { answer = resolve; });
   const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
     if (request.path === '/api/v1/bootstrap?scope=managed') return sessionReply({ version: 'test', providers: [{
-      provider: 'codex', available: true, models: [], permissionModes: [
+      provider: 'codex', supportsFork: false, available: true, models: [], permissionModes: [
         { id: 'ask', label: 'Ask', description: 'Ask first', tone: 'neutral', isDefault: true },
         { id: 'full', label: 'Full', description: 'Act directly', tone: 'warning', isDefault: false },
       ],
@@ -87,7 +87,7 @@ it('restores a refused browser send and keeps another conversation independent',
 });
 
 function permissionBootstrap() {
-  return sessionReply({ version: 'test', providers: [{ provider: 'codex', available: true, models: [], permissionModes: [
+  return sessionReply({ version: 'test', providers: [{ provider: 'codex', supportsFork: false, available: true, models: [], permissionModes: [
     { id: 'ask', label: 'Ask', description: 'Ask first', tone: 'neutral', isDefault: true },
     { id: 'full', label: 'Full', description: 'Act directly', tone: 'warning', isDefault: false },
     { id: 'never', label: 'Never', description: 'Never ask', tone: 'warning', isDefault: false },

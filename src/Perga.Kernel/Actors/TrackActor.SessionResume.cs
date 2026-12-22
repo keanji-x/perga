@@ -119,7 +119,7 @@ public sealed partial class TrackActor
             var completion = new TaskCompletionSource<AgentSessionDto>(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = actor.TrackBackgroundJob(async () =>
             {
-                try { completion.TrySetResult(await RunSessionRecoveryAsync(sessionId, action, session.NativeThreadId, session.Epoch, through).ConfigureAwait(false)); }
+                try { completion.TrySetResult(await RunSessionRecoveryAsync(sessionId, action, session.NativeThreadId, session.Epoch, through, principal).ConfigureAwait(false)); }
                 catch (Exception error) { completion.TrySetException(error); }
             });
             return completion.Task;
@@ -134,7 +134,7 @@ public sealed partial class TrackActor
         _taskCoordinator.RequireDispatchWorkspace(session);
     }
 
-    private async Task<AgentSessionDto> RunSessionRecoveryAsync(string sessionId, string mode, string? nativeId, int opEpoch, SessionTurnDto? through)
+    private async Task<AgentSessionDto> RunSessionRecoveryAsync(string sessionId, string mode, string? nativeId, int opEpoch, SessionTurnDto? through, InteropPrincipal principal)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_actorShutdownCts.Token);
         deadline.CancelAfter(KernelOptions.SessionResumeTimeout);
@@ -187,6 +187,7 @@ public sealed partial class TrackActor
                         var evt = SessionUpdatedEvent(updated);
                         if (through is not null)
                         {
+                            RequireSessionMutationCore(session, principal, opEpoch, destructive: true);
                             var boundary = new SessionItemDto(0, sessionId, null, "epoch_boundary",
                                 JsonHelpers.ToElement(new { epoch = updated.Epoch, reason = mode, throughTurnId = through.Id }), now);
                             await _store.CompleteSessionRollbackAsync(updated, through.TurnIndex, boundary, evt, opEpoch, CancellationToken.None).ConfigureAwait(false);
@@ -229,14 +230,15 @@ public sealed partial class TrackActor
         catch (Exception error) when (!success)
         {
             // A failed fork does not imply that the original provider session was lost.
-            if (through is not null && !_runtimes.IsShutdownUnconfirmed(sessionId))
-                throw KernelException.PreconditionFailed("Native rollback failed. The original conversation is unchanged.");
+            var message = mode == "rollback" ? "Native rollback failed. The original conversation is unchanged." : error.Message;
+            if (mode == "rollback" && !_runtimes.IsShutdownUnconfirmed(sessionId))
+                throw new KernelException(error is KernelException failure ? failure.Code : KernelErrorCode.PreconditionFailed, message);
             if (!_actorShutdownCts.IsCancellationRequested)
                 await EnqueueAsync(async _ =>
                 {
                     var session = RequireSessionCore(sessionId);
                     if (session.Epoch != opEpoch) return;
-                    var updated = session with { UnknownLastError = error.Message,
+                    var updated = session with { UnknownLastError = message,
                         Status = _runtimes.IsShutdownUnconfirmed(sessionId) || error is ProviderSessionNotFoundException ? "unknown" : session.Status,
                         UnknownReason = _runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" :
                             error is ProviderSessionNotFoundException ? "session_lost" : session.UnknownReason,
@@ -244,7 +246,7 @@ public sealed partial class TrackActor
                         UpdatedAtMs = NowMs() };
                     await PersistAndEmitSessionUpdatedCoreAsync(updated, updated.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
                 }, CancellationToken.None).ConfigureAwait(false);
-            throw KernelException.PreconditionFailed(error is OperationCanceledException ? "Provider recovery timed out." : error.Message);
+            throw KernelException.PreconditionFailed(error is OperationCanceledException ? "Provider recovery timed out." : message);
         }
         finally
         {

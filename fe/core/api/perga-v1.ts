@@ -152,7 +152,7 @@ export type PermissionModeOptionDto = z.infer<typeof permissionModeOptionDtoSche
 export const providerStatusDtoSchema = z.object({
   provider: z.string(),
   available: z.boolean(),
-  supportsFork: z.boolean().optional(),
+  supportsFork: z.boolean(),
   version: z.string().nullish(),
   reason: z.string().nullish(),
   models: z.array(z.string()).nullish().transform((v) => v ?? []),
@@ -434,8 +434,8 @@ export const sessionTurnDtoSchema = z.object({
   triggerKind: z.string().default('user'),
   input: z.unknown().nullish(),
   userItemId: z.number().int().nullish(),
-  hasForkAnchor: z.boolean().optional(),
-  supersededByEpoch: z.number().int().nullish(),
+  hasForkAnchor: z.boolean(),
+  supersededByEpoch: z.number().int().nullable(),
   status: z.string(),
   usage: z.unknown().nullish(),
   errorText: z.string().nullish(),
@@ -584,7 +584,7 @@ export const sessionCapabilitiesSchema = z.object({
   models: z.array(z.object({ id: z.string(), name: z.string(), reasoningEfforts: z.array(z.string()), defaultReasoningEffort: z.string().nullish() })),
   defaultModel: z.string().nullish(), defaultReasoningEffort: z.string().nullish(), permissionModes: z.array(permissionModeOptionDtoSchema),
   supportsNativeSteer: z.boolean(), supportsSessionResume: z.boolean(), supportsCompact: z.boolean(),
-  supportsRollback: z.boolean().optional(),
+  supportsRollback: z.boolean(),
 });
 export type SessionCapabilities = z.infer<typeof sessionCapabilitiesSchema>;
 export const pendingInteractionSchema = z.object({

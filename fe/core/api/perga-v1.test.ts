@@ -8,7 +8,7 @@ import { bootstrapOperation,whoamiOperation } from './auth.js';
 import openapi from './generated/openapi.json';
 import type { TrackDto as WireTrackDto } from './generated/wire.js';
 import hostPayloads from './fixtures/unified-host-payloads.json';
-import { taskDtoSchema } from './perga-v1.js';
+import { providerStatusDtoSchema, sessionCapabilitiesSchema, sessionTurnDtoSchema, taskDtoSchema } from './perga-v1.js';
 
 import {
 areaFoldersOperation,
@@ -53,6 +53,15 @@ trackActivitiesFromOverlays,trackActivityFromSnapshot,trackDetailOperation,track
 } from '../domain/track.js';
 
 describe('Perga /api/v1 protocol contracts', () => {
+  it('requires rollback fields even when unavailable', () => {
+    const turn = { id: 't', sessionId: 's', status: 'completed', startedAtMs: 1 };
+    expect(providerStatusDtoSchema.safeParse({ provider: 'test', available: true }).success).toBe(false);
+    expect(sessionCapabilitiesSchema.safeParse({ models: [], permissionModes: [], supportsCompact: false,
+      supportsNativeSteer: false, supportsSessionResume: false }).success).toBe(false);
+    expect(sessionTurnDtoSchema.safeParse({ ...turn, supersededByEpoch: null }).success).toBe(false);
+    expect(sessionTurnDtoSchema.safeParse({ ...turn, hasForkAnchor: false }).success).toBe(false);
+    expect(sessionTurnDtoSchema.safeParse({ ...turn, hasForkAnchor: false, supersededByEpoch: null }).success).toBe(true);
+  });
   it('preserves template presentation metadata without badge or metric count caps', () => {
     const header = {
       badges: Array.from({ length: 8 }, () => ({ label: 'Research', tone: 'accent' })),
@@ -84,7 +93,7 @@ describe('Perga /api/v1 protocol contracts', () => {
       { provider: 'claude', available: false, version: null, reason: 'claude CLI not found', models: [] },
       { provider: 'acp:antigravity', available: true, version: '1.2.0', reason: null, models: ['gemini-3.1-pro', 'gemini-3-flash'] },
       { provider: 'acp:opencode', available: true, version: '0.8.0', reason: null, models: ['deepseek/deepseek-r1'] },
-    ],
+    ].map(provider => ({ ...provider, supportsFork: false })),
     templates: [
       {
         id: 'feature-dev',
@@ -158,8 +167,8 @@ describe('Perga /api/v1 protocol contracts', () => {
         ] },
     ];
     const bootstrap = { ...sampleBootstrap, providers: [
-      { provider: 'codex', available: true, models: ['legacy-only'], modelCatalog },
-      { provider: 'acp:opencode', available: true, models: ['other-provider'] },
+      { provider: 'codex', supportsFork: false, available: true, models: ['legacy-only'], modelCatalog },
+      { provider: 'acp:opencode', supportsFork: false, available: true, models: ['other-provider'] },
     ] };
     expect(bootstrapDtoSchema.parse(bootstrap).providers[0].modelCatalog).toEqual(modelCatalog);
     for (const scope of [
@@ -195,7 +204,7 @@ describe('Perga /api/v1 protocol contracts', () => {
     });
     expect(modelCatalogOperation({ ...scope, provider: 'claude' }).responseSchema.parse(sampleBootstrap).source).toBe('unavailable');
     expect(modelCatalogOperation({ ...scope, provider: 'grok' }).responseSchema.parse(sampleBootstrap).source).toBe('unavailable');
-    expect(operation.responseSchema.parse({ version: 'test', providers: [{ provider: 'acp:antigravity', available: true, models: [] }] }))
+    expect(operation.responseSchema.parse({ version: 'test', providers: [{ provider: 'acp:antigravity', supportsFork: false, available: true, models: [] }] }))
       .toMatchObject({ source: 'live', models: [] });
     expect(operation.responseSchema.safeParse({ models: [], source: 'live' }).success).toBe(false);
   });

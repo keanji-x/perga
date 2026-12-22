@@ -35,6 +35,39 @@ public sealed class SessionRollbackTests
         finally { directory.Delete(true); }
     }
 
+    [Theory]
+    [InlineData("reset_context")]
+    [InlineData("new_run")]
+    [InlineData("epoch_handover")]
+    [InlineData("provider")]
+    public async Task FreshThreadRetiresActiveAnchors(string boundary)
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        var turn = new SessionTurnDto("old", lead.Id, 1, lead.Epoch, "user", StorageTestHarness.Json("{}"),
+            "completed", null, null, 1, 2, ForkAnchor: "anchor");
+        await h.Store.RecordTurnAndItemsAsync(turn, [], null, default);
+        var fresh = lead with { NativeThreadId = null, Epoch = lead.Epoch + 1 };
+        if (boundary == "new_run")
+            await h.Store.UpsertTaskAsync(new("task", track.Id, "flow:run", "run", 1, "agent", null,
+                AccessMode.ReadOnly, true, [], "run", null, null, null, TaskRunStatus.Running, null,
+                SemanticVerdict.None, null, 1, 2, RunCount: 2), null, default, fresh, writeNewRunBoundary: true);
+        else if (boundary == "epoch_handover")
+            await h.Store.RecordTurnAndItemsAsync(turn with { Id = "handover", TurnIndex = 2, ForkAnchor = null }, [], fresh, default);
+        else if (boundary == "provider")
+        {
+            fresh = fresh with { Epoch = lead.Epoch, Provider = "claude" };
+            await h.Store.UpsertSessionAsync(fresh, null, default);
+            await h.Store.UpsertSessionAsync(lead with { NativeThreadId = "new" }, null, default);
+        }
+        else
+            await h.Store.CompleteSessionResumeAsync(fresh, null, StorageTestHarness.CreateEvent("session.updated"),
+                lead.Epoch, default, new(0, lead.Id, null, "epoch_boundary", StorageTestHarness.Json("{}"), 2));
+        Assert.All(await h.Store.ListSessionTurnsAsync(lead.Id), t => Assert.Equal(fresh.Epoch, t.SupersededByEpoch));
+    }
+
     [Fact]
     public async Task FailureAndStaleEpochLeaveNoPartialWritesAndRepeatedForksPreserveLineageAfterReopen()
     {

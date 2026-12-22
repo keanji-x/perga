@@ -357,7 +357,7 @@ it('drops retained windows from the previous epoch when another client rolls bac
 
 it('retains observed terminal turn completion timestamps across overlapping compaction and stale retained rollover', () => {
   const turn = (id: string, turnIndex: number, status: string, completedAtMs: number | null) => ({
-    id, sessionId: 'ses_1', turnIndex, epoch: 1, triggerKind: 'user', status, startedAtMs: 1000, completedAtMs,
+    id, sessionId: 'ses_1', turnIndex, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status, startedAtMs: 1000, completedAtMs,
   });
   const t1 = turn('trn_1', 1, 'completed', 2000);
   const t2Running = turn('trn_2', 2, 'running', null);

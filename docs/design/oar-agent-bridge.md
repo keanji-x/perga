@@ -7,9 +7,12 @@ Replace all hand-maintained CLI/ACP provider adapters and process-level `bwrap` 
 ### Native conversation rollback
 
 The bridge advertises fork-through for Codex CLI 0.143.0 and newer. A completed
-root turn can supply an opaque anchor. Migration 0037 stores it alongside the
+root turn can supply an opaque anchor. Migration 0040 stores it alongside the
 turn and records which epoch superseded each discarded turn. Clients see only
-anchor availability and the superseding epoch.
+anchor availability and the superseding epoch. Reset, worker rerun, handover
+and provider changes retire the old thread’s turns in the same transaction.
+Only a native fork retains its prefix. The Kernel rechecks caller authority
+before committing and keeps provider errors containing anchors private.
 
 Under the recovery lock, the Kernel closes the previous handle and opens a
 fork with the source thread, anchor and current configuration. SQLite remains

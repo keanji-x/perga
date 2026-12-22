@@ -347,7 +347,7 @@ export function conversationUndoTargets(run: ConversationRun | undefined, turns:
     nextIndex = turn.turnIndex + 1;
     if (turn.supersededByEpoch != null) continue;
     if (turn.status === 'completed' && turn.triggerKind === 'user') {
-      if (previous === null) targets.set(turn.id, { action: 'reset_context', expectedEpoch });
+      if (previous === null && turn.hasForkAnchor === true) targets.set(turn.id, { action: 'reset_context', expectedEpoch });
       else if (previous?.status === 'completed' && previous.hasForkAnchor === true)
         targets.set(turn.id, { action: 'rollback', turnId: previous.id, expectedEpoch });
     }

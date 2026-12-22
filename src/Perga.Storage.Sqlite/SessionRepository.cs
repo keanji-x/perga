@@ -328,11 +328,21 @@ internal sealed class SessionRepository
         SqliteConnection conn,
         SqliteTransaction tx,
         AgentSessionDto session,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? throughTurnIndex = null)
     {
+        // Compare against the old session before the upsert. Only a fork retains a prefix.
         return conn.ExecuteAsync(
             new CommandDefinition(
                 """
+                UPDATE session_turns SET superseded_by_epoch = @Epoch
+                WHERE session_id = (
+                    SELECT id FROM agent_sessions WHERE id = @Id AND
+                        (epoch <> @Epoch OR provider <> @Provider OR
+                         (native_thread_id IS NOT NULL AND native_thread_id IS NOT @NativeThreadId))
+                ) AND superseded_by_epoch IS NULL
+                  AND (@ThroughTurnIndex IS NULL OR turn_index > @ThroughTurnIndex);
+
                 INSERT INTO agent_sessions (
                     id, track_id, title,
                     provider, model, reasoning_effort, native_thread_id, epoch, status,
@@ -376,6 +386,7 @@ internal sealed class SessionRepository
                     session.Provider,
                     session.Model,
                     session.ReasoningEffort,
+                    ThroughTurnIndex = throughTurnIndex,
                     session.NativeThreadId,
                     session.Epoch,
                     session.Status,

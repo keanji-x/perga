@@ -692,7 +692,7 @@ describe('input metadata mutation reconciliation', () => {
 it('isolates cached availability, managed capabilities and models between execution targets', async () => {
   const { transport, paths } = recordingTransport(request => {
     const remote = request.path.startsWith('/api/v1/targets/');
-    const providers = [{ provider: 'codex', available: !remote, reason: remote ? 'Remote offline' : null,
+    const providers = [{ provider: 'codex', supportsFork: false, available: !remote, reason: remote ? 'Remote offline' : null,
       version: null, models: [remote ? 'remote-model' : 'local-model'] }];
     return ok(remote ? providers : { version: 'test', providers, templates: [], areas: [] });
   });

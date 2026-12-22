@@ -15,7 +15,7 @@ function run() {
 
 function turn(turnIndex: number, overrides: Partial<SessionTurnDto> = {}): SessionTurnDto {
   return { id: 't' + turnIndex, sessionId: 's', turnIndex, epoch: 1, status: 'completed', triggerKind: 'user',
-    startedAtMs: 1, hasForkAnchor: true, ...overrides };
+    startedAtMs: 1, hasForkAnchor: true, supersededByEpoch: null, ...overrides };
 }
 
 it('binds both undo operations to the observed epoch and validates the session identity', () => {
@@ -36,6 +36,7 @@ it('requires explicit support and a writable idle session outside recovery', () 
 });
 
 it('resets before the first user turn and never offers Undo on a synthetic compact command', () => {
+  expect(conversationUndoTargets(run(), [turn(1, { hasForkAnchor: false }), turn(2)]).size).toBe(0);
   const targets = conversationUndoTargets(run(), [turn(1), turn(2, { triggerKind: 'system' })]);
   expect([...targets]).toEqual([['t1', { action: 'reset_context', expectedEpoch: 4 }]]);
 });

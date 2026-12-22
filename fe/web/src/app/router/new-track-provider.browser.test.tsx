@@ -33,6 +33,7 @@ function mount(providers = ['codex', 'claude', 'opencode']) {
     if (request.path.startsWith('/api/v1/bootstrap')) body = { version: 'providers', areas: [AREA], templates: [],
       providers: providers.map(provider => ({
         provider: provider === 'opencode' ? 'acp:opencode' : provider,
+        supportsFork: false,
         available: true,
         version: 'test',
         models: provider === 'dsh' ? DSH_MODELS : [`${provider}-model`],
@@ -135,6 +136,7 @@ function mountRichCatalog() {
       providers: [
         {
           provider: 'codex',
+          supportsFork: false,
           available: true,
           version: 'codex-cli 0.171.0',
           models: ['gpt-6.1-sol', 'gpt-6.2-sol'],
@@ -154,6 +156,7 @@ function mountRichCatalog() {
         },
         {
           provider: 'claude',
+          supportsFork: false,
           available: true,
           version: '2.1.280',
           models: ['opus', 'sonnet'],
@@ -163,6 +166,7 @@ function mountRichCatalog() {
         },
         {
           provider: 'acp:antigravity',
+          supportsFork: false,
           available: true,
           version: '1.5.13',
           models: ['gemini-4-neon'],
@@ -172,6 +176,7 @@ function mountRichCatalog() {
         },
         {
           provider: 'acp:opencode',
+          supportsFork: false,
           available: true,
           version: 'opencode v2.1.4',
           models: ['deepseek/deepseek-flash-extended-preview', 'zhipuai/glm-5.3'],

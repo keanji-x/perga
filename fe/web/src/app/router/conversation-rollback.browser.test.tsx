@@ -12,7 +12,9 @@ async function openConversation(supportsRollback = true, hasForkAnchor = true) {
   const id = 'daily-planner';
   const items = [
     sessionItem(id, 1, 'First prompt', 'user'), sessionItem(id, 2, 'First reply'),
-    sessionItem(id, 3, 'Second prompt', 'user', 'turn-2'), sessionItem(id, 4, 'Second reply', 'assistant_text', 'turn-2'),
+    sessionItem(id, 3, 'Second prompt', 'user', 'turn-2'),
+    { ...sessionItem(id, 4, '', 'user', 'turn-2'), payload: { content: 'Delivered steer', inputId: 'extra', steered: true, sequence: 2 }, messageStatus: 'completed' as const },
+    sessionItem(id, 5, 'Second reply', 'assistant_text', 'turn-2'),
   ];
   const turns = [
     { ...sessionTurn(id, 'turn-1', 'completed'), hasForkAnchor },
@@ -29,7 +31,7 @@ async function openConversation(supportsRollback = true, hasForkAnchor = true) {
         if (reason === 'reset_context' || turn.turnIndex > 1) turn.supersededByEpoch ??= session.epoch;
       }
       items.push({ id: items.length + 1, sessionId: id, turnId: null, kind: 'epoch_boundary',
-        payload: { epoch: session.epoch, reason }, createdAtMs: 5 });
+        payload: { epoch: session.epoch, reason }, createdAtMs: 6 });
       return sessionReply(session);
     }
     if (!request.path.startsWith('/api/v1/sessions/daily-planner/items?')) return undefined;
@@ -43,16 +45,16 @@ async function openConversation(supportsRollback = true, hasForkAnchor = true) {
   return { controls, field, undo: page.getByRole('button', { name: 'Undo & edit', exact: true }) };
 }
 
-it('hides all Undo actions without support', async () => {
-  const { undo } = await openConversation(false);
+it.each([[false, true], [true, false]])('hides Undo without support or a first anchor (%s, %s)', async (support, anchor) => {
+  const { undo } = await openConversation(support, anchor);
   await expect.element(undo).not.toBeInTheDocument();
 });
 
-it('hides Undo on the second prompt when the preceding anchor is missing', async () => {
-  const { undo } = await openConversation(true, false);
-  await expect.element(undo).toBeVisible();
-  expect(undo.element().closest('[data-nc-entry]')?.textContent).toContain('First prompt');
-  expect(undo.all()).toHaveLength(1);
+it('offers Undo only for original prompts, never for a delivered steer in the same turn', async () => {
+  const { undo } = await openConversation();
+  await expect.element(page.getByText('Delivered steer', { exact: true })).toBeVisible();
+  await expect.poll(() => undo.all().map(button => button.element().closest('[data-nc-entry]')?.textContent))
+    .toEqual([expect.stringContaining('First prompt'), expect.stringContaining('Second prompt')]);
 });
 
 it('forks through the previous turn, folds the undone exchange and refills the composer', async () => {

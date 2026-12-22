@@ -131,7 +131,7 @@ public sealed class TrackMountStorageTests
 
             await using var reopened = new SqliteTrackStore(options);
             await reopened.InitializeAsync();
-            Assert.Equal(39, await connection.ExecuteScalarAsync<int>("SELECT MAX(version) FROM schema_migrations;"));
+            Assert.Equal(SqliteMigrator.CurrentSchemaVersion, await connection.ExecuteScalarAsync<int>("SELECT MAX(version) FROM schema_migrations;"));
             Assert.Equal(["data", "val"], await connection.QueryAsync<string>("SELECT source FROM track_mounts ORDER BY name;"));
             Assert.Equal([mount, derived], await reopened.ReadTrackMountsAsync("child", default));
             await reopened.DeleteTrackAsync("source", default);

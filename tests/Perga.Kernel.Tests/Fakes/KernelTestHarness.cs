@@ -913,7 +913,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         {
             OnBeforeUpsertTask?.Invoke(task, session);
             if (session is not null)
-                _sessions[session.Id] = session;
+                StoreSessionLocked(session);
             if (sessionEvent is not null)
                 AppendEventLocked(sessionEvent);
             if (initialMessage is not null) _messages.Add(Key(initialMessage), initialMessage);
@@ -990,7 +990,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         OnBeforeUpsertSession?.Invoke(session);
         lock (_gate)
         {
-            _sessions[session.Id] = session;
+            StoreSessionLocked(session);
             if (evt is not null)
             {
                 AppendEventLocked(evt);
@@ -1030,31 +1030,36 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
     public Action? BeforeRollbackCommit { get; set; }
 
-    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct)
+    private void StoreSessionLocked(AgentSessionDto session, int through = 0)
     {
-        lock (_gate)
-        {
-            BeforeRollbackCommit?.Invoke();
-            var result = CompleteSessionResumeAsync(session, null, sessionEvent, expectedEpoch, ct, boundary);
-            var turns = _turnsBySession[session.Id];
+        if (_sessions.TryGetValue(session.Id, out var old) && _turnsBySession.TryGetValue(session.Id, out var turns) &&
+            (old.Epoch != session.Epoch || old.Provider != session.Provider ||
+             old.NativeThreadId is not null && old.NativeThreadId != session.NativeThreadId))
             for (var i = 0; i < turns.Count; i++)
-                if (turns[i].TurnIndex > throughTurnIndex && turns[i].SupersededByEpoch is null)
+                if (turns[i].TurnIndex > through && turns[i].SupersededByEpoch is null)
                     turns[i] = turns[i] with { SupersededByEpoch = session.Epoch };
-            return result;
-        }
+        _sessions[session.Id] = session;
     }
 
+    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct) =>
+        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex);
+
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null)
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
+        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null);
+
+    private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? through)
     {
         lock (_gate)
         {
             if (_sessions[session.Id].Epoch != expectedEpoch)
                 throw new InvalidOperationException("Session epoch changed during recovery.");
+            if (through.HasValue) BeforeRollbackCommit?.Invoke();
+            StoreSessionLocked(session, through ?? 0);
             if (boundary is not null) AppendSessionItemsAsync(session.Id, [boundary], ct).GetAwaiter().GetResult();
             if (unresolved is not null) return ResolveAsync(unresolved, session, sessionEvent, ct);
-            _sessions[session.Id] = session;
             AppendEventLocked(sessionEvent);
             return Task.CompletedTask;
         }
@@ -1144,7 +1149,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
         if (updatedSession is not null)
         {
-            _sessions[updatedSession.Id] = updatedSession;
+            StoreSessionLocked(updatedSession);
         }
 
         return (storedTurn, ids);
@@ -1806,7 +1811,8 @@ internal sealed class ScriptableFakeAgentRuntime : IAgentRuntime
         yield return new UnifiedAgentEvent.ThreadBound(session.NativeThreadId ?? "thr_default");
         yield return new UnifiedAgentEvent.ThinkingDelta("Thinking...");
         yield return new UnifiedAgentEvent.TextDelta($"Ack: {input.Prompt[..Math.Min(40, input.Prompt.Length)]}");
-        yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(100, 50, 0, 100_000));
+        yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(100, 50, 0, 100_000),
+            ForkAnchor: session.SupportsFork ? $"anchor-{input.CorrelationId}" : null);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

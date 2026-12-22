@@ -674,7 +674,7 @@ describe('a failed turn in a real engine', () => {
     const completed: ConversationTurnOutcome = {
       id: 'outcome-2', author: 'turn', elapsedMs: null, turnId: 'turn-2', status: 'completed', atMs: 0,
     };
-    const { rerender } = render(<RailPane turns={[you, failed]} lastSessionTurn={{ id: 'turn-1', sessionId: 'chat', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'failed', errorText: failed.text, startedAtMs: null }} />);
+    const { rerender } = render(<RailPane turns={[you, failed]} lastSessionTurn={{ id: 'turn-1', sessionId: 'chat', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'failed', errorText: failed.text, startedAtMs: null }} />);
     await frame();
 
     const outcomes = document.querySelectorAll<HTMLElement>('[data-nc-turn="outcome"]');
@@ -692,7 +692,7 @@ describe('a failed turn in a real engine', () => {
     expect(messageBox.top).toBeGreaterThanOrEqual(labelBox.bottom);
     expect(messageBox.width).toBeLessThanOrEqual(outcome.getBoundingClientRect().width + 1);
     expect(messageBox.height).toBeGreaterThan(Number.parseFloat(getComputedStyle(message).lineHeight) * 1.5);
-    rerender(<RailPane turns={[you, failed, { ...you, id: 'you-2' }, completed]} lastSessionTurn={{ id: 'turn-2', sessionId: 'chat', turnIndex: 2, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: null }} />);
+    rerender(<RailPane turns={[you, failed, { ...you, id: 'you-2' }, completed]} lastSessionTurn={{ id: 'turn-2', sessionId: 'chat', turnIndex: 2, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'completed', startedAtMs: null }} />);
     expect(document.querySelectorAll('[data-nc-current-meta]')).toHaveLength(1);
     expect(document.querySelector('[data-nc-colophon]')).not.toBeNull();
     expect(screen.queryByText('Done')).toBeNull();

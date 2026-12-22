@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Perga.AgentKit;
 using Perga.Contracts;
 using Perga.Kernel.Tests.Fakes;
@@ -9,25 +8,13 @@ public sealed class SessionRollbackTests
 {
     private static readonly InteropPrincipal Human = new InteropPrincipal.Human();
 
-    private static async IAsyncEnumerable<UnifiedAgentEvent> Complete(ScriptableFakeAgentSession session, TurnInput input,
-        [EnumeratorCancellation] CancellationToken ct)
-    {
-        await Task.Yield();
-        yield return new UnifiedAgentEvent.ThreadBound(session.NativeThreadId!);
-        yield return new UnifiedAgentEvent.TurnCompleted(null, ForkAnchor: $"anchor-{input.CorrelationId}");
-    }
-
     private static async Task<SessionItemsPageDto> SeedAsync(KernelTestContext ctx, int count = 1)
     {
         ctx.AgentRuntime.SupportsFork = true;
-        ctx.AgentRuntime.TurnScript = Complete;
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var id = snapshot.Track.LeadSessionId!;
         for (var i = 0; i < count; i++)
-        {
-            await ctx.Kernel.SendSessionMessageAsync(id, new(Content: $"message-{i}", RequestKey: $"key-{i}"), Human, default);
-            await ctx.Kernel.WaitForTrackIdleAsync(snapshot.Track.Id);
-        }
+            await ctx.SendAndWaitForTurnAsync(id, new($"message-{i}", $"key-{i}"));
         return await ctx.Kernel.GetSessionItemsAsync(id, new(), Human, default);
     }
 
@@ -60,6 +47,75 @@ public sealed class SessionRollbackTests
         Assert.Equal(first.NativeThreadId, ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.ResumeNativeThreadId);
         Assert.Equal(new int?[] { null, second.Epoch, first.Epoch },
             ctx.Store.GetTurnsForSession(session.Id).Select(t => t.SupersededByEpoch));
+    }
+
+    [Theory]
+    [InlineData("provider")]
+    [InlineData("reset_context")]
+    public async Task FreshThreadRejectsOldAnchorsBeforeClosing(string boundary)
+    {
+        await using var ctx = new KernelTestContext();
+        var page = await SeedAsync(ctx);
+        var id = page.Session.Id;
+        if (boundary == "provider")
+        {
+            await ctx.Kernel.UpdateSessionAsync(id, new(Provider: "claude"), Human, default);
+            await ctx.Kernel.UpdateSessionAsync(id, new(Provider: "codex"), Human, default);
+        }
+        else await ctx.Kernel.ControlSessionAsync(id, new(boundary), Human, default);
+        await ctx.SendAndWaitForTurnAsync(id, new("fresh", "fresh"));
+        await AssertOldAnchorRejectedAsync(ctx, id, page.LastTurn!.Id);
+    }
+
+    internal static async Task AssertOldAnchorRejectedAsync(KernelTestContext ctx, string id, string turnId)
+    {
+        var page = await ctx.Kernel.GetSessionItemsAsync(id, new(), Human, default);
+        var current = ctx.AgentRuntime.OpenedSessions.Last(s => s.LaunchSpec.StateKey == id);
+        Assert.True(page.Capabilities!.SupportsRollback);
+        await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.ControlSessionAsync(id,
+            new("rollback", turnId, page.Session.Epoch), Human, default));
+        Assert.False(current.Disposed);
+        Assert.Equal(page.Session.Epoch, page.Turns!.Single(t => t.Id == turnId).SupersededByEpoch);
+    }
+
+    [Fact]
+    public async Task RevokedLeadCannotCommitFork()
+    {
+        await using var ctx = new KernelTestContext();
+        var lead = (await SeedAsync(ctx)).Session;
+        var caller = ctx.RuntimeCaller(lead.Id);
+        var principal = await ctx.AuthorizeAsync(caller);
+        var id = (await ctx.Kernel.CreateSessionAsync(lead.TrackId, new(), "child", Human, default)).Receipt.Session.Id;
+        var turn = await ctx.SendAndWaitForTurnAsync(id, new("original", "original"));
+        var before = await ctx.Kernel.GetSessionItemsAsync(id, new(), Human, default);
+        ctx.AgentRuntime.OnOpenedSession = _ => ctx.Kernel.McpSessionBridge.RevokeSession(lead.Id, caller.RuntimeBindingId);
+        var error = await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.ControlSessionAsync(id,
+            new("rollback", turn.Id, turn.Epoch), principal, default));
+        Assert.Equal(KernelErrorCode.Conflict, error.Code);
+        var fork = ctx.AgentRuntime.OpenedSessions.Last();
+        Assert.Equal(turn.ForkAnchor, fork.LaunchSpec.ForkThroughAnchor);
+        Assert.True(fork.Disposed);
+        Assert.Equal(before.Session, (await ctx.Kernel.GetSessionItemsAsync(id, new(), Human, default)).Session);
+    }
+
+    [Fact]
+    public async Task UnconfirmedForkShutdownFencesDispatchWithoutLeakingAnchor()
+    {
+        await using var ctx = new KernelTestContext();
+        var page = await SeedAsync(ctx);
+        var target = page.LastTurn!;
+        ctx.AgentRuntime.OnOpenedSession = agent =>
+        {
+            agent.ShutdownConfirmed = false;
+            agent.InitializeHandler = _ => throw new InvalidOperationException($"Rejected {agent.LaunchSpec.ForkThroughAnchor}");
+        };
+        var error = await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.ControlSessionAsync(page.Session.Id,
+            new("rollback", target.Id, target.Epoch), Human, default));
+        var after = await ctx.Kernel.GetSessionItemsAsync(page.Session.Id, new(), Human, default);
+        ctx.AgentRuntime.OpenedSessions.Last().ShutdownConfirmed = true;
+        Assert.Equal("shutdown_unconfirmed", after.Session.UnknownReason);
+        Assert.DoesNotContain(target.ForkAnchor!, after.Session.UnknownLastError);
+        Assert.DoesNotContain(target.ForkAnchor!, error.ToString());
     }
 
     [Theory]

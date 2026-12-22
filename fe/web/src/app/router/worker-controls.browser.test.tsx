@@ -55,7 +55,7 @@ it('uses session capabilities, configuration, pending approvals and message rece
     if (!request.path.startsWith('/api/v1/sessions/second-planner/items?')) return undefined;
     return sessionReply({ ...sessionPage(session),
       capabilities: { models: [], defaultModel: null, defaultReasoningEffort: null, supportsCompact: false,
-        supportsSessionResume: true, supportsNativeSteer: true, permissionModes: [
+        supportsSessionResume: true, supportsRollback: false, supportsNativeSteer: true, permissionModes: [
           { id: 'restricted', label: 'Restricted', description: 'Restricted', tone: 'neutral', isDefault: true },
           { id: 'full', label: 'Full', description: 'Full', tone: 'warning', isDefault: false },
         ] },
@@ -145,7 +145,7 @@ it('allows configuration before a pending task starts while keeping message inpu
       taskBinding: { task: { id: 'task', trackId: 'daily', blockId: 'block', taskKey: 'inspect', kind: 'agent',
         status: 'pending', sessionId: session.id, runCount: 0, createdAtMs: 1, updatedAtMs: 1 }, phase: 'pending', waitingReason: 'dependency' },
       capabilities: { models: [], defaultModel: null, defaultReasoningEffort: null, supportsCompact: false,
-        supportsSessionResume: true, supportsNativeSteer: true, permissionModes: [
+        supportsSessionResume: true, supportsRollback: false, supportsNativeSteer: true, permissionModes: [
           { id: 'restricted', label: 'Restricted', description: 'Restricted', tone: 'neutral', isDefault: true },
           { id: 'full', label: 'Full', description: 'Full', tone: 'warning', isDefault: false },
         ] },
@@ -167,7 +167,7 @@ it('freezes the composer and configuration while the task gate verifies', async 
     const session = { ...view.sessions[1], permissionMode: 'restricted' };
     return sessionReply({ ...sessionPage(session), readonlyReason: 'task_finished',
       capabilities: { models: [], defaultModel: null, defaultReasoningEffort: null, supportsCompact: false,
-        supportsSessionResume: true, supportsNativeSteer: true, permissionModes: [
+        supportsSessionResume: true, supportsRollback: false, supportsNativeSteer: true, permissionModes: [
           { id: 'restricted', label: 'Restricted', description: 'Restricted', tone: 'neutral', isDefault: true },
         ] },
       taskBinding: { task: { id: 'task', trackId: 'daily', blockId: 'block', taskKey: 'inspect', kind: 'agent',

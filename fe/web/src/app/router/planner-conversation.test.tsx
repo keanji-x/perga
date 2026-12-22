@@ -141,7 +141,7 @@ it('refreshes a mounted agent catalog when its first turn settles', async () => 
   await openConversation();
   await waitFor(() => expect(client.getQueryData(queryKeys.modelCatalog({ kind: 'card', cardId: CARD.id, provider: 'opencode' }))).toMatchObject({ models: [] }));
   configured = true;
-  const event = wireEventSchema.parse({ ev: 'turn.completed', data: { track_id: TRACK.id, turn: { id: 'turn-1', sessionId: CARD.id, status: 'completed', startedAtMs: 1, completedAtMs: 2 } } });
+  const event = wireEventSchema.parse({ ev: 'turn.completed', data: { track_id: TRACK.id, turn: { ...sessionTurn(CARD.id, 'turn-1', 'completed'), startedAtMs: 1, completedAtMs: 2 } } });
   act(() => applyEventEffects(client, [{ type: 'invalidate', keys: invalidationPlanFor(event).invalidate }]));
   await waitFor(() => expect(within(drawerElement()).getByRole('button', { name: /^Model:/ }).hasAttribute('disabled')).toBe(false));
   expect(client.getQueryData(queryKeys.modelCatalog({ kind: 'card', cardId: CARD.id, provider: 'opencode' }))).toMatchObject({ source: 'live' });

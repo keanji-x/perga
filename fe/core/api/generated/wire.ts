@@ -99,12 +99,8 @@ export type SessionSearchItemDto = { "archivedAtMs": number | null; "areaId": st
 export type SessionSearchPageDto = { "items": Array<SessionSearchItemDto>; "nextCursor": string | null };
 export type SessionSummaryDto = { "lastTurn": SessionTurnDto | null; "pendingInteractionCount": number; "readonlyReason": string | null; "session": AgentSessionDto; "state": string; "taskId": string | null; "workerPaused": boolean };
 export type SessionTaskBindingDto = { "phase": string; "task": TaskDto; "waitingReason": string | null };
-<<<<<<< HEAD
 export type SessionTextSegment = { "length": number; "offset": number; "sequence": number };
-export type SessionTurnDto = { "completedAtMs": number | null; "epoch": number; "errorText": string | null; "id": string; "input": unknown; "sessionId": string; "startedAtMs": number | null; "status": string; "triggerKind": string; "turnIndex": number; "usage": unknown | null; "userItemId": number | null };
-=======
 export type SessionTurnDto = { "completedAtMs": number | null; "epoch": number; "errorText": string | null; "hasForkAnchor": boolean; "id": string; "input": unknown; "sessionId": string; "startedAtMs": number | null; "status": string; "supersededByEpoch": number | null; "triggerKind": string; "turnIndex": number; "usage": unknown | null; "userItemId": number | null };
->>>>>>> d2a1d720 (feat: implement phase 1 Codex lossless conversation rollback)
 export type SessionUnknownDetailDto = { "canReconnect": boolean; "canResetContext": boolean; "detail": string; "lastError": string | null; "reason": string; "recovering": boolean };
 export type SettingsFieldDto = { "control": string; "defaultValue": unknown; "description": string | null; "key": string; "label": string; "max": number | null; "min": number | null; "options": Array<SettingsFieldOptionDto> | null; "section": string; "unit": string | null; "valueType": string };
 export type SettingsFieldOptionDto = { "label": string; "value": string };
