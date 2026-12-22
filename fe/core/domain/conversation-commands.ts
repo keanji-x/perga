@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SessionControlRequest } from '../api/generated/wire.js';
 import { agentSessionDtoSchema, MAX_ATTACHMENTS_PER_MESSAGE, multipartMessagePayloadSchema, sessionMessageReceiptSchema } from '../api/perga-v1.js';
 import { imageMessageBody, type MultipartFile } from '../api/multipart.js';
 
@@ -62,9 +63,12 @@ export function sendPlannerInputOperation(
   };
 }
 
-export function recoverSessionOperation(sessionId: string, mode: 'reconnect' | 'reset_context') {
+export type ConversationUndo = Readonly<{ action: 'reset_context' | 'rollback'; turnId: string; expectedEpoch: number }>;
+
+export function recoverSessionOperation(sessionId: string, mode: 'reconnect' | 'reset_context' | ConversationUndo) {
+  const body: SessionControlRequest = typeof mode === 'string' ? { action: mode } : mode;
   return { method: 'POST', path: `/api/v1/sessions/${encodeURIComponent(sessionId)}/control`,
-    body: { action: mode }, timeoutMs: 30_000,
+    body, timeoutMs: 30_000,
     responseSchema: agentSessionDtoSchema.refine(session => session.id === sessionId),
   } satisfies ApiOperation<unknown>;
 }

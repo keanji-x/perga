@@ -10,7 +10,7 @@ const bootstrap = Object.freeze({ version: 'test', providers: [
   { provider: 'codex', available: false, version: null, reason: 'Sign in first', models: [] },
   { provider: 'acp:opencode', available: true, version: '2.0', reason: null, models: [] },
   { provider: 'unregistered', available: true, version: null, reason: null, models: [] },
-], templates: [], areas: [] });
+].map(provider => ({ ...provider, supportsFork: false })), templates: [], areas: [] });
 
 it('reads only v1 bootstrap and preserves every registered runtime provider identifier', () => {
   const operation = managedProvidersOperation(true);
@@ -34,7 +34,7 @@ it('rejects old availability arrays and managed_conversation responses', () => {
 it('rejects malformed v1 provider status and requires the bootstrap version', () => {
   for (const operation of [managedProvidersOperation(false), agentProvidersOperation(false)]) {
     expect(operation.responseSchema.safeParse({ providers: bootstrap.providers }).success).toBe(false);
-    expect(operation.responseSchema.safeParse({ ...bootstrap, providers: [{ provider: 'codex', available: 'yes' }] }).success).toBe(false);
+    expect(operation.responseSchema.safeParse({ ...bootstrap, providers: [{ provider: 'codex', supportsFork: false, available: 'yes' }] }).success).toBe(false);
   }
 });
 
@@ -57,7 +57,7 @@ it('reads remote provider status arrays and retains refresh and target identity'
 });
 
 it.each(['acp:opencode', 'acp:antigravity', 'vendor/new &mode=other'])('round-trips runtime provider %s through selection, launch and session reads', provider => {
-  const input = { version: 'runtime', providers: [{ provider, available: true, models: ['model'] }] };
+  const input = { version: 'runtime', providers: [{ provider, supportsFork: false, available: true, models: ['model'] }] };
   const selected = managedProvidersOperation(false).responseSchema.parse(input)[0].availability.provider;
   expect(selected).toBe(provider);
   expect(createTrackOperation({ areaId: 'area', provider: selected,

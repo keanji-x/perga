@@ -63,8 +63,8 @@ const CONFLICT = {
 const CLAUDE_MODELS = ['opus[1m]', 'claude-fable-5-1[1m]', 'sonnet', 'haiku'];
 const CODEX_MODELS = ['gpt-5'];
 const CLAUDE_CATALOG = { version: 'test', providers: [
-  { provider: 'claude', available: true, models: CLAUDE_MODELS },
-  { provider: 'codex', available: true, models: CODEX_MODELS },
+  { provider: 'claude', supportsFork: false, available: true, models: CLAUDE_MODELS },
+  { provider: 'codex', supportsFork: false, available: true, models: CODEX_MODELS },
 ] };
 const CLAUDE_DEFAULT_TRIGGER = 'Model: Claude Default';
 
@@ -164,9 +164,9 @@ function harness(options: {
         const ready = request.path === '/api/v1/bootstrap?scope=managed' ? options.heldManagedProviders : undefined;
         return Promise.resolve(ready).then(() => ({ status: 200, statusText: 'OK', body: {
           version: 'test', templates: [], areas: [], providers: [
-            { provider: 'codex', available: options.codexUnavailable === undefined,
+            { provider: 'codex', supportsFork: false, available: options.codexUnavailable === undefined,
               reason: options.codexUnavailable ?? null, version: 'test', models: CODEX_MODELS },
-            ...(options.claudePlanner === true ? [{ provider: 'claude', available: options.claudeUnavailable === undefined,
+            ...(options.claudePlanner === true ? [{ provider: 'claude', supportsFork: false, available: options.claudeUnavailable === undefined,
               reason: options.claudeUnavailable ?? null, version: 'test',
               models: options.claudeUnavailable === undefined ? CLAUDE_MODELS : [] }] : []),
           ],
@@ -183,7 +183,7 @@ function harness(options: {
       }
       if (request.path === '/api/v1/bootstrap?card_id=card-planner') {
         return Promise.resolve({ status: 200, statusText: 'OK', body: {
-          version: 'test', providers: [{ provider: 'codex', available: options.codexUnavailable === undefined, models: CODEX_MODELS }],
+          version: 'test', providers: [{ provider: 'codex', supportsFork: false, available: options.codexUnavailable === undefined, models: CODEX_MODELS }],
         } });
       }
       /* Served rather than left to fall through to `[]`: a decode failure would look

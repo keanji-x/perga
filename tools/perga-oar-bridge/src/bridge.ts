@@ -51,6 +51,17 @@ interface ActiveTurnCollector {
   readonly correlationId: string | undefined;
   readonly imageCleanups: Array<() => Promise<void>>;
   text: string;
+  forkAnchor?: string;
+}
+
+// OAR reports the first line of --version, e.g. "codex-cli 0.143.0".
+function supportsForkThrough(runtimeId: string, version: string): boolean {
+  if (runtimeId !== "codex") return false;
+  const match = /^(?:codex(?:-cli)?\s+)?v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/i.exec(version);
+  if (!match) return false;
+  const [, major, minor, patch, prerelease] = match;
+  return Number(major) > 0 || Number(minor) > 143 ||
+    (Number(minor) === 143 && (Number(patch) > 0 || !prerelease));
 }
 
 function imageRefusal(code: "attachments_unsupported" | "attachment_unavailable") {
@@ -212,6 +223,7 @@ export class OarBridgeServer {
         available: false,
         version: "installedVersion" in installation ? (installation.installedVersion ?? null) : null,
         reason: installationReason(installation),
+        supportsFork: false,
         supportsNativeSteer: false,
         supportsManualCompaction: false,
         models: [],
@@ -237,6 +249,7 @@ export class OarBridgeServer {
       available,
       version: installationVersion(installation),
       reason: probeReason ?? (available ? null : "DSH did not report any enabled models. Check the execution target's DSH configuration."),
+      supportsFork: supportsForkThrough(runtimeId, installationVersion(installation)),
       supportsNativeSteer: caps?.steer === true,
       supportsImages: caps?.images ?? null,
       supportsManualCompaction,
@@ -279,6 +292,14 @@ export class OarBridgeServer {
       ...(caps?.refusedSessionOptions ?? {}),
     };
 
+    const supportsFork = supportsForkThrough(runtimeId, installationVersion(installation));
+    const resume = asString(params.resume);
+    const through = asRecord(params.fork)?.through;
+    if (params.fork != null) {
+      if (!resume || !asString(through)) throw new Error("Fork requires resume and fork.through.");
+      if (!supportsFork) throw new Error("This installation does not support fork.through.");
+    }
+
     const stripHttpCredentials = "mcpServerCredentials" in refused;
     const rawMcps = Array.isArray(params.mcpServers)
       ? (params.mcpServers as RawMcpServerInput[])
@@ -287,7 +308,6 @@ export class OarBridgeServer {
 
     const model = asString(params.model);
     const effort = asString(params.effort);
-    const resume = asString(params.resume);
     const systemPrompt = asString(params.systemPrompt);
     const launchArgs = Array.isArray(params.launchArgs)
       ? params.launchArgs.filter((arg): arg is string => typeof arg === "string" && arg.length > 0)
@@ -315,6 +335,7 @@ export class OarBridgeServer {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(resume ? { resume } : {}),
+      ...(typeof through === "string" ? { fork: { through } } : {}),
       ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
       ...(replaceSystemPrompt ? { systemPrompt: replaceSystemPrompt } : {}),
       ...(launchArgs && launchArgs.length > 0 ? { launchArgs } : {}),
@@ -379,6 +400,7 @@ export class OarBridgeServer {
       supportsImages: session.capabilities?.images === true,
       supportsNativeCompact: nativeCompact || this._slashCompactAdvertised,
       supportsSessionResume: true,
+      supportsFork,
       contextUsage: buildUsagePayload(session),
       ...(typeof session.status === "function" ? { agentStatus: session.status().value } : {}),
       sessionConfiguration,
@@ -438,6 +460,9 @@ export class OarBridgeServer {
     const isRoot = event.agentPath.length === 0;
 
     switch (event.kind) {
+      case "turn_ended":
+        if (isRoot && this._activeTurn) this._activeTurn.forkAnchor = event.forkAnchor;
+        break;
       case "task_started":
       case "task_updated":
       case "task_ended":
@@ -596,6 +621,7 @@ export class OarBridgeServer {
         return {
           status: "completed",
           usage,
+          ...(collector.forkAnchor ? { forkAnchor: collector.forkAnchor } : {}),
           ...(captureText ? { text: collector.text.trim() } : {}),
         };
       }

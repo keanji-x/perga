@@ -11,7 +11,7 @@ import type { ApiOperation,ApiTransportPort } from '../../../../core/api/types.t
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { type AskId,type AskQuestion } from '../../../../core/domain/activity.ts';
 import { answerAskOperation } from '../../../../core/domain/ask.ts';
-import { compactPlannerOperation, interruptPlannerOperation, recoverSessionOperation, removeQueuedSessionMessageOperation, sendPlannerInputOperation, steerQueuedSessionMessageOperation } from '../../../../core/domain/conversation-commands.ts';
+import { compactPlannerOperation, interruptPlannerOperation, recoverSessionOperation, type ConversationUndo, removeQueuedSessionMessageOperation, sendPlannerInputOperation, steerQueuedSessionMessageOperation } from '../../../../core/domain/conversation-commands.ts';
 import { createSerialWriter, setPlannerModelOperation, type ModelSelectionResult } from '../../../../core/domain/conversation-models.ts';
 import { type ModelSelection } from '../../../../core/domain/conversation.ts';
 import { ApiError } from '../../../../core/domain/failure-class.ts';
@@ -147,8 +147,12 @@ export function usePlannerMutations(transport: ApiTransportPort, cardId: string,
     removeQueuedSessionMessage: (inputId: string) =>
       execute(transport, removeQueuedSessionMessageOperation(cardId, inputId), unauthorized)
         .finally(() => { refreshAfterInput(undefined, false); }),
-    recover: (mode: 'reconnect' | 'reset_context') => execute(transport, recoverSessionOperation(cardId, mode), unauthorized)
-      .finally(() => { refreshAfterInput(undefined, false); }),
+    recover: (mode: 'reconnect' | 'reset_context' | ConversationUndo) => {
+      return execute(transport, recoverSessionOperation(cardId, mode), unauthorized).then(
+        session => refreshAfterInput(session, mode !== 'reconnect'),
+        (error: unknown) => { refreshAfterInput(undefined, false); throw error; },
+      );
+    },
     compact: () => execute(transport, compactPlannerOperation(cardId), unauthorized).then(refreshAfter),
     interrupt: (worker?: { epoch?: number; turnId: string }) => execute(transport, interruptPlannerOperation(cardId, worker), unauthorized).then(refreshAfter),
     answerInteraction: (sessionId: string, askId: AskId, answers: readonly AskAnswer[], questions: readonly AskQuestion[]) =>

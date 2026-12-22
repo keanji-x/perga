@@ -247,7 +247,7 @@ it('bounds tool inputs and results in the cached pages before a match is availab
 });
 
 it('projects active-turn failures only when their persisted outcome is missing', () => {
-  const activeTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 2, triggerKind: 'user',
+  const activeTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 2, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user',
     status: 'interrupted', errorText: 'Stopped', startedAtMs: 1, completedAtMs: 9 };
   for (const items of [[], [item(1, 'turn_outcome', { status: 'interrupted', error: 'Stopped' })]]) {
     const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage(items, { activeTurn }));
@@ -330,8 +330,8 @@ it('bounds thinking and tool disclosures without losing failure evidence', () =>
 });
 
 it('preserves persisted turn metadata and user turn ids without adding nativeTurn boundaries to user entries', () => {
-  const turn1 = { id: 'trn_1', sessionId: 'session', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: 1000, completedAtMs: 5000 };
-  const turn2 = { id: 'trn_2', sessionId: 'session', turnIndex: 2, epoch: 1, triggerKind: 'user', status: 'failed', startedAtMs: 6000, completedAtMs: 9000, errorText: 'Boom' };
+  const turn1 = { id: 'trn_1', sessionId: 'session', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'completed', startedAtMs: 1000, completedAtMs: 5000 };
+  const turn2 = { id: 'trn_2', sessionId: 'session', turnIndex: 2, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'failed', startedAtMs: 6000, completedAtMs: 9000, errorText: 'Boom' };
   const page = conversationItemsOperation('session', null).responseSchema.parse({
     ...pergaPage([
       { id: 1, sessionId: 'session', turnId: 'trn_1', kind: 'user', payload: { content: 'First' }, createdAtMs: 1000 },

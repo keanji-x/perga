@@ -147,7 +147,8 @@ export function patchHistoryTurns(
       const updated = terminalById.get(turn.id);
       if (updated === undefined
         || (turn.status === updated.status && turn.completedAtMs === updated.completedAtMs
-          && turn.startedAtMs === updated.startedAtMs && turn.errorText === updated.errorText)) {
+          && turn.startedAtMs === updated.startedAtMs && turn.errorText === updated.errorText
+          && turn.userItemId === updated.userItemId && turn.hasForkAnchor === updated.hasForkAnchor && turn.supersededByEpoch === updated.supersededByEpoch)) {
         return turn;
       }
       changed = true;
@@ -184,10 +185,14 @@ function compactWindows(windows: readonly ObservedWindow[]): ObservedWindow[] {
   return compacted;
 }
 
+function sameContext(a: ConversationPage, b: ConversationPage) {
+  return a.source === b.source && a.epoch === b.epoch && a.provider === b.provider;
+}
+
 export function latestHistory(previous: History | undefined, page: ConversationPage): History {
   const latest = observedWindow(page, { kind: 'latest' });
   const lower = latest.coverage.lower;
-  const retained = previous === undefined || lower.kind === 'start' || previous.latest.page.source !== page.source ? []
+  const retained = previous === undefined || lower.kind === 'start' || !sameContext(previous.latest.page, page) ? []
     : compactWindows([previous.latest, ...previous.retained].filter(old => old.rows[0] !== undefined && old.rows[0].cursor.position < lower.cursor.position));
   return { latest, retained };
 }
@@ -236,6 +241,7 @@ export function useTranscriptHistory(options: ReadOptions, enabled: boolean, rea
       const page = await options.queryFn({ position: intent.position });
       const state = client.getQueryState<History>(queryKey);
       if (!currentEarlier(intent, state)) return;
+      if (!sameContext(intent.snapshot.latest.page, page)) return client.invalidateQueries({ queryKey, exact: true });
       client.setQueryData<History>(queryKey, previous => previous === undefined ? previous : earlierHistory(previous, intent.position.cursor, page));
     },
   });

@@ -7,7 +7,7 @@ import { CurrentStatusNotice } from './outcome-notice.tsx';
 afterEach(cleanup);
 it.each([390, 1280])('renders only lastTurn result with optional diagnostics (%ipx)', async width => {
   await page.viewport(width, 844);
-  const turn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 1, triggerKind: 'user',
+  const turn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user',
     status: 'failed', startedAtMs: 1000, completedAtMs: 9000, errorText: '请求失败，请稍后重试。' };
   const view = render(<CurrentStatusNotice lastTurn={turn} copyAction={null} regenerateAction={null} />);
   expect(screen.getByText(turn.errorText).checkVisibility()).toBe(true);

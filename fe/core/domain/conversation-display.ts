@@ -5,6 +5,7 @@ import type { ConversationCursor, ConversationDisplayItem as WireDisplayItem } f
 import { sessionItemsPageDtoSchema, type SessionItemsPageDto, type SessionTurnDto } from '../api/perga-v1.js';
 import type { ApiOperation } from '../api/types.js';
 import { activityContent } from './conversation-activity-content.js';
+import type { ConversationUndo } from './conversation-commands.js';
 import { toolActivity, toolCall, toolEntryId, toolResult } from './conversation-tool.js';
 import { retireFollowedThoughts,SYSTEM_PRESENTATION_LABELS,systemInputPresentationSchema,type TranscriptEntry, type TranscriptObservation } from './conversation.js';
 
@@ -25,6 +26,8 @@ export type ConversationPage = Readonly<{
   items: ConversationDisplayItem[];
   next_cursor: ConversationCursor | null;
   turns?: readonly SessionTurnDto[];
+  epoch?: number;
+  provider?: string;
 }>;
 const TRANSCRIPT_PAGE_LIMIT = 60;
 
@@ -62,7 +65,7 @@ export function sessionItemsPageDtoToConversationPage(
 
     if (item.kind === 'epoch_boundary') {
       const compacted = payloadObj.reason === 'compacted' || payloadObj.reason === 'compact';
-      const label = compacted ? 'Context compacted' : 'Context reset';
+      const label = compacted ? 'Context compacted' : payloadObj.reason === 'rollback' ? 'Context rolled back' : 'Context reset';
       return [{ cursor: itemCursor, source: {
         kind: 'system', observation_id: `epoch-${item.id}`, presentation: 'system',
         text: `${label} · Epoch ${String(payloadObj.epoch)}`,
@@ -174,6 +177,7 @@ export function sessionItemsPageDtoToConversationPage(
     contract: 'conversation_v1',
     source: 'presentation',
     items: displayItems,
+    epoch: page.session.epoch, provider: page.session.provider,
     next_cursor: hasOlder && oldestPosition !== undefined
       ? { contract: 'conversation_v1', card_id: card, source: 'presentation', position: oldestPosition } : null,
     ...(pageTurns === undefined ? {} : { turns: pageTurns }),
@@ -328,4 +332,53 @@ export function conversationPendingQueue(run: ConversationRun): readonly import(
   return run.queuedMessages?.map(message => ({ entry_id: message.id, text: message.text,
     rev: 1, queued_at_ms: message.queuedAtMs, state: message.state,
     ...(message.attachments == null ? {} : { attachments: message.attachments }) })) ?? [];
+}
+
+/** A gap in loaded turn indices cannot prove either the start of the lineage or a previous anchor. */
+export function conversationUndoTargets(run: ConversationRun | undefined, turns: readonly SessionTurnDto[]): ReadonlyMap<number, ConversationUndo> {
+  const targets = new Map<number, ConversationUndo>();
+  if (run?.state !== 'idle' || run.readonlyReason !== null || run.unknownDetail?.recovering
+    || run.capabilities?.supportsRollback !== true) return targets;
+
+  const expectedEpoch = run.session.epoch;
+  let previous: SessionTurnDto | null | undefined = null;
+  let nextIndex = 1;
+  for (const turn of [...turns].sort((a, b) => a.turnIndex - b.turnIndex)) {
+    if (turn.turnIndex !== nextIndex) previous = undefined;
+    nextIndex = turn.turnIndex + 1;
+    if (turn.supersededByEpoch != null) continue;
+    if (turn.status === 'completed' && turn.triggerKind === 'user' && turn.userItemId != null) {
+      if (previous === null && turn.hasForkAnchor === true) targets.set(turn.userItemId, { action: 'reset_context', turnId: turn.id, expectedEpoch });
+      else if (previous?.status === 'completed' && previous.hasForkAnchor === true)
+        targets.set(turn.userItemId, { action: 'rollback', turnId: previous.id, expectedEpoch });
+    }
+    previous = turn;
+  }
+  return targets;
+}
+
+/** Fold before grouping so activities, navigation and response actions see the same visible rows. */
+export function foldRolledBackTurns(entries: readonly TranscriptEntry[], turns: readonly SessionTurnDto[] | undefined,
+  expanded: ReadonlyMap<string, boolean>): readonly TranscriptEntry[] {
+  const rolledBack = new Map(turns?.filter(turn => turn.supersededByEpoch != null).map(turn => [turn.id, turn.turnIndex]));
+  if (rolledBack.size === 0) return entries;
+  const visible: TranscriptEntry[] = [];
+  let lastIndex: number | undefined;
+  let foldId = '';
+  for (const entry of entries) {
+    const turnId = entry.author === 'turn' ? entry.turnId : entry.nativeTurn?.turnId ?? entry.sessionTurnId;
+    const index = turnId == null ? undefined : rolledBack.get(turnId);
+    if (index === undefined) {
+      lastIndex = undefined;
+      visible.push(entry);
+      continue;
+    }
+    if (lastIndex !== index) {
+      lastIndex = index;
+      foldId = `rollback:${entry.id}`;
+      visible.push({ id: foldId, author: 'system', label: 'Rolled back', text: `Rolled back · Turn ${index}`, atMs: entry.atMs });
+    }
+    if (expanded.get(foldId)) visible.push(entry);
+  }
+  return visible;
 }

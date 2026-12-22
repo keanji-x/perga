@@ -38,6 +38,8 @@ import {
 } from '../../../../../core/domain/conversation.ts';
 import { QuietSyncFold } from './quiet-sync.tsx';
 import type { ReplyImageFiles, ReplyLinkRenderer } from './reply.tsx';
+import type { ConversationUndo } from '../../../../../core/domain/conversation-commands.ts';
+import { foldRolledBackTurns } from '../../../../../core/domain/conversation-display.ts';
 import { MessageEntry } from './message-entry.tsx';
 import styles from './thread.module.css';
 import { currentResponseMessage, lastResponseEntryIndex, latestUserMessage } from '../../../../../core/domain/conversation-actions.ts';
@@ -56,6 +58,8 @@ import { SystemDisclosure } from './system-disclosure.tsx';
 export type ChatThreadProps = Readonly<{
   lastSessionTurn?: SessionTurnDto | null;
   sessionTurns?: readonly SessionTurnDto[];
+  undoTargets?: ReadonlyMap<number, ConversationUndo>;
+  onUndo?: (itemId: number, text: string) => void;
   hasPendingInputs?: boolean;
   readingView?: ThreadReadingView;
   historyPrefetch?: HistoryPrefetch;
@@ -110,7 +114,7 @@ export type ChatThreadProps = Readonly<{
   onOpenRef?: (ref: import('../../../../../core/domain/perga-ref.ts').PergaRef) => void;
 }>;
 
-export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, onOpenRef, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
+export const ChatThread = memo(function ChatThread({ conversation, density, turns: entries, undoTargets, onUndo, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, onOpenRef, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
   const compactViewport = useCompactViewport();
   // Observe the browser timezone on render; keep formatters stable for memoized rows.
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -122,6 +126,8 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
   }) : null, [compactViewport, timeZone]);
   const localReading = useThreadReadingView(conversation.id);
   const reading = readingView ?? localReading;
+  const turns = useMemo(() => foldRolledBackTurns(entries, sessionTurns, reading.expanded),
+    [entries, sessionTurns, reading.expanded]);
   /* Only run/activity evidence claims execution. A local outgoing message has its own sending feedback.
      Never use `conversation.state`, which can stay at `turn_pending`/`running` after a turn ended. */
   const live = lastSessionTurn?.status === 'running';
@@ -285,6 +291,12 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
     const index = indexOf.get(turn) ?? -1;
     const last = index === turns.length - 1;
     if (turn.author === 'activity') return renderRun(turn, key, live && last, showLive && last);
+    if (turn.author === 'system' && turn.id.startsWith('rollback:')) {
+      const expanded = reading.expanded.get(turn.id) ?? false;
+      return <Button key={turn.id} label={turn.text} variant="ghost" size="sm" aria-expanded={expanded}
+        icon={<Icon name={expanded ? 'chevron-down' : 'chevron-right'} size="xs" />}
+        onClick={() => reading.setExpanded(turn.id, !expanded)} />;
+    }
     if (turn.author === 'system' && !turn.quiet && turn.id.startsWith('system:epoch-')) return <Divider key={turn.id} label={turn.text} />;
     if (turn.author === 'system') {
       return (
@@ -300,6 +312,8 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
     if (turn.author === 'turn') return turn.imported === true ? <HistoricalOutcomeNotice key={turn.id} outcome={turn} /> : null;
     return (
       <MessageEntry key={turn.id} mobile={compactViewport} atMs={turn.atMs} timestampFormatter={turn.author === 'agent' ? compactClock : null} id={turn.id} entryKey={key} author={turn.author} human={turn.human} imported={turn.imported === true} text={turn.text}
+        undoItemId={messageActions === 'all' && !turn.supplemental && (turn.author === 'you' || turn.author === 'human')
+          && turn.displayPosition != null && undoTargets?.has(turn.displayPosition) ? turn.displayPosition : undefined} onUndo={onUndo}
         attachments={turn.attachments} deliveryError={turn.deliveryError} messageStatus={turn.messageStatus} supplemental={turn.supplemental} opens={opensExchange(turns, index)}
         gapLabel={opensAfterGap(turns, index) && index > 0 ? clockTime(gapClock, turn.atMs) : null}
         queued={isQueuedConversationTurn(turn)} edited={edited.has(turn.id)} replacement={turn.id === replacement}
@@ -308,7 +322,7 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
   };
 
   const hasLiveRuntime = runtimeStatus?.kind === 'running' || activeBackgroundTaskCount(runtimeTasks) > 0;
-  const currentMeta = <CurrentStatusNotice lastTurn={lastSessionTurn} runtimeStatus={runtimeStatus} runtimeTasks={runtimeTasks}
+  const currentMeta = <CurrentStatusNotice lastTurn={lastSessionTurn?.supersededByEpoch == null ? lastSessionTurn : null} runtimeStatus={runtimeStatus} runtimeTasks={runtimeTasks}
     leading={(live || hasLiveRuntime) && !tailCarriesLiveMark ? <ActivityIndicator state="working" /> : undefined}
     detailsExpanded={reading.expanded.get('current-status') ?? false}
     onDetailsExpandedChange={expanded => reading.setExpanded('current-status', expanded)}

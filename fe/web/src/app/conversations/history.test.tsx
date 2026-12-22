@@ -348,9 +348,18 @@ it.each(['rollover', 'equal', 'remount', 'reset', 'ABA'] as const)(
   },
 );
 
+it.each([{ epoch: 2, provider: 'a' }, { epoch: 1, provider: 'b' }])('drops retained pages on thread change %j', next => {
+  const current = { epoch: 1, provider: 'a' };
+  const first = applyLatestPage(undefined, { ...page(rows(1)), ...current });
+  const second = applyLatestPage(first, { ...page(rows(61)), ...current });
+  const third = applyLatestPage(second, { ...page(rows(121)), ...current });
+  expect(historyRows(third)).toHaveLength(180);
+  expect(applyLatestPage(third, { ...page(rows(122)), ...next }).retained).toEqual([]);
+});
+
 it('retains observed terminal turn completion timestamps across overlapping compaction and stale retained rollover', () => {
   const turn = (id: string, turnIndex: number, status: string, completedAtMs: number | null) => ({
-    id, sessionId: 'ses_1', turnIndex, epoch: 1, triggerKind: 'user', status, startedAtMs: 1000, completedAtMs,
+    id, sessionId: 'ses_1', turnIndex, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status, startedAtMs: 1000, completedAtMs,
   });
   const t1 = turn('trn_1', 1, 'completed', 2000);
   const t2Running = turn('trn_2', 2, 'running', null);

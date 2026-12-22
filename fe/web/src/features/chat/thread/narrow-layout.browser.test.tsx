@@ -226,7 +226,7 @@ it('shares a centered reading column across the wide drawer before and after mes
   const waiting = 'Confirmed queued follow-up.';
   const queued = 'Check the follow-up when ready.';
   const nested = 'The report already reflects this change.';
-  const historicalTurn = { id: 'earlier', sessionId: 'chat', turnIndex: 1, epoch: 1, triggerKind: 'user',
+  const historicalTurn = { id: 'earlier', sessionId: 'chat', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user',
     status: 'completed', startedAtMs: 1000, completedAtMs: 13000 };
   const currentTurn = { ...historicalTurn, id: 'latest', turnIndex: 2, epoch: 2, startedAtMs: 14000, completedAtMs: 48000 };
   const entries: readonly TranscriptEntry[] = [

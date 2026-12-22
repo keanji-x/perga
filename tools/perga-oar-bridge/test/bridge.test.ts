@@ -1320,3 +1320,77 @@ if (args[0] === "serve" && args.includes("--stdio")) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+for (const [runtime, version, supported] of [
+  ["codex", "codex-cli 0.143.0", true],
+  ["codex", "0.142.99", false],
+  ["codex", "0.143.0-rc.1", false],
+  ["codex", "1.0.0", true],
+  ["codex", "unknown", false],
+  ["claude", "2.0.0", false],
+] as const) {
+  test(`fork capability for ${runtime} ${version} agrees across probe and open`, async t => {
+    const transport = new MemoryTransport();
+    const base = scriptedRuntime({ turn: async () => {} });
+    const bridge = new OarBridgeServer(transport, async () => ({
+      ...base,
+      installation: async () => ({ kind: "available", via: "executable", command: runtime, version }),
+    }));
+    t.after(() => bridge.dispose());
+    const params = { runtime, cwd: process.cwd() };
+    await bridge.handleMessage({ id: 1, method: "probe", params });
+    assert.equal((transport.responseFor(1).result as Record<string, unknown>).supportsFork, supported);
+    await bridge.handleMessage({ id: 2, method: "session/open", params: {
+      ...params, fork: { through: "anchor" }, ...(supported ? {} : { resume: "source" }),
+    } });
+    assert.ok(transport.responseFor(2).error);
+    await bridge.handleMessage({ id: 3, method: "session/open", params });
+    assert.equal((transport.responseFor(3).result as Record<string, unknown>).supportsFork, supported);
+  });
+}
+
+test("fork preserves configuration and completed prompts only carry their own root anchor", async t => {
+  const kernel = createSessionKernel("fork");
+  const runtime = defineRuntime({
+    id: "codex",
+    installation: async () => ({ kind: "available", via: "executable", command: "codex", version: "0.143.0" }),
+    session: async (_, options) => {
+      assert.equal(options.resume, "source");
+      assert.deepEqual(options.fork, { through: "opaque" });
+      assert.equal(options.model, "selected");
+      assert.equal(options.effort, "high");
+      return sealSession({
+        id: kernel.sessionId,
+        capabilities: { queue: { durable: false }, attribution: "opaque", images: false },
+        prompt: (input, opts) => kernel.control({ kind: "prompt", input, inputId: opts?.inputId }, () => {
+          queueMicrotask(() => {
+            const end = (forkAnchor?: string, agentPath: string[] = []) => kernel.frame({
+              type: "done", native: {}, events: [{ kind: "turn_ended", outcome: { kind: "completed" }, forkAnchor }],
+            }, { agentPath });
+            end(input === "first" ? "first-anchor" : undefined);
+            end("child", ["child"]);
+          });
+          return { kind: "accepted" };
+        }),
+        queue: input => kernel.control({ kind: "queue", input }, () => ({ kind: "rejected", code: "unsupported", reason: "unused" })),
+        abort: () => kernel.control({ kind: "abort" }, () => ({ kind: "accepted" })),
+        rawEvents: (observer, cursor) => kernel.rawEvents(observer, cursor),
+        records: () => kernel.records(), graph: () => kernel.graph(),
+        dispose: async () => { await kernel.dispose(() => {}); },
+      });
+    },
+  }, { execution: "process" });
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  t.after(() => bridge.dispose());
+  await bridge.handleMessage({ id: 1, method: "session/open", params: {
+    runtime: "codex", cwd: process.cwd(), model: "selected", effort: "high", resume: "source", fork: { through: "opaque" },
+  } });
+  assert.ok(transport.responseFor(1).result, JSON.stringify(transport.responseFor(1)));
+  for (const [id, prompt, anchor] of [[2, "first", "first-anchor"], [3, "second", undefined]] as const) {
+    await bridge.handleMessage({ id, method: "session/prompt", params: { prompt } });
+    const result = transport.responseFor(id).result as Record<string, unknown>;
+    assert.equal(result.status, "completed");
+    assert.equal(result.forkAnchor, anchor);
+  }
+});

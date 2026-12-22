@@ -13,6 +13,8 @@ namespace Perga.Host.IntegrationTests;
 public sealed class McpQueuedWritesIntegrationTests
 {
     [Theory]
+    [InlineData(KernelMcpToolNames.SessionControl, nameof(ITrackStore.CompleteSessionRollbackAsync))]
+    [InlineData(KernelMcpToolNames.SessionControl, nameof(ITrackStore.CompleteSessionResumeAsync))]
     [InlineData(KernelMcpToolNames.TrackSet, nameof(ITrackStore.UpdateTrackTemplateAndEmitAsync), false)]
     [InlineData(KernelMcpToolNames.TrackSet, nameof(ITrackStore.UpdateTrackTemplateAndEmitAsync), true)]
     [InlineData(KernelMcpToolNames.TemplateUpdateInputs, nameof(ITrackStore.UpdateTrackTemplateAndEmitAsync))]
@@ -56,8 +58,25 @@ public sealed class McpQueuedWritesIntegrationTests
         }), ct);
         var before = (await proxy.Inner.GetTrackAsync(trackId, ct))!;
         var report = await kernel.ReadReportAsync(trackId, ct: ct);
+        var human = new InteropPrincipal.Human();
+        SessionItemsPageDto? original = null;
+        if (tool == KernelMcpToolNames.SessionControl)
+        {
+            host.AgentRuntime.SupportsFork = true;
+            var id = (await kernel.CreateSessionAsync(trackId, new(), "child", human, ct)).Receipt.Session.Id;
+            foreach (var prompt in new[] { "first", "second" })
+            {
+                await kernel.SendSessionMessageAsync(id, new(Content: prompt, RequestKey: prompt), human, ct);
+                await kernel.WaitForTrackIdleAsync(trackId);
+            }
+            await proxy.Inner.SessionMessages!.InsertAsync(new("pending", id, "user", "key", "hash", null, null, "pending", "queued", 100, "queue"), ct);
+            original = await kernel.GetSessionItemsAsync(id, new(), human, ct);
+        }
         object args = tool switch
         {
+            KernelMcpToolNames.SessionControl => new { sessionId = original!.Session.Id,
+                action = storeMethod == nameof(ITrackStore.CompleteSessionResumeAsync) ? "reset_context" : "rollback",
+                turnId = original.Turns![0].Id, expectedEpoch = original.Session.Epoch },
             KernelMcpToolNames.TrackSet when clear => new { clear = true, resetData = true },
             KernelMcpToolNames.TrackSet => new { source = """export default { id: "replacement", title: "Replacement" };""" },
             KernelMcpToolNames.TemplateUpdateInputs => new { inputs = new { label = "changed" } },
@@ -107,6 +126,17 @@ public sealed class McpQueuedWritesIntegrationTests
         await hold.WaitAsync(ct);
         var error = await Assert.ThrowsAsync<KernelException>(() => write.WaitAsync(ct));
         Assert.Equal(KernelErrorCode.Conflict, error.Code);
+        if (original is not null)
+        {
+            var last = host.AgentRuntime.OpenedSessions.Last();
+            Assert.Equal(storeMethod == nameof(ITrackStore.CompleteSessionRollbackAsync), last.Spec.ForkThroughAnchor is not null);
+            Assert.Contains(last.NativeThreadId, host.AgentRuntime.DisposedSessions);
+            var page = await kernel.GetSessionItemsAsync(original.Session.Id, new(), human, ct);
+            Assert.Equal(original.Session, page.Session);
+            Assert.Equal("pending", Assert.Single(await proxy.Inner.SessionMessages!.ListQueueAsync(page.Session.Id, ct)).Id);
+            Assert.Equal(original.Turns!.Select(t => (t.Id, t.SupersededByEpoch)), page.Turns!.Select(t => (t.Id, t.SupersededByEpoch)));
+            Assert.DoesNotContain(page.Items, item => item.Kind == "epoch_boundary");
+        }
         var after = (await proxy.Inner.GetTrackAsync(trackId, ct))!;
         Assert.Equal(before.TemplateId, after.TemplateId);
         Assert.True(JsonElement.DeepEquals(before.TemplateInputs, after.TemplateInputs));

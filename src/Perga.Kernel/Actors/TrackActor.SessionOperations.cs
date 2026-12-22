@@ -272,7 +272,8 @@ public sealed partial class TrackActor
                 return snapshot;
             case "reconnect":
             case "reset_context":
-                return await RecoverSessionAsync(sessionId, request.Action, ct, caller, request.ExpectedEpoch).ConfigureAwait(false);
+            case "rollback":
+                return await RecoverSessionAsync(sessionId, request, caller, ct).ConfigureAwait(false);
             case "compact":
                 return await CompactSessionAsync(sessionId, ct, caller, request.ExpectedEpoch).ConfigureAwait(false);
             default:

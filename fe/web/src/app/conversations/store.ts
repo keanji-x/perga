@@ -4,7 +4,7 @@ import { NotSentError } from '../../../../core/domain/failure-class.ts';
 import { sessionModelCatalog } from '../../../../core/domain/worker-session.ts';
 import { sessionSteeringOutcome, pendingQueueWithCurrentHumanVersions, pendingQueueOwnsHumanEntry } from '../../../../core/domain/conversation-queue-controls.ts';
 import { useCurrentUser } from '../auth/current-user.tsx';
-import { buildConversationTranscript, conversationPendingQueue, conversationRunPhase, nativeDisplayRows } from '../../../../core/domain/conversation-display.ts';
+import { buildConversationTranscript, conversationPendingQueue, conversationRunPhase, conversationUndoTargets, nativeDisplayRows } from '../../../../core/domain/conversation-display.ts';
 import { useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -292,6 +292,10 @@ export function useConversationStore(
     || sessionState === 'compacting' || history.error !== null || runReadError !== null;
   const sendBlocked = !historyKnown || sessionState === null || sessionBlocksComposer || view.blocked;
   const composerBlocked = sessionBlocksComposer || view.sending || view.failed?.delivery === 'unknown';
+  const compacting = compactPending.has(cardId) || phase === 'compacting';
+  const undoRun = !sendBlocked && !compacting && history.data?.latest.page.epoch === run.data?.session.epoch
+    && history.data?.latest.page.provider === run.data?.session.provider ? run.data : undefined;
+  const undoTargets = useMemo(() => conversationUndoTargets(undoRun, sessionTurns), [undoRun, sessionTurns]);
   return {
     pendingApprovals: run.data?.pendingInteractions?.flatMap(interaction => interaction.kind === 'approval' && interaction.canRespond && interaction.executionId != null && interaction.options != null
       ? [{ ...interaction, executionId: interaction.executionId, options: interaction.options }] : []) ?? null,
@@ -315,19 +319,22 @@ export function useConversationStore(
     unknownDetail: run.data?.unknownDetail ?? null,
     recovering: recoveryPending.has(cardId) || run.data?.unknownDetail?.recovering === true,
     dismissActionError: () => { setActionError(null); stop.clearFeedback(); },
-    recover: (mode: 'reconnect' | 'reset_context') => {
+    undoTargets,
+    recover: (mode, onSuccess) => {
       const detail = run.data?.unknownDetail;
       if (readonlyReason !== null || recoveryLeases.current.has(cardId) || detail?.recovering === true
+        || (typeof mode !== 'string' && (!undoRun || compactLeases.current.has(cardId) || mode.expectedEpoch !== undoRun.session.epoch))
         || (mode === 'reconnect' ? sessionState !== 'unknown' || !detail?.canReconnect
           : sessionState !== 'idle' && !(sessionState === 'unknown' && detail?.canResetContext))) return;
       const id = cardId;
-      if (mode === 'reset_context') registry.invalidateSends(id);
+      if (mode !== 'reconnect') registry.invalidateSends(id);
       recoveryLeases.current.add(id);
       setRecoveryPending(current => new Set([...current, id]));
       setActionError(null);
       void mutations.recover(mode).then(session => {
         // Publish the acknowledged epoch before enabling a fresh composer send.
         registry.observeEpoch(id, session.epoch);
+        onSuccess?.();
       }).catch((error: unknown) => {
         if (shownCardId.current === id) setActionError({ cardId: id,
           message: error instanceof Error ? error.message : 'Recovery failed. Please try again.' });
@@ -374,7 +381,7 @@ export function useConversationStore(
     manualCompactSupported: sessionState === 'idle' && readonlyReason === null && capabilities?.supportsCompact === true,
     contextUsage,
     attachmentsSupported: run.data?.attachmentsSupported === true,
-    compacting: compactPending.has(cardId) || phase === 'compacting',
+    compacting,
     compact: () => {
       if (!capabilities?.supportsCompact || sessionState !== 'idle' || readonlyReason !== null || compactLeases.current.has(cardId) || cardId === '') return;
       const compactFor = cardId;

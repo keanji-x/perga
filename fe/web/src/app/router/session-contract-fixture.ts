@@ -37,7 +37,7 @@ export function fixtureCreation(session: AgentSessionDto): SessionCreationReceip
 }
 
 export function fixtureBootstrap(providers = ['codex'], models: string[] = []): BootstrapDto {
-  return { version: 'browser-test', providers: providers.map(provider => ({ provider, available: true, version: 'test', reason: null, models, modelCatalog: [], permissionModes: [] })), templates: [], areas: [] };
+  return { version: 'browser-test', providers: providers.map(provider => ({ provider, supportsFork: false, available: true, version: 'test', reason: null, models, modelCatalog: [], permissionModes: [] })), templates: [], areas: [] };
 }
 
 export function fixtureSessionSearchItem(overrides: Partial<SessionSearchItemDto> = {}): SessionSearchItemDto {
