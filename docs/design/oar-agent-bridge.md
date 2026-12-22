@@ -4,6 +4,20 @@
 
 Replace all hand-maintained CLI/ACP provider adapters and process-level `bwrap` / `OverlayMounts` wrappers in `Perga.AgentKit` with a thin, clean `IAgentRuntime` / `IAgentSession` isolation boundary backed solely by [`@botiverse/oar`](https://github.com/botiverse/oar) (version pinned in [package.json](../../tools/perga-oar-bridge/package.json), Node.js 24+).
 
+### Native conversation rollback
+
+The bridge advertises fork-through for Codex CLI 0.143.0 and newer. A completed
+root turn can supply an opaque anchor. Migration 0037 stores it alongside the
+turn and records which epoch superseded each discarded turn. Clients see only
+anchor availability and the superseding epoch.
+
+Under the recovery lock, the Kernel closes the previous handle and opens a
+fork with the source thread, anchor and current configuration. SQLite remains
+authoritative until a single epoch-checked transaction commits the new thread,
+queue archival, lineage, boundary and event. A failed transaction closes the
+fork and leaves the original thread available for resume. Undo before the first
+turn uses context reset. Both operations leave files and external effects intact.
+
 ### Core Requirements
 
 1. **Single authoritative runtime**: Every provider (`codex`, `claude`, `acp:antigravity`, `acp:opencode`, and generic `oar:<runtimeId>`) runs through `OarAgentSession` + `tools/perga-oar-bridge`.

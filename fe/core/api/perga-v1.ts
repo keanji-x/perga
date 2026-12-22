@@ -152,6 +152,7 @@ export type PermissionModeOptionDto = z.infer<typeof permissionModeOptionDtoSche
 export const providerStatusDtoSchema = z.object({
   provider: z.string(),
   available: z.boolean(),
+  supportsFork: z.boolean().optional(),
   version: z.string().nullish(),
   reason: z.string().nullish(),
   models: z.array(z.string()).nullish().transform((v) => v ?? []),
@@ -433,6 +434,8 @@ export const sessionTurnDtoSchema = z.object({
   triggerKind: z.string().default('user'),
   input: z.unknown().nullish(),
   userItemId: z.number().int().nullish(),
+  hasForkAnchor: z.boolean().optional(),
+  supersededByEpoch: z.number().int().nullish(),
   status: z.string(),
   usage: z.unknown().nullish(),
   errorText: z.string().nullish(),
@@ -523,7 +526,7 @@ export const sendSessionMessageRequestSchema = z.object({
   messageId: z.string().nullish(), requestKey: z.string().nullish(),
 }).strict();
 export const sessionControlRequestSchema = z.object({
-  action: z.enum(['stop', 'reconnect', 'reset_context', 'compact']), turnId: z.string().nullish(),
+  action: z.enum(['stop', 'reconnect', 'reset_context', 'rollback', 'compact']), turnId: z.string().nullish(),
   expectedEpoch: z.number().int().nullish(),
 }).strict();
 export const respondInteractionRequestSchema = z.object({ executionId: z.string().nullish(), optionId: z.string().nullish(), answers: z.unknown().optional() }).strict();
@@ -581,6 +584,7 @@ export const sessionCapabilitiesSchema = z.object({
   models: z.array(z.object({ id: z.string(), name: z.string(), reasoningEfforts: z.array(z.string()), defaultReasoningEffort: z.string().nullish() })),
   defaultModel: z.string().nullish(), defaultReasoningEffort: z.string().nullish(), permissionModes: z.array(permissionModeOptionDtoSchema),
   supportsNativeSteer: z.boolean(), supportsSessionResume: z.boolean(), supportsCompact: z.boolean(),
+  supportsRollback: z.boolean().optional(),
 });
 export type SessionCapabilities = z.infer<typeof sessionCapabilitiesSchema>;
 export const pendingInteractionSchema = z.object({

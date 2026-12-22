@@ -215,6 +215,8 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore, ITrackMailLin
     ISessionMessageStore? SessionMessages => null;
     Task<IReadOnlyList<(string TrackId, PersistedSessionInput Input)>> RecoverSessionInputsAsync(CancellationToken ct);
     Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct);
+    Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct);
     Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved, EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null);
     Task RecordTurnAndItemsAsync(SessionTurnDto turn, IReadOnlyList<SessionItemDto> newItems, AgentSessionDto? updatedSession, CancellationToken ct);
     Task<(SessionTurnDto Turn, IReadOnlyList<long> ItemIds)> RecordTurnAndItemsWithIdsAsync(

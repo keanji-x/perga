@@ -18,6 +18,14 @@ internal sealed class SessionResumeRepository
 
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
         EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
+        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null);
+
+    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct) =>
+        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex);
+
+    private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? throughTurnIndex) =>
         _context.Writer.EnqueueAsync(async (conn, tx, token) =>
         {
             var opEpoch = expectedEpoch;
@@ -27,6 +35,13 @@ internal sealed class SessionResumeRepository
                 throw new InvalidOperationException("Session epoch changed during recovery.");
             if (boundary is not null)
             {
+                // Reset starts a fresh lineage. A native fork retains its prefix across epochs.
+                await conn.ExecuteAsync(new CommandDefinition("""
+                    UPDATE session_turns SET superseded_by_epoch = @Epoch
+                    WHERE session_id = @Id AND superseded_by_epoch IS NULL
+                      AND (@ThroughTurnIndex IS NULL OR turn_index > @ThroughTurnIndex);
+                    """, new { session.Id, session.Epoch, ThroughTurnIndex = throughTurnIndex },
+                    tx, cancellationToken: token)).ConfigureAwait(false);
                 // Archive before the boundary, in the same transaction as the sweep and epoch CAS.
                 await conn.ExecuteAsync(new CommandDefinition("""
                     UPDATE session_messages SET delivery='interrupted', resolved_at_ms=@Now

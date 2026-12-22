@@ -87,12 +87,12 @@ internal sealed class SessionRepository
                         INSERT INTO session_turns (
                             id, session_id, turn_index, epoch,
                             trigger_kind, input_json, status, usage_json, error_text,
-                            started_at_ms, completed_at_ms
+                            started_at_ms, completed_at_ms, fork_anchor
                         )
                         VALUES (
                             @Id, @SessionId, @TurnIndex, @Epoch,
                             @TriggerKind, @InputJson, @Status, @UsageJson, @ErrorText,
-                            @StartedAtMs, @CompletedAtMs
+                            @StartedAtMs, @CompletedAtMs, @ForkAnchor
                         )
                         ON CONFLICT(id) DO UPDATE SET
                             epoch = excluded.epoch,
@@ -101,7 +101,8 @@ internal sealed class SessionRepository
                             status = excluded.status,
                             usage_json = excluded.usage_json,
                             error_text = excluded.error_text,
-                            completed_at_ms = excluded.completed_at_ms;
+                            completed_at_ms = excluded.completed_at_ms,
+                            fork_anchor = excluded.fork_anchor;
                         """,
                         new
                         {
@@ -115,7 +116,8 @@ internal sealed class SessionRepository
                             UsageJson = usageJson,
                             turn.ErrorText,
                             turn.StartedAtMs,
-                            turn.CompletedAtMs
+                            turn.CompletedAtMs,
+                            turn.ForkAnchor
                         },
                         transaction: tx,
                         cancellationToken: innerCt)).ConfigureAwait(false);
@@ -256,7 +258,9 @@ internal sealed class SessionRepository
                        usage_json AS UsageJson,
                        error_text AS ErrorText,
                        started_at_ms AS StartedAtMs,
-                       completed_at_ms AS CompletedAtMs
+                       completed_at_ms AS CompletedAtMs,
+                       fork_anchor AS ForkAnchor,
+                       superseded_by_epoch AS SupersededByEpoch
                 FROM session_turns
                 WHERE session_id = @SessionId
                 ORDER BY turn_index ASC, started_at_ms ASC;
@@ -455,7 +459,10 @@ internal sealed class SessionRepository
             Usage: SqliteJsonUpcaster.ParseNullableElement(r.UsageJson),
             ErrorText: r.ErrorText,
             StartedAtMs: r.StartedAtMs,
-            CompletedAtMs: r.CompletedAtMs);
+            CompletedAtMs: r.CompletedAtMs,
+            HasForkAnchor: !string.IsNullOrWhiteSpace(r.ForkAnchor),
+            SupersededByEpoch: r.SupersededByEpoch,
+            ForkAnchor: r.ForkAnchor);
 
     private SessionItemDto MapSessionItem(SessionItemRow r) =>
         new(
@@ -522,6 +529,8 @@ internal sealed class SessionRepository
         public string? ErrorText { get; init; }
         public long? StartedAtMs { get; init; }
         public long? CompletedAtMs { get; init; }
+        public string? ForkAnchor { get; init; }
+        public int? SupersededByEpoch { get; init; }
     }
 
     internal sealed class SessionItemRow

@@ -348,6 +348,13 @@ it.each(['rollover', 'equal', 'remount', 'reset', 'ABA'] as const)(
   },
 );
 
+it('drops retained windows from the previous epoch when another client rolls back', () => {
+  const first = applyLatestPage(undefined, { ...page(rows(1)), epoch: 1 });
+  const second = applyLatestPage(first, { ...page(rows(61)), epoch: 1 });
+  expect(second.retained).toHaveLength(1);
+  expect(applyLatestPage(second, { ...page(rows(62)), epoch: 2 }).retained).toEqual([]);
+});
+
 it('retains observed terminal turn completion timestamps across overlapping compaction and stale retained rollover', () => {
   const turn = (id: string, turnIndex: number, status: string, completedAtMs: number | null) => ({
     id, sessionId: 'ses_1', turnIndex, epoch: 1, triggerKind: 'user', status, startedAtMs: 1000, completedAtMs,

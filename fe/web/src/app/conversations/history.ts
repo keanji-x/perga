@@ -147,7 +147,8 @@ export function patchHistoryTurns(
       const updated = terminalById.get(turn.id);
       if (updated === undefined
         || (turn.status === updated.status && turn.completedAtMs === updated.completedAtMs
-          && turn.startedAtMs === updated.startedAtMs && turn.errorText === updated.errorText)) {
+          && turn.startedAtMs === updated.startedAtMs && turn.errorText === updated.errorText
+          && turn.hasForkAnchor === updated.hasForkAnchor && turn.supersededByEpoch === updated.supersededByEpoch)) {
         return turn;
       }
       changed = true;
@@ -187,7 +188,8 @@ function compactWindows(windows: readonly ObservedWindow[]): ObservedWindow[] {
 export function latestHistory(previous: History | undefined, page: ConversationPage): History {
   const latest = observedWindow(page, { kind: 'latest' });
   const lower = latest.coverage.lower;
-  const retained = previous === undefined || lower.kind === 'start' || previous.latest.page.source !== page.source ? []
+  const retained = previous === undefined || lower.kind === 'start' || previous.latest.page.source !== page.source
+    || previous.latest.page.epoch !== page.epoch ? []
     : compactWindows([previous.latest, ...previous.retained].filter(old => old.rows[0] !== undefined && old.rows[0].cursor.position < lower.cursor.position));
   return { latest, retained };
 }

@@ -275,6 +275,10 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     public Task<bool> DeleteExecutionTargetAsync(string targetId, CancellationToken ct = default) =>
         _executionTargetsRepository.DeleteExecutionTargetAsync(targetId, ct);
 
+    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct) =>
+        _sessionResumeRepository.CompleteSessionRollbackAsync(session, throughTurnIndex, boundary, sessionEvent, expectedEpoch, ct);
+
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
         EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
         _sessionResumeRepository.CompleteSessionResumeAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary);

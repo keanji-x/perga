@@ -1,0 +1,49 @@
+import type { ConversationStore } from '../conversations/contracts.ts';
+import { useConversationCommands } from '../conversations/public.tsx';
+import { Button } from '../../ui/button/public.tsx';
+import { Dialog } from '../../ui/dialog/public.tsx';
+import { HStack, VStack } from '../../ui/layout/public.tsx';
+import { useCommittedCallback } from '../../ui/state/committed-callback.ts';
+import { useState } from '../../ui/state/public.ts';
+
+export function useConversationUndo(sessionId: string | null, store: ConversationStore,
+  changeText: (update: (current: string) => string) => void, focus: (id: string) => void) {
+  const registry = useConversationCommands();
+  const [pending, setPending] = useState<{
+    sessionId: string; turnId: string; epoch: number; text: string; draft: string;
+  } | null>(null);
+  const request = useCommittedCallback(sessionId, (turnId: string, text: string) => {
+    const target = store.undoTargets.get(turnId);
+    if (sessionId === null || target === undefined) return;
+    setPending({ sessionId, turnId, epoch: target.expectedEpoch, text, draft: registry.composerOf(sessionId).text });
+  });
+  if (pending === null) return { request, dialog: null };
+  const target = store.undoTargets.get(pending.turnId);
+  if (sessionId !== pending.sessionId || target?.expectedEpoch !== pending.epoch) {
+    setPending(null);
+    return { request, dialog: null };
+  }
+
+  const close = () => setPending(null);
+  const confirm = (replace: boolean) => {
+    close();
+    store.recover(target, () => {
+      // An edit made after opening the dialog always wins.
+      if (replace) changeText(current => current === pending.draft ? pending.text : current);
+      focus(pending.sessionId);
+    });
+  };
+  const hasDraft = pending.draft !== '';
+  const dialog = <Dialog purpose="info" origin={{ kind: 'surface-center' }} open title="Undo this message?" onClose={close}>
+    <VStack gap={3}>
+      <p>Rolls back conversation context before this message. Workspace files and external side effects are not reverted.</p>
+      {hasDraft && <p>You have an unsent draft. Keep it or replace it with this message?</p>}
+      <HStack justify="end" gap={2} wrap="wrap">
+        <Button label="Cancel" variant="ghost" onClick={close} />
+        {hasDraft && <Button label="Undo & keep draft" onClick={() => confirm(false)} />}
+        <Button label={hasDraft ? 'Undo & replace draft' : 'Undo'} variant="primary" onClick={() => confirm(true)} />
+      </HStack>
+    </VStack>
+  </Dialog>;
+  return { request, dialog };
+}

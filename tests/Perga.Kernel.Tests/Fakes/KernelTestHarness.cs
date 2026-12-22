@@ -1028,6 +1028,23 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
+    public Action? BeforeRollbackCommit { get; set; }
+
+    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            BeforeRollbackCommit?.Invoke();
+            var result = CompleteSessionResumeAsync(session, null, sessionEvent, expectedEpoch, ct, boundary);
+            var turns = _turnsBySession[session.Id];
+            for (var i = 0; i < turns.Count; i++)
+                if (turns[i].TurnIndex > throughTurnIndex && turns[i].SupersededByEpoch is null)
+                    turns[i] = turns[i] with { SupersededByEpoch = session.Epoch };
+            return result;
+        }
+    }
+
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
         EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null)
     {
@@ -1545,6 +1562,7 @@ internal sealed class ScriptableFakeAgentSession : IAgentSession
     public bool CanReuseContextWindow => true;
     public bool SupportsNativeCompact { get; set; }
     public bool SupportsSessionResume { get; set; }
+    public bool SupportsFork { get; set; }
     public bool SupportsScopedClose { get; set; }
     public Func<CancellationToken, Task<bool>>? CloseSessionHandler { get; set; }
     public Task<bool> TryCloseSessionAsync(CancellationToken ct) =>
@@ -1729,6 +1747,8 @@ internal sealed class ScriptableFakeAgentSession : IAgentSession
 internal sealed class ScriptableFakeAgentRuntime : IAgentRuntime
 {
     public bool CanResumeSession(string provider) => SupportsSessionResume;
+    public bool CanForkSession(string provider) => SupportsFork;
+    public bool SupportsFork { get; set; }
     private int _threadCounter;
     public bool SupportsSessionResume { get; set; }
 
@@ -1760,12 +1780,13 @@ internal sealed class ScriptableFakeAgentRuntime : IAgentRuntime
     public IAgentSession CreateSession(HarnessLaunchSpec spec)
     {
         OnBeforeOpenSession?.Invoke(spec);
-        var threadId = spec.ResumeNativeThreadId ?? $"thr_{Interlocked.Increment(ref _threadCounter)}";
+        var threadId = (spec.ForkThroughAnchor is null ? spec.ResumeNativeThreadId : null) ?? $"thr_{Interlocked.Increment(ref _threadCounter)}";
         var session = new ScriptableFakeAgentSession(
             spec,
             threadId,
             (s, inp, token) => (TurnScript ?? DefaultTurnScript)(s, inp, token));
         session.SupportsSessionResume = SupportsSessionResume;
+        session.SupportsFork = SupportsFork;
         session.InitializeHandler = async ct =>
         {
             if (BeforeOpenAsync is not null) await BeforeOpenAsync();
