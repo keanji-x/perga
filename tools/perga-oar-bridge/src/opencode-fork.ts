@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
-import { asRecord, asString } from "./bridge-helpers.ts";
+import { asRecord } from "./bridge-helpers.ts";
 
 interface Options {
   command: string;
@@ -70,26 +70,37 @@ function messageId(id: unknown): id is string {
   return typeof id === "string" && /^msg_\S+$/.test(id);
 }
 
-interface MessageBoundary {
-  id: string;
-  type: string;
-  created: number | null;
+function sessionId(id: unknown): id is string {
+  return typeof id === "string" && id !== "." && id !== ".." && /^[^\s/]+$/.test(id);
 }
 
-interface OpenCodeForkAnchor extends MessageBoundary {
-  count: number;
-  prefixHash: string;
+interface OpenCodeForkAnchor {
+  v: 1;
+  sessionId: string;
+  messageId: string;
+}
+
+interface ForkBoundary {
+  type: "before" | "through";
+  messageID: string;
 }
 
 function parseAnchor(text: string): OpenCodeForkAnchor {
   const invalid = new Error("Invalid OpenCode fork anchor.");
   let anchor: Record<string, unknown> | null;
   try { anchor = asRecord(JSON.parse(text)); } catch { throw invalid; }
-  if (anchor?.v !== 1 || typeof anchor.count !== "number" || !Number.isSafeInteger(anchor.count) ||
-      anchor.count < 1 || !messageId(anchor.id) || typeof anchor.type !== "string" || !anchor.type.trim() ||
-      typeof anchor.prefixHash !== "string" || !/^[a-f0-9]{64}$/.test(anchor.prefixHash) ||
-      !(anchor.created === null || (typeof anchor.created === "number" && Number.isFinite(anchor.created)))) throw invalid;
-  return { count: anchor.count, id: anchor.id, type: anchor.type, created: anchor.created, prefixHash: anchor.prefixHash };
+  if (anchor?.v !== 1 || !sessionId(anchor.sessionId) || !messageId(anchor.messageId)) throw invalid;
+  return { v: 1, sessionId: anchor.sessionId, messageId: anchor.messageId };
+}
+
+function boundaryMismatch() {
+  return new Error("OpenCode fork boundary does not match the saved turn.");
+}
+
+function readMessageId(row: unknown) {
+  const id = asRecord(row)?.id;
+  if (!messageId(id)) throw new Error("Invalid OpenCode message.");
+  return id;
 }
 
 /** A session owns one lazy, stdin-bound server. Only message metadata survives each page. */
@@ -99,7 +110,7 @@ export class OpenCodeFork {
   private idle?: NodeJS.Timeout;
   private stopped = Promise.resolve();
   private closed = false;
-  private count?: number;
+  private lastMessageId?: string | null;
 
   constructor(options: Options) { this.options = options; }
 
@@ -116,7 +127,7 @@ export class OpenCodeFork {
   }
 
   private async request(id: string, path: string, method = "GET", body?: object, signal?: AbortSignal) {
-    if (this.closed || !id || id === "." || id === "..") throw new Error("Invalid OpenCode session.");
+    if (this.closed || !sessionId(id)) throw new Error("Invalid OpenCode session.");
     clearTimeout(this.idle);
     try {
       signal?.throwIfAborted();
@@ -136,9 +147,9 @@ export class OpenCodeFork {
         headers: {
           authorization: server.authorization,
           "x-opencode-directory": encodeURIComponent(this.options.cwd),
-          "content-type": "application/json",
+          ...(body !== undefined ? { "content-type": "application/json" } : {}),
         },
-        body: JSON.stringify(body),
+        body: body !== undefined ? JSON.stringify(body) : undefined,
       });
       if (!response.ok) {
         await response.body?.cancel();
@@ -155,67 +166,86 @@ export class OpenCodeFork {
     }
   }
 
-  private async readPrefix(sessionId: string, limit = Infinity, signal?: AbortSignal) {
-    const hash = createHash("sha256");
-    let count = 0;
-    let target: MessageBoundary | undefined;
+  private async readLatestMessageId(id: string) {
+    const page = await this.request(id, "/message?limit=1&order=desc");
+    if (!Array.isArray(page?.data)) throw new Error("Invalid OpenCode message page.");
+    return page.data.length === 0 ? null : readMessageId(page.data[0]);
+  }
+
+  invalidate() { this.lastMessageId = undefined; }
+
+  async beginTurn(id: string) {
+    const prior = this.lastMessageId;
+    this.invalidate(); // A failed or aborted turn can still append messages.
+    if (prior !== undefined) return prior;
+    return await this.readLatestMessageId(id).catch(() => undefined);
+  }
+
+  async capture(id: string, prior: string | null | undefined) {
+    const latest = await this.readLatestMessageId(id).catch(() => undefined);
+    this.lastMessageId = latest;
+    if (prior !== undefined && typeof latest === "string" && latest !== prior)
+      return JSON.stringify({ v: 1, sessionId: id, messageId: latest });
+  }
+
+  private async inheritedBoundary(source: string, original: string, signal?: AbortSignal): Promise<ForkBoundary | undefined> {
+    if (source === original) return undefined;
+    const visited = new Set([source]);
+    let current = source;
+    for (let hop = 0; hop < 64; hop++) {
+      const info = await this.request(current, "", "GET", undefined, signal);
+      const fork = asRecord(asRecord(info?.data)?.fork);
+      const parentId = fork?.sessionID;
+      const boundary = asRecord(fork?.boundary);
+      if (!sessionId(parentId) || visited.has(parentId) ||
+          (boundary?.type !== "before" && boundary?.type !== "through") || !messageId(boundary.messageID))
+        throw boundaryMismatch();
+      // Copies can reissue IDs. Only the edge from the original uses its message IDs.
+      if (parentId === original) return { type: boundary.type, messageID: boundary.messageID };
+      visited.add(parentId);
+      current = parentId;
+    }
+    throw boundaryMismatch();
+  }
+
+  private async findSuccessor(anchor: OpenCodeForkAnchor, boundary?: ForkBoundary, signal?: AbortSignal) {
     let nextId: string | undefined;
+    let insideBoundary = boundary === undefined;
     const seen = new Set<string>();
-    let query = "order=asc";
-    pages: while (true) {
-      const page = await this.request(sessionId, "/message?limit=100&" + query, "GET", undefined, signal);
+    let query = "order=desc";
+    while (true) {
+      const page = await this.request(anchor.sessionId, "/message?limit=100&" + query, "GET", undefined, signal);
       if (!Array.isArray(page?.data)) throw new Error("Invalid OpenCode message page.");
+      if (page.data.length === 0) break;
       for (const row of page.data) {
-        const message = asRecord(row);
-        const created = asRecord(message?.time)?.created ?? null;
-        if (!messageId(message?.id) || typeof message.type !== "string" || !message.type.trim() ||
-            !(created === null || (typeof created === "number" && Number.isFinite(created))))
-          throw new Error("Invalid OpenCode message.");
-        if (count === limit) {
-          nextId = message.id;
-          break pages;
+        const id = readMessageId(row);
+        const atCut = id === boundary?.messageID;
+        if (id === anchor.messageId) {
+          if (insideBoundary || (atCut && boundary?.type === "through")) return nextId;
+          throw boundaryMismatch();
         }
-        target = { id: message.id, type: message.type, created };
-        // Fork copies preserve these fields but reissue IDs. Hash each tuple before dropping the page.
-        hash.update(JSON.stringify([message.type, created, typeof message.text === "string" ? message.text : ""]));
-        count++;
+        if (atCut) insideBoundary = true;
+        nextId = id;
       }
       if (page.cursor != null && !asRecord(page.cursor)) throw new Error("Invalid OpenCode cursor.");
       const next = asRecord(page.cursor)?.next;
       if (next == null) break;
-      if (typeof next !== "string" || !next || seen.has(next)) throw new Error("Invalid OpenCode cursor.");
+      if (typeof next !== "string" || !next.trim() || seen.has(next)) throw new Error("Invalid OpenCode cursor.");
       seen.add(next);
       query = "cursor=" + encodeURIComponent(next);
     }
-    return { count, target, prefixHash: hash.digest("hex"), nextId };
-  }
-
-  invalidate() { this.count = undefined; }
-
-  async beginTurn(id: string) {
-    const count = this.count;
-    this.invalidate(); // A failed or aborted turn can still append messages.
-    if (count !== undefined) return count;
-    return (await this.readPrefix(id).catch(() => undefined))?.count;
-  }
-
-  async capture(id: string, prior: number | undefined) {
-    const prefix = await this.readPrefix(id).catch(() => undefined);
-    this.count = prefix?.count;
-    if (prefix && prior !== undefined && prefix.count > prior)
-      return JSON.stringify({ v: 1, count: prefix.count, ...prefix.target, prefixHash: prefix.prefixHash });
+    throw boundaryMismatch();
   }
 
   async fork(source: string, through: string, signal?: AbortSignal) {
     const anchor = parseAnchor(through);
-    const { count, target, prefixHash, nextId } = await this.readPrefix(source, anchor.count, signal);
-    if (count !== anchor.count || !target || target.type !== anchor.type || target.created !== anchor.created ||
-        (target.id !== anchor.id && anchor.created === null) || prefixHash !== anchor.prefixHash)
-      throw new Error("OpenCode fork boundary does not match the saved turn.");
-    const response = await this.request(source, "/fork", "POST", nextId ? { before: nextId } : {}, signal);
-    const id = asString(asRecord(response?.data)?.id);
-    if (!id || id === source) throw new Error("OpenCode fork did not return a new session.");
-    this.count = anchor.count;
+    const boundary = await this.inheritedBoundary(source, anchor.sessionId, signal);
+    const nextId = await this.findSuccessor(anchor, boundary, signal);
+    const response = await this.request(anchor.sessionId, "/fork", "POST", nextId ? { before: nextId } : {}, signal);
+    const id = asRecord(response?.data)?.id;
+    if (!sessionId(id) || id === source || id === anchor.sessionId)
+      throw new Error("OpenCode fork did not return a new session.");
+    this.invalidate();
     return id;
   }
 

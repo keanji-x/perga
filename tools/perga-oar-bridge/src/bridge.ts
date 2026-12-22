@@ -73,9 +73,9 @@ function supportsForkThrough(runtimeId: string, version: string, refused: object
 function sessionCapabilities(runtimeId: string, runtime: Runtime, installation: AvailableInstallation) {
   const caps = runtime.sessionCapabilities?.(installation);
   const refused = { ...runtime.refusedSessionOptions, ...caps?.refusedSessionOptions };
-  const supportsFork = installation.via === "executable" &&
-    supportsForkThrough(runtimeId, installationVersion(installation), refused);
-  return { caps, refused, supportsFork };
+  const forkCommand = installation.via === "executable" &&
+    supportsForkThrough(runtimeId, installationVersion(installation), refused) ? installation.command : undefined;
+  return { caps, refused, supportsFork: forkCommand !== undefined, forkCommand };
 }
 
 function imageRefusal(code: "attachments_unsupported" | "attachment_unavailable") {
@@ -301,7 +301,7 @@ export class OarBridgeServer {
       );
     }
 
-    const { refused, supportsFork } = sessionCapabilities(runtimeId, runtime, installation);
+    const { refused, supportsFork, forkCommand } = sessionCapabilities(runtimeId, runtime, installation);
     const resume = asString(params.resume);
     const through = asRecord(params.fork)?.through;
     if (params.fork != null) {
@@ -338,8 +338,8 @@ export class OarBridgeServer {
 
     const childEnv = withLoopbackNoProxy(env, preparedMcp.servers, process.env);
 
-    const openCode = supportsFork && runtimeId === "opencode" && installation.via === "executable"
-      ? new OpenCodeFork({ command: installation.command, cwd, env: childEnv }) : undefined;
+    const openCode = forkCommand !== undefined && runtimeId === "opencode"
+      ? new OpenCodeFork({ command: forkCommand, cwd, env: childEnv }) : undefined;
     const sessionOptions: SessionOptions = {
       cwd,
       ...(runtimeId === "dsh" ? { sessionLogUpload: "off" } : {}),
@@ -616,7 +616,7 @@ export class OarBridgeServer {
     this._activeTurn = collector;
     try {
       const openCode = this._openCodeFork;
-      let prior: number | undefined;
+      let prior: string | null | undefined;
       if (openCode) {
         collector.preparing = true;
         prior = await openCode.beginTurn(session.id);

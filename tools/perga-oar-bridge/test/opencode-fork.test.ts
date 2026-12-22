@@ -11,13 +11,18 @@ import { OarBridgeServer } from "../src/bridge.ts";
 import { OpenCodeFork } from "../src/opencode-fork.ts";
 
 const posix = { skip: process.platform === "win32" && "Uses an executable Node shebang" };
-const target = { id: "msg_a", type: "assistant", time: { created: 123 } };
-const anchor = {
-  v: 1, count: 1, id: target.id, type: target.type, created: 123,
-  prefixHash: createHash("sha256").update('["assistant",123,""]').digest("hex"),
+const user = { id: "msg_1", type: "user", text: "first" };
+const target = {
+  id: "msg_2", type: "assistant",
+  content: [{ type: "reasoning", text: "thinking" }, { type: "text", text: "answer" }],
 };
+const next = { ...user, id: "msg_3", text: "second" };
+const latest = { ...target, id: "msg_4" };
+const history = [latest, next, target, user];
+const anchor = { v: 1, sessionId: "s1", messageId: target.id };
 const through = JSON.stringify(anchor);
-const next = { ...target, id: "msg_b" };
+const info = (sessionID: string, type = "before", messageID = next.id) =>
+  ({ data: { fork: { sessionID, boundary: { type, messageID } } } });
 
 function fixture(t: TestContext, url = "http://127.0.0.1:12345") {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "fork test-"));
@@ -45,6 +50,8 @@ fs.writeSync(1, JSON.stringify({ url: ${JSON.stringify(url)} }) + "\\n");
     assert.equal(createHash("sha256").update(auth).digest("hex"), fs.readFileSync(file("digest"), "utf8"));
     assert.equal(headers.get("x-opencode-directory"), encodeURIComponent(cwd));
     assert.equal(init.redirect, "error");
+    assert.equal(headers.get("content-type"), init.method === "POST" ? "application/json" : null);
+    if (init.method !== "POST") assert.equal(init.body, undefined);
     assert.ok(input.startsWith(url + "/api/session/"));
     calls.push([init.method, input.slice(url.length), init.body].filter(Boolean).join(" "));
     const reply = replies.shift();
@@ -59,51 +66,79 @@ fs.writeSync(1, JSON.stringify({ url: ${JSON.stringify(url)} }) + "\\n");
   return { cwd, command, env, helper, replies, calls, file };
 }
 
-test("OpenCode paginates through the exclusive cut and stops, including on a fork of a fork", posix, async t => {
+test("OpenCode captures the latest ID and forks before the next user message across pages", posix, async t => {
   const { helper, replies, calls } = fixture(t);
-  for (const id of ["msg_a", "msg_reissued"]) {
-    replies.push({ data: [{ ...target, id }], cursor: { next: "a/b?" } },
-      { data: [next], cursor: { next: "unused" } }, { data: { id: "new" } });
-    assert.equal(await helper.fork("old/id", through), "new");
-    assert.deepEqual(calls.splice(0), [
-      "GET /api/session/old%2Fid/message?limit=100&order=asc",
-      "GET /api/session/old%2Fid/message?limit=100&cursor=a%2Fb%3F",
-      'POST /api/session/old%2Fid/fork {"before":"msg_b"}',
-    ]);
-  }
+  replies.push({ data: [] }, { data: [target] }, { data: [latest] },
+    { data: [latest, next], cursor: { next: "a/b?" } },
+    { data: [target, user], cursor: { next: "unused" } }, { data: { id: "f1" } });
+  const first = await helper.beginTurn("s1");
+  assert.equal(first, null);
+  assert.equal(await helper.capture("s1", first), through);
+  assert.equal(await helper.capture("s1", await helper.beginTurn("s1")),
+    JSON.stringify({ ...anchor, messageId: latest.id }));
+  assert.equal(await helper.fork("s1", through), "f1");
+  assert.deepEqual(calls, [
+    ...Array(3).fill("GET /api/session/s1/message?limit=1&order=desc"),
+    "GET /api/session/s1/message?limit=100&order=desc",
+    "GET /api/session/s1/message?limit=100&cursor=a%2Fb%3F",
+    'POST /api/session/s1/fork {"before":"msg_3"}',
+  ]);
 });
 
-test("OpenCode rejects malformed anchors, wrong positions, changed timestamps/types and source reuse", posix, async t => {
-  const { helper, replies, calls, file } = fixture(t);
-  for (const patch of [{ v: 2 }, { count: 0 }, { count: 1.5 }, { id: "bad" }, { type: "" }, { created: "123" },
-    { prefixHash: undefined }, { prefixHash: "bad" }])
-    await assert.rejects(helper.fork("old", JSON.stringify({ ...anchor, ...patch })), /Invalid OpenCode fork anchor/);
-  await assert.rejects(helper.fork("old", "private"), /Invalid OpenCode fork anchor/);
+test("OpenCode copies the full session at its latest message and invalidates the cached ID", posix, async t => {
+  const { helper, replies, calls } = fixture(t);
+  replies.push({ data: [target] }, { data: [target, user] }, { data: { id: "f1" } },
+    { data: [{ ...target, id: "msg_copy" }] });
+  assert.equal(await helper.capture("s1", null), through);
+  assert.equal(await helper.fork("s1", through), "f1");
+  assert.equal(calls.at(-1), "POST /api/session/s1/fork {}");
+  assert.equal(await helper.beginTurn("f1"), "msg_copy");
+});
+
+test("OpenCode skips an unknown baseline but caches a valid latest ID and distinguishes an empty session", posix, async t => {
+  const { helper, replies, calls } = fixture(t);
+  replies.push({ data: [{ id: "bad" }] }, { data: [target] }, { data: [] }, { data: [latest] });
+  const unknown = await helper.beginTurn("s1");
+  assert.equal(unknown, undefined);
+  assert.equal(await helper.capture("s1", unknown), undefined);
+  assert.equal(await helper.beginTurn("s1"), target.id);
+  assert.equal(await helper.capture("s1", target.id), undefined);
+  assert.equal(await helper.beginTurn("s1"), null);
+  assert.equal(await helper.capture("s1", null), JSON.stringify({ ...anchor, messageId: latest.id }));
+  assert.equal(calls.length, 4);
+});
+
+test("OpenCode rejects malformed anchors before starting a helper", posix, async t => {
+  const { helper, file } = fixture(t);
+  for (const patch of [{ v: 2 }, { messageId: "bad" }, { messageId: "msg_" }, { messageId: "msg_a b" },
+    ...[undefined, "", " ", "s1 ", "a b", "a/b", ".", "..", 42].map(sessionId => ({ sessionId }))])
+    await assert.rejects(helper.fork("s1", JSON.stringify({ ...anchor, ...patch })), /Invalid OpenCode fork anchor/);
+  await assert.rejects(helper.fork("s1", "private"), /Invalid OpenCode fork anchor/);
   assert.equal(fs.existsSync(file("digest")), false);
-  for (const data of [[], [{ ...next, type: "user" }], [{ ...next, time: { created: 124 } }]]) {
-    replies.push({ data });
-    await assert.rejects(helper.fork("old", through), /boundary/);
+});
+
+test("OpenCode rejects invalid fork IDs and reuse of either session", posix, async t => {
+  const { helper, replies } = fixture(t);
+  for (const id of ["s1", "f1", "", "..", "a/b", "new id", " new"]) {
+    replies.push(info("s1"), { data: history }, { data: { id } });
+    await assert.rejects(helper.fork("f1", through), /new session/);
   }
-  assert.ok(calls.every(call => call.startsWith("GET ")));
-  replies.push({ data: [target] }, { data: { id: "old" } });
-  await assert.rejects(helper.fork("old", through), /new session/);
-  assert.equal(calls.at(-1), "POST /api/session/old/fork {}");
 });
 
 test("OpenCode closes idle stdin, rotates passwords and sanitizes errors", posix, async t => {
   const { helper, replies, file } = fixture(t);
   replies.push({ data: [target] }, "error");
-  assert.equal(await helper.beginTurn("old"), 1);
+  assert.equal(await helper.beginTurn("s1"), target.id);
   const first = fs.readFileSync(file("digest"), "utf8");
   for (let i = 0; i < 100 && !fs.existsSync(file("closed")); i++) await delay(20);
   assert.equal(fs.readFileSync(file("closed"), "utf8"), "x");
-  await assert.rejects(helper.fork("old", through), { message: "OpenCode fork request failed." });
+  await assert.rejects(helper.fork("s1", through), { message: "OpenCode fork request failed." });
   assert.notEqual(fs.readFileSync(file("digest"), "utf8"), first);
 });
 
 test("OpenCode refuses non-loopback startup URLs before sending credentials", posix, async t => {
   const { helper, calls } = fixture(t, "http://example.org:12345");
-  await assert.rejects(helper.fork("old", through), /request failed/);
+  await assert.rejects(helper.fork("s1", through), /request failed/);
   assert.deepEqual(calls, []);
 });
 
@@ -146,7 +181,7 @@ function bridgeFixture(t: TestContext, { version = "2.1.4", onOpen }: {
     return response.result as Record<string, unknown>;
   }
   const open = (fork?: { through: string }) => call("open", {
-    runtime: "opencode", cwd: fake.cwd, env: fake.env, resume: "old", fork,
+    runtime: "opencode", cwd: fake.cwd, env: fake.env, resume: "s1", fork,
     model: "chosen", effort: "high", systemPrompt: "system",
   });
   return { ...fake, open, call, bridge, inputs, opens, started: started.promise };
@@ -154,7 +189,7 @@ function bridgeFixture(t: TestContext, { version = "2.1.4", onOpen }: {
 
 test("OpenCode resumes the HTTP fork via ACP and session/close shuts down the helper", posix, async t => {
   const { open, call, replies, file } = bridgeFixture(t);
-  replies.push({ data: [target, next] }, { data: { id: "new" } });
+  replies.push({ data: history }, { data: { id: "new" } });
   assert.equal((await open({ through })).sessionId, "new");
   await call("close");
   assert.equal(fs.readFileSync(file("closed"), "utf8"), "x");
@@ -162,22 +197,19 @@ test("OpenCode resumes the HTTP fork via ACP and session/close shuts down the he
 
 test("OpenCode attempts DELETE after ACP failure and preserves the original error", posix, async t => {
   const { open, replies, calls } = bridgeFixture(t, { onOpen: async () => { throw new Error("ACP failed"); } });
-  replies.push({ data: [target] }, { data: { id: "new/id" } }, "error");
+  replies.push({ data: [target] }, { data: { id: "new" } }, "error");
   await assert.rejects(open({ through }), /ACP failed/);
-  assert.equal(calls.at(-1), "DELETE /api/session/new%2Fid");
+  assert.equal(calls.at(-1), "DELETE /api/session/new");
 });
 
 test("OpenCode anchors only successful turns that added messages, and tolerates read failures", posix, async t => {
   const { open, call, replies, calls, started } = bridgeFixture(t);
   await open();
   const prompt = (prompt: string) => call("prompt", { prompt });
-  replies.push({ data: [target] }, { data: [target] }, { data: [target, next] }, "error");
+  replies.push({ data: [target] }, { data: [target] }, { data: [latest] }, "error");
   assert.equal((await prompt("no change")).forkAnchor, undefined);
-  assert.equal((await prompt("new")).forkAnchor, JSON.stringify({
-    ...anchor, id: next.id, count: 2,
-    prefixHash: createHash("sha256").update('["assistant",123,""]'.repeat(2)).digest("hex"),
-  }));
-  assert.equal(calls.length, 3);
+  assert.equal((await prompt("new")).forkAnchor, JSON.stringify({ ...anchor, messageId: latest.id }));
+  assert.deepEqual(calls, Array(3).fill("GET /api/session/s1/message?limit=1&order=desc"));
   const completed = await prompt("lookup fails");
   assert.equal(completed.status, "completed");
   assert.equal(completed.forkAnchor, undefined);
@@ -212,7 +244,7 @@ test("OpenCode 2.0.29 preserves the pending system prompt across a baseline abor
   const { open, call, replies, inputs } = bridgeFixture(t, { version: "2.0.29" });
   await open();
   const baseline = blockRequest([]);
-  replies.push(baseline.reply, { data: [] }, { data: [target] }, { data: [target, next] });
+  replies.push(baseline.reply, { data: [] }, { data: [target] }, { data: [latest] });
   const prompt = call("prompt", { prompt: "cancel before dispatch" });
   await baseline.started;
   assert.equal((await call("abort")).accepted, true);
@@ -224,34 +256,81 @@ test("OpenCode 2.0.29 preserves the pending system prompt across a baseline abor
   assert.deepEqual(inputs, ["system\n\nfirst", "second"]);
 });
 
-const user = { id: "msg_user", type: "user", time: { created: 122 }, text: "original" };
-for (const [name, original, changed] of [
-  ["missing timestamps on reissued IDs", [{ ...target, time: undefined }], [{ ...next, time: undefined }]],
-  ["matching timestamps with a different prefix", [user, target], [{ ...user, text: "different" }, next]],
-  ["a different prefix on the same ID", [user, target], [{ ...user, text: "different" }, target]],
-  ["a changed timestamp on the same ID", [target], [{ ...target, time: { created: 124 } }]],
-] as const) {
-  test("OpenCode rejects " + name + " before POST or ACP open", posix, async t => {
-    const { helper, open, replies, calls, opens } = bridgeFixture(t);
-    replies.push({ data: original }, { data: changed }, { data: { id: "wrong" } });
-    const through = await helper.capture("old", 0);
-    assert.ok(through);
-    await helper.close();
-    await assert.rejects(open({ through }), /boundary/);
-    assert.ok(calls.every(call => call.startsWith("GET ")));
-    assert.deepEqual(opens, []);
-  });
-}
-
-test("OpenCode accepts a copied prefix on a second fork with all IDs reissued", posix, async t => {
+test("OpenCode forks the immutable original again after another turn on the copy", posix, async t => {
   const { helper, replies, calls } = fixture(t);
-  replies.push({ data: [user, target] }, { data: [user, target, next] }, { data: { id: "copy" } },
-    { data: [{ ...user, id: "msg_u2" }, { ...target, id: "msg_a2" }, next] }, { data: { id: "copy2" } });
-  const through = await helper.capture("old", 0);
-  assert.ok(through);
-  const copy = await helper.fork("old", through);
-  assert.equal(await helper.fork(copy, through), "copy2");
-  assert.equal(calls.at(-1), 'POST /api/session/copy/fork {"before":"msg_b"}');
+  replies.push({ data: history }, { data: { id: "f1" } },
+    { data: [{ ...target, id: "msg_copy" }] }, { data: [{ ...target, id: "msg_6" }] },
+    info("s1"), { data: history }, { data: { id: "f2" } });
+  const copy = await helper.fork("s1", through);
+  assert.equal(await helper.capture(copy, await helper.beginTurn(copy)),
+    JSON.stringify({ v: 1, sessionId: "f1", messageId: "msg_6" }));
+  assert.equal(await helper.fork(copy, through), "f2");
+  assert.deepEqual(calls.slice(-3), [
+    "GET /api/session/f1",
+    "GET /api/session/s1/message?limit=100&order=desc",
+    'POST /api/session/s1/fork {"before":"msg_3"}',
+  ]);
+});
+
+test("OpenCode verifies multiple hops and includes the through boundary on the original", posix, async t => {
+  const { helper, replies, calls } = fixture(t);
+  replies.push(info("f1", "before", "msg_copy"), info("s1", "through", target.id),
+    { data: history }, { data: { id: "f3" } });
+  assert.equal(await helper.fork("f2", through), "f3");
+  assert.deepEqual(calls, [
+    "GET /api/session/f2", "GET /api/session/f1",
+    "GET /api/session/s1/message?limit=100&order=desc",
+    'POST /api/session/s1/fork {"before":"msg_3"}',
+  ]);
+});
+
+test("OpenCode rejects an unrelated, cyclic, invalid or too-deep lineage before listing messages", posix, async t => {
+  const { helper, replies, calls } = fixture(t);
+  for (const chain of [
+    [{ data: {} }], [info("f2"), info("f1")], [info("..")], [info("s1", "after")],
+    [info("s1", "before", "bad")], [{ data: { fork: { sessionID: "s1" } } }],
+    Array.from({ length: 64 }, (_, i) => info("f" + (i + 2))),
+  ]) {
+    replies.push(...chain);
+    await assert.rejects(helper.fork("f1", through), /boundary/);
+    assert.equal(calls.splice(0).length, chain.length);
+  }
+});
+
+test("OpenCode rejects anchors outside the inherited prefix or with a missing cutoff", posix, async t => {
+  const { helper, replies, calls } = fixture(t);
+  for (const lineage of [info("s1", "through", user.id), info("s1", "before", target.id),
+    info("s1", "before", user.id), info("s1", "through", "msg_missing")]) {
+    replies.push(lineage, { data: history });
+    await assert.rejects(helper.fork("f1", through), /boundary/);
+  }
+  assert.ok(calls.every(call => call.startsWith("GET ")));
+});
+
+test("OpenCode stops on an empty page after a short page and never opens ACP for a missing anchor", posix, async t => {
+  const { open, replies, calls, opens } = bridgeFixture(t);
+  replies.push({ data: [next], cursor: { next: "end" } }, { data: [], cursor: { next: "end" } });
+  await assert.rejects(open({ through }), /boundary/);
+  assert.deepEqual(calls, [
+    "GET /api/session/s1/message?limit=100&order=desc",
+    "GET /api/session/s1/message?limit=100&cursor=end",
+  ]);
+  assert.deepEqual(opens, []);
+});
+
+test("OpenCode rejects invalid pages, message IDs and invalid or repeated cursors", posix, async t => {
+  const { helper, replies, calls } = fixture(t);
+  for (const cursor of ["bad", { next: 1 }, { next: "" }, { next: " " }]) {
+    replies.push({ data: [next], cursor });
+    await assert.rejects(helper.fork("s1", through), /cursor/);
+  }
+  replies.push({ data: [latest], cursor: { next: "repeat" } }, { data: [next], cursor: { next: "repeat" } },
+    { data: {} }, { data: [{ id: "bad" }, target] }, { data: [next], cursor: { next: null } });
+  await assert.rejects(helper.fork("s1", through), /cursor/);
+  await assert.rejects(helper.fork("s1", through), /message page/);
+  await assert.rejects(helper.fork("s1", through), /message/);
+  await assert.rejects(helper.fork("s1", through), /boundary/);
+  assert.ok(calls.every(call => call.startsWith("GET ")));
 });
 
 test("OpenCode close waits for a dispatched fork response and deletes the copy without ACP", posix, async t => {
@@ -273,8 +352,8 @@ test("OpenCode close waits for a dispatched fork response and deletes the copy w
 for (const method of ["close", "dispose"]) {
   test("OpenCode " + method + " cancels a paginated fork read and awaits shutdown", posix, async t => {
     const { open, call, bridge, replies, calls, opens, file } = bridgeFixture(t);
-    const page = blockRequest([next]);
-    replies.push({ data: [target], cursor: { next: "page2" } }, page.reply, { data: { id: "new" } }, {});
+    const page = blockRequest([target]);
+    replies.push({ data: [next], cursor: { next: "page2" } }, page.reply, { data: { id: "new" } }, {});
     const opening = assert.rejects(open({ through }));
     const signal = await page.started;
     const closing = method === "close" ? call("close") : bridge.dispose();
