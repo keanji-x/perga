@@ -115,7 +115,7 @@ describe('TrackPage delete confirm contract', () => {
     const title = screen.getByRole('button', { name: 'Rename track' });
     expect(title.textContent).toBe('Untitled track');
     await userEvent.click(title);
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Track title' }).value).toBe('');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Track title' }).value).toBe('');
   });
 
   /* Clearing the name is a request on a track: the planner's `track_rename` only fires while the title is empty. On an area the same gesture is a cancel. */

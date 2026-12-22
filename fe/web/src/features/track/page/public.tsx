@@ -192,11 +192,12 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   const closeSurface = fileViewer?.onClose;
   const usesShellHeader = compactViewport && mobileHeaderTitleHost !== undefined && closeSurface === undefined;
   const titleInHeader = usesShellHeader && mobileHeaderTitleHost !== null;
+  const hasMobileTitleReadView = titleInHeader && onRenameTrack !== undefined && mobileTitleReadView !== undefined;
   useLayoutEffect(() => {
     const slot = titleSlotRef.current;
-    if (slot === null || !titleInHeader || mobileHeaderTitleHost == null) return;
-    // Only the title slot is measured. The live editor stays in its React host;
-    // responsive positioning changes geometry without removing the focused input.
+    // Only static titles follow the shell's centre slot. The read control uses
+    // a portal and its editor uses the document column, even when scrolled.
+    if (slot === null || !titleInHeader || mobileHeaderTitleHost == null || hasMobileTitleReadView) return;
     const place = () => {
       const box = mobileHeaderTitleHost.getBoundingClientRect();
       Object.assign(slot.style, {
@@ -211,7 +212,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
       observer.disconnect();
       Object.assign(slot.style, { position: '', top: '', left: '', width: '', height: '' });
     };
-  }, [mobileHeaderTitleHost, titleInHeader]);
+  }, [mobileHeaderTitleHost, titleInHeader, hasMobileTitleReadView]);
   useLayoutEffect(() => {
     const focused = lastFocusedTitleRef.current;
     const restore = () => {
@@ -283,7 +284,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   });
   const [desktopActionsOpen, setDesktopActionsOpen] = useState(false);
   const [pageScrolled, setPageScrolled] = useState(false);
-  const hasMobileTitleReadView = titleInHeader && onRenameTrack !== undefined && mobileTitleReadView !== undefined;
+  const editingMobileTitle = hasMobileTitleReadView && !canEditMobileTitle;
   const scrollTitleInHeader = hasMobileTitleReadView && mobileReportTitleOnScroll;
   const hideMobileReadTitle = scrollTitleInHeader && !pageScrolled;
   const mobileDocHeaderRef = useRef<HTMLElement>(null);
@@ -379,7 +380,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
           ...(trackWorkActions.length > 0 || canEditMobileTitle || onDeleteTrack !== undefined ? [{ type: 'divider' as const }] : []),
           ...trackWorkActions,
           ...(trackWorkActions.length > 0 && (canEditMobileTitle || onDeleteTrack !== undefined) ? [{ type: 'divider' as const }] : []),
-          ...(canEditMobileTitle ? [{ label: 'Edit track', onClick: () => { requestAnimationFrame(() => mobileTitleEditRef.current?.()); } }] : []),
+          ...(canEditMobileTitle ? [{ label: 'Edit track', onClick: () => mobileTitleEditRef.current?.() }] : []),
           ...(onDeleteTrack === undefined ? [] : [deleteTrackAction({ kind: 'anchor', anchor: { ref: mobileActionsRef }, unavailable: 'surface-center' })]),
         ]}
       />
@@ -414,7 +415,15 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
             : <EditableTitle value={track.title} placeholder={UNTITLED_TRACK_LABEL}
                 displayContent={<TrackTitle track={track} />} emptyCommit="clear" onCommit={onRenameTrack}
                 readCommitFailure={writeFailureText(TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT.rename)} editLabel="Rename track" inputLabel="Track title"
-                className={showArticleMasthead ? styles.mastheadTitle : styles.title} isPageTitle={!usesMastheadHost || closeSurface === undefined} titleRef={titleReadControlRef}
+                className={showArticleMasthead ? styles.mastheadTitle : hasMobileTitleReadView ? styles.mobileDocTitle : styles.title}
+                isPageTitle={!usesMastheadHost || closeSurface === undefined} titleRef={titleReadControlRef}
+                editActions={hasMobileTitleReadView ? ({ cancel, save, pending }) => (
+                  <span className={styles.renameActions}>
+                    <Button label="Cancel" variant="tertiary" isDisabled={pending} onClick={cancel} />
+                    Edit track
+                    <Button label="Save" variant="ghost" busy={pending} onClick={save} />
+                  </span>
+                ) : undefined}
                 readView={hasMobileTitleReadView ? (controls) => <MobileTitleReadView
                   controls={controls} host={mobileHeaderTitleHost} register={registerMobileTitleEdit}
                   view={(readControls) => (
@@ -532,7 +541,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
       />
 
       {titleInHeader && createPortal(
-        <span hidden data-nc-track-header-state={scrollTitleInHeader && pageScrolled ? 'scrolled' : undefined} />,
+        <span hidden data-nc-track-header-state={editingMobileTitle ? 'editing' : scrollTitleInHeader && pageScrolled ? 'scrolled' : undefined} />,
         mobileHeaderTitleHost,
       )}
       {headerActionsHost !== null && mobileActions !== undefined && createPortal(mobileActions, headerActionsHost)}

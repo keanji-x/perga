@@ -1,17 +1,23 @@
 # `ui/editable-title`
 
-INV-DUP-008 — the single click-or-F2-to-rename title, used by the area header
-and the track header.
+INV-DUP-008 — the shared click-or-F2-to-rename title.
 
 ## Accessibility contract
 
-Read mode is a `<button>` whose accessible name is the caller-supplied
-`editLabel` ("Rename area"), so a screen reader hears the action, not just the
-current name. Edit mode is an `<input>` labelled by `inputLabel`. F2 enters
-edit mode; Enter commits, Escape cancels, blur commits. Composing Enter/Escape
-are left to the IME through `ui/utils`’s `isImeKeyEvent`. After a failed save, blur
-keeps the editor, draft and alert in place without retrying. Explicit Escape
-discards the draft; a successful save exits editing.
+The default read button uses `editLabel` as its accessible name. A custom
+`readView` can supply a separate rename action. Editing selects the name in
+a `<textarea>` labelled by `inputLabel`. The field grows with soft wrapping.
+Pasted line breaks become spaces so the draft remains a single name.
+
+F2 opens the editor. Enter commits, Escape cancels, and leaving the editor
+commits. The IME keeps composing Enter and Escape via `isImeKeyEvent`.
+`editActions` can render visible Save and Cancel controls inside the same
+focus boundary as the field and the failure banner. Changing those controls
+preserves the field and its selection.
+
+While a save is pending the draft is read-only and actions are blocked.
+On failure the editor retains the draft and alert through blur. A user can
+retry, or discard the draft with Cancel or Escape.
 
 ## Two carriers: `value` edits, `placeholder` displays
 

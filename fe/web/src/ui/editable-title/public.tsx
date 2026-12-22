@@ -1,7 +1,7 @@
 import { isImeKeyEvent } from '../utils/public.ts';
 // The one click-or-F2-to-rename title. Committing with Enter fires keyup on the restored title element, which browsers turn into a `click` that would reopen the editor; the suppressor guards that.
 
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import { useState } from '../state/public.ts';
 import { OperationFeedback, useOperationFeedback, type FailureReading } from '../operation-feedback/public.tsx';
@@ -25,6 +25,8 @@ export type EditableTitleProps = Readonly<{
   /** Marks this as the route's single page-title element. No `tabIndex={-1}`: taking a rename control out of the Tab order would delete the keyboard path to renaming. */
   isPageTitle?: boolean;
   titleRef?: React.RefObject<HTMLElement | null>;
+  /** Optional visible alternatives to Escape and Enter, inside the same blur boundary. */
+  editActions?: (controls: Readonly<{ cancel: () => void; save: () => void; pending: boolean }>) => ReactNode;
   /** Custom read mode, with the same rename and post-commit click guard. */
   readView?: (controls: Readonly<{
     beginEditing: () => void;
@@ -38,18 +40,36 @@ const CLICK_SUPPRESS_MS = 300;
 
 export function EditableTitle({
   value, placeholder, emptyCommit = 'cancel', onCommit, readCommitFailure, editLabel, inputLabel,
-  className, isPageTitle, titleRef, readView, displayContent,
+  className, isPageTitle, titleRef, readView, editActions, displayContent,
 }: EditableTitleProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const localTitleRef = useRef<HTMLElement | null>(null);
   const suppressClickUntil = useRef(0);
-  const pending = useRef(false);
+  const [pending, setPending] = useState(false);
   const feedback = useOperationFeedback();
-  const restoreTitleFocus = useCallback(() => requestAnimationFrame(() => localTitleRef.current?.focus()), []);
+  const restoreTitleFocus = useCallback(() => requestAnimationFrame(() => localTitleRef.current?.focus({ preventScroll: true })), []);
 
-  useEffect(() => { if (editing) inputRef.current?.select(); }, [editing]);
+  useLayoutEffect(() => {
+    if (!editing) return;
+    inputRef.current?.focus({ preventScroll: true });
+    inputRef.current?.select();
+  }, [editing]);
+
+  // Older engines need a height measurement on both text and column changes.
+  useLayoutEffect(() => {
+    const field = inputRef.current;
+    if (!field || 'fieldSizing' in field.style) return;
+    const fit = () => {
+      field.style.blockSize = 'auto';
+      field.style.blockSize = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [editing, draft]);
 
   const begin = useCallback(() => {
     if (Date.now() < suppressClickUntil.current) return;
@@ -60,7 +80,7 @@ export function EditableTitle({
   }, [feedback, value]);
 
   const commit = useCallback((restoreFocus: boolean) => {
-    if (pending.current) return;
+    if (pending) return;
     const next = draft.trim();
     if (restoreFocus) suppressClickUntil.current = Date.now() + CLICK_SUPPRESS_MS;
     /* `next === value` is arithmetic, not policy: it holds under `'clear'` too, so an already-blank title committed blank writes nothing. */
@@ -69,16 +89,22 @@ export function EditableTitle({
       if (restoreFocus) restoreTitleFocus();
       return;
     }
-    pending.current = true;
+    setPending(true);
     void feedback.run(Promise.resolve().then(() => onCommit(next)), readCommitFailure).then((saved) => {
       if (saved) {
         setEditing(false);
-        if (restoreFocus && inputRef.current?.contains(document.activeElement)) restoreTitleFocus();
+        if (restoreFocus && inputRef.current?.parentElement?.contains(document.activeElement)) restoreTitleFocus();
       }
     }).finally(() => {
-      pending.current = false;
+      setPending(false);
     });
-  }, [draft, emptyCommit, feedback, onCommit, readCommitFailure, restoreTitleFocus, value]);
+  }, [draft, emptyCommit, feedback, onCommit, pending, readCommitFailure, restoreTitleFocus, value]);
+
+  const cancel = () => {
+    if (pending) return;
+    setEditing(false);
+    restoreTitleFocus();
+  };
 
   const attachTitle = (node: HTMLElement | null) => {
     localTitleRef.current = node;
@@ -125,17 +151,24 @@ export function EditableTitle({
       /* Escape anywhere in the boundary (the input, or Dismiss after a Tab) cancels the edit. */
       onKeyDown={(event) => {
         if (isImeKeyEvent(event.nativeEvent) || event.key !== 'Escape') return;
-        event.preventDefault(); event.stopPropagation(); setEditing(false); restoreTitleFocus();
+        event.preventDefault(); event.stopPropagation(); cancel();
       }}
-    ><input
-      ref={inputRef}
-      className={`${styles.input} ${className ?? ''}`}
-      aria-label={inputLabel}
-      value={draft}
-      onChange={(event) => setDraft(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' && !isImeKeyEvent(event.nativeEvent)) { event.preventDefault(); commit(true); }
-      }}
-    /><OperationFeedback feedback={feedback} /></span>
+    >
+      {editActions?.({ cancel, save: () => commit(true), pending })}
+      <textarea
+        ref={inputRef}
+        rows={1}
+        enterKeyHint="done"
+        className={`${styles.input} ${className ?? ''}`}
+        aria-label={inputLabel}
+        value={draft}
+        readOnly={pending}
+        onChange={(event) => setDraft(event.target.value.replace(/\n+/g, ' '))}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !isImeKeyEvent(event.nativeEvent)) { event.preventDefault(); commit(true); }
+        }}
+      />
+      <OperationFeedback feedback={feedback} />
+    </span>
   );
 }
