@@ -35,6 +35,11 @@
      the title's own type and sheds the button's inline padding rather than
      re-adding its own — the characters must not move when editing opens. */
   .input {
+    display: block;
+    inline-size: 100%;
+    field-sizing: content;
+    resize: none;
+    overflow-wrap: anywhere;
     font: inherit;
     padding-block: var(--space-half);
     min-width: 0;

@@ -1,11 +1,23 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { EditableTitle } from './public.tsx';
 
 afterEach(cleanup);
+
+it('pastes lines as a single name and waits for an explicit commit', async () => {
+  const user = userEvent.setup();
+  const onCommit = vi.fn();
+  render(<EditableTitle value="Old" editLabel="Rename" inputLabel="Title" onCommit={onCommit} readCommitFailure={() => 'failed'} />);
+  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  await user.paste('Frank Trading\r\n周报\n（11 月）');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Frank Trading 周报 （11 月）');
+  expect(onCommit).not.toHaveBeenCalled();
+  await user.keyboard('{Enter}');
+  expect(onCommit.mock.calls).toEqual([['Frank Trading 周报 （11 月）']]);
+});
 
 it('keeps the rejected draft in edit mode and reports the owner’s reading of the failure', async () => {
   render(<EditableTitle
@@ -19,7 +31,23 @@ it('keeps the rejected draft in edit mode and reports the owner’s reading of t
   await userEvent.clear(screen.getByRole('textbox', { name: 'Track title' }));
   await userEvent.type(screen.getByRole('textbox', { name: 'Track title' }), 'My unsaved name{Enter}');
   expect(within(await screen.findByRole('alert')).getByText('The rename is unconfirmed.')).toBeTruthy();
-  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Track title' }).value).toBe('My unsaved name');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Track title' }).value).toBe('My unsaved name');
+});
+
+it('locks a save before React renders the pending state', async () => {
+  const onCommit = vi.fn().mockRejectedValue(new Error('failed'));
+  render(<EditableTitle value="Old" editLabel="Rename" inputLabel="Title" onCommit={onCommit} readCommitFailure={() => 'failed'} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+  const field = screen.getByRole('textbox');
+  fireEvent.change(field, { target: { value: 'New' } });
+  act(() => {
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.blur(field);
+    fireEvent.keyDown(field, { key: 'Escape' });
+  });
+  expect((await screen.findByRole('alert')).textContent).toContain('failed');
+  expect(onCommit.mock.calls).toEqual([['New']]);
+  expect(screen.getByRole('textbox')).toBe(field);
 });
 
 it('submits only once when Enter is followed by blur while the rename is pending', async () => {
@@ -30,6 +58,9 @@ it('submits only once when Enter is followed by blur while the rename is pending
   await userEvent.click(screen.getByRole('button', { name: 'Rename track' }));
   await userEvent.clear(screen.getByRole('textbox', { name: 'Track title' }));
   await userEvent.type(screen.getByRole('textbox', { name: 'Track title' }), 'New{Enter}');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').readOnly).toBe(true);
+  await userEvent.keyboard('{Escape}');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('New');
   await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }));
   expect(onCommit).toHaveBeenCalledTimes(1);
   resolve();
@@ -61,7 +92,7 @@ it('retains the rejected draft and alert after blur until explicit Escape', asyn
   await screen.findByRole('alert');
   await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }));
   expect(onCommit).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Track title' }).value).toBe('New');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Track title' }).value).toBe('New');
   expect(screen.getByRole('alert')).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
   expect(screen.getByRole('button', { name: 'Rename track' })).toBeTruthy();
@@ -98,7 +129,7 @@ it('shows the placeholder for a blank name and still opens an empty box', async 
   const title = screen.getByRole('button', { name: 'Rename track' });
   expect(title.textContent).toBe('Untitled track');
   await userEvent.click(title);
-  expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Track title' }).value).toBe('');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Track title' }).value).toBe('');
 });
 
 it('swallows an empty commit by default, and sends it under emptyCommit=clear', async () => {
@@ -163,7 +194,7 @@ it.each([{ isComposing: true }, { keyCode: 229 }])('ignores composing Enter %j',
   fireEvent.keyDown(input, { key: 'Enter', ...ime });
   await Promise.resolve();
   expect(onCommit).not.toHaveBeenCalled();
-  expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Draft');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Draft');
 });
 
 it.each([{ isComposing: true }, { keyCode: 229 }])('leaves composing Escape unclaimed %j', (ime) => {
@@ -172,5 +203,5 @@ it.each([{ isComposing: true }, { keyCode: 229 }])('leaves composing Escape uncl
   const input = screen.getByRole('textbox');
   fireEvent.change(input, { target: { value: 'Draft' } });
   expect(fireEvent.keyDown(input, { key: 'Escape', ...ime })).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Draft');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Draft');
 });

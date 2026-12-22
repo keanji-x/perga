@@ -322,10 +322,12 @@
       /* The mobile panel overlays the report instead of sharing its grid. */
       --document-measure: var(--document-measure-max);
       --document-start: 0px;
+      --document-left: calc(env(safe-area-inset-left) + var(--space-4));
+      --document-right: calc(env(safe-area-inset-right) + var(--space-4));
       gap: var(--space-3);
       padding-block-end: calc(env(safe-area-inset-bottom) + var(--space-5));
-      padding-left: calc(env(safe-area-inset-left) + var(--space-4));
-      padding-right: calc(env(safe-area-inset-right) + var(--space-4));
+      padding-left: var(--document-left);
+      padding-right: var(--document-right);
     }
 
     /* The compact header and page gap set the top of the file overlay. */
@@ -337,8 +339,7 @@
       display: none;
     }
 
-    /* The editor has one stable React host. Only its visual position follows
-       the shell title slot; the mobile read control uses an ordinary portal. */
+    /* Keep the live editor in its React host across layout changes. */
     .page > .workHeaderInShell {
       display: contents;
     }
@@ -353,6 +354,7 @@
 
     .workHeaderInShell .titleSlot,
     .articleMastheadInShell .titleSlot {
+      position: fixed;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -361,8 +363,15 @@
       min-block-size: var(--rail-w-collapsed);
     }
 
-    .workHeaderInShell .titleSlot :is(input, button),
-    .articleMastheadInShell .titleSlot :is(input, button) {
+    .titleSlot :is(textarea, button) {
+      pointer-events: auto;
+    }
+
+    .titleSlot:has(.renameActions) {
+      inset: 0 0 auto;
+      padding: env(safe-area-inset-top) var(--document-right) var(--space-3) var(--document-left);
+      border-block-end: var(--space-px) solid var(--hairline);
+      background: var(--paper);
       pointer-events: auto;
     }
 
@@ -408,8 +417,12 @@
       overflow: visible;
     }
 
-    .mobileHeaderIdentity .titleHeading:has(> [data-nc-title-read-view]) {
+    .titleSlot:has([data-nc-title-read-view]) {
       display: none;
+    }
+
+    .titleSlot:has(textarea.mobileDocTitle:focus-visible) {
+      border-block-end-color: var(--accent);
     }
 
     .mobileHeaderIdentity h1 {
@@ -628,6 +641,41 @@
       color: var(--text);
     }
 
+    .mobileHeaderIdentity:has(.renameActions) {
+      inline-size: min(100%, 100cqi, var(--document-measure-max));
+    }
+
+    /* Let the caption wrap before either action loses its label at text zoom. */
+    .renameActions {
+      display: grid;
+      grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+      align-items: center;
+      text-align: center;
+      min-block-size: var(--header-primary-h);
+      font: var(--type-page-title);
+    }
+
+    .renameActions button {
+      min-block-size: var(--control-h-touch);
+      justify-self: start;
+    }
+
+    .renameActions button:last-child {
+      justify-self: end;
+      color: var(--accent);
+    }
+
+    textarea.mobileDocTitle {
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+      max-block-size: 40dvh;
+    }
+
+    .page:has(.renameActions) .mobileDocHeader .mobileDocTitle {
+      visibility: hidden;
+    }
+
     .mobileReportChatFab {
       font-size: var(--font-step-3-size);
       font-weight: var(--weight-medium);
@@ -766,8 +814,26 @@
       min-inline-size: 0;
     }
 
+    .mastheadCluster:has(textarea) {
+      display: flex;
+    }
+
+    /* With the report hidden the editor lives in PageHeader's primary row.
+       Keep its usual minimum height and allow additional lines while editing. */
+    .workHeader > div:has(.titleCluster textarea) {
+      block-size: auto;
+    }
+
+    .titleCluster:has(textarea) {
+      flex-basis: 100%;
+    }
+
+    .articleMasthead:has(textarea:focus-visible) {
+      border-block-end-color: var(--accent);
+    }
+
     .mastheadTitle {
-      display: inline-block;
+      display: block;
       font-family: var(--font-serif);
       font-size: var(--font-step-7-size);
       font-weight: var(--weight-normal);
@@ -775,13 +841,18 @@
       letter-spacing: -0.012em;
       color: var(--text);
       white-space: normal;
+      overflow-wrap: anywhere;
       overflow: visible;
       text-overflow: clip;
       max-inline-size: calc(100% + var(--space-1));
     }
 
-    input.mastheadTitle {
-      inline-size: 100%;
+    textarea.mastheadTitle {
+      inline-size: calc(100% + var(--space-1));
+      margin-inline-start: calc(-1 * var(--space-1));
+      padding: var(--space-half) var(--space-1);
+      border: var(--space-px) solid transparent;
+      box-shadow: none;
     }
 
     /* Harmonious opening top air aligned with the floating right context card. */

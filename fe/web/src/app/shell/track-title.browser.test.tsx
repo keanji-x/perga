@@ -32,6 +32,45 @@ const navigation = {
 };
 
 describe('shared Track title in production hosts', () => {
+  it('keeps a wrapped rename inside the desktop header when the report is hidden', async () => {
+    await page.viewport(1024, 800);
+    renderPage({ track: track({ title: 'Frank Trading 周报 '.repeat(28) }), articleMasthead: false });
+    const rename = screen.getByRole('button', { name: 'Rename track' });
+    const header = rename.closest('header')!;
+    const initialHeight = header.getBoundingClientRect().height;
+    await userEvent.click(rename);
+    const editor = screen.getByRole('textbox', { name: 'Track title' });
+    const box = editor.getBoundingClientRect();
+    expect(box.height).toBeGreaterThan(initialHeight);
+    expect(box.top).toBeGreaterThanOrEqual(header.getBoundingClientRect().top);
+    expect(box.bottom).toBeLessThanOrEqual(header.getBoundingClientRect().bottom);
+    await userEvent.fill(editor, 'Short');
+    expect(editor.getBoundingClientRect().width).toBeCloseTo(box.width, 0);
+    expect(header.getBoundingClientRect().height).toBe(initialHeight);
+  });
+
+  it.each(['Frank Trading 周报（11 月 23 日至 29 日） 本周策略与下周交易计划', 'A'.repeat(72)])(
+    'keeps the full masthead and report in place while editing %s', async (title) => {
+      await page.viewport(1280, 800);
+      renderPage({ track: track({ title }), report: <div>Report body</div> });
+      const rename = screen.getByRole('button', { name: 'Rename track' });
+      await document.fonts.ready;
+      const body = screen.getByText('Report body');
+      const top = body.getBoundingClientRect().top;
+      const heading = rename.getBoundingClientRect();
+      expect(heading.height).toBeGreaterThan(parseFloat(getComputedStyle(rename).lineHeight) * 2);
+      await userEvent.click(rename);
+      const editor = screen.getByRole('textbox', { name: 'Track title' });
+      expect(editor.scrollWidth).toBeLessThanOrEqual(editor.clientWidth + 1);
+      expect(editor.scrollHeight).toBeLessThanOrEqual(editor.clientHeight + 1);
+      expect(editor.getBoundingClientRect().width).toBeCloseTo(heading.width, 0);
+      expect(body.getBoundingClientRect().top).toBeCloseTo(top, 0);
+      await userEvent.fill(editor, 'Short');
+      expect(editor.getBoundingClientRect().height).toBeLessThan(heading.height);
+      expect(editor.getBoundingClientRect().width).toBeCloseTo(heading.width, 0);
+    },
+  );
+
   it.each(['default', 'compact', 'panel', 'rail'] as const)('strikes only closed title text in the %s row and restores it on reopen', (variant) => {
     const closed = track({ closedAt: 5, working: true });
     const view = render(<TrackRow track={closed} {...(variant === 'rail' ? { variant, presentation: { kind: 'entry' as const, depth: 0 as const } } : { variant })} onOpen={vi.fn()} />);
@@ -56,7 +95,7 @@ describe('shared Track title in production hosts', () => {
     expect(decoration(document.querySelector('[data-nc-mobile-header]')!)).toBe('line-through');
     await userEvent.click(rename);
     const input = screen.getByRole('textbox', { name: 'Track title' });
-    expect((input as HTMLInputElement).value).toBe('Alpha');
+    expect((input as HTMLTextAreaElement).value).toBe('Alpha');
     expect(getComputedStyle(input).textDecorationLine).toBe('none');
     await userEvent.keyboard('{Escape}');
     expect(decoration(screen.getByRole('button', { name: 'Rename track' }))).toBe('line-through');

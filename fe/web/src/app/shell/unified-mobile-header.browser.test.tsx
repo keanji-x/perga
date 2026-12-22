@@ -1,8 +1,9 @@
+// Establish the cascade layers before the router fixtures, as index.html does.
+import '../../styles/entry.css';
 import { fixtureBootstrap, fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from '../router/session-contract-fixture.ts';
 import { sessionPage } from '../router/conversation-session-data.ts';
 import { renderDailyFixture } from '../router/daily-planner-fixture.tsx';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
-import '../../styles/entry.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { cleanup, render, waitFor } from '@testing-library/react';
@@ -197,8 +198,7 @@ it('uses Escape to close Planner before its Conversations page', async () => {
 });
 
 async function editTrack(): Promise<void> {
-  // Renaming belongs to the desktop title. The live editor is preserved when
-  // the reader subsequently switches to the compact presentation.
+  // Exercise the transition with an already-focused desktop editor.
   await page.viewport(1280, 900);
   await page.getByRole('button', { name: 'Rename track', exact: true }).click();
   await page.getByRole('textbox', { name: 'Track title', exact: true }).findElement();
@@ -206,6 +206,49 @@ async function editTrack(): Promise<void> {
 }
 
 describe('Unified mobile headers', () => {
+  it.each([320, 390])('edits from the menu at document width without losing the reading position at %ipx', async (width) => {
+    await page.viewport(width, 844);
+    const title = 'Frank Trading 周报（11 月 23 日至 29 日）';
+    const writes: ApiRequest[] = [];
+    setup('/track/w1', AREA.name, (request) => { if (request.method === 'PATCH') writes.push(request); },
+      title, { longReport: true, viewportRoot: true });
+    const port = await reportScrollport();
+    const heading = await page.getByRole('heading', { name: title, exact: true }).findElement();
+    const measure = heading.getBoundingClientRect().width;
+    port.scrollTop = port.clientHeight;
+    await settlePaint();
+    const position = port.scrollTop;
+    expect(position).toBeGreaterThan(0);
+    const paragraph = await page.getByText('Paragraph 15:', { exact: false }).findElement();
+    const readingLine = paragraph.getBoundingClientRect().top;
+    const open = async () => {
+      await page.getByRole('button', { name: 'Track actions', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Edit track', exact: true }).click();
+    };
+    const input = page.getByRole('textbox', { name: 'Track title', exact: true });
+    await open();
+    await expect.element(input).toHaveFocus();
+    const editor = input.element();
+    expect(editor.getBoundingClientRect().width).toBeCloseTo(measure, 0);
+    expect(editor.scrollWidth).toBeLessThanOrEqual(editor.clientWidth + 1);
+    expect(editor.scrollHeight).toBeLessThanOrEqual(editor.clientHeight + 1);
+    expect(editor.clientHeight).toBeGreaterThan(parseFloat(getComputedStyle(heading).lineHeight));
+    expect(editor.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    await input.fill('Discard this');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect.element(input).not.toBeInTheDocument();
+    expect(writes).toEqual([]);
+    expect(port.scrollTop).toBe(position);
+    await open();
+    await expect.element(input).toHaveValue(title);
+    await input.fill('Updated title');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.element(page.getByRole('button', { name: 'Switch track, Updated title' })).toBeVisible();
+    expect(writes.map((request) => request.body)).toEqual([{ title: 'Updated title' }]);
+    // The saved name is a line shorter. The same paragraph should stay in view.
+    expect(paragraph.getBoundingClientRect().top).toBeCloseTo(readingLine, 0);
+  });
+
   it.each([320, 390])('centers the static Memory title with the Back glyph at %ipx', async (width) => {
     await page.viewport(width, 844);
     setup('/memory', AREA.name, () => undefined, 'Global Memory', { trackAreaId: 'sys_memory' });
@@ -322,22 +365,22 @@ describe('Unified mobile headers', () => {
     const writes: ApiRequest[] = [];
     setup('/track/w1', AREA.name, (request) => { if (request.method !== 'GET') writes.push(request); });
     await editTrack();
-    const input = await page.getByRole('textbox', { name: 'Track title', exact: true }).findElement();
+    const input = await page.getByRole('textbox', { name: 'Track title', exact: true }).findElement() as HTMLTextAreaElement;
     await page.getByRole('textbox', { name: 'Track title', exact: true }).fill('Rename draft before resize');
-    (input as HTMLInputElement).setSelectionRange(2, 8);
+    input.setSelectionRange(2, 8);
     await page.viewport(1280, 900);
     const desktopInput = await page.getByRole('textbox', { name: 'Track title', exact: true }).findElement();
     expect(desktopInput).toBe(input);
     expect(document.activeElement).toBe(input);
-    expect((input as HTMLInputElement).value).toBe('Rename draft before resize');
-    expect([(input as HTMLInputElement).selectionStart, (input as HTMLInputElement).selectionEnd]).toEqual([2, 8]);
+    expect(input.value).toBe('Rename draft before resize');
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 8]);
     expect(writes).toEqual([]);
     await page.viewport(390, 844);
     const phoneInput = await page.getByRole('textbox', { name: 'Track title', exact: true }).findElement();
     expect(phoneInput).toBe(input);
     expect(document.activeElement).toBe(input);
-    expect((input as HTMLInputElement).value).toBe('Rename draft before resize');
-    expect([(input as HTMLInputElement).selectionStart, (input as HTMLInputElement).selectionEnd]).toEqual([2, 8]);
+    expect(input.value).toBe('Rename draft before resize');
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 8]);
     expect(writes).toEqual([]);
     await userEvent.keyboard('{Escape}');
     expect(writes).toEqual([]);
@@ -370,7 +413,7 @@ describe('Unified mobile headers', () => {
     setup('/track/w1', AREA.name, (request) => { if (request.method === 'PATCH') writes.push(request); }, '');
     await editTrack();
     const input = page.getByRole('textbox', { name: 'Track title', exact: true });
-    expect((await input.findElement() as HTMLInputElement).value).toBe('');
+    expect((await input.findElement() as HTMLTextAreaElement).value).toBe('');
     await userEvent.keyboard('{Escape}');
     expect(writes).toEqual([]);
     await editTrack();
@@ -384,7 +427,7 @@ describe('Unified mobile headers', () => {
     await page.getByRole('heading', { name: 'Findings', exact: true }).click();
     await expect.poll(() => writes.length).toBe(2);
     const failedInput = await input.findElement();
-    expect((failedInput as HTMLInputElement).value).toBe('Rejected name');
+    expect((failedInput as HTMLTextAreaElement).value).toBe('Rejected name');
     expect(page.getByRole('menuitem', { name: 'Edit track', exact: true }).query()).toBeNull();
     await userEvent.keyboard('{Escape}');
     expect(await input.findElement()).toBe(failedInput);
@@ -392,7 +435,7 @@ describe('Unified mobile headers', () => {
     expect(document.activeElement).toBe(failedInput);
     await userEvent.keyboard('{Escape}');
     await editTrack();
-    expect((await input.findElement() as HTMLInputElement).value).toBe('Changed by user');
+    expect((await input.findElement() as HTMLTextAreaElement).value).toBe('Changed by user');
     await userEvent.keyboard('{Escape}');
   });
 
