@@ -370,7 +370,7 @@
     .titleSlot:has(.renameActions) {
       inset: 0 0 auto;
       padding: env(safe-area-inset-top) var(--document-right) var(--space-3) var(--document-left);
-      border-block-end: var(--space-px) solid var(--accent);
+      border-block-end: var(--space-px) solid var(--hairline);
       background: var(--paper);
       pointer-events: auto;
     }
@@ -419,6 +419,10 @@
 
     .titleSlot:has([data-nc-title-read-view]) {
       display: none;
+    }
+
+    .titleSlot:has(textarea.mobileDocTitle:focus-visible) {
+      border-block-end-color: var(--accent);
     }
 
     .mobileHeaderIdentity h1 {
@@ -814,8 +818,14 @@
       display: flex;
     }
 
+    /* With the report hidden the editor lives in PageHeader's primary row.
+       Keep its usual minimum height and allow additional lines while editing. */
+    .workHeader > div:has(.titleCluster textarea) {
+      block-size: auto;
+    }
+
     .titleCluster:has(textarea) {
-      flex: 1 1 auto;
+      flex-basis: 100%;
     }
 
     .articleMasthead:has(textarea:focus-visible) {

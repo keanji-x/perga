@@ -32,6 +32,23 @@ const navigation = {
 };
 
 describe('shared Track title in production hosts', () => {
+  it('keeps a wrapped rename inside the desktop header when the report is hidden', async () => {
+    await page.viewport(1024, 800);
+    renderPage({ track: track({ title: 'Frank Trading 周报 '.repeat(28) }), articleMasthead: false });
+    const rename = screen.getByRole('button', { name: 'Rename track' });
+    const header = rename.closest('header')!;
+    const initialHeight = header.getBoundingClientRect().height;
+    await userEvent.click(rename);
+    const editor = screen.getByRole('textbox', { name: 'Track title' });
+    const box = editor.getBoundingClientRect();
+    expect(box.height).toBeGreaterThan(initialHeight);
+    expect(box.top).toBeGreaterThanOrEqual(header.getBoundingClientRect().top);
+    expect(box.bottom).toBeLessThanOrEqual(header.getBoundingClientRect().bottom);
+    await userEvent.fill(editor, 'Short');
+    expect(editor.getBoundingClientRect().width).toBeCloseTo(box.width, 0);
+    expect(header.getBoundingClientRect().height).toBe(initialHeight);
+  });
+
   it.each(['Frank Trading 周报（11 月 23 日至 29 日） 本周策略与下周交易计划', 'A'.repeat(72)])(
     'keeps the full masthead and report in place while editing %s', async (title) => {
       await page.viewport(1280, 800);

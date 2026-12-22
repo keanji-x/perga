@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -32,6 +32,22 @@ it('keeps the rejected draft in edit mode and reports the owner’s reading of t
   await userEvent.type(screen.getByRole('textbox', { name: 'Track title' }), 'My unsaved name{Enter}');
   expect(within(await screen.findByRole('alert')).getByText('The rename is unconfirmed.')).toBeTruthy();
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Track title' }).value).toBe('My unsaved name');
+});
+
+it('locks a save before React renders the pending state', async () => {
+  const onCommit = vi.fn().mockRejectedValue(new Error('failed'));
+  render(<EditableTitle value="Old" editLabel="Rename" inputLabel="Title" onCommit={onCommit} readCommitFailure={() => 'failed'} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+  const field = screen.getByRole('textbox');
+  fireEvent.change(field, { target: { value: 'New' } });
+  await act(async () => {
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.blur(field);
+    fireEvent.keyDown(field, { key: 'Escape' });
+  });
+  expect(onCommit.mock.calls).toEqual([['New']]);
+  expect(screen.getByRole('alert').textContent).toContain('failed');
+  expect(screen.getByRole('textbox')).toBe(field);
 });
 
 it('submits only once when Enter is followed by blur while the rename is pending', async () => {

@@ -38,6 +38,13 @@ export type EditableTitleProps = Readonly<{
 /** How long after an Enter commit a synthesized click is ignored. */
 const CLICK_SUPPRESS_MS = 300;
 
+function fitTitle(field: HTMLTextAreaElement) {
+  const top = field.scrollTop;
+  field.style.blockSize = 'auto';
+  field.style.blockSize = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+  field.scrollTop = top;
+}
+
 export function EditableTitle({
   value, placeholder, emptyCommit = 'cancel', onCommit, readCommitFailure, editLabel, inputLabel,
   className, isPageTitle, titleRef, readView, editActions, displayContent,
@@ -47,34 +54,37 @@ export function EditableTitle({
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const localTitleRef = useRef<HTMLElement | null>(null);
   const suppressClickUntil = useRef(0);
+  // Blur or Escape can arrive before React paints the pending controls.
+  const committing = useRef(false);
   const [pending, setPending] = useState(false);
   const feedback = useOperationFeedback();
   const restoreTitleFocus = useCallback(() => requestAnimationFrame(() => localTitleRef.current?.focus({ preventScroll: true })), []);
 
   useLayoutEffect(() => {
-    if (!editing) return;
-    inputRef.current?.focus({ preventScroll: true });
-    inputRef.current?.select();
-  }, [editing]);
-
-  // Older engines need a height measurement on both text and column changes.
-  useLayoutEffect(() => {
     const field = inputRef.current;
-    if (!field || 'fieldSizing' in field.style) return;
-    const fit = () => {
-      field.style.blockSize = 'auto';
-      field.style.blockSize = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
-    };
-    fit();
-    // Writing a height during resize delivery would resize the observed field again.
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    field.select();
+    if ('fieldSizing' in field.style) return;
+
+    // Observe only column changes. Writing a height during resize delivery
+    // would resize the observed field again.
+    let width = field.clientWidth;
     let frame = 0;
     const observer = new ResizeObserver(() => {
+      if (width === field.clientWidth) return;
+      width = field.clientWidth;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
+      frame = requestAnimationFrame(() => fitTitle(field));
     });
     observer.observe(field);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [editing, draft]);
+  }, [editing]);
+
+  useLayoutEffect(() => {
+    const field = inputRef.current;
+    if (field && !('fieldSizing' in field.style)) fitTitle(field);
+  }, [editing, draft, className]);
 
   const begin = useCallback(() => {
     if (Date.now() < suppressClickUntil.current) return;
@@ -85,7 +95,7 @@ export function EditableTitle({
   }, [feedback, value]);
 
   const commit = useCallback((restoreFocus: boolean) => {
-    if (pending) return;
+    if (committing.current) return;
     const next = draft.trim();
     if (restoreFocus) suppressClickUntil.current = Date.now() + CLICK_SUPPRESS_MS;
     /* `next === value` is arithmetic, not policy: it holds under `'clear'` too, so an already-blank title committed blank writes nothing. */
@@ -94,6 +104,7 @@ export function EditableTitle({
       if (restoreFocus) restoreTitleFocus();
       return;
     }
+    committing.current = true;
     setPending(true);
     void feedback.run(Promise.resolve().then(() => onCommit(next)), readCommitFailure).then((saved) => {
       if (saved) {
@@ -101,12 +112,13 @@ export function EditableTitle({
         if (restoreFocus && inputRef.current?.parentElement?.contains(document.activeElement)) restoreTitleFocus();
       }
     }).finally(() => {
+      committing.current = false;
       setPending(false);
     });
-  }, [draft, emptyCommit, feedback, onCommit, pending, readCommitFailure, restoreTitleFocus, value]);
+  }, [draft, emptyCommit, feedback, onCommit, readCommitFailure, restoreTitleFocus, value]);
 
   const cancel = () => {
-    if (pending) return;
+    if (committing.current) return;
     setEditing(false);
     restoreTitleFocus();
   };
