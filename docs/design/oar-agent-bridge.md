@@ -6,13 +6,42 @@ Replace all hand-maintained CLI/ACP provider adapters and process-level `bwrap` 
 
 ### Native conversation rollback
 
-The bridge advertises fork-through for Codex CLI 0.143.0 and newer. A completed
-root turn can supply an opaque anchor. Migration 0040 stores it alongside the
-turn and records which epoch superseded each discarded turn. Clients see only
+The bridge advertises fork-through for Codex CLI 0.143.0+ and OpenCode v2
+executables when OAR allows fork. A completed root turn can supply an opaque
+anchor. Migration 0040 stores it alongside the turn and records which epoch
+superseded each discarded turn. Clients see only
 anchor availability and the superseding epoch. Reset, worker rerun, handover
 and provider changes retire the old thread’s turns in the same transaction.
 Only a native fork retains its prefix. The Kernel rechecks caller authority
 before committing and keeps provider errors containing anchors private.
+
+OpenCode v2 ACP only copies whole sessions. For partial copies the bridge uses
+the non-experimental OpenAPI 3.1 endpoints on a private, password-protected
+loopback `opencode serve --stdio`. The helper exits on session close or after
+30 seconds idle. The next request starts a fresh helper with a new password.
+
+- **Capture.** `session.message.list` (`GET /api/session/{id}/message` with
+  `limit=1&order=desc`) reads the latest ID. The bridge caches the previous
+  result and reads a baseline before dispatch when the cache is unknown.
+  Capture costs O(1) messages per turn. Only a completed turn with a known
+  baseline and a new latest ID gets an immutable `{ v: 1, sessionId, messageId }`
+  anchor. A failed lookup omits the anchor.
+- **Verify.** Copies can reissue message IDs. For a descendant, the bridge
+  follows `Session.Info.fork.sessionID` via `session.get` (`GET /api/session/{id}`)
+  for at most 64 hops. It rejects cycles, missing ancestry and invalid boundaries.
+  On the anchor's original session the saved message must precede a `before`
+  boundary or be at or before a `through` boundary. The bridge scans newest
+  first in pages of 100, replacing `order=desc` with `cursor` on subsequent
+  requests. It stops at the anchor, an empty page or the end of the cursor
+  chain. The worst case scans the entire original history. Invalid or repeated
+  cursors and missing anchors fail the rollback.
+- **Copy.** `session.fork` (`POST /api/session/{id}/fork`) copies the original
+  session up to the saved message by excluding its immediate successor with
+  `before`, omitted for the latest message. ACP resumes the copy with the
+  current configuration. Closing cancels startup and reads, then waits for
+  helper shutdown. If open fails or is cancelled after fork dispatch, the
+  bridge attempts `session.remove` (`DELETE /api/session/{id}`) on the returned
+  copy before shutdown.
 
 Under the recovery lock, the Kernel closes the previous handle and opens a
 fork with the source thread, anchor and current configuration. SQLite remains
@@ -20,6 +49,23 @@ authoritative until a single epoch-checked transaction commits the new thread,
 queue archival, lineage, boundary and event. A failed transaction closes the
 fork and leaves the original thread available for resume. Undo before the first
 turn uses context reset. Both operations leave files and external effects intact.
+
+#### OpenCode v2 smoke check
+
+Use a dedicated OpenCode v2 installation with isolated session storage.
+
+1. Open a bridge session and complete two prompts with distinct markers. Have
+   the first prompt invoke a read-only tool. Verify the first turn contains
+   reasoning and tool records via `session.message.list`. Save its bridge anchor.
+2. Close and reopen with the original ID and that anchor. Check the copy
+   retains the first turn's reasoning and tool records, excludes the second
+   marker and resumes with the selected model and effort. Verify the original
+   still has both turns.
+3. Send a third marker on the copy. Reopen from the copy with the first
+   anchor. Check both later markers are absent and `session.get` identifies
+   the original as the parent of the new copy.
+4. Cancel another open during ACP resume after the HTTP fork succeeds. Check
+   that the provisional copy is deleted and the source still resumes.
 
 ### Core Requirements
 
