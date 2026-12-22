@@ -1328,13 +1328,20 @@ for (const [runtime, version, supported] of [
   ["codex", "1.0.0", true],
   ["codex", "unknown", false],
   ["claude", "2.0.0", false],
+  ["opencode", "1.19.5", false],
+  ["opencode", "2.1.4", true],
+  ["opencode", "bundled", false],
+  ["codex", "0.144.0", false], // runtime refusal overrides the version check
 ] as const) {
   test(`fork capability for ${runtime} ${version} agrees across probe and open`, async t => {
     const transport = new MemoryTransport();
     const base = scriptedRuntime({ turn: async () => {} });
     const bridge = new OarBridgeServer(transport, async () => ({
       ...base,
-      installation: async () => ({ kind: "available", via: "executable", command: runtime, version }),
+      refusedSessionOptions: version === "0.144.0" ? { fork: "disabled" } : {},
+      sessionCapabilities: runtime === "opencode" ? opencodeRuntime.sessionCapabilities : undefined,
+      installation: async () => version === "bundled" ? { kind: "available", via: "bundled" }
+        : { kind: "available", via: "executable", command: runtime, version },
     }));
     t.after(() => bridge.dispose());
     const params = { runtime, cwd: process.cwd() };

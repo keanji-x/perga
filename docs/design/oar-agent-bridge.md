@@ -6,13 +6,26 @@ Replace all hand-maintained CLI/ACP provider adapters and process-level `bwrap` 
 
 ### Native conversation rollback
 
-The bridge advertises fork-through for Codex CLI 0.143.0 and newer. A completed
-root turn can supply an opaque anchor. Migration 0040 stores it alongside the
-turn and records which epoch superseded each discarded turn. Clients see only
+The bridge advertises fork-through for Codex CLI 0.143.0+ and OpenCode v2
+executables when OAR allows fork. A completed root turn can supply an opaque
+anchor. Migration 0040 stores it alongside the turn and records which epoch
+superseded each discarded turn. Clients see only
 anchor availability and the superseding epoch. Reset, worker rerun, handover
 and provider changes retire the old thread’s turns in the same transaction.
 Only a native fork retains its prefix. The Kernel rechecks caller authority
 before committing and keeps provider errors containing anchors private.
+
+OpenCode v2 ACP only copies whole sessions. The bridge starts a password-protected
+loopback `opencode serve --stdio` on demand and closes it on session close or
+after 30 seconds idle. A completed turn that added messages gets a prefix count
+and final message ID, type and creation time. Its SHA-256 digest covers each
+message’s type, creation time and available text in order, excluding IDs.
+A lookup failure omits the anchor. Undo requires the same prefix digest and
+final type and creation time. Reissued IDs also require a non-null timestamp.
+The HTTP fork excludes the next message via `before` (omitted at the end).
+ACP resumes the copy with the current configuration. Closing cancels startup
+and reads, then waits for helper shutdown. If open fails or is cancelled after
+fork dispatch, the bridge attempts to delete the returned copy first.
 
 Under the recovery lock, the Kernel closes the previous handle and opens a
 fork with the source thread, anchor and current configuration. SQLite remains
