@@ -66,9 +66,14 @@ export function EditableTitle({
       field.style.blockSize = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
     };
     fit();
-    const observer = new ResizeObserver(fit);
+    // Writing a height during resize delivery would resize the observed field again.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
     observer.observe(field);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [editing, draft]);
 
   const begin = useCallback(() => {

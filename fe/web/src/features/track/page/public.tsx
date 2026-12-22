@@ -284,7 +284,6 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   });
   const [desktopActionsOpen, setDesktopActionsOpen] = useState(false);
   const [pageScrolled, setPageScrolled] = useState(false);
-  const editingMobileTitle = hasMobileTitleReadView && !canEditMobileTitle;
   const scrollTitleInHeader = hasMobileTitleReadView && mobileReportTitleOnScroll;
   const hideMobileReadTitle = scrollTitleInHeader && !pageScrolled;
   const mobileDocHeaderRef = useRef<HTMLElement>(null);
@@ -419,6 +418,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
                 isPageTitle={!usesMastheadHost || closeSurface === undefined} titleRef={titleReadControlRef}
                 editActions={hasMobileTitleReadView ? ({ cancel, save, pending }) => (
                   <span className={styles.renameActions}>
+                    {createPortal(<span hidden data-nc-track-header-state="editing" />, mobileHeaderTitleHost)}
                     <Button label="Cancel" variant="tertiary" isDisabled={pending} onClick={cancel} />
                     Edit track
                     <Button label="Save" variant="ghost" busy={pending} onClick={save} />
@@ -541,7 +541,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
       />
 
       {titleInHeader && createPortal(
-        <span hidden data-nc-track-header-state={editingMobileTitle ? 'editing' : scrollTitleInHeader && pageScrolled ? 'scrolled' : undefined} />,
+        <span hidden data-nc-track-header-state={scrollTitleInHeader && pageScrolled ? 'scrolled' : undefined} />,
         mobileHeaderTitleHost,
       )}
       {headerActionsHost !== null && mobileActions !== undefined && createPortal(mobileActions, headerActionsHost)}
