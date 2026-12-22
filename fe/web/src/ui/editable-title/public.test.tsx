@@ -40,13 +40,13 @@ it('locks a save before React renders the pending state', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
   const field = screen.getByRole('textbox');
   fireEvent.change(field, { target: { value: 'New' } });
-  await act(async () => {
+  act(() => {
     fireEvent.keyDown(field, { key: 'Enter' });
     fireEvent.blur(field);
     fireEvent.keyDown(field, { key: 'Escape' });
   });
+  expect((await screen.findByRole('alert')).textContent).toContain('failed');
   expect(onCommit.mock.calls).toEqual([['New']]);
-  expect(screen.getByRole('alert').textContent).toContain('failed');
   expect(screen.getByRole('textbox')).toBe(field);
 });
 
