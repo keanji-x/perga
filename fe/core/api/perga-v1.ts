@@ -887,7 +887,6 @@ export const pergaPersistentEventKindSchema = z.enum([
   'task.updated',
   'system.upgrade_result',
   'session.updated',
-  'turn.started',
   'turn.completed',
   'ask.changed',
   'approval.decided',
@@ -959,7 +958,7 @@ export type PergaPersistentEvent =
   | Readonly<{ kind: 'task.updated'; eventId: number; areaId: string | null; trackId: string | null; payload: Readonly<Record<string, never>>; createdAtMs: number }>
   | Readonly<{ kind: 'system.upgrade_result'; eventId: number; areaId: string | null; trackId: string | null; payload: SystemUpgradeReceipt; createdAtMs: number }>
   | Readonly<{ kind: 'session.updated'; eventId: number; areaId: string | null; trackId: string | null; payload: AgentSessionDto; createdAtMs: number }>
-  | Readonly<{ kind: 'turn.started' | 'turn.completed'; eventId: number; areaId: string | null; trackId: string | null; payload: SessionTurnDto; createdAtMs: number }>
+  | Readonly<{ kind: 'turn.completed'; eventId: number; areaId: string | null; trackId: string | null; payload: SessionTurnDto; createdAtMs: number }>
   | Readonly<{ kind: 'ask.changed'; eventId: number; areaId: string | null; trackId: string | null; payload: AskDto; createdAtMs: number }>
   | Readonly<{ kind: 'mail.received'; eventId: number; areaId: string | null; trackId: string | null; payload: MailDto; createdAtMs: number }>
   | Readonly<{ kind: 'terminal.changed'; eventId: number; areaId: string | null; trackId: string | null; payload: TerminalDto; createdAtMs: number }>;
@@ -1104,10 +1103,9 @@ export function decodePergaEventEnvelope(input: unknown): PergaEventDecodeResult
       if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid session.updated payload', cause: parsed.error } };
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack ?? parsed.data.trackId, payload: parsed.data, createdAtMs } };
     }
-    case 'turn.started':
     case 'turn.completed': {
       const parsed = turnEventSchema.safeParse(payload);
-      if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: `Invalid ${kind} payload`, cause: parsed.error } };
+      if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid turn.completed payload', cause: parsed.error } };
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack, payload: parsed.data, createdAtMs } };
     }
     case 'ask.changed': {

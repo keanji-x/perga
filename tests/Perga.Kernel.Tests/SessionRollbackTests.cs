@@ -19,6 +19,21 @@ public sealed class SessionRollbackTests
     }
 
     [Fact]
+    public async Task ResetRejectsBlankTurnIdsButAcceptsOmittedTurnId()
+    {
+        await using var ctx = new KernelTestContext();
+        var session = (await SeedAsync(ctx)).Session;
+        var source = Assert.Single(ctx.AgentRuntime.OpenedSessions);
+        foreach (var id in new[] { "", "  " })
+            Assert.Equal(KernelErrorCode.InvalidArgument, (await Assert.ThrowsAsync<KernelException>(() =>
+                ctx.Kernel.ControlSessionAsync(session.Id, new("reset_context", id, session.Epoch), Human, default))).Code);
+        Assert.False(source.Disposed);
+        Assert.Equal(session, (await ctx.Kernel.GetSessionItemsAsync(session.Id, new(), Human, default)).Session);
+        var reset = await ctx.Kernel.ControlSessionAsync(session.Id, new("reset_context"), Human, default);
+        Assert.Equal(session.Epoch + 1, reset.Epoch);
+    }
+
+    [Fact]
     public async Task RepeatedRollbackForksTheCurrentThreadAndRefusesSupersededTurns()
     {
         await using var ctx = new KernelTestContext();

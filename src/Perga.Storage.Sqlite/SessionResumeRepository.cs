@@ -17,15 +17,15 @@ internal sealed class SessionResumeRepository
     }
 
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
-        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null);
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null, Action? beforeWrite = null) =>
+        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null, beforeWrite);
 
     public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
         EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
         CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex, beforeWrite);
 
     private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? throughTurnIndex, Action? beforeWrite = null) =>
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? throughTurnIndex, Action? beforeWrite) =>
         _context.Writer.EnqueueAsync(async (conn, tx, token) =>
         {
             beforeWrite?.Invoke();

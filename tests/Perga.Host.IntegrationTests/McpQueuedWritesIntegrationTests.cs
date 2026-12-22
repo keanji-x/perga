@@ -14,6 +14,7 @@ public sealed class McpQueuedWritesIntegrationTests
 {
     [Theory]
     [InlineData(KernelMcpToolNames.SessionControl, nameof(ITrackStore.CompleteSessionRollbackAsync))]
+    [InlineData(KernelMcpToolNames.SessionControl, nameof(ITrackStore.CompleteSessionResumeAsync))]
     [InlineData(KernelMcpToolNames.TrackSet, nameof(ITrackStore.UpdateTrackTemplateAndEmitAsync), false)]
     [InlineData(KernelMcpToolNames.TrackSet, nameof(ITrackStore.UpdateTrackTemplateAndEmitAsync), true)]
     [InlineData(KernelMcpToolNames.TemplateUpdateInputs, nameof(ITrackStore.UpdateTrackTemplateAndEmitAsync))]
@@ -73,7 +74,8 @@ public sealed class McpQueuedWritesIntegrationTests
         }
         object args = tool switch
         {
-            KernelMcpToolNames.SessionControl => new { sessionId = original!.Session.Id, action = "rollback",
+            KernelMcpToolNames.SessionControl => new { sessionId = original!.Session.Id,
+                action = storeMethod == nameof(ITrackStore.CompleteSessionResumeAsync) ? "reset_context" : "rollback",
                 turnId = original.Turns![0].Id, expectedEpoch = original.Session.Epoch },
             KernelMcpToolNames.TrackSet when clear => new { clear = true, resetData = true },
             KernelMcpToolNames.TrackSet => new { source = """export default { id: "replacement", title: "Replacement" };""" },
@@ -126,13 +128,13 @@ public sealed class McpQueuedWritesIntegrationTests
         Assert.Equal(KernelErrorCode.Conflict, error.Code);
         if (original is not null)
         {
-            var fork = host.AgentRuntime.OpenedSessions.Last();
-            Assert.NotNull(fork.Spec.ForkThroughAnchor);
-            Assert.Contains(fork.NativeThreadId, host.AgentRuntime.DisposedSessions);
+            var last = host.AgentRuntime.OpenedSessions.Last();
+            Assert.Equal(storeMethod == nameof(ITrackStore.CompleteSessionRollbackAsync), last.Spec.ForkThroughAnchor is not null);
+            Assert.Contains(last.NativeThreadId, host.AgentRuntime.DisposedSessions);
             var page = await kernel.GetSessionItemsAsync(original.Session.Id, new(), human, ct);
             Assert.Equal(original.Session, page.Session);
             Assert.Equal("pending", Assert.Single(await proxy.Inner.SessionMessages!.ListQueueAsync(page.Session.Id, ct)).Id);
-            Assert.All(page.Turns!, turn => Assert.Null(turn.SupersededByEpoch));
+            Assert.Equal(original.Turns!.Select(t => (t.Id, t.SupersededByEpoch)), page.Turns!.Select(t => (t.Id, t.SupersededByEpoch)));
             Assert.DoesNotContain(page.Items, item => item.Kind == "epoch_boundary");
         }
         var after = (await proxy.Inner.GetTrackAsync(trackId, ct))!;

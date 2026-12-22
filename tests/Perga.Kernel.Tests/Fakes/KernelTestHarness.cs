@@ -1046,11 +1046,11 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex, beforeWrite);
 
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
-        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null);
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null, Action? beforeWrite = null) =>
+        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null, beforeWrite);
 
     private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? through, Action? beforeWrite = null)
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? through, Action? beforeWrite)
     {
         lock (_gate)
         {

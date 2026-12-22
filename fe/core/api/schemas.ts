@@ -166,7 +166,6 @@ export const wireEventSchema = z.discriminatedUnion('ev', [
   pergaReportUpdatedSchema,
   pergaTaskUpdatedSchema,
   pergaSessionUpdatedSchema,
-  pergaTurnCompletedSchema.extend({ ev: z.literal('turn.started') }),
   pergaTurnCompletedSchema,
   pergaAskChangedSchema,
   z.object({ ev: z.literal('session.state_changed'), data: z.object({ trackId: z.string(), sessionId: z.string() }) }),
@@ -237,9 +236,8 @@ export function decodeWireEvent(input: unknown): WireEventDecodeResult {
         return { status: 'ready', value: { ev: 'system.upgrade_result', data: evt.payload } };
       case 'session.updated':
         return { status: 'ready', value: { ev: 'session.updated', data: { track_id: evt.trackId ?? evt.payload.trackId, session: evt.payload } } };
-      case 'turn.started':
       case 'turn.completed':
-        return { status: 'ready', value: { ev: evt.kind, data: { track_id: evt.trackId, turn: evt.payload } } };
+        return { status: 'ready', value: { ev: 'turn.completed', data: { track_id: evt.trackId, turn: evt.payload } } };
       case 'ask.changed':
         return { status: 'ready', value: { ev: 'ask.changed', data: { track_id: evt.trackId ?? evt.payload.trackId, ask: evt.payload } } };
       case 'mail.received':
