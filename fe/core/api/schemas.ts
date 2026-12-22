@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { memoryUpdatedPayloadSchema } from '../domain/memory.js';
 import type { SettingsFieldDto, SettingsFieldOptionDto, SettingsSectionDto, SettingsSnapshotDto } from './generated/wire.js';
-import { areaDtoSchema, agentSessionDtoSchema, askDtoSchema, decodePergaEventEnvelope, mailDtoSchema, readReceiptDtoSchema, sessionRuntimeStatusPayloadSchema, sessionTaskProgressPayloadSchema, sessionTextDeltaPayloadSchema, sessionThinkingDeltaPayloadSchema, sessionToolProgressPayloadSchema, sessionTurnDtoSchema, systemUpgradeReceiptSchema, systemUpgradeStatusPayloadSchema, terminalDtoSchema, trackUpdatedPayloadSchema, workspaceFileOpenRequestedSchema, type PergaStreamDelta } from './perga-v1.js';
+import { areaDtoSchema, agentSessionDtoSchema, askDtoSchema, decodePergaEventEnvelope, mailDtoSchema, readReceiptDtoSchema, sessionRuntimeStatusPayloadSchema, sessionTaskProgressPayloadSchema, sessionTextDeltaPayloadSchema, sessionThinkingDeltaPayloadSchema, sessionToolProgressPayloadSchema, turnEventSchema, systemUpgradeReceiptSchema, systemUpgradeStatusPayloadSchema, terminalDtoSchema, trackUpdatedPayloadSchema, workspaceFileOpenRequestedSchema, type PergaStreamDelta } from './perga-v1.js';
 import type { ApiDecodeFailure } from './types.js';
 
 export const agentProviderSchema = z.string().min(1);
@@ -103,7 +103,7 @@ export const pergaTurnCompletedSchema = z.object({
   ev: z.literal('turn.completed'),
   data: z.object({
     track_id: z.string().nullable().default(null),
-    turn: sessionTurnDtoSchema,
+    turn: turnEventSchema,
   }),
 });
 
@@ -166,6 +166,7 @@ export const wireEventSchema = z.discriminatedUnion('ev', [
   pergaReportUpdatedSchema,
   pergaTaskUpdatedSchema,
   pergaSessionUpdatedSchema,
+  pergaTurnCompletedSchema.extend({ ev: z.literal('turn.started') }),
   pergaTurnCompletedSchema,
   pergaAskChangedSchema,
   z.object({ ev: z.literal('session.state_changed'), data: z.object({ trackId: z.string(), sessionId: z.string() }) }),
@@ -236,8 +237,9 @@ export function decodeWireEvent(input: unknown): WireEventDecodeResult {
         return { status: 'ready', value: { ev: 'system.upgrade_result', data: evt.payload } };
       case 'session.updated':
         return { status: 'ready', value: { ev: 'session.updated', data: { track_id: evt.trackId ?? evt.payload.trackId, session: evt.payload } } };
+      case 'turn.started':
       case 'turn.completed':
-        return { status: 'ready', value: { ev: 'turn.completed', data: { track_id: evt.trackId, turn: evt.payload } } };
+        return { status: 'ready', value: { ev: evt.kind, data: { track_id: evt.trackId, turn: evt.payload } } };
       case 'ask.changed':
         return { status: 'ready', value: { ev: 'ask.changed', data: { track_id: evt.trackId ?? evt.payload.trackId, ask: evt.payload } } };
       case 'mail.received':

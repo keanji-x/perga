@@ -25,7 +25,7 @@ export type ConversationStore = Readonly<{
   sessionTurns?: readonly import('../../../../core/api/perga-v1.ts').SessionTurnDto[];
   unknownDetail: import('../../../../core/api/perga-v1.ts').SessionItemsPageDto['unknownDetail'];
   recovering: boolean;
-  undoTargets: ReadonlyMap<string, ConversationUndo>;
+  undoTargets: ReadonlyMap<number, ConversationUndo>;
   recover: (mode: 'reconnect' | 'reset_context' | ConversationUndo, onSuccess?: () => void) => void;
   dismissActionError: () => void;
   conversations: readonly Conversation[];

@@ -7,18 +7,18 @@ import { sessionItem, sessionPage, sessionReply, sessionTurn } from './conversat
 
 afterEach(cleanup);
 
-async function openConversation(supportsRollback = true, hasForkAnchor = true) {
+async function openConversation(supportsRollback = true, hasForkAnchor = true, splitBatch = false) {
   await page.viewport(1280, 844);
   const id = 'daily-planner';
   const items = [
     sessionItem(id, 1, 'First prompt', 'user'), sessionItem(id, 2, 'First reply'),
-    sessionItem(id, 3, 'Second prompt', 'user', 'turn-2'),
-    { ...sessionItem(id, 4, '', 'user', 'turn-2'), payload: { content: 'Delivered steer', inputId: 'extra', steered: true, sequence: 2 }, messageStatus: 'completed' as const },
-    sessionItem(id, 5, 'Second reply', 'assistant_text', 'turn-2'),
+    sessionItem(id, 3, 'Second prompt', 'user', 'turn-2'), sessionItem(id, 4, 'Batched follow-up', 'user', 'turn-2'),
+    { ...sessionItem(id, 5, '', 'user', 'turn-2'), payload: { content: 'Delivered steer', inputId: 'extra', steered: true, sequence: 2 }, messageStatus: 'completed' as const },
+    sessionItem(id, 6, 'Second reply', 'assistant_text', 'turn-2'),
   ];
   const turns = [
-    { ...sessionTurn(id, 'turn-1', 'completed'), hasForkAnchor },
-    { ...sessionTurn(id, 'turn-2', 'completed'), turnIndex: 2, hasForkAnchor: true },
+    { ...sessionTurn(id, 'turn-1', 'completed'), userItemId: 1, hasForkAnchor },
+    { ...sessionTurn(id, 'turn-2', 'completed'), turnIndex: 2, userItemId: 3, hasForkAnchor: true },
   ];
   const controls: unknown[] = [];
   const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
@@ -35,7 +35,7 @@ async function openConversation(supportsRollback = true, hasForkAnchor = true) {
       return sessionReply(session);
     }
     if (!request.path.startsWith('/api/v1/sessions/daily-planner/items?')) return undefined;
-    const data = sessionPage(session, items);
+    const data = sessionPage(session, splitBatch ? items.slice(3) : items);
     return sessionReply({ ...data, capabilities: { ...data.capabilities, supportsRollback }, turns, lastTurn: turns[1] });
   } });
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
@@ -50,11 +50,12 @@ it.each([[false, true], [true, false]])('hides Undo without support or a first a
   await expect.element(undo).not.toBeInTheDocument();
 });
 
-it('offers Undo only for original prompts, never for a delivered steer in the same turn', async () => {
-  const { undo } = await openConversation();
+it.each([true, false])('excludes batched follow-ups and steers even across pages (split=%s)', async split => {
+  const { undo } = await openConversation(true, true, split);
+  await expect.element(page.getByText('Batched follow-up', { exact: true })).toBeVisible();
   await expect.element(page.getByText('Delivered steer', { exact: true })).toBeVisible();
   await expect.poll(() => undo.all().map(button => button.element().closest('[data-nc-entry]')?.textContent))
-    .toEqual([expect.stringContaining('First prompt'), expect.stringContaining('Second prompt')]);
+    .toEqual(split ? [] : [expect.stringContaining('First prompt'), expect.stringContaining('Second prompt')]);
 });
 
 it('forks through the previous turn, folds the undone exchange and refills the composer', async () => {
@@ -84,7 +85,7 @@ it.each([true, false])('resets before the first turn with an explicit draft choi
   await expect.element(page.getByText(/You have an unsent draft/)).toBeVisible();
   await page.getByRole('button', { name: replace ? 'Undo & replace draft' : 'Undo & keep draft' }).click();
   await expect.element(page.getByText('Context reset · Epoch 2')).toBeVisible();
-  expect(controls).toEqual([{ action: 'reset_context', expectedEpoch: 1 }]);
+  expect(controls).toEqual([{ action: 'reset_context', turnId: 'turn-1', expectedEpoch: 1 }]);
   await expect.element(field).toHaveTextContent(replace ? 'First prompt' : 'Unsent draft');
   await expect.element(field).toHaveFocus();
   await expect.element(undo).not.toBeInTheDocument();

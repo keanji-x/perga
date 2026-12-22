@@ -63,8 +63,16 @@ public sealed class SessionRollbackTests
             await ctx.Kernel.UpdateSessionAsync(id, new(Provider: "codex"), Human, default);
         }
         else await ctx.Kernel.ControlSessionAsync(id, new(boundary), Human, default);
-        await ctx.SendAndWaitForTurnAsync(id, new("fresh", "fresh"));
+        var fresh = await ctx.SendAndWaitForTurnAsync(id, new("fresh", "fresh"));
         await AssertOldAnchorRejectedAsync(ctx, id, page.LastTurn!.Id);
+        await ctx.Store.InsertAsync(new("pending", id, "user", "key", "hash", null, null, "pending", "queued", 100, "queue"), default);
+        var current = ctx.AgentRuntime.OpenedSessions.Last();
+        await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.ControlSessionAsync(id,
+            new("reset_context", page.LastTurn.Id, fresh.Epoch), Human, default));
+        Assert.False(current.Disposed);
+        Assert.Single(await ctx.Store.ListQueueAsync(id, default));
+        var reset = await ctx.Kernel.ControlSessionAsync(id, new("reset_context", fresh.Id, fresh.Epoch), Human, default);
+        Assert.Equal(fresh.Epoch + 1, reset.Epoch);
     }
 
     internal static async Task AssertOldAnchorRejectedAsync(KernelTestContext ctx, string id, string turnId)

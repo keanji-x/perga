@@ -53,6 +53,14 @@ trackActivitiesFromOverlays,trackActivityFromSnapshot,trackDetailOperation,track
 } from '../domain/track.js';
 
 describe('Perga /api/v1 protocol contracts', () => {
+  it.each([['turn.completed', true], ['turn.completed', false], ['turn.started', false]] as const)('reduces %s with rollback fields present=%s', (kind, current) => {
+    const payload = { id: 't', sessionId: 's', status: kind === 'turn.started' ? 'running' : 'completed', startedAtMs: 1,
+      ...(current ? { hasForkAnchor: true, supersededByEpoch: null } : {}) };
+    const result = decodeEventFrame({ kind, eventId: 8, trackId: 'track', payload, createdAtMs: 2 });
+    if (result.status !== 'ready') throw new Error(result.error.message);
+    expect(result.frame).toMatchObject({ type: 'event', event: { ev: kind, data: { turn: { hasForkAnchor: current, supersededByEpoch: null } } } });
+    expect(reduceEventFrame(initialEventState(1), result.frame).effects).toContainEqual(expect.objectContaining({ type: 'invalidate' }));
+  });
   it('requires rollback fields even when unavailable', () => {
     const turn = { id: 't', sessionId: 's', status: 'completed', startedAtMs: 1 };
     expect(providerStatusDtoSchema.safeParse({ provider: 'test', available: true }).success).toBe(false);

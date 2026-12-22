@@ -58,8 +58,8 @@ import { SystemDisclosure } from './system-disclosure.tsx';
 export type ChatThreadProps = Readonly<{
   lastSessionTurn?: SessionTurnDto | null;
   sessionTurns?: readonly SessionTurnDto[];
-  undoTargets?: ReadonlyMap<string, ConversationUndo>;
-  onUndo?: (turnId: string, text: string) => void;
+  undoTargets?: ReadonlyMap<number, ConversationUndo>;
+  onUndo?: (itemId: number, text: string) => void;
   hasPendingInputs?: boolean;
   readingView?: ThreadReadingView;
   historyPrefetch?: HistoryPrefetch;
@@ -312,8 +312,8 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
     if (turn.author === 'turn') return turn.imported === true ? <HistoricalOutcomeNotice key={turn.id} outcome={turn} /> : null;
     return (
       <MessageEntry key={turn.id} mobile={compactViewport} atMs={turn.atMs} timestampFormatter={turn.author === 'agent' ? compactClock : null} id={turn.id} entryKey={key} author={turn.author} human={turn.human} imported={turn.imported === true} text={turn.text}
-        undoTurnId={messageActions === 'all' && !turn.supplemental && (turn.author === 'you' || turn.author === 'human')
-          && turn.sessionTurnId && undoTargets?.has(turn.sessionTurnId) ? turn.sessionTurnId : undefined} onUndo={onUndo}
+        undoItemId={messageActions === 'all' && !turn.supplemental && (turn.author === 'you' || turn.author === 'human')
+          && turn.displayPosition != null && undoTargets?.has(turn.displayPosition) ? turn.displayPosition : undefined} onUndo={onUndo}
         attachments={turn.attachments} deliveryError={turn.deliveryError} messageStatus={turn.messageStatus} supplemental={turn.supplemental} opens={opensExchange(turns, index)}
         gapLabel={opensAfterGap(turns, index) && index > 0 ? clockTime(gapClock, turn.atMs) : null}
         queued={isQueuedConversationTurn(turn)} edited={edited.has(turn.id)} replacement={turn.id === replacement}

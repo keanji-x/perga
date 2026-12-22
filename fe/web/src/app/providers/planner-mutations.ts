@@ -11,7 +11,7 @@ import type { ApiOperation,ApiTransportPort } from '../../../../core/api/types.t
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { type AskId,type AskQuestion } from '../../../../core/domain/activity.ts';
 import { answerAskOperation } from '../../../../core/domain/ask.ts';
-import { compactPlannerOperation, interruptPlannerOperation, recoverSessionOperation, rollbackSessionOperation, type ConversationUndo, removeQueuedSessionMessageOperation, sendPlannerInputOperation, steerQueuedSessionMessageOperation } from '../../../../core/domain/conversation-commands.ts';
+import { compactPlannerOperation, interruptPlannerOperation, recoverSessionOperation, type ConversationUndo, removeQueuedSessionMessageOperation, sendPlannerInputOperation, steerQueuedSessionMessageOperation } from '../../../../core/domain/conversation-commands.ts';
 import { createSerialWriter, setPlannerModelOperation, type ModelSelectionResult } from '../../../../core/domain/conversation-models.ts';
 import { type ModelSelection } from '../../../../core/domain/conversation.ts';
 import { ApiError } from '../../../../core/domain/failure-class.ts';
@@ -148,10 +148,7 @@ export function usePlannerMutations(transport: ApiTransportPort, cardId: string,
       execute(transport, removeQueuedSessionMessageOperation(cardId, inputId), unauthorized)
         .finally(() => { refreshAfterInput(undefined, false); }),
     recover: (mode: 'reconnect' | 'reset_context' | ConversationUndo) => {
-      const operation = typeof mode === 'string' ? recoverSessionOperation(cardId, mode)
-        : mode.action === 'rollback' ? rollbackSessionOperation(cardId, mode.turnId, mode.expectedEpoch)
-        : recoverSessionOperation(cardId, mode.action, mode.expectedEpoch);
-      return execute(transport, operation, unauthorized).then(
+      return execute(transport, recoverSessionOperation(cardId, mode), unauthorized).then(
         session => refreshAfterInput(session, mode !== 'reconnect'),
         (error: unknown) => { refreshAfterInput(undefined, false); throw error; },
       );

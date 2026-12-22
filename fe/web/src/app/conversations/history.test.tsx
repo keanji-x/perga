@@ -348,11 +348,13 @@ it.each(['rollover', 'equal', 'remount', 'reset', 'ABA'] as const)(
   },
 );
 
-it('drops retained windows from the previous epoch when another client rolls back', () => {
-  const first = applyLatestPage(undefined, { ...page(rows(1)), epoch: 1 });
-  const second = applyLatestPage(first, { ...page(rows(61)), epoch: 1 });
-  expect(second.retained).toHaveLength(1);
-  expect(applyLatestPage(second, { ...page(rows(62)), epoch: 2 }).retained).toEqual([]);
+it.each([{ epoch: 2, provider: 'a' }, { epoch: 1, provider: 'b' }])('drops retained pages on thread change %j', next => {
+  const current = { epoch: 1, provider: 'a' };
+  const first = applyLatestPage(undefined, { ...page(rows(1)), ...current });
+  const second = applyLatestPage(first, { ...page(rows(61)), ...current });
+  const third = applyLatestPage(second, { ...page(rows(121)), ...current });
+  expect(historyRows(third)).toHaveLength(180);
+  expect(applyLatestPage(third, { ...page(rows(122)), ...next }).retained).toEqual([]);
 });
 
 it('retains observed terminal turn completion timestamps across overlapping compaction and stale retained rollover', () => {

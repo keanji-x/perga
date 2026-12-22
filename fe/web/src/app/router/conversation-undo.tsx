@@ -10,15 +10,15 @@ export function useConversationUndo(sessionId: string | null, store: Conversatio
   changeText: (update: (current: string) => string) => void, focus: (id: string) => void) {
   const registry = useConversationCommands();
   const [pending, setPending] = useState<{
-    sessionId: string; turnId: string; epoch: number; text: string; draft: string;
+    sessionId: string; itemId: number; epoch: number; text: string; draft: string;
   } | null>(null);
-  const request = useCommittedCallback(sessionId, (turnId: string, text: string) => {
-    const target = store.undoTargets.get(turnId);
+  const request = useCommittedCallback(sessionId, (itemId: number, text: string) => {
+    const target = store.undoTargets.get(itemId);
     if (sessionId === null || target === undefined) return;
-    setPending({ sessionId, turnId, epoch: target.expectedEpoch, text, draft: registry.composerOf(sessionId).text });
+    setPending({ sessionId, itemId, epoch: target.expectedEpoch, text, draft: registry.composerOf(sessionId).text });
   });
   if (pending === null) return { request, dialog: null };
-  const target = store.undoTargets.get(pending.turnId);
+  const target = store.undoTargets.get(pending.itemId);
   if (sessionId !== pending.sessionId || target?.expectedEpoch !== pending.epoch) {
     setPending(null);
     return { request, dialog: null };

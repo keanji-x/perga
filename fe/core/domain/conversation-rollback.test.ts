@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { SessionTurnDto } from '../api/perga-v1.js';
-import { recoverSessionOperation, rollbackSessionOperation } from './conversation-commands.js';
+import { recoverSessionOperation } from './conversation-commands.js';
 import { buildConversationTranscript, conversationRunOperation, conversationUndoTargets, foldRolledBackTurns,
   sessionItemsPageDtoToConversationPage } from './conversation-display.js';
 
@@ -15,15 +15,15 @@ function run() {
 
 function turn(turnIndex: number, overrides: Partial<SessionTurnDto> = {}): SessionTurnDto {
   return { id: 't' + turnIndex, sessionId: 's', turnIndex, epoch: 1, status: 'completed', triggerKind: 'user',
-    startedAtMs: 1, hasForkAnchor: true, supersededByEpoch: null, ...overrides };
+    startedAtMs: 1, userItemId: turnIndex * 10, hasForkAnchor: true, supersededByEpoch: null, ...overrides };
 }
 
 it('binds both undo operations to the observed epoch and validates the session identity', () => {
-  const operation = rollbackSessionOperation('s /', 't1', 4);
+  const operation = recoverSessionOperation('s /', { action: 'rollback', turnId: 't1', expectedEpoch: 4 });
   expect(operation).toMatchObject({ method: 'POST', path: '/api/v1/sessions/s%20%2F/control' });
   expect(operation.body).toEqual({ action: 'rollback', turnId: 't1', expectedEpoch: 4 });
   expect(operation.responseSchema.safeParse(run().session).success).toBe(false);
-  expect(recoverSessionOperation('s', 'reset_context', 5).body).toEqual({ action: 'reset_context', expectedEpoch: 5 });
+  expect(recoverSessionOperation('s', 'reset_context').body).toEqual({ action: 'reset_context' });
 });
 
 it('requires explicit support and a writable idle session outside recovery', () => {
@@ -38,7 +38,7 @@ it('requires explicit support and a writable idle session outside recovery', () 
 it('resets before the first user turn and never offers Undo on a synthetic compact command', () => {
   expect(conversationUndoTargets(run(), [turn(1, { hasForkAnchor: false }), turn(2)]).size).toBe(0);
   const targets = conversationUndoTargets(run(), [turn(1), turn(2, { triggerKind: 'system' })]);
-  expect([...targets]).toEqual([['t1', { action: 'reset_context', expectedEpoch: 4 }]]);
+  expect([...targets]).toEqual([[10, { action: 'reset_context', turnId: 't1', expectedEpoch: 4 }]]);
 });
 
 it('uses only the immediate active predecessor across stacked rollbacks, even across epochs', () => {
@@ -47,15 +47,15 @@ it('uses only the immediate active predecessor across stacked rollbacks, even ac
     turn(3, { supersededByEpoch: 3 }), turn(4, { supersededByEpoch: 4 }),
   ]);
   expect([...targets]).toEqual([
-    ['t2', { action: 'reset_context', expectedEpoch: 4 }],
-    ['t5', { action: 'rollback', turnId: 't2', expectedEpoch: 4 }],
+    [20, { action: 'reset_context', turnId: 't2', expectedEpoch: 4 }],
+    [50, { action: 'rollback', turnId: 't2', expectedEpoch: 4 }],
   ]);
 });
 
 it('never jumps a missing anchor, failed turn or a page gap to undo a message', () => {
   const targets = conversationUndoTargets(run(), [turn(2), turn(3, { hasForkAnchor: false }), turn(4),
     turn(5, { status: 'failed' }), turn(6), turn(8)]);
-  expect([...targets.keys()]).toEqual(['t3']);
+  expect([...targets.keys()]).toEqual([30]);
 });
 
 it('keeps a rollback boundary visible while a superseded prompt and response are folded', () => {

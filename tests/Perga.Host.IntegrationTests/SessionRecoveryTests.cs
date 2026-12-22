@@ -79,6 +79,11 @@ public sealed class SessionRecoveryTests
         var root = before!.RootElement;
         Assert.True(root.GetProperty("capabilities").GetProperty("supportsRollback").GetBoolean());
         var target = root.GetProperty("turns")[0];
+        var events = await host.Services.GetRequiredService<ITrackStore>().ListEventsSinceAsync(0, track);
+        var completed = events.First(e => e.Kind == KernelEventKinds.TurnCompleted).Payload;
+        Assert.True(completed.GetProperty("hasForkAnchor").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, completed.GetProperty("supersededByEpoch").ValueKind);
+        Assert.Equal(root.GetProperty("items")[0].GetProperty("id").GetInt64(), target.GetProperty("userItemId").GetInt64());
         Assert.True(target.GetProperty("hasForkAnchor").GetBoolean());
         Assert.False(target.TryGetProperty("forkAnchor", out _));
         Assert.DoesNotContain("opaque-", root.GetRawText());

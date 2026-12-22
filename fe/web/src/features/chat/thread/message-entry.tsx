@@ -38,13 +38,13 @@ type MessageEntryProps = Readonly<{
   renderLink?: ReplyLinkRenderer;
   renderMemoryMention?: MemoryMentionRenderer;
   onOpenRef?: (ref: PergaRef) => void;
-  undoTurnId?: string;
-  onUndo?: (turnId: string, text: string) => void;
+  undoItemId?: number;
+  onUndo?: (itemId: number, text: string) => void;
   copyText: ((text: string) => Promise<void>) | undefined;
 }>;
 
 export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, supplemental, attachments,
-  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText, undoTurnId, onUndo,
+  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText, undoItemId, onUndo,
 }: MessageEntryProps) {
   return (
     <div
@@ -64,9 +64,9 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
           {imported && <p className={styles.queuedNote}>Imported history · Unknown author</p>}
           {!imported && author !== 'you' && <p className={styles.queuedNote}>{author === 'human' ? human?.displayName : 'Unknown author'}</p>}
           {attachments !== undefined && attachments.length > 0 && <MessageImages attachments={attachments} edited={edited} />}
-          {undoTurnId !== undefined && onUndo !== undefined && <div className={styles.queuedNote}>
+          {undoItemId !== undefined && onUndo !== undefined && <div className={styles.queuedNote}>
             <MessageActions label="Message actions" actions={[{ id: 'undo', kind: 'undo', label: 'Undo & edit',
-              tooltip: 'Undo & edit', run: () => onUndo(undoTurnId, text) }]} />
+              tooltip: 'Undo & edit', run: () => onUndo(undoItemId, text) }]} />
           </div>}
           {queued && (
             /* `role="status"`: it appears in response to the reader's own press, answering "did that go anywhere?". */

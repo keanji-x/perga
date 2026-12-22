@@ -63,18 +63,10 @@ export function sendPlannerInputOperation(
   };
 }
 
-export type ConversationUndo = Readonly<{ action: 'reset_context'; expectedEpoch: number }
-  | { action: 'rollback'; turnId: string; expectedEpoch: number }>;
+export type ConversationUndo = Readonly<{ action: 'reset_context' | 'rollback'; turnId: string; expectedEpoch: number }>;
 
-export function recoverSessionOperation(sessionId: string, mode: 'reconnect' | 'reset_context', expectedEpoch?: number) {
-  return recoveryOperation(sessionId, { action: mode, ...(expectedEpoch === undefined ? {} : { expectedEpoch }) });
-}
-
-export function rollbackSessionOperation(sessionId: string, turnId: string, expectedEpoch: number) {
-  return recoveryOperation(sessionId, { action: 'rollback', turnId, expectedEpoch });
-}
-
-function recoveryOperation(sessionId: string, body: SessionControlRequest) {
+export function recoverSessionOperation(sessionId: string, mode: 'reconnect' | 'reset_context' | ConversationUndo) {
+  const body: SessionControlRequest = typeof mode === 'string' ? { action: mode } : mode;
   return { method: 'POST', path: `/api/v1/sessions/${encodeURIComponent(sessionId)}/control`,
     body, timeoutMs: 30_000,
     responseSchema: agentSessionDtoSchema.refine(session => session.id === sessionId),

@@ -259,6 +259,7 @@ internal sealed class SessionRepository
                        error_text AS ErrorText,
                        started_at_ms AS StartedAtMs,
                        completed_at_ms AS CompletedAtMs,
+                       (SELECT MIN(id) FROM session_items WHERE turn_id = session_turns.id AND kind = 'user') AS UserItemId,
                        fork_anchor AS ForkAnchor,
                        superseded_by_epoch AS SupersededByEpoch
                 FROM session_turns
@@ -471,6 +472,7 @@ internal sealed class SessionRepository
             ErrorText: r.ErrorText,
             StartedAtMs: r.StartedAtMs,
             CompletedAtMs: r.CompletedAtMs,
+            UserItemId: r.UserItemId,
             HasForkAnchor: !string.IsNullOrWhiteSpace(r.ForkAnchor),
             SupersededByEpoch: r.SupersededByEpoch,
             ForkAnchor: r.ForkAnchor);
@@ -540,6 +542,7 @@ internal sealed class SessionRepository
         public string? ErrorText { get; init; }
         public long? StartedAtMs { get; init; }
         public long? CompletedAtMs { get; init; }
+        public long? UserItemId { get; init; }
         public string? ForkAnchor { get; init; }
         public int? SupersededByEpoch { get; init; }
     }

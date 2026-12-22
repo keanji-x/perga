@@ -131,6 +131,7 @@ function policies(): PolicyMap {
       ...(sessionId ? [eventKeys.plannerRun(sessionId), eventKeys.transcript(sessionId)] : []),
     ]);
   }),
+'turn.started': plan(({ data: { turn } }) => result([eventKeys.plannerRun(turn.sessionId), eventKeys.transcript(turn.sessionId)])),
 'turn.completed': plan((event, context) => {
     const sessionId = event.data.turn?.sessionId;
     const turnId = event.data.turn?.id;

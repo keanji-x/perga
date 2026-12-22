@@ -21,13 +21,14 @@ internal sealed class SessionResumeRepository
         CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null);
 
     public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct) =>
-        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex);
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
+        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex, beforeWrite);
 
     private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? throughTurnIndex) =>
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? throughTurnIndex, Action? beforeWrite = null) =>
         _context.Writer.EnqueueAsync(async (conn, tx, token) =>
         {
+            beforeWrite?.Invoke();
             var opEpoch = expectedEpoch;
             var currentEpoch = await conn.QuerySingleAsync<int>(new CommandDefinition(
                 "SELECT epoch FROM agent_sessions WHERE id=@Id;", new { session.Id }, tx, cancellationToken: token)).ConfigureAwait(false);

@@ -1042,18 +1042,19 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
     }
 
     public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct) =>
-        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex);
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
+        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex, beforeWrite);
 
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
         EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
         CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null);
 
     private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? through)
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? through, Action? beforeWrite = null)
     {
         lock (_gate)
         {
+            beforeWrite?.Invoke();
             if (_sessions[session.Id].Epoch != expectedEpoch)
                 throw new InvalidOperationException("Session epoch changed during recovery.");
             if (through.HasValue) BeforeRollbackCommit?.Invoke();

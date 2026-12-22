@@ -70,17 +70,21 @@ public sealed partial class TrackActor
             throw new KernelException(KernelErrorCode.SessionRecoveryRequired, "Recover the provider session before sending more input.");
     }
 
-    private async Task<SessionTurnDto> RequireRollbackTargetCoreAsync(AgentSessionDto session, SessionControlRequest request, CancellationToken ct)
+    private async Task<SessionTurnDto?> ValidateUndoCoreAsync(AgentSessionDto session, SessionControlRequest request, CancellationToken ct)
     {
+        var reset = request.Action == "reset_context" && !string.IsNullOrWhiteSpace(request.TurnId);
+        if (!reset && request.Action != "rollback") return null;
         if (string.IsNullOrWhiteSpace(request.TurnId) || request.ExpectedEpoch is null)
             throw KernelException.InvalidArgument("Rollback requires turnId and expectedEpoch.");
-        if (string.IsNullOrWhiteSpace(session.NativeThreadId) || !ReadCapabilitiesCore(session).SupportsRollback)
+        if (session.Status != "idle" || string.IsNullOrWhiteSpace(session.NativeThreadId) || !ReadCapabilitiesCore(session).SupportsRollback)
             throw KernelException.PreconditionFailed("Native rollback is unavailable for this session.");
         var turns = await _store.ListSessionTurnsAsync(session.Id, ct).ConfigureAwait(false);
-        var target = turns.SingleOrDefault(turn => turn.Id == request.TurnId);
-        if (target is not { Status: "completed", SupersededByEpoch: null } || string.IsNullOrWhiteSpace(target.ForkAnchor))
+        var active = turns.Where(turn => turn.SupersededByEpoch is null);
+        var target = reset ? active.MinBy(turn => turn.TurnIndex) : active.SingleOrDefault(turn => turn.Id == request.TurnId);
+        if (target is not { Status: "completed", HasForkAnchor: true } || string.IsNullOrWhiteSpace(target.ForkAnchor)
+            || (reset && (target.Id != request.TurnId || target.TriggerKind != "user")))
             throw KernelException.PreconditionFailed("Choose a completed turn with an anchor in the current conversation.");
-        return target;
+        return reset ? null : target;
     }
 
     private async Task<AgentSessionDto> RecoverSessionAsync(string sessionId, SessionControlRequest request, InteropPrincipal principal, CancellationToken ct)
@@ -111,7 +115,7 @@ public sealed partial class TrackActor
                         UnknownLastError = "No original provider session ID is available.", UpdatedAtMs = NowMs() }, NowMs(), CancellationToken.None).ConfigureAwait(false);
                 throw KernelException.PreconditionFailed("The original provider session cannot be reconnected.");
             }
-            var through = action == "rollback" ? await RequireRollbackTargetCoreAsync(session, request, ct).ConfigureAwait(false) : null;
+            var through = await ValidateUndoCoreAsync(session, request, ct).ConfigureAwait(false);
             if (!_scheduler.TryBeginRecovery(sessionId))
                 throw KernelException.Conflict("Session recovery is already in progress.");
             RevokeSessionRuntime(sessionId);
@@ -190,7 +194,8 @@ public sealed partial class TrackActor
                             RequireSessionMutationCore(session, principal, opEpoch, destructive: true);
                             var boundary = new SessionItemDto(0, sessionId, null, "epoch_boundary",
                                 JsonHelpers.ToElement(new { epoch = updated.Epoch, reason = mode, throughTurnId = through.Id }), now);
-                            await _store.CompleteSessionRollbackAsync(updated, through.TurnIndex, boundary, evt, opEpoch, CancellationToken.None).ConfigureAwait(false);
+                            await _store.CompleteSessionRollbackAsync(updated, through.TurnIndex, boundary, evt, opEpoch, CancellationToken.None,
+                                CaptureMcpWriteFenceCore(principal as InteropPrincipal.Session)).ConfigureAwait(false);
                         }
                         else
                         {

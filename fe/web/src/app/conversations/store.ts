@@ -293,7 +293,8 @@ export function useConversationStore(
   const sendBlocked = !historyKnown || sessionState === null || sessionBlocksComposer || view.blocked;
   const composerBlocked = sessionBlocksComposer || view.sending || view.failed?.delivery === 'unknown';
   const compacting = compactPending.has(cardId) || phase === 'compacting';
-  const undoRun = !sendBlocked && !compacting && history.data?.latest.page.epoch === run.data?.session.epoch ? run.data : undefined;
+  const undoRun = !sendBlocked && !compacting && history.data?.latest.page.epoch === run.data?.session.epoch
+    && history.data?.latest.page.provider === run.data?.session.provider ? run.data : undefined;
   const undoTargets = useMemo(() => conversationUndoTargets(undoRun, sessionTurns), [undoRun, sessionTurns]);
   return {
     pendingApprovals: run.data?.pendingInteractions?.flatMap(interaction => interaction.kind === 'approval' && interaction.canRespond && interaction.executionId != null && interaction.options != null
