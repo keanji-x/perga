@@ -62,6 +62,42 @@ public sealed class SessionRecoveryTests
         Assert.Equal("completed", (await kernel.GetSessionItemsAsync(id, new(), new InteropPrincipal.Human(), default)).LastTurn!.Status);
     }
 
+    [Fact]
+    public async Task ShutdownKeepsDeliveryEvidenceFromTheInFlightProviderRead()
+    {
+        await using var host = new PergaHostTestCluster();
+        var (track, id) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var actor = kernel.Actors.GetOrActivate(track);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            yield return new UnifiedAgentEvent.ThreadBound("delivered-thread");
+            reading.TrySetResult();
+            // The read already in progress returns an acknowledgement as the actor closes admission.
+            await Task.Delay(Timeout.Infinite, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            yield return new UnifiedAgentEvent.TurnAccepted("accepted-turn");
+        }
+
+        host.AgentRuntime.SetTurnHandler(Stream);
+        var receipt = await kernel.SendSessionMessageAsync(id, new("first", "first"), new InteropPrincipal.Human(), ct);
+        await reading.Task.WaitAsync(ct);
+        await actor.DisposeAsync().AsTask().WaitAsync(ct);
+        try { await actor.WaitForBackgroundWorkAsync(ct); }
+        catch (ObjectDisposedException) { } // Turn settlement cannot enter the closed mailbox.
+
+        await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+        var evidence = await db.QuerySingleAsync<(string Delivery, string? Thread, string? Turn)>("""
+            SELECT m.delivery, s.native_thread_id, t.provider_turn_ref FROM session_messages m
+            JOIN session_turns t ON t.id = m.turn_id JOIN agent_sessions s ON s.id = t.session_id
+            WHERE t.id = @TurnId;
+            """, new { receipt.TurnId });
+        Assert.Equal(("delivered", "delivered-thread", "accepted-turn"), evidence);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -101,11 +137,14 @@ public sealed class SessionRecoveryTests
         try
         {
             await sampled.Task.WaitAsync(ct);
-            var thread = host.AgentRuntime.OpenedSessions.Last().NativeThreadId;
+            var thread = Assert.IsType<string>(host.AgentRuntime.OpenedSessions.Last().NativeThreadId);
             var stored = Assert.Single((await store.LoadTrackAggregateAsync(track, ct))!.Sessions);
             Assert.Equal(15, stored.ContextUsage!.UsedTokens);
             Assert.Null((await store.ListSessionTurnsAsync(id, ct)).Last().SupersededByEpoch);
             Assert.Equal(thread, stored.NativeThreadId);
+            var events = await store.ListEventsSinceAsync(0, track);
+            var update = events.Last(e => e.Kind == KernelEventKinds.SessionUpdated);
+            Assert.Equal(thread, update.Payload.GetProperty("nativeThreadId").GetString());
             Assert.Equal(thread, (await kernel.GetSessionItemsAsync(id, new(), human, ct)).Session.NativeThreadId);
         }
         finally { release.TrySetResult(); }

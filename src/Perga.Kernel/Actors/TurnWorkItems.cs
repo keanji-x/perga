@@ -141,9 +141,9 @@ public sealed partial class TrackActor
         public async Task OnProviderDeliveredAsync(SessionTurnDto turn, UnifiedAgentEvent evt, string? nativeThreadId)
         {
             if (_delivered && evt is not UnifiedAgentEvent.TurnAccepted) return;
-            // Serialize the delivery receipt and the cached thread binding with whole-session writes.
-            // Otherwise a usage or stop update can clear the newly persisted ID and retire this turn.
-            await actor.EnqueueAsync(async _ =>
+            // Serialize the receipt and cached binding with whole-session writes. A usage or stop
+            // update with the old ID would otherwise retire the turn that just started.
+            async Task PersistAsync(bool updateCache)
             {
                 var session = actor.RequireSessionCore(SessionId);
                 if (session.Epoch != turn.Epoch || !actor._scheduler.TryGetActive(SessionId, out var active) ||
@@ -152,9 +152,26 @@ public sealed partial class TrackActor
 
                 await actor._store.SessionInputs.MarkDeliveredAsync(input, nativeThreadId,
                     (evt as UnifiedAgentEvent.TurnAccepted)?.NativeTurnId, CancellationToken.None).ConfigureAwait(false);
-                if (nativeThreadId is not null && nativeThreadId != session.NativeThreadId)
+                if (updateCache && nativeThreadId is not null && nativeThreadId != session.NativeThreadId)
                     actor._sessions[SessionId] = session with { NativeThreadId = nativeThreadId };
-            }, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            var admitted = false;
+            try
+            {
+                await actor.EnqueueAsync(_ =>
+                {
+                    admitted = true;
+                    return PersistAsync(updateCache: true);
+                }, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException) when (actor._disposed && !admitted)
+            {
+                // An in-flight read can still confirm delivery during shutdown. Drain older writes
+                // first and never retry a callback that already reached the store.
+                await actor._mailboxLoopTask.ConfigureAwait(false);
+                await PersistAsync(updateCache: false).ConfigureAwait(false);
+            }
             _delivered = true;
         }
 
