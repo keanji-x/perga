@@ -141,8 +141,20 @@ public sealed partial class TrackActor
         public async Task OnProviderDeliveredAsync(SessionTurnDto turn, UnifiedAgentEvent evt, string? nativeThreadId)
         {
             if (_delivered && evt is not UnifiedAgentEvent.TurnAccepted) return;
-            await actor._store.SessionInputs.MarkDeliveredAsync(input, nativeThreadId,
-                (evt as UnifiedAgentEvent.TurnAccepted)?.NativeTurnId, CancellationToken.None).ConfigureAwait(false);
+            // Serialize the delivery receipt and the cached thread binding with whole-session writes.
+            // Otherwise a usage or stop update can clear the newly persisted ID and retire this turn.
+            await actor.EnqueueAsync(async _ =>
+            {
+                var session = actor.RequireSessionCore(SessionId);
+                if (session.Epoch != turn.Epoch || !actor._scheduler.TryGetActive(SessionId, out var active) ||
+                    active.TurnDto.Id != turn.Id)
+                    throw KernelException.Conflict("The observed turn is no longer current.");
+
+                await actor._store.SessionInputs.MarkDeliveredAsync(input, nativeThreadId,
+                    (evt as UnifiedAgentEvent.TurnAccepted)?.NativeTurnId, CancellationToken.None).ConfigureAwait(false);
+                if (nativeThreadId is not null && nativeThreadId != session.NativeThreadId)
+                    actor._sessions[SessionId] = session with { NativeThreadId = nativeThreadId };
+            }, CancellationToken.None).ConfigureAwait(false);
             _delivered = true;
         }
 

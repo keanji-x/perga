@@ -62,6 +62,66 @@ public sealed class SessionRecoveryTests
         Assert.Equal("completed", (await kernel.GetSessionItemsAsync(id, new(), new InteropPrincipal.Human(), default)).LastTurn!.Status);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingUsageKeepsDeliveredThreadAndFirstTurnUndoable(bool afterReset)
+    {
+        await using var host = new PergaHostTestCluster();
+        host.AgentRuntime.SupportsFork = true;
+        var (track, id) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var human = new InteropPrincipal.Human();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        if (afterReset)
+        {
+            await kernel.SendSessionMessageAsync(id, new("previous", "previous"), human, ct);
+            await kernel.WaitForTrackIdleAsync(track, ct);
+            await kernel.ControlSessionAsync(id, new("reset_context"), human, ct);
+        }
+
+        var sampled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            yield return new UnifiedAgentEvent.ThreadBound(host.AgentRuntime.OpenedSessions.Last().NativeThreadId!);
+            yield return new UnifiedAgentEvent.TextDelta("reply");
+            var usage = new TokenUsage(10, 5, 0, 1000, UsedTokens: 15);
+            yield return new UnifiedAgentEvent.ContextUsageUpdated(usage);
+            sampled.TrySetResult();
+            await release.Task.WaitAsync(token);
+            yield return new UnifiedAgentEvent.TurnCompleted(usage, ForkAnchor: $"opaque-{input.CorrelationId}");
+        }
+
+        host.AgentRuntime.SetTurnHandler(Stream);
+        await kernel.SendSessionMessageAsync(id, new("first", "first"), human, ct);
+        try
+        {
+            await sampled.Task.WaitAsync(ct);
+            var thread = host.AgentRuntime.OpenedSessions.Last().NativeThreadId;
+            var stored = Assert.Single((await store.LoadTrackAggregateAsync(track, ct))!.Sessions);
+            Assert.Equal(15, stored.ContextUsage!.UsedTokens);
+            Assert.Null((await store.ListSessionTurnsAsync(id, ct)).Last().SupersededByEpoch);
+            Assert.Equal(thread, stored.NativeThreadId);
+            Assert.Equal(thread, (await kernel.GetSessionItemsAsync(id, new(), human, ct)).Session.NativeThreadId);
+        }
+        finally { release.TrySetResult(); }
+
+        await kernel.WaitForTrackIdleAsync(track, ct);
+        await kernel.SendSessionMessageAsync(id, new("second", "second"), human, ct);
+        await kernel.WaitForTrackIdleAsync(track, ct);
+        var page = await kernel.GetSessionItemsAsync(id, new(), human, ct);
+        var first = page.Turns![^2];
+        Assert.Null(first.SupersededByEpoch);
+        var fork = await kernel.ControlSessionAsync(id, new("rollback", first.Id, page.Session.Epoch), human, ct);
+        var turns = await store.ListSessionTurnsAsync(id, ct);
+        Assert.Null(turns[^2].SupersededByEpoch);
+        Assert.Equal(fork.Epoch, turns[^1].SupersededByEpoch);
+    }
+
     [Fact]
     public async Task RollbackThroughHttpKeepsOpaqueAnchorsPrivateAndCanRetryAfterCommitFailure()
     {
