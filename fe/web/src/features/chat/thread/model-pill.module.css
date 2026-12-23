@@ -783,6 +783,7 @@
   }
 
   .defaultMark {
+    flex: none;
     color: var(--accent);
     font-size: var(--type-companion-size);
     white-space: nowrap;

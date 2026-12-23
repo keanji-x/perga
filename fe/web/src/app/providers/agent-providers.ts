@@ -10,7 +10,7 @@ import {
   agentProvidersOperation, RECHECK_TEXT, type ProviderAvailability,
 } from '../../../../core/domain/agent-providers.ts';
 import { probeFailureText } from '../../../../core/domain/read-failure.ts';
-import { useState } from '../../ui/state/public.ts';
+import { useOnlineMutation } from './online-mutation.ts';
 import { queryKeys } from './query-keys.ts';
 import { runOperation } from './query-operation.ts';
 
@@ -36,18 +36,20 @@ export type AgentProvidersRecheck = Readonly<{
 /** Recheck: one `refresh=true` read, written into the shared answer so the picker sees it too, and its catalogs refreshed. */
 export function useAgentProvidersRecheck(transport: ApiTransportPort, unauthorized: UnauthorizedChannel, targetId?: string): AgentProvidersRecheck {
   const client = useQueryClient();
-  const [state, setState] = useState<Readonly<{ rechecking: boolean; error: string | null }>>({ rechecking: false, error: null });
-  const recheck = () => {
-    if (state.rechecking) return;
-    setState({ rechecking: true, error: null });
-    runOperation(transport, agentProvidersOperation(true, targetId), unauthorized).then((answers) => {
-      client.setQueryData(queryKeys.agentProviders(targetId), answers);
+  const key = queryKeys.agentProviders(targetId);
+  // Each target owns its pending/error state, even when the previous probe finishes late.
+  const probe = useOnlineMutation({
+    mutationKey: key,
+    mutationFn: () => runOperation(transport, agentProvidersOperation(true, targetId), unauthorized),
+    onSuccess: answers => {
+      client.setQueryData(key, answers);
       void client.invalidateQueries({ queryKey: queryKeys.managedProviders(targetId), exact: true });
       void client.invalidateQueries({ queryKey: queryKeys.modelCatalogPrefix() }).catch(() => undefined);
-      setState({ rechecking: false, error: null });
-    }, (failure: unknown) => {
-      setState({ rechecking: false, error: probeFailureText(failure, RECHECK_TEXT) });
-    });
+    },
+  });
+  return {
+    recheck: () => { if (!probe.isPending) probe.mutate(); },
+    rechecking: probe.isPending,
+    error: probe.error ? probeFailureText(probe.error, RECHECK_TEXT) : null,
   };
-  return { recheck, rechecking: state.rechecking, error: state.error };
 }

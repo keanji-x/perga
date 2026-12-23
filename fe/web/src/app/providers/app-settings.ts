@@ -56,6 +56,7 @@ export function usePatchAppSettings(transport: ApiTransportPort, unauthorized: U
   });
   return {
     saving,
+    clearError: mutation.reset,
     error: mutation.error === null ? null : saveErrorText(mutation.error),
     save: (change: SettingChange, onSuccess?: (snapshot: SettingsSnapshotDto) => void) => {
       if (client.isMutating(filters) === 0) mutation.mutate(change, { onSuccess });

@@ -98,8 +98,8 @@ public sealed class AppSettingsRegistry
                 : field.Key == PlannerModelSettings.Key ? PlannerModelSettings.Decode(value) : JsonSerializer.SerializeToElement(value),
             StringComparer.Ordinal);
         return new(
-            new SettingsSnapshotDto(rev, Sections, _fields, values, _defaults.DefaultModel is { } model
-                ? new HostModelDefaultDto(SessionLaunchValidator.NormalizeProvider(_defaults.DefaultProvider), model) : null),
+            new SettingsSnapshotDto(rev, Sections, _fields, values, string.IsNullOrWhiteSpace(_defaults.DefaultModel) ? null
+                : new HostModelDefaultDto(SessionLaunchValidator.NormalizeProvider(_defaults.DefaultProvider), _defaults.DefaultModel)),
             overrides.TryGetValue(DefaultProvider, out var provider) ? (string)provider : _defaults.DefaultProvider,
             overrides.TryGetValue(AutoCompaction, out var percent) ? (long)percent / 100d : _defaults.AutoCompactionThreshold,
             overrides.TryGetValue(IdleTimeout, out var minutes) ? TimeSpan.FromMinutes((long)minutes) : _defaults.SessionIdleTimeout);

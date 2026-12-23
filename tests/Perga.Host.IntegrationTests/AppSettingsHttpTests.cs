@@ -237,6 +237,7 @@ public sealed class AppSettingsHttpTests
     [Theory]
     [InlineData("[sessions\nidle_timeout_minutes = 30", "Line 1")]
     [InlineData("[sessions]\nidle_timeout_minutes = 400", Idle)]
+    [InlineData("[planners]\ndefault_models = \"[{}]\"", Models)]
     public async Task CorruptedFileRefusesReadsAndWritesUntilRepaired(string corrupt, string diagnostic)
     {
         await using var host = new PergaHostTestCluster();
@@ -262,18 +263,19 @@ public sealed class AppSettingsHttpTests
         Assert.NotEqual(initial.Rev, repaired.Rev);
     }
 
-    [Fact]
-    public async Task MalformedFileFailsHostStartup()
+    [Theory]
+    [InlineData("[broken", "Line 1")]
+    [InlineData("[planners]\ndefault_models = \"[{}]\"", Models)]
+    public async Task MalformedFileFailsHostStartup(string malformed, string diagnostic)
     {
         var dir = Directory.CreateTempSubdirectory("perga-settings-boot-");
         try
         {
             var path = Path.Combine(dir.FullName, "settings.toml");
-            const string malformed = "[broken";
             await WriteManualSettingsAsync(path, malformed);
             await using var factory = new IsolatedPergaHostFactory(dir.FullName);
             var error = Assert.Throws<AppSettingsLoadException>(() => factory.CreateClient());
-            Assert.Contains("Line 1", error.Message);
+            Assert.Contains(diagnostic, error.Message);
             Assert.Equal(malformed, await File.ReadAllTextAsync(path));
         }
         finally

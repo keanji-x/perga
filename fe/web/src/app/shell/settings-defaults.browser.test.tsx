@@ -26,7 +26,7 @@ const TIMEOUT = 'sessions.idle_timeout_minutes';
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme; });
 
 function openSettings(theme: ResolvedTheme, {
-  section = 'planners', rejectTimeout = false, acknowledgeSave, codexReady = true, auditProviders = false, models, hostModel, holdSettings, workAccount = false,
+  section = 'planners', rejectTimeout = false, acknowledgeSave, codexReady = true, auditProviders = false, models, hostModel, holdSettings, workAccount = false, efforts = false, remoteRecheck,
 }: {
   section?: SettingsSection;
   rejectTimeout?: boolean;
@@ -37,6 +37,8 @@ function openSettings(theme: ResolvedTheme, {
   hostModel?: string;
   holdSettings?: Promise<void>;
   workAccount?: boolean;
+  efforts?: boolean;
+  remoteRecheck?: Promise<ApiTransportResponse>;
 } = {}) {
   const patches: PatchSettingsRequestDto[] = [];
   const creates: CreateTrackRequest[] = [];
@@ -66,7 +68,10 @@ function openSettings(theme: ResolvedTheme, {
   if (models) {
     bootstrap.providers[0].modelCatalog = ['GPT-6.3-Astra', 'GPT-6-Sol', 'GPT-6-Astra'].map(displayName => ({
       model: displayName.toLowerCase(), displayName, description: '', isDefault: displayName === 'GPT-6-Astra',
-      defaultReasoningEffort: null, supportedReasoningEfforts: [],
+      defaultReasoningEffort: efforts && displayName === 'GPT-6.3-Astra' ? 'high' : null,
+      supportedReasoningEfforts: efforts && displayName === 'GPT-6.3-Astra' ? [
+        { reasoningEffort: 'low', description: '' }, { reasoningEffort: 'high', description: '' },
+      ] : [],
     }));
     bootstrap.providers[1].models = ['Opus', 'Sonnet'];
     if (workAccount) bootstrap.providers.push({ ...bootstrap.providers[0], provider: 'codex@work' });
@@ -96,6 +101,7 @@ function openSettings(theme: ResolvedTheme, {
         { id: 'local', label: 'Local', isDefault: true, destination: null, kind: 'local', removable: false },
         { id: 'remote', label: 'Build server', isDefault: false, destination: null, kind: 'ssh', removable: false },
       ]);
+      if (remoteRecheck && request.path === '/api/v1/targets/remote/providers?refresh=true') return remoteRecheck;
       if (models && request.path.startsWith('/api/v1/targets/remote/providers')) return ok(bootstrap.providers);
       if (request.path === '/api/v1/areas') return ok([
         ...(models ? [{ id: 'docs', name: 'Docs', color: '#5B8DEF', sortOrder: 2, kind: 'user', createdAtMs: 1, updatedAtMs: 1 }] : []),
@@ -383,16 +389,23 @@ it.each([1280, 390])('sets, undoes and removes a model default in the picker at 
   const { patches, router } = openSettings('light', { models: [] });
   await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
   await page.getByRole('button', { name: /^Model: Codex GPT-6-Astra/ }).click();
-  const options = page.getByRole('button', { name: 'Default options for gpt-6.3-astra' });
+  const options = page.getByRole('button', { name: 'Default options for GPT-6.3-Astra' });
   if (width > 600) {
     await page.getByRole('searchbox', { name: 'Filter models' }).fill('6.3');
     await expect.element(options).toBeVisible();
     options.element().focus();
     await userEvent.keyboard('{Enter}');
-  } else await options.click();
-  await page.getByRole('menuitem', { name: 'Use and set as default' }).click();
+    await expect.element(page.getByRole('menuitem', { name: 'Use and set as default' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(options).toHaveFocus();
+    await userEvent.keyboard('{Enter}{Enter}');
+  } else {
+    await options.click();
+    await page.getByRole('menuitem', { name: 'Use and set as default' }).click();
+  }
   const trigger = page.getByRole('button', { name: 'Model: Codex GPT-6.3-Astra' });
   await expect.element(trigger).toBeVisible();
+  if (width > 600) await expect.element(trigger).toHaveFocus();
   await page.getByRole('button', { name: 'Undo' }).click();
   const saved = [{ targetId: 'local', provider: 'codex', model: 'gpt-6.3-astra' }];
   await expect.poll(() => patches.map(patch => patch.patch[MODELS])).toEqual([saved, []]);
@@ -413,7 +426,7 @@ it('blocks retired models until an explicit pick and leaves the Host default imp
   });
   await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
   await page.getByRole('combobox', { name: 'What this track should do' }).fill('Review changes');
-  await expect.element(page.getByText('retired is unavailable for codex.')).toBeVisible();
+  await expect.element(page.getByText('retired is unavailable for Codex.')).toBeVisible();
   const create = page.getByRole('button', { name: 'Create track' });
   await expect.element(create).toBeDisabled();
   await page.getByRole('button', { name: 'Model: Codex retired' }).click();
@@ -461,4 +474,61 @@ it('keeps explicit Follow while waiting for a Host override and a saved preferen
   await page.getByRole('button', { name: 'Create track' }).click();
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0]).not.toHaveProperty('model');
+});
+
+it('keeps keyboard focus on the effort slider after setting a default without pinning effort', async () => {
+  await page.viewport(1280, 800);
+  const { patches, router } = openSettings('light', { models: [], efforts: true });
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('button', { name: /^Model: Codex GPT-6-Astra/ }).click();
+  const more = page.getByRole('button', { name: 'Default options for GPT-6.3-Astra' });
+  await expect.element(more).toBeVisible();
+  more.element().focus();
+  await userEvent.keyboard('{Enter}{Enter}');
+  await expect.element(page.getByRole('slider', { name: 'Reasoning effort' })).toHaveFocus();
+  await userEvent.keyboard('{Home}{Escape}');
+  expect(patches.map(patch => patch.patch[MODELS])).toEqual([[{ targetId: 'local', provider: 'codex', model: 'gpt-6.3-astra' }]]);
+});
+
+it('can clear and undo a stale default without leaving the draft', async () => {
+  await page.viewport(390, 844);
+  const choice = { targetId: 'local', provider: 'codex', model: 'retired' };
+  const { patches, router } = openSettings('dark', { models: [choice] });
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('button', { name: 'Remove default' }).click();
+  await expect.element(page.getByRole('button', { name: /^Model: Codex GPT-6-Astra/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.element(page.getByRole('button', { name: 'Remove default' })).toBeVisible();
+  expect(patches.map(patch => patch.patch[MODELS])).toEqual([[], [choice]]);
+});
+
+it('isolates a remote recheck failure from the local provider list', async () => {
+  await page.viewport(1280, 800);
+  openSettings('light', { models: [], remoteRecheck: Promise.resolve({
+    status: 400, statusText: 'Bad Request', body: { code: 'invalid_argument', error: 'Remote check failed.' },
+  }) });
+  const target = page.getByRole('combobox', { name: 'Execution target' });
+  await target.click();
+  await page.getByRole('option', { name: 'Build server' }).click();
+  await expect.element(target).toHaveTextContent('Build server');
+  await page.getByRole('button', { name: 'Recheck planners' }).click();
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  await target.click();
+  await page.getByRole('option', { name: 'Local' }).click();
+  await expect.element(target).toHaveTextContent('Local');
+  await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+});
+
+it('allows dismissing a failed save while keeping the explicitly selected model', async () => {
+  await page.viewport(1280, 800);
+  const { router } = openSettings('light', {
+    models: [], acknowledgeSave: () => Promise.resolve({ status: 409, statusText: 'Conflict', body: { code: 'conflict', error: 'Stale' } }),
+  });
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('button', { name: /^Model: Codex GPT-6-Astra/ }).click();
+  await page.getByRole('button', { name: 'Default options for GPT-6.3-Astra' }).click();
+  await page.getByRole('menuitem', { name: 'Use and set as default' }).click();
+  await page.getByRole('button', { name: /^Dismiss Settings changed/ }).click();
+  await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'Model: Codex GPT-6.3-Astra' })).toBeVisible();
 });

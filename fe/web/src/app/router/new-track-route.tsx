@@ -207,12 +207,12 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     areas={visibleAreas(workspace.areas)}
     onSelectArea={(nextAreaId) => go({ name: 'new-track', areaId: nextAreaId })}
     workspaceOptions={{ cwd: optionCwd, targetId, result: workspaceOptions }}
-    readNotice={workspace.areasLoading ? <Banner status="info" role="status" title="Loading Area…"
+    readNotice={<>{workspace.areasLoading ? <Banner status="info" role="status" title="Loading Area…"
       description="You can keep writing. Create track will be available when loading finishes." />
       : workspaceOptionsQuery.isError && session.request === null
         ? <ErrorBox message={readErrorText(workspaceOptionsQuery.error, 'Workspace options could not be loaded.')}
           onRetry={() => { void workspaceOptionsQuery.refetch(); }} />
-        : models.notice}
+        : null}{models.notice}</>}
     mentionTrigger={mentionTrigger}
     allowEmptyText={attachments.items.length > 0}
     onFiles={configurationLocked ? undefined : attachments.attach}

@@ -36,27 +36,30 @@ export function useNewTrackModels(transport: ApiTransportPort, unauthorized: Una
     model: session.request.body.model ?? null, reasoning_effort: session.request.body.reasoningEffort ?? null,
   } : session.model ?? (pinned === null ? FOLLOW_INSTALLATION_DEFAULT : { model: pinned, reasoning_effort: null });
 
+  const save = (id: string, model: string | null) => {
+    if (!defaults || settings.isError) return;
+    setSaved(null);
+    const catalog = providers.data?.find(entry => entry.availability.provider === id)?.catalog;
+    const name = catalog?.models.find(item => item.model === model)?.display_name ?? model;
+    const scope = `${providerPresentation(id).label} on ${targetLabel}`;
+    patch.save(defaults.change(id, model), snapshot => setSaved({
+      targetId, provider: id, previous: defaults.get(id), rev: snapshot.rev,
+      message: model === null ? `Removed the new Track default for ${scope}.`
+        : `${name} is now the new Track default for ${scope}.`,
+    }));
+  };
   const groups = (providers.data ?? []).map((entry, index) => {
     const id = entry.availability.provider;
-    const previous = defaults?.get(id) ?? null;
+    const status = availabilityOf(availability.data, id);
     return {
       provider: id,
       catalog: launchCatalog(settings.isError ? undefined : settings.data, id, catalogs[index]),
-      availability: availabilityOf(availability.data, id),
+      availability: status,
       acceptsUnavailableBlankTrack: entry.accepts_unavailable_blank_track,
-      newTrackDefault: !defaults || settings.isError || entry.availability.status !== 'ready' ? null : {
-        model: previous,
+      newTrackDefault: !defaults || settings.isError || status?.status !== 'ready' ? null : {
+        model: defaults.get(id),
         saving: patch.saving,
-        onChange: (model: string | null) => {
-          setSaved(null);
-          const name = catalogs[index]?.models.find(item => item.model === model)?.display_name ?? model;
-          const scope = `${providerPresentation(id).label} on ${targetLabel}`;
-          patch.save(defaults.change(id, model), snapshot => setSaved({
-            targetId, provider: id, previous, rev: snapshot.rev,
-            message: model === null ? `Removed the new Track default for ${scope}.`
-              : `${name} is now the new Track default for ${scope}.`,
-          }));
-        },
+        onChange: (model: string | null) => save(id, model),
       },
     };
   });
@@ -70,19 +73,27 @@ export function useNewTrackModels(transport: ApiTransportPort, unauthorized: Una
     && active.catalog?.source === 'live' && active.catalog.models.length > 0;
   const missing = inherited && pinned !== null && !loading
     && (!verified || !active?.catalog?.models.some(entry => entry.model === pinned));
-  const notice = session.request ? null
-    : missing ? <Banner status="warning"
-        title={verified ? `${pinned} is unavailable for ${provider}.` : `Could not verify ${pinned} for ${provider}.`}
-        description={refresh.error ?? 'Choose another model or follow the launch default for this Track.'}
-        endContent={<Button label="Recheck" variant="secondary" size="sm" busy={refresh.rechecking} onClick={refresh.recheck}>Recheck</Button>} />
-    : settings.isPending && selection.model === null ? <Banner status="info" title="Loading defaults. The launch model is unknown." />
-    : settings.isError ? <Banner status="warning" role="status" title={selection.model === null ? 'Could not verify the launch default. Choose a model or retry.' : 'Could not refresh planner defaults.'}
-        endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => { void settings.refetch(); }}>Retry</Button>} />
-    : patch.error ? <Banner status="error" title={patch.error} />
-    : saved?.targetId === targetId && saved.rev === settings.data?.rev && defaults
-      ? <Banner title={saved.message} onDismiss={() => setSaved(null)}
-          endContent={<Button label="Undo" variant="secondary" size="sm" busy={patch.saving}
-            onClick={() => patch.save(defaults.change(saved.provider, saved.previous), () => setSaved(null))}>Undo</Button>} />
-      : null;
+  const label = providerPresentation(provider).label;
+  const notice = session.request ? null : <>
+    {patch.error && <Banner status="error" title={patch.error} onDismiss={patch.clearError} />}
+    {loading && <Banner status="info" title={`Checking ${pinned} for ${label}…`} />}
+    {missing && <Banner status="warning"
+      title={verified ? `${pinned} is unavailable for ${label}.` : `Could not verify ${pinned} for ${label}.`}
+      description={refresh.error ?? 'Choose another model or follow the launch default for this Track.'}
+      endContent={<>
+        <Button label="Recheck" size="sm" busy={refresh.rechecking} onClick={refresh.recheck}>Recheck</Button>
+        {!settings.isError && <Button label="Remove default" size="sm" variant="ghost" busy={patch.saving}
+          onClick={() => save(provider, null)}>Remove default</Button>}
+      </>} />}
+    {settings.isPending && selection.model === null &&
+      <Banner status="info" title="Loading defaults. The launch model is unknown." />}
+    {settings.isError && <Banner status="warning" role="status"
+      title={selection.model === null ? 'Could not verify the launch default. Choose a model or retry.' : 'Could not refresh planner defaults.'}
+      endContent={<Button label="Retry" size="sm" onClick={() => { void settings.refetch(); }}>Retry</Button>} />}
+    {saved?.targetId === targetId && saved.rev === settings.data?.rev && defaults && !settings.isError &&
+      <Banner title={saved.message} onDismiss={() => setSaved(null)}
+        endContent={<Button label="Undo" size="sm" busy={patch.saving}
+          onClick={() => patch.save(defaults.change(saved.provider, saved.previous), () => setSaved(null))}>Undo</Button>} />}
+  </>;
   return { provider, providers, groups, selection, notice, blocked: loading || missing };
 }

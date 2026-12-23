@@ -107,7 +107,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
   const summaryButtonRef = useRef<HTMLButtonElement | null>(null);
   const sliderFocusRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRef = useRef<'open-models' | 'open-panel' | 'models' | 'overview-model' | 'overview-slider' | 'panel' | null>(null);
-  const { onEscape, onOpenChange } = useEscapeFocus(open, setOpen, hostRef);
+  const { onEscape, onOpenChange, closeAndRestoreFocus } = useEscapeFocus(open, setOpen, hostRef);
   const { activeProvider, activeSelection, hasPending, setOptimistic, clearOptimistic } =
     useOptimisticModelSelection(open, provider, selection);
 
@@ -231,6 +231,8 @@ export function ModelPill<Provider extends string = AgentProvider>({
       setViewedProvider(targetProvider);
       pendingFocusRef.current = viaKeyboard ? 'overview-slider' : 'panel';
       setView('overview');
+    } else if (viaKeyboard && targetGroup?.newTrackDefault) {
+      closeAndRestoreFocus(panelRef.current);
     } else {
       setOpen(false);
     }
@@ -317,7 +319,11 @@ export function ModelPill<Provider extends string = AgentProvider>({
 
   return (
     <HStack gap={1} align="center" wrap="wrap" className={styles.group}>
-      <span ref={hostRef} className={styles.host} onKeyDownCapture={onEscape}>
+      <span ref={hostRef} className={styles.host} onKeyDownCapture={event => {
+        // A portalled row menu owns the first Escape.
+        if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
+        onEscape(event);
+      }}>
         <Popover
           placement={placement}
           alignment="start"
@@ -1064,12 +1070,12 @@ function ModelRow({
   return <div className={styles.modelChoice}>
     {row}
     <DropdownMenu alignment="end" button={{
-      label: `Default options for ${entry.model}`, size: 'sm', variant: 'ghost',
+      label: `Default options for ${entry.display_name}`, size: 'sm', variant: 'ghost',
       isIconOnly: true, icon: <Icon name="more" size="sm" />, isDisabled: preference.saving,
     }} items={[{
       label: saved ? 'Remove default' : 'Use and set as default',
-      onClick: () => {
-        if (!saved) onSelect(false);
+      onClick: event => {
+        if (!saved) onSelect(event.detail === 0);
         preference.onChange(saved ? null : entry.model);
       },
     }]} />

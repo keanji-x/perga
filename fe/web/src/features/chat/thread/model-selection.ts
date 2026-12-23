@@ -253,7 +253,8 @@ export function defaultModelSearchScore<Provider extends string>(
   const defaultName = defaultNameOf(group.catalog);
   const resolvedDefault = resolveDefaultLabel(group);
   return scoreModelSearch(
-    [FOLLOW_DEFAULT_LABEL, resolvedDefault, defaultName, shortProvider, fullProvider, String(group.provider)],
+    [FOLLOW_DEFAULT_LABEL, group.catalog?.default_source === 'host' ? 'Host default' : group.newTrackDefault ? 'Follow' : null,
+      resolvedDefault, defaultName, shortProvider, fullProvider, String(group.provider)],
     query,
   );
 }

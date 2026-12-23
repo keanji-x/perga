@@ -261,7 +261,7 @@ describe('New track model selection', () => {
     const { sent } = harness({ claudePlanner: true, codexUnavailable: 'Offline', settingsRead });
     await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));
     await findComposer();
-    await screen.findByText('Could not verify gpt-5 for codex.');
+    await screen.findByText('Could not verify gpt-5 for Codex.');
     await userEvent.type(screen.getByLabelText(TASK_LABEL), 'Start a plan');
     await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
     expect(createdTrackRequests(sent)).toHaveLength(0);

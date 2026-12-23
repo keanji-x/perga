@@ -126,12 +126,13 @@ export function PlannersPane({
   settings, target, providers, loadError, onRetryLoad, onRecheck, rechecking, recheckError, authenticationRecovery,
 }: PlannersPaneProps) {
   const defaults = plannerModels(settings?.snapshot, target?.id ?? 'local');
+  const chooseTarget = defaults && target && target.options.length > 1;
   const checkedAt = providers === undefined ? null : oldestCheck(providers.map(({ availability }) => availability));
   return (
     <SettingsPane category="planners">
       {settings !== undefined && <PlannerDefaults {...settings} />}
       <SettingsSection title="Providers" busy={rechecking}
-        headingAction={<Tooltip content="Recheck planners" placement="above">
+        headingAction={providers !== undefined && <Tooltip content="Recheck planners" placement="above">
           <IconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
             busy={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
         </Tooltip>}
@@ -140,10 +141,10 @@ export function PlannersPane({
         </span>}>
         {loadError !== null && <ErrorBox message={loadError} onRetry={onRetryLoad} />}
         {providers === undefined && loadError === null && <p className={styles.lede}>Checking providers…</p>}
-        {defaults && (!target || target.options.length <= 1) &&
+        {defaults && !chooseTarget && providers && providers.length > 0 &&
           <p className={styles.lede}>Choose a default model for each provider on new Tracks.</p>}
-        <SettingsList>
-          {defaults && target && target.options.length > 1 && (
+        {(chooseTarget || (providers && providers.length > 0)) && <SettingsList>
+          {chooseTarget && (
             <SettingRow title="New Track models" description="Choose an execution target to edit its defaults."
               control={<span className={styles.selectorSlot}>
                 <Selector label="Execution target" width="100%" value={target.id} onChange={target.onChange}
@@ -178,7 +179,7 @@ export function PlannersPane({
               />
             );
           })}
-        </SettingsList>
+        </SettingsList>}
       </SettingsSection>
       {authenticationRecovery?.error !== null && authenticationRecovery?.error !== undefined
         && <p className={styles.error} role="alert">{authenticationRecovery.error}</p>}
