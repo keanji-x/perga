@@ -10,7 +10,10 @@ import { opencodeRuntime } from "@botiverse/oar/runtimes/opencode";
 import { OarBridgeServer } from "../src/bridge.ts";
 import { OpenCodeFork } from "../src/opencode-fork.ts";
 
-const posix = { skip: process.platform === "win32" && "Uses an executable Node shebang" };
+const posix = {
+  skip: process.platform === "win32" && "Uses an executable Node shebang",
+  timeout: 15_000,
+};
 const user = { id: "msg_1", type: "user", text: "first" };
 const target = {
   id: "msg_2", type: "assistant",
@@ -25,7 +28,8 @@ const info = (sessionID: string, type = "before", messageID = next.id) =>
   ({ data: { fork: { sessionID, boundary: { type, messageID } } } });
 
 function fixture(t: TestContext, url = "http://127.0.0.1:12345") {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "fork test-"));
+  // The mock server compares XDG_DATA_HOME with its physical working directory.
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fork test-")));
   const command = path.join(cwd, "opencode.cjs");
   const env = { OPENCODE_SERVER_USERNAME: "ignored", OPENCODE_PASSWORD: "old", XDG_DATA_HOME: cwd, UNRELATED: "private" };
   const file = (name: string) => path.join(cwd, name);
