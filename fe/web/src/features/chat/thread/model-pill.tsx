@@ -7,6 +7,7 @@ import { Button } from '../../../ui/button/public.tsx';
 // Level 2 drills into a compact master-detail provider rail + model list with global cross-provider search.
 // Every selection applies immediately on click/slide — zero Save/Cancel form chrome.
 
+import { DropdownMenu } from '../../../ui/menu/public.tsx';
 import { Popover } from '../../../ui/popover/public.tsx';
 import { EllipsizedText, SupportingText } from '../../../ui/typography/public.tsx';
 
@@ -149,7 +150,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
     : baseLabel;
 
   const spokenLabel = activeSelection.model === null && defaultName !== null
-    ? `Model: ${label} (this installation's default)`
+    ? `Model: ${label} (${catalog?.default_source === 'host' ? 'Host default' : "this installation's default"})`
     : `Model: ${label}`;
 
   const triggerDisabled = isDisabled
@@ -220,6 +221,9 @@ export function ModelPill<Provider extends string = AgentProvider>({
       if (targetHasEfforts) setOptimistic(targetProvider, nextSelection);
       else clearOptimistic();
       onChange(nextSelection, targetProvider);
+    } else if (targetGroup?.newTrackDefault) {
+      // Clicking the inherited model explicitly keeps this draft on it, including its chosen effort.
+      onChange(activeSelection, targetProvider);
     }
 
     setSearchQuery('');
@@ -805,6 +809,7 @@ function SingleGroupPane<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${group.provider}:${model.id}`}
+              entry={model} preference={group.newTrackDefault}
               label={modelRowLabel(model, section.models)}
               isSelected={group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(group.provider, model.model, viaKeyboard)}
@@ -875,6 +880,7 @@ function SearchResultsList<Provider extends string>({
           {section.models.map((model) => (
             <ModelRow
               key={`${section.group.provider}:${model.id}`}
+              entry={model} preference={section.group.newTrackDefault}
               label={modelRowLabel(model, section.group.catalog?.models ?? [])}
               isSelected={section.group.provider === activeProvider && selection.model === model.model}
               onSelect={(viaKeyboard) => onPick(section.group.provider, model.model, viaKeyboard)}
@@ -1009,9 +1015,9 @@ function defaultRowLabel<Provider extends string>(group: ModelGroup<Provider>): 
   if (group.catalog?.default_source === 'acp_session') {
     return <ResolvedLabel name="Session settings" resolved={resolved ?? 'current'} />;
   }
-  return resolved === null
-    ? FOLLOW_DEFAULT_LABEL
-    : <ResolvedLabel name={FOLLOW_DEFAULT_LABEL} resolved={resolved} />;
+  const name = group.catalog?.default_source === 'host' ? 'Host default'
+    : group.newTrackDefault ? `Follow ${providerLabel(group, group.provider)}` : FOLLOW_DEFAULT_LABEL;
+  return resolved === null ? name : <ResolvedLabel name={name} resolved={resolved} />;
 }
 
 function modelRowLabel(model: CatalogEntry, models: readonly CatalogEntry[]): ReactNode {
@@ -1023,15 +1029,18 @@ function modelRowLabel(model: CatalogEntry, models: readonly CatalogEntry[]): Re
 }
 
 function ModelRow({
-  label, isSelected, isDisabled = false, onSelect, onKeyDown,
+  label, isSelected, isDisabled = false, onSelect, onKeyDown, entry, preference,
 }: Readonly<{
   label: ReactNode;
+  entry?: CatalogEntry;
+  preference?: ModelGroup['newTrackDefault'];
   isSelected: boolean;
   isDisabled?: boolean;
   onSelect: (viaKeyboard: boolean) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }>) {
-  return (
+  const saved = preference !== undefined && preference.model === entry?.model;
+  const row = (
     <button
       type="button"
       role="radio"
@@ -1042,6 +1051,7 @@ function ModelRow({
       onClick={(event) => onSelect(event.detail === 0)}
     >
       <span className={styles.pickerRowLabel}>{label}</span>
+      {saved && <span className={styles.defaultMark}>Perga default</span>}
       {isSelected && (
         <>
           <Icon name="check" size="sm" tone="accent" className={styles.pickerCheck} />
@@ -1050,6 +1060,20 @@ function ModelRow({
       )}
     </button>
   );
+  if (!preference || !entry) return row;
+  return <div className={styles.modelChoice}>
+    {row}
+    <DropdownMenu alignment="end" button={{
+      label: `Default options for ${entry.model}`, size: 'sm', variant: 'ghost',
+      isIconOnly: true, icon: <Icon name="more" size="sm" />, isDisabled: preference.saving,
+    }} items={[{
+      label: saved ? 'Remove default' : 'Use and set as default',
+      onClick: () => {
+        if (!saved) onSelect(false);
+        preference.onChange(saved ? null : entry.model);
+      },
+    }]} />
+  </div>;
 }
 
 /**

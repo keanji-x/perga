@@ -2975,6 +2975,21 @@
         ],
         "type": "object"
       },
+      "HostModelDefaultDto": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
+        ],
+        "type": "object"
+      },
       "LocalTokenExchangeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5318,6 +5333,16 @@
               "$ref": "#/components/schemas/SettingsFieldDto"
             },
             "type": "array"
+          },
+          "hostDefaultModel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HostModelDefaultDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rev": {
             "type": "integer"

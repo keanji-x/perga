@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
-import { FOLLOW_INSTALLATION_DEFAULT, type ConversationAttachment, type ModelSelection } from '../../../../core/domain/conversation.ts';
+import type { ConversationAttachment, ModelSelection } from '../../../../core/domain/conversation.ts';
 import type { MultipartFile } from '../../../../core/api/multipart.ts';
 import { permissionModeAfterProviderChange } from '../../../../core/domain/planner-permission-mode.ts';
 import type { AgentProvider } from '../../../../core/domain/presentation-types.ts';
@@ -36,8 +36,8 @@ export type NewTrackSession = Readonly<{
   /** The selected Planner backend. A fresh draft with no selection resolves its default against target availability. */
   provider: AgentProvider | null;
   permissionMode: string | null;
-  /** A selection from `provider`'s catalog; set together with `provider` by one pick. */
-  model: ModelSelection;
+  /** null inherits the Perga preference. A selection with model: null explicitly follows the installation. */
+  model: ModelSelection | null;
   key: string;
   creating: boolean;
   request: TrackCreationRequest | null;
@@ -120,7 +120,7 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
         },
         provider: request?.body.provider ?? null,
         permissionMode: request?.body.permissionMode ?? null,
-        model: request === null ? FOLLOW_INSTALLATION_DEFAULT : {
+        model: request === null ? null : {
           model: request.body.model ?? null, reasoning_effort: request.body.reasoningEffort ?? null,
         },
         key: request?.key ?? mintIdempotencyKey(), creating: false, request, createdTrackId,
@@ -141,12 +141,13 @@ function createDraftStore(submittedStorage?: () => Storage, userId?: string) {
       const createdTrackId = request === null ? null
         : patch.createdTrackId === undefined ? (request === current.request ? current.createdTrackId : null) : patch.createdTrackId;
       const nextSession = { ...current, ...patch, permissionMode: nextPermissionMode, request, createdTrackId };
-      if (request === null && nextSession.provider && providerAccount(nextSession.provider).account !== null
-        && (current.form?.executionTargetId ?? current.area.executionTargetId ?? 'local')
+      if (request === null && (current.form?.executionTargetId ?? current.area.executionTargetId ?? 'local')
           !== (nextSession.form?.executionTargetId ?? nextSession.area.executionTargetId ?? 'local')) {
-        nextSession.provider = null;
-        nextSession.model = FOLLOW_INSTALLATION_DEFAULT;
-        nextSession.permissionMode = null;
+        nextSession.model = null;
+        if (nextSession.provider && providerAccount(nextSession.provider).account !== null) {
+          nextSession.provider = null;
+          nextSession.permissionMode = null;
+        }
       }
       drafts.set(areaId, nextSession);
       revokeUnused(current, nextSession);

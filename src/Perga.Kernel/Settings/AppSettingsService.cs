@@ -44,7 +44,13 @@ public sealed class AppSettingsService(AppSettingsRegistry registry, IAppSetting
 
             var updated = new Dictionary<string, object>(_overrides, StringComparer.Ordinal);
             foreach (var (key, value) in request.Patch)
-                updated[key] = registry.Validate(key, value);
+            {
+                var validated = registry.Validate(key, value);
+                if (key == PlannerModelSettings.Key && value.GetArrayLength() == 0)
+                    updated.Remove(key);
+                else
+                    updated[key] = validated;
+            }
 
             var snapshot = registry.Project(Current.Contract.Rev + 1, updated);
             await store.WriteAsync(updated, ct).ConfigureAwait(false);

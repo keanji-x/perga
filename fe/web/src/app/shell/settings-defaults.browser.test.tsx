@@ -18,19 +18,22 @@ import { fixtureBootstrap } from '../router/session-contract-fixture.ts';
 import { ThemeProvider, type ResolvedTheme } from '../theme/public.tsx';
 
 const PROVIDER = 'planners.default_provider';
+const MODELS = 'planners.default_models';
 const COMPACTION = 'sessions.auto_compaction_percent';
 const TIMEOUT = 'sessions.idle_timeout_minutes';
 
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme; });
 
 function openSettings(theme: ResolvedTheme, {
-  section = 'planners', rejectTimeout = false, acknowledgeSave, codexReady = true, auditProviders = false,
+  section = 'planners', rejectTimeout = false, acknowledgeSave, codexReady = true, auditProviders = false, models, hostModel,
 }: {
   section?: SettingsSection;
   rejectTimeout?: boolean;
   acknowledgeSave?: (snapshot: SettingsSnapshotDto) => Promise<ApiTransportResponse>;
   codexReady?: boolean;
   auditProviders?: boolean;
+  models?: { targetId: string; provider: string; model: string }[];
+  hostModel?: string;
 } = {}) {
   const patches: PatchSettingsRequestDto[] = [];
   const creates: CreateTrackRequest[] = [];
@@ -52,10 +55,18 @@ function openSettings(theme: ResolvedTheme, {
         options: [{ value: '5', label: '5 min' }, { value: '15', label: '15 min' }, { value: '30', label: '30 min' },
           { value: '60', label: '1 hr' }, { value: '120', label: '2 hr' }] },
     ],
-    values: { [PROVIDER]: 'codex', [COMPACTION]: 85, [TIMEOUT]: 45 },
+    values: { [PROVIDER]: 'codex', [COMPACTION]: 85, [TIMEOUT]: 45, ...(models && { [MODELS]: models }) },
+    hostDefaultModel: hostModel ? { provider: 'codex', model: hostModel } : null,
   };
   const ok = (body: unknown) => Promise.resolve({ status: 200, statusText: 'OK', body });
   const bootstrap = fixtureBootstrap(['codex', 'claude']);
+  if (models) {
+    bootstrap.providers[0].modelCatalog = ['GPT-6.3-Astra', 'GPT-6-Sol', 'GPT-6-Astra'].map(displayName => ({
+      model: displayName.toLowerCase(), displayName, description: '', isDefault: displayName === 'GPT-6-Astra',
+      defaultReasoningEffort: null, supportedReasoningEfforts: [],
+    }));
+    bootstrap.providers[1].models = ['Opus', 'Sonnet'];
+  }
   if (auditProviders) bootstrap.providers = [
     { provider: 'codex', available: true, version: 'codex-cli 0.172.0', reason: null },
     { provider: 'claude', available: true, version: '2.1.280 (Claude Code)', reason: null },
@@ -77,7 +88,13 @@ function openSettings(theme: ResolvedTheme, {
         }
         return ok(snapshot);
       }
+      if (models && request.path === '/api/v1/targets') return ok([
+        { id: 'local', label: 'Local', isDefault: true, destination: null, kind: 'local', removable: false },
+        { id: 'remote', label: 'Build server', isDefault: false, destination: null, kind: 'ssh', removable: false },
+      ]);
+      if (models && request.path.startsWith('/api/v1/targets/remote/providers')) return ok(bootstrap.providers);
       if (request.path === '/api/v1/areas') return ok([
+        ...(models ? [{ id: 'docs', name: 'Docs', color: '#5B8DEF', sortOrder: 2, kind: 'user', createdAtMs: 1, updatedAtMs: 1 }] : []),
         { id: 'work', name: 'Work', color: '#5B8DEF', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 },
       ]);
       if (request.path === '/api/v1/system/info') return ok({
@@ -321,4 +338,85 @@ it('keeps keyboard focus on the provider selector during and after a pending sav
   releaseSave();
   await expect.element(provider).toHaveTextContent('claude');
   await expect.element(provider).toHaveFocus();
+});
+
+it('keeps defaults separate by target and account and sends a temporary pick only for this draft', async () => {
+  await page.viewport(1280, 800);
+  const remote = { provider: 'codex', targetId: 'remote', model: 'gpt-6-sol' };
+  const account = { provider: 'codex@work', targetId: 'local', model: 'other' };
+  const local = { provider: 'codex', targetId: 'local', model: 'gpt-6.3-astra' };
+  const { patches, creates, router } = openSettings('light', { models: [remote, account] });
+  const control = page.getByRole('combobox', { name: 'Codex default model' });
+  await expect.element(control).toHaveTextContent('Follow Codex');
+  await control.click();
+  await page.getByRole('option', { name: 'GPT-6.3-Astra' }).click();
+  await expect.element(control).toHaveTextContent('GPT-6.3-Astra');
+  expect(patches).toEqual([{ expectedRev: 21, patch: { [MODELS]: [remote, account, local] } }]);
+  await page.getByRole('combobox', { name: 'Execution target' }).click();
+  await page.getByRole('option', { name: 'Build server' }).click();
+  await expect.element(control).toHaveTextContent('GPT-6-Sol');
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('button', { name: 'Model: Codex GPT-6.3-Astra' }).click();
+  await page.getByRole('radio', { name: 'GPT-6-Sol' }).click();
+  await page.getByRole('button', { name: 'Model: Codex GPT-6-Sol' }).click();
+  await expect.element(page.getByRole('radio', { name: /GPT-6.3-Astra.*Perga default/ })).toHaveAttribute('aria-checked', 'false');
+  await expect.element(page.getByRole('radio', { name: /GPT-6-Sol/ })).toHaveAttribute('aria-checked', 'true');
+  await userEvent.keyboard('{Escape}');
+  await page.getByRole('combobox', { name: 'What this track should do' }).fill('Review release notes');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => creates[0]?.model).toBe('gpt-6-sol');
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'docs' } });
+  await expect.element(page.getByRole('button', { name: 'Model: Codex GPT-6.3-Astra' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'What this track should do' }).fill('Write a test plan');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => creates[1]?.model).toBe('gpt-6.3-astra');
+  expect(creates[1]).not.toHaveProperty('reasoningEffort');
+  expect(patches).toHaveLength(1);
+});
+
+it.each([1280, 390])('sets, undoes and removes a model default in the picker at %ipx', async width => {
+  await page.viewport(width, 844);
+  const { patches, router } = openSettings('light', { models: [] });
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('button', { name: /^Model: Codex GPT-6-Astra/ }).click();
+  const options = page.getByRole('button', { name: 'Default options for gpt-6.3-astra' });
+  if (width > 600) {
+    await page.getByRole('searchbox', { name: 'Filter models' }).fill('6.3');
+    await expect.element(options).toBeVisible();
+    options.element().focus();
+    await userEvent.keyboard('{Enter}');
+  } else await options.click();
+  await page.getByRole('menuitem', { name: 'Use and set as default' }).click();
+  const trigger = page.getByRole('button', { name: 'Model: Codex GPT-6.3-Astra' });
+  await expect.element(trigger).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  const saved = [{ targetId: 'local', provider: 'codex', model: 'gpt-6.3-astra' }];
+  await expect.poll(() => patches.map(patch => patch.patch[MODELS])).toEqual([saved, []]);
+  await trigger.click();
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Use and set as default' }).click();
+  await expect.element(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+  await trigger.click();
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Remove default' }).click();
+  await expect.poll(() => patches.map(patch => patch.patch[MODELS])).toEqual([saved, [], saved, []]);
+});
+
+it('blocks retired models until an explicit pick and leaves the Host default implicit on the wire', async () => {
+  await page.viewport(1280, 800);
+  const { patches, creates, router } = openSettings('dark', {
+    models: [{ provider: 'codex', targetId: 'local', model: 'retired' }], hostModel: 'gpt-6-sol',
+  });
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('combobox', { name: 'What this track should do' }).fill('Review changes');
+  await expect.element(page.getByText('retired is unavailable for codex.')).toBeVisible();
+  const create = page.getByRole('button', { name: 'Create track' });
+  await expect.element(create).toBeDisabled();
+  await page.getByRole('button', { name: 'Model: Codex retired' }).click();
+  await page.getByRole('radio', { name: /Host default.*gpt-6-sol/ }).click();
+  await expect.element(page.getByRole('button', { name: /Model: Codex GPT-6-Sol.*Host default/ })).toBeVisible();
+  await create.click();
+  await expect.poll(() => creates.length).toBe(1);
+  expect(creates[0]).not.toHaveProperty('model');
+  expect(patches).toEqual([]);
 });

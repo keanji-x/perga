@@ -14,6 +14,7 @@ import { afterEach,describe,expect,it,vi } from 'vitest';
 
 import type { ApiRequest,ApiTransportPort,ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
+import { queryKeys } from '../providers/query-keys.ts';
 import { ThemeProvider } from '../theme/public.tsx';
 import { CurrentUserScope } from '../auth/current-user.tsx';
 import { useConversationCommands } from '../conversations/public.tsx';
@@ -247,6 +248,44 @@ function harness(options: {
 }
 
 describe('New track model selection', () => {
+  const pinnedSettings = {
+    rev: 1, sections: [], fields: [], values: {
+      'planners.default_provider': 'codex',
+      'planners.default_models': [{ provider: 'codex', targetId: 'local', model: 'gpt-5' }],
+    },
+  };
+  const settingsRead = Promise.resolve({ status: 200, statusText: 'OK', body: pinnedSettings });
+
+  it('keeps a pinned unavailable provider visible until the user chooses how to proceed', async () => {
+    const { sent } = harness({ claudePlanner: true, codexUnavailable: 'Offline', settingsRead });
+    await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));
+    await findComposer();
+    await screen.findByText('Could not verify gpt-5 for codex.');
+    await userEvent.type(screen.getByLabelText(TASK_LABEL), 'Start a plan');
+    await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
+    expect(createdTrackRequests(sent)).toHaveLength(0);
+    await pick('Model: Codex gpt-5', 'Claude', 'haiku');
+    await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
+    await waitFor(() => expect(createdTrackRequests(sent)[0]?.body).toMatchObject({ provider: 'claude', model: 'haiku' }));
+  });
+
+  it('retains the submitted preference and key when the saved default changes during recovery', async () => {
+    const { sent, client } = harness({ loseFirstCreateAck: true, settingsRead });
+    await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));
+    await findComposer();
+    await screen.findByRole('button', { name: 'Model: gpt-5' });
+    await userEvent.type(screen.getByLabelText(TASK_LABEL), 'Start a plan');
+    await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
+    await screen.findByText(UNCONFIRMED_TRACK);
+    act(() => { client.setQueryData(queryKeys.appSettings(), { ...pinnedSettings, rev: 2, values: { 'planners.default_models': [] } }); });
+    await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
+    await waitFor(() => expect(createdTrackRequests(sent)).toHaveLength(2));
+    const [first, retry] = createdTrackRequests(sent);
+    expect(first?.body).toMatchObject({ model: 'gpt-5', provider: 'codex' });
+    expect(retry?.body).toEqual(first?.body);
+    expect(retry?.headers).toEqual(first?.headers);
+  });
+
   it('keeps the model in the Area draft and retries the original creation configuration', async () => {
     const { sent } = harness({ loseFirstCreateAck: true });
     await userEvent.click(await screen.findByRole('button', { name: 'New track in Work' }));

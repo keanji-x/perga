@@ -20,11 +20,14 @@ public sealed record SettingsFieldDto(
     string? Unit,
     IReadOnlyList<SettingsFieldOptionDto>? Options);
 
+public sealed record HostModelDefaultDto(string Provider, string Model);
+
 public sealed record SettingsSnapshotDto(
     long Rev,
     IReadOnlyList<SettingsSectionDto> Sections,
     IReadOnlyList<SettingsFieldDto> Fields,
-    IReadOnlyDictionary<string, JsonElement> Values);
+    IReadOnlyDictionary<string, JsonElement> Values,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] HostModelDefaultDto? HostDefaultModel = null);
 
 public sealed record PatchSettingsRequestDto(
     [property: JsonRequired, JsonNumberHandling(JsonNumberHandling.Strict)] long ExpectedRev,

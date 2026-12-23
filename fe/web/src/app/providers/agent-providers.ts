@@ -34,15 +34,15 @@ export type AgentProvidersRecheck = Readonly<{
 }>;
 
 /** Recheck: one `refresh=true` read, written into the shared answer so the picker sees it too, and its catalogs refreshed. */
-export function useAgentProvidersRecheck(transport: ApiTransportPort, unauthorized: UnauthorizedChannel): AgentProvidersRecheck {
+export function useAgentProvidersRecheck(transport: ApiTransportPort, unauthorized: UnauthorizedChannel, targetId?: string): AgentProvidersRecheck {
   const client = useQueryClient();
   const [state, setState] = useState<Readonly<{ rechecking: boolean; error: string | null }>>({ rechecking: false, error: null });
   const recheck = () => {
     if (state.rechecking) return;
     setState({ rechecking: true, error: null });
-    runOperation(transport, agentProvidersOperation(true), unauthorized).then((answers) => {
-      client.setQueryData(queryKeys.agentProviders(), answers);
-      void client.invalidateQueries({ queryKey: queryKeys.managedProviders(), exact: true });
+    runOperation(transport, agentProvidersOperation(true, targetId), unauthorized).then((answers) => {
+      client.setQueryData(queryKeys.agentProviders(targetId), answers);
+      void client.invalidateQueries({ queryKey: queryKeys.managedProviders(targetId), exact: true });
       void client.invalidateQueries({ queryKey: queryKeys.modelCatalogPrefix() }).catch(() => undefined);
       setState({ rechecking: false, error: null });
     }, (failure: unknown) => {

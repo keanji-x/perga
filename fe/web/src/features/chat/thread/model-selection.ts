@@ -21,6 +21,12 @@ export type ModelGroup<Provider extends string = AgentProvider> = Readonly<{
   selectionProblem?: string | null;
   /** A provider can expose a current selection without a selectable default. */
   defaultAvailable?: boolean;
+  /** Only manual New Track offers to save a selection for future drafts. */
+  newTrackDefault?: Readonly<{
+    model: string | null;
+    saving: boolean;
+    onChange: (model: string | null) => void;
+  }>;
 }>;
 
 
@@ -63,7 +69,7 @@ export function visibleModelGroups<Provider extends string>(groups: readonly Mod
 /** The name of the default a catalog says is followed (for Claude, the model its CLI default resolves to), or `null` when it cannot say. */
 export function defaultNameOf(catalog: ModelCatalog | null): string | null {
   return catalog?.default_source === 'config_read' || catalog?.default_source === 'config_toml'
-    || catalog?.default_source === 'claude_cli' || catalog?.default_source === 'acp_session'
+    || catalog?.default_source === 'claude_cli' || catalog?.default_source === 'acp_session' || catalog?.default_source === 'host'
     ? catalog.default.model
     : null;
 }

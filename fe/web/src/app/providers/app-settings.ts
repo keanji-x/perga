@@ -2,6 +2,7 @@ import { queryOptions, useIsMutating, useQueryClient } from '@tanstack/react-que
 
 import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
 import { getSettings, patchSettings } from '../../../../core/api/operations.ts';
+import type { PlannerModel } from '../../../../core/api/schemas.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { NotSentError } from '../../../../core/domain/failure-class.ts';
@@ -19,7 +20,7 @@ export function appSettingsQueryOptions(transport: ApiTransportPort, unauthorize
   });
 }
 
-type SettingChange = Readonly<{ expectedRev: number; key: string; value: string | number }>;
+type SettingChange = Readonly<{ expectedRev: number; key: string; value: string | number | PlannerModel[] }>;
 
 function saveErrorText(error: Error): string {
   const failure = readFailureOf(error);
@@ -56,8 +57,8 @@ export function usePatchAppSettings(transport: ApiTransportPort, unauthorized: U
   return {
     saving,
     error: mutation.error === null ? null : saveErrorText(mutation.error),
-    save: (change: SettingChange) => {
-      if (client.isMutating(filters) === 0) mutation.mutate(change);
+    save: (change: SettingChange, onSuccess?: (snapshot: SettingsSnapshotDto) => void) => {
+      if (client.isMutating(filters) === 0) mutation.mutate(change, { onSuccess });
     },
   };
 }

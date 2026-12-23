@@ -12,17 +12,26 @@ This is an L2 change (persistence, HTTP/OpenAPI contract, cross-component runtim
 - **Application preferences live in `<dataDir>/settings.toml`** (resolved via `PergaHostOptions.ResolveStoragePaths()`), with POSIX mode `0600`, preserved across release upgrades and rollbacks.
 - **Browser-local preferences (`Appearance › Theme`) remain browser-local** in `localStorage`.
 
-## Initial settings (zero fake switches)
+## Application settings
 
-Every field in the initial registry maps to an existing, live-consumed `KernelOptions` setting and takes effect immediately on save:
+The Kernel projects runtime defaults and application preferences in one revisioned snapshot.
 
 | TOML key | Section | Control | Type & validation | Default | Live consumer |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `planners.default_provider` | `planners` | `select` | Canonical registered provider ID | `KernelOptions.DefaultProvider` | `PergaKernelService` / `TrackActor.GetDefaultProviderCore()` |
+| `planners.default_models` | `planners` | `provider-models` | One model per execution target and full provider ID | Empty list | Manual New Track composer |
 | `sessions.auto_compaction_percent` | `planners` | `segmented` | Integer `50..95` (preset options: `70%`, `80%`, `90%`) | `round(KernelOptions.AutoCompactionThreshold * 100)` | `SessionTurnRunner` / `TrackActor.SessionResume` |
 | `sessions.idle_timeout_minutes` | `planners` | `select` | Integer `5..240` (preset options: `5 min`, `15 min`, `30 min`, `1 hr`, `2 hr`) | `round(KernelOptions.SessionIdleTimeout.TotalMinutes)` | `TrackActor.SessionInterop` / `TrackActor` / `TrackActorRegistry` |
 
 When a user hand-edits `data/settings.toml` with a valid non-preset integer (e.g. `85` or `45`), the backend preserves it and the frontend appends it to the control's option list so manual TOML edits round-trip cleanly without silent clobbering.
+
+### Models for new Tracks
+
+Settings and the New Track model picker share the same instance-wide preference. A normal pick changes the current draft. **Use and set as default** also saves the model for the chosen target and provider account. **Follow** omits the model for this request. The read-only `hostDefaultModel` reports which provider receives a configured Host override on omission. Other providers use their installation defaults.
+
+The settings API accepts an array of `{targetId, provider, model}` objects. The TOML store keeps that array as canonical JSON in a quoted string under `[planners]`. Saving an empty array removes the key. Clear it before downgrading to a version whose registry rejects this key. Existing files need no migration.
+
+Provider IDs and model IDs are opaque. A disconnected target or retired model leaves the preference intact. The composer checks a known preference against its target catalog before sending. Submitted requests keep their original body and key. Existing sessions, Flow, child sessions and direct API clients retain their own launch rules.
 
 ## Architecture and contracts
 
@@ -33,12 +42,12 @@ Flat, OpenAPI-friendly records serialized via the existing Host JSON options:
 - `SettingsSectionDto(string Id, string Label, string? Description)`
 - `SettingsFieldOptionDto(string Value, string Label)`
 - `SettingsFieldDto(string Key, string Section, string Label, string? Description, string Control, string ValueType, JsonElement DefaultValue, int? Min, int? Max, string? Unit, IReadOnlyList<SettingsFieldOptionDto>? Options)`
-- `SettingsSnapshotDto(long Rev, IReadOnlyList<SettingsSectionDto> Sections, IReadOnlyList<SettingsFieldDto> Fields, IReadOnlyDictionary<string, JsonElement> Values)`
+- `SettingsSnapshotDto(long Rev, IReadOnlyList<SettingsSectionDto> Sections, IReadOnlyList<SettingsFieldDto> Fields, IReadOnlyDictionary<string, JsonElement> Values, HostModelDefaultDto? HostDefaultModel = null)`
 - `PatchSettingsRequestDto(long ExpectedRev, IReadOnlyDictionary<string, JsonElement> Patch)`
 
 ### 2. Kernel domain & registry (`src/Perga.Kernel/Settings/`)
 
-- `AppSettingsRegistry`: single authoritative catalog of supported TOML keys, section metadata, UI control metadata (`segmented` | `select`), validation rules, and effective value projection into an immutable `AppSettingsSnapshot`.
+- `AppSettingsRegistry`: single authoritative catalog of supported TOML keys, section metadata, UI control metadata (`segmented` | `select` | `provider-models`), validation rules, and effective value projection into an immutable `AppSettingsSnapshot`.
 - `IAppSettingsStore` (Kernel port): `ReadAsync(CancellationToken)` and `WriteAsync(IReadOnlyDictionary<string, object> values, CancellationToken)`.
 - `AppSettingsService`:
   - Loads `<dataDir>/settings.toml` on startup (missing file → in-memory defaults without creating a file; malformed TOML or invalid value → fail-closed with a clear diagnostic error, never silently resetting).
@@ -64,7 +73,7 @@ Flat, OpenAPI-friendly records serialized via the existing Host JSON options:
 
 - `fe/core/api/schemas.ts` & `fe/core/api/operations.ts`: Zod schemas matching generated `wire.ts`, `getSettings`, and `patchSettings`.
 - `fe/web/src/app/providers/app-settings.ts`: saves edits immediately, refreshes the snapshot after a conflict or unconfirmed save, and surfaces errors inline.
-- New Track prefers the saved default provider when ready on the selected target and otherwise uses the first ready provider. It submits the provider shown in the composer and replays saved requests with their original bodies and keys.
+- New Track prefers the saved default provider when ready on the selected target and otherwise uses the first ready provider unless the saved provider has a model preference on this target. It submits the provider shown in the composer and replays saved requests with their original bodies and keys.
 - `fe/web/src/features/settings/fields.tsx`: extend `SettingFieldsList` cleanly to render both `segmented` (`@astryxdesign/core/SegmentedControl`) and `select` (`@astryxdesign/core/Selector`, `size="sm"`), zero hand-rolled controls and zero speculative unused control kinds.
 - `fe/web/src/features/settings/planners.tsx`: render a compact `DEFAULTS` section driven by the server schema (`section === 'planners'`) directly above `PROVIDERS ↻` on `--paper` with the same Editorial Parchment hairline rhythm, zero Save/Reset button clutter.
 
