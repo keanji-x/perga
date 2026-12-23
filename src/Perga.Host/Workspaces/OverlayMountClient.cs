@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
@@ -27,16 +26,16 @@ internal sealed class OverlayMountClient : IOverlayMounts, IDisposable
         if (!OperatingSystem.IsLinux())
             return;
 
-        var read = TakeDescriptor(ReadDescriptor);
-        var write = TakeDescriptor(WriteDescriptor);
-        _launcherLock = TakeDescriptor(LockDescriptor);
+        var read = LauncherPipes.TakeDescriptor(ReadDescriptor);
+        var write = LauncherPipes.TakeDescriptor(WriteDescriptor);
+        _launcherLock = LauncherPipes.TakeDescriptor(LockDescriptor);
         var root = Environment.GetEnvironmentVariable(LauncherRoot);
         Environment.SetEnvironmentVariable(LauncherRoot, null);
         if (read is null || write is null || _launcherLock is null || ephemeral ||
             Environment.OSVersion.Version < new Version(5, 11) ||
             !options.AutoManageTerminalBridge || !string.IsNullOrWhiteSpace(options.TerminalBridgeEndpoint) ||
             root != WorkspaceFileReader.ResolveCanonicalPath(workspacesRoot) ||
-            Prctl(4, 0, 0, 0, 0) < 0) // PR_SET_DUMPABLE protects the inherited pipes through /proc.
+            !LauncherPipes.ProtectProcess())
         {
             read?.Dispose();
             write?.Dispose();
@@ -109,16 +108,6 @@ internal sealed class OverlayMountClient : IOverlayMounts, IDisposable
         }
     }
 
-    private static SafeFileHandle? TakeDescriptor(string variable)
-    {
-        var raw = Environment.GetEnvironmentVariable(variable);
-        Environment.SetEnvironmentVariable(variable, null);
-        // F_SETFD, FD_CLOEXEC. Agent and terminal subprocesses must not inherit the mount channel.
-        if (!int.TryParse(raw, out var descriptor) || descriptor < 3 || Fcntl(descriptor, 2, 1) < 0)
-            return null;
-        return new SafeFileHandle(descriptor, ownsHandle: true);
-    }
-
     public void Dispose()
     {
         _writer?.Dispose();
@@ -130,9 +119,4 @@ internal sealed class OverlayMountClient : IOverlayMounts, IDisposable
     private sealed record MountRequest(string Operation, string? TrackId, string? SnapshotId);
     private sealed record MountReply(bool Ok, string? Error);
 
-    [DllImport("libc", SetLastError = true, EntryPoint = "prctl")]
-    private static extern int Prctl(int option, nuint arg2, nuint arg3, nuint arg4, nuint arg5);
-
-    [DllImport("libc", SetLastError = true, EntryPoint = "fcntl")]
-    private static extern int Fcntl(int descriptor, int command, int value);
 }

@@ -1,4 +1,5 @@
 import type { ApiOperation } from '../api/types.js';
+import { readWriteFailure, type FailureTable, type WriteFailure } from './failure-class.js';
 import {
   systemInfoDtoSchema, systemReleaseApplyRequestSchema, systemReleaseCheckResponseSchema, systemUpgradeHandoffSchema,
   type SystemInfoDto, type SystemReleaseApplyRequest, type SystemReleaseCheckResponse,
@@ -22,6 +23,23 @@ export function applySystemReleaseOperation(request: SystemReleaseApplyRequest):
     body: systemReleaseApplyRequestSchema.parse(request),
     responseSchema: systemUpgradeHandoffSchema, expectedStatuses: [202],
   };
+}
+
+export type UpdateFailure = WriteFailure | 'stale';
+const applyFailures: FailureTable<UpdateFailure> = Object.freeze({
+  rules: Object.freeze([
+    Object.freeze({ status: Object.freeze([409]), code: 'precondition_failed', is: 'stale' as const }),
+    Object.freeze({ status: Object.freeze([400, 403, 409]), is: 'refused' as const }),
+  ]),
+  unauthorized: 'refused',
+  otherwise: 'unknown',
+});
+
+export function readUpdateFailure(error: unknown) {
+  return readWriteFailure(error, applyFailures, {
+    refused: 'Could not start the update.',
+    unknown: 'The update may have started. Check its status before trying again.',
+  });
 }
 
 export type SystemUpgradeState = Readonly<{
@@ -52,7 +70,11 @@ export class SystemUpgradeStore {
   acceptInfo(info: SystemInfoDto, revision = this.statusRevision): void {
     const baseline = this.state.baselineWebBuildId ?? (info.webBuildId || null);
     const status = revision === this.statusRevision ? info : this.state;
+    const receipt = this.latestReceipt(info.upgradeReceipt);
+    // Keep historical results in About without re-announcing them on every page load.
+    const historical = !this.state.info && !this.state.receipt && receipt && receipt.status !== 'recovery-required';
     this.update({ ...this.state, info: { ...info, draining: status.draining, activeDispatches: status.activeDispatches },
+      receipt, dismissedReceipt: historical ? receipt.jobId : this.state.dismissedReceipt,
       baselineWebBuildId: baseline,
       webRefreshAvailable: baseline !== null && info.webBuildId !== '' && info.webBuildId !== baseline,
       draining: status.draining, activeDispatches: status.activeDispatches });
@@ -97,7 +119,7 @@ export function upgradePhaseLabel(
     ? 'draining' : progress?.phase;
   switch (phase) {
     case 'queued':
-      return target ? `Update to ${target} queued. Waiting for the upgrade runner…` : 'Upgrade queued. Waiting for the upgrade runner…';
+      return target ? `Starting update to ${target}…` : 'Starting update…';
     case 'staging':
       return target ? `Downloading and verifying ${target}…` : 'Downloading and verifying update…';
     case 'prepared':
@@ -125,6 +147,7 @@ export function upgradePhaseLabel(
 }
 
 export function upgradeReceiptSummary(receipt: SystemUpgradeReceipt): string {
+  if (!receipt.newReleaseId && receipt.status === 'failed') return receipt.error ?? 'Update failed.';
   return `Upgrade ${receipt.status}: ${receipt.oldReleaseId ?? 'unknown'} → ${receipt.newReleaseId ?? 'unknown'}`
     + (receipt.error ? ` · ${receipt.error}` : '')
     + (receipt.rollbackError ? ` · Rollback: ${receipt.rollbackError}` : '');

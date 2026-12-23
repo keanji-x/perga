@@ -4,10 +4,11 @@
 import argparse
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 from perga_config import load_config
-from perga_platform import DeployError
+from perga_platform import DeployError, command_env
 
 
 def build_launch(root, config, term_socket):
@@ -64,6 +65,17 @@ def main():
     try:
         config = load_config(root, args.name)
         command, env = build_launch(root, config, args.term_socket)
+        # Start the submitter before unshare. Only Hosts that declare support
+        # take the pipes and seal them before launching terminals or providers.
+        if config.overlayfs and (root / 'current/host/overlay-release-v1').is_file():
+            submitter = subprocess.Popen(
+                [sys.executable, str(root / 'bin/perga_release.py'), config.name, config.release_repo],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=command_env())
+            pipes = [submitter.stdout.fileno(), submitter.stdin.fileno()]
+            for fd in pipes:
+                os.set_inheritable(fd, True)
+            separator = command.index('--')
+            command[separator:separator] = ['--host-pipes', *map(str, pipes)]
         os.execve(command[0], command, env)
     except (DeployError, OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from None

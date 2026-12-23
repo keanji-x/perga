@@ -21,6 +21,12 @@ export const systemUpgradeProgressSchema = z.object({
 });
 export type SystemUpgradeProgress = z.infer<typeof systemUpgradeProgressSchema>;
 
+export const systemUpgradeReceiptSchema = z.object({
+  jobId: z.string(), oldReleaseId: z.string().nullable(), newReleaseId: z.string().nullable(),
+  status: z.string(), error: z.string().nullable(), rollbackError: z.string().nullable(),
+  notifyTrackId: z.string().nullable(), finishedAt: z.number(), changed: z.array(z.string()),
+});
+export type SystemUpgradeReceipt = z.infer<typeof systemUpgradeReceiptSchema>;
 export const systemInfoDtoSchema = z.object({
   releaseId: z.string(),
   webBuildId: z.string(),
@@ -30,6 +36,7 @@ export const systemInfoDtoSchema = z.object({
   draining: z.boolean(),
   activeDispatches: z.number().int().nonnegative(),
   upgradeProgress: systemUpgradeProgressSchema.nullish(),
+  upgradeReceipt: systemUpgradeReceiptSchema.nullish(),
 });
 export type SystemInfoDto = z.infer<typeof systemInfoDtoSchema>;
 export const systemDrainRequestSchema = z.object({ draining: z.boolean() });
@@ -61,12 +68,6 @@ export const systemReleaseApplyRequestSchema = z.strictObject({
 export type SystemReleaseApplyRequest = z.infer<typeof systemReleaseApplyRequestSchema>;
 export const systemUpgradeHandoffSchema = z.object({ jobId: z.string(), status: z.string() });
 export type SystemUpgradeHandoff = z.infer<typeof systemUpgradeHandoffSchema>;
-export const systemUpgradeReceiptSchema = z.object({
-  jobId: z.string(), oldReleaseId: z.string().nullable(), newReleaseId: z.string().nullable(),
-  status: z.string(), error: z.string().nullable(), rollbackError: z.string().nullable(),
-  notifyTrackId: z.string().nullable(), finishedAt: z.number(), changed: z.array(z.string()),
-});
-export type SystemUpgradeReceipt = z.infer<typeof systemUpgradeReceiptSchema>;
 export const systemUpgradeStatusPayloadSchema = z.object({
   draining: z.boolean(), activeDispatches: z.number().int().nonnegative(),
   receipt: systemUpgradeReceiptSchema.nullish(),

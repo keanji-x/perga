@@ -5,7 +5,7 @@ namespace Perga.Contracts;
 public sealed record SystemUpgradeProgress(string JobId, string Phase, string? NewReleaseId, string? Mode);
 public sealed record SystemInfoDto(string ReleaseId, string WebBuildId, string HostBuildId,
     string BridgeBuildId, int SchemaVersion, bool Draining, int ActiveDispatches,
-    SystemUpgradeProgress? UpgradeProgress = null);
+    SystemUpgradeProgress? UpgradeProgress = null, SystemUpgradeReceipt? UpgradeReceipt = null);
 public sealed record SystemDrainRequest([property: JsonRequired] bool Draining);
 public sealed record SystemDrainResponse(bool Draining, int ActiveDispatches);
 public sealed record SystemReloadRequest([property: JsonRequired] string ReleaseId, [property: JsonRequired] string WebBuildId);

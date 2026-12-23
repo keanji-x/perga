@@ -67,7 +67,7 @@ it('keeps draft text through draining, restart, and build changes and displays t
   expect(screen.getAllByRole('button', { name: 'Refresh' })).toHaveLength(1);
 });
 
-it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconciles a replay at %ipx (%s)', async (width, status) => {
+it.each([[1100, 'failed'], [320, 'succeeded'], [320, 'refused']])('checks on request and reconciles the result at %ipx (%s)', async (width, status) => {
   await page.viewport(width, 800);
   const notes = `## Install\n\nRelease notes with a long reference: ${'a'.repeat(250)}\n\n\`\`\`sh\nperga upgrade v1.1.0\n\`\`\``;
   const release: SystemReleaseCheckResponse = {
@@ -86,6 +86,9 @@ it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconcile
       });
     }
     if (request.path === '/api/v1/system/updates/apply') {
+      if (status === 'refused') return Promise.resolve({ status: 409, statusText: 'Conflict', body: {
+        code: 'conflict', error: 'The update service could not start. Your current version is still running.', nextStep: null,
+      } });
       return Promise.resolve({ status: 202, statusText: 'Accepted', body: { jobId: 'job-1', status: 'queued' } });
     }
     return Promise.resolve({ status: 200, statusText: 'OK', body: request.path.startsWith('/api/v1/bootstrap') ? fixtureBootstrap() : [] });
@@ -136,6 +139,17 @@ it.each([[1100, 'failed'], [320, 'succeeded']])('checks on request and reconcile
   expect(requests).toEqual([{ method: 'POST', path: '/api/v1/system/updates/check', credentials: 'include' }]);
   expect(screen.getAllByRole('status').some(status => status.textContent?.includes('Open terminal sessions will disconnect.'))).toBe(true);
   await userEvent.click(screen.getByRole('button', { name: 'Confirm update' }));
+  if (status === 'refused') {
+    expect((await screen.findByRole('alert')).textContent).toContain('Your current version is still running.');
+    expect(details.open).toBe(true);
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: 'Confirm update' })).toBeTruthy();
+    expect(requests.filter(request => request.path.endsWith('/apply'))).toHaveLength(1);
+    return;
+  }
   await waitFor(() => expect(screen.getAllByRole('status').some(status => status.textContent?.includes('Update to v1.1.0 queued.'))).toBe(true));
   expect(requests).toEqual([
     { method: 'POST', path: '/api/v1/system/updates/check', credentials: 'include' },

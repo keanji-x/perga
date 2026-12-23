@@ -593,6 +593,107 @@ public sealed class SystemUpgradeTests
         finally { root.Delete(true); }
     }
 
+    [Theory]
+    [InlineData("host", true)]
+    [InlineData("web", false)]
+    public async Task ManagedOverlayReleaseUsesOnlyPrivatePipesAndConfirmsHostOwnedTerminals(string component, bool confirm)
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        const string tag = "v1.2.0";
+        var digest = new string('a', 64);
+        var github = new ReleaseClient { Checksum = digest, Manifest = ReleaseManifest(tag, 33, component) };
+        var root = CreateManagedRelease();
+        var runner = new RecordingRunner();
+        using var output = new StringWriter();
+        using var channel = new OverlayReleaseChannel(true, new StringReader("{\"jobId\":\"outside\"}\n"), output);
+        try
+        {
+            await using var host = ReleaseHost(github, root, runner, channel: channel);
+            var client = host.AuthenticatedClient;
+            using var check = await client.PostAsync("/api/v1/system/updates/check", null);
+            Assert.Equal(confirm, (await check.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>())!.RestartTermBridge);
+            const string route = "/api/v1/system/updates/apply";
+            if (confirm)
+            {
+                using var unconfirmed = await client.PostAsJsonAsync(route, new { tag });
+                Assert.Equal(HttpStatusCode.Conflict, unconfirmed.StatusCode);
+                Assert.Equal("precondition_failed", (await unconfirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+                Assert.Empty(output.ToString());
+            }
+            using var accepted = await client.PostAsJsonAsync(route, new { tag, restartTermBridge = confirm });
+            Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+            Assert.Equal(new SystemUpgradeHandoff("outside", "queued"), await accepted.Content.ReadFromJsonAsync<SystemUpgradeHandoff>());
+            Assert.Equal(JsonSerializer.Serialize(new { tag, sha256 = digest, restartTermBridge = confirm }), output.ToString().Trim());
+            Assert.Empty(runner.Commands);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task LegacyOverlayLauncherDisablesUpdatesWithoutFallingBackToDirectLaunch()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var root = CreateManagedRelease();
+        var runner = new RecordingRunner();
+        using var channel = new OverlayReleaseChannel(true);
+        try
+        {
+            await using var host = ReleaseHost(new ReleaseClient(), root, runner, channel: channel);
+            using var response = await host.AuthenticatedClient.PostAsync("/api/v1/system/updates/check", null);
+            var check = await response.Content.ReadFromJsonAsync<SystemReleaseCheckResponse>();
+            Assert.False(check!.CanApply);
+            Assert.Contains("deployment tools", check.CannotApplyReason);
+            using var apply = await host.AuthenticatedClient.PostAsJsonAsync("/api/v1/system/updates/apply", new { tag = check.LatestTag });
+            Assert.Equal(HttpStatusCode.Conflict, apply.StatusCode);
+            Assert.Empty(runner.Commands);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task OverlaySubmissionDistinguishesCancelledAndUnconfirmedLaunches()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var root = CreateManagedRelease();
+        using var channel = new OverlayReleaseChannel(true, new StringReader(
+            "{\"error\":\"launch_failed\"}\n{\"error\":\"launch_unconfirmed\"}\n"), new StringWriter());
+        try
+        {
+            var github = new ReleaseClient { Checksum = new string('a', 64) };
+            await using var host = ReleaseHost(github, root, channel: channel);
+            var request = new { tag = "v1.2.0", restartTermBridge = true };
+            const string route = "/api/v1/system/updates/apply";
+            using var failed = await host.AuthenticatedClient.PostAsJsonAsync(route, request);
+            Assert.Equal(HttpStatusCode.Conflict, failed.StatusCode);
+            Assert.Contains("current version is still running", await failed.Content.ReadAsStringAsync());
+            using var unknown = await host.AuthenticatedClient.PostAsJsonAsync(route, request);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, unknown.StatusCode);
+            Assert.Contains("upgrade_status_unknown", await unknown.Content.ReadAsStringAsync());
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task LostLauncherReplyCannotBeReused()
+    {
+        using var output = new StringWriter();
+        using var channel = new OverlayReleaseChannel(true, new StringReader(""), output);
+        await Assert.ThrowsAsync<UpgradeStatusUnknownException>(() => channel.SubmitAsync("v1", new string('a', 64), true, default));
+        Assert.Contains("stopped responding", channel.UnavailableReason);
+        await Assert.ThrowsAsync<KernelException>(() => channel.SubmitAsync("v2", new string('b', 64), false, default));
+        Assert.DoesNotContain("v2", output.ToString());
+    }
+
+    [Fact]
+    public async Task ReleaseControllerDoesNotExposeSubprocessErrors()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var error = await Assert.ThrowsAsync<KernelException>(() => new UpgradeProcessRunner().RunAsync(
+            ["/bin/sh", "-c", "echo PRIVATE_MARKER >&2; exit 1"], default));
+        Assert.Equal(KernelErrorCode.Conflict, error.Code);
+        Assert.DoesNotContain("PRIVATE_MARKER", error.Message);
+    }
+
     [Fact]
     public async Task SystemInfoIgnoresStaleProgressOnlyForAMatchingTerminalReceipt()
     {
@@ -613,6 +714,10 @@ public sealed class SystemUpgradeTests
             // The controller can be interrupted after writing the receipt but before replacing the state.
             await File.WriteAllTextAsync(resultPath, JsonSerializer.Serialize(receipt));
             Assert.Null((await Info(host)).UpgradeProgress);
+            using var info = await host.ManagementClient.GetAsync("/api/v1/system/info");
+            var json = await info.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("job-42", json.GetProperty("upgradeReceipt").GetProperty("jobId").GetString());
+            Assert.DoesNotContain("download failed", json.ToString());
         }
         finally { root.Delete(true); }
     }
@@ -1165,7 +1270,7 @@ public sealed class SystemUpgradeTests
         while (!await condition()) await Task.Delay(20, timeout.Token);
     }
     private static PergaHostTestCluster ReleaseHost(ReleaseClient github, DirectoryInfo? root = null, RecordingRunner? runner = null,
-        string? version = null, TimeProvider? timeProvider = null) =>
+        string? version = null, TimeProvider? timeProvider = null, OverlayReleaseChannel? channel = null) =>
         new(explicitDataDir: root is null ? null : Path.Combine(root.FullName, "data"), configureHostOptions: options =>
         {
             options.InstallationRoot = root?.FullName;
@@ -1174,6 +1279,7 @@ public sealed class SystemUpgradeTests
         }, configureExtraServices: services =>
         {
             services.AddSingleton<IGitHubReleaseClient>(github);
+            if (channel is not null) services.AddSingleton(channel);
             if (runner is not null) services.AddSingleton<IUpgradeProcessRunner>(runner);
             if (timeProvider is not null) services.AddSingleton(timeProvider);
         });

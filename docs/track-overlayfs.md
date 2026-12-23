@@ -44,6 +44,14 @@ bridge remains available for use when the flag is off. Restarting an
 OverlayFS-enabled Host closes the terminals it manages. Keep the flag enabled
 while the installation has Tracks that need OverlayFS mounts.
 
+For managed web updates, the entry point starts a release submitter before
+entering the namespaces. A Host carrying the `overlay-release-v1` marker
+receives two private pipes for the release tag, SHA-256 and terminal restart
+consent. The submitter takes the repository from the instance configuration
+and asks the outer systemd user manager to start the existing upgrade worker.
+The worker survives a Host restart. The pipes close on exec in Host children.
+See [updating an existing installation](design/install-and-upgrade.md#enable-in-app-updates-on-an-existing-overlayfs-installation).
+
 The launcher mounts a fresh `/proc` in its private PID namespace before
 starting the Host. This lets the Host and its subprocesses look up PIDs in
 their own namespace. If the mount fails, startup aborts before the Host starts.

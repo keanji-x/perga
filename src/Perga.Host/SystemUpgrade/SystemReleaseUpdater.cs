@@ -8,7 +8,7 @@ using Perga.Kernel;
 namespace Perga.Host.SystemUpgrade;
 
 public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapshotManager snapshots,
-    IGitHubReleaseClient github, SystemUpgradeController controller, TimeProvider time)
+    IGitHubReleaseClient github, SystemUpgradeController controller, TimeProvider time, OverlayReleaseChannel channel)
 {
     private const string ArchiveName = "perga-release-linux-x64.tar.gz";
     private const string Sha256Name = ArchiveName + ".sha256";
@@ -36,8 +36,7 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
                 if (reason is null && current is not null && await TryReadManifestPreviewAsync(release, ct).ConfigureAwait(false) is { } candidate)
                 {
                     changed = candidate.ChangesFrom(current);
-                    restartTermBridge = changed.Contains("termBridge");
-                    restartHost = restartTermBridge.Value || changed.Contains("host") || candidate.SchemaVersion != current.SchemaVersion;
+                    (restartHost, restartTermBridge) = RestartImpact(current, candidate);
                     if (candidate.SchemaVersion < current.SchemaVersion)
                         reason ??= SchemaDowngrade;
                 }
@@ -81,13 +80,25 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
         if (candidate is not null && current is not null && candidate.SchemaVersion < current.SchemaVersion)
             throw KernelException.Conflict(SchemaDowngrade);
         if (!request.RestartTermBridge &&
-            (candidate is null || candidate.Components["termBridge"] != current?.Components["termBridge"]))
-            throw KernelException.Conflict("Confirm the terminal bridge restart before updating. Active terminal sessions will disconnect if it restarts.");
+            (candidate is null || current is null || RestartImpact(current, candidate).Bridge))
+            throw KernelException.PreconditionFailed("Confirm the terminal bridge restart before updating. Active terminal sessions will disconnect if it restarts.");
 
         // Let the controller finish launching the worker after it reserves the job.
         using var handoffCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        return await controller.ScheduleReleaseAsync(archive, match.Groups[1].Value.ToLowerInvariant(), request.Tag,
+        var digest = match.Groups[1].Value.ToLowerInvariant();
+        if (channel.IsOverlay)
+            return await channel.SubmitAsync(request.Tag, digest, request.RestartTermBridge, handoffCts.Token).ConfigureAwait(false);
+        return await controller.ScheduleReleaseAsync(archive, digest, request.Tag,
             request.RestartTermBridge, handoffCts.Token).ConfigureAwait(false);
+    }
+
+    private (bool Host, bool Bridge) RestartImpact(ReleaseManifest current, ReleaseManifest candidate)
+    {
+        var bridge = current.Components["termBridge"] != candidate.Components["termBridge"];
+        var host = bridge || current.Components["host"] != candidate.Components["host"] ||
+            current.SchemaVersion != candidate.SchemaVersion;
+        // An OverlayFS Host owns the bridge even when its binary hasn't changed.
+        return (host, bridge || (channel.IsOverlay && host));
     }
 
     private string? ManagedInstallIssue()
@@ -96,7 +107,7 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
             return "In-app updates require a managed Linux x64 installation.";
         if (options.InstallationRoot is not { } root)
             return "This instance is not managed by perga-ctl.";
-        return File.Exists(Path.Combine(root, "bin", "perga_ctl.py")) ? null : "The managed deployment controller is missing.";
+        return File.Exists(Path.Combine(root, "bin", "perga_ctl.py")) ? channel.UnavailableReason : "The managed deployment controller is missing.";
     }
 
     private Uri? Asset(GitHubRelease release, string name)

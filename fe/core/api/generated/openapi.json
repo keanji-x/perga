@@ -5502,6 +5502,16 @@
               }
             ]
           },
+          "upgradeReceipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemUpgradeReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "webBuildId": {
             "type": "string"
           }
@@ -5514,6 +5524,7 @@
           "releaseId",
           "schemaVersion",
           "upgradeProgress",
+          "upgradeReceipt",
           "webBuildId"
         ],
         "type": "object"
@@ -5731,6 +5742,87 @@
           "mode",
           "newReleaseId",
           "phase"
+        ],
+        "type": "object"
+      },
+      "SystemUpgradeReceipt": {
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finishedAt": {
+            "type": "number"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "newReleaseId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notifyTrackId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oldReleaseId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rollbackError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed",
+          "error",
+          "finishedAt",
+          "jobId",
+          "newReleaseId",
+          "notifyTrackId",
+          "oldReleaseId",
+          "rollbackError",
+          "status"
         ],
         "type": "object"
       },

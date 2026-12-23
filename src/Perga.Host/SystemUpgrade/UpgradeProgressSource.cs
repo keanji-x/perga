@@ -7,29 +7,29 @@ namespace Perga.Host.SystemUpgrade;
 
 internal sealed class UpgradeProgressSource(PergaHostOptions options)
 {
-    public async Task<SystemUpgradeProgress?> ReadAsync(CancellationToken ct)
+    public async Task<(SystemUpgradeProgress? Progress, SystemUpgradeReceipt? Receipt)> ReadAsync(CancellationToken ct)
     {
         if (options.InstallationRoot is null)
-            return null;
+            return default;
 
         var runtime = Path.Combine(options.InstallationRoot, "runtime");
         var raw = await ReadSnapshotAsync<SystemUpgradeProgress>(Path.Combine(runtime, "upgrade-state.json"), ct);
         if (raw is null || !UpgradeReceiptSource.IsJobId(raw.JobId))
-            return null;
-        if (raw.Phase is not ("queued" or "staging" or "prepared" or "draining" or "stopping-host"
-            or "activating" or "rolling-back" or "draining-rollback" or "restoring-database"))
-            return null;
+            return default;
 
         // finish() writes the receipt first. An interruption can leave the old active phase on disk.
         var receipt = await ReadSnapshotAsync<SystemUpgradeReceipt>(Path.Combine(runtime, "upgrade-result.json"), ct);
         if (receipt?.JobId == raw.JobId && UpgradeReceiptSource.IsValid(receipt))
-            return null;
+            return (null, UpgradeReceiptSource.Sanitized(receipt) with { NotifyTrackId = null });
+        if (raw.Phase is not ("queued" or "staging" or "prepared" or "draining" or "stopping-host"
+            or "activating" or "rolling-back" or "draining-rollback" or "restoring-database"))
+            return default;
 
-        return raw with
+        return (raw with
         {
             NewReleaseId = ReleaseManifest.IsReleaseId(raw.NewReleaseId) ? raw.NewReleaseId : null,
             Mode = raw.Mode is "reload" or "restart" ? raw.Mode : null
-        };
+        }, null);
     }
 
     private static async Task<T?> ReadSnapshotAsync<T>(string path, CancellationToken ct) where T : class

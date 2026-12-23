@@ -21,7 +21,7 @@ from perga_platform import DeployError, Http, atomic_json, command_env, identifi
 from perga_config import InstallationConfig, has_provisioned_config, load_config, write_default_config
 from perga_manifest import COMPONENTS, ReleaseStaging, make_manifest, verify_release
 from perga_sqlite import DatabaseRecovery, schema_version, validate_database
-from perga_systemd import SystemdInstallation, launch_detached
+from perga_systemd import LaunchFailed, LaunchUnconfirmed, SystemdInstallation, launch_detached
 
 TERMINAL = {'succeeded', 'rolled-back', 'failed'}
 AUTH_COMMANDS = ('init-owner', 'passwd', 'rename-owner', 'disable-owner', 'enable-owner', 'revoke-sessions', 'status')
@@ -95,14 +95,34 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
         value['phase'] = phase
         atomic_json(self.runtime / 'upgrade-state.json', value)
 
+    def last_receipt_job(self):
+        try:
+            receipt = read_json(self.runtime / 'upgrade-result.json')
+            if isinstance(receipt, dict):
+                return identifier(receipt.get('jobId'))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as exc:
+            raise DeployError('cannot read the previous upgrade receipt') from exc
+        raise DeployError('invalid previous upgrade receipt')
+
     def idle(self, job_id=None):
         path = self.runtime / 'upgrade-state.json'
         if path.exists():
             state = read_json(path)
-            if job_id and state.get('phase') == 'queued' and state.get('jobId') == job_id:
-                return
-            if state.get('phase') not in TERMINAL:
-                raise DeployError('unfinished upgrade; run doctor and rollback before retrying')
+            if not isinstance(state, dict):
+                raise DeployError('invalid upgrade state')
+        else:
+            state = None
+        if job_id is not None:
+            # A timed-out systemd-run can still deliver its worker. finish() writes
+            # the result first, so a crash can also leave a stale queued state.
+            if (not state or state.get('operation') != 'upgrade' or state.get('phase') != 'queued'
+                    or state.get('jobId') != job_id or not job_id or self.last_receipt_job() == job_id):
+                raise DeployError('upgrade reservation is missing or has already been consumed')
+            return state
+        if state is not None and state.get('phase') not in TERMINAL:
+            raise DeployError('unfinished upgrade; run doctor and rollback before retrying')
 
     def auth(self, args):
         self.idle()
@@ -168,7 +188,8 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
                     (source / 'host').mkdir()
                     # Flat dotnet publish payload: do not sweep data or credentials.
                     for path in self.root.iterdir():
-                        if path.is_file() and (path.name == 'Perga.Host' or path.suffix in ('.dll', '.json', '.so', '.pdb')):
+                        if path.is_file() and (path.name in ('Perga.Host', 'overlay-release-v1')
+                                               or path.suffix in ('.dll', '.json', '.so', '.pdb')):
                             shutil.copy2(path, source / 'host' / path.name, follow_symlinks=False)
                     if (self.root / 'runtimes').is_dir():
                         shutil.copytree(self.root / 'runtimes', source / 'host/runtimes', symlinks=True)
@@ -280,11 +301,11 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
 
     def apply(self, args):
         with self.lock():
-            self.idle(getattr(args, 'job_id', None))
+            reservation = self.idle(getattr(args, 'job_id', None))
             self.validate_config()
             _, old = self.current()
             state = dict(jobId=getattr(args, 'job_id', None) or uuid.uuid4().hex,
-                         oldReleaseId=old['releaseId'], newReleaseId=None,
+                         oldReleaseId=old['releaseId'], newReleaseId=getattr(args, 'expected_release_id', None),
                          oldSchemaVersion=schema_version(self.db), changed=[],
                          notifyTrackId=args.notify_track_id, restartTermBridge=False,
                          mode='restart', hostStopped=False)
@@ -294,12 +315,15 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
                     changed = self.diff(old, new)
                     if 'termBridge' in changed and not args.restart_term_bridge:
                         raise DeployError('termBridge changed; --restart-term-bridge is required')
+                    restart = bool(set(changed) - {'web', 'templates'}) or old['schemaVersion'] != new['schemaVersion']
+                    if restart and reservation and reservation.get('reloadOnly'):
+                        raise DeployError('release requires a Host restart; check the release and confirm again')
                     if state['oldSchemaVersion'] > old['schemaVersion']:
                         raise DeployError('current database exceeds installed release schema support')
                     self.stage(source, new)
                     state.update(newReleaseId=new['releaseId'], changed=changed,
                                  restartTermBridge='termBridge' in changed,
-                                 mode='restart' if set(changed) - {'web', 'templates'} or old['schemaVersion'] != new['schemaVersion'] else 'reload')
+                                 mode='restart' if restart else 'reload')
                 self.state(state, 'prepared')
             except Exception as exc:
                 self.finish(state, 'failed', str(exc))
@@ -510,6 +534,9 @@ def main(argv=None):
             result = getattr(ctl, args.command.replace('-', '_'))(args)
         print(json.dumps(result, indent=2))
         return 1 if args.command == 'doctor' and not result['healthy'] else 0
+    except (LaunchFailed, LaunchUnconfirmed) as exc:
+        print(json.dumps({'code': exc.code, 'error': str(exc)}), file=sys.stderr)
+        return 1
     except (DeployError, OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, tarfile.TarError) as exc:
         print(json.dumps({'error': str(exc)}), file=sys.stderr)
         return 1

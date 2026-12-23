@@ -21,7 +21,11 @@ running an upgrade, it displays a working spinner and active phase copy (from
 `GET /api/v1/system/info` upgrade progress). It renders release notes as
 sanitized Markdown with safe external links and shows restart impact. When
 in-app updates are unavailable, About links to GitHub. A possible terminal
-bridge restart requires inline confirmation. When a web update is ready, About
+disconnect requires inline confirmation, including a Host restart with
+OverlayFS. A refused start offers Try again. If the answer was lost, Check
+status reads system info without submitting another update. A matching receipt
+from system info also resolves the queued state after a missed socket event.
+When a web update is ready, About
 offers an inline Refresh action. The app shell handles requests and reconciles
 the queued job with its upgrade receipt. A failed recheck keeps the previous
 answer visible.

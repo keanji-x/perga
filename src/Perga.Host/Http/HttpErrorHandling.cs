@@ -32,6 +32,10 @@ public static class HttpErrorHandling
     {
         return ex switch
         {
+            SystemUpgrade.UpgradeStatusUnknownException unknown => Results.Json(
+                new ApiErrorResponse("upgrade_status_unknown", unknown.Message),
+                PergaJsonDefaults.ApiOptions, statusCode: StatusCodes.Status503ServiceUnavailable),
+
             ReportConflictException conflict => Results.Json(
                 new ApiErrorResponse(conflict.Code, conflict.Message, conflict.NextStep),
                 PergaJsonDefaults.ApiOptions,
