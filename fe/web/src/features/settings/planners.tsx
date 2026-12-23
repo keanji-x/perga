@@ -2,11 +2,10 @@ import { Button, IconButton } from '../../ui/button/public.tsx';
 import { EllipsizedText } from '../../ui/typography/public.tsx';
 import { Tooltip } from '../../ui/tooltip/public.tsx';
 
-import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
 import { Selector } from '../../ui/select/public.tsx';
 import type { ExecutionTargetDto } from '../../../../core/domain/area.ts';
 import { launchCatalog, plannerModels } from '../../../../core/domain/planner-models.ts';
-import type { AgentProvider, PlannerModel } from '../../../../core/api/schemas.ts';
+import type { AgentProvider, PlannerModel, SettingsSnapshot } from '../../../../core/api/schemas.ts';
 import {
   unavailableCreationNote, type ProviderAvailability, type ManagedProviderAvailability, type AuthenticationRetryResponse,
 } from '../../../../core/domain/agent-providers.ts';
@@ -41,7 +40,7 @@ export type PlannersPaneProps = Readonly<{
 }>;
 
 type PlannerDefaultsProps = Readonly<{
-  snapshot: SettingsSnapshotDto | undefined;
+  snapshot: SettingsSnapshot | undefined;
   loadError: string | null;
   saveError: string | null;
   saving: boolean;

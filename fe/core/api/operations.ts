@@ -1,15 +1,15 @@
 import { flowNodeControlResultSchema, type FlowNodeControlResult } from '../domain/report-flow.js';
-import type { FlowNodeControlRequest, PatchSettingsRequestDto, SettingsSnapshotDto } from './generated/wire.js';
-import { settingsSnapshotDtoSchema } from './schemas.js';
+import type { FlowNodeControlRequest, PatchSettingsRequestDto } from './generated/wire.js';
+import { settingsSnapshotDtoSchema, type SettingsSnapshot } from './schemas.js';
 import type { ApiOperation } from './types.js';
 
 const SETTINGS_PATH = '/api/v1/settings';
 
-export function getSettings(): ApiOperation<SettingsSnapshotDto> {
+export function getSettings(): ApiOperation<SettingsSnapshot> {
   return { method: 'GET', path: SETTINGS_PATH, responseSchema: settingsSnapshotDtoSchema, expectedStatuses: [200] };
 }
 
-export function patchSettings(body: PatchSettingsRequestDto): ApiOperation<SettingsSnapshotDto> {
+export function patchSettings(body: PatchSettingsRequestDto): ApiOperation<SettingsSnapshot> {
   return { method: 'PATCH', path: SETTINGS_PATH, body, responseSchema: settingsSnapshotDtoSchema, expectedStatuses: [200] };
 }
 

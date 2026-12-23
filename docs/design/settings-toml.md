@@ -29,7 +29,14 @@ When a user hand-edits `data/settings.toml` with a valid non-preset integer (e.g
 
 Settings and the New Track model picker share the same instance-wide preference. A normal pick changes the current draft. **Use and set as default** also saves the model for the chosen target and provider account. **Follow** omits the model for this request. The read-only `hostDefaultModel` reports which provider receives a configured Host override on omission. Other providers use their installation defaults.
 
-The settings API accepts an array of `{targetId, provider, model}` objects. The TOML store keeps that array as canonical JSON in a quoted string under `[planners]`. Saving an empty array removes the key. Clear it before downgrading to a version whose registry rejects this key. Existing files need no migration.
+The settings API accepts an array of `{targetId, provider, model}` objects. The composer and Kernel order entries by target ID and then provider ID using ordinal comparison. The Kernel also normalizes hand edits, so reordering entries alone leaves the revision unchanged.
+
+The TOML store uses a literal string to keep JSON readable without a second layer of escaping. It also accepts the earlier double-quoted form. Unchanged settings reuse the validated snapshot. Saving an empty array removes the key. Clear it before downgrading to a version whose registry rejects this key. Existing files need no migration.
+
+```toml
+[planners]
+default_models = '[{"targetId":"local","provider":"codex","model":"example"}]'
+```
 
 Provider IDs and model IDs are opaque. A disconnected target or retired model leaves the preference intact. The composer checks a known preference against its target catalog before sending. Submitted requests keep their original body and key. Existing sessions, Flow, child sessions and direct API clients retain their own launch rules.
 

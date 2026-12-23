@@ -68,9 +68,11 @@ public sealed class AppSettingsService(AppSettingsRegistry registry, IAppSetting
         try
         {
             var read = await store.ReadAsync(ct).ConfigureAwait(false);
+            // Skip JSON parsing when the stored scalars already match the validated snapshot.
+            if (MatchesCurrent(read)) return;
+
             var loaded = read.ToDictionary(pair => pair.Key, pair => registry.Validate(pair.Key, pair.Value), StringComparer.Ordinal);
-            if (loaded.Count != _overrides.Count ||
-                loaded.Any(pair => !_overrides.TryGetValue(pair.Key, out var value) || !Equals(value, pair.Value)))
+            if (!MatchesCurrent(loaded))
             {
                 Publish(loaded, registry.Project(Current.Contract.Rev + 1, loaded));
             }
@@ -88,6 +90,10 @@ public sealed class AppSettingsService(AppSettingsRegistry registry, IAppSetting
             throw new AppSettingsLoadException("Could not read settings.toml. Check the Host logs for details.", ex);
         }
     }
+
+    private bool MatchesCurrent(IReadOnlyDictionary<string, object> values) =>
+        values.Count == _overrides.Count &&
+        values.All(pair => _overrides.TryGetValue(pair.Key, out var current) && Equals(current, pair.Value));
 
     private void Publish(Dictionary<string, object> overrides, AppSettingsSnapshot snapshot)
     {

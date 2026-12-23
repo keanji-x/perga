@@ -85,7 +85,7 @@ public sealed class AppSettingsHttpTests
             {
                 new { targetId = "local", provider = "codex", model = "first" },
                 new { targetId = "local", provider = "codex@work", model = "second" },
-                new { targetId = "remote", provider = "codex", model = "team/model" }
+                new { targetId = "remote", provider = "codex", model = """team/a'b"c\d#e""" }
             };
             await using (var host = new PergaHostTestCluster(dir.FullName))
             {
@@ -114,6 +114,34 @@ public sealed class AppSettingsHttpTests
             Assert.DoesNotContain("default_models", await File.ReadAllTextAsync(Path.Combine(dir.FullName, "settings.toml")));
         }
         finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task ModelOrderAndTomlQuotingDoNotChangeTheSettingsRevisionOnReload()
+    {
+        await using var host = new PergaHostTestCluster();
+        var path = Path.Combine(host.DataDir, "settings.toml");
+        var choices = new[]
+        {
+            new { targetId = "local", provider = "codex", model = "team/a" },
+            new { targetId = "local", provider = "codex@work", model = "team/b" },
+            new { targetId = "remote", provider = "codex", model = "team/c" }
+        };
+        var reversed = choices.Reverse().ToArray();
+        var initial = await GetAsync(host);
+        using var patch = await PatchAsync(host, initial.Rev, new() { [Models] = reversed });
+        var saved = await ReadSnapshotAsync(patch);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(choices), saved.Values[Models]));
+        var canonical = await File.ReadAllTextAsync(path);
+        Assert.Contains($"default_models = '{JsonSerializer.Serialize(choices)}'", canonical);
+
+        // The old writer escaped the JSON in a TOML basic string and preserved edit order.
+        var escaped = JsonSerializer.Serialize(reversed).Replace("\"", "\\\"", StringComparison.Ordinal);
+        await WriteManualSettingsAsync(path, $"[planners]\ndefault_models = \"{escaped}\"\n");
+        Assert.Equal(saved.Rev, (await GetAsync(host)).Rev);
+        using var retry = await PatchAsync(host, saved.Rev, new() { [Models] = choices });
+        await ReadSnapshotAsync(retry);
+        Assert.Equal(canonical, await File.ReadAllTextAsync(path));
     }
 
     [Fact]

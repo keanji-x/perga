@@ -52,7 +52,7 @@ public sealed class AppSettingsRegistry
             throw new AppSettingValidationException(key, "Unknown setting.");
 
         if (key == PlannerModelSettings.Key)
-            return PlannerModelSettings.Encode(PlannerModelSettings.Decode(value));
+            return PlannerModelSettings.Canonicalize(value);
 
         if (key == DefaultProvider)
         {
@@ -73,10 +73,10 @@ public sealed class AppSettingsRegistry
         throw new AppSettingValidationException(key, "Unsupported setting type.");
     }
 
-    internal object Validate(string key, JsonElement value) => key == PlannerModelSettings.Key
-        ? PlannerModelSettings.Encode(value)
-        : Validate(key, value.ValueKind switch
+    internal object Validate(string key, JsonElement value) => Validate(key, value.ValueKind switch
     {
+        // Pass the JSON value through so a string containing an array cannot masquerade as a patch array.
+        _ when key == PlannerModelSettings.Key => value,
         JsonValueKind.String => ReadString(key, value),
         JsonValueKind.Number when value.TryGetInt64(out var number) => number,
         _ => null
@@ -95,7 +95,8 @@ public sealed class AppSettingsRegistry
     {
         var values = _fields.ToFrozenDictionary(field => field.Key,
             field => !overrides.TryGetValue(field.Key, out var value) ? field.DefaultValue
-                : field.Key == PlannerModelSettings.Key ? PlannerModelSettings.Decode(value) : JsonSerializer.SerializeToElement(value),
+                : field.Key == PlannerModelSettings.Key ? JsonSerializer.Deserialize<JsonElement>((string)value)
+                : JsonSerializer.SerializeToElement(value),
             StringComparer.Ordinal);
         return new(
             new SettingsSnapshotDto(rev, Sections, _fields, values, string.IsNullOrWhiteSpace(_defaults.DefaultModel) ? null

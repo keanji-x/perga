@@ -40,6 +40,17 @@ public sealed class SettingsTomlCodecTests
     }
 
     [Theory]
+    [InlineData("""Get "C:\docs" # unchanged""")]
+    [InlineData("""It's "quoted" here""")]
+    [InlineData("\"first\"\n\"second\"")]
+    public void PreservesQuotesAndEscapesWhenChoosingTomlStringSyntax(string value)
+    {
+        const string key = "planners.note";
+        var text = SettingsTomlCodec.Encode(new Dictionary<string, object> { [key] = value });
+        Assert.Equal(value, SettingsTomlCodec.Decode(text)[key]);
+    }
+
+    [Theory]
     [InlineData("[sessions]\nidle = 15\nidle = 20", "Duplicate key")]
     [InlineData("[sessions]\n[sessions]", "Duplicate table")]
     [InlineData("[sessions", "closing table bracket")]

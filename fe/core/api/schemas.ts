@@ -42,7 +42,7 @@ const settingsFieldDtoSchema = z.object({
 }) satisfies z.ZodType<SettingsFieldDto>;
 
 export const PLANNER_MODELS = 'planners.default_models';
-export const plannerModelsSchema = z.array(z.object({
+const plannerModelsSchema = z.array(z.object({
   targetId: z.string().min(1), provider: agentProviderSchema, model: z.string().min(1),
 }));
 export type PlannerModel = z.infer<typeof plannerModelsSchema>[number];
@@ -54,6 +54,7 @@ export const settingsSnapshotDtoSchema = z.object({
   values: z.object({ [PLANNER_MODELS]: plannerModelsSchema.optional() }).catchall(z.json()),
   hostDefaultModel: z.object({ provider: agentProviderSchema, model: z.string() }).nullish(),
 }) satisfies z.ZodType<SettingsSnapshotDto>;
+export type SettingsSnapshot = z.infer<typeof settingsSnapshotDtoSchema>;
 
 export const areaUpdatedSchema = z.object({
   ev: z.literal('area.updated'),

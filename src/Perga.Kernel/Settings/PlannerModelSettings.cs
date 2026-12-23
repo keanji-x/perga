@@ -20,13 +20,17 @@ internal static class PlannerModelSettings
         RespectRequiredConstructorParameters = true
     };
 
-    // The settings store accepts scalar TOML values. Use the same canonical representation
-    // for patches and reloads so a read after an unchanged write keeps the revision.
-    internal static string Encode(JsonElement value)
+    // Both input paths produce the same scalar regardless of edit order.
+    internal static string Canonicalize(object? value)
     {
         try
         {
-            var choices = value.Deserialize<Choice[]>(Options);
+            var choices = value switch
+            {
+                JsonElement patch => patch.Deserialize<Choice[]>(Options),
+                string stored => JsonSerializer.Deserialize<Choice[]>(stored, Options),
+                _ => null
+            };
             if (choices is null) throw Invalid();
             var seen = new HashSet<(string Target, string Provider)>();
             foreach (var choice in choices)
@@ -35,15 +39,9 @@ internal static class PlannerModelSettings
                     || !seen.Add((choice.TargetId, choice.Provider)))
                     throw Invalid();
             }
-            return JsonSerializer.Serialize(choices, Options);
+            return JsonSerializer.Serialize(choices.OrderBy(c => c.TargetId, StringComparer.Ordinal)
+                .ThenBy(c => c.Provider, StringComparer.Ordinal), Options);
         }
-        catch (JsonException) { throw Invalid(); }
-    }
-
-    internal static JsonElement Decode(object? value)
-    {
-        if (value is not string text) throw Invalid();
-        try { return JsonSerializer.Deserialize<JsonElement>(text); }
         catch (JsonException) { throw Invalid(); }
     }
 

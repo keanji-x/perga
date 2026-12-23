@@ -361,7 +361,7 @@ it('keeps defaults separate by target and account and sends a temporary pick onl
   await control.click();
   await page.getByRole('option', { name: 'GPT-6.3-Astra' }).click();
   await expect.element(control).toHaveTextContent('GPT-6.3-Astra');
-  expect(patches).toEqual([{ expectedRev: 21, patch: { [MODELS]: [remote, account, local] } }]);
+  expect(patches).toEqual([{ expectedRev: 21, patch: { [MODELS]: [local, account, remote] } }]);
   await page.getByRole('combobox', { name: 'Execution target' }).click();
   await page.getByRole('option', { name: 'Build server' }).click();
   await expect.element(control).toHaveTextContent('GPT-6-Sol');
