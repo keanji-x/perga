@@ -243,10 +243,32 @@ The controller accepts only its defined systemctl operations.
 Local builds execute trusted build scripts and must not be
 exposed as arbitrary worker arguments.
 
-GitHub Releases publish `perga-release-linux-x64.tar.gz` for managed installations,
-along with its checksum and manifest. Run `configure-services` once from an updated
-checkout to refresh the stable controller scripts before using in-app updates on
-an existing managed installation.
+### Enable in-app updates on an existing OverlayFS installation
+
+The release archive updates the four components. The launcher and controller
+live separately in `bin/`. A Host with an older launcher can still check for
+releases and read the notes. About explains when the tools need an update.
+
+For the one-time transition, save work in open terminals and use a shell
+outside the managed Host during a maintenance window. Use a checkout matching
+the verified release archive, the existing installation root and unit name,
+and the original `--unit-dir` if customized. Skip the upgrade command if the
+new Host is already installed.
+
+```sh
+ctl=tools/perga-deploy/perga-ctl
+"$ctl" --root "$root" --name "$name" upgrade --wait --from-tarball "$archive"
+"$ctl" --root "$root" --name "$name" configure-services
+systemctl --user restart "$name.service"
+"```
+
+Check that each step succeeds before proceeding. If the bridge binary also
+changes, review the impact on terminals and explicitly allow the restart with
+`--restart-term-bridge`. Future web updates use the existing detached worker.
+It claims its own queued reservation under the installation lock. An expired
+worker cannot run after a failed launch has written a terminal receipt.
+
+### Archive and process safety
 
 Tar extraction rejects absolute/traversing paths, links, duplicate paths and
 special devices; extraction has count/size limits. The controller uses argument

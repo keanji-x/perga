@@ -97,12 +97,18 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
 
     def idle(self, job_id=None):
         path = self.runtime / 'upgrade-state.json'
-        if path.exists():
-            state = read_json(path)
-            if job_id and state.get('phase') == 'queued' and state.get('jobId') == job_id:
-                return
-            if state.get('phase') not in TERMINAL:
-                raise DeployError('unfinished upgrade; run doctor and rollback before retrying')
+        state = read_json(path) if path.exists() else None
+        if job_id is not None:
+            # A timed-out systemd-run can still deliver its worker. finish() writes
+            # the result first, so a crash can also leave a stale queued state.
+            result = self.runtime / 'upgrade-result.json'
+            if (not state or state.get('operation') != 'upgrade' or state.get('phase') != 'queued'
+                    or state.get('jobId') != job_id or not job_id
+                    or (result.exists() and read_json(result).get('jobId') == job_id)):
+                raise DeployError('upgrade reservation is missing or has already been consumed')
+            return state
+        if state is not None and state.get('phase') not in TERMINAL:
+            raise DeployError('unfinished upgrade; run doctor and rollback before retrying')
 
     def auth(self, args):
         self.idle()
@@ -280,11 +286,11 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
 
     def apply(self, args):
         with self.lock():
-            self.idle(getattr(args, 'job_id', None))
+            reservation = self.idle(getattr(args, 'job_id', None))
             self.validate_config()
             _, old = self.current()
             state = dict(jobId=getattr(args, 'job_id', None) or uuid.uuid4().hex,
-                         oldReleaseId=old['releaseId'], newReleaseId=None,
+                         oldReleaseId=old['releaseId'], newReleaseId=getattr(args, 'expected_release_id', None),
                          oldSchemaVersion=schema_version(self.db), changed=[],
                          notifyTrackId=args.notify_track_id, restartTermBridge=False,
                          mode='restart', hostStopped=False)
@@ -294,12 +300,15 @@ class Controller(DatabaseRecovery, SystemdInstallation, ReleaseStaging):
                     changed = self.diff(old, new)
                     if 'termBridge' in changed and not args.restart_term_bridge:
                         raise DeployError('termBridge changed; --restart-term-bridge is required')
+                    restart = bool(set(changed) - {'web', 'templates'}) or old['schemaVersion'] != new['schemaVersion']
+                    if restart and reservation and reservation.get('reloadOnly'):
+                        raise DeployError('release requires a Host restart; check the release and confirm again')
                     if state['oldSchemaVersion'] > old['schemaVersion']:
                         raise DeployError('current database exceeds installed release schema support')
                     self.stage(source, new)
                     state.update(newReleaseId=new['releaseId'], changed=changed,
                                  restartTermBridge='termBridge' in changed,
-                                 mode='restart' if set(changed) - {'web', 'templates'} or old['schemaVersion'] != new['schemaVersion'] else 'reload')
+                                 mode='restart' if restart else 'reload')
                 self.state(state, 'prepared')
             except Exception as exc:
                 self.finish(state, 'failed', str(exc))

@@ -245,6 +245,37 @@ describe('Settings About release updates', () => {
     expect(screen.getByRole('link', { name: 'Changelog' })).toBeTruthy();
   });
 
+  it('checks status instead of offering a second update after a lost response', async () => {
+    const apply = vi.fn();
+    const status = vi.fn();
+    renderApp('/settings/about', {
+      async send(request) {
+        if (request.path === '/api/v1/system/info') {
+          status(request.method);
+          return { status: 200, statusText: 'OK', body: {
+            releaseId: 'v1.0.0', webBuildId: 'w1', hostBuildId: 'h1', bridgeBuildId: 'b1',
+            schemaVersion: 11, draining: false, activeDispatches: 0, upgradeProgress: null,
+          } };
+        }
+        if (request.path === '/api/v1/system/updates/check') return { status: 200, statusText: 'OK', body: release };
+        if (request.path === '/api/v1/system/updates/apply') {
+          apply();
+          throw new Error('lost response');
+        }
+        return defaultTransport.send(request);
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+    const check = await screen.findByRole('button', { name: 'Check status' });
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+    await userEvent.click(check);
+    expect(await screen.findByRole('button', { name: 'Check for updates' })).toBeTruthy();
+    expect(status.mock.calls).toEqual([['GET']]);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+  });
+
   it('invalidates system info on apply so About immediately displays live upgrade progress', async () => {
     let infoCalls = 0;
     let progress: SystemUpgradeProgress | null = null;

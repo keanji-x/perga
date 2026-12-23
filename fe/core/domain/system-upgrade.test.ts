@@ -39,6 +39,20 @@ describe('system release operations', () => {
 });
 
 describe('system upgrade store', () => {
+  it('recovers a missed terminal event over HTTP and does not announce it again after a refresh', async () => {
+    const body = { ...info, upgradeReceipt: receipt };
+    const result = await performApiRequest({ send: () => Promise.resolve({ status: 200, statusText: 'OK', body }) }, systemInfoOperation());
+    if (result.status !== 'ready') throw new Error('Expected system info');
+    const store = new SystemUpgradeStore();
+    store.acceptInfo({ ...info, upgradeProgress: { jobId: receipt.jobId, phase: 'staging', newReleaseId: null, mode: null } });
+    store.acceptInfo(result.value);
+    expect(store.read().receipt).toEqual(receipt);
+    expect(store.read().dismissedReceipt).toBeNull();
+    const refreshed = new SystemUpgradeStore();
+    refreshed.acceptInfo(result.value);
+    expect(refreshed.read().receipt).toEqual(receipt);
+    expect(refreshed.read().dismissedReceipt).toBe(receipt.jobId);
+  });
   it('decodes system info through the production operation', async () => {
     const result = await performApiRequest({ send: request => {
       expect(request.path).toBe('/api/v1/system/info');

@@ -508,14 +508,14 @@ class Harness(unittest.TestCase):
         state_path = self.root / 'runtime/upgrade-state.json'
         timeout = subprocess.TimeoutExpired(['systemd-run'], 15)
         with patch.object(subprocess, 'run', side_effect=[timeout, subprocess.CompletedProcess([], 0)]) as run:
-            with self.assertRaises(subprocess.TimeoutExpired):
+            with self.assertRaises(systemd_module.LaunchFailed):
                 systemd_module.launch_detached(self.controller, args)
             state = ctl.read_json(state_path)
             receipt = ctl.read_json(self.root / 'runtime/upgrade-result.json')
             self.assertEqual(state['phase'], 'failed')
             self.assertEqual(receipt['jobId'], state['jobId'])
             self.assertEqual(receipt['status'], 'failed')
-            self.assertEqual(receipt['error'], str(timeout))
+            self.assertEqual(receipt['error'], systemd_module.LaunchFailed.message)
             retry = systemd_module.launch_detached(self.controller, args)
 
         self.assertEqual(run.call_count, 2)
@@ -734,7 +734,7 @@ class Harness(unittest.TestCase):
         args = SimpleNamespace(command='rollback', name='demo', timeout=0,
                                notify_track_id='track', force=False, restart_term_bridge=False)
         with patch.object(systemd_module, 'run_command', side_effect=OSError('launch failed')):
-            with self.assertRaisesRegex(OSError, 'launch failed'):
+            with self.assertRaisesRegex(ctl.DeployError, 'rollback service could not start'):
                 systemd_module.launch_detached(self.controller, args)
         self.assertEqual(ctl.read_json(path), prior)
 

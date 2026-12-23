@@ -87,6 +87,7 @@ export function AppearancePane({ themeMode, onThemeModeChange }: Readonly<{
 export type QueuedUpdate = Readonly<{ jobId: string; tag: string; started: boolean }>;
 
 type ReleaseUpdates = Readonly<{
+  applyFailure?: 'refused' | 'unknown' | null;
   checking: boolean;
   applying: boolean;
   result: SystemReleaseCheckResponse | null;
@@ -151,14 +152,15 @@ function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseU
   const { result, checking, applying, queued, error, connected, onCheck, onApply, onRefresh } = updates;
   const [confirmTag, setConfirmTag] = useState<string | null>(null);
   const available = result?.updateAvailable ? result : null;
-  const applicable = available?.canApply ? available : null;
+  const uncertain = updates.applyFailure === 'unknown';
+  const applicable = available?.canApply && !uncertain ? available : null;
   const confirming = applicable !== null && confirmTag === applicable.latestTag;
   const draining = system?.draining ?? false;
   const activeProgress = system?.info?.upgradeProgress ?? null;
   const inProgress = queued !== null || activeProgress !== null || draining;
-  const recoveryRequired = draining && !activeProgress && !queued && system?.receipt?.status === 'recovery-required';
+  const recoveryRequired = !activeProgress && !queued && system?.receipt?.status === 'recovery-required';
   const busy = checking || applying || inProgress;
-  const checkLabel = result === null ? 'Check for updates' : 'Check again';
+  const checkLabel = uncertain ? 'Check status' : result === null ? 'Check for updates' : 'Check again';
   const notes = result?.body?.trim();
 
   let status = 'Checks GitHub Releases only when you click.';
@@ -175,13 +177,15 @@ function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseU
   } else if (queued !== null) {
     status = queued.started ? `Finalizing update to ${queued.tag}…`
       : `Update to ${queued.tag} queued. Follow progress in the upgrade banner.`;
+  } else if (uncertain) {
+    status = checking ? 'Checking update status…' : 'Update status unknown.';
   } else if (checking) {
     status = 'Checking for updates…';
   } else if (applying) {
     status = available !== null ? `Starting update to ${available.latestTag}…` : 'Starting update…';
   } else if (confirming) {
     status = applicable.restartTermBridge === true
-      ? `${applicable.latestTag} restarts the terminal bridge. Open terminal sessions will disconnect.`
+      ? `${applicable.latestTag} restarts the terminal bridge. Open terminal sessions will disconnect. Save your work first.`
       : `${applicable.latestTag} may restart the terminal bridge. Open terminal sessions will disconnect if it restarts.`;
   } else if (system?.webRefreshAvailable && result === null) {
     status = 'A web update is ready. Refresh to load the new interface.';
@@ -192,7 +196,7 @@ function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseU
     status = `Up to date (${result.latestTag}).`;
   }
 
-  const controls = !inProgress ? <span className={styles.updateControls}>
+  const controls = !inProgress && !recoveryRequired ? <span className={styles.updateControls}>
     {confirming ? <>
       <Button label="Confirm update" variant="primary" size="sm" isDisabled={busy}
         onClick={() => {
@@ -202,7 +206,7 @@ function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseU
       <Button label="Cancel" variant="secondary" size="sm" onClick={() => setConfirmTag(null)} />
     </> : <>
       <Button label={checkLabel} variant="secondary" size="sm" busy={checking} isDisabled={busy} onClick={onCheck} />
-      {applicable !== null && <Button label="Pull & update" variant="primary" size="sm"
+      {applicable !== null && <Button label={updates.applyFailure === 'refused' ? 'Try again' : 'Pull & update'} variant="primary" size="sm"
         isDisabled={busy} busy={applying} onClick={() => {
           if (applicable.restartTermBridge === false) onApply(applicable.latestTag, false);
           else setConfirmTag(applicable.latestTag);
@@ -222,7 +226,7 @@ function ReleaseUpdatesSection({ updates, system }: Readonly<{ updates: ReleaseU
         </span>}
           control={controls} />
       </SettingsList>
-      {error !== null && <p className={styles.error} role="alert">{error}</p>}
+      {error !== null && !inProgress && !recoveryRequired && <p className={styles.error} role="alert">{error}</p>}
       {notes && <details key={result?.latestTag} className={styles.releaseNotes}>
         <summary>Release notes</summary>
         <div className={styles.releaseNotesBody}><ReleaseNotesBody text={notes} /></div>

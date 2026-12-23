@@ -221,6 +221,8 @@ def supervise_namespace(args, workspace_root, storage, lock_fd):
         return launch_host(args, workspace_root, storage, lock_fd)
 
     os.close(parent_read)
+    for fd in args.host_pipes:
+        os.close(fd)
     pidfd = os.pidfd_open(pid)
     deadline = None
 
@@ -265,15 +267,19 @@ def launch_host(args, workspace_root, storage, lock_fd):
     env["PERGA_OVERLAYFS_READ_FD"] = str(host_read)
     env["PERGA_OVERLAYFS_WRITE_FD"] = str(host_write)
     env["PERGA_OVERLAYFS_LOCK_FD"] = str(lock_fd)
+    if args.host_pipes:
+        env["PERGA_RELEASE_READ_FD"], env["PERGA_RELEASE_WRITE_FD"] = map(str, args.host_pipes)
     try:
         child = subprocess.Popen(
             ["/usr/bin/setpriv", "--ambient-caps=-all", "--inh-caps=-all",
              "--bounding-set=-all", "--no-new-privs", "--pdeathsig", "SIGTERM", *args.command],
-            env=env, pass_fds=(host_read, host_write, lock_fd), start_new_session=True,
+            env=env, pass_fds=(host_read, host_write, lock_fd, *args.host_pipes), start_new_session=True,
         )
     finally:
         os.close(host_read)
         os.close(host_write)
+        for fd in args.host_pipes:
+            os.close(fd)
 
     def forward(signum, _frame):
         if child.poll() is None:
@@ -301,6 +307,7 @@ def main():
     parser.add_argument("--data-dir", required=True)
     parser.add_argument("--workspaces", required=True)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--host-pipes", type=int, nargs=2, default=(), help=argparse.SUPPRESS)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command and args.command[0] == "--":

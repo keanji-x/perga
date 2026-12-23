@@ -17,6 +17,19 @@ public sealed class UpgradeReceiptSource(PergaHostOptions options) : ISystemUpgr
         receipt.Changed is not null && receipt.Changed.All(c => c is "host" or "web" or "templates" or "termBridge") &&
         double.IsFinite(receipt.FinishedAt) && receipt.FinishedAt > 0;
 
+    internal static SystemUpgradeReceipt Sanitized(SystemUpgradeReceipt receipt) => receipt with
+    {
+        OldReleaseId = ReleaseManifest.IsReleaseId(receipt.OldReleaseId) ? receipt.OldReleaseId : null,
+        NewReleaseId = ReleaseManifest.IsReleaseId(receipt.NewReleaseId) ? receipt.NewReleaseId : null,
+        Error = receipt.Error switch
+        {
+            null => null,
+            OverlayReleaseChannel.LaunchFailed => OverlayReleaseChannel.LaunchFailed,
+            _ => "Check the deployment log for details."
+        },
+        RollbackError = receipt.RollbackError is null ? null : "Automatic recovery failed."
+    };
+
     public async Task<SystemUpgradeReceipt?> ReadAsync(CancellationToken ct)
     {
         if (options.InstallationRoot is null)
@@ -39,7 +52,7 @@ public sealed class UpgradeReceiptSource(PergaHostOptions options) : ISystemUpgr
             new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? throw KernelException.InvalidArgument("Invalid upgrade receipt.");
         if (!IsValid(receipt))
             throw KernelException.InvalidArgument("Invalid upgrade receipt fields.");
-        return receipt;
+        return Sanitized(receipt);
     }
 }
 

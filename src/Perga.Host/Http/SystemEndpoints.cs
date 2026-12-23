@@ -16,10 +16,11 @@ public static class SystemEndpoints
         {
             ctx.Response.Headers.CacheControl = "no-store";
             var identity = releases.Identity;
+            var (active, receipt) = await progress.ReadAsync(ctx.RequestAborted);
             return TypedResults.Ok(new SystemInfoDto(identity.ReleaseId, identity.WebBuildId, identity.HostBuildId,
                 identity.BridgeBuildId, await store.GetSchemaVersionAsync(ctx.RequestAborted),
                 kernel.DispatchAdmission.Draining, kernel.DispatchAdmission.ActiveDispatches,
-                await progress.ReadAsync(ctx.RequestAborted)));
+                active, receipt));
         }).RequireAuthorization(PergaAuthPolicies.UserOrManagement);
         system.MapPost("/drain", (SystemDrainRequest request, IPergaKernel kernel) =>
         {

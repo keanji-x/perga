@@ -12,6 +12,14 @@ from perga_platform import (DeployError, command_env, read_json, run_command,
 from perga_sqlite import schema_version
 
 
+class LaunchFailed(DeployError):
+    message = 'The update service could not start. Your current version is still running.'
+
+
+class LaunchUnconfirmed(DeployError):
+    message = 'Could not confirm the update status.'
+
+
 def replace_file(path, content, mode):
     fd, temp = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '-')
     try:
@@ -74,7 +82,7 @@ class SystemdInstallation:
             self.service('start')
 
 
-def launch_detached(ctl, args):
+def launch_detached(ctl, args, *, reload_only=False):
     """Reserve a job before launching it outside the Host service's cgroup.
 
     Rollback keeps the interrupted recovery record inside the reservation. A
@@ -91,12 +99,19 @@ def launch_detached(ctl, args):
             ctl.idle()
             _, old = ctl.current()
         job_id = uuid.uuid4().hex
-        state = dict(jobId=job_id, operation=operation, priorState=prior)
+        state = dict(jobId=job_id, operation=operation)
         if operation == 'upgrade':
-            state.update(oldReleaseId=old['releaseId'], newReleaseId=None,
+            target = getattr(args, 'expected_release_id', None)
+            if target == old['releaseId'] and args.from_release:
+                raise DeployError('this release is already installed')
+            state.update(oldReleaseId=old['releaseId'], newReleaseId=target,
                          oldSchemaVersion=schema_version(ctl.db), mode='restart',
                          hostStopped=False, restartTermBridge=False, changed=[],
                          notifyTrackId=args.notify_track_id)
+            if reload_only:
+                state['reloadOnly'] = True
+        else:
+            state['priorState'] = prior
         ctl.state(state, 'queued')
 
     command = [sys.executable, str(Path(__file__).resolve().with_name('perga_ctl.py')),
@@ -121,16 +136,23 @@ def launch_detached(ctl, args):
                      '--property=StandardOutput=append:' + log,
                      '--property=StandardError=append:' + log, '--', '/usr/bin/env', '-i'] +
                     [key + '=' + value for key, value in command_env().items()] + command, timeout=15)
-    except Exception as exc:
-        with ctl.lock():
-            saved = read_json(state_path)
-            if saved.get('jobId') == job_id and saved.get('phase') == 'queued':
-                if operation == 'rollback':
-                    if prior is None:
-                        state_path.unlink()
-                    else:
-                        atomic_json(state_path, prior)
+    except Exception:
+        # Never serialize subprocess exceptions. Their command includes the environment.
+        # Only report a failed start if we actually cancelled the unclaimed reservation.
+        try:
+            with ctl.lock():
+                saved = read_json(state_path)
+                if saved.get('jobId') != job_id or saved.get('phase') != 'queued':
+                    raise LaunchUnconfirmed(LaunchUnconfirmed.message)
+                if operation == 'upgrade':
+                    ctl.finish(state, 'failed', LaunchFailed.message)
+                elif prior is None:
+                    state_path.unlink()
                 else:
-                    ctl.finish(state, 'failed', str(exc))
-        raise
+                    atomic_json(state_path, prior)
+        except (DeployError, OSError, ValueError):
+            raise LaunchUnconfirmed(LaunchUnconfirmed.message) from None
+        if operation == 'upgrade':
+            raise LaunchFailed(LaunchFailed.message) from None
+        raise DeployError('The rollback service could not start.') from None
     return {'jobId': job_id, 'unit': unit, 'log': log}

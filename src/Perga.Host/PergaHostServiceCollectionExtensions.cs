@@ -74,6 +74,8 @@ public static class PergaHostServiceCollectionExtensions
         string contentRootPath)
     {
         services.TryAddSingleton(TimeProvider.System);
+        var releases = OverlayReleaseChannel.Capture();
+        services.TryAddSingleton(_ => releases);
         services.TryAddSingleton(_ => PergaHostOptions.BindFrom(configuration, contentRootPath));
 
         services.TryAddSingleton(sp =>

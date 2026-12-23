@@ -54,7 +54,17 @@ public sealed class UpgradeProcessRunner : IUpgradeProcessRunner
         var error = await stderr.ConfigureAwait(false);
         if (process.ExitCode != 0)
         {
-            throw KernelException.Conflict("Deployment controller failed: " + error);
+            // Older controllers can include the full command and environment in stderr.
+            string? reason = null;
+            try
+            {
+                using var json = JsonDocument.Parse(error);
+                if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                    json.RootElement.TryGetProperty("error", out var value) && value.ValueKind == JsonValueKind.String)
+                    reason = value.GetString();
+            }
+            catch (JsonException) { }
+            throw OverlayReleaseChannel.DeploymentError(reason);
         }
         return output;
     }

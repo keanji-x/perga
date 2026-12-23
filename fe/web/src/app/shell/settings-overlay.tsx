@@ -9,7 +9,7 @@ import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.t
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { probeFailureText, readErrorText } from '../../../../core/domain/read-failure.ts';
-import { applySystemReleaseOperation, checkSystemReleaseOperation } from '../../../../core/domain/system-upgrade.ts';
+import { applySystemReleaseOperation, checkSystemReleaseOperation, readUpdateFailure, systemInfoOperation } from '../../../../core/domain/system-upgrade.ts';
 import { OwnerSetupForm } from '../../features/auth/login-page/setup.tsx';
 import { AccountPane } from '../../features/settings/account.tsx';
 import { SETTINGS_SECTIONS, settingsSection, type SettingsSection } from '../../features/settings/navigation.tsx';
@@ -30,7 +30,7 @@ import type { Area } from '../../../../core/domain/area.ts';
 import { managedProvidersQueryOptions } from '../providers/managed-providers.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { runOperation } from '../providers/query-operation.ts';
-import { useConnectionStatus } from '../providers/connection-status.tsx';
+import { useConnectionStatus, useSystemUpgradeStore } from '../providers/connection-status.tsx';
 import { useSystemUpgrade } from '../providers/system-upgrade.tsx';
 import { useCurrentUser } from '../auth/current-user.tsx';
 import { setupOwnerWithTransport } from '../auth/login.ts';
@@ -128,10 +128,13 @@ function AccountPaneHost({ transport, onComplete }: Readonly<{
 function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   const queryClient = useQueryClient();
   const system = useSystemUpgrade();
+  const store = useSystemUpgradeStore();
   const connected = useConnectionStatus()?.connected ?? true;
   const [pending, setPending] = useState<'check' | 'apply' | null>(null);
   const [result, setResult] = useState<SystemReleaseCheckResponse | null>(null);
   const [queued, setQueued] = useState<QueuedUpdate | null>(null);
+  const [applyFailure, setApplyFailure] = useState<'refused' | 'unknown' | null>(null);
+  const uncertain = applyFailure === 'unknown';
   const [error, setError] = useState<string | null>(null);
 
   const receipt = system?.receipt;
@@ -139,6 +142,10 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   const installed = system?.info?.releaseId;
   const draining = system?.draining;
   useEffect(() => {
+    if (uncertain && (progress || draining || (installed && installed === result?.latestTag))) {
+      setApplyFailure(null);
+      setError(null);
+    }
     if (queued && receipt?.jobId === queued.jobId) {
       setQueued(null);
       if (receipt.status === 'succeeded') setResult(null);
@@ -149,15 +156,24 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
     } else if (queued && !queued.started && (draining || (progress?.jobId === queued.jobId && progress.phase !== 'queued'))) {
       setQueued({ ...queued, started: true });
     }
-  }, [queued, receipt, progress, draining, installed, result, setQueued, setResult]);
+  }, [queued, receipt, progress, draining, installed, result, uncertain, setQueued, setResult, setApplyFailure, setError]);
 
   async function check() {
     setPending('check');
     setError(null);
     try {
+      if (uncertain) {
+        const revision = store?.revision();
+        const info = await runOperation(transport, systemInfoOperation(), unauthorized);
+        store?.acceptInfo(info, revision);
+        setApplyFailure(null);
+        setResult(null);
+        return;
+      }
+      setApplyFailure(null);
       setResult(await runOperation(transport, checkSystemReleaseOperation(), unauthorized));
     } catch (failure) {
-      setError(probeFailureText(failure, {
+      setError(uncertain ? 'Could not check update status. Ask your administrator to check the deployment.' : probeFailureText(failure, {
         answered: 'Could not check GitHub Releases.', unfinished: 'Could not complete the release check.',
       }));
     } finally {
@@ -167,20 +183,23 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
 
   async function apply(tag: string, restartTermBridge: boolean) {
     setPending('apply');
+    setApplyFailure(null);
     setError(null);
     try {
       const { jobId } = await runOperation(transport, applySystemReleaseOperation({ tag, restartTermBridge }), unauthorized);
       setQueued({ jobId, tag, started: false });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.systemInfo() });
     } catch (failure) {
-      setError(readErrorText(failure, 'Could not confirm that the update was queued.'));
+      const outcome = readUpdateFailure(failure);
+      setApplyFailure(outcome.is);
+      setError(outcome.text);
     } finally {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.systemInfo() });
       setPending(null);
     }
   }
 
   return <AboutPane system={system} updates={{
-    checking: pending === 'check', applying: pending === 'apply', result, queued, error, connected,
+    checking: pending === 'check', applying: pending === 'apply', result, queued, error, connected, applyFailure,
     onCheck: () => { void check(); },
     onApply: (tag, restartTermBridge) => { void apply(tag, restartTermBridge); },
     onRefresh: () => window.location.reload(),
