@@ -1,7 +1,7 @@
 import { queryOptions, useIsMutating, useQueryClient } from '@tanstack/react-query';
 
-import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
 import { getSettings, patchSettings } from '../../../../core/api/operations.ts';
+import type { PlannerModel, SettingsSnapshot } from '../../../../core/api/schemas.ts';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { NotSentError } from '../../../../core/domain/failure-class.ts';
@@ -19,7 +19,7 @@ export function appSettingsQueryOptions(transport: ApiTransportPort, unauthorize
   });
 }
 
-type SettingChange = Readonly<{ expectedRev: number; key: string; value: string | number }>;
+type SettingChange = Readonly<{ expectedRev: number; key: string; value: string | number | PlannerModel[] }>;
 
 function saveErrorText(error: Error): string {
   const failure = readFailureOf(error);
@@ -42,7 +42,7 @@ export function usePatchAppSettings(transport: ApiTransportPort, unauthorized: U
       runOperation(transport, patchSettings({ expectedRev, patch: { [key]: value } }), unauthorized),
     onSuccess: async (snapshot, { expectedRev }) => {
       await client.cancelQueries({ queryKey, exact: true });
-      const current = client.getQueryData<SettingsSnapshotDto>(queryKey);
+      const current = client.getQueryData<SettingsSnapshot>(queryKey);
       // A GET that completed during a successful compare-and-set may already hold a newer revision.
       if (current === undefined || current.rev === expectedRev || current.rev === snapshot.rev)
         client.setQueryData(queryKey, snapshot);
@@ -55,9 +55,10 @@ export function usePatchAppSettings(transport: ApiTransportPort, unauthorized: U
   });
   return {
     saving,
+    clearError: mutation.reset,
     error: mutation.error === null ? null : saveErrorText(mutation.error),
-    save: (change: SettingChange) => {
-      if (client.isMutating(filters) === 0) mutation.mutate(change);
+    save: (change: SettingChange, onSuccess?: (snapshot: SettingsSnapshot) => void) => {
+      if (client.isMutating(filters) === 0) mutation.mutate(change, { onSuccess });
     },
   };
 }

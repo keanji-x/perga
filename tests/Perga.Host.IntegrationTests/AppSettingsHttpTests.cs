@@ -17,6 +17,7 @@ public sealed class AppSettingsHttpTests
 {
     private const string Endpoint = "/api/v1/settings";
     private const string Provider = "planners.default_provider";
+    private const string Models = "planners.default_models";
     private const string Compaction = "sessions.auto_compaction_percent";
     private const string Idle = "sessions.idle_timeout_minutes";
 
@@ -42,7 +43,7 @@ public sealed class AppSettingsHttpTests
                 Assert.Equal(15, defaults.Values[Idle].GetInt32());
                 Assert.False(File.Exists(path));
                 Assert.Equal("planners", Assert.Single(defaults.Sections).Id);
-                Assert.Equal(new[] { "select", "segmented", "select" }, defaults.Fields.Select(field => field.Control));
+                Assert.Equal(new[] { "select", "segmented", "select", "provider-models" }, defaults.Fields.Select(field => field.Control));
                 Assert.Contains(defaults.Fields.Single(field => field.Key == Provider).Options!, o => o.Value == "claude");
                 Assert.Contains(defaults.Fields.Single(field => field.Key == Provider).Options!, o => o.Value == "dsh");
 
@@ -72,6 +73,75 @@ public sealed class AppSettingsHttpTests
         {
             dir.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task NewTrackModelChoicesSurviveRestartAndClearIndependentlyOfTheProvider()
+    {
+        var dir = Directory.CreateTempSubdirectory("perga-models-");
+        try
+        {
+            var choices = new[]
+            {
+                new { targetId = "local", provider = "codex", model = "first" },
+                new { targetId = "local", provider = "codex@work", model = "second" },
+                new { targetId = "remote", provider = "codex", model = """team/a'b"c\d#e""" }
+            };
+            await using (var host = new PergaHostTestCluster(dir.FullName))
+            {
+                var initial = await GetAsync(host);
+                Assert.Empty(initial.Values[Models].EnumerateArray());
+                using var response = await PatchAsync(host, initial.Rev, new() { [Models] = choices, [Provider] = "claude" });
+                var saved = await ReadSnapshotAsync(response);
+                Assert.Equal(saved.Rev, (await GetAsync(host)).Rev);
+                using var stale = await PatchAsync(host, initial.Rev, new() { [Models] = Array.Empty<object>() });
+                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            }
+
+            await using var restarted = new PergaHostTestCluster(dir.FullName);
+            var restored = await GetAsync(restarted);
+            Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(choices), restored.Values[Models]));
+            using var invalid = await PatchAsync(restarted, restored.Rev, new() { [Models] = choices.Append(choices[0]) });
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Equal(Models, (await ReadErrorAsync(invalid)).GetProperty("field").GetString());
+            using var remove = await PatchAsync(restarted, restored.Rev, new() { [Models] = choices[1..] });
+            var remaining = await ReadSnapshotAsync(remove);
+            Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(choices[1..]), remaining.Values[Models]));
+            using var clear = await PatchAsync(restarted, remaining.Rev, new() { [Models] = Array.Empty<object>() });
+            var cleared = await ReadSnapshotAsync(clear);
+            Assert.Empty(cleared.Values[Models].EnumerateArray());
+            Assert.Equal("claude", cleared.Values[Provider].GetString());
+            Assert.DoesNotContain("default_models", await File.ReadAllTextAsync(Path.Combine(dir.FullName, "settings.toml")));
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task ModelOrderAndTomlQuotingDoNotChangeTheSettingsRevisionOnReload()
+    {
+        await using var host = new PergaHostTestCluster();
+        var path = Path.Combine(host.DataDir, "settings.toml");
+        var choices = new[]
+        {
+            new { targetId = "local", provider = "codex", model = "team/a" },
+            new { targetId = "local", provider = "codex@work", model = "team/b" },
+            new { targetId = "remote", provider = "codex", model = "team/c" }
+        };
+        var reversed = choices.Reverse().ToArray();
+        var initial = await GetAsync(host);
+        using var patch = await PatchAsync(host, initial.Rev, new() { [Models] = reversed });
+        var saved = await ReadSnapshotAsync(patch);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(choices), saved.Values[Models]));
+        var canonical = await File.ReadAllTextAsync(path);
+        Assert.Contains($"default_models = '{JsonSerializer.Serialize(choices)}'", canonical);
+
+        // The old writer escaped the JSON in a TOML basic string and preserved edit order.
+        var escaped = JsonSerializer.Serialize(reversed).Replace("\"", "\\\"", StringComparison.Ordinal);
+        await WriteManualSettingsAsync(path, $"[planners]\ndefault_models = \"{escaped}\"\n");
+        Assert.Equal(saved.Rev, (await GetAsync(host)).Rev);
+        using var retry = await PatchAsync(host, saved.Rev, new() { [Models] = choices });
+        await ReadSnapshotAsync(retry);
+        Assert.Equal(canonical, await File.ReadAllTextAsync(path));
     }
 
     [Fact]
@@ -108,6 +178,8 @@ public sealed class AppSettingsHttpTests
     [InlineData(Provider, "unregistered-provider")]
     [InlineData(Provider, "CODEX")]
     [InlineData(Provider, "antigravity")]
+    [InlineData(Models, "[]")]
+    [InlineData(Models, null)]
     public async Task InvalidPatchReturnsAFieldErrorAndLeavesFileUntouched(string field, object? value)
     {
         await using var host = new PergaHostTestCluster();
@@ -138,19 +210,24 @@ public sealed class AppSettingsHttpTests
         Assert.Equal(field, (await ReadErrorAsync(response)).GetProperty("field").GetString());
     }
 
-    [Fact]
-    public async Task MalformedJsonStringReturnsAnInvalidArgumentForItsSetting()
+    [Theory]
+    [InlineData(Provider, "\"\\uD800\"")]
+    [InlineData(Models, """[{"targetId":"local","provider":"codex","model":"\uD800"}]""")]
+    [InlineData(Models, """[{"targetId":"local","provider":"codex","model":" "}]""")]
+    [InlineData(Models, """[{"provider":"codex","model":"x"}]""")]
+    [InlineData(Models, """[{"targetId":"local","provider":"codex","model":"x","extra":"y"}]""")]
+    public async Task MalformedSettingReturnsAnInvalidArgumentForItsSetting(string field, string value)
     {
         await using var host = new PergaHostTestCluster();
         var initial = await GetAsync(host);
-        var body = $$"""{"expectedRev":{{initial.Rev}},"patch":{"{{Provider}}":"\uD800"} }""";
+        var body = $$"""{"expectedRev":{{initial.Rev}},"patch":{"{{field}}":{{value}} } }""";
         using var response = await host.AuthenticatedClient.PatchAsync(Endpoint,
             new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var error = await ReadErrorAsync(response);
         Assert.Equal("invalid_argument", error.GetProperty("code").GetString());
-        Assert.Equal(Provider, error.GetProperty("field").GetString());
+        Assert.Equal(field, error.GetProperty("field").GetString());
         Assert.Equal(initial.Rev, (await GetAsync(host)).Rev);
         Assert.False(File.Exists(Path.Combine(host.DataDir, "settings.toml")));
     }
@@ -188,6 +265,7 @@ public sealed class AppSettingsHttpTests
     [Theory]
     [InlineData("[sessions\nidle_timeout_minutes = 30", "Line 1")]
     [InlineData("[sessions]\nidle_timeout_minutes = 400", Idle)]
+    [InlineData("[planners]\ndefault_models = \"[{}]\"", Models)]
     public async Task CorruptedFileRefusesReadsAndWritesUntilRepaired(string corrupt, string diagnostic)
     {
         await using var host = new PergaHostTestCluster();
@@ -213,18 +291,19 @@ public sealed class AppSettingsHttpTests
         Assert.NotEqual(initial.Rev, repaired.Rev);
     }
 
-    [Fact]
-    public async Task MalformedFileFailsHostStartup()
+    [Theory]
+    [InlineData("[broken", "Line 1")]
+    [InlineData("[planners]\ndefault_models = \"[{}]\"", Models)]
+    public async Task MalformedFileFailsHostStartup(string malformed, string diagnostic)
     {
         var dir = Directory.CreateTempSubdirectory("perga-settings-boot-");
         try
         {
             var path = Path.Combine(dir.FullName, "settings.toml");
-            const string malformed = "[broken";
             await WriteManualSettingsAsync(path, malformed);
             await using var factory = new IsolatedPergaHostFactory(dir.FullName);
             var error = Assert.Throws<AppSettingsLoadException>(() => factory.CreateClient());
-            Assert.Contains("Line 1", error.Message);
+            Assert.Contains(diagnostic, error.Message);
             Assert.Equal(malformed, await File.ReadAllTextAsync(path));
         }
         finally
@@ -255,8 +334,13 @@ public sealed class AppSettingsHttpTests
             options.DefaultModel = "gpt-5.4";
         });
         var initial = await GetAsync(host);
-        using var patch = await PatchAsync(host, initial.Rev, new() { [Provider] = "claude" });
-        await ReadSnapshotAsync(patch);
+        using var patch = await PatchAsync(host, initial.Rev, new()
+        {
+            [Provider] = "claude",
+            [Models] = new[] { new { targetId = "local", provider = "codex", model = "manual-only" } }
+        });
+        var settings = await ReadSnapshotAsync(patch);
+        Assert.Equal(new HostModelDefaultDto("codex", "gpt-5.4"), settings.HostDefaultModel);
 
         var kernel = host.Services.GetRequiredService<IPergaKernel>();
         var area = await kernel.CreateAreaAsync(new("Planner settings", DefaultCwd: host.DataDir));

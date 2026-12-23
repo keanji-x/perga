@@ -39,7 +39,9 @@ public sealed class AppSettingsRegistry
             new(IdleTimeout, Planners, "Session idle timeout", "Close idle session runtimes after this interval.",
                 "select", "integer", JsonSerializer.SerializeToElement((int)Math.Round(defaults.SessionIdleTimeout.TotalMinutes)), 5, 240, "min",
                 Array.AsReadOnly<SettingsFieldOptionDto>(
-                    [new("5", "5 min"), new("15", "15 min"), new("30", "30 min"), new("60", "1 hr"), new("120", "2 hr")]))
+                    [new("5", "5 min"), new("15", "15 min"), new("30", "30 min"), new("60", "1 hr"), new("120", "2 hr")])),
+            new(PlannerModelSettings.Key, Planners, "New Track models", "Default model for each target and provider.",
+                "provider-models", "array", JsonSerializer.SerializeToElement(Array.Empty<object>()), null, null, null, null)
         ]);
         _fieldsByKey = _fields.ToFrozenDictionary(field => field.Key, StringComparer.Ordinal);
     }
@@ -48,6 +50,9 @@ public sealed class AppSettingsRegistry
     {
         if (!_fieldsByKey.TryGetValue(key, out var field))
             throw new AppSettingValidationException(key, "Unknown setting.");
+
+        if (key == PlannerModelSettings.Key)
+            return PlannerModelSettings.Canonicalize(value);
 
         if (key == DefaultProvider)
         {
@@ -70,6 +75,8 @@ public sealed class AppSettingsRegistry
 
     internal object Validate(string key, JsonElement value) => Validate(key, value.ValueKind switch
     {
+        // Pass the JSON value through so a string containing an array cannot masquerade as a patch array.
+        _ when key == PlannerModelSettings.Key => value,
         JsonValueKind.String => ReadString(key, value),
         JsonValueKind.Number when value.TryGetInt64(out var number) => number,
         _ => null
@@ -87,10 +94,13 @@ public sealed class AppSettingsRegistry
     internal AppSettingsSnapshot Project(long rev, IReadOnlyDictionary<string, object> overrides)
     {
         var values = _fields.ToFrozenDictionary(field => field.Key,
-            field => overrides.TryGetValue(field.Key, out var value) ? JsonSerializer.SerializeToElement(value) : field.DefaultValue,
+            field => !overrides.TryGetValue(field.Key, out var value) ? field.DefaultValue
+                : field.Key == PlannerModelSettings.Key ? JsonSerializer.Deserialize<JsonElement>((string)value)
+                : JsonSerializer.SerializeToElement(value),
             StringComparer.Ordinal);
         return new(
-            new SettingsSnapshotDto(rev, Sections, _fields, values),
+            new SettingsSnapshotDto(rev, Sections, _fields, values, string.IsNullOrWhiteSpace(_defaults.DefaultModel) ? null
+                : new HostModelDefaultDto(SessionLaunchValidator.NormalizeProvider(_defaults.DefaultProvider), _defaults.DefaultModel)),
             overrides.TryGetValue(DefaultProvider, out var provider) ? (string)provider : _defaults.DefaultProvider,
             overrides.TryGetValue(AutoCompaction, out var percent) ? (long)percent / 100d : _defaults.AutoCompactionThreshold,
             overrides.TryGetValue(IdleTimeout, out var minutes) ? TimeSpan.FromMinutes((long)minutes) : _defaults.SessionIdleTimeout);

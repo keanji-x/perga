@@ -150,6 +150,6 @@ it('clears a named account and its model and permissions when changing execution
   }));
   act(() => result.current.store.update(area.id, { form: { cwd: '', message: '', executionTargetId: 'remote' } }));
   expect(result.current.session).toMatchObject({
-    provider: null, permissionMode: null, model: { model: null, reasoning_effort: null },
+    provider: null, permissionMode: null, model: null,
   });
 });

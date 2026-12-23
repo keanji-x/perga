@@ -775,6 +775,20 @@
     user-select: none;
   }
 
+  .modelChoice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .defaultMark {
+    flex: none;
+    color: var(--accent);
+    font-size: var(--type-companion-size);
+    white-space: nowrap;
+  }
+
   .pickerRow {
     display: flex;
     align-items: center;

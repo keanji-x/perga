@@ -28,6 +28,18 @@ export function useEscapeFocus(open: boolean, setOpen: (open: boolean) => void, 
     if (next !== open) cancelRestore();
     setOpen(next);
   };
+  const closeAndRestoreFocus = (closingPopup: Element | null) => {
+    cancelRestore();
+    setOpen(false);
+    pendingFrame.current = requestAnimationFrame(() => {
+      pendingFrame.current = null;
+      const active = document.activeElement;
+      if (active === null || active === document.body || active === document.documentElement
+        || host.current?.contains(active) || closingPopup?.contains(active)) {
+        host.current?.querySelector('button')?.focus();
+      }
+    });
+  };
   const onEscape = (event: KeyboardEvent<HTMLSpanElement>) => {
     if (event.key !== 'Escape') return;
     cancelRestore();
@@ -40,17 +52,9 @@ export function useEscapeFocus(open: boolean, setOpen: (open: boolean) => void, 
     // Escape can start on the trigger inside a host Dialog. That parent
     // dialog is outside the pill and must not expand our focus boundary.
     const closingPopup = popup?.contains(event.currentTarget) ? null : popup;
-    setOpen(false);
-    pendingFrame.current = requestAnimationFrame(() => {
-      pendingFrame.current = null;
-      const active = document.activeElement;
-      if (active === null || active === document.body || active === document.documentElement
-        || host.current?.contains(active) || closingPopup?.contains(active)) {
-        host.current?.querySelector('button')?.focus();
-      }
-    });
+    closeAndRestoreFocus(closingPopup);
   };
-  return { onEscape, onOpenChange };
+  return { onEscape, onOpenChange, closeAndRestoreFocus };
 }
 
 type SettingTone = 'neutral' | 'warning' | 'danger';

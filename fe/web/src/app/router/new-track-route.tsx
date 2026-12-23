@@ -6,10 +6,9 @@ import { useCallback,useEffect,useRef } from 'react';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { visibleAreas, type Area } from '../../../../core/domain/area.ts';
-import { availabilityOf,permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
+import { permissionModesForProvider } from '../../../../core/domain/agent-providers.ts';
 import { agentSessionDtoToConversation } from '../../../../core/domain/conversation.ts';
 import { ApiError,classifyFailure,NotSentError,refusedText,writeFailureOf } from '../../../../core/domain/failure-class.ts';
-import { providerAccount } from '../../../../core/domain/provider-presentation.ts';
 import { resolvePermissionControl } from '../../../../core/domain/planner-permission-mode.ts';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
 import {
@@ -23,12 +22,9 @@ import { ComposerAttachmentStrip } from '../../ui/composer-attachments/public.ts
 import { ErrorBox } from '../../ui/error-box/public.tsx';
 import { useCompactViewport } from '../../ui/viewport/public.ts';
 import { useConversationCommands } from '../conversations/public.tsx';
-import { agentProvidersQueryOptions } from '../providers/agent-providers.ts';
-import { appSettingsQueryOptions } from '../providers/app-settings.ts';
 import { createDirectoryLister } from '../providers/directory.ts';
 import { useDraftFileMentionSearch } from '../providers/file-mention-search.ts';
 import { mintIdempotencyKey } from '../providers/idempotency-key.ts';
-import { useManagedProviderCatalogs } from '../providers/managed-providers.ts';
 import { useAreaMentionTrigger } from '../providers/mentions.ts';
 import { executionTargetsQueryOptions, useCreateExecutionTarget } from '../providers/execution-target-queries.ts';
 import { runOperation } from '../providers/query-operation.ts';
@@ -37,6 +33,7 @@ import { useWorkspace, type Workspace } from '../providers/workspace-queries.ts'
 import { useDraftBackOwner } from './draft-back-owner.tsx';
 import { useDocumentTitle } from './document-title.ts';
 import { isNewTrackPath, routeParamFromPath, useGo, useRouteParam } from './navigation.ts';
+import { useNewTrackModels } from './new-track-models.tsx';
 import { useNewTrackSession,type NewTrackSession,type TrackCreationRequest } from './new-track-drafts.tsx';
 
 type RouteProps = { transport: ApiTransportPort; unauthorized: UnauthorizedChannel; memoryEnabled?: boolean };
@@ -76,11 +73,9 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     (nextTargetId: string) => createDirectoryLister(transport, unauthorized, nextTargetId),
     [transport, unauthorized],
   );
-  /* Availability has one cache owner; the managed response supplies only static creation capability.
-     The server admits each submitted shape and renders any refusal through the existing error flow. */
-  const availability = useQuery(agentProvidersQueryOptions(transport, unauthorized, targetId));
-  const settings = useQuery(appSettingsQueryOptions(transport, unauthorized));
-  const { providers, catalogs } = useManagedProviderCatalogs(transport, unauthorized, targetId);
+  const targetLabel = executionTargetsQuery.data?.find(target => target.id === targetId)?.label ?? targetId;
+  const models = useNewTrackModels(transport, unauthorized, targetId, targetLabel, session);
+  const { provider, providers } = models;
   const optionCwd = session.form?.cwd ?? session.area.defaultCwd ?? '';
   const workspaceOptionsQuery = useQuery({
     queryKey: queryKeys.trackWorkspaceOptions(areaId, targetId, optionCwd),
@@ -103,10 +98,6 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
   const mentionTrigger = useAreaMentionTrigger(transport, unauthorized, areaId, null,
     memoryEnabled ? areaId : false, fileSearch);
 
-  const savedProvider = settings.isSuccess ? settings.data.values['planners.default_provider'] : undefined;
-  const defaultProvider = typeof savedProvider === 'string' && availabilityOf(availability.data, savedProvider)?.status === 'ready'
-    ? savedProvider : availability.data?.find((entry) => entry.status === 'ready' && providerAccount(entry.provider).account === null)?.provider ?? 'codex';
-  const provider = session.request?.body.provider ?? session.provider ?? defaultProvider;
   const available = workspace.areasError === null && !workspace.areasLoading
     && area !== undefined;
   const liveRef = useRef(true);
@@ -139,18 +130,21 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     const current = store.get(areaId);
     // A conflicting key or a reloaded image draft requires an explicit new Track.
     if (current === null || current.creating || !available || current.createdTrackId !== null
-      || current.canRetryAsNewTrack) return;
+      || current.canRetryAsNewTrack || models.blocked) return;
+    if (!current.request && (draft.executionTargetId ?? session.area.executionTargetId ?? 'local') !== targetId) return;
+    const selection = current.model ?? models.selection;
     const hadUnconfirmedRequest = current.request !== null;
     const attemptKey = current.key;
     const body = {
       areaId: areaId,
       provider: current.provider ?? provider,
       ...(current.permissionMode === null ? {} : { permissionMode: current.permissionMode }),
-      ...(current.model.model === null ? {} : { model: current.model.model }),
-      ...(current.model.reasoning_effort === null ? {} : { reasoningEffort: current.model.reasoning_effort }),
+      ...(selection.model === null ? {} : { model: selection.model }),
+      ...(selection.reasoning_effort === null ? {} : { reasoningEffort: selection.reasoning_effort }),
       ...(draft.cwd === undefined ? {} : { cwd: draft.cwd }),
       ...(draft.workspaceOptionId === undefined ? {} : { cwd: draft.cwd ?? '', workspaceOptionId: draft.workspaceOptionId }),
-      ...(draft.executionTargetId === undefined ? {} : { executionTargetId: draft.executionTargetId }),
+      // Keep the resolved model on its target even if the Area changed while editing.
+      executionTargetId: targetId,
       ...(isBlankForKernel(draft.message) ? {} : { prompt: draft.message }),
     } satisfies NewTrackBody;
     const files = (current.attachments ?? []).flatMap(({ file }) => file === undefined ? [] : [file]);
@@ -213,12 +207,12 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
     areas={visibleAreas(workspace.areas)}
     onSelectArea={(nextAreaId) => go({ name: 'new-track', areaId: nextAreaId })}
     workspaceOptions={{ cwd: optionCwd, targetId, result: workspaceOptions }}
-    readNotice={workspace.areasLoading ? <Banner status="info" role="status" title="Loading Area…"
+    readNotice={<>{workspace.areasLoading ? <Banner status="info" role="status" title="Loading Area…"
       description="You can keep writing. Create track will be available when loading finishes." />
       : workspaceOptionsQuery.isError && session.request === null
         ? <ErrorBox message={readErrorText(workspaceOptionsQuery.error, 'Workspace options could not be loaded.')}
           onRetry={() => { void workspaceOptionsQuery.refetch(); }} />
-        : undefined}
+        : null}{models.notice}</>}
     mentionTrigger={mentionTrigger}
     allowEmptyText={attachments.items.length > 0}
     onFiles={configurationLocked ? undefined : attachments.attach}
@@ -234,23 +228,24 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
         />
       )}
       <ModelPill
-        groups={(providers.data ?? []).map((entry, index) => ({
-          provider: entry.availability.provider,
-          catalog: catalogs[index],
-          availability: availabilityOf(availability.data, entry.availability.provider),
-          acceptsUnavailableBlankTrack: entry.accepts_unavailable_blank_track,
-        }))}
+        groups={models.groups}
         provider={provider}
         effortControl={compactViewport ? 'in-menu' : 'separate'}
-        selection={session.model}
+        selection={models.selection}
         /* The pick is the Planner's provider too (#1810); a pick never carries another provider's effort. */
-        onChange={(model, provider) => { store.update(areaId, { provider, model }); }}
+        onChange={(model, nextProvider) => {
+          // Entering an account through its marked row follows that account's preference.
+          // Browsing tabs changes nothing. A concrete pick in the current account stays explicit.
+          const inherit = provider !== nextProvider && model.model !== null
+            && models.groups.find(group => group.provider === nextProvider)?.newTrackDefault?.model === model.model;
+          store.update(areaId, { provider: nextProvider, model: inherit ? null : model });
+        }}
         isDisabled={configurationLocked}
       />
     </>}
     initialDraft={session.form ?? undefined}
     onDraftChange={saveForm}
-    submitBlocked={!available || createdTrackId !== null || session.canRetryAsNewTrack}
+    submitBlocked={models.blocked || !available || createdTrackId !== null || session.canRetryAsNewTrack}
     locked={session.request !== null}
     submitting={session.creating}
     error={areaFailure ?? session.error ?? (createdTrackId !== null ? 'Your track was created while you were away.' : null)}

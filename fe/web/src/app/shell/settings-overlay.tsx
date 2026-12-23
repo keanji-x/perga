@@ -27,6 +27,7 @@ import { useCompactViewport } from '../../ui/viewport/public.ts';
 import { agentProvidersQueryOptions,useAgentProvidersRecheck } from '../providers/agent-providers.ts';
 import { appSettingsQueryOptions, usePatchAppSettings } from '../providers/app-settings.ts';
 import type { Area } from '../../../../core/domain/area.ts';
+import { executionTargetsQueryOptions } from '../providers/execution-target-queries.ts';
 import { managedProvidersQueryOptions } from '../providers/managed-providers.ts';
 import { queryKeys } from '../providers/query-keys.ts';
 import { runOperation } from '../providers/query-operation.ts';
@@ -210,19 +211,22 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
 function PergaPlannersPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   const settings = useQuery(appSettingsQueryOptions(transport, unauthorized));
   const patchSettings = usePatchAppSettings(transport, unauthorized);
-  const providers = useQuery(managedProvidersQueryOptions(transport, unauthorized));
-  const availability = useQuery(agentProvidersQueryOptions(transport, unauthorized));
+  const [targetId, setTargetId] = useState('local');
+  const targets = useQuery(executionTargetsQueryOptions(transport, unauthorized));
+  const providers = useQuery(managedProvidersQueryOptions(transport, unauthorized, targetId));
+  const availability = useQuery(agentProvidersQueryOptions(transport, unauthorized, targetId));
   const missing = availability.data?.find((entry) => providers.data !== undefined
     && !providers.data.some(({ availability: managed }) => managed.provider === entry.provider));
   const joined = availability.data === undefined || providers.data === undefined || missing !== undefined
-    ? undefined : availability.data.map((entry) => ({
-      availability: entry,
-      accepts_unavailable_blank_track: providers.data.find(({ availability: managed }) => managed.provider === entry.provider)!.accepts_unavailable_blank_track,
-    }));
+    ? undefined : availability.data.map((entry) => {
+      const managed = providers.data.find(candidate => candidate.availability.provider === entry.provider)!;
+      return { availability: entry, catalog: managed.catalog, accepts_unavailable_blank_track: managed.accepts_unavailable_blank_track };
+    });
   const loadError = availability.error ?? providers.error;
-  const recheck = useAgentProvidersRecheck(transport, unauthorized);
+  const recheck = useAgentProvidersRecheck(transport, unauthorized, targetId);
   return (
     <PlannersPane
+      target={{ id: targetId, options: targets.data ?? [], onChange: setTargetId }}
       settings={{
         snapshot: settings.data,
         loadError: settings.isError ? readErrorText(settings.error, 'Could not load planner defaults.') : null,

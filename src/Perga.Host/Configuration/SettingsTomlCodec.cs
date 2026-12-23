@@ -168,6 +168,10 @@ internal static partial class SettingsTomlCodec
 
     private static string Quote(string value)
     {
+        // A TOML literal string preserves embedded double quotes and backslashes as-is.
+        if (value.Contains('"') && !value.Contains('\'') && !value.Any(IsForbiddenControl))
+            return $"'{value}'";
+
         var result = new StringBuilder().Append('"');
         foreach (var ch in value)
         {

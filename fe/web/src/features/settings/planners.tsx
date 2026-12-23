@@ -2,8 +2,10 @@ import { Button, IconButton } from '../../ui/button/public.tsx';
 import { EllipsizedText } from '../../ui/typography/public.tsx';
 import { Tooltip } from '../../ui/tooltip/public.tsx';
 
-import type { SettingsSnapshotDto } from '../../../../core/api/generated/wire.ts';
-import type { AgentProvider } from '../../../../core/api/schemas.ts';
+import { Selector } from '../../ui/select/public.tsx';
+import type { ExecutionTargetDto } from '../../../../core/domain/area.ts';
+import { launchCatalog, plannerModels } from '../../../../core/domain/planner-models.ts';
+import type { AgentProvider, PlannerModel, SettingsSnapshot } from '../../../../core/api/schemas.ts';
 import {
   unavailableCreationNote, type ProviderAvailability, type ManagedProviderAvailability, type AuthenticationRetryResponse,
 } from '../../../../core/domain/agent-providers.ts';
@@ -16,6 +18,7 @@ import styles from './settings.module.css';
 
 export type PlannersPaneProps = Readonly<{
   settings?: PlannerDefaultsProps;
+  target?: Readonly<{ id: string; options: readonly ExecutionTargetDto[]; onChange: (id: string) => void }>;
   /** `undefined` means "still checking" — never render a guessed status. */
   providers: readonly PlannerProvider[] | undefined;
   loadError: string | null;
@@ -37,11 +40,11 @@ export type PlannersPaneProps = Readonly<{
 }>;
 
 type PlannerDefaultsProps = Readonly<{
-  snapshot: SettingsSnapshotDto | undefined;
+  snapshot: SettingsSnapshot | undefined;
   loadError: string | null;
   saveError: string | null;
   saving: boolean;
-  onChange: (key: string, value: string | number) => void;
+  onChange: (key: string, value: string | number | PlannerModel[]) => void;
   onRetry: () => void;
 }>;
 
@@ -62,6 +65,7 @@ function PlannerDefaults({ snapshot, loadError, saveError, saving, onChange, onR
 /** Availability and the one required capability consumed by Settings. */
 type PlannerProvider = Readonly<{
   availability: ProviderAvailability;
+  catalog?: ManagedProviderAvailability['catalog'];
   accepts_unavailable_blank_track: ManagedProviderAvailability['accepts_unavailable_blank_track'];
 }>;
 
@@ -88,56 +92,94 @@ function oldestCheck(providers: readonly ProviderAvailability[]): number | null 
     (oldest, entry) => oldest === null || entry.checked_at_ms < oldest ? entry.checked_at_ms : oldest, null);
 }
 
+function modelControl(entry: ProviderAvailability, catalog: PlannerProvider['catalog'],
+  settings: PlannerDefaultsProps | undefined, defaults: ReturnType<typeof plannerModels>) {
+  if (!settings || !defaults) return null;
+  const saved = defaults.get(entry.provider);
+  const launch = launchCatalog(settings.snapshot, entry.provider, catalog ?? null);
+  const models = entry.status === 'ready' && launch?.source === 'live' ? launch.models : [];
+  if (!models.length && saved === null) return null;
+
+  const { label } = providerPresentation(entry.provider);
+  const follow = launch?.default_source === 'host' ? `Host default · ${launch.default.model}` : `Follow ${label}`;
+  const options = [{ value: '', label: follow }];
+  for (const model of models) {
+    const duplicate = models.some(other => other.display_name === model.display_name && other.model !== model.model);
+    options.push({ value: model.model, label: duplicate ? `${model.display_name} · ${model.model}` : model.display_name });
+  }
+  if (saved && !models.some(model => model.model === saved))
+    options.push({ value: saved, label: `${saved} · ${models.length ? 'Unavailable' : 'Unverified'}` });
+
+  return <span className={styles.selectorSlot}>
+    <Selector label={`${label} default model`} width="100%" value={saved ?? ''} options={options}
+      isDisabled={settings.saving || settings.loadError !== null}
+      onChange={value => {
+        if ((value || null) === saved) return;
+        const change = defaults.change(entry.provider, value || null);
+        settings.onChange(change.key, change.value);
+      }} />
+  </span>;
+}
+
 export function PlannersPane({
-  settings, providers, loadError, onRetryLoad, onRecheck, rechecking, recheckError, authenticationRecovery,
+  settings, target, providers, loadError, onRetryLoad, onRecheck, rechecking, recheckError, authenticationRecovery,
 }: PlannersPaneProps) {
+  const defaults = plannerModels(settings?.snapshot, target?.id ?? 'local');
+  const chooseTarget = defaults && target && target.options.length > 1;
   const checkedAt = providers === undefined ? null : oldestCheck(providers.map(({ availability }) => availability));
   return (
     <SettingsPane category="planners">
       {settings !== undefined && <PlannerDefaults {...settings} />}
-      {loadError !== null && <ErrorBox message={loadError} onRetry={onRetryLoad} />}
-      {providers === undefined
-        ? loadError === null && <p className={styles.lede}>Checking providers…</p>
-        : (
-          <SettingsSection title="Providers" busy={rechecking}
-            headingAction={<Tooltip content="Recheck planners" placement="above">
-              <IconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
-                busy={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
-            </Tooltip>}
-            meta={checkedAt !== null && <span className={styles.checkTime}>
-              Last checked at {new Date(checkedAt).toLocaleTimeString()}
-            </span>}>
-            <SettingsList>
-              {providers.map(({ availability: entry, accepts_unavailable_blank_track }) => {
-                const notice = entry.authentication_notice;
-                const detail = describe({ availability: entry, accepts_unavailable_blank_track });
-                const recovery = authenticationRecovery?.provider === entry.provider && notice?.kind === 'sign_in_required'
-                  ? <Button label="Retry queued messages after server sign-in" variant="secondary" size="sm"
-                    busy={authenticationRecovery.pending} onClick={() => authenticationRecovery.onRetry(notice.revision)}>
-                    Retry after server sign-in
-                  </Button>
-                  : null;
-                const { label, icon } = providerPresentation(entry.provider);
-                const auth = entry.authentication_method === null ? null : `Authentication: ${entry.authentication_method}`;
-                const description = [detail, entry.version, auth].filter(Boolean).join(' · ');
-                return (
-                  <SettingRow
-                    key={entry.provider}
-                    title={<span className={styles.providerHeadline}>
-                      <span className={styles.providerName}>{label}</span>
-                      <SettingStatus {...STATUS_META[entry.status]} />
-                    </span>}
-                    description={description === '' ? undefined : <EllipsizedText
-                      className={detail === null ? styles.machineValue : undefined} tabIndex={0}>{description}</EllipsizedText>}
-                    startContent={<span className={styles.providerIcon}><Icon name={icon ?? 'agent'} /></span>}
-                    stackControlOnMobile={recovery !== null}
-                    control={recovery}
-                  />
-                );
-              })}
-            </SettingsList>
-          </SettingsSection>
-        )}
+      <SettingsSection title="Providers" busy={rechecking}
+        headingAction={providers !== undefined && <Tooltip content="Recheck planners" placement="above">
+          <IconButton className={styles.recheckButton} label="Recheck planners" variant="ghost" size="sm"
+            busy={rechecking} icon={<Icon name="refresh" size="sm" />} onClick={onRecheck} />
+        </Tooltip>}
+        meta={checkedAt !== null && <span className={styles.checkTime}>
+          Last checked at {new Date(checkedAt).toLocaleTimeString()}
+        </span>}>
+        {loadError !== null && <ErrorBox message={loadError} onRetry={onRetryLoad} />}
+        {providers === undefined && loadError === null && <p className={styles.lede}>Checking providers…</p>}
+        {defaults && !chooseTarget && providers && providers.length > 0 &&
+          <p className={styles.lede}>Choose a default model for each provider on new Tracks.</p>}
+        {(chooseTarget || (providers && providers.length > 0)) && <SettingsList>
+          {chooseTarget && (
+            <SettingRow title="New Track models" description="Choose an execution target to edit its defaults."
+              control={<span className={styles.selectorSlot}>
+                <Selector label="Execution target" width="100%" value={target.id} onChange={target.onChange}
+                  options={target.options.map(option => ({ value: option.id, label: option.label }))} />
+              </span>} />
+          )}
+          {providers?.map(({ availability: entry, accepts_unavailable_blank_track, catalog }) => {
+            const notice = entry.authentication_notice;
+            const detail = describe({ availability: entry, accepts_unavailable_blank_track });
+            const recovery = authenticationRecovery?.provider === entry.provider && notice?.kind === 'sign_in_required'
+              ? <Button label="Retry queued messages after server sign-in" variant="secondary" size="sm"
+                busy={authenticationRecovery.pending} onClick={() => authenticationRecovery.onRetry(notice.revision)}>
+                Retry after server sign-in
+              </Button>
+              : null;
+            const { label, icon } = providerPresentation(entry.provider);
+            const control = recovery ?? modelControl(entry, catalog, settings, defaults);
+            const auth = entry.authentication_method === null ? null : `Authentication: ${entry.authentication_method}`;
+            const description = [detail, entry.version, auth].filter(Boolean).join(' · ');
+            return (
+              <SettingRow
+                key={entry.provider}
+                title={<span className={styles.providerHeadline}>
+                  <span className={styles.providerName}>{label}</span>
+                  <SettingStatus {...STATUS_META[entry.status]} />
+                </span>}
+                description={description === '' ? undefined : <EllipsizedText
+                  className={detail === null ? styles.machineValue : undefined} tabIndex={0}>{description}</EllipsizedText>}
+                startContent={<span className={styles.providerIcon}><Icon name={icon ?? 'agent'} /></span>}
+                stackControlOnMobile={control !== null}
+                control={control}
+              />
+            );
+          })}
+        </SettingsList>}
+      </SettingsSection>
       {authenticationRecovery?.error !== null && authenticationRecovery?.error !== undefined
         && <p className={styles.error} role="alert">{authenticationRecovery.error}</p>}
       {authenticationRecovery?.notices.map((notice) => <ErrorBox key={notice.card_id}
