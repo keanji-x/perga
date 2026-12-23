@@ -3,6 +3,7 @@ import ctypes
 import json
 from pathlib import Path
 import re
+import sqlite3
 import sys
 from types import SimpleNamespace
 
@@ -41,9 +42,9 @@ def main():
         try:
             reply = submit(ctl, sys.argv[2], json.loads(line))
         except (LaunchFailed, LaunchUnconfirmed) as exc:
-            reply = {'error': exc.message}
-        except (DeployError, OSError, ValueError):
-            reply = {'error': 'The deployment controller declined the update.'}
+            reply = {'error': exc.code}
+        except (DeployError, OSError, ValueError, sqlite3.Error):
+            reply = {'error': 'declined'}
         print(json.dumps(reply), flush=True)
 
 

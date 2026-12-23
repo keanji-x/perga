@@ -25,9 +25,18 @@ class ReleaseHandoffTests(unittest.TestCase):
         # Stand in for unshare and the Host. The real entrypoint must create the pipes.
         (self.root / 'bin/perga-overlayfs-launch.py').write_text("""
 import os, json, sys
+from pathlib import Path
 read, write = map(int, sys.argv[sys.argv.index('--host-pipes')+1:][:2])
 with os.fdopen(read) as reader, os.fdopen(write, 'w') as writer:
-    for request in json.load(sys.stdin):
+    requests = json.load(sys.stdin)
+    # A transient SQLite read failure must not break the next request.
+    db = Path(__file__).parents[1] / 'data/perga.db'
+    backup = db.rename(db.with_suffix('.saved'))
+    db.write_bytes(b'invalid SQLite header')
+    print(json.dumps(requests[-1]), file=writer, flush=True)
+    assert json.loads(reader.readline()) == {'error': 'declined'}
+    backup.replace(db)
+    for request in requests:
         print(json.dumps(request), file=writer, flush=True)
         print(reader.readline().strip())
 """)
@@ -103,3 +112,30 @@ with os.fdopen(read) as reader, os.fdopen(write, 'w') as writer:
             with self.subTest(state=state), self.assertRaisesRegex(deploy.ctl.DeployError, 'reservation'):
                 self.ctl.apply(self.harness.args(job_id='job'))
             self.assertEqual(self.ctl.status()['upgrade-state'], state)
+
+    def test_bad_previous_receipt_cannot_strand_a_new_reservation(self):
+        args = deploy.ctl.parser().parse_args(['upgrade', '--from-tarball', 'unused'])
+        result = self.root / 'runtime/upgrade-result.json'
+        for malformed in ('{', '[]', 'null'):
+            result.write_text(malformed)
+            with self.subTest(receipt=malformed), patch.object(deploy.systemd_module, 'run_command') as run:
+                with self.assertRaises(deploy.ctl.DeployError):
+                    deploy.systemd_module.launch_detached(self.ctl, args)
+                run.assert_not_called()
+                self.assertFalse((self.root / 'runtime/upgrade-state.json').exists())
+                self.assertEqual(result.read_text(), malformed)
+
+    def test_interrupted_tool_refresh_does_not_enable_pipes_before_the_worker(self):
+        entry = self.root / 'bin/perga_host.py'
+        entry.write_text('# older launcher')
+        replace = deploy.systemd_module.replace_file
+
+        def interrupted(path, content, mode):
+            if path.name == 'perga_ctl.py':
+                raise OSError('interrupted refresh')
+            replace(path, content, mode)
+
+        with patch.object(deploy.systemd_module, 'replace_file', side_effect=interrupted):
+            with self.assertRaisesRegex(OSError, 'interrupted refresh'):
+                self.ctl.configure_services(self.harness.args())
+        self.assertEqual(entry.read_text(), '# older launcher')

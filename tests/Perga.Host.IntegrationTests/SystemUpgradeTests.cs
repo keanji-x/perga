@@ -617,6 +617,7 @@ public sealed class SystemUpgradeTests
             {
                 using var unconfirmed = await client.PostAsJsonAsync(route, new { tag });
                 Assert.Equal(HttpStatusCode.Conflict, unconfirmed.StatusCode);
+                Assert.Equal("precondition_failed", (await unconfirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
                 Assert.Empty(output.ToString());
             }
             using var accepted = await client.PostAsJsonAsync(route, new { tag, restartTermBridge = confirm });
@@ -650,11 +651,35 @@ public sealed class SystemUpgradeTests
     }
 
     [Fact]
+    public async Task OverlaySubmissionDistinguishesCancelledAndUnconfirmedLaunches()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var root = CreateManagedRelease();
+        using var channel = new OverlayReleaseChannel(true, new StringReader(
+            "{\"error\":\"launch_failed\"}\n{\"error\":\"launch_unconfirmed\"}\n"), new StringWriter());
+        try
+        {
+            var github = new ReleaseClient { Checksum = new string('a', 64) };
+            await using var host = ReleaseHost(github, root, channel: channel);
+            var request = new { tag = "v1.2.0", restartTermBridge = true };
+            const string route = "/api/v1/system/updates/apply";
+            using var failed = await host.AuthenticatedClient.PostAsJsonAsync(route, request);
+            Assert.Equal(HttpStatusCode.Conflict, failed.StatusCode);
+            Assert.Contains("current version is still running", await failed.Content.ReadAsStringAsync());
+            using var unknown = await host.AuthenticatedClient.PostAsJsonAsync(route, request);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, unknown.StatusCode);
+            Assert.Contains("upgrade_status_unknown", await unknown.Content.ReadAsStringAsync());
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task LostLauncherReplyCannotBeReused()
     {
         using var output = new StringWriter();
         using var channel = new OverlayReleaseChannel(true, new StringReader(""), output);
         await Assert.ThrowsAsync<UpgradeStatusUnknownException>(() => channel.SubmitAsync("v1", new string('a', 64), true, default));
+        Assert.Contains("stopped responding", channel.UnavailableReason);
         await Assert.ThrowsAsync<KernelException>(() => channel.SubmitAsync("v2", new string('b', 64), false, default));
         Assert.DoesNotContain("v2", output.ToString());
     }

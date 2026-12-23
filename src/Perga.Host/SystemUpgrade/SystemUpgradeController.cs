@@ -19,6 +19,20 @@ public interface IUpgradeProcessRunner
     Task<string> RunAsync(IReadOnlyList<string> arguments, CancellationToken ct);
 }
 
+internal sealed class UpgradeStatusUnknownException() : Exception("Could not confirm the update status.");
+
+internal static class UpgradeFailures
+{
+    internal const string LaunchFailed = "The update service could not start. Your current version is still running.";
+
+    internal static Exception FromCode(string? code) => code switch
+    {
+        "launch_failed" => KernelException.Conflict(LaunchFailed),
+        "launch_unconfirmed" => new UpgradeStatusUnknownException(),
+        _ => KernelException.Conflict("The deployment controller declined the update.")
+    };
+}
+
 public sealed class UpgradeProcessRunner : IUpgradeProcessRunner
 {
     internal static readonly string[] EnvironmentKeys = ["HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL",
@@ -60,11 +74,11 @@ public sealed class UpgradeProcessRunner : IUpgradeProcessRunner
             {
                 using var json = JsonDocument.Parse(error);
                 if (json.RootElement.ValueKind == JsonValueKind.Object &&
-                    json.RootElement.TryGetProperty("error", out var value) && value.ValueKind == JsonValueKind.String)
+                    json.RootElement.TryGetProperty("code", out var value) && value.ValueKind == JsonValueKind.String)
                     reason = value.GetString();
             }
             catch (JsonException) { }
-            throw OverlayReleaseChannel.DeploymentError(reason);
+            throw UpgradeFailures.FromCode(reason);
         }
         return output;
     }

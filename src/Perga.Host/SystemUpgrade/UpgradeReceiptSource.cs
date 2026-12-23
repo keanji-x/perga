@@ -24,7 +24,7 @@ public sealed class UpgradeReceiptSource(PergaHostOptions options) : ISystemUpgr
         Error = receipt.Error switch
         {
             null => null,
-            OverlayReleaseChannel.LaunchFailed => OverlayReleaseChannel.LaunchFailed,
+            UpgradeFailures.LaunchFailed => UpgradeFailures.LaunchFailed,
             _ => "Check the deployment log for details."
         },
         RollbackError = receipt.RollbackError is null ? null : "Automatic recovery failed."

@@ -282,6 +282,18 @@ class Harness(unittest.TestCase):
         self.assertTrue((root / 'host/Perga.Host').exists())
         self.assertTrue(adopted.current()[1]['releaseId'].startswith('adopted-'))
 
+    def test_adopt_preserves_flat_host_release_pipe_support(self):
+        import shutil
+        root = self.base / 'flat'
+        shutil.copytree(self.old, root)
+        (root / 'data').mkdir()
+        (root / 'host/Perga.Host').rename(root / 'Perga.Host')
+        (root / 'host').rmdir()
+        (root / 'overlay-release-v1').touch()
+        adopted = ctl.Controller(root, 'demo', systemctl=self.systemctl)
+        adopted.adopt(self.args())
+        self.assertTrue((adopted.current()[0] / 'host/overlay-release-v1').is_file())
+
     def test_adopt_rejects_live_service(self):
         root = self.base / 'live-flat'
         (root / 'data').mkdir(parents=True)

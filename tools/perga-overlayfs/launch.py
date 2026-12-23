@@ -239,8 +239,10 @@ def supervise_namespace(args, workspace_root, storage, lock_fd):
     signal.signal(signal.SIGINT, forward)
     try:
         while True:
-            exited, status = os.waitpid(pid, os.WNOHANG)
-            if exited:
+            # The managed entry point may also have left a release submitter.
+            # Reap it on an early exit without stopping the Host.
+            exited, status = os.waitpid(-1, os.WNOHANG)
+            if exited == pid:
                 break
             if deadline is not None and time.monotonic() >= deadline:
                 try:

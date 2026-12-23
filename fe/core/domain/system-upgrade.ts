@@ -25,8 +25,12 @@ export function applySystemReleaseOperation(request: SystemReleaseApplyRequest):
   };
 }
 
-const applyFailures: FailureTable<WriteFailure> = Object.freeze({
-  rules: Object.freeze([Object.freeze({ status: Object.freeze([400, 403, 409]), is: 'refused' as const })]),
+export type UpdateFailure = WriteFailure | 'stale';
+const applyFailures: FailureTable<UpdateFailure> = Object.freeze({
+  rules: Object.freeze([
+    Object.freeze({ status: Object.freeze([409]), code: 'precondition_failed', is: 'stale' as const }),
+    Object.freeze({ status: Object.freeze([400, 403, 409]), is: 'refused' as const }),
+  ]),
   unauthorized: 'refused',
   otherwise: 'unknown',
 });

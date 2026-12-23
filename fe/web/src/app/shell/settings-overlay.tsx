@@ -9,7 +9,7 @@ import type { SystemReleaseCheckResponse } from '../../../../core/api/perga-v1.t
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { probeFailureText, readErrorText } from '../../../../core/domain/read-failure.ts';
-import { applySystemReleaseOperation, checkSystemReleaseOperation, readUpdateFailure, systemInfoOperation } from '../../../../core/domain/system-upgrade.ts';
+import { applySystemReleaseOperation, checkSystemReleaseOperation, readUpdateFailure, systemInfoOperation, type UpdateFailure } from '../../../../core/domain/system-upgrade.ts';
 import { OwnerSetupForm } from '../../features/auth/login-page/setup.tsx';
 import { AccountPane } from '../../features/settings/account.tsx';
 import { SETTINGS_SECTIONS, settingsSection, type SettingsSection } from '../../features/settings/navigation.tsx';
@@ -133,7 +133,7 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
   const [pending, setPending] = useState<'check' | 'apply' | null>(null);
   const [result, setResult] = useState<SystemReleaseCheckResponse | null>(null);
   const [queued, setQueued] = useState<QueuedUpdate | null>(null);
-  const [applyFailure, setApplyFailure] = useState<'refused' | 'unknown' | null>(null);
+  const [applyFailure, setApplyFailure] = useState<UpdateFailure | null>(null);
   const uncertain = applyFailure === 'unknown';
   const [error, setError] = useState<string | null>(null);
 
@@ -164,14 +164,15 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
     try {
       if (uncertain) {
         const revision = store?.revision();
-        const info = await runOperation(transport, systemInfoOperation(), unauthorized);
+        const info = await runOperation(transport, { ...systemInfoOperation(), timeoutMs: 10_000 }, unauthorized);
         store?.acceptInfo(info, revision);
-        setApplyFailure(null);
-        setResult(null);
+        // A quiet instance or an older receipt does not resolve a lost acknowledgement.
+        if (!info.upgradeProgress && !info.draining && info.releaseId !== result?.latestTag)
+          setError('No active update is visible. Check again later or ask your administrator to check the deployment.');
         return;
       }
-      setApplyFailure(null);
       setResult(await runOperation(transport, checkSystemReleaseOperation(), unauthorized));
+      setApplyFailure(null);
     } catch (failure) {
       setError(uncertain ? 'Could not check update status. Ask your administrator to check the deployment.' : probeFailureText(failure, {
         answered: 'Could not check GitHub Releases.', unfinished: 'Could not complete the release check.',
@@ -191,7 +192,7 @@ function AboutPaneHost({ transport, unauthorized }: SettingsOverlayProps) {
     } catch (failure) {
       const outcome = readUpdateFailure(failure);
       setApplyFailure(outcome.is);
-      setError(outcome.text);
+      setError(outcome.is === 'stale' ? null : outcome.text);
     } finally {
       void queryClient.invalidateQueries({ queryKey: queryKeys.systemInfo() });
       setPending(null);

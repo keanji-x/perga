@@ -260,7 +260,7 @@ ctl=tools/perga-deploy/perga-ctl
 "$ctl" --root "$root" --name "$name" upgrade --wait --from-tarball "$archive"
 "$ctl" --root "$root" --name "$name" configure-services
 systemctl --user restart "$name.service"
-"```
+```
 
 Check that each step succeeds before proceeding. If the bridge binary also
 changes, review the impact on terminals and explicitly allow the restart with

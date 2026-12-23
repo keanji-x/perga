@@ -270,10 +270,37 @@ describe('Settings About release updates', () => {
     const check = await screen.findByRole('button', { name: 'Check status' });
     expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
     await userEvent.click(check);
-    expect(await screen.findByRole('button', { name: 'Check for updates' })).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain('No active update');
+    expect(screen.getByRole('button', { name: 'Check status' })).toBeTruthy();
     expect(status.mock.calls).toEqual([['GET']]);
     expect(apply).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Pull & update' })).toBeNull();
+  });
+
+  it('requires a fresh check when the release now needs restart consent', async () => {
+    let checks = 0;
+    const apply = vi.fn();
+    renderApp('/settings/about', {
+      async send(request) {
+        if (request.path === '/api/v1/system/updates/check') {
+          checks++;
+          return { status: 200, statusText: 'OK', body: { ...release, restartTermBridge: checks > 1 } };
+        }
+        if (request.path === '/api/v1/system/updates/apply') {
+          apply();
+          return { status: 409, statusText: 'Conflict', body: { code: 'precondition_failed', error: 'Confirm restart.' } };
+        }
+        return defaultTransport.send(request);
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+    expect(await screen.findByText(/restart impact changed/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pull & update' }));
+    expect(await screen.findByRole('button', { name: 'Confirm update' })).toBeTruthy();
+    expect(apply).toHaveBeenCalledTimes(1);
   });
 
   it('invalidates system info on apply so About immediately displays live upgrade progress', async () => {

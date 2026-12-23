@@ -13,10 +13,12 @@ from perga_sqlite import schema_version
 
 
 class LaunchFailed(DeployError):
+    code = 'launch_failed'
     message = 'The update service could not start. Your current version is still running.'
 
 
 class LaunchUnconfirmed(DeployError):
+    code = 'launch_unconfirmed'
     message = 'Could not confirm the update status.'
 
 
@@ -53,8 +55,10 @@ class SystemdInstallation:
         if launcher.is_file():
             sources['perga-overlayfs-launch.py'] = launcher
         # Older services can restart while their stable entry points are refreshed.
-        # Publish the shared parser before replacing scripts that import it.
-        order = ['perga_config.py', *sorted(sources.keys() - {'perga_config.py', 'perga_ctl.py'}), 'perga_ctl.py']
+        # Publish the parser first. Only enable the pipes after the worker
+        # understands the reservation and the terminal restart restriction.
+        entrypoints = ['perga_ctl.py', 'perga_host.py']
+        order = ['perga_config.py', *sorted(sources.keys() - {'perga_config.py', *entrypoints}), *entrypoints]
         for name in order:
             source = sources[name]
             target = binaries / name
@@ -97,6 +101,8 @@ def launch_detached(ctl, args, *, reload_only=False):
             raise DeployError('a rollback is already queued; use rollback --wait for explicit recovery')
         if operation == 'upgrade':
             ctl.idle()
+            # Validate the same file the worker will need before writing queued.
+            ctl.last_receipt_job()
             _, old = ctl.current()
         job_id = uuid.uuid4().hex
         state = dict(jobId=job_id, operation=operation)
@@ -142,7 +148,7 @@ def launch_detached(ctl, args, *, reload_only=False):
         try:
             with ctl.lock():
                 saved = read_json(state_path)
-                if saved.get('jobId') != job_id or saved.get('phase') != 'queued':
+                if not isinstance(saved, dict) or saved.get('jobId') != job_id or saved.get('phase') != 'queued':
                     raise LaunchUnconfirmed(LaunchUnconfirmed.message)
                 if operation == 'upgrade':
                     ctl.finish(state, 'failed', LaunchFailed.message)

@@ -5,8 +5,6 @@ using Perga.Kernel;
 
 namespace Perga.Host.SystemUpgrade;
 
-internal sealed class UpgradeStatusUnknownException() : Exception("Could not confirm the update status.");
-
 /// <summary>One private request/reply stream to the managed launcher, before PID isolation.</summary>
 public sealed class OverlayReleaseChannel : IDisposable
 {
@@ -16,8 +14,10 @@ public sealed class OverlayReleaseChannel : IDisposable
     private volatile bool _broken;
 
     internal bool IsOverlay { get; }
-    internal string? UnavailableReason => IsOverlay && (_reader is null || _writer is null || _broken)
-        ? "Ask your administrator to update the deployment tools and restart Perga." : null;
+    internal string? UnavailableReason => _broken
+        ? "The update service stopped responding. Ask your administrator to check the deployment and restart Perga."
+        : IsOverlay && (_reader is null || _writer is null)
+            ? "Ask your administrator to update the deployment tools and restart Perga." : null;
 
     internal OverlayReleaseChannel(bool overlay, TextReader? reader = null, TextWriter? writer = null)
     {
@@ -55,7 +55,7 @@ public sealed class OverlayReleaseChannel : IDisposable
             await _writer!.WriteLineAsync(request).WaitAsync(ct).ConfigureAwait(false);
             var line = await _reader!.ReadLineAsync().WaitAsync(ct).ConfigureAwait(false);
             var reply = JsonSerializer.Deserialize<Reply>(line ?? "", JsonSerializerOptions.Web);
-            if (reply?.Error is { } error) throw DeploymentError(error);
+            if (reply?.Error is { } error) throw UpgradeFailures.FromCode(error);
             if (reply is null || !UpgradeReceiptSource.IsJobId(reply.JobId)) throw new InvalidDataException();
             return new(reply.JobId!, "queued");
         }
@@ -67,14 +67,6 @@ public sealed class OverlayReleaseChannel : IDisposable
         }
         finally { _gate.Release(); }
     }
-
-    internal const string LaunchFailed = "The update service could not start. Your current version is still running.";
-    internal static Exception DeploymentError(string? error) => error switch
-    {
-        LaunchFailed => KernelException.Conflict(LaunchFailed),
-        "Could not confirm the update status." => new UpgradeStatusUnknownException(),
-        _ => KernelException.Conflict("The deployment controller declined the update.")
-    };
 
     private sealed record Reply(string? JobId, string? Error);
 

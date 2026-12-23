@@ -81,7 +81,7 @@ public sealed class SystemReleaseUpdater(PergaHostOptions options, ReleaseSnapsh
             throw KernelException.Conflict(SchemaDowngrade);
         if (!request.RestartTermBridge &&
             (candidate is null || current is null || RestartImpact(current, candidate).Bridge))
-            throw KernelException.Conflict("Confirm the terminal bridge restart before updating. Active terminal sessions will disconnect if it restarts.");
+            throw KernelException.PreconditionFailed("Confirm the terminal bridge restart before updating. Active terminal sessions will disconnect if it restarts.");
 
         // Let the controller finish launching the worker after it reserves the job.
         using var handoffCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
