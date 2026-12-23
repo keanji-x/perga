@@ -18,7 +18,7 @@ type SavedChange = { targetId: string; provider: string; previous: string | null
 /** Only the manual composer applies model preferences. Retries always reuse the submitted body. */
 export function useNewTrackModels(transport: ApiTransportPort, unauthorized: UnauthorizedChannel,
   targetId: string, targetLabel: string, session: NewTrackSession) {
-  const settings = useQuery(appSettingsQueryOptions(transport, unauthorized));
+  const settings = useQuery({ ...appSettingsQueryOptions(transport, unauthorized), refetchOnMount: 'always' });
   const patch = usePatchAppSettings(transport, unauthorized);
   const [saved, setSaved] = useState<SavedChange | null>(null);
   const availability = useQuery(agentProvidersQueryOptions(transport, unauthorized, targetId));
@@ -41,10 +41,10 @@ export function useNewTrackModels(transport: ApiTransportPort, unauthorized: Una
     const previous = defaults?.get(id) ?? null;
     return {
       provider: id,
-      catalog: launchCatalog(settings.data, id, catalogs[index]),
+      catalog: launchCatalog(settings.isError ? undefined : settings.data, id, catalogs[index]),
       availability: availabilityOf(availability.data, id),
       acceptsUnavailableBlankTrack: entry.accepts_unavailable_blank_track,
-      newTrackDefault: !defaults || settings.isError || entry.availability.status !== 'ready' ? undefined : {
+      newTrackDefault: !defaults || settings.isError || entry.availability.status !== 'ready' ? null : {
         model: previous,
         saving: patch.saving,
         onChange: (model: string | null) => {
@@ -75,8 +75,8 @@ export function useNewTrackModels(transport: ApiTransportPort, unauthorized: Una
         title={verified ? `${pinned} is unavailable for ${provider}.` : `Could not verify ${pinned} for ${provider}.`}
         description={refresh.error ?? 'Choose another model or follow the launch default for this Track.'}
         endContent={<Button label="Recheck" variant="secondary" size="sm" busy={refresh.rechecking} onClick={refresh.recheck}>Recheck</Button>} />
-    : settings.isPending && inherited ? <Banner status="info" title="Loading defaults. Sending now uses the model shown." />
-    : settings.isError ? <Banner status="warning" role="status" title="Could not refresh defaults. Sending uses the model shown."
+    : settings.isPending && selection.model === null ? <Banner status="info" title="Loading defaults. The launch model is unknown." />
+    : settings.isError ? <Banner status="warning" role="status" title={selection.model === null ? 'Could not verify the launch default. Choose a model or retry.' : 'Could not refresh planner defaults.'}
         endContent={<Button label="Retry" variant="secondary" size="sm" onClick={() => { void settings.refetch(); }}>Retry</Button>} />
     : patch.error ? <Banner status="error" title={patch.error} />
     : saved?.targetId === targetId && saved.rev === settings.data?.rev && defaults

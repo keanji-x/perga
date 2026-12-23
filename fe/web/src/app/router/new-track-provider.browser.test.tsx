@@ -42,7 +42,7 @@ function mount(providers = ['codex', 'claude', 'opencode']) {
           defaultReasoningEffort: null, supportedReasoningEfforts: [],
         })) : undefined,
       })) };
-    if (request.path === '/api/settings') body = {};
+    if (request.path === '/api/v1/settings') body = { rev: 1, sections: [], fields: [], values: {} };
     return { status: 200, statusText: 'OK', body };
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -187,7 +187,7 @@ function mountRichCatalog() {
         },
       ],
     };
-    if (request.path === '/api/settings') body = {};
+    if (request.path === '/api/v1/settings') body = { rev: 1, sections: [], fields: [], values: {} };
     return { status: 200, statusText: 'OK', body };
   } };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

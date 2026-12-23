@@ -11,6 +11,7 @@ import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts'
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 import type { SettingsSection } from '../../features/settings/navigation.tsx';
 import { CurrentUserScope } from '../auth/current-user.tsx';
+import { queryKeys } from '../providers/query-keys.ts';
 import { SystemUpgradeProvider } from '../providers/connection-status.tsx';
 import { SystemUpgradeMonitor } from '../providers/system-upgrade.tsx';
 import { createAppRouter } from '../router/public.tsx';
@@ -25,7 +26,7 @@ const TIMEOUT = 'sessions.idle_timeout_minutes';
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme; });
 
 function openSettings(theme: ResolvedTheme, {
-  section = 'planners', rejectTimeout = false, acknowledgeSave, codexReady = true, auditProviders = false, models, hostModel,
+  section = 'planners', rejectTimeout = false, acknowledgeSave, codexReady = true, auditProviders = false, models, hostModel, holdSettings, workAccount = false,
 }: {
   section?: SettingsSection;
   rejectTimeout?: boolean;
@@ -34,6 +35,8 @@ function openSettings(theme: ResolvedTheme, {
   auditProviders?: boolean;
   models?: { targetId: string; provider: string; model: string }[];
   hostModel?: string;
+  holdSettings?: Promise<void>;
+  workAccount?: boolean;
 } = {}) {
   const patches: PatchSettingsRequestDto[] = [];
   const creates: CreateTrackRequest[] = [];
@@ -66,6 +69,7 @@ function openSettings(theme: ResolvedTheme, {
       defaultReasoningEffort: null, supportedReasoningEfforts: [],
     }));
     bootstrap.providers[1].models = ['Opus', 'Sonnet'];
+    if (workAccount) bootstrap.providers.push({ ...bootstrap.providers[0], provider: 'codex@work' });
   }
   if (auditProviders) bootstrap.providers = [
     { provider: 'codex', available: true, version: 'codex-cli 0.172.0', reason: null },
@@ -86,7 +90,7 @@ function openSettings(theme: ResolvedTheme, {
           snapshot = { ...snapshot, rev: snapshot.rev + 1, values: { ...snapshot.values, ...change.patch } };
           if (acknowledgeSave !== undefined) return acknowledgeSave(snapshot);
         }
-        return ok(snapshot);
+        return holdSettings ? holdSettings.then(() => ok(snapshot)) : ok(snapshot);
       }
       if (models && request.path === '/api/v1/targets') return ok([
         { id: 'local', label: 'Local', isDefault: true, destination: null, kind: 'local', removable: false },
@@ -127,7 +131,7 @@ function openSettings(theme: ResolvedTheme, {
       </CurrentUserScope>
     </ThemeProvider>
   </QueryClientProvider>);
-  return { patches, creates, router };
+  return { patches, creates, router, client };
 }
 
 it('keeps the desktop dialog and navigation rail in place across all settings sections', async () => {
@@ -419,4 +423,42 @@ it('blocks retired models until an explicit pick and leaves the Host default imp
   await expect.poll(() => creates.length).toBe(1);
   expect(creates[0]).not.toHaveProperty('model');
   expect(patches).toEqual([]);
+});
+
+it('uses a named account’s marked default when switching, without writing another preference', async () => {
+  await page.viewport(1280, 800);
+  const choice = { provider: 'codex@work', targetId: 'local', model: 'gpt-6.3-astra' };
+  const { client, creates, patches, router } = openSettings('light', { models: [choice], workAccount: true });
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('button', { name: /^Model: Codex GPT-6-Astra/ }).click();
+  await page.getByRole('group', { name: 'Accounts' }).getByRole('button', { name: 'work' }).click();
+  await page.getByRole('radio', { name: /GPT-6.3-Astra.*Perga default/ }).click();
+  await expect.element(page.getByRole('button', { name: /Model: Codex · work GPT-6.3-Astra/ })).toBeVisible();
+  client.setQueryData(queryKeys.appSettings(), (data: SettingsSnapshotDto | undefined) => data && {
+    ...data, rev: 22, values: { ...data.values, [MODELS]: [{ ...choice, model: 'gpt-6-sol' }] },
+  });
+  await expect.element(page.getByRole('button', { name: /Model: Codex · work GPT-6-Sol/ })).toBeVisible();
+  await page.getByRole('combobox', { name: 'What this track should do' }).fill('Plan a demo');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => creates[0]).toMatchObject({ provider: 'codex@work', executionTargetId: 'local', model: 'gpt-6-sol' });
+  expect(patches).toHaveLength(0);
+});
+
+it('keeps explicit Follow while waiting for a Host override and a saved preference', async () => {
+  await page.viewport(1280, 800);
+  let release!: () => void;
+  const holdSettings = new Promise<void>(resolve => { release = resolve; });
+  const { creates, router } = openSettings('light', {
+    models: [{ provider: 'codex', targetId: 'local', model: 'gpt-6.3-astra' }],
+    hostModel: 'gpt-6-sol', holdSettings,
+  });
+  await router.navigate({ to: '/area/$areaId/new', params: { areaId: 'work' } });
+  await page.getByRole('button', { name: 'Model: Codex Default', exact: true }).click();
+  await page.getByRole('group', { name: 'Models' }).getByRole('radio', { name: /^Default/ }).click();
+  release();
+  await expect.element(page.getByRole('button', { name: /Model: Codex GPT-6-Sol.*Host default/ })).toBeVisible();
+  await page.getByRole('combobox', { name: 'What this track should do' }).fill('Review changes');
+  await page.getByRole('button', { name: 'Create track' }).click();
+  await expect.poll(() => creates.length).toBe(1);
+  expect(creates[0]).not.toHaveProperty('model');
 });

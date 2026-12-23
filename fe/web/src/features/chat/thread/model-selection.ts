@@ -21,12 +21,12 @@ export type ModelGroup<Provider extends string = AgentProvider> = Readonly<{
   selectionProblem?: string | null;
   /** A provider can expose a current selection without a selectable default. */
   defaultAvailable?: boolean;
-  /** Only manual New Track offers to save a selection for future drafts. */
+  /** Omitted outside New Track. null still allows an explicit pick while settings are unavailable. */
   newTrackDefault?: Readonly<{
     model: string | null;
     saving: boolean;
     onChange: (model: string | null) => void;
-  }>;
+  }> | null;
 }>;
 
 

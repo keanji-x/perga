@@ -1,3 +1,4 @@
+import type { Area } from '../../../../core/domain/area.ts';
 import type { SessionItemDto } from '../../../../core/api/perga-v1.ts';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
 import { conversationCardId } from './conversation-read-data.ts';
@@ -275,13 +276,16 @@ describe('New track model selection', () => {
     await findComposer();
     await screen.findByRole('button', { name: 'Model: gpt-5' });
     await userEvent.type(screen.getByLabelText(TASK_LABEL), 'Start a plan');
+    // Another client moves the Area after this draft resolved the local preference.
+    act(() => { client.setQueryData(queryKeys.areas(), (areas: Area[] | undefined) =>
+      areas?.map(area => ({ ...area, executionTargetId: 'remote' }))); });
     await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
     await screen.findByText(UNCONFIRMED_TRACK);
     act(() => { client.setQueryData(queryKeys.appSettings(), { ...pinnedSettings, rev: 2, values: { 'planners.default_models': [] } }); });
     await userEvent.click(screen.getByRole('button', { name: 'Create track' }));
     await waitFor(() => expect(createdTrackRequests(sent)).toHaveLength(2));
     const [first, retry] = createdTrackRequests(sent);
-    expect(first?.body).toMatchObject({ model: 'gpt-5', provider: 'codex' });
+    expect(first?.body).toMatchObject({ model: 'gpt-5', provider: 'codex', executionTargetId: 'local' });
     expect(retry?.body).toEqual(first?.body);
     expect(retry?.headers).toEqual(first?.headers);
   });

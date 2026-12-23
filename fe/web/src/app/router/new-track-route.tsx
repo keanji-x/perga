@@ -143,7 +143,8 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
       ...(selection.reasoning_effort === null ? {} : { reasoningEffort: selection.reasoning_effort }),
       ...(draft.cwd === undefined ? {} : { cwd: draft.cwd }),
       ...(draft.workspaceOptionId === undefined ? {} : { cwd: draft.cwd ?? '', workspaceOptionId: draft.workspaceOptionId }),
-      ...(draft.executionTargetId === undefined ? {} : { executionTargetId: draft.executionTargetId }),
+      // Keep the resolved model on its target even if the Area changed while editing.
+      executionTargetId: targetId,
       ...(isBlankForKernel(draft.message) ? {} : { prompt: draft.message }),
     } satisfies NewTrackBody;
     const files = (current.attachments ?? []).flatMap(({ file }) => file === undefined ? [] : [file]);
@@ -232,7 +233,13 @@ function NewTrackEditor({ transport, unauthorized, memoryEnabled, workspace, are
         effortControl={compactViewport ? 'in-menu' : 'separate'}
         selection={models.selection}
         /* The pick is the Planner's provider too (#1810); a pick never carries another provider's effort. */
-        onChange={(model, provider) => { store.update(areaId, { provider, model }); }}
+        onChange={(model, nextProvider) => {
+          // Entering an account through its marked row follows that account's preference.
+          // Browsing tabs changes nothing. A concrete pick in the current account stays explicit.
+          const inherit = provider !== nextProvider && model.model !== null
+            && models.groups.find(group => group.provider === nextProvider)?.newTrackDefault?.model === model.model;
+          store.update(areaId, { provider: nextProvider, model: inherit ? null : model });
+        }}
         isDisabled={configurationLocked}
       />
     </>}

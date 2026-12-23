@@ -22,8 +22,15 @@ export function plannerModels(settings: SettingsSnapshotDto | undefined, targetI
 
 /** The Kernel applies a matching Host override only when the manual create request omits model. */
 export function launchCatalog(settings: SettingsSnapshotDto | undefined, provider: string, catalog: ModelCatalog | null) {
-  const host = settings?.hostDefaultModel;
-  if (host?.provider !== provider || catalog === null) return catalog;
+  if (catalog === null) return null;
+  // The installation's reported default could be superseded by a Host override.
+  if (!settings) return {
+    ...catalog,
+    default_source: 'unknown' as const,
+    default: { model: null, reasoning_effort: null, supported_reasoning_efforts: null },
+  };
+  const host = settings.hostDefaultModel;
+  if (host?.provider !== provider) return catalog;
   const entry = catalog.models.find(model => model.model === host.model);
   return {
     ...catalog,

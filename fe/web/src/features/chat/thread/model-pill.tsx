@@ -221,7 +221,7 @@ export function ModelPill<Provider extends string = AgentProvider>({
       if (targetHasEfforts) setOptimistic(targetProvider, nextSelection);
       else clearOptimistic();
       onChange(nextSelection, targetProvider);
-    } else if (targetGroup?.newTrackDefault) {
+    } else if (targetGroup?.newTrackDefault !== undefined) {
       // Clicking the inherited model explicitly keeps this draft on it, including its chosen effort.
       onChange(activeSelection, targetProvider);
     }
@@ -1039,7 +1039,7 @@ function ModelRow({
   onSelect: (viaKeyboard: boolean) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }>) {
-  const saved = preference !== undefined && preference.model === entry?.model;
+  const saved = entry !== undefined && preference?.model === entry.model;
   const row = (
     <button
       type="button"
