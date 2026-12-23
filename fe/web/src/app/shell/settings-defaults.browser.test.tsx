@@ -384,6 +384,13 @@ it('keeps defaults separate by target and account and sends a temporary pick onl
   expect(patches).toHaveLength(1);
 });
 
+async function openDefaultOptionsWithKeyboard() {
+  await userEvent.keyboard('{Enter}');
+  const action = page.getByRole('menuitem', { name: 'Use and set as default' });
+  await expect.element(action).toBeVisible();
+  await expect.element(action).toHaveFocus();
+}
+
 it.each([1280, 390])('sets, undoes and removes a model default in the picker at %ipx', async width => {
   await page.viewport(width, 844);
   const { patches, router } = openSettings('light', { models: [] });
@@ -394,11 +401,11 @@ it.each([1280, 390])('sets, undoes and removes a model default in the picker at 
     await page.getByRole('searchbox', { name: 'Filter models' }).fill('6.3');
     await expect.element(options).toBeVisible();
     options.element().focus();
-    await userEvent.keyboard('{Enter}');
-    await expect.element(page.getByRole('menuitem', { name: 'Use and set as default' })).toBeVisible();
+    await openDefaultOptionsWithKeyboard();
     await userEvent.keyboard('{Escape}');
     await expect.element(options).toHaveFocus();
-    await userEvent.keyboard('{Enter}{Enter}');
+    await openDefaultOptionsWithKeyboard();
+    await userEvent.keyboard('{Enter}');
   } else {
     await options.click();
     await page.getByRole('menuitem', { name: 'Use and set as default' }).click();
@@ -484,7 +491,8 @@ it('keeps keyboard focus on the effort slider after setting a default without pi
   const more = page.getByRole('button', { name: 'Default options for GPT-6.3-Astra' });
   await expect.element(more).toBeVisible();
   more.element().focus();
-  await userEvent.keyboard('{Enter}{Enter}');
+  await openDefaultOptionsWithKeyboard();
+  await userEvent.keyboard('{Enter}');
   await expect.element(page.getByRole('slider', { name: 'Reasoning effort' })).toHaveFocus();
   await userEvent.keyboard('{Home}{Escape}');
   expect(patches.map(patch => patch.patch[MODELS])).toEqual([[{ targetId: 'local', provider: 'codex', model: 'gpt-6.3-astra' }]]);

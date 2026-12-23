@@ -31,7 +31,7 @@ Settings and the New Track model picker share the same instance-wide preference.
 
 The settings API accepts an array of `{targetId, provider, model}` objects. The composer and Kernel order entries by target ID and then provider ID using ordinal comparison. The Kernel also normalizes hand edits, so reordering entries alone leaves the revision unchanged.
 
-The TOML store uses a literal string to keep JSON readable without a second layer of escaping. It also accepts the earlier double-quoted form. Unchanged settings reuse the validated snapshot. Saving an empty array removes the key. Clear it before downgrading to a version whose registry rejects this key. Existing files need no migration.
+The TOML store uses a literal string to keep JSON readable without a second layer of escaping. It also accepts the earlier double-quoted form. Reload skips JSON parsing when the stored scalars exactly match the validated values. Saving an empty array removes the key. Clear it before downgrading to a version whose registry rejects this key. Existing files need no migration.
 
 ```toml
 [planners]
