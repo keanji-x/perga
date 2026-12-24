@@ -63,6 +63,36 @@ public sealed class SessionInputBatchTests
     }
 
     [Fact]
+    public async Task LateReceiptCanOnlyBindItsOwnRunningContext()
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        var (track, report, seed) = StorageTestHarness.CreateSeedTrack();
+        var lead = seed with { NativeThreadId = null };
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        var message = new SessionMessage("msg", lead.Id, "owner:installation", "key", "hash",
+            null, null, "Prompt", "queued", 1000, "queue");
+        await h.Store.SessionMessages!.InsertAsync(message, default);
+        var evt = StorageTestHarness.CreateEvent("session.updated");
+        var inputs = h.Store.SessionInputs;
+        var input = (await inputs.PromoteQueuedBatchAsync(lead with { Status = "queued" }, message, evt, default))!;
+        Assert.True(await inputs.ClaimAsync(input, lead with { Status = "running" }, evt, default));
+        var turn = Assert.Single(await h.Store.ListSessionTurnsAsync(lead.Id));
+        using var db = h.OpenRawInspectConnection();
+        Task<string?> Thread() => db.QuerySingleAsync<string?>("SELECT native_thread_id FROM agent_sessions");
+
+        await inputs.MarkDeliveredAsync(input with { Provider = "other" }, "foreign", null, default);
+        await inputs.MarkDeliveredAsync(input with { Epoch = lead.Epoch - 1 }, "old", null, default);
+        await h.Store.BindTurnThreadAsync(turn with { Id = "other" }, lead.Provider, "other", default);
+        Assert.Null(await Thread());
+        await inputs.MarkDeliveredAsync(input, "original", "accepted", default);
+        Assert.Equal("original", await Thread());
+        await h.Store.UpsertSessionAsync(lead, null, default, startNewContext: true);
+        await h.Store.BindTurnThreadAsync(turn, lead.Provider, "retired", default);
+        Assert.Null(await Thread());
+    }
+
+    [Fact]
     public async Task BatchPromotionDeliveryRecoveryAndResolutionApplyToWholeTurn()
     {
         await using var h = await StorageTestHarness.CreateAsync();

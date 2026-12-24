@@ -148,9 +148,8 @@ public sealed partial class TrackActor
                     await work.OnTurnCreatedAsync(turn).ConfigureAwait(false);
                     actor._sessions[running.Id] = running;
                     var turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct, actor._actorShutdownCts.Token);
-                    var active = new ActiveTurnState(running.Id, claimed.Session.Provider,
-                        SessionConfiguration.FromNullable(claimed.Session.Model, claimed.Session.ReasoningEffort, claimed.Session.PermissionMode),
-                        handle.ContextUsage, handle.RuntimeActivity, turn, agent, turnCts, true, handle.Generation);
+                    var active = new ActiveTurnState(claimed.Session, handle.ContextUsage, handle.RuntimeActivity,
+                        turn, agent, turnCts, true, handle.Generation);
                     try
                     {
                         actor._scheduler.SetActive(running.Id, active);
@@ -273,8 +272,14 @@ public sealed partial class TrackActor
                     else
                     {
                         outcome.BoundThreadId = tb.NativeThreadId;
-                        if (outcome.Delivered)
+                        if (active.InitialThreadId is { } original)
+                            outcome.ConflictingThread = original != tb.NativeThreadId;
+                        else if (outcome.Delivered)
+                        {
+                            await actor._store.BindTurnThreadAsync(active.TurnDto, active.Provider, tb.NativeThreadId,
+                                CancellationToken.None).ConfigureAwait(false);
                             await actor.EnqueueAsync(_ => BindThreadCoreAsync(active, tb.NativeThreadId)).ConfigureAwait(false);
+                        }
                     }
                     break;
 
@@ -297,7 +302,7 @@ public sealed partial class TrackActor
                     await actor.EnqueueAsync(async _ =>
                     {
                         var current = actor.RequireSessionCore(active.SessionId);
-                        if (!active.MatchesSessionConfiguration(current))
+                        if (outcome.ConflictingThread || !active.MatchesSessionConfiguration(current))
                             return;
                         var updated = actor.ApplyContextUsageCore(current, active.AgentSession, active.ContextBinding,
                             contextUsage.ContextUsageRevision, contextUsage.Usage, now);
@@ -365,6 +370,11 @@ public sealed partial class TrackActor
                 if (actor._track.LeadSessionId == active.SessionId)
                     actor._lastInjectedMemoryVersion = memory;
             }
+            // Session inputs store the thread in their receipt transaction. Reserved turns need
+            // the same durable binding before acknowledging the wake or task.
+            if (!outcome.Delivered && work.DispatchInputId is null && active.InitialThreadId is null &&
+                outcome.BoundThreadId is { } thread)
+                await actor._store.BindTurnThreadAsync(active.TurnDto, active.Provider, thread, CancellationToken.None).ConfigureAwait(false);
             await work.OnProviderDeliveredAsync(active.TurnDto, evt, outcome.BoundThreadId).ConfigureAwait(false);
             outcome.Delivered = true;
             if (active.ProviderAccepted)
@@ -529,7 +539,14 @@ public sealed partial class TrackActor
             var active = start.Active;
             var sessionId = active.SessionId;
             var currentSession = actor.RequireSessionCore(sessionId);
-            if (active.MatchesSessionConfiguration(currentSession))
+            var reportedThread = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId;
+            if (string.IsNullOrWhiteSpace(reportedThread)) reportedThread = null;
+            var sameContext = active.MatchesContext(currentSession);
+            // A provider cannot silently rebind a live conversation or attach a foreign fork anchor.
+            var conflictingThread = outcome.ConflictingThread ||
+                currentSession.NativeThreadId is { } original && reportedThread is not null && original != reportedThread;
+            if (conflictingThread) active.CloseRuntimeOnSettle = true;
+            if (!conflictingThread && active.MatchesSessionConfiguration(currentSession))
             {
                 if (outcome.FinalUsage is { } usage)
                     currentSession = actor.ApplyContextUsageCore(currentSession, active.AgentSession, active.ContextBinding,
@@ -538,12 +555,6 @@ public sealed partial class TrackActor
                     outcome.CompletedPromptId, endNow);
             }
 
-            var reportedThread = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId;
-            var sameContext = active.MatchesContext(currentSession);
-            // A provider cannot silently rebind a live conversation or attach a foreign fork anchor.
-            var conflictingThread = outcome.ConflictingThread ||
-                currentSession.NativeThreadId is { } original && reportedThread is not null && original != reportedThread;
-            if (conflictingThread) active.CloseRuntimeOnSettle = true;
             var updatedSession = currentSession with
             {
                 NativeThreadId = currentSession.NativeThreadId ?? (sameContext ? reportedThread : null),

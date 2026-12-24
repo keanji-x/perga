@@ -271,9 +271,7 @@ internal sealed class SessionInputsRepository
                 WHERE turn_id = @TurnId AND delivery IN ('dispatching', 'delivered');
                 """, new { input.Receipt.TurnId }, tx, cancellationToken: innerCt)).ConfigureAwait(false));
             await conn.ExecuteAsync(new CommandDefinition(
-                """
-                UPDATE agent_sessions SET native_thread_id = COALESCE(native_thread_id, @Thread)
-                WHERE id = @SessionId AND epoch = @Epoch AND provider = @Provider COLLATE NOCASE;
+                SessionRepository.BindTurnThreadSql + """
                 UPDATE session_turns SET provider_turn_ref = COALESCE(@ProviderTurn, provider_turn_ref) WHERE id = @TurnId;
                 """, new { input.Receipt.SessionId, input.Receipt.TurnId, input.Epoch, input.Provider, Thread = nativeThreadId,
                     ProviderTurn = providerTurnId }, tx, cancellationToken: innerCt)).ConfigureAwait(false);

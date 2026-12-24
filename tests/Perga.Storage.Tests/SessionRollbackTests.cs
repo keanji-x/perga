@@ -97,6 +97,11 @@ public sealed class SessionRollbackTests
         else
             await h.Store.CompleteSessionResumeAsync(fresh, null, StorageTestHarness.CreateEvent("session.updated"),
                 lead.Epoch, default, new(0, lead.Id, null, "epoch_boundary", StorageTestHarness.Json("{}"), 2));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Store.UpsertSessionAsync(lead, null, default));
+        var current = Assert.Single((await h.Store.LoadTrackAggregateAsync(track.Id, default))!.Sessions);
+        Assert.Equal(fresh.Provider, current.Provider);
+        Assert.Equal(fresh.Epoch, current.Epoch);
+        Assert.Equal(boundary == "provider" ? "new" : null, current.NativeThreadId);
         Assert.All(await h.Store.ListSessionTurnsAsync(lead.Id), t => Assert.Equal(fresh.Epoch, t.SupersededByEpoch));
     }
 

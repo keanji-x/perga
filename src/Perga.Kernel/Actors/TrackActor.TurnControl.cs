@@ -302,9 +302,7 @@ public sealed partial class TrackActor
     }
 
     private sealed class ActiveTurnState(
-        string sessionId,
-        string provider,
-        SessionConfiguration executionConfiguration,
+        AgentSessionDto execution,
         LiveContextUsage contextBinding,
         LiveRuntimeActivity runtimeActivity,
         SessionTurnDto turnDto,
@@ -314,7 +312,9 @@ public sealed partial class TrackActor
         long openGeneration)
     {
         public bool CanSteerQueuedMessages => hasStoredTurn && AgentSession.SupportsNativeSteer;
-        public string SessionId { get; } = sessionId;
+        public string SessionId { get; } = execution.Id;
+        public string Provider { get; } = execution.Provider;
+        public string? InitialThreadId { get; } = execution.NativeThreadId;
         public SessionTurnDto TurnDto { get; } = turnDto;
         public IAgentSession AgentSession { get; } = agentSession;
         public CancellationTokenSource TurnCts { get; } = turnCts;
@@ -343,11 +343,12 @@ public sealed partial class TrackActor
         public bool CloseRuntimeOnStop { get; set; }
         public long OpenGeneration { get; } = openGeneration;
         public bool CloseRuntimeOnSettle { get; set; }
-        public SessionConfiguration Configuration { get; } = executionConfiguration;
+        public SessionConfiguration Configuration { get; } =
+            SessionConfiguration.FromNullable(execution.Model, execution.ReasoningEffort, execution.PermissionMode);
         public LiveContextUsage ContextBinding { get; } = contextBinding;
         public LiveRuntimeActivity RuntimeActivity { get; } = runtimeActivity;
         public bool MatchesContext(AgentSessionDto session) =>
-            TurnDto.Epoch == session.Epoch && string.Equals(provider, session.Provider, StringComparison.OrdinalIgnoreCase);
+            TurnDto.Epoch == session.Epoch && string.Equals(Provider, session.Provider, StringComparison.OrdinalIgnoreCase);
 
         // Frozen inputs can execute a configuration different from the committed selection.
         public bool MatchesSessionConfiguration(AgentSessionDto session) =>

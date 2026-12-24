@@ -62,8 +62,10 @@ public sealed class SessionRecoveryTests
         Assert.Equal("completed", (await kernel.GetSessionItemsAsync(id, new(), new InteropPrincipal.Human(), default)).LastTurn!.Status);
     }
 
-    [Fact]
-    public async Task ShutdownKeepsDeliveryEvidenceFromTheInFlightProviderRead()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShutdownKeepsDeliveryEvidenceFromTheInFlightProviderRead(bool acceptedFirst)
     {
         await using var host = new PergaHostTestCluster();
         var (track, id) = await host.CreateTrackAsync();
@@ -75,11 +77,13 @@ public sealed class SessionRecoveryTests
         async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
             [EnumeratorCancellation] CancellationToken token)
         {
-            yield return new UnifiedAgentEvent.ThreadBound("delivered-thread");
+            var bound = new UnifiedAgentEvent.ThreadBound("delivered-thread");
+            var accepted = new UnifiedAgentEvent.TurnAccepted("accepted-turn");
+            yield return acceptedFirst ? accepted : bound;
             reading.TrySetResult();
-            // The read already in progress returns an acknowledgement as the actor closes admission.
+            // The read in progress returns the other half of the receipt as the actor closes admission.
             await Task.Delay(Timeout.Infinite, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            yield return new UnifiedAgentEvent.TurnAccepted("accepted-turn");
+            yield return acceptedFirst ? bound : accepted;
         }
 
         host.AgentRuntime.SetTurnHandler(Stream);
@@ -165,6 +169,7 @@ public sealed class SessionRecoveryTests
     [InlineData("text-first")]
     [InlineData("accepted-first")]
     [InlineData("conflict")]
+    [InlineData("two-bindings")]
     [InlineData("stop")]
     public async Task DeliveredThreadIsStableBeforeSettlementAndAfterStopOrStreamLoss(string scenario)
     {
@@ -176,12 +181,15 @@ public sealed class SessionRecoveryTests
         var human = new InteropPrincipal.Human();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
+        SessionContextUsage? originalUsage = null;
         string? original = null;
         if (scenario == "conflict")
         {
             await kernel.SendSessionMessageAsync(id, new("previous", "previous"), human, ct);
             await kernel.WaitForTrackIdleAsync(track, ct);
-            original = Assert.IsType<string>((await kernel.GetSessionItemsAsync(id, new(), human, ct)).Session.NativeThreadId);
+            var session = (await kernel.GetSessionItemsAsync(id, new(), human, ct)).Session;
+            original = Assert.IsType<string>(session.NativeThreadId);
+            originalUsage = session.ContextUsage;
         }
 
         var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -189,22 +197,26 @@ public sealed class SessionRecoveryTests
         async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
             [EnumeratorCancellation] CancellationToken token)
         {
-            if (scenario == "conflict" && observed.Task.IsCompleted)
+            if (observed.Task.IsCompleted)
             {
                 yield return new UnifiedAgentEvent.TurnCompleted(null);
                 yield break;
             }
             var binding = new UnifiedAgentEvent.ThreadBound(scenario == "conflict"
                 ? "unrelated-thread" : host.AgentRuntime.OpenedSessions.Last().NativeThreadId!);
-            if (scenario is "stop" or "conflict") yield return binding;
+            if (scenario is "stop" or "conflict" or "two-bindings") yield return binding;
             yield return scenario == "accepted-first"
                 ? new UnifiedAgentEvent.TurnAccepted("accept")
                 : new UnifiedAgentEvent.TextDelta("started");
             if (scenario is "text-first" or "accepted-first") yield return binding;
+            if (scenario == "two-bindings") yield return new UnifiedAgentEvent.ThreadBound("unrelated-thread");
+            var unrelatedUsage = new TokenUsage(50, 25, 0, 1000, UsedTokens: 75);
+            if (scenario == "conflict") yield return new UnifiedAgentEvent.ContextUsageUpdated(unrelatedUsage);
             observed.TrySetResult();
             await release.Task.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (scenario == "stop") yield return new UnifiedAgentEvent.TurnInterrupted();
-            else if (scenario == "conflict") yield return new UnifiedAgentEvent.TurnCompleted(null, ForkAnchor: "wrong-thread-anchor");
+            else if (scenario is "conflict" or "two-bindings")
+                yield return new UnifiedAgentEvent.TurnCompleted(unrelatedUsage, ForkAnchor: "wrong-thread-anchor");
             else throw new IOException("stream lost");
         }
 
@@ -218,6 +230,7 @@ public sealed class SessionRecoveryTests
             var stored = Assert.Single((await store.LoadTrackAggregateAsync(track, ct))!.Sessions);
             Assert.Equal(thread, stored.NativeThreadId);
             Assert.Equal(thread, (await kernel.GetSessionItemsAsync(id, new(), human, ct)).Session.NativeThreadId);
+            if (scenario == "conflict") Assert.Equal(originalUsage, stored.ContextUsage);
             if (scenario == "stop")
             {
                 var change = await Assert.ThrowsAsync<KernelException>(() =>
@@ -235,10 +248,11 @@ public sealed class SessionRecoveryTests
         var page = await kernel.GetSessionItemsAsync(id, new(), human, ct);
         Assert.Equal(thread, page.Session.NativeThreadId);
         Assert.All(page.Turns!, turn => Assert.Null(turn.SupersededByEpoch));
-        if (scenario == "conflict")
+        if (scenario is "conflict" or "two-bindings")
         {
-            Assert.True(page.Turns![0].HasForkAnchor);
-            Assert.False(page.Turns[1].HasForkAnchor);
+            Assert.Equal(originalUsage, page.Session.ContextUsage);
+            if (scenario == "conflict") Assert.True(page.Turns![0].HasForkAnchor);
+            Assert.False(page.Turns![^1].HasForkAnchor);
             Assert.Contains(thread, host.AgentRuntime.DisposedSessions);
             await kernel.SendSessionMessageAsync(id, new("resume", "resume"), human, ct);
             await kernel.WaitForTrackIdleAsync(track, ct);

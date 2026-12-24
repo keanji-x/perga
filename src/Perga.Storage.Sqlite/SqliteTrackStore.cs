@@ -412,6 +412,9 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null) =>
         _taskRepository.SettleTaskAsync(task, evt, ct, interruptOwnedSessionId, wakePrompt, suppressDefaultWake, wakeCoalesceKey, dataWrite);
 
+    public Task BindTurnThreadAsync(SessionTurnDto turn, string provider, string nativeThreadId, CancellationToken ct) =>
+        _sessionRepository.BindTurnThreadAsync(turn, provider, nativeThreadId, ct);
+
     public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct, bool startNewContext = false) =>
         _sessionRepository.UpsertSessionAsync(session, evt, ct, startNewContext);
 

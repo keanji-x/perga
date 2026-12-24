@@ -214,6 +214,7 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore, ITrackMailLin
     ITrackScheduleStore? TrackSchedules => null;
     ISessionMessageStore? SessionMessages => null;
     Task<IReadOnlyList<(string TrackId, PersistedSessionInput Input)>> RecoverSessionInputsAsync(CancellationToken ct);
+    Task BindTurnThreadAsync(SessionTurnDto turn, string provider, string nativeThreadId, CancellationToken ct);
     // Only an explicit new context retires active turns and permits replacing a bound thread.
     Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct, bool startNewContext = false);
     Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,

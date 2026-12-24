@@ -182,6 +182,24 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
         }
     }
 
+    public Task BindTurnThreadAsync(SessionTurnDto turn, string provider, string nativeThreadId, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            BindTurnThreadLocked(turn.SessionId, turn.Id, turn.Epoch, provider, nativeThreadId);
+            return Task.CompletedTask;
+        }
+    }
+
+    private void BindTurnThreadLocked(string sessionId, string turnId, int epoch, string provider, string? thread)
+    {
+        var session = _sessions[sessionId];
+        if (session.NativeThreadId is null && thread is not null && session.Epoch == epoch &&
+            string.Equals(session.Provider, provider, StringComparison.OrdinalIgnoreCase) &&
+            _turnsBySession[sessionId].Any(t => t.Id == turnId && t.Epoch == epoch && t.Status == "running" && t.SupersededByEpoch is null))
+            _sessions[sessionId] = session with { NativeThreadId = thread };
+    }
+
     public Task MarkDeliveredAsync(PersistedSessionInput input, string? nativeThreadId, string? providerTurnId, CancellationToken ct)
     {
         lock (_gate)
@@ -192,10 +210,7 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
                 _inputs[Key(member)] = member with { Receipt = member.Receipt with { DeliveryState = "delivered" } };
                 _messages[Key(member)] = _messages[Key(member)] with { Delivery = "delivered", DeliveredTurnId = input.Receipt.TurnId };
             }
-            var session = _sessions[input.Receipt.SessionId];
-            if (session.NativeThreadId is null && nativeThreadId is not null && session.Epoch == input.Epoch &&
-                string.Equals(session.Provider, input.Provider, StringComparison.OrdinalIgnoreCase))
-                _sessions[session.Id] = session with { NativeThreadId = nativeThreadId };
+            BindTurnThreadLocked(input.Receipt.SessionId, input.Receipt.TurnId, input.Epoch, input.Provider, nativeThreadId);
             return Task.CompletedTask;
         }
     }

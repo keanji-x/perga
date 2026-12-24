@@ -16,6 +16,21 @@ internal sealed class SessionRepository
         _context = context;
     }
 
+    // A late binding can outlive mailbox admission. Accept it only for a still-active turn.
+    internal const string BindTurnThreadSql = """
+        UPDATE agent_sessions SET native_thread_id = @Thread
+        WHERE id = @SessionId AND epoch = @Epoch AND provider = @Provider COLLATE NOCASE
+          AND native_thread_id IS NULL AND @Thread IS NOT NULL
+          AND EXISTS (SELECT 1 FROM session_turns WHERE id = @TurnId AND session_id = @SessionId
+                      AND epoch = @Epoch AND status = 'running' AND superseded_by_epoch IS NULL);
+        """;
+
+    public Task BindTurnThreadAsync(SessionTurnDto turn, string provider, string nativeThreadId, CancellationToken ct) =>
+        _context.Writer.EnqueueAsync(async (conn, tx, token) =>
+            await conn.ExecuteAsync(new CommandDefinition(BindTurnThreadSql,
+                new { turn.SessionId, TurnId = turn.Id, turn.Epoch, Provider = provider, Thread = nativeThreadId },
+                tx, cancellationToken: token)).ConfigureAwait(false), ct);
+
     public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct, bool startNewContext = false)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -76,6 +91,7 @@ internal sealed class SessionRepository
         CancellationToken ct = default, SessionMessage? dispatchMessage = null,
         bool startNewContext = false, EventEnvelopeDto? sessionEvent = null)
     {
+        if (startNewContext || sessionEvent is not null) ArgumentNullException.ThrowIfNull(updatedSession);
         ArgumentNullException.ThrowIfNull(turn);
         ArgumentNullException.ThrowIfNull(newItems);
         _context.EnsureInitialized();
@@ -343,7 +359,7 @@ internal sealed class SessionRepository
               AND (@ThroughTurnIndex IS NULL OR turn_index > @ThroughTurnIndex);
             """, new { session.Id, session.Epoch, ThroughTurnIndex = throughTurnIndex }, tx, cancellationToken: ct));
 
-    internal static Task UpsertSessionInternalAsync(
+    internal static async Task UpsertSessionInternalAsync(
         SqliteConnection conn,
         SqliteTransaction tx,
         AgentSessionDto session,
@@ -351,7 +367,7 @@ internal sealed class SessionRepository
         bool replaceThread = false)
     {
         // A delivery receipt can bind the thread before a queued snapshot reaches this writer.
-        return conn.ExecuteAsync(
+        var rows = await conn.ExecuteAsync(
             new CommandDefinition(
                 """
                 INSERT INTO agent_sessions (
@@ -388,7 +404,9 @@ internal sealed class SessionRepository
                     unknown_reason = excluded.unknown_reason, unknown_turn_id = excluded.unknown_turn_id,
                     unknown_last_error = excluded.unknown_last_error, reconnect_invalidated = excluded.reconnect_invalidated,
                     parent_session_id = excluded.parent_session_id, spawn_depth = excluded.spawn_depth,
-                    config_version = excluded.config_version, notify_parent = excluded.notify_parent, system_prompt = excluded.system_prompt;
+                    config_version = excluded.config_version, notify_parent = excluded.notify_parent, system_prompt = excluded.system_prompt
+                WHERE @ReplaceThread OR (agent_sessions.epoch = excluded.epoch
+                    AND agent_sessions.provider = excluded.provider COLLATE NOCASE);
                 """,
                 new
                 {
@@ -413,7 +431,9 @@ internal sealed class SessionRepository
                     session.SpawnDepth, session.ConfigVersion, session.NotifyParent, session.SystemPrompt, session.SourceSessionId
                 },
                 transaction: tx,
-                cancellationToken: ct));
+                cancellationToken: ct)).ConfigureAwait(false);
+        if (rows != 1)
+            throw new InvalidOperationException("Session context changed during save.");
     }
 
     internal const string SessionColumns = """

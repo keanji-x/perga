@@ -242,7 +242,7 @@ public sealed class TaskSessionSettlementTests
         if (scenario == "reset_context")
         {
             session = session with { Epoch = 2 };
-            await h.Store.UpsertSessionAsync(session, null, default);
+            await h.Store.UpsertSessionAsync(session, null, default, startNewContext: true);
         }
 
         await h.Store.UpsertTaskAsync(CreateTask(session, "wake") with { Status = TaskRunStatus.Done }, null, default);

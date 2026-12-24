@@ -1036,8 +1036,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             for (var i = 0; i < turns.Count; i++)
                 if (turns[i].TurnIndex > through && turns[i].SupersededByEpoch is null)
                     turns[i] = turns[i] with { SupersededByEpoch = session.Epoch };
-        if (!startNewContext && _sessions.TryGetValue(session.Id, out var old) && old.NativeThreadId is not null)
-            session = session with { NativeThreadId = old.NativeThreadId };
+        if (!startNewContext && _sessions.TryGetValue(session.Id, out var old))
+        {
+            if (old.Epoch != session.Epoch || !string.Equals(old.Provider, session.Provider, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Session context changed during save.");
+            session = session with { NativeThreadId = old.NativeThreadId ?? session.NativeThreadId };
+        }
         _sessions[session.Id] = session;
     }
 
@@ -1087,6 +1091,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         CancellationToken ct,
         bool startNewContext = false, EventEnvelopeDto? sessionEvent = null)
     {
+        if (startNewContext || sessionEvent is not null) ArgumentNullException.ThrowIfNull(updatedSession);
         lock (_gate)
         {
             RecordTurnAndItemsLocked(turn, newItems, updatedSession, startNewContext);

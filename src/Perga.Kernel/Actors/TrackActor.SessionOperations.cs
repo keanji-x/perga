@@ -426,6 +426,7 @@ public sealed partial class TrackActor
         try
         {
             if (_runtimes.TryGetOpen(session.Id, out var existing) && existing.Agent.NativeThreadId is { } nativeId &&
+                !string.IsNullOrWhiteSpace(nativeId) &&
                 string.Equals(existing.LaunchSpec.Provider, session.Provider, StringComparison.OrdinalIgnoreCase))
             {
                 session = session with { NativeThreadId = session.NativeThreadId ?? nativeId };
