@@ -123,9 +123,11 @@ it.each([false, true])('confirms deletion in the Area and keeps the target on re
   const confirm = dialog.getByRole('button', { name: 'Delete track' });
   await confirm.click();
   await expect.element(dialog.getByText('Track change refused.')).toBeVisible();
-  await confirm.click();
+  (await confirm.findElement()).focus();
+  await userEvent.keyboard('{Enter}');
   await expect.element(dialog).not.toBeInTheDocument();
   await expect.element(actions).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement?.hasAttribute('data-nc-area-scroll')).toBe(true);
   await expect.element(page.getByRole('button', { name: /^Design notes/ })).toBeVisible();
   const deletion = { method: 'DELETE', path: trackPath };
   expect(writes()).toMatchObject([deletion, deletion]);

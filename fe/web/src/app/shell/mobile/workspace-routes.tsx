@@ -10,6 +10,7 @@ import { useMobileBack } from '../../router/mobile-back.ts';
 import { routeParamFromPath, useGo } from '../../router/navigation.ts';
 import type { ShellController } from '../use-shell-controller.ts';
 import { AreaLevelTwo } from './area-level-two.tsx';
+import styles from './navigation.module.css';
 import { WorkspaceLevelOne } from './workspace-level-one.tsx';
 
 export type WorkspaceRoutes = Readonly<{
@@ -42,7 +43,17 @@ function WorkspacePage({ controller, areaId, historyIndex, onOpenSettings, onSea
   const { rememberReturnFocus } = useHistoryReturnFocus(!readLoading);
   const { previousEntry } = useAppHistory();
   const feedback = useOperationFeedback();
-  const trackConfirm = useDeleteConfirm(controller.deleteTrack, writeFailureText(DELETE_FAILURES, DELETE_TEXT));
+  const focusAfterDelete = useRef(false);
+  const trackConfirm = useDeleteConfirm(controller.deleteTrack, writeFailureText(DELETE_FAILURES, DELETE_TEXT), () => {
+    focusAfterDelete.current = true;
+  });
+  // Wait for the dialog to release the inert page. Cancel keeps its normal focus return.
+  useEffect(() => {
+    if (trackConfirm.open || !focusAfterDelete.current) return;
+    focusAfterDelete.current = false;
+    scrollRef.current?.focus({ preventScroll: true });
+  }, [scrollRef, trackConfirm.open]);
+
   const deletingTrack = areaId === undefined || trackConfirm.target === null ? undefined
     : workspace.tracksByArea.get(areaId)?.find(track => track.id === trackConfirm.target);
   const closingTracks = useRef(new Set<string>());
@@ -95,7 +106,7 @@ function WorkspacePage({ controller, areaId, historyIndex, onOpenSettings, onSea
     <OperationFeedback feedback={feedback} />
     <DeleteConfirmDialog confirm={trackConfirm} copy={DELETE_TRACK_COPY} blocked={deletingTrack === undefined}
       body={deletingTrack === undefined ? 'This track is no longer in this area.' : <>
-        <strong style={{ overflowWrap: 'anywhere' }}>{trackDisplayTitle(deletingTrack.title)}</strong>
+        <strong className={styles.deleteTrackTitle}>{trackDisplayTitle(deletingTrack.title)}</strong>
         {DELETE_TRACK_COPY.description}
       </>} />
   </>;
