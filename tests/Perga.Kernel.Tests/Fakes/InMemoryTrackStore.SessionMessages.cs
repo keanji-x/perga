@@ -192,7 +192,10 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
                 _inputs[Key(member)] = member with { Receipt = member.Receipt with { DeliveryState = "delivered" } };
                 _messages[Key(member)] = _messages[Key(member)] with { Delivery = "delivered", DeliveredTurnId = input.Receipt.TurnId };
             }
-            if (nativeThreadId is not null) _sessions[input.Receipt.SessionId] = _sessions[input.Receipt.SessionId] with { NativeThreadId = nativeThreadId };
+            var session = _sessions[input.Receipt.SessionId];
+            if (session.NativeThreadId is null && nativeThreadId is not null && session.Epoch == input.Epoch &&
+                string.Equals(session.Provider, input.Provider, StringComparison.OrdinalIgnoreCase))
+                _sessions[session.Id] = session with { NativeThreadId = nativeThreadId };
             return Task.CompletedTask;
         }
     }

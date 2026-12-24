@@ -222,7 +222,7 @@ public sealed partial class TrackActor
             };
             ct.ThrowIfCancellationRequested();
             await PersistAndEmitSessionUpdatedCoreAsync(updated, updated.UpdatedAtMs,
-                request.Archived == true ? _actorShutdownCts.Token : ct).ConfigureAwait(false);
+                request.Archived == true ? _actorShutdownCts.Token : ct, startNewContext: providerChanged).ConfigureAwait(false);
             if (modelChanged) InvalidateContextBindingCore(sessionId);
             if (providerChanged || request.Archived == true)
             {

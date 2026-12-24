@@ -26,6 +26,7 @@ public sealed partial class TrackActor
             public long? FinalUsageRevision { get; set; }
             public long? CompletedPromptId { get; set; }
             public string? BoundThreadId { get; set; }
+            public bool ConflictingThread { get; set; }
             public bool Delivered { get; set; }
             public bool RejectedBeforePrompt { get; set; }
             public MemoryInjection? Memory { get; set; }
@@ -147,7 +148,7 @@ public sealed partial class TrackActor
                     await work.OnTurnCreatedAsync(turn).ConfigureAwait(false);
                     actor._sessions[running.Id] = running;
                     var turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct, actor._actorShutdownCts.Token);
-                    var active = new ActiveTurnState(running.Id,
+                    var active = new ActiveTurnState(running.Id, claimed.Session.Provider,
                         SessionConfiguration.FromNullable(claimed.Session.Model, claimed.Session.ReasoningEffort, claimed.Session.PermissionMode),
                         handle.ContextUsage, handle.RuntimeActivity, turn, agent, turnCts, true, handle.Generation);
                     try
@@ -266,8 +267,15 @@ public sealed partial class TrackActor
             await RecordDeliveryEvidenceAsync(work, active, outcome, evt).ConfigureAwait(false);
             switch (evt)
             {
-                case UnifiedAgentEvent.ThreadBound tb:
-                    outcome.BoundThreadId = tb.NativeThreadId;
+                case UnifiedAgentEvent.ThreadBound tb when !string.IsNullOrWhiteSpace(tb.NativeThreadId):
+                    if (outcome.BoundThreadId is { } bound)
+                        outcome.ConflictingThread |= bound != tb.NativeThreadId;
+                    else
+                    {
+                        outcome.BoundThreadId = tb.NativeThreadId;
+                        if (outcome.Delivered)
+                            await actor.EnqueueAsync(_ => BindThreadCoreAsync(active, tb.NativeThreadId)).ConfigureAwait(false);
+                    }
                     break;
 
                 case UnifiedAgentEvent.TextDelta or UnifiedAgentEvent.ThinkingDelta or
@@ -323,6 +331,20 @@ public sealed partial class TrackActor
             }
         }
 
+        // Thread identity and proof of delivery can arrive in either order. Only the first binding
+        // of the active context needs to publish a session update, including wake and task turns.
+        private Task BindThreadCoreAsync(ActiveTurnState active, string? threadId)
+        {
+            if (threadId is null) return Task.CompletedTask;
+            var session = actor.RequireSessionCore(active.SessionId);
+            if (session.NativeThreadId is not null || !active.MatchesContext(session) ||
+                !actor._scheduler.TryGetActive(session.Id, out var current) || current != active)
+                return Task.CompletedTask;
+
+            var bound = session with { NativeThreadId = threadId, UpdatedAtMs = actor.NowMs() };
+            return actor.PersistAndEmitSessionUpdatedCoreAsync(bound, bound.UpdatedAtMs, CancellationToken.None);
+        }
+
         // Any event that proves the provider received the prompt confirms delivery to the work item.
         private async Task RecordDeliveryEvidenceAsync(ITurnWorkItem work, ActiveTurnState active, TurnOutcome outcome,
             UnifiedAgentEvent evt)
@@ -347,15 +369,15 @@ public sealed partial class TrackActor
             outcome.Delivered = true;
             if (active.ProviderAccepted)
                 return;
-            await actor.EnqueueAsync(_ =>
+            await actor.EnqueueAsync(async _ =>
             {
+                await BindThreadCoreAsync(active, outcome.BoundThreadId).ConfigureAwait(false);
                 active.ProviderAccepted = true;
                 active.WakeSteerRetryAfterMs = null;
                 active.WakeSteerDeclines = 0;
                 if (work.IsQueuedMessage)
                     actor.NotifyQueueChangedCore(active.SessionId);
                 actor.PokeActiveTurn(active);
-                return Task.CompletedTask;
             }, actor._actorShutdownCts.Token).ConfigureAwait(false);
         }
 
@@ -516,9 +538,15 @@ public sealed partial class TrackActor
                     outcome.CompletedPromptId, endNow);
             }
 
+            var reportedThread = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId;
+            var sameContext = active.MatchesContext(currentSession);
+            // A provider cannot silently rebind a live conversation or attach a foreign fork anchor.
+            var conflictingThread = outcome.ConflictingThread ||
+                currentSession.NativeThreadId is { } original && reportedThread is not null && original != reportedThread;
+            if (conflictingThread) active.CloseRuntimeOnSettle = true;
             var updatedSession = currentSession with
             {
-                NativeThreadId = outcome.BoundThreadId ?? active.AgentSession.NativeThreadId ?? currentSession.NativeThreadId,
+                NativeThreadId = currentSession.NativeThreadId ?? (sameContext ? reportedThread : null),
                 Status = outcome.Status == "unknown" ? "unknown" : "idle",
                 UnknownReason = outcome.Status == "unknown" ? (actor._runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" : active.Control.StopTimedOut ? "stop_timeout" : "stream_lost") : null,
                 UnknownTurnId = outcome.Status == "unknown" ? active.TurnDto.Id : null,
@@ -528,7 +556,8 @@ public sealed partial class TrackActor
                     ? Math.Max(currentSession.LastNotifiableTurnAtMs ?? 0, endNow)
                     : currentSession.LastNotifiableTurnAtMs
             };
-            var anchor = outcome.Status == "completed" && !string.IsNullOrWhiteSpace(outcome.ForkAnchor) ? outcome.ForkAnchor : null;
+            var anchor = sameContext && !conflictingThread && outcome.Status == "completed" &&
+                !string.IsNullOrWhiteSpace(outcome.ForkAnchor) ? outcome.ForkAnchor : null;
             var completedTurn = active.TurnDto with
             {
                 Status = outcome.Status,

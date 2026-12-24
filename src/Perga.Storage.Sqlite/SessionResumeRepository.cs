@@ -65,7 +65,9 @@ internal sealed class SessionResumeRepository
             }
             if (unresolved is not null)
                 await SessionInputsRepository.MarkSessionInputResolvedAsync(conn, tx, unresolved, session.UpdatedAtMs, token).ConfigureAwait(false);
-            await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, token, throughTurnIndex).ConfigureAwait(false);
+            if (boundary is not null)
+                await SessionRepository.SupersedeActiveTurnsInternalAsync(conn, tx, session, throughTurnIndex, token).ConfigureAwait(false);
+            await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, token, replaceThread: boundary is not null).ConfigureAwait(false);
             if (boundary is not null)
                 await _sessionRepository.InsertSessionItemsAsync(conn, tx, session.TrackId, [boundary], token).ConfigureAwait(false);
             await EventRepository.InsertEventInternalAsync(conn, tx, sessionEvent, token).ConfigureAwait(false);

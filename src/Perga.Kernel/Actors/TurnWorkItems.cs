@@ -141,37 +141,9 @@ public sealed partial class TrackActor
         public async Task OnProviderDeliveredAsync(SessionTurnDto turn, UnifiedAgentEvent evt, string? nativeThreadId)
         {
             if (_delivered && evt is not UnifiedAgentEvent.TurnAccepted) return;
-            // Serialize the receipt and cached binding with whole-session writes. A usage or stop
-            // update with the old ID would otherwise retire the turn that just started.
-            async Task PersistAsync(bool updateCache)
-            {
-                var session = actor.RequireSessionCore(SessionId);
-                if (session.Epoch != turn.Epoch || !actor._scheduler.TryGetActive(SessionId, out var active) ||
-                    active.TurnDto.Id != turn.Id)
-                    throw KernelException.Conflict("The observed turn is no longer current.");
-
-                await actor._store.SessionInputs.MarkDeliveredAsync(input, nativeThreadId,
-                    (evt as UnifiedAgentEvent.TurnAccepted)?.NativeTurnId, CancellationToken.None).ConfigureAwait(false);
-                if (updateCache && nativeThreadId is not null && nativeThreadId != session.NativeThreadId)
-                    actor._sessions[SessionId] = session with { NativeThreadId = nativeThreadId };
-            }
-
-            var admitted = false;
-            try
-            {
-                await actor.EnqueueAsync(_ =>
-                {
-                    admitted = true;
-                    return PersistAsync(updateCache: true);
-                }, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (ObjectDisposedException) when (actor._disposed && !admitted)
-            {
-                // An in-flight read can still confirm delivery during shutdown. Drain older writes
-                // first and never retry a callback that already reached the store.
-                await actor._mailboxLoopTask.ConfigureAwait(false);
-                await PersistAsync(updateCache: false).ConfigureAwait(false);
-            }
+            // Persist the receipt even if shutdown has already closed the actor mailbox.
+            await actor._store.SessionInputs.MarkDeliveredAsync(input, nativeThreadId,
+                (evt as UnifiedAgentEvent.TurnAccepted)?.NativeTurnId, CancellationToken.None).ConfigureAwait(false);
             _delivered = true;
         }
 

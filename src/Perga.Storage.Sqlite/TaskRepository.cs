@@ -37,7 +37,9 @@ internal sealed class TaskRepository
             {
                 if (session is not null)
                 {
-                    await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, innerCt).ConfigureAwait(false);
+                    if (writeNewRunBoundary)
+                        await SessionRepository.SupersedeActiveTurnsInternalAsync(conn, tx, session, null, innerCt).ConfigureAwait(false);
+                    await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, innerCt, replaceThread: writeNewRunBoundary).ConfigureAwait(false);
                     if (writeNewRunBoundary)
                     {
                         await _sessionRepository.InsertSessionItemsAsync(conn, tx, session.TrackId, [new SessionItemDto(0, session.Id, null,

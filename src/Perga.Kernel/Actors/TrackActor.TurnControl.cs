@@ -303,6 +303,7 @@ public sealed partial class TrackActor
 
     private sealed class ActiveTurnState(
         string sessionId,
+        string provider,
         SessionConfiguration executionConfiguration,
         LiveContextUsage contextBinding,
         LiveRuntimeActivity runtimeActivity,
@@ -345,9 +346,12 @@ public sealed partial class TrackActor
         public SessionConfiguration Configuration { get; } = executionConfiguration;
         public LiveContextUsage ContextBinding { get; } = contextBinding;
         public LiveRuntimeActivity RuntimeActivity { get; } = runtimeActivity;
+        public bool MatchesContext(AgentSessionDto session) =>
+            TurnDto.Epoch == session.Epoch && string.Equals(provider, session.Provider, StringComparison.OrdinalIgnoreCase);
+
         // Frozen inputs can execute a configuration different from the committed selection.
         public bool MatchesSessionConfiguration(AgentSessionDto session) =>
-            Configuration == SessionConfiguration.FromNullable(session.Model, session.ReasoningEffort, session.PermissionMode);
+            MatchesContext(session) && Configuration == SessionConfiguration.FromNullable(session.Model, session.ReasoningEffort, session.PermissionMode);
         public bool Interrupted
         {
             get { lock (Control.Sync) return Control.StopRequested; }

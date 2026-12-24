@@ -913,7 +913,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         {
             OnBeforeUpsertTask?.Invoke(task, session);
             if (session is not null)
-                StoreSessionLocked(session);
+                StoreSessionLocked(session, writeNewRunBoundary);
             if (sessionEvent is not null)
                 AppendEventLocked(sessionEvent);
             if (initialMessage is not null) _messages.Add(Key(initialMessage), initialMessage);
@@ -985,12 +985,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
     public Action<AgentSessionDto>? OnBeforeUpsertSession { get; set; }
 
-    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct)
+    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct, bool startNewContext = false)
     {
         OnBeforeUpsertSession?.Invoke(session);
         lock (_gate)
         {
-            StoreSessionLocked(session);
+            StoreSessionLocked(session, startNewContext);
             if (evt is not null)
             {
                 AppendEventLocked(evt);
@@ -1030,14 +1030,14 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
     public Action? BeforeRollbackCommit { get; set; }
 
-    private void StoreSessionLocked(AgentSessionDto session, int through = 0)
+    private void StoreSessionLocked(AgentSessionDto session, bool startNewContext = false, int through = 0)
     {
-        if (_sessions.TryGetValue(session.Id, out var old) && _turnsBySession.TryGetValue(session.Id, out var turns) &&
-            (old.Epoch != session.Epoch || old.Provider != session.Provider ||
-             old.NativeThreadId is not null && old.NativeThreadId != session.NativeThreadId))
+        if (startNewContext && _turnsBySession.TryGetValue(session.Id, out var turns))
             for (var i = 0; i < turns.Count; i++)
                 if (turns[i].TurnIndex > through && turns[i].SupersededByEpoch is null)
                     turns[i] = turns[i] with { SupersededByEpoch = session.Epoch };
+        if (!startNewContext && _sessions.TryGetValue(session.Id, out var old) && old.NativeThreadId is not null)
+            session = session with { NativeThreadId = old.NativeThreadId };
         _sessions[session.Id] = session;
     }
 
@@ -1058,7 +1058,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             if (_sessions[session.Id].Epoch != expectedEpoch)
                 throw new InvalidOperationException("Session epoch changed during recovery.");
             if (through.HasValue) BeforeRollbackCommit?.Invoke();
-            StoreSessionLocked(session, through ?? 0);
+            StoreSessionLocked(session, boundary is not null, through ?? 0);
             if (boundary is not null) AppendSessionItemsAsync(session.Id, [boundary], ct).GetAwaiter().GetResult();
             if (unresolved is not null) return ResolveAsync(unresolved, session, sessionEvent, ct);
             AppendEventLocked(sessionEvent);
@@ -1080,13 +1080,19 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 : 0);
     }
 
-    public async Task RecordTurnAndItemsAsync(
+    public Task RecordTurnAndItemsAsync(
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool startNewContext = false, EventEnvelopeDto? sessionEvent = null)
     {
-        _ = await RecordTurnAndItemsWithIdsAsync(turn, newItems, updatedSession, ct);
+        lock (_gate)
+        {
+            RecordTurnAndItemsLocked(turn, newItems, updatedSession, startNewContext);
+            if (sessionEvent is not null) AppendEventLocked(sessionEvent);
+            return Task.CompletedTask;
+        }
     }
 
     public Task<(SessionTurnDto Turn, IReadOnlyList<long> ItemIds)> RecordTurnAndItemsWithIdsAsync(
@@ -1102,7 +1108,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
     private (SessionTurnDto Turn, IReadOnlyList<long> ItemIds) RecordTurnAndItemsLocked(
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
-        AgentSessionDto? updatedSession)
+        AgentSessionDto? updatedSession, bool startNewContext = false)
     {
         if (!_turnsBySession.TryGetValue(turn.SessionId, out var turns))
         {
@@ -1150,7 +1156,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
         if (updatedSession is not null)
         {
-            StoreSessionLocked(updatedSession);
+            StoreSessionLocked(updatedSession, startNewContext);
         }
 
         return (storedTurn, ids);

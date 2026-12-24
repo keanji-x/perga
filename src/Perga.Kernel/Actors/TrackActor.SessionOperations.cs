@@ -432,7 +432,8 @@ public sealed partial class TrackActor
                 await EnqueueAsync(async _ =>
                 {
                     var current = RequireSessionCore(session.Id);
-                    if (current.NativeThreadId is null)
+                    if (current.NativeThreadId is null && current.Epoch == session.Epoch &&
+                        string.Equals(current.Provider, session.Provider, StringComparison.OrdinalIgnoreCase))
                     {
                         var identified = current with { NativeThreadId = nativeId, UpdatedAtMs = NowMs() };
                         await PersistAndEmitSessionUpdatedCoreAsync(identified, identified.UpdatedAtMs, ct).ConfigureAwait(false);
@@ -589,7 +590,8 @@ public sealed partial class TrackActor
         return (session, bound.Active);
     }
 
-    private async Task PersistAndEmitSessionUpdatedCoreAsync(AgentSessionDto session, long now, CancellationToken ct)
+    private async Task PersistAndEmitSessionUpdatedCoreAsync(AgentSessionDto session, long now, CancellationToken ct,
+        bool startNewContext = false)
     {
         var evt = new EventEnvelopeDto(
             EventId: null,
@@ -599,7 +601,7 @@ public sealed partial class TrackActor
             Payload: JsonHelpers.ToElement(session),
             CreatedAtMs: now);
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
-        await _store.UpsertSessionAsync(session, evt, ct).ConfigureAwait(false);
+        await _store.UpsertSessionAsync(session, evt, ct, startNewContext).ConfigureAwait(false);
         _sessions[session.Id] = session;
         await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, ct).ConfigureAwait(false);
     }

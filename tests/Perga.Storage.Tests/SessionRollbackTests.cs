@@ -36,6 +36,26 @@ public sealed class SessionRollbackTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("other-thread")]
+    public async Task OrdinarySaveCannotMoveTheThreadOrRetireItsTurns(string? staleThread)
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        var turn = new SessionTurnDto("active", lead.Id, 1, lead.Epoch, "user", StorageTestHarness.Json("{}"),
+            "completed", null, null, 1, 2, ForkAnchor: "anchor");
+        await h.Store.RecordTurnAndItemsAsync(turn, [], null, default);
+
+        await h.Store.UpsertSessionAsync(lead with { NativeThreadId = staleThread, Title = "renamed" }, null, default);
+        Assert.Null(Assert.Single(await h.Store.ListSessionTurnsAsync(lead.Id)).SupersededByEpoch);
+        var saved = Assert.Single((await h.Store.LoadTrackAggregateAsync(track.Id, default))!.Sessions);
+        Assert.Equal("renamed", saved.Title);
+        Assert.Equal(lead.NativeThreadId, saved.NativeThreadId);
+    }
+
+    [Theory]
     [InlineData("reset_context")]
     [InlineData("new_run")]
     [InlineData("epoch_handover")]
@@ -55,12 +75,24 @@ public sealed class SessionRollbackTests
                 AccessMode.ReadOnly, true, [], "run", null, null, null, TaskRunStatus.Running, null,
                 SemanticVerdict.None, null, 1, 2, RunCount: 2), null, default, fresh, writeNewRunBoundary: true);
         else if (boundary == "epoch_handover")
-            await h.Store.RecordTurnAndItemsAsync(turn with { Id = "handover", TurnIndex = 2, ForkAnchor = null }, [], fresh, default);
+        {
+            var handover = turn with { Id = "handover", TurnIndex = 2, ForkAnchor = null };
+            var evt = StorageTestHarness.CreateEvent("session.updated");
+            using var db = h.OpenRawInspectConnection();
+            await db.ExecuteAsync("CREATE TRIGGER reject_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'failure'); END;");
+            await Assert.ThrowsAsync<SqliteException>(() => h.Store.RecordTurnAndItemsAsync(
+                handover, [], fresh, default, startNewContext: true, sessionEvent: evt));
+            Assert.Null(Assert.Single(await h.Store.ListSessionTurnsAsync(lead.Id)).SupersededByEpoch);
+            Assert.Equal(lead.NativeThreadId, await db.QuerySingleAsync<string>("SELECT native_thread_id FROM agent_sessions"));
+            await db.ExecuteAsync("DROP TRIGGER reject_event;");
+            await h.Store.RecordTurnAndItemsAsync(handover, [], fresh, default, startNewContext: true, sessionEvent: evt);
+        }
         else if (boundary == "provider")
         {
             fresh = fresh with { Epoch = lead.Epoch, Provider = "claude" };
-            await h.Store.UpsertSessionAsync(fresh, null, default);
-            await h.Store.UpsertSessionAsync(lead with { NativeThreadId = "new" }, null, default);
+            await h.Store.UpsertSessionAsync(fresh, null, default, startNewContext: true);
+            Assert.Null(Assert.Single((await h.Store.LoadTrackAggregateAsync(track.Id, default))!.Sessions).NativeThreadId);
+            await h.Store.UpsertSessionAsync(fresh with { NativeThreadId = "new" }, null, default);
         }
         else
             await h.Store.CompleteSessionResumeAsync(fresh, null, StorageTestHarness.CreateEvent("session.updated"),

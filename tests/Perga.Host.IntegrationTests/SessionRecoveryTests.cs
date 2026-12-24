@@ -161,6 +161,140 @@ public sealed class SessionRecoveryTests
         Assert.Equal(fork.Epoch, turns[^1].SupersededByEpoch);
     }
 
+    [Theory]
+    [InlineData("text-first")]
+    [InlineData("accepted-first")]
+    [InlineData("conflict")]
+    [InlineData("stop")]
+    public async Task DeliveredThreadIsStableBeforeSettlementAndAfterStopOrStreamLoss(string scenario)
+    {
+        await using var host = new PergaHostTestCluster();
+        host.AgentRuntime.SupportsFork = true;
+        var (track, id) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var human = new InteropPrincipal.Human();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        string? original = null;
+        if (scenario == "conflict")
+        {
+            await kernel.SendSessionMessageAsync(id, new("previous", "previous"), human, ct);
+            await kernel.WaitForTrackIdleAsync(track, ct);
+            original = Assert.IsType<string>((await kernel.GetSessionItemsAsync(id, new(), human, ct)).Session.NativeThreadId);
+        }
+
+        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            var binding = new UnifiedAgentEvent.ThreadBound(scenario == "conflict"
+                ? "unrelated-thread" : host.AgentRuntime.OpenedSessions.Last().NativeThreadId!);
+            if (scenario is "stop" or "conflict") yield return binding;
+            yield return scenario == "accepted-first"
+                ? new UnifiedAgentEvent.TurnAccepted("accept")
+                : new UnifiedAgentEvent.TextDelta("started");
+            if (scenario is "text-first" or "accepted-first") yield return binding;
+            observed.TrySetResult();
+            await release.Task.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (scenario == "stop") yield return new UnifiedAgentEvent.TurnInterrupted();
+            else if (scenario == "conflict") yield return new UnifiedAgentEvent.TurnCompleted(null, ForkAnchor: "wrong-thread-anchor");
+            else throw new IOException("stream lost");
+        }
+
+        host.AgentRuntime.SetTurnHandler(Stream);
+        var receipt = await kernel.SendSessionMessageAsync(id, new("next", "next"), human, ct);
+        string thread;
+        try
+        {
+            await observed.Task.WaitAsync(ct);
+            thread = original ?? Assert.IsType<string>(host.AgentRuntime.OpenedSessions.Last().NativeThreadId);
+            var stored = Assert.Single((await store.LoadTrackAggregateAsync(track, ct))!.Sessions);
+            Assert.Equal(thread, stored.NativeThreadId);
+            Assert.Equal(thread, (await kernel.GetSessionItemsAsync(id, new(), human, ct)).Session.NativeThreadId);
+            if (scenario == "stop")
+            {
+                var change = await Assert.ThrowsAsync<KernelException>(() =>
+                    kernel.UpdateSessionAsync(id, new(Provider: "claude"), human, ct));
+                Assert.Equal(KernelErrorCode.PreconditionFailed, change.Code);
+                await kernel.ControlSessionAsync(id, new("stop", TurnId: receipt.TurnId), human, ct);
+            }
+            var events = await store.ListEventsSinceAsync(0, track);
+            var last = events.Last(e => e.Kind == KernelEventKinds.SessionUpdated);
+            Assert.Equal(thread, last.Payload.GetProperty("nativeThreadId").GetString());
+        }
+        finally { release.TrySetResult(); }
+
+        await kernel.WaitForTrackIdleAsync(track, ct);
+        var page = await kernel.GetSessionItemsAsync(id, new(), human, ct);
+        Assert.Equal(thread, page.Session.NativeThreadId);
+        Assert.All(page.Turns!, turn => Assert.Null(turn.SupersededByEpoch));
+        if (scenario == "conflict")
+        {
+            Assert.True(page.Turns![0].HasForkAnchor);
+            Assert.False(page.Turns[1].HasForkAnchor);
+        }
+        else if (scenario == "stop")
+        {
+            Assert.Equal("interrupted", page.LastTurn!.Status);
+            var switched = await kernel.UpdateSessionAsync(id, new(Provider: "claude"), human, ct);
+            Assert.Null(switched.NativeThreadId);
+            Assert.Equal(switched.Epoch, Assert.Single(await store.ListSessionTurnsAsync(id, ct)).SupersededByEpoch);
+        }
+        else
+        {
+            Assert.Equal("unknown", page.LastTurn!.Status);
+            Assert.Equal(thread, (await kernel.ControlSessionAsync(id, new("reconnect"), human, ct)).NativeThreadId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WakeAndWorkerPublishTheirThreadBeforeSettlement(bool worker)
+    {
+        await using var host = new PergaHostTestCluster();
+        var (track, lead) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            yield return new UnifiedAgentEvent.ThreadBound(host.AgentRuntime.OpenedSessions.Last().NativeThreadId!);
+            yield return new UnifiedAgentEvent.TextDelta("started");
+            observed.TrySetResult();
+            await release.Task.WaitAsync(token);
+            yield return new UnifiedAgentEvent.TurnCompleted(null);
+        }
+        host.AgentRuntime.SetTurnHandler(Stream);
+        try
+        {
+            var id = lead;
+            if (worker)
+                id = (await FlowFixture.StartWorkerAsync(kernel, track, "review", "review", ct)).Session.Id;
+            else
+            {
+                await store.TrackWakes.EnqueueAsync(TrackWakeRequests.Prompt(track, "mail", "test", "wake"), ct);
+                await kernel.Actors.GetOrActivate(track).PokePendingWakesAsync(allowInline: false);
+            }
+            await observed.Task.WaitAsync(ct);
+            var thread = Assert.IsType<string>(host.AgentRuntime.OpenedSessions.Last().NativeThreadId);
+            var saved = (await store.LoadTrackAggregateAsync(track, ct))!.Sessions.Single(s => s.Id == id);
+            Assert.Equal("running", saved.Status);
+            Assert.Equal(thread, saved.NativeThreadId);
+            var events = await store.ListEventsSinceAsync(0, track);
+            var last = events.Last(e => e.Kind == KernelEventKinds.SessionUpdated && e.Payload.GetProperty("id").GetString() == id);
+            Assert.Equal(thread, last.Payload.GetProperty("nativeThreadId").GetString());
+        }
+        finally { release.TrySetResult(); }
+        await kernel.WaitForTrackIdleAsync(track, ct);
+    }
+
     [Fact]
     public async Task RollbackThroughHttpKeepsOpaqueAnchorsPrivateAndCanRetryAfterCommitFailure()
     {
@@ -299,8 +433,9 @@ public sealed class SessionRecoveryTests
                 Assert.Equal("unknown", page.State);
                 Assert.False(page.UnknownDetail?.CanReconnect);
                 Assert.Equal("Original thread not found", page.UnknownDetail?.LastError);
-                var store = host.Services.GetRequiredService<ITrackStore>();
-                await store.UpsertSessionAsync(page.Session with { NativeThreadId = null, ReconnectInvalidated = false }, null, default);
+                // Simulate a historical missing ID. An ordinary session save now preserves the binding.
+                await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+                await db.ExecuteAsync("UPDATE agent_sessions SET native_thread_id = NULL, reconnect_invalidated = 0 WHERE id = @id", new { id });
             }
             await using (var host = new PergaHostTestCluster(dir.FullName))
             {

@@ -376,10 +376,12 @@ public sealed partial class TrackActor
                             UpdatedAtMs = now
                         };
                         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
-                        await _store.RecordTurnAndItemsAsync(compactTurn, compactItems, compacted, ct).ConfigureAwait(false);
+                        var sessionEvent = SessionUpdatedEvent(compacted);
+                        await _store.RecordTurnAndItemsAsync(compactTurn, compactItems, compacted, ct,
+                            startNewContext: false, sessionEvent: sessionEvent).ConfigureAwait(false);
                         _sessions[sessionId] = compacted;
                         ResetMemoryInjection(sessionId);
-                        await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, ct).ConfigureAwait(false);
+                        await PublishInputEventAsync(sessionEvent).ConfigureAwait(false);
 
                         return compacted;
                     }, ct).ConfigureAwait(false);
@@ -460,9 +462,11 @@ public sealed partial class TrackActor
                         UpdatedAtMs = now
                     };
                     await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
-                    await _store.RecordTurnAndItemsAsync(handoverTurn, handoverItems, compacted, ct).ConfigureAwait(false);
+                    var sessionEvent = SessionUpdatedEvent(compacted);
+                    await _store.RecordTurnAndItemsAsync(handoverTurn, handoverItems, compacted, ct,
+                        startNewContext: true, sessionEvent: sessionEvent).ConfigureAwait(false);
                     _sessions[sessionId] = compacted;
-                    await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, ct).ConfigureAwait(false);
+                    await PublishInputEventAsync(sessionEvent).ConfigureAwait(false);
 
                     var latestReportMarkdown = _reportEngine.RenderMarkdown(_reports.Document, withMarkers: true);
                     var seedPrompt = BuildEpochSeedSystemPrompt(compacted, latestReportMarkdown, handoverSummary);

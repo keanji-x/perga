@@ -130,7 +130,7 @@ public sealed class SessionContextUsageTests
                 new NativeCompactResult(new TokenUsage(100, 0, 0, 1_048_576, UsedTokens: 100), "Native compacted."));
             yield return new UnifiedAgentEvent.ThreadBound("thr_native_1");
             yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(500, 50, 0,
-                input.Prompt.WithoutReportState() == "after compact" ? null : 1000, UsedTokens: 550));
+                input.Prompt.WithoutReportState() == "after compact" ? null : 1000, UsedTokens: 550), ForkAnchor: input.CorrelationId);
         }
 
         await ctx.SendAndWaitForTurnAsync(id, new("hello", "delayed-compact-1"));
@@ -148,7 +148,10 @@ public sealed class SessionContextUsageTests
 
         var session = Assert.Single(ctx.AgentRuntime.OpenedSessions);
         Assert.Equal(1, session.CompactCalls);
-        var lastTurn = ctx.Store.GetTurnsForSession(id)[^2];
+        var turns = ctx.Store.GetTurnsForSession(id);
+        Assert.Null(turns[0].SupersededByEpoch);
+        Assert.Equal(turns[0].Id, turns[0].ForkAnchor);
+        var lastTurn = turns[^2];
         Assert.Equal("native_compact", lastTurn.Input.GetProperty("kind").GetString());
     }
 
@@ -206,6 +209,7 @@ public sealed class SessionContextUsageTests
         Assert.Equal(2, oldEpochCompacted.Epoch);
         Assert.Null(oldEpochCompacted.NativeThreadId);
         Assert.Null(oldEpochCompacted.ContextUsage);
+        Assert.All(ctx.Store.GetTurnsForSession(id), turn => Assert.Equal(oldEpochCompacted.Epoch, turn.SupersededByEpoch));
 
         var opened = ctx.AgentRuntime.OpenedSessions.ToArray();
         Assert.Equal(2, opened.Length);

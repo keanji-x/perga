@@ -16,7 +16,7 @@ internal sealed class SessionRepository
         _context = context;
     }
 
-    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct)
+    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct, bool startNewContext = false)
     {
         ArgumentNullException.ThrowIfNull(session);
         _context.EnsureInitialized();
@@ -24,7 +24,9 @@ internal sealed class SessionRepository
         return _context.Writer.EnqueueAsync(
             async (conn, tx, innerCt) =>
             {
-                await UpsertSessionInternalAsync(conn, tx, session, innerCt).ConfigureAwait(false);
+                if (startNewContext)
+                    await SupersedeActiveTurnsInternalAsync(conn, tx, session, null, innerCt).ConfigureAwait(false);
+                await UpsertSessionInternalAsync(conn, tx, session, innerCt, startNewContext).ConfigureAwait(false);
                 if (session.IsLead)
                 {
                     await conn.ExecuteAsync(
@@ -60,16 +62,19 @@ internal sealed class SessionRepository
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool startNewContext = false, EventEnvelopeDto? sessionEvent = null)
     {
-        _ = await RecordTurnAndItemsWithIdsAsync(turn, newItems, updatedSession, ct).ConfigureAwait(false);
+        _ = await RecordTurnAndItemsWithIdsAsync(turn, newItems, updatedSession, ct,
+            startNewContext: startNewContext, sessionEvent: sessionEvent).ConfigureAwait(false);
     }
 
     public Task<(SessionTurnDto Turn, IReadOnlyList<long> ItemIds)> RecordTurnAndItemsWithIdsAsync(
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct = default, SessionMessage? dispatchMessage = null)
+        CancellationToken ct = default, SessionMessage? dispatchMessage = null,
+        bool startNewContext = false, EventEnvelopeDto? sessionEvent = null)
     {
         ArgumentNullException.ThrowIfNull(turn);
         ArgumentNullException.ThrowIfNull(newItems);
@@ -133,7 +138,11 @@ internal sealed class SessionRepository
 
                 if (updatedSession is not null)
                 {
-                    await UpsertSessionInternalAsync(conn, tx, updatedSession, innerCt).ConfigureAwait(false);
+                    if (startNewContext)
+                        await SupersedeActiveTurnsInternalAsync(conn, tx, updatedSession, null, innerCt).ConfigureAwait(false);
+                    await UpsertSessionInternalAsync(conn, tx, updatedSession, innerCt, startNewContext).ConfigureAwait(false);
+                    if (sessionEvent is not null)
+                        await EventRepository.InsertEventInternalAsync(conn, tx, sessionEvent, innerCt).ConfigureAwait(false);
                 }
 
                 IReadOnlyList<long> insertedIds = [];
@@ -325,25 +334,26 @@ internal sealed class SessionRepository
         return (reverse ? rows.Reverse() : rows).Select(MapSessionItem).ToList();
     }
 
+    internal static Task SupersedeActiveTurnsInternalAsync(SqliteConnection conn, SqliteTransaction tx,
+        AgentSessionDto session, int? throughTurnIndex, CancellationToken ct) =>
+        conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE session_turns SET superseded_by_epoch = @Epoch
+            WHERE session_id = @Id AND superseded_by_epoch IS NULL
+              AND (@ThroughTurnIndex IS NULL OR turn_index > @ThroughTurnIndex);
+            """, new { session.Id, session.Epoch, ThroughTurnIndex = throughTurnIndex }, tx, cancellationToken: ct));
+
     internal static Task UpsertSessionInternalAsync(
         SqliteConnection conn,
         SqliteTransaction tx,
         AgentSessionDto session,
         CancellationToken ct,
-        int? throughTurnIndex = null)
+        bool replaceThread = false)
     {
-        // Compare against the old session before the upsert. Only a fork retains a prefix.
+        // A delivery receipt can bind the thread before a queued snapshot reaches this writer.
         return conn.ExecuteAsync(
             new CommandDefinition(
                 """
-                UPDATE session_turns SET superseded_by_epoch = @Epoch
-                WHERE session_id = (
-                    SELECT id FROM agent_sessions WHERE id = @Id AND
-                        (epoch <> @Epoch OR provider <> @Provider OR
-                         (native_thread_id IS NOT NULL AND native_thread_id IS NOT @NativeThreadId))
-                ) AND superseded_by_epoch IS NULL
-                  AND (@ThroughTurnIndex IS NULL OR turn_index > @ThroughTurnIndex);
-
                 INSERT INTO agent_sessions (
                     id, track_id, title,
                     provider, model, reasoning_effort, native_thread_id, epoch, status,
@@ -365,7 +375,8 @@ internal sealed class SessionRepository
                     provider = excluded.provider,
                     model = excluded.model,
                     reasoning_effort = excluded.reasoning_effort,
-                    native_thread_id = excluded.native_thread_id,
+                    native_thread_id = CASE WHEN @ReplaceThread THEN excluded.native_thread_id
+                        ELSE COALESCE(agent_sessions.native_thread_id, excluded.native_thread_id) END,
                     epoch = excluded.epoch,
                     status = excluded.status,
                     context_used_tokens = excluded.context_used_tokens,
@@ -387,7 +398,7 @@ internal sealed class SessionRepository
                     session.Provider,
                     session.Model,
                     session.ReasoningEffort,
-                    ThroughTurnIndex = throughTurnIndex,
+                    ReplaceThread = replaceThread,
                     session.NativeThreadId,
                     session.Epoch,
                     session.Status,

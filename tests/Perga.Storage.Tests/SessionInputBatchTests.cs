@@ -91,6 +91,7 @@ public sealed class SessionInputBatchTests
         Assert.True(await h.Store.SessionInputs.ClaimAsync(input, running, evt, default));
         Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT count(*) FROM session_messages WHERE delivery='dispatching';"));
         await h.Store.SessionInputs.MarkDeliveredAsync(input, "thread", "provider-turn", default);
+        Assert.Equal(lead.NativeThreadId, await db.QuerySingleAsync<string>("SELECT native_thread_id FROM agent_sessions"));
         Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT count(*) FROM session_messages WHERE delivery='delivered';"));
         Assert.Empty(await h.Store.RecoverSessionInputsAsync(default));
         Assert.Single(await h.Store.ListEventsSinceAsync(0, track.Id), e => e.Kind == KernelEventKinds.TurnCompleted);

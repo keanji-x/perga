@@ -412,8 +412,8 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null) =>
         _taskRepository.SettleTaskAsync(task, evt, ct, interruptOwnedSessionId, wakePrompt, suppressDefaultWake, wakeCoalesceKey, dataWrite);
 
-    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct) =>
-        _sessionRepository.UpsertSessionAsync(session, evt, ct);
+    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct, bool startNewContext = false) =>
+        _sessionRepository.UpsertSessionAsync(session, evt, ct, startNewContext);
 
     public Task<string?> FindTrackIdBySessionAsync(string sessionId, CancellationToken ct) =>
         _sessionRepository.FindTrackIdBySessionAsync(sessionId, ct);
@@ -422,8 +422,9 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct) =>
-        _sessionRepository.RecordTurnAndItemsAsync(turn, newItems, updatedSession, ct);
+        CancellationToken ct,
+        bool startNewContext = false, EventEnvelopeDto? sessionEvent = null) =>
+        _sessionRepository.RecordTurnAndItemsAsync(turn, newItems, updatedSession, ct, startNewContext, sessionEvent);
 
     public Task<(SessionTurnDto Turn, IReadOnlyList<long> ItemIds)> RecordTurnAndItemsWithIdsAsync(
         SessionTurnDto turn,
