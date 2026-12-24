@@ -11,13 +11,10 @@ import {
 import {
   ApiError, classifyFailure, NotSentError, refusedText, writeFailureOf, writeFailureText,
 } from '../../../../core/domain/failure-class.ts';
-import { MARK_UNREAD_TEXT, READ_RECEIPT_FAILURES } from '../../../../core/domain/read-receipts.ts';
 import type { Track } from '../../../../core/domain/track.ts';
-import { TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT } from '../../../../core/domain/track.ts';
 import type { AreaEditorPatch, AreaEditorValues } from '../../features/area/editor/public.tsx';
 import { AREA_PALETTE } from '../../features/area/palette.ts';
 import type { DialogOrigin } from '../../ui/dialog/public.tsx';
-import { useOperationFeedback } from '../../ui/operation-feedback/public.tsx';
 import { useState } from '../../ui/state/public.ts';
 import { AreaCreatePreflightError, useAreaMutations } from '../providers/area-mutations.ts';
 import { createDirectoryLister } from '../providers/directory.ts';
@@ -60,7 +57,6 @@ export function useShellController({
   const areaMutations = useAreaMutations(transport, unauthorized);
   const prepareNewTrack = usePrepareNewTrack();
   const trackMutations = useTrackLifecycleMutations(transport, unauthorized);
-  const pinFeedback = useOperationFeedback();
   const listDirectory = createDirectoryLister(transport, unauthorized);
   const executionTargetsQuery = useQuery({
     ...executionTargetsQueryOptions(transport, unauthorized),
@@ -241,25 +237,6 @@ export function useShellController({
     await trackMutations.remove(trackId, areaId, signal);
   };
 
-  /* The rail's receipt, key for key: opening a track on the phone clears the
-     rail's dot too, and vice versa. */
-  const mobileTrackActions = (track: Track) => ({
-    areaPinned: preferences.areaTrackPinned(track.areaId, track.id),
-    onSetPinned: (id: string, next: boolean) => {
-      void pinFeedback.run(
-        trackMutations.setPinned(id, track.areaId, next, nowMs ?? Date.now()),
-        writeFailureText(TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT.pin),
-      );
-    },
-    onSetAreaPinned: (id: string, next: boolean) => preferences.setAreaTrackPinned(track.areaId, id, next),
-    onMarkUnread: (id: string) => {
-      void pinFeedback.run(
-        receipts.markUnread('track', id),
-        writeFailureText(READ_RECEIPT_FAILURES, MARK_UNREAD_TEXT),
-      );
-    },
-  });
-
   return {
     workspace,
     areas,
@@ -279,14 +256,13 @@ export function useShellController({
     liveActiveArea,
     isUnread,
     trackGroups,
-    pinFeedback,
     go,
     openNewTrack,
     deleteArea,
     setTrackPinned,
     closeTrack,
     deleteTrack,
-    mobileTrackActions,
+    markTrackUnread: (id: string) => receipts.markUnread('track', id),
     requestCreateArea,
     requestEditArea,
     areaEditor: {
