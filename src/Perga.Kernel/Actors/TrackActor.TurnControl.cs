@@ -303,6 +303,7 @@ public sealed partial class TrackActor
 
     private sealed class ActiveTurnState(
         AgentSessionDto execution,
+        string? initialThreadId,
         LiveContextUsage contextBinding,
         LiveRuntimeActivity runtimeActivity,
         SessionTurnDto turnDto,
@@ -314,7 +315,7 @@ public sealed partial class TrackActor
         public bool CanSteerQueuedMessages => hasStoredTurn && AgentSession.SupportsNativeSteer;
         public string SessionId { get; } = execution.Id;
         public string Provider { get; } = execution.Provider;
-        public string? InitialThreadId { get; } = execution.NativeThreadId;
+        public string? InitialThreadId { get; } = initialThreadId;
         public SessionTurnDto TurnDto { get; } = turnDto;
         public IAgentSession AgentSession { get; } = agentSession;
         public CancellationTokenSource TurnCts { get; } = turnCts;

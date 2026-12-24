@@ -198,6 +198,8 @@ public sealed class SessionContextUsageTests
         {
             session.SupportsNativeCompact = false;
             yield return new UnifiedAgentEvent.ThreadBound("thr_epoch_old");
+            if (input.Prompt.WithoutReportState() == "after handover")
+                yield return new UnifiedAgentEvent.ContextUsageUpdated(new TokenUsage(50, 25, 0, 1000, UsedTokens: 75));
             yield return new UnifiedAgentEvent.TextDelta("HANDOVER_SUMMARY");
             yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(90_000, 10_000, 0, 512_000, UsedTokens: 100_000));
         }
@@ -242,6 +244,11 @@ public sealed class SessionContextUsageTests
         Assert.Equal(1_048_576, latest.ContextUsage?.WindowTokens);
         Assert.Equal(0.0, latest.ContextUsage?.Ratio);
 
+        // Startup learns the new session's ID after claim. Reject streaming usage from the old thread.
+        await ctx.SendAndWaitForTurnAsync(id, new("after handover", "handover-idle-2"));
+        var after = (await ctx.Kernel.GetSessionItemsAsync(id, new(), new InteropPrincipal.Human(), default)).Session;
+        Assert.Equal(newEpochSession.NativeThreadId, after.NativeThreadId);
+        Assert.Equal(latest.ContextUsage, after.ContextUsage);
     }
 
     [Fact]

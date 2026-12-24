@@ -319,6 +319,46 @@ public sealed class SessionRecoveryTests
     }
 
     [Fact]
+    public async Task DeliveredWakeIsNotRetriedIfThreadBindingFails()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var directory = Directory.CreateTempSubdirectory("perga-wake-");
+        try
+        {
+            string track;
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+            {
+                (track, var id) = await host.CreateTrackAsync();
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var store = host.Services.GetRequiredService<ITrackStore>();
+                await using var db = new SqliteConnection($"Data Source={Path.Combine(directory.FullName, "perga.db")};Pooling=False");
+                await db.ExecuteAsync("""
+                    CREATE TRIGGER fail_binding BEFORE UPDATE OF native_thread_id ON agent_sessions
+                    WHEN NEW.native_thread_id IS NOT NULL AND NEW.status = 'running'
+                    BEGIN SELECT RAISE(ABORT, 'binding-failed'); END;
+                    """);
+                await store.TrackWakes.EnqueueAsync(TrackWakeRequests.Prompt(track, "mail", "test", "wake-once"), ct);
+                await kernel.Actors.GetOrActivate(track).PokePendingWakesAsync(allowInline: false);
+                await kernel.WaitForTrackIdleAsync(track, ct);
+                var turn = Assert.Single(await store.ListSessionTurnsAsync(id, ct));
+                Assert.Contains("binding-failed", turn.ErrorText);
+                await db.ExecuteAsync("DROP TRIGGER fail_binding;");
+            }
+
+            await using var reopened = new PergaHostTestCluster(directory.FullName);
+            await reopened.Services.GetRequiredService<IPergaKernel>().WaitForTrackIdleAsync(track, ct);
+            var wakes = await reopened.Services.GetRequiredService<ITrackStore>().TrackWakes.ListAsync(track, ct);
+            var wake = Assert.Single(wakes, w => w.CoalesceKey == "test");
+            Assert.Equal(TrackWakeStates.Done, wake.State);
+            Assert.Equal(TrackWakeReasons.Delivered, wake.Reason);
+            Assert.Equal(1, wake.Attempts);
+            Assert.DoesNotContain(reopened.AgentRuntime.ExecutedTurns, t => t.Input.Prompt.Contains("wake-once"));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task RollbackThroughHttpKeepsOpaqueAnchorsPrivateAndCanRetryAfterCommitFailure()
     {
         await using var host = new PergaHostTestCluster();

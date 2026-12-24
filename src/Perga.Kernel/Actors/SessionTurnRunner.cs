@@ -148,8 +148,8 @@ public sealed partial class TrackActor
                     await work.OnTurnCreatedAsync(turn).ConfigureAwait(false);
                     actor._sessions[running.Id] = running;
                     var turnCts = CancellationTokenSource.CreateLinkedTokenSource(ct, actor._actorShutdownCts.Token);
-                    var active = new ActiveTurnState(claimed.Session, handle.ContextUsage, handle.RuntimeActivity,
-                        turn, agent, turnCts, true, handle.Generation);
+                    var active = new ActiveTurnState(claimed.Session, running.NativeThreadId, handle.ContextUsage,
+                        handle.RuntimeActivity, turn, agent, turnCts, true, handle.Generation);
                     try
                     {
                         actor._scheduler.SetActive(running.Id, active);
@@ -370,15 +370,16 @@ public sealed partial class TrackActor
                 if (actor._track.LeadSessionId == active.SessionId)
                     actor._lastInjectedMemoryVersion = memory;
             }
-            // Session inputs store the thread in their receipt transaction. Reserved turns need
-            // the same durable binding before acknowledging the wake or task.
-            if (!outcome.Delivered && work.DispatchInputId is null && active.InitialThreadId is null &&
-                outcome.BoundThreadId is { } thread)
-                await actor._store.BindTurnThreadAsync(active.TurnDto, active.Provider, thread, CancellationToken.None).ConfigureAwait(false);
+
             await work.OnProviderDeliveredAsync(active.TurnDto, evt, outcome.BoundThreadId).ConfigureAwait(false);
             outcome.Delivered = true;
             if (active.ProviderAccepted)
                 return;
+
+            // Session inputs bind in the receipt transaction. A separate binding failure
+            // must never leave an acknowledged wake eligible for redelivery on restart.
+            if (work.DispatchInputId is null && active.InitialThreadId is null && outcome.BoundThreadId is { } thread)
+                await actor._store.BindTurnThreadAsync(active.TurnDto, active.Provider, thread, CancellationToken.None).ConfigureAwait(false);
             await actor.EnqueueAsync(async _ =>
             {
                 await BindThreadCoreAsync(active, outcome.BoundThreadId).ConfigureAwait(false);
