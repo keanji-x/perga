@@ -381,7 +381,7 @@ it('falls back to the file header Back button when hiding a terminal over a miss
         terminals.push(created);
         return { status: 201, statusText: 'Created', body: created };
       }
-      if (request.path.startsWith('/api/v1/tracks/project/files/content')) {
+      if (request.path.startsWith('/api/v1/tracks/project/files?path=missing.md')) {
         return { status: 404, statusText: 'Not Found', body: { error: 'File not found' } };
       }
       return undefined;
@@ -400,6 +400,7 @@ it('falls back to the file header Back button when hiding a terminal over a miss
   });
   const backButton = page.getByRole('button', { name: 'Back to track', exact: true });
   await expect.element(backButton).toBeVisible();
+  await expect.element(page.getByRole('alert')).toBeVisible();
   expect(document.querySelector('[data-nc-page-title]')).toBeNull();
 
   await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
