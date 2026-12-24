@@ -201,6 +201,17 @@
     color: var(--text-2);
   }
 
+  .headerAction {
+    inline-size: var(--control-h);
+    min-inline-size: var(--control-h);
+    block-size: var(--control-h);
+    color: inherit;
+  }
+
+  .headerAction:where(:hover, :focus-visible):not([aria-disabled='true']) {
+    color: var(--text);
+  }
+
   .trackActions button {
     inline-size: var(--control-h);
     min-inline-size: var(--control-h);

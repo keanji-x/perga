@@ -464,6 +464,8 @@ export function TrackRouteBody({
       cardsAction={compactViewport ? undefined : <ContextAction companion label="New terminal" tooltip="New terminal"
         icon="plus" isDisabled={workbench.pending}
         onClick={event => workbench.newSession(event.currentTarget)} />}
+      onCreateTerminal={compactViewport ? undefined : opener => workbench.newSession(opener)}
+      creatingTerminal={workbench.pending}
       recentFiles={fileViewer.recent}
       onOpenCard={workbench.reveal}
       onDeleteCard={terminalDeletion.request}

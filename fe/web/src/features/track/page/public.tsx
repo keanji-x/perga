@@ -102,6 +102,9 @@ export type TrackPageProps = Readonly<{
   onCreateMailLink?: (origin: DialogOrigin) => void;
   /** The Terminals module head's `+`, composed by `app/router`. */
   cardsAction?: ReactNode;
+  /** Opens a new terminal from the desktop header when the companion panel is hidden. */
+  onCreateTerminal?: (opener: HTMLButtonElement) => void;
+  creatingTerminal?: boolean;
   /** Browser-local file history, composed by the report feature through app. */
   recentFiles?: ReactNode;
   onOpenCard?: (cardId: string) => void;
@@ -171,12 +174,13 @@ function rowModule(view: TrackPageView, key: RowModuleView['key']): RowModuleVie
 export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, reportHidden = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
   panelHeader, panelContent, progressDisclosure, onRevealActivitySource, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
   shareLinks, onShareTrack, onCreateMailLink, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
-  cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
+  cardsAction, onCreateTerminal, creatingTerminal = false, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
   panel = null, onOpenPanel, onClosePanel,
   mobileBackLabel = 'Workspace', mobileSurfaceBackLabel = 'Report', onMobileBack, mobileHeaderActionsHost = null, mobileHeaderTitleHost, areaName, onOpenMobileArea, mobileReportTitleOnScroll = false, mobileTitleReadView,
   canReopenTrack, canCloseTrack, onRenameTrack, onRenamePrimaryConversation, onOpenOriginTrack, closedControl, onDeleteTrack, onTrackDeleted,
 }: TrackPageProps) {
   const compactViewport = useCompactViewport();
+  const desktopPanelHidden = !compactViewport && (hideEmptyPanel || reportHidden);
   const headerActionsHost = compactViewport ? mobileHeaderActionsHost : null;
   const titleSlotRef = useRef<HTMLDivElement | null>(null);
   const lastFocusedTitleRef = useRef<HTMLElement | null>(null);
@@ -512,6 +516,18 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
           onClick={() => onShareTrack({ kind: 'anchor', anchor: { ref: shareTriggerRef }, unavailable: 'surface-center' })} />}
         actions={(
           <span className={styles.headerActions}>
+            {desktopPanelHidden && onCreateTerminal !== undefined && (
+              <IconButton
+                className={styles.headerAction}
+                label="New terminal"
+                tooltip="New terminal"
+                variant="ghost"
+                size="sm"
+                icon={<Icon name="terminal" />}
+                isDisabled={creatingTerminal}
+                onClick={event => onCreateTerminal(event.currentTarget)}
+              />
+            )}
             {trackMutationActions.length > 0 && <span ref={desktopSourceRef} className={styles.trackActions}>
               <DropdownMenu
                 alignment="end"
@@ -689,8 +705,8 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
             className={styles.desktopPanelSurface}
             /* The projection's root on this surface; `.mobileListSurface` is a sibling in the DOM at the same time. */
             data-nc-desktop-panel=""
-            aria-hidden={mobilePanelOpen ? true : undefined}
-            inert={mobilePanelOpen}
+            aria-hidden={mobilePanelOpen || desktopPanelHidden ? true : undefined}
+            inert={mobilePanelOpen || desktopPanelHidden}
           >
           <PanelCard className={inventoryStyles.workCard} companion>
             <ContextFrame companion>

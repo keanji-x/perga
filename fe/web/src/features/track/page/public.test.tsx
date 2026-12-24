@@ -724,3 +724,51 @@ it('hides the mobile Chat entry while a conversation or another panel obscures R
   renderPage({ onStartConversation: vi.fn(), mobilePanelObscured: true });
   expect(document.querySelector('[data-nc-mobile-report-chat]')).toBeNull();
 });
+
+describe('header terminal entry when the desktop panel is hidden', () => {
+  it.each(['hideEmptyPanel', 'reportHidden'] as const)('exposes a single New terminal button in the header when %s hides the desktop panel', async (flag) => {
+    const onCreateTerminal = vi.fn();
+    renderPage({
+      [flag]: true,
+      cardsAction: <button type="button">New terminal</button>,
+      onCreateTerminal,
+    });
+    const buttons = screen.getAllByRole('button', { name: 'New terminal' });
+    expect(buttons).toHaveLength(1);
+    const button = buttons[0];
+    expect(button.closest('header')).not.toBeNull();
+    const panelSurface = document.querySelector('[data-nc-desktop-panel]')!;
+    expect(panelSurface.getAttribute('aria-hidden')).toBe('true');
+    expect(panelSurface.hasAttribute('inert')).toBe(true);
+    await userEvent.click(button);
+    expect(onCreateTerminal).toHaveBeenCalledTimes(1);
+    expect(onCreateTerminal).toHaveBeenCalledWith(button);
+  });
+
+  it('disables activation while terminal creation is pending without losing focusability', async () => {
+    const onCreateTerminal = vi.fn();
+    renderPage({ hideEmptyPanel: true, onCreateTerminal, creatingTerminal: true });
+    const button = screen.getByRole('button', { name: 'New terminal' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(button);
+    expect(onCreateTerminal).not.toHaveBeenCalled();
+  });
+
+  it('omits the header New terminal button when the desktop panel is visible or on compact viewports', () => {
+    const onCreateTerminal = vi.fn();
+    renderPage({
+      hideEmptyPanel: false,
+      reportHidden: false,
+      cardsAction: <button type="button">New terminal</button>,
+      onCreateTerminal,
+    });
+    const panelButton = screen.getByRole('button', { name: 'New terminal' });
+    expect(panelButton.closest('header')).toBeNull();
+    expect(panelButton.closest('[data-nc-desktop-panel]')).not.toBeNull();
+
+    cleanup();
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    renderPage({ hideEmptyPanel: true, onCreateTerminal });
+    expect(screen.queryByRole('button', { name: 'New terminal' })).toBeNull();
+  });
+});
