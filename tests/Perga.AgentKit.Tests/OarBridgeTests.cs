@@ -368,35 +368,6 @@ public sealed class OarBridgeTests : IDisposable
     }
 
     [Fact]
-    public async Task NativeForkCarriesAnchorAndConfigurationAndReturnsTheNextAnchor()
-    {
-        await using var runtime = new AgentRuntime(new AgentRuntimeOptions
-        {
-            BridgeScriptPath = _mockBridgePath,
-            ProviderOverrides = new Dictionary<string, ProviderCommandOverride>
-            {
-                ["codex"] = new("mock", Env: new Dictionary<string, string> { ["MOCK_OAR_LOG"] = _logPath })
-            }
-        });
-        await using var session = runtime.CreateSession(new HarnessLaunchSpec(
-            "codex", "selected", _workspaceDir, "original", null, new Dictionary<string, McpServerConfig>(),
-            ReasoningEffort: "high", ForkThroughAnchor: "opaque"));
-        await session.InitializeAsync(default);
-        Assert.True(session.SupportsFork);
-        Assert.True(runtime.CanForkSession("codex"));
-        Assert.Equal("codex-sess-1", session.NativeThreadId);
-        var events = new List<UnifiedAgentEvent>();
-        await foreach (var evt in session.StreamTurnAsync(new TurnInput("next", "corr"), default)) events.Add(evt);
-        Assert.Equal("next-anchor", Assert.Single(events.OfType<UnifiedAgentEvent.TurnCompleted>()).ForkAnchor);
-        var open = Assert.Single(File.ReadLines(_logPath).Select(line => JsonSerializer.Deserialize<JsonElement>(line)),
-            call => call.GetProperty("method").GetString() == "session/open").GetProperty("params");
-        Assert.Equal("original", open.GetProperty("resume").GetString());
-        Assert.Equal("opaque", open.GetProperty("fork").GetProperty("through").GetString());
-        Assert.Equal("selected", open.GetProperty("model").GetString());
-        Assert.Equal("high", open.GetProperty("effort").GetString());
-    }
-
-    [Fact]
     public async Task AgentRuntimeCoversProbeTurnSteerCompactAndReopenForBuiltInProviders()
     {
         var node24 = OarNodeResolver.ResolveNode24Executable(null, null);
@@ -418,9 +389,6 @@ public sealed class OarBridgeTests : IDisposable
         Assert.Equal(["codex", "claude", "acp:antigravity", "acp:opencode", "dsh"], statuses.Select(s => s.Provider).ToArray());
         Assert.All(statuses, s => Assert.True(s.Available));
         Assert.Equal("deepseek-official/deepseek-v4-pro", Assert.Single(Assert.Single(statuses, s => s.Provider == "dsh").Models));
-        Assert.True(runtime.CanForkSession("codex"));
-        Assert.False(runtime.CanForkSession("claude"));
-        Assert.Equal("codex", Assert.Single(statuses, status => status.SupportsFork).Provider);
         Assert.True(runtime.CanResumeSession("codex"));
         Assert.False(runtime.CanResumeSession("acp:custom-cli"));
 
@@ -916,7 +884,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
       antigravity: 'gemini-4-neon',
       dsh: 'deepseek-official/deepseek-v4-pro',
     }[rt] ?? 'opencode/default';
-    send({ jsonrpc: '2.0', id: req.id, result: { runtime: rt, available: true, supportsFork: rt === 'codex', version: 'mock-1.0.0', reason: null, supportsNativeSteer: true, supportsManualCompaction: true, models: [{ id: modelId, displayName: modelId, description: '', isDefault: true, defaultEffort: 'high', effortLevels: ['low', 'high'] }] } });
+    send({ jsonrpc: '2.0', id: req.id, result: { runtime: rt, available: true, version: 'mock-1.0.0', reason: null, supportsNativeSteer: true, supportsManualCompaction: true, models: [{ id: modelId, displayName: modelId, description: '', isDefault: true, defaultEffort: 'high', effortLevels: ['low', 'high'] }] } });
     return;
   }
   if (req.method === 'session/open') {
@@ -926,7 +894,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
     }
     openRuntime = req.params.runtime;
     lastModel = req.params.model ?? null;
-    send({ jsonrpc: '2.0', id: req.id, result: { sessionId: `${openRuntime}-sess-1`, model: req.params.model ?? `${openRuntime}-default`, effort: req.params.effort ?? 'high', supportsNativeSteer: true, supportsNativeCompact: openRuntime !== 'antigravity', supportsSessionResume: true, supportsFork: openRuntime === 'codex', contextUsage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, contextWindowTokens: 200000, usedTokens: 0 } } });
+    send({ jsonrpc: '2.0', id: req.id, result: { sessionId: `${openRuntime}-sess-1`, model: req.params.model ?? `${openRuntime}-default`, effort: req.params.effort ?? 'high', supportsNativeSteer: true, supportsNativeCompact: openRuntime !== 'antigravity', supportsSessionResume: true, contextUsage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, contextWindowTokens: 200000, usedTokens: 0 } } });
     return;
   }
   if (req.method === 'session/prompt') {
@@ -937,7 +905,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
     send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'tool_call_started', callId: 'c1', name: 'perga:status', args: { ok: true } } });
     send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'tool_call_completed', callId: 'c1', output: 'tool-done', isError: false } });
     send({ jsonrpc: '2.0', method: 'oar/event', params: { kind: 'text_delta', messageId: 'reply-1', phase: 'commentary', delta: `Reply from ${openRuntime}: ${req.params.prompt}` } });
-    send({ jsonrpc: '2.0', id: req.id, result: { status: 'completed', forkAnchor: 'next-anchor', usage: { inputTokens: 100, outputTokens: 50, cachedInputTokens: 10, contextWindowTokens: 200000, usedTokens: 150 } } });
+    send({ jsonrpc: '2.0', id: req.id, result: { status: 'completed', usage: { inputTokens: 100, outputTokens: 50, cachedInputTokens: 10, contextWindowTokens: 200000, usedTokens: 150 } } });
     return;
   }
   if (req.method === 'session/steer') { send({ jsonrpc: '2.0', id: req.id, result: { delivery: 'accepted' } }); return; }

@@ -50,7 +50,6 @@ public sealed class OarAgentSession : IAgentSession
     private bool _supportsNativeSteer;
     private bool _supportsImages;
     private bool _supportsNativeCompact;
-    private bool _supportsFork;
     private bool _supportsSessionResume = true;
     private long _contextUsageRevision = 1;
     private long _nextContextPromptId;
@@ -94,7 +93,6 @@ public sealed class OarAgentSession : IAgentSession
     public WorkerProviderConfiguration? WorkerConfiguration => Volatile.Read(ref _workerConfiguration);
     public bool ShutdownConfirmed => _rpc.ShutdownConfirmed;
     internal StdioSubprocess Subprocess => (StdioSubprocess)_rpc.Process;
-    public bool SupportsFork => Volatile.Read(ref _supportsFork);
     public bool SupportsSessionResume => Volatile.Read(ref _supportsSessionResume);
     public bool RequiresTerminalStop => true;
     public bool SupportsScopedClose => true;
@@ -468,7 +466,7 @@ public sealed class OarAgentSession : IAgentSession
         JsonElement result;
         try
         {
-            var parameters = new Dictionary<string, object?>
+            result = await _rpc.SendRequestAsync("session/open", new Dictionary<string, object?>
             {
                 ["runtime"] = oarRuntimeId,
                 ["cwd"] = spec.Cwd,
@@ -481,9 +479,8 @@ public sealed class OarAgentSession : IAgentSession
                 ["env"] = permissionEnv,
                 ["shellEnv"] = shellEnv,
                 ["launchArgs"] = permissionLaunchArgs,
-            };
-            if (spec.ForkThroughAnchor is { } through) parameters["fork"] = new { through };
-            result = await _rpc.SendRequestAsync("session/open", parameters, ct, observeResult: response =>
+
+            }, ct, observeResult: response =>
             {
                 if (response.TryGetProperty("agentStatus", out var initialStatus) && initialStatus.ValueKind == JsonValueKind.Object &&
                     ParseRuntimeStatus(initialStatus) is { } status)
@@ -509,7 +506,6 @@ public sealed class OarAgentSession : IAgentSession
         Volatile.Write(ref _supportsImages, TryGetBool(result, "supportsImages") == true);
         Volatile.Write(ref _supportsNativeSteer, TryGetBool(result, "supportsNativeSteer") == true);
         Volatile.Write(ref _supportsNativeCompact, TryGetBool(result, "supportsNativeCompact") == true);
-        Volatile.Write(ref _supportsFork, TryGetBool(result, "supportsFork") == true);
         Volatile.Write(ref _supportsSessionResume, TryGetBool(result, "supportsSessionResume") != false);
 
         var revision = Interlocked.Read(ref _contextUsageRevision);
@@ -548,8 +544,7 @@ public sealed class OarAgentSession : IAgentSession
                     if (status.Equals("completed", StringComparison.OrdinalIgnoreCase))
                     {
                         turn.TryFinish(new UnifiedAgentEvent.TurnCompleted(
-                            usage, Interlocked.Read(ref _contextUsageRevision), Interlocked.Increment(ref _nextContextPromptId),
-                            TryGetString(response, "forkAnchor")));
+                            usage, Interlocked.Read(ref _contextUsageRevision), Interlocked.Increment(ref _nextContextPromptId)));
                     }
                     else if (status.Equals("aborted", StringComparison.OrdinalIgnoreCase))
                     {

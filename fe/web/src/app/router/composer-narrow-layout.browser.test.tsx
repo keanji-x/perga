@@ -17,7 +17,7 @@ it.each([[224, 16], [280, 16], [280, 20], [280, 32]])('keeps real Planner compos
   const efforts = [{ reasoningEffort: 'low', description: '' }, { reasoningEffort: 'high', description: '' }];
   const model = 'A deliberately long model name';
   const bootstrap: BootstrapDto = { version: 'browser-test', templates: [], areas: [], providers: [{
-    provider: 'codex', supportsFork: false, available: true, version: 'test', reason: null, models: [model], permissionModes: [],
+    provider: 'codex', available: true, version: 'test', reason: null, models: [model], permissionModes: [],
     modelCatalog: [{ model, displayName: 'A deliberately long model name', description: '',
       isDefault: true, supportedReasoningEfforts: efforts, defaultReasoningEffort: 'high' }],
   }] };

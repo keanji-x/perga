@@ -66,7 +66,7 @@ it.each([false, true])('holds a production store send behind permission writes a
     if (request.method === 'PATCH') return write.promise;
     if (request.method === 'POST') { posts++; return sessionReply(sessionInput('a')); }
     if (request.path.includes('/items?')) return sessionReply(sessionPage(fixtureSession('a', 't', { permissionMode: 'ask' }), [], running ? {
-      id: 'turn', sessionId: 'a', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: 1, completedAtMs: null,
+      id: 'turn', sessionId: 'a', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: 1, completedAtMs: null,
     } : null));
     return sessionReply([]);
   } };

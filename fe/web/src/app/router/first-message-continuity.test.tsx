@@ -17,7 +17,7 @@ function setup(receiptChange?: (receipt: SessionCreationReceipt) => SessionCreat
   const held = new Promise<void>(resolve => { answer = resolve; });
   const ok = (body: unknown): ApiTransportResponse => ({ status: 200, statusText: 'OK', body });
   const fixture = renderDailyFixture({ initial: '/track/daily?panel=conversations', reply: async request => {
-    if ((request.path === '/api/v1/bootstrap' || request.path.startsWith('/api/v1/bootstrap?scope=managed'))) return ok({ version: '1.0.0', providers: [{ provider: 'codex', supportsFork: false, available: true, models: [] }], templates: [], areas: [] });
+    if ((request.path === '/api/v1/bootstrap' || request.path.startsWith('/api/v1/bootstrap?scope=managed'))) return ok({ version: '1.0.0', providers: [{ provider: 'codex', available: true, models: [] }], templates: [], areas: [] });
     if (request.path === '/api/v1/tracks/daily') return ok(fixtureSnapshot(fixtureTrack('daily'), landed ? [session] : []));
     if (request.path === '/api/v1/tracks/daily/sessions' && request.method === 'POST') {
       await held;

@@ -447,7 +447,6 @@ describe('ModelPill', () => {
       version: '1.0.0',
       providers: [{
         provider: 'claude',
-        supportsFork: false,
         available: true,
         version: '2.0.0',
         reason: null,
@@ -463,7 +462,6 @@ describe('ModelPill', () => {
       version: '1.0.0',
       providers: [{
         provider: 'claude',
-        supportsFork: false,
         available: true,
         version: '2.0.0',
         reason: null,
@@ -504,7 +502,6 @@ describe('ModelPill', () => {
       version: '1.0.0',
       providers: [{
         provider: 'claude',
-        supportsFork: false,
         available: true,
         version: '2.0.0',
         reason: null,

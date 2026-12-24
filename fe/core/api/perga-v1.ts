@@ -153,7 +153,6 @@ export type PermissionModeOptionDto = z.infer<typeof permissionModeOptionDtoSche
 export const providerStatusDtoSchema = z.object({
   provider: z.string(),
   available: z.boolean(),
-  supportsFork: z.boolean(),
   version: z.string().nullish(),
   reason: z.string().nullish(),
   models: z.array(z.string()).nullish().transform((v) => v ?? []),
@@ -435,8 +434,6 @@ export const sessionTurnDtoSchema = z.object({
   triggerKind: z.string().default('user'),
   input: z.unknown().nullish(),
   userItemId: z.number().int().nullish(),
-  hasForkAnchor: z.boolean(),
-  supersededByEpoch: z.number().int().nullable(),
   status: z.string(),
   usage: z.unknown().nullish(),
   errorText: z.string().nullish(),
@@ -444,11 +441,6 @@ export const sessionTurnDtoSchema = z.object({
   completedAtMs: z.number().nullish(),
 });
 export type SessionTurnDto = z.infer<typeof sessionTurnDtoSchema>;
-export const turnEventSchema = z.object({
-  ...sessionTurnDtoSchema.shape,
-  hasForkAnchor: z.boolean().default(false),
-  supersededByEpoch: z.number().int().nullish().transform(v => v ?? null),
-});
 
 export const sessionInputReceiptSchema = z.object({
   inputId: z.string(),
@@ -532,7 +524,7 @@ export const sendSessionMessageRequestSchema = z.object({
   messageId: z.string().nullish(), requestKey: z.string().nullish(),
 }).strict();
 export const sessionControlRequestSchema = z.object({
-  action: z.enum(['stop', 'reconnect', 'reset_context', 'rollback', 'compact']), turnId: z.string().nullish(),
+  action: z.enum(['stop', 'reconnect', 'reset_context', 'compact']), turnId: z.string().nullish(),
   expectedEpoch: z.number().int().nullish(),
 }).strict();
 export const respondInteractionRequestSchema = z.object({ executionId: z.string().nullish(), optionId: z.string().nullish(), answers: z.unknown().optional() }).strict();
@@ -590,7 +582,6 @@ export const sessionCapabilitiesSchema = z.object({
   models: z.array(z.object({ id: z.string(), name: z.string(), reasoningEfforts: z.array(z.string()), defaultReasoningEffort: z.string().nullish() })),
   defaultModel: z.string().nullish(), defaultReasoningEffort: z.string().nullish(), permissionModes: z.array(permissionModeOptionDtoSchema),
   supportsNativeSteer: z.boolean(), supportsSessionResume: z.boolean(), supportsCompact: z.boolean(),
-  supportsRollback: z.boolean(),
 });
 export type SessionCapabilities = z.infer<typeof sessionCapabilitiesSchema>;
 export const pendingInteractionSchema = z.object({
@@ -1105,7 +1096,7 @@ export function decodePergaEventEnvelope(input: unknown): PergaEventDecodeResult
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack ?? parsed.data.trackId, payload: parsed.data, createdAtMs } };
     }
     case 'turn.completed': {
-      const parsed = turnEventSchema.safeParse(payload);
+      const parsed = sessionTurnDtoSchema.safeParse(payload);
       if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid turn.completed payload', cause: parsed.error } };
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack, payload: parsed.data, createdAtMs } };
     }

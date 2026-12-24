@@ -4,7 +4,7 @@ import { userEvent } from 'vitest/browser';
 
 import '../../../styles/entry.css';
 import { ChatThread } from './public.tsx';
-const RUNNING_TURN = Object.freeze({ id: 't1', sessionId: 'chat', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: null });
+const RUNNING_TURN = Object.freeze({ id: 't1', sessionId: 'chat', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: null });
 import type { Conversation, ConversationActivity } from '../../../../../core/domain/conversation.ts';
 
 afterEach(cleanup);

@@ -913,7 +913,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         {
             OnBeforeUpsertTask?.Invoke(task, session);
             if (session is not null)
-                StoreSessionLocked(session);
+                _sessions[session.Id] = session;
             if (sessionEvent is not null)
                 AppendEventLocked(sessionEvent);
             if (initialMessage is not null) _messages.Add(Key(initialMessage), initialMessage);
@@ -990,7 +990,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         OnBeforeUpsertSession?.Invoke(session);
         lock (_gate)
         {
-            StoreSessionLocked(session);
+            _sessions[session.Id] = session;
             if (evt is not null)
             {
                 AppendEventLocked(evt);
@@ -1028,39 +1028,16 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
-    public Action? BeforeRollbackCommit { get; set; }
-
-    private void StoreSessionLocked(AgentSessionDto session, int through = 0)
-    {
-        if (_sessions.TryGetValue(session.Id, out var old) && _turnsBySession.TryGetValue(session.Id, out var turns) &&
-            (old.Epoch != session.Epoch || old.Provider != session.Provider ||
-             old.NativeThreadId is not null && old.NativeThreadId != session.NativeThreadId))
-            for (var i = 0; i < turns.Count; i++)
-                if (turns[i].TurnIndex > through && turns[i].SupersededByEpoch is null)
-                    turns[i] = turns[i] with { SupersededByEpoch = session.Epoch };
-        _sessions[session.Id] = session;
-    }
-
-    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
-        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex, beforeWrite);
-
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null, Action? beforeWrite = null) =>
-        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null, beforeWrite);
-
-    private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? through, Action? beforeWrite)
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null)
     {
         lock (_gate)
         {
-            beforeWrite?.Invoke();
             if (_sessions[session.Id].Epoch != expectedEpoch)
                 throw new InvalidOperationException("Session epoch changed during recovery.");
-            if (through.HasValue) BeforeRollbackCommit?.Invoke();
-            StoreSessionLocked(session, through ?? 0);
             if (boundary is not null) AppendSessionItemsAsync(session.Id, [boundary], ct).GetAwaiter().GetResult();
             if (unresolved is not null) return ResolveAsync(unresolved, session, sessionEvent, ct);
+            _sessions[session.Id] = session;
             AppendEventLocked(sessionEvent);
             return Task.CompletedTask;
         }
@@ -1150,7 +1127,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
         if (updatedSession is not null)
         {
-            StoreSessionLocked(updatedSession);
+            _sessions[updatedSession.Id] = updatedSession;
         }
 
         return (storedTurn, ids);
@@ -1568,7 +1545,6 @@ internal sealed class ScriptableFakeAgentSession : IAgentSession
     public bool CanReuseContextWindow => true;
     public bool SupportsNativeCompact { get; set; }
     public bool SupportsSessionResume { get; set; }
-    public bool SupportsFork { get; set; }
     public bool SupportsScopedClose { get; set; }
     public Func<CancellationToken, Task<bool>>? CloseSessionHandler { get; set; }
     public Task<bool> TryCloseSessionAsync(CancellationToken ct) =>
@@ -1753,8 +1729,6 @@ internal sealed class ScriptableFakeAgentSession : IAgentSession
 internal sealed class ScriptableFakeAgentRuntime : IAgentRuntime
 {
     public bool CanResumeSession(string provider) => SupportsSessionResume;
-    public bool CanForkSession(string provider) => SupportsFork;
-    public bool SupportsFork { get; set; }
     private int _threadCounter;
     public bool SupportsSessionResume { get; set; }
 
@@ -1786,13 +1760,12 @@ internal sealed class ScriptableFakeAgentRuntime : IAgentRuntime
     public IAgentSession CreateSession(HarnessLaunchSpec spec)
     {
         OnBeforeOpenSession?.Invoke(spec);
-        var threadId = (spec.ForkThroughAnchor is null ? spec.ResumeNativeThreadId : null) ?? $"thr_{Interlocked.Increment(ref _threadCounter)}";
+        var threadId = spec.ResumeNativeThreadId ?? $"thr_{Interlocked.Increment(ref _threadCounter)}";
         var session = new ScriptableFakeAgentSession(
             spec,
             threadId,
             (s, inp, token) => (TurnScript ?? DefaultTurnScript)(s, inp, token));
         session.SupportsSessionResume = SupportsSessionResume;
-        session.SupportsFork = SupportsFork;
         session.InitializeHandler = async ct =>
         {
             if (BeforeOpenAsync is not null) await BeforeOpenAsync();
@@ -1812,8 +1785,7 @@ internal sealed class ScriptableFakeAgentRuntime : IAgentRuntime
         yield return new UnifiedAgentEvent.ThreadBound(session.NativeThreadId ?? "thr_default");
         yield return new UnifiedAgentEvent.ThinkingDelta("Thinking...");
         yield return new UnifiedAgentEvent.TextDelta($"Ack: {input.Prompt[..Math.Min(40, input.Prompt.Length)]}");
-        yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(100, 50, 0, 100_000),
-            ForkAnchor: session.SupportsFork ? $"anchor-{input.CorrelationId}" : null);
+        yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(100, 50, 0, 100_000));
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

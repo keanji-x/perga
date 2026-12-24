@@ -65,8 +65,6 @@ public sealed record RecordedTurnExecution(
 
 public sealed class ScriptableAgentRuntime : IAgentRuntime
 {
-    public bool SupportsFork { get; set; }
-    public bool CanForkSession(string provider) => SupportsFork;
     public bool CanResumeSession(string provider) => true;
     private readonly ConcurrentQueue<RecordedSessionOpen> _openedSessions = new();
     private readonly ConcurrentQueue<RecordedTurnExecution> _executedTurns = new();
@@ -174,8 +172,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
         yield return new UnifiedAgentEvent.ThreadBound(spec.ResumeNativeThreadId ?? $"thr_{Guid.NewGuid():N}");
         yield return new UnifiedAgentEvent.ThinkingDelta("Analyzing track state...");
         yield return new UnifiedAgentEvent.TextDelta($"Ack: {input.Prompt[..Math.Min(40, input.Prompt.Length)]}");
-        yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(120, 45, 0, 100_000),
-            ForkAnchor: SupportsFork ? $"opaque-{input.CorrelationId}" : null);
+        yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(120, 45, 0, 100_000));
     }
 
     private sealed class ScriptableAgentSession : IAgentSession
@@ -195,8 +192,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
             _spec = spec;
             ConfigurationState = owner.LaunchConfirmationHandler is { } confirm
                 ? confirm(spec) : new(SessionConfiguration.FromLaunch(spec));
-            NativeThreadId = _owner.MismatchNativeThreadId ? "wrong-native-id" :
-                (spec.ForkThroughAnchor is null ? spec.ResumeNativeThreadId : null) ?? $"thr_{Guid.NewGuid():N}";
+            NativeThreadId = _owner.MismatchNativeThreadId ? "wrong-native-id" : spec.ResumeNativeThreadId ?? $"thr_{Guid.NewGuid():N}";
         }
 
         public async Task InitializeAsync(CancellationToken ct)
@@ -228,7 +224,6 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
                 new WorkerModelOption("gpt-5.4-mini", "GPT 5.4 Mini", ["low"], "low"),
             ], "gpt-5.4", "low")
             : null;
-        public bool SupportsFork => _owner.SupportsFork;
         public bool SupportsSessionResume => true;
         public bool ShutdownConfirmed => _disposed && _owner.ShutdownConfirmed;
         public bool CanReuseContextWindow => true;

@@ -406,13 +406,13 @@ public static class KernelMcpCatalog
                   "messageId":{"type":"string","description":"ID of the queued or unresolved message to withdraw."}
                 },"required":["sessionId","messageId"]}
                 """), localIdempotentWrite),
-            new(KernelMcpToolNames.SessionControl, "Stop a specific turn, reconnect an unknown session, reset context, roll back through a completed turn, or compact an idle conversation.",
+            new(KernelMcpToolNames.SessionControl, "Stop a specific turn, reconnect an unknown session, reset context, or compact an idle conversation.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
                   "sessionId":{"type":"string","description":"ID of the conversation to control."},
-                  "action":{"enum":["stop","reconnect","reset_context","rollback","compact"],"description":"Lifecycle operation to perform on the target conversation."},
-                  "turnId":{"type":"string","description":"Required for stop or rollback. Rollback keeps the conversation through this turn."},
-                  "expectedEpoch":{"type":"integer","description":"Require this conversation epoch. Mandatory for rollback."}
+                  "action":{"enum":["stop","reconnect","reset_context","compact"],"description":"Lifecycle operation to perform on the target conversation."},
+                  "turnId":{"type":"string","description":"ID of the observed turn, required for stop."},
+                  "expectedEpoch":{"type":"integer","description":"Require this conversation epoch when reconnecting or resetting context."}
                 },"required":["sessionId","action"]}
                 """), localWrite),
             new(KernelMcpToolNames.SessionRespond, "Answer a pending ask with answers, or an approval with executionId and optionId.",
