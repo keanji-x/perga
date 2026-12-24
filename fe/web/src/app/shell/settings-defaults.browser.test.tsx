@@ -82,7 +82,7 @@ function openSettings(theme: ResolvedTheme, {
     { provider: 'acp:antigravity', available: true, version: '1.5.20', reason: null },
     { provider: 'acp:opencode', available: true, version: 'opencode v2.1.4', reason: null },
     { provider: 'dsh', available: false, version: null, reason: 'not_found' },
-  ].map(provider => ({ ...provider, supportsFork: false, models: [], modelCatalog: [], permissionModes: [] }));
+  ].map(provider => ({ ...provider, models: [], modelCatalog: [], permissionModes: [] }));
   if (!codexReady) Object.assign(bootstrap.providers[0], { available: false, reason: 'Codex is unavailable.' });
   const transport: ApiTransportPort = {
     send(request) {

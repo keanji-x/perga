@@ -20,7 +20,6 @@ public sealed class AgentRuntime : IAgentRuntime
     private readonly ConcurrentDictionary<IAgentSession, byte> _activeSessions = new();
     private readonly Dictionary<string, ProviderAccount> _accounts;
     private readonly ConcurrentDictionary<string, bool> _resumeCapabilities = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, bool> _forkCapabilities = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _probeLock = new(1, 1);
     private sealed record ProbeCacheSnapshot(IReadOnlyList<ProviderStatus> Statuses, DateTimeOffset ExpiresAt);
     private readonly Dictionary<string, (ProviderStatus Status, DateTimeOffset ExpiresAt)> _cachedByProvider =
@@ -46,9 +45,6 @@ public sealed class AgentRuntime : IAgentRuntime
             ? supported
             : OarNodeResolver.TryMapProviderToOarRuntime(name) is not null;
     }
-
-    public bool CanForkSession(string provider) => _forkCapabilities.GetValueOrDefault(NormalizeProviderName(provider));
-
     public bool? GetImageSupport(string provider)
     {
         var name = NormalizeProviderName(provider);
@@ -122,7 +118,6 @@ public sealed class AgentRuntime : IAgentRuntime
                 }
 
                 var status = await ProbeSingleProviderAsync(provider, ct).ConfigureAwait(false);
-                _forkCapabilities[provider] = status.SupportsFork;
                 return (Status: status, ExpiresAt: (DateTimeOffset?)null);
             })).ConfigureAwait(false);
             var completedAt = _options.TimeProvider.GetUtcNow();
@@ -186,11 +181,7 @@ public sealed class AgentRuntime : IAgentRuntime
             var session = OarAgentSession.Create(
                 invocation, spec with { Provider = provider, Cwd = fullCwd }, oarRuntimeId,
                 exeOverride, _options.HandshakeTimeout, UnregisterSession,
-                initialized =>
-                {
-                    _resumeCapabilities[provider] = initialized.SupportsSessionResume;
-                    _forkCapabilities[provider] = initialized.SupportsFork;
-                },
+                initialized => _resumeCapabilities[provider] = initialized.SupportsSessionResume,
                 _transport, extraEnv?.Keys.ToArray() ?? []);
             _activeSessions.TryAdd(session, 0);
             return session;
@@ -262,7 +253,6 @@ public sealed class AgentRuntime : IAgentRuntime
                 ModelCatalog: catalog,
                 PermissionModes: permissionModes,
                 ConfigurationCapabilities: available ? SessionConfigurationCapabilities.LaunchOnly : SessionConfigurationCapabilities.Unknown,
-                SupportsFork: available && response.TryGetProperty("supportsFork", out var fork) && fork.ValueKind == JsonValueKind.True,
                 SupportsImages: response.TryGetProperty("supportsImages", out var images) ? images.ValueKind switch
                 {
                     JsonValueKind.True => true,

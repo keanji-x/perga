@@ -23,7 +23,7 @@ export function renderFirstMessageFixture({ mobile = false }: { mobile?: boolean
     reply: async request => {
       requests.push(request);
       if (request.path === '/api/v1/bootstrap') return ok({ version: 'first-message', providers: [], areas: [], templates: [] });
-      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', supportsFork: false, available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
+      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
       if (request.path === '/api/v1/tracks/daily/sessions' && request.method === 'POST') {
         await createGate; created = true;
         return { status: 201, statusText: 'Created', body: receipt };

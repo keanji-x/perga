@@ -39,7 +39,7 @@ export function setupWorkbench({ terminals: initial = [] as TerminalDto[], defer
     const { path, method } = request;
     if (path === '/api/v1/today/daily') return ok({ date: '2026-10-17', timeZone: 'Asia/Shanghai', trackId: track.id });
     if (path === '/api/v1/bootstrap') return ok(fixtureBootstrap());
-    if (path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', supportsFork: false, available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
+    if (path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
     if (path === '/api/v1/areas') return ok([{ id: 'area', name: 'Work', color: '#123456', sortOrder: 1, kind: 'user', createdAtMs: 1, updatedAtMs: 1 }]);
     if (path === '/api/v1/areas/area/tracks?includeClosed=true') return ok([track]);
     if (path === '/api/settings') return ok({});

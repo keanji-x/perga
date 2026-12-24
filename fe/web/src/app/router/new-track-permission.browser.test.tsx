@@ -16,11 +16,11 @@ afterEach(async () => { cleanup(); document.getElementById('root')?.remove(); aw
 function mount(refuseDiscovery = false) {
   const creates: ApiRequest[] = [];
   const bootstrap = { version: 'test', providers: [
-    { provider: refuseDiscovery ? 'acp:opencode' : 'codex', supportsFork: false, available: true, models: ['gpt-test'], permissionModes: [
+    { provider: refuseDiscovery ? 'acp:opencode' : 'codex', available: true, models: ['gpt-test'], permissionModes: [
       { id: 'inspect-live', label: 'Inspect live', description: 'From server', tone: 'neutral', isDefault: true },
       { id: 'act-live', label: 'Act live', description: 'From server', tone: 'warning', isDefault: false },
     ] },
-    { provider: 'claude', supportsFork: false, available: true, models: ['haiku'], permissionModes: [] },
+    { provider: 'claude', available: true, models: ['haiku'], permissionModes: [] },
   ] };
   const transport: ApiTransportPort = { send(request) {
     if (request.path.includes('/workspace-options')) return Promise.resolve({ status: 200, statusText: 'OK', body: { defaultId: 'direct', options: [{ id: 'direct', label: 'Direct folder', description: 'Use this folder' }] } });
@@ -93,7 +93,7 @@ it.each([false, true])('renders ACP approvals for a null mode (assistant=%s)', a
   const fixture = renderDailyFixture({ initial: '/track/daily?panel=conversations', extraPlanner: assistant,
     plannerProvider: 'acp:opencode', reply: request => {
       if (request.path === '/api/v1/bootstrap?scope=managed') return { status: 200, statusText: 'OK', body: {
-        version: 'test', providers: [{ provider: 'acp:opencode', supportsFork: false, available: true, models: [], permissionModes: [
+        version: 'test', providers: [{ provider: 'acp:opencode', available: true, models: [], permissionModes: [
           { id: 'project-plan', label: 'Project plan', description: 'Workspace default', tone: 'neutral', isDefault: true },
         ] }],
       } };

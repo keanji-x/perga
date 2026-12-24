@@ -70,36 +70,20 @@ public sealed partial class TrackActor
             throw new KernelException(KernelErrorCode.SessionRecoveryRequired, "Recover the provider session before sending more input.");
     }
 
-    private async Task<SessionTurnDto?> ValidateUndoCoreAsync(AgentSessionDto session, SessionControlRequest request, bool reset, CancellationToken ct)
+    private async Task<AgentSessionDto> RecoverSessionAsync(string sessionId, string action, CancellationToken ct, InteropPrincipal? principal = null, int? expectedEpoch = null)
     {
-        if (!reset && request.Action != "rollback") return null;
-        if (string.IsNullOrWhiteSpace(request.TurnId) || request.ExpectedEpoch is null)
-            throw KernelException.InvalidArgument("Rollback requires turnId and expectedEpoch.");
-        if (session.Status != "idle" || string.IsNullOrWhiteSpace(session.NativeThreadId) || !ReadCapabilitiesCore(session).SupportsRollback)
-            throw KernelException.PreconditionFailed("Native rollback is unavailable for this session.");
-        var turns = await _store.ListSessionTurnsAsync(session.Id, ct).ConfigureAwait(false);
-        var active = turns.Where(turn => turn.SupersededByEpoch is null);
-        var target = reset ? active.MinBy(turn => turn.TurnIndex) : active.SingleOrDefault(turn => turn.Id == request.TurnId);
-        if (target is not { Status: "completed", HasForkAnchor: true } || string.IsNullOrWhiteSpace(target.ForkAnchor)
-            || (reset && (target.Id != request.TurnId || target.TriggerKind != "user")))
-            throw KernelException.PreconditionFailed("Choose a completed turn with an anchor in the current conversation.");
-        return reset ? null : target;
-    }
-
-    private async Task<AgentSessionDto> RecoverSessionAsync(string sessionId, SessionControlRequest request, InteropPrincipal principal, CancellationToken ct)
-    {
-        var action = request.Action;
-        var targetedReset = action == "reset_context" && request.TurnId is not null;
+        if (action is not ("reconnect" or "reset_context"))
+            throw KernelException.InvalidArgument("Recovery mode must be reconnect or reset_context.");
         var operation = await EnqueueAsync(async actor =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
             var session = RequireSessionCore(sessionId);
-            RequireSessionMutationCore(session, principal, request.ExpectedEpoch, destructive: true);
+            RequireSessionMutationCore(session, principal ?? new InteropPrincipal.Human(), expectedEpoch, destructive: true);
             RequireResumeWorkspaceCore(session);
             if (_scheduler.HasActive(sessionId) || _scheduler.IsCompacting(sessionId) ||
                 _scheduler.HasReservation(sessionId) || _scheduler.IsSteering(sessionId))
                 throw KernelException.Conflict("Wait for the current session operation before recovering.");
-            if ((session.Status, action) is not (("idle", "rollback" or "reset_context") or ("unknown", "reconnect" or "reset_context")))
+            if (session.Status != "unknown" && !(action == "reset_context" && session.Status == "idle"))
                 throw KernelException.Conflict("Recovery is unavailable in this session state.");
             if (_scheduler.IsRecovering(session.Id)) throw KernelException.Conflict("Session recovery is already in progress.");
             if (action == "reconnect" && ReadUnknownDetailCore(session)?.CanReconnect != true)
@@ -109,7 +93,6 @@ public sealed partial class TrackActor
                         UnknownLastError = "No original provider session ID is available.", UpdatedAtMs = NowMs() }, NowMs(), CancellationToken.None).ConfigureAwait(false);
                 throw KernelException.PreconditionFailed("The original provider session cannot be reconnected.");
             }
-            var through = await ValidateUndoCoreAsync(session, request, targetedReset, ct).ConfigureAwait(false);
             if (!_scheduler.TryBeginRecovery(sessionId))
                 throw KernelException.Conflict("Session recovery is already in progress.");
             RevokeSessionRuntime(sessionId);
@@ -117,7 +100,7 @@ public sealed partial class TrackActor
             var completion = new TaskCompletionSource<AgentSessionDto>(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = actor.TrackBackgroundJob(async () =>
             {
-                try { completion.TrySetResult(await RunSessionRecoveryAsync(sessionId, action, session.NativeThreadId, session.Epoch, through, targetedReset, principal).ConfigureAwait(false)); }
+                try { completion.TrySetResult(await RunSessionRecoveryAsync(sessionId, action, session.NativeThreadId, session.Epoch).ConfigureAwait(false)); }
                 catch (Exception error) { completion.TrySetException(error); }
             });
             return completion.Task;
@@ -132,11 +115,10 @@ public sealed partial class TrackActor
         _taskCoordinator.RequireDispatchWorkspace(session);
     }
 
-    private async Task<AgentSessionDto> RunSessionRecoveryAsync(string sessionId, string mode, string? nativeId, int opEpoch, SessionTurnDto? through, bool targetedReset, InteropPrincipal principal)
+    private async Task<AgentSessionDto> RunSessionRecoveryAsync(string sessionId, string mode, string? nativeId, int opEpoch)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_actorShutdownCts.Token);
         deadline.CancelAfter(KernelOptions.SessionResumeTimeout);
-        var undo = through is not null || targetedReset;
         var ct = deadline.Token;
         IAgentSession? replacement = null;
         var success = false;
@@ -148,7 +130,7 @@ public sealed partial class TrackActor
                 HarnessLaunchSpec? spec = null;
                 try
                 {
-                    if (mode != "reset_context")
+                    if (mode == "reconnect")
                     {
                         using var launch = await _options.DispatchAdmission.EnterAsync(ct).ConfigureAwait(false);
                         var opened = await owner.OpenLockedAsync(EffectiveAgentRuntime, bindingId => EnqueueAsync(async _ =>
@@ -156,11 +138,10 @@ public sealed partial class TrackActor
                             var session = RequireSessionCore(sessionId);
                             RequireResumeWorkspaceCore(session);
                             if (session.Epoch != opEpoch) throw KernelException.Conflict("Session epoch changed during recovery.");
-                            var launchSpec = await BuildAgentLaunchSpecCoreAsync(session, null, bindingId, ct).ConfigureAwait(false);
-                            return launchSpec with { ForkThroughAnchor = through?.ForkAnchor };
+                            return await BuildAgentLaunchSpecCoreAsync(session, null, bindingId, ct).ConfigureAwait(false);
                         }, ct), agent =>
                         {
-                            if (mode == "reconnect" && (!agent.SupportsSessionResume || agent.NativeThreadId != nativeId))
+                            if (!agent.SupportsSessionResume || agent.NativeThreadId != nativeId)
                                 throw new ProviderSessionNotFoundException("The provider did not restore the original session.");
                         }, _options.SessionStartupTimeout, ct).ConfigureAwait(false);
                         replacement = opened.Agent;
@@ -175,35 +156,25 @@ public sealed partial class TrackActor
                         RequireResumeWorkspaceCore(session);
                         if (session.Epoch != opEpoch) throw KernelException.Conflict("Session epoch changed during recovery.");
                         var now = NowMs();
-                        var advanceEpoch = mode != "reconnect";
                         var updated = session with { Status = "idle", UnknownReason = null, UnknownTurnId = null,
                             UnknownLastError = null, ReconnectInvalidated = false, UpdatedAtMs = now,
-                            Epoch = advanceEpoch ? checked(session.Epoch + 1) : session.Epoch,
-                            NativeThreadId = replacement?.NativeThreadId,
-                            ContextUsage = advanceEpoch ? null : session.ContextUsage,
-                            HasItems = session.HasItems || advanceEpoch };
+                            Epoch = mode == "reset_context" ? checked(session.Epoch + 1) : session.Epoch,
+                            NativeThreadId = mode == "reset_context" ? null : session.NativeThreadId,
+                            ContextUsage = mode == "reset_context" ? null : session.ContextUsage,
+                            HasItems = session.HasItems || mode == "reset_context" };
                         var unknown = session.Status == "unknown"
                             ? await _store.SessionInputs.FindUnresolvedAsync(sessionId, CancellationToken.None).ConfigureAwait(false) : null;
                         SessionItemDto? boundary = mode == "reset_context" ? new(0, sessionId, null, "epoch_boundary",
                             JsonHelpers.ToElement(new { epoch = updated.Epoch, reason = "reset_context" }), now) : null;
                         await _eventHub.EnsureInitializedFromStoreAsync(_store, CancellationToken.None).ConfigureAwait(false);
                         var evt = SessionUpdatedEvent(updated);
-                        if (undo) RequireSessionMutationCore(session, principal, opEpoch, destructive: true);
-                        var beforeWrite = undo ? CaptureMcpWriteFenceCore(principal as InteropPrincipal.Session) : null;
-                        if (through is null)
-                            await _store.CompleteSessionResumeAsync(updated, unknown, evt, opEpoch, CancellationToken.None, boundary, beforeWrite).ConfigureAwait(false);
-                        else
-                        {
-                            boundary = new(0, sessionId, null, "epoch_boundary",
-                                JsonHelpers.ToElement(new { epoch = updated.Epoch, reason = mode, throughTurnId = through.Id }), now);
-                            await _store.CompleteSessionRollbackAsync(updated, through.TurnIndex, boundary, evt, opEpoch, CancellationToken.None, beforeWrite).ConfigureAwait(false);
-                        }
+                        await _store.CompleteSessionResumeAsync(updated, unknown, evt, opEpoch, CancellationToken.None, boundary).ConfigureAwait(false);
                         _sessions[sessionId] = updated;
                         success = true;
-                        if (advanceEpoch)
+                        if (mode == "reset_context")
                         {
                             ResetMemoryInjection(sessionId);
-                            if (mode == "reset_context" && _taskCoordinator.TryGetActiveTaskForSessionCore(sessionId) is { Active: var activeTask })
+                            if (_taskCoordinator.TryGetActiveTaskForSessionCore(sessionId) is { Active: var activeTask })
                                 _taskCoordinator.SetPaused(activeTask, true);
                             _scheduler.Clear(sessionId);
                         }
@@ -227,16 +198,12 @@ public sealed partial class TrackActor
         }
         catch (Exception error) when (!success)
         {
-            // A failed fork does not imply that the original provider session was lost.
-            var message = mode == "rollback" ? "Native rollback failed. The original conversation is unchanged." : error.Message;
-            if (undo && !_runtimes.IsShutdownUnconfirmed(sessionId))
-                throw new KernelException(error is KernelException failure ? failure.Code : KernelErrorCode.PreconditionFailed, message);
             if (!_actorShutdownCts.IsCancellationRequested)
                 await EnqueueAsync(async _ =>
                 {
                     var session = RequireSessionCore(sessionId);
                     if (session.Epoch != opEpoch) return;
-                    var updated = session with { UnknownLastError = message,
+                    var updated = session with { UnknownLastError = error.Message,
                         Status = _runtimes.IsShutdownUnconfirmed(sessionId) || error is ProviderSessionNotFoundException ? "unknown" : session.Status,
                         UnknownReason = _runtimes.IsShutdownUnconfirmed(sessionId) ? "shutdown_unconfirmed" :
                             error is ProviderSessionNotFoundException ? "session_lost" : session.UnknownReason,
@@ -244,7 +211,7 @@ public sealed partial class TrackActor
                         UpdatedAtMs = NowMs() };
                     await PersistAndEmitSessionUpdatedCoreAsync(updated, updated.UpdatedAtMs, CancellationToken.None).ConfigureAwait(false);
                 }, CancellationToken.None).ConfigureAwait(false);
-            throw KernelException.PreconditionFailed(error is OperationCanceledException ? "Provider recovery timed out." : message);
+            throw KernelException.PreconditionFailed(error is OperationCanceledException ? "Provider recovery timed out." : error.Message);
         }
         finally
         {

@@ -4,7 +4,6 @@ import type { ProseDensity } from '../../../ui/prose/public.tsx';
 import { messageStatusLabel, type ConversationTurn } from '../../../../../core/domain/conversation.ts';
 import type { PergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { InputCopy } from './input-copy.tsx';
-import { MessageActions } from './message-actions.tsx';
 import { MessageImages } from './message-images.tsx';
 import { OutgoingMessage, type MemoryMentionRenderer } from './outgoing-message.tsx';
 import { Reply, type ReplyImageFiles, type ReplyLinkRenderer } from './reply.tsx';
@@ -38,13 +37,11 @@ type MessageEntryProps = Readonly<{
   renderLink?: ReplyLinkRenderer;
   renderMemoryMention?: MemoryMentionRenderer;
   onOpenRef?: (ref: PergaRef) => void;
-  undoItemId?: number;
-  onUndo?: (itemId: number, text: string) => void;
   copyText: ((text: string) => Promise<void>) | undefined;
 }>;
 
 export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, supplemental, attachments,
-  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText, undoItemId, onUndo,
+  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText,
 }: MessageEntryProps) {
   return (
     <div
@@ -64,10 +61,6 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
           {imported && <p className={styles.queuedNote}>Imported history · Unknown author</p>}
           {!imported && author !== 'you' && <p className={styles.queuedNote}>{author === 'human' ? human?.displayName : 'Unknown author'}</p>}
           {attachments !== undefined && attachments.length > 0 && <MessageImages attachments={attachments} edited={edited} />}
-          {undoItemId !== undefined && onUndo !== undefined && <div className={styles.queuedNote}>
-            <MessageActions label="Message actions" actions={[{ id: 'undo', kind: 'undo', label: 'Undo & edit',
-              tooltip: 'Undo & edit', run: () => onUndo(undoItemId, text) }]} />
-          </div>}
           {queued && (
             /* `role="status"`: it appears in response to the reader's own press, answering "did that go anywhere?". */
             <p className={styles.queuedNote} data-nc-queued-note="" role="status">

@@ -53,7 +53,7 @@ function mount(path: string, storedText: string | null = null, pluginDescription
       has_config: false, can_uninstall: false, can_disable: true,
     }]));
     if (request.path === '/api/v1/templates') return Promise.resolve(ok(templates.map(template => ({ id: template.id, title: template.title, description: template.description }))));
-    if (request.path.startsWith('/api/v1/bootstrap')) return Promise.resolve(ok({ version: 'mentions', providers: [{ provider: 'codex', supportsFork: false, available: true, models: [] }], areas: [], templates: templates.map(template => ({ id: template.id, title: template.title, description: template.description })) }));
+    if (request.path.startsWith('/api/v1/bootstrap')) return Promise.resolve(ok({ version: 'mentions', providers: [{ provider: 'codex', available: true, models: [] }], areas: [], templates: templates.map(template => ({ id: template.id, title: template.title, description: template.description })) }));
     if (request.path === '/api/v1/areas') return Promise.resolve(ok([{ ...AREA, defaultCwd: workspace?.defaultCwd }]));
     if (request.path === '/api/v1/areas/c1/tracks?includeClosed=true') return Promise.resolve(ok([TRACK, fixtureTrack('w9', { areaId: 'c1', title: 'Deploy notes' })]));
     if (request.path === '/api/v1/tracks/w1') return Promise.resolve(ok(fixtureSnapshot(TRACK, [PLANNER_CARD, ASSISTANT_ROW])));

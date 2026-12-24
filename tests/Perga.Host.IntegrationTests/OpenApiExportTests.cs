@@ -29,11 +29,6 @@ public sealed class OpenApiExportTests
         Assert.True(paths.TryGetProperty("/api/v1/today/daily", out _));
         Assert.False(paths.TryGetProperty("/api/today/daily", out _));
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
-        var turn = schemas.GetProperty("SessionTurnDto").GetProperty("properties");
-        Assert.True(turn.TryGetProperty("hasForkAnchor", out _));
-        Assert.True(turn.TryGetProperty("supersededByEpoch", out _));
-        Assert.False(turn.TryGetProperty("forkAnchor", out _));
-        Assert.True(schemas.GetProperty("SessionCapabilitiesDto").GetProperty("properties").TryGetProperty("supportsRollback", out _));
         var area = schemas.GetProperty("AreaDto").GetProperty("properties");
         Assert.True(area.TryGetProperty("createdAtMs", out _));
         Assert.False(area.TryGetProperty("created_at", out _));

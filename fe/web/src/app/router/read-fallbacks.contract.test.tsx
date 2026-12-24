@@ -185,7 +185,7 @@ describe('degraded workspace reads stay usable', () => {
   it('finishes an offline conversation submission without waiting for delivery reconciliation', async () => {
     const creates: ApiRequest[] = [];
     const { client } = renderRoute('/track/w1', (request) => {
-      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', supportsFork: false, available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
+      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
       if (request.path === '/api/v1/areas') return ok(areas.slice(0, 1));
       if (request.path === '/api/v1/areas/c1/tracks?includeClosed=true') return ok([track]);
       if (request.path === '/api/v1/tracks/w1') return ok(fixtureSnapshot(track, []));
@@ -216,7 +216,7 @@ describe('degraded workspace reads stay usable', () => {
   it('keeps a create undispatched when connectivity drops between the click and its mutation', async () => {
     const creates: ApiRequest[] = [];
     const { client } = renderRoute('/track/w1', (request) => {
-      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', supportsFork: false, available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
+      if (request.path.startsWith('/api/v1/bootstrap?scope=managed')) return ok({ version: 'test', providers: [{ provider: 'codex', available: true, version: null, reason: null, models: [] }], templates: [], areas: [] });
       if (request.path === '/api/v1/areas') return ok(areas.slice(0, 1));
       if (request.path === '/api/v1/areas/c1/tracks?includeClosed=true') return ok([track]);
       if (request.path === '/api/v1/tracks/w1') return ok(fixtureSnapshot(track, []));

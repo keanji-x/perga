@@ -2,7 +2,7 @@ import type { AgentProvider } from '../../../../core/domain/presentation-types.t
 import type { PlannerPermissionMode } from '../../../../core/domain/planner-permission-mode.ts';
 import type { Conversation, ConversationAttachment, CreatedConversation, SideConversation, ConversationKind, ConversationState, ModelSelection, PendingQueueEntry, PlannerRunTokenUsage, TranscriptEntry } from '../../../../core/domain/conversation.ts';
 import type { ModelCatalog } from '../../../../core/domain/conversation-models.ts';
-import type { ConversationUndo, PlannerQueueWriteOutcome } from '../../../../core/domain/conversation-commands.ts';
+import type { PlannerQueueWriteOutcome } from '../../../../core/domain/conversation-commands.ts';
 import type { FailedSendOp, PendingQueueSend, QueueDisplayAccounting } from '../../../../core/domain/conversation-outbox.ts';
 import type { ConversationStopFeedback } from '../../../../core/domain/conversation-stop.ts';
 import type { MultipartFile } from '../../../../core/api/multipart.ts';
@@ -25,8 +25,7 @@ export type ConversationStore = Readonly<{
   sessionTurns?: readonly import('../../../../core/api/perga-v1.ts').SessionTurnDto[];
   unknownDetail: import('../../../../core/api/perga-v1.ts').SessionItemsPageDto['unknownDetail'];
   recovering: boolean;
-  undoTargets: ReadonlyMap<number, ConversationUndo>;
-  recover: (mode: 'reconnect' | 'reset_context' | ConversationUndo, onSuccess?: () => void) => void;
+  recover: (mode: 'reconnect' | 'reset_context') => void;
   dismissActionError: () => void;
   conversations: readonly Conversation[];
   /** This selected scope's messages and actions, in canonical display order. */

@@ -7,7 +7,7 @@ import { ChatThread } from './public.tsx';
 import { buildConversationTranscript, conversationItemsOperation } from '../../../../../core/domain/conversation-display.ts';
 import type { Conversation, ConversationActivity, TranscriptEntry } from '../../../../../core/domain/conversation.ts';
 import drawerStyles from '../../../ui/drawer/drawer.module.css';
-const RUNNING_TURN = Object.freeze({ id: 't1', sessionId: 'chat', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: null });
+const RUNNING_TURN = Object.freeze({ id: 't1', sessionId: 'chat', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: null });
 
 afterEach(cleanup);
 

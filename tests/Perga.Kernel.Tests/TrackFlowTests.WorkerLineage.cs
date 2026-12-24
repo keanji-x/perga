@@ -17,7 +17,6 @@ public sealed partial class TrackFlowTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var ct = deadline.Token;
         await using var ctx = new KernelTestContext();
-        ctx.AgentRuntime.SupportsFork = true;
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var trackId = snapshot.Track.Id;
         var leadId = snapshot.Track.LeadSessionId!;
@@ -29,8 +28,6 @@ public sealed partial class TrackFlowTests
         await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
         await ctx.Kernel.CompleteTaskDoneAsync(trackId, first.SessionId!, ct: ct);
         await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
-        var prior = Assert.Single(ctx.Store.GetTurnsForSession(first.SessionId!));
-        Assert.True(prior.HasForkAnchor);
         var original = (await ctx.Kernel.GetSessionItemsAsync(first.SessionId!, new(), Human, ct)).Session;
         if (historical)
         {
@@ -44,9 +41,6 @@ public sealed partial class TrackFlowTests
         var rerun = (await ctx.Kernel.GetSessionItemsAsync(second.SessionId!, new(), Human, ct)).Session;
         Assert.Equal(historical ? (null, 0, original.Epoch + 1) : (leadId, 1, original.Epoch + 1),
             (rerun.ParentSessionId, rerun.SpawnDepth, rerun.Epoch));
-
-        await ctx.Kernel.WaitForTrackIdleAsync(trackId, ct);
-        await SessionRollbackTests.AssertOldAnchorRejectedAsync(ctx, rerun.Id, prior.Id);
 
         async Task FireNextOccurrenceAsync()
         {

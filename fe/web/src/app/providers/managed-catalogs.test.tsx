@@ -8,7 +8,7 @@ import { useManagedProviderCatalogs, useManagedProviders } from './managed-provi
 
 afterEach(cleanup);
 const unauthorized = createUnauthorizedChannel({ enqueue: task => task() });
-const provider = (name: string, model: string) => ({ provider: name, supportsFork: false, available: true, models: [model], modelCatalog: [], permissionModes: [] });
+const provider = (name: string, model: string) => ({ provider: name, available: true, models: [model], modelCatalog: [], permissionModes: [] });
 const ok = (body: unknown): ApiTransportResponse => ({ status: 200, statusText: 'OK', body });
 
 it('keeps a late catalog from a previous execution target out of the current provider list', async () => {

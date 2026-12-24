@@ -44,7 +44,7 @@ public sealed record SessionSummaryDto(AgentSessionDto Session, string State, st
 public sealed record SessionTaskBindingDto(TaskDto Task, string Phase, string? WaitingReason);
 public sealed record SessionCapabilitiesDto(IReadOnlyList<Perga.AgentKit.WorkerModelOption> Models,
     string? DefaultModel, string? DefaultReasoningEffort, IReadOnlyList<Perga.AgentKit.PermissionModeOption> PermissionModes,
-    bool SupportsNativeSteer, bool SupportsSessionResume, bool SupportsCompact, bool SupportsRollback);
+    bool SupportsNativeSteer, bool SupportsSessionResume, bool SupportsCompact);
 public sealed record PendingInteractionDto(string Id, string Kind, string SessionId, string? TurnId,
     string? ExecutionId, string Title, IReadOnlyList<ApprovalChoiceDto>? Options,
     IReadOnlyList<AskQuestionDto>? Questions, bool CanRespond, long CreatedAtMs, string? ToolName = null, JsonElement? Arguments = null);

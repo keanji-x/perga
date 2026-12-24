@@ -3757,9 +3757,6 @@
               }
             ]
           },
-          "supportsFork": {
-            "type": "boolean"
-          },
           "version": {
             "anyOf": [
               {
@@ -3778,7 +3775,6 @@
           "permissionModes",
           "provider",
           "reason",
-          "supportsFork",
           "version"
         ],
         "type": "object"
@@ -4277,9 +4273,6 @@
           "supportsNativeSteer": {
             "type": "boolean"
           },
-          "supportsRollback": {
-            "type": "boolean"
-          },
           "supportsSessionResume": {
             "type": "boolean"
           }
@@ -4291,7 +4284,6 @@
           "permissionModes",
           "supportsCompact",
           "supportsNativeSteer",
-          "supportsRollback",
           "supportsSessionResume"
         ],
         "type": "object"
@@ -5084,9 +5076,6 @@
               }
             ]
           },
-          "hasForkAnchor": {
-            "type": "boolean"
-          },
           "id": {
             "type": "string"
           },
@@ -5106,16 +5095,6 @@
           },
           "status": {
             "type": "string"
-          },
-          "supersededByEpoch": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "triggerKind": {
             "type": "string"
@@ -5146,13 +5125,11 @@
           "completedAtMs",
           "epoch",
           "errorText",
-          "hasForkAnchor",
           "id",
           "input",
           "sessionId",
           "startedAtMs",
           "status",
-          "supersededByEpoch",
           "triggerKind",
           "turnIndex",
           "usage",

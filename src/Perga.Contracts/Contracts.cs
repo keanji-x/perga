@@ -148,10 +148,7 @@ public sealed record SessionTurnDto(
     string? ErrorText,
     long? StartedAtMs,
     long? CompletedAtMs,
-    long? UserItemId = null,
-    bool HasForkAnchor = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? SupersededByEpoch = null,
-    [property: JsonIgnore] string? ForkAnchor = null);
+    long? UserItemId = null);
 
 public sealed record SessionInputReceipt(
     string InputId,

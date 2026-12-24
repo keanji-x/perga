@@ -21,7 +21,6 @@ public sealed partial class TrackActor
         {
             public string Status { get; set; } = "completed";
             public string? ErrorText { get; set; }
-            public string? ForkAnchor { get; set; }
             public TokenUsage? FinalUsage { get; set; }
             public long? FinalUsageRevision { get; set; }
             public long? CompletedPromptId { get; set; }
@@ -302,7 +301,6 @@ public sealed partial class TrackActor
                     if (active.AgentSession.ExpectsKernelMcpHandshake)
                         await actor.ObserveTurnMcpExecutionAsync(active).ConfigureAwait(false);
                     outcome.Conclusive = true;
-                    outcome.ForkAnchor = tc.ForkAnchor;
                     outcome.FinalUsage = tc.Usage;
                     outcome.FinalUsageRevision = tc.ContextUsageRevision;
                     outcome.CompletedPromptId = tc.CompletedPromptId;
@@ -528,12 +526,9 @@ public sealed partial class TrackActor
                     ? Math.Max(currentSession.LastNotifiableTurnAtMs ?? 0, endNow)
                     : currentSession.LastNotifiableTurnAtMs
             };
-            var anchor = outcome.Status == "completed" && !string.IsNullOrWhiteSpace(outcome.ForkAnchor) ? outcome.ForkAnchor : null;
             var completedTurn = active.TurnDto with
             {
                 Status = outcome.Status,
-                HasForkAnchor = anchor is not null,
-                ForkAnchor = anchor,
                 Usage = outcome.FinalUsage is null ? null : JsonHelpers.ToElement(outcome.FinalUsage),
                 ErrorText = outcome.ErrorText,
                 CompletedAtMs = outcome.Status == "unknown" ? null : endNow

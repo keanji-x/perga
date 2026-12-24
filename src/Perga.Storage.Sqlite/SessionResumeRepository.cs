@@ -17,18 +17,9 @@ internal sealed class SessionResumeRepository
     }
 
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null, Action? beforeWrite = null) =>
-        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary, null, beforeWrite);
-
-    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex, SessionItemDto boundary,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
-        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, boundary, throughTurnIndex, beforeWrite);
-
-    private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary, int? throughTurnIndex, Action? beforeWrite) =>
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
         _context.Writer.EnqueueAsync(async (conn, tx, token) =>
         {
-            beforeWrite?.Invoke();
             var opEpoch = expectedEpoch;
             var currentEpoch = await conn.QuerySingleAsync<int>(new CommandDefinition(
                 "SELECT epoch FROM agent_sessions WHERE id=@Id;", new { session.Id }, tx, cancellationToken: token)).ConfigureAwait(false);
@@ -65,7 +56,7 @@ internal sealed class SessionResumeRepository
             }
             if (unresolved is not null)
                 await SessionInputsRepository.MarkSessionInputResolvedAsync(conn, tx, unresolved, session.UpdatedAtMs, token).ConfigureAwait(false);
-            await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, token, throughTurnIndex).ConfigureAwait(false);
+            await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, token).ConfigureAwait(false);
             if (boundary is not null)
                 await _sessionRepository.InsertSessionItemsAsync(conn, tx, session.TrackId, [boundary], token).ConfigureAwait(false);
             await EventRepository.InsertEventInternalAsync(conn, tx, sessionEvent, token).ConfigureAwait(false);

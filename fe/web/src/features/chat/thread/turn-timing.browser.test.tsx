@@ -16,7 +16,7 @@ afterEach(async () => {
 
 it('ticks only a running lastTurn and shows duration alongside completion timestamp when finished', () => {
   vi.useFakeTimers(); vi.setSystemTime(100_000);
-  const turn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: 82_000, completedAtMs: null };
+  const turn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: 82_000, completedAtMs: null };
   const view = render(<CurrentStatusNotice lastTurn={turn} copyAction={null} regenerateAction={null} />);
   const runningStatus = screen.getByRole('status', { name: 'Current response status' });
   expect(runningStatus.textContent).toContain('18s');
@@ -40,9 +40,9 @@ it.each([390, 1280])('shows persisted duration and completion timestamp for ever
   await page.viewport(width, 844);
   const dayOneEnd = Date.UTC(2026, 10, 23, 15, 10, 5);
   const dayTwoEnd = Date.UTC(2026, 10, 24, 6, 32, 8);
-  const turn1 = { id: 'trn_1', sessionId: 'ses_1', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'completed', startedAtMs: dayOneEnd - 45_000, completedAtMs: dayOneEnd };
-  const turn2 = { id: 'trn_2', sessionId: 'ses_1', turnIndex: 2, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'failed', startedAtMs: dayTwoEnd - 83_000, completedAtMs: dayTwoEnd, errorText: 'Provider timeout' };
-  const turn3Running = { id: 'trn_3', sessionId: 'ses_1', turnIndex: 3, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: dayTwoEnd + 10_000, completedAtMs: null };
+  const turn1 = { id: 'trn_1', sessionId: 'ses_1', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: dayOneEnd - 45_000, completedAtMs: dayOneEnd };
+  const turn2 = { id: 'trn_2', sessionId: 'ses_1', turnIndex: 2, epoch: 1, triggerKind: 'user', status: 'failed', startedAtMs: dayTwoEnd - 83_000, completedAtMs: dayTwoEnd, errorText: 'Provider timeout' };
+  const turn3Running = { id: 'trn_3', sessionId: 'ses_1', turnIndex: 3, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: dayTwoEnd + 10_000, completedAtMs: null };
   const conversation: Conversation = { id: 'ses_1', trackId: 'trk_1', title: 'Multi-turn', kind: 'agent', provider: 'codex', state: 'idle', updatedAt: dayTwoEnd };
 
   const parsedPage = conversationItemsOperation('ses_1', null).responseSchema.parse({
@@ -97,7 +97,7 @@ it.each([390, 1280])('shows persisted duration and completion timestamp for ever
 
   // Starting turn 3 keeps turn 1 and turn 2 completion bars intact without fabricating a completion timestamp for turn 3,
   // and never renders an unloaded turn whose items are not present in the loaded transcript.
-  const unloadedTurn = { id: 'trn_unloaded', sessionId: 'ses_1', turnIndex: 3, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'completed', startedAtMs: dayTwoEnd + 1_000, completedAtMs: dayTwoEnd + 4_000 };
+  const unloadedTurn = { id: 'trn_unloaded', sessionId: 'ses_1', turnIndex: 3, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: dayTwoEnd + 1_000, completedAtMs: dayTwoEnd + 4_000 };
   const turn4Running = { ...turn3Running, id: 'trn_4', turnIndex: 4 };
   view.rerender(
     <div style={{ width }}>

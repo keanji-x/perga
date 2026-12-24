@@ -290,12 +290,7 @@ internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
                 _runtimeActivity = new();
             }
             await agent.InitializeAsync(deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
-            if (spec.ForkThroughAnchor is not null)
-            {
-                if (!agent.SupportsFork || string.IsNullOrWhiteSpace(agent.NativeThreadId) || agent.NativeThreadId == spec.ResumeNativeThreadId)
-                    throw new InvalidOperationException("The provider did not create an independent fork.");
-            }
-            else if (spec.ResumeNativeThreadId is not null && agent.NativeThreadId != spec.ResumeNativeThreadId)
+            if (spec.ResumeNativeThreadId is not null && agent.NativeThreadId != spec.ResumeNativeThreadId)
                 throw new ProviderSessionNotFoundException("The provider did not restore the original session.");
             validate(agent);
             lock (_sync)

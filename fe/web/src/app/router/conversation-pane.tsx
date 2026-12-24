@@ -20,7 +20,6 @@ import { createConversationDraftActions } from '../conversations/draft-actions.t
 import { useConversationDraftAutoSend,useConversationDraftRetention,useConversationPaneTarget,useRequestedConversationOpen } from '../conversations/pane-lifecycle.ts';
 import { useConversationStore } from '../conversations/store.ts';
 import { managedProvidersQueryOptions,useManagedProviders } from '../providers/managed-providers.ts';
-import { useConversationUndo } from './conversation-undo.tsx';
 import { useConversationActionArea } from './conversation-action-area.tsx';
 import { useConversationLinks } from './conversation-links.tsx';
 import { useOpenSessionLink } from './session-reference.tsx';
@@ -345,7 +344,6 @@ export function useConversationPane(
   useConversationDraftAutoSend({ draftOpen, draft, creating, registry, sendDraft });
 
   const existingId = open?.id ?? null;
-  const undo = useConversationUndo(existingId, store, setComposerText, focusComposer);
   const retrySend = useCommittedCallback(existingId, () => {
     if (open !== null && store.failedSend !== null && store.retrySend(store.failedSend.key)) focusComposer(open.id);
   });
@@ -875,7 +873,6 @@ export function useConversationPane(
                 renderLink={chatLinks.renderLink}
                 renderMemoryMention={renderMemoryMention}
                 onOpenRef={openMessageRef}
-                undoTargets={store.undoTargets} onUndo={undo.request}
                 turns={openTurns} lastSessionTurn={store.lastTurn} sessionTurns={store.sessionTurns}
                 runtimeStatus={store.runtimeStatus}
                 runtimeTasks={store.runtimeTasks}
@@ -912,7 +909,6 @@ export function useConversationPane(
           onNew={allowNewConversation ? start : undefined}
         />
       )}
-      {undo.dialog}
       {renameTarget !== null && onRename !== undefined && <RenameConversationDialog
         key={renameTarget.id} conversation={renameTarget} onRename={onRename} onClose={() => setRenameTarget(null)} />}
       </>
