@@ -20,6 +20,84 @@ public sealed class FlowSessionSettlementTests
     private static readonly InteropPrincipal.Human Human = new();
 
     [Fact]
+    public async Task FlowWakeSuppressesFallbackEvenIfThreadBindingFails()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        await using var host = new PergaHostTestCluster();
+        var (track, lead) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var (worker, _) = await FlowFixture.StartWorkerAsync(kernel, track, "review", "Review", ct);
+        await FlowFixture.AddAsync(kernel, track,
+            FlowFixture.Wake("notify", "Review finished", new(After: [new("review", "any")])));
+        await kernel.WaitForTrackIdleAsync(track, ct);
+
+        await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+        await db.ExecuteAsync("""
+            CREATE TRIGGER fail_binding BEFORE UPDATE OF native_thread_id ON agent_sessions
+            WHEN OLD.native_thread_id IS NULL AND NEW.native_thread_id IS NOT NULL AND NEW.status = 'running'
+            BEGIN SELECT RAISE(ABORT, 'binding-failed'); END;
+            """);
+        var settled = await kernel.CompleteTaskDoneAsync(track, worker.Id, outcome: FlowOutcome.Attention, ct: ct);
+        await kernel.WaitForTrackIdleAsync(track, ct);
+        var store = host.Services.GetRequiredService<ITrackStore>();
+        var wake = Assert.Single(await store.TrackWakes.ListAsync(track, ct),
+            row => row.CoalesceKey == TrackWakeRequests.TaskSettled(settled).CoalesceKey);
+        Assert.Equal(TrackWakeReasons.SupersededByFlowWake, wake.Reason);
+        Assert.Equal(0, wake.Attempts);
+        var explicitWake = Assert.Single(await store.ListSessionTurnsAsync(lead, ct), t => t.Id == wake.TurnId);
+        Assert.Contains("binding-failed", explicitWake.ErrorText);
+        // The failed notify task can produce its own notification. Only the review fallback is redundant.
+        Assert.DoesNotContain(host.AgentRuntime.ExecutedTurns, t => t.Input.Prompt.Contains("Task 'review'"));
+    }
+
+    [Fact]
+    public async Task FlowWakeKeepsThreadWhenAcceptanceArrivesDuringShutdown()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var directory = Directory.CreateTempSubdirectory("perga-flow-wake-");
+        try
+        {
+            string lead;
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+            {
+                (var track, lead) = await host.CreateTrackAsync();
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                var (worker, _) = await FlowFixture.StartWorkerAsync(kernel, track, "review", "Review", ct);
+                await FlowFixture.AddAsync(kernel, track,
+                    FlowFixture.Wake("notify", "Review finished", new(After: [new("review", "any")])));
+                await kernel.WaitForTrackIdleAsync(track, ct);
+                var actor = kernel.Actors.GetOrActivate(track);
+                var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
+                    [EnumeratorCancellation] CancellationToken token)
+                {
+                    yield return new UnifiedAgentEvent.ThreadBound("flow-thread");
+                    reading.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    yield return new UnifiedAgentEvent.TurnAccepted("accepted-turn");
+                }
+                host.AgentRuntime.SetTurnHandler(Stream);
+                await kernel.CompleteTaskDoneAsync(track, worker.Id, ct: ct);
+                await reading.Task.WaitAsync(ct);
+                var notify = Assert.Single(await kernel.ListTasksAsync(track, ct), t => t.TaskKey == "notify");
+                Assert.Equal("review#1", notify.TriggerRunKey);
+                await actor.DisposeAsync().AsTask().WaitAsync(ct);
+                try { await actor.WaitForBackgroundWorkAsync(ct); }
+                catch (ObjectDisposedException) { }
+            }
+
+            await using var reopened = new PergaHostTestCluster(directory.FullName);
+            var restarted = reopened.Services.GetRequiredService<IPergaKernel>();
+            var page = await restarted.GetSessionItemsAsync(lead, new(), new InteropPrincipal.Human(), ct);
+            Assert.Equal("flow-thread", page.Session.NativeThreadId);
+            Assert.True(page.UnknownDetail?.CanReconnect);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task ReusedFlowWorkerSettlementWakesLeadAndPreservesSession()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));

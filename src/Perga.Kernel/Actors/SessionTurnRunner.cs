@@ -371,15 +371,21 @@ public sealed partial class TrackActor
                     actor._lastInjectedMemoryVersion = memory;
             }
 
-            await work.OnProviderDeliveredAsync(active.TurnDto, evt, outcome.BoundThreadId).ConfigureAwait(false);
-            outcome.Delivered = true;
+            try
+            {
+                await work.OnProviderDeliveredAsync(active.TurnDto, evt, outcome.BoundThreadId).ConfigureAwait(false);
+                outcome.Delivered = true;
+            }
+            finally
+            {
+                // Session inputs bind in the receipt transaction. For reserved turns acknowledge
+                // first to avoid redelivery, but still bind if Flow cleanup hits a closed mailbox.
+                if (!active.ProviderAccepted && work.DispatchInputId is null && active.InitialThreadId is null &&
+                    outcome.BoundThreadId is { } thread)
+                    await actor._store.BindTurnThreadAsync(active.TurnDto, active.Provider, thread, CancellationToken.None).ConfigureAwait(false);
+            }
             if (active.ProviderAccepted)
                 return;
-
-            // Session inputs bind in the receipt transaction. A separate binding failure
-            // must never leave an acknowledged wake eligible for redelivery on restart.
-            if (work.DispatchInputId is null && active.InitialThreadId is null && outcome.BoundThreadId is { } thread)
-                await actor._store.BindTurnThreadAsync(active.TurnDto, active.Provider, thread, CancellationToken.None).ConfigureAwait(false);
             await actor.EnqueueAsync(async _ =>
             {
                 await BindThreadCoreAsync(active, outcome.BoundThreadId).ConfigureAwait(false);
