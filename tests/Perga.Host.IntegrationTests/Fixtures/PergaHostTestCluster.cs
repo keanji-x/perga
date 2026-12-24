@@ -155,6 +155,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
 
     private async IAsyncEnumerable<UnifiedAgentEvent> DefaultStreamAsync(
         HarnessLaunchSpec spec,
+        string nativeThreadId,
         TurnInput input,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -171,7 +172,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
             yield break;
         }
 
-        yield return new UnifiedAgentEvent.ThreadBound(spec.ResumeNativeThreadId ?? $"thr_{Guid.NewGuid():N}");
+        yield return new UnifiedAgentEvent.ThreadBound(nativeThreadId);
         yield return new UnifiedAgentEvent.ThinkingDelta("Analyzing track state...");
         yield return new UnifiedAgentEvent.TextDelta($"Ack: {input.Prompt[..Math.Min(40, input.Prompt.Length)]}");
         yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(120, 45, 0, 100_000),
@@ -249,7 +250,7 @@ public sealed class ScriptableAgentRuntime : IAgentRuntime
             }
             try
             {
-                await foreach (var evt in _owner.DefaultStreamAsync(_spec, input, linked.Token).ConfigureAwait(false))
+                await foreach (var evt in _owner.DefaultStreamAsync(_spec, NativeThreadId!, input, linked.Token).ConfigureAwait(false))
                 {
                     lock (_approvalLock)
                     {

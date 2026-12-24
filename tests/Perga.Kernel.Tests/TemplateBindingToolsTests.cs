@@ -320,7 +320,7 @@ public sealed class TemplateBindingToolsTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var ct = timeout.Token;
         var releaseLead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ctx.AgentRuntime.TurnScript = (_, input, token) => RunTurn(input, releaseLead.Task, token);
+        ctx.AgentRuntime.TurnScript = (session, input, token) => RunTurn(session.NativeThreadId!, input, releaseLead.Task, token);
         var human = new InteropPrincipal.Human();
         var leadId = track.Track.LeadSessionId!;
         await ctx.Kernel.SendSessionMessageAsync(leadId, new("Hold for Flow commit", "hold-flow-commit"), human, ct);
@@ -453,12 +453,12 @@ public sealed class TemplateBindingToolsTests
         Assert.Equal(parentSource, files["base/template.perga.js"]);
     }
 
-    private static async IAsyncEnumerable<UnifiedAgentEvent> RunTurn(TurnInput input, Task releaseLead,
+    private static async IAsyncEnumerable<UnifiedAgentEvent> RunTurn(string threadId, TurnInput input, Task releaseLead,
         [EnumeratorCancellation] CancellationToken ct)
     {
         if (input.Prompt.Contains("Hold for Flow commit", StringComparison.Ordinal))
             await releaseLead.WaitAsync(ct);
-        yield return new UnifiedAgentEvent.ThreadBound("thread-flow-routing");
+        yield return new UnifiedAgentEvent.ThreadBound(threadId);
         yield return new UnifiedAgentEvent.TurnCompleted(new TokenUsage(10, 5, 0, 100_000));
     }
 

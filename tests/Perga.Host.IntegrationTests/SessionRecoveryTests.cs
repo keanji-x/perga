@@ -189,6 +189,11 @@ public sealed class SessionRecoveryTests
         async IAsyncEnumerable<UnifiedAgentEvent> Stream(HarnessLaunchSpec spec, TurnInput input,
             [EnumeratorCancellation] CancellationToken token)
         {
+            if (scenario == "conflict" && observed.Task.IsCompleted)
+            {
+                yield return new UnifiedAgentEvent.TurnCompleted(null);
+                yield break;
+            }
             var binding = new UnifiedAgentEvent.ThreadBound(scenario == "conflict"
                 ? "unrelated-thread" : host.AgentRuntime.OpenedSessions.Last().NativeThreadId!);
             if (scenario is "stop" or "conflict") yield return binding;
@@ -234,6 +239,10 @@ public sealed class SessionRecoveryTests
         {
             Assert.True(page.Turns![0].HasForkAnchor);
             Assert.False(page.Turns[1].HasForkAnchor);
+            Assert.Contains(thread, host.AgentRuntime.DisposedSessions);
+            await kernel.SendSessionMessageAsync(id, new("resume", "resume"), human, ct);
+            await kernel.WaitForTrackIdleAsync(track, ct);
+            Assert.Equal(thread, host.AgentRuntime.OpenedSessions.Last().Spec.ResumeNativeThreadId);
         }
         else if (scenario == "stop")
         {
