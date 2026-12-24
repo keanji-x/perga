@@ -516,7 +516,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
           onClick={() => onShareTrack({ kind: 'anchor', anchor: { ref: shareTriggerRef }, unavailable: 'surface-center' })} />}
         actions={(
           <span className={styles.headerActions}>
-            {desktopPanelHidden && onCreateTerminal !== undefined && (
+            {!compactViewport && hideEmptyPanel && closeSurface === undefined && onCreateTerminal !== undefined && (
               <IconButton
                 className={styles.headerAction}
                 label="New terminal"

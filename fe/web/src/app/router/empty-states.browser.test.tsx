@@ -314,6 +314,7 @@ it.each(['light', 'dark'] as const)('creates a terminal from the empty-report Tr
   await expect.element(stage).toBeVisible();
 
   await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
+  await expect.element(page.getByRole('button', { name: 'Rename track', exact: true })).toHaveFocus();
   const terminalsRegion = page.getByRole('region', { name: 'Terminals', exact: true });
   await expect.element(terminalsRegion.getByRole('button', { name: /^Shell 1/ })).toBeVisible();
   const panelNewButton = terminalsRegion.getByRole('button', { name: 'New terminal', exact: true });
@@ -353,4 +354,54 @@ it('returns focus to the empty-report header New terminal button when a failed c
   await expect.element(page.getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
   await expect.element(headerButton).toHaveFocus();
+});
+
+it('falls back to the file header Back button when hiding a terminal over a missing file on an empty Track', async () => {
+  await page.viewport(1440, 900);
+  const { sockets, Socket } = workbenchSockets();
+  vi.stubGlobal('WebSocket', Socket);
+  const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'Missing file track', leadSessionId: lead.id });
+  const terminals: TerminalDto[] = [];
+  const { router } = renderDailyFixture({
+    initial: '/track/project',
+    reply: request => {
+      if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(track, [lead]));
+      if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(lead));
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'GET') return sessionReply([...terminals]);
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'POST') {
+        const created: TerminalDto = {
+          id: 'term_missing_file',
+          trackId: track.id,
+          title: 'Shell 1',
+          cwd: '/tmp/project',
+          status: 'running',
+          createdAtMs: 100,
+        };
+        terminals.push(created);
+        return { status: 201, statusText: 'Created', body: created };
+      }
+      if (request.path.startsWith('/api/v1/tracks/project/files/content')) {
+        return { status: 404, statusText: 'Not Found', body: { error: 'File not found' } };
+      }
+      return undefined;
+    },
+  });
+
+  const headerButton = page.getByRole('button', { name: 'New terminal', exact: true });
+  await expect.element(headerButton).toBeVisible();
+  await headerButton.click();
+  await expect.poll(() => sockets).toHaveLength(1);
+  act(() => sockets[0].open());
+  await expect.element(page.getByRole('textbox', { name: 'Terminal input', exact: true })).toHaveFocus();
+
+  await act(async () => {
+    await router.navigate({ to: '/track/$trackId', params: { trackId: 'project' }, search: { file: 'missing.md' } });
+  });
+  const backButton = page.getByRole('button', { name: 'Back to track', exact: true });
+  await expect.element(backButton).toBeVisible();
+  expect(document.querySelector('[data-nc-page-title]')).toBeNull();
+
+  await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
+  await expect.element(backButton).toHaveFocus();
 });

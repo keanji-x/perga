@@ -726,10 +726,10 @@ it('hides the mobile Chat entry while a conversation or another panel obscures R
 });
 
 describe('header terminal entry when the desktop panel is hidden', () => {
-  it.each(['hideEmptyPanel', 'reportHidden'] as const)('exposes a single New terminal button in the header when %s hides the desktop panel', async (flag) => {
+  it('exposes a single New terminal button in the header when hideEmptyPanel hides the desktop panel', async () => {
     const onCreateTerminal = vi.fn();
     renderPage({
-      [flag]: true,
+      hideEmptyPanel: true,
       cardsAction: <button type="button">New terminal</button>,
       onCreateTerminal,
     });
@@ -743,6 +743,28 @@ describe('header terminal entry when the desktop panel is hidden', () => {
     await userEvent.click(button);
     expect(onCreateTerminal).toHaveBeenCalledTimes(1);
     expect(onCreateTerminal).toHaveBeenCalledWith(button);
+  });
+
+  it('keeps the desktop panel inaccessible without showing the header entry during reportHidden or a file overlay', () => {
+    const onCreateTerminal = vi.fn();
+    renderPage({
+      reportHidden: true,
+      cardsAction: <button type="button">New terminal</button>,
+      onCreateTerminal,
+    });
+    expect(screen.queryByRole('button', { name: 'New terminal' })).toBeNull();
+    const panelSurface = document.querySelector('[data-nc-desktop-panel]')!;
+    expect(panelSurface.getAttribute('aria-hidden')).toBe('true');
+    expect(panelSurface.hasAttribute('inert')).toBe(true);
+
+    cleanup();
+    renderPage({
+      hideEmptyPanel: true,
+      cardsAction: <button type="button">New terminal</button>,
+      onCreateTerminal,
+      fileViewer: { label: 'missing.md', fullPath: '/repo/missing.md', render: () => <p>Missing</p>, onClose: vi.fn() },
+    });
+    expect(screen.queryByRole('button', { name: 'New terminal' })).toBeNull();
   });
 
   it('disables activation while terminal creation is pending without losing focusability', async () => {

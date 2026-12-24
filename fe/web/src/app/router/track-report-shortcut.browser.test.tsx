@@ -74,9 +74,6 @@ it('toggles the Report around the same conversation, caret and reading position'
   });
   await expect.element(reportElement).not.toBeVisible();
   await expect.element(centered.getByText('Review the release notes')).toBeVisible();
-  const headerTerminal = page.getByRole('button', { name: 'New terminal', exact: true });
-  await expect.element(headerTerminal).toBeVisible();
-  expect(headerTerminal.element().closest('header')).not.toBeNull();
   await expect.element(centered.getByRole('combobox', { name: 'Message', exact: true })).toHaveFocus();
   expect(centered.getByRole('combobox', { name: 'Message', exact: true }).element()).toBe(editor);
   expect(caret.focusOffset).toBe(5);
