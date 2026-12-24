@@ -221,10 +221,16 @@ it.each([
     await expect.element(areaRow).toHaveAttribute('aria-current', 'page');
     await expect.element(areaRow).toHaveAccessibleName(/\bUnread$/);
     await expect.element(areaRow.getByText('Closed', { exact: true })).toBeVisible();
-    await expect.element(areaRow.getByText('5m', { exact: true })).toBeVisible();
+    const closedItem = page.elementLocator(areaRow.element().closest('li')!);
+    const closedTime = closedItem.getByText('5m', { exact: true });
+    const closedAction = closedItem.getByRole('button', { name: 'Actions for track Archived roadmap' });
+    await expect.element(closedTime).toBeVisible();
+    await expect.element(closedAction).toBeVisible();
     const areaTitle = await areaRow.getByText('Archived roadmap', { exact: true }).findElement();
     expect(areaTitle.getBoundingClientRect().left).toBe(left + inset);
-    expect(areaRow.getByText('5m', { exact: true }).element().getBoundingClientRect().left).toBe(left + inset);
+    expect(closedTime.element().getBoundingClientRect().left).toBe(left + inset);
+    expect(closedTime.element().getBoundingClientRect().right).toBeLessThan(closedAction.element().getBoundingClientRect().left);
+    expect(closedAction.element().getBoundingClientRect()).toMatchObject({ width: 44, height: 44, right: width - right - inset });
     expect(getComputedStyle(areaTitle).textDecorationLine).toBe('line-through');
     expect(getComputedStyle(areaTitle).fontWeight).toBe(getComputedStyle(areaTitle).getPropertyValue('--weight-semibold').trim());
     expectClamped(areaRow.getByText('Summary:', { exact: true }).element());

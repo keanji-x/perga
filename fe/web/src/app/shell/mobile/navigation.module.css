@@ -338,6 +338,10 @@
     color: var(--text-3);
   }
 
+  .deleteTrackTitle {
+    overflow-wrap: anywhere;
+  }
+
   .trackActions {
     min-inline-size: var(--rail-w-collapsed);
     min-block-size: var(--rail-w-collapsed);

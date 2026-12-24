@@ -591,7 +591,7 @@ it('keeps every mobile Track action label readable within the viewport', async (
   const bounds = menu.getBoundingClientRect();
   expect(bounds.left).toBeGreaterThanOrEqual(0);
   expect(bounds.right).toBeLessThanOrEqual(390);
-  for (const label of ['Unpin globally', 'Pin within area', 'Mark as unread']) {
+  for (const label of ['Unpin globally', 'Pin within area', 'Mark as unread', 'Close', 'Delete track']) {
     const item = page.getByRole('menuitem', { name: label, exact: true }).element();
     const nodes = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
     let node: Node | null;

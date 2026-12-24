@@ -53,6 +53,23 @@ export function AreaLevelTwo({
   const unreadCount = openTracks.filter(isUnread).length;
   const showMemory = selected !== undefined && preferences.areaShowsMemory(selected.id);
 
+  const renderTrack = (track: Track) => (
+    <MobileTrackFeedRow
+      key={track.id}
+      track={track}
+      now={now}
+      unread={isUnread(track)}
+      formatters={timeFormatters}
+      onOpenTrack={onOpenTrack}
+      renderTitle={(track) => <TrackTitle track={track} />}
+      current={track.id === currentTrackId}
+      timestampMs={track.closedAt ?? undefined}
+      trailingAction={trackActions && (
+        <TrackActions track={track} {...trackActions(track)} className={styles.trackActions} />
+      )}
+    />
+  );
+
   return (
     <div className={styles.page}>
       <MobileHeader title={selected?.name ?? 'Tracks'} level={1} backLabel={backLabel} onBack={onBack}
@@ -98,7 +115,7 @@ export function AreaLevelTwo({
           )}
         </>} />
 
-      <div ref={scrollRef} className={styles.areaBody} data-nc-area-scroll="">
+      <div ref={scrollRef} tabIndex={-1} className={styles.areaBody} data-nc-area-scroll="">
         <div className={styles.areaSummaryStrip}>
           <span className={styles.areaSummaryMeta}>
             {openTracks.length} {openTracks.length === 1 ? 'open track' : 'open tracks'}
@@ -124,21 +141,7 @@ export function AreaLevelTwo({
         <section className={styles.areaSection} aria-label="Open tracks">
           {openTracks.length > 0 ? (
             <ul className={styles.areaFeed}>
-              {openTracks.map((track) => (
-                <MobileTrackFeedRow
-                  key={track.id}
-                  track={track}
-                  now={now}
-                  unread={isUnread(track)}
-                  formatters={timeFormatters}
-                  onOpenTrack={onOpenTrack}
-                  renderTitle={(track) => <TrackTitle track={track} />}
-                  current={track.id === currentTrackId}
-                  trailingAction={trackActions !== undefined && (
-                    <TrackActions track={track} {...trackActions(track)} className={styles.trackActions} />
-                  )}
-                />
-              ))}
+              {openTracks.map(renderTrack)}
             </ul>
           ) : (
             !readLoading && readError === null && (
@@ -167,19 +170,7 @@ export function AreaLevelTwo({
             </div>
             {closedExpanded && (
               <ul className={styles.areaFeed}>
-                {closedTracks.map((track) => (
-                  <MobileTrackFeedRow
-                    key={track.id}
-                    track={track}
-                    now={now}
-                    unread={isUnread(track)}
-                    formatters={timeFormatters}
-                    onOpenTrack={onOpenTrack}
-                    renderTitle={(track) => <TrackTitle track={track} />}
-                    current={track.id === currentTrackId}
-                    timestampMs={track.closedAt ?? track.updatedAt}
-                  />
-                ))}
+                {closedTracks.map(renderTrack)}
               </ul>
             )}
           </section>
