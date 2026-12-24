@@ -1,14 +1,21 @@
 import '../../styles/entry.css';
+import type { TerminalDto } from '../../../../core/api/perga-v1.ts';
 import { fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
-import { cleanup } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { act, cleanup } from '@testing-library/react';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
+import { workbenchSockets } from '../../features/track/workbench/socket-fixture.ts';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { queryKeys } from '../providers/query-keys.ts';
 import { sessionInput, sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
 
-afterEach(cleanup);
+beforeAll(async () => { await import('../../systems/terminal/xterm-view.tsx'); });
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete document.documentElement.dataset.theme;
+});
 async function settle() {
   await expect.poll(() => document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).every(animation => animation.playState !== 'running')).toBe(true);
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
@@ -234,6 +241,7 @@ it('keeps the blank report and the existing Lead dock usable at 390px', async ()
   await expect.element(page.getByRole('heading', { name: 'This page becomes your living report' })).toBeVisible();
   await expect.element(page.getByText(/Start typing below/)).toBeVisible();
   await expect.element(page.getByRole('button', { name: 'Start with Lead' })).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'New terminal' })).not.toBeInTheDocument();
   await expect.element(page.getByText(/Updated \d{4}-/)).not.toBeInTheDocument();
   await expect.element(page.getByText('No tools yet')).not.toBeInTheDocument();
   expect(document.querySelector('[data-nc-report]')).toBeNull();
@@ -246,4 +254,155 @@ it('keeps the blank report and the existing Lead dock usable at 390px', async ()
   await expect.poll(() => requests.some(request => request.path.startsWith('/api/v1/sessions/project-lead/items?'))).toBe(true);
   expect(requests.every(request => request.method === 'GET')).toBe(true);
   expect(requests.some(request => request.path === '/api/v1/templates')).toBe(false);
+});
+
+it.each(['light', 'dark'] as const)('creates a terminal from the empty-report Track header in %s theme and restores it after deleting the last terminal', async (theme) => {
+  await page.viewport(1440, 900);
+  document.documentElement.dataset.theme = theme;
+  const { sockets, Socket } = workbenchSockets();
+  vi.stubGlobal('WebSocket', Socket);
+  const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'Blank track', leadSessionId: lead.id });
+  const terminals: TerminalDto[] = [];
+  const { requests } = renderDailyFixture({
+    initial: '/track/project',
+    themeStorage: { getItem: () => theme, setItem: () => undefined },
+    reply: request => {
+      if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(track, [lead]));
+      if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(lead));
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'GET') return sessionReply([...terminals]);
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'POST') {
+        const created: TerminalDto = {
+          id: `term_${terminals.length + 1}`,
+          trackId: track.id,
+          title: `Shell ${terminals.length + 1}`,
+          cwd: '/tmp/project',
+          status: 'running',
+          createdAtMs: 100 + terminals.length,
+        };
+        terminals.push(created);
+        return { status: 201, statusText: 'Created', body: created };
+      }
+      if (request.method === 'DELETE' && request.path.startsWith('/api/v1/tracks/project/terminals/')) {
+        const id = request.path.split('/').pop();
+        const index = terminals.findIndex(item => item.id === id);
+        if (index >= 0) terminals.splice(index, 1);
+        return { status: 204, statusText: 'No Content', body: undefined };
+      }
+      return undefined;
+    },
+  });
+
+  const stage = page.getByRole('region', { name: 'Lead', exact: true });
+  await expect.element(stage.getByRole('combobox', { name: 'Message', exact: true })).toBeVisible();
+  const headerButton = page.getByRole('button', { name: 'New terminal', exact: true });
+  await expect.element(headerButton).toBeVisible();
+  expect(headerButton.element().closest('header')).not.toBeNull();
+  const trackActions = page.getByRole('button', { name: 'Track actions for Blank track', exact: true });
+  const headerBox = headerButton.element().getBoundingClientRect();
+  const actionsBox = trackActions.element().getBoundingClientRect();
+  expect(Math.abs(headerBox.height - actionsBox.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(headerBox.width - actionsBox.width)).toBeLessThanOrEqual(1);
+  expect(headerBox.right).toBeLessThanOrEqual(actionsBox.left);
+  await settle();
+
+  await headerButton.click();
+  await expect.poll(() => requests.filter(request => request.method === 'POST' && request.path === '/api/v1/tracks/project/terminals')).toHaveLength(1);
+  await expect.poll(() => sockets).toHaveLength(1);
+  act(() => sockets[0].open());
+  await expect.element(page.getByRole('textbox', { name: 'Terminal input', exact: true })).toHaveFocus();
+  await expect.element(stage).toBeVisible();
+
+  await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
+  await expect.element(page.getByRole('button', { name: 'Rename track', exact: true })).toHaveFocus();
+  const terminalsRegion = page.getByRole('region', { name: 'Terminals', exact: true });
+  await expect.element(terminalsRegion.getByRole('button', { name: /^Shell 1/ })).toBeVisible();
+  const panelNewButton = terminalsRegion.getByRole('button', { name: 'New terminal', exact: true });
+  await expect.element(panelNewButton).toBeVisible();
+  expect(document.querySelectorAll('header button[aria-label="New terminal"]')).toHaveLength(0);
+
+  await terminalsRegion.getByRole('button', { name: 'Actions for Shell 1', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete terminal Shell 1', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete this terminal?' }).getByRole('button', { name: 'Delete terminal', exact: true }).click();
+
+  await expect.poll(() => getComputedStyle(document.querySelector('[data-nc-panel]')!).display).toBe('none');
+  const restoredHeaderButton = page.getByRole('button', { name: 'New terminal', exact: true });
+  await expect.element(restoredHeaderButton).toBeVisible();
+  expect(restoredHeaderButton.element().closest('header')).not.toBeNull();
+});
+
+it('returns focus to the empty-report header New terminal button when a failed create is hidden', async () => {
+  await page.viewport(1440, 900);
+  const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'Retry track', leadSessionId: lead.id });
+  renderDailyFixture({
+    initial: '/track/project',
+    reply: request => {
+      if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(track, [lead]));
+      if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(lead));
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'GET') return sessionReply([]);
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'POST') {
+        return { status: 500, statusText: 'Server Error', body: { error: 'terminal unavailable' } };
+      }
+      return undefined;
+    },
+  });
+
+  const headerButton = page.getByRole('button', { name: 'New terminal', exact: true });
+  await expect.element(headerButton).toBeVisible();
+  await headerButton.click();
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
+  await expect.element(headerButton).toHaveFocus();
+});
+
+it('falls back to the file header Back button when hiding a terminal over a missing file on an empty Track', async () => {
+  await page.viewport(1440, 900);
+  const { sockets, Socket } = workbenchSockets();
+  vi.stubGlobal('WebSocket', Socket);
+  const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'Missing file track', leadSessionId: lead.id });
+  const terminals: TerminalDto[] = [];
+  const { router } = renderDailyFixture({
+    initial: '/track/project',
+    reply: request => {
+      if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(track, [lead]));
+      if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(lead));
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'GET') return sessionReply([...terminals]);
+      if (request.path === '/api/v1/tracks/project/terminals' && request.method === 'POST') {
+        const created: TerminalDto = {
+          id: 'term_missing_file',
+          trackId: track.id,
+          title: 'Shell 1',
+          cwd: '/tmp/project',
+          status: 'running',
+          createdAtMs: 100,
+        };
+        terminals.push(created);
+        return { status: 201, statusText: 'Created', body: created };
+      }
+      if (request.path.startsWith('/api/v1/tracks/project/files?path=missing.md')) {
+        return { status: 404, statusText: 'Not Found', body: { error: 'File not found' } };
+      }
+      return undefined;
+    },
+  });
+
+  const headerButton = page.getByRole('button', { name: 'New terminal', exact: true });
+  await expect.element(headerButton).toBeVisible();
+  await headerButton.click();
+  await expect.poll(() => sockets).toHaveLength(1);
+  act(() => sockets[0].open());
+  await expect.element(page.getByRole('textbox', { name: 'Terminal input', exact: true })).toHaveFocus();
+
+  await act(async () => {
+    await router.navigate({ to: '/track/$trackId', params: { trackId: 'project' }, search: { file: 'missing.md' } });
+  });
+  const backButton = page.getByRole('button', { name: 'Back to track', exact: true });
+  await expect.element(backButton).toBeVisible();
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  expect(document.querySelector('[data-nc-page-title]')).toBeNull();
+
+  await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
+  await expect.element(backButton).toHaveFocus();
 });

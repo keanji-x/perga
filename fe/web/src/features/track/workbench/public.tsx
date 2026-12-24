@@ -126,6 +126,15 @@ export function useTerminalWorkbench({ trackId, terminals, create, request, sess
     if (selectedId !== null) select(selectedId);
     else createOne();
   };
+  const focusFallback = () => {
+    const title = document.querySelector<HTMLElement>('[data-nc-page-title]');
+    if (title !== null) {
+      title.focus({ preventScroll: true });
+      if (document.activeElement === title) return;
+    }
+    document.querySelector<HTMLElement>('[data-nc-track-page] header button:not([disabled]):not([aria-disabled="true"])')
+      ?.focus({ preventScroll: true });
+  };
   const hide = () => {
     session.epoch += 1;
     setOpen(false);
@@ -138,12 +147,12 @@ export function useTerminalWorkbench({ trackId, terminals, create, request, sess
       if (document.activeElement !== target) {
         requestAnimationFrame(() => {
           if (target.isConnected) target.focus({ preventScroll: true });
-          else document.querySelector<HTMLElement>('[data-nc-page-title]')?.focus();
+          else focusFallback();
         });
       }
       return;
     }
-    document.querySelector<HTMLElement>('[data-nc-page-title]')?.focus();
+    focusFallback();
   };
   // Deletion chooses another existing option but never implicitly creates a replacement.
   const selectedId = terminals.some(terminal => terminal.id === session.selected) ? session.selected : orderedTerminals[0]?.id ?? null;
