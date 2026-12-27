@@ -1,7 +1,7 @@
 import '../../styles/entry.css';
 import type { TerminalDto } from '../../../../core/api/perga-v1.ts';
 import { fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
-import { act, cleanup } from '@testing-library/react';
+import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { prepareReportDocument } from '../../features/report/document/preparation.ts';
@@ -415,17 +415,24 @@ it('preserves an implicit Lead /side draft across opening and closing a file on 
   const sideComposer = sidePane.getByRole('combobox', { name: 'Message', exact: true });
   await sideComposer.fill('Side note to preserve');
   await expect.element(sideComposer).toHaveTextContent('Side note to preserve');
+  const pngBytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), ch => ch.charCodeAt(0));
+  const clipboard = new DataTransfer();
+  clipboard.items.add(new File([pngBytes], 'side.png', { type: 'image/png' }));
+  fireEvent(sideComposer.element(), new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+  await expect.poll(() => sidePane.element().querySelectorAll('[data-nc-attachments] img').length).toBe(1);
 
   await userEvent.keyboard('{Control>}p{/Control}');
   await page.getByRole('option', { name: 'README.md', exact: true }).click();
   await expect.element(page.getByText('Project guide.', { exact: true })).toBeVisible();
   await expect.element(sidePane).toBeVisible();
   await expect.element(sidePane.getByRole('combobox', { name: 'Message', exact: true })).toHaveTextContent('Side note to preserve');
+  expect(sidePane.element().querySelectorAll('[data-nc-attachments] img')).toHaveLength(1);
 
   await page.getByRole('button', { name: 'Back to track', exact: true }).click();
   await expect.element(stage).toBeVisible();
   await expect.element(sidePane).toBeVisible();
   await expect.element(sidePane.getByRole('combobox', { name: 'Message', exact: true })).toHaveTextContent('Side note to preserve');
+  expect(sidePane.element().querySelectorAll('[data-nc-attachments] img')).toHaveLength(1);
 });
 
 it('hides New conversation and disables an open draft on a closed empty Track, restoring both on reopen', async () => {
