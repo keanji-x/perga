@@ -293,7 +293,8 @@ export function TrackRouteBody({
   useShortcutAction('track.toggleReport', canToggleReport ? toggleReport : undefined, { overrideBrowserShortcut: false });
   const centerActive = chat.embeddedActive;
   const defaultCenterActive = centerActive && !reportHidden;
-  const centeredPrimary = centerActive && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;
+  const showPanelConversations = !centerActive || centerLead || rows.length > 1;
+  const centeredPrimary = !showPanelConversations && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;
   // Desktop bookmarks still reveal their terminal in the companion.
   const admittedTerminalRoute = useRef<string | null>(null);
   const linkedTerminal = terminals.some(terminal => terminal.id === requestedCardId);
@@ -384,7 +385,6 @@ export function TrackRouteBody({
   const quoteFileSelection = useCallback((ref: FilePergaRef) => {
     addDraftRef(ref);
   }, [addDraftRef]);
-  const hasPanelActivity = track.activitySources.some(source => source.state !== 'working' || source.target.kind === 'task');
   const emptyState = workspaceWaiting ? 'workspace-waiting'
     : track.working ? 'working'
     : rows.some(row => (row.turns ?? 0) > 0 || row.lastTurnCompletedAt != null) ? 'conversing' : 'blank';
@@ -428,8 +428,6 @@ export function TrackRouteBody({
       isReportEmpty={report === null}
       fillReading={centerActive}
       articleMasthead={effectiveCenter === undefined && !reportHidden}
-      hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && terminals.length === 0
-        && !hasPanelActivity && tasks.length === 0 && fileViewer.recent === undefined && !mailLinks.hasActiveLinks}
       reportHidden={reportHidden}
       showWorkspaceIsolation={showWorkspaceIsolation}
       shareLinks={mailLinks.panel}
@@ -464,8 +462,6 @@ export function TrackRouteBody({
       cardsAction={compactViewport ? undefined : <ContextAction companion label="New terminal" tooltip="New terminal"
         icon="plus" isDisabled={workbench.pending}
         onClick={event => workbench.newSession(event.currentTarget)} />}
-      onCreateTerminal={compactViewport ? undefined : opener => workbench.newSession(opener)}
-      creatingTerminal={workbench.pending}
       recentFiles={fileViewer.recent}
       onOpenCard={workbench.reveal}
       onDeleteCard={terminalDeletion.request}
@@ -497,10 +493,10 @@ export function TrackRouteBody({
         {!defaultCenterActive && reportRegion}
       </>}
       mobileChatComposer={chat.dock}
-      onMarkAllConversationsRead={!centerActive || rows.length > 1 ? chat.markAllRead : undefined}
-      conversationContextList={!centerActive || rows.length > 1 ? chat.contextList : undefined}
-      conversationList={!centerActive || rows.length > 1 ? chat.mobileList : undefined}
-      onStartConversation={!centerActive || rows.length > 1 ? chat.startConversation : undefined}
+      onMarkAllConversationsRead={showPanelConversations ? chat.markAllRead : undefined}
+      conversationContextList={showPanelConversations ? chat.contextList : undefined}
+      conversationList={showPanelConversations ? chat.mobileList : undefined}
+      onStartConversation={showPanelConversations ? chat.startConversation : undefined}
       conversationOpen={!centerActive && chat.isOpen}
       unread={trackReceipts.isTrackUnread(track.id, track.notifiableSessions)}
       onReply={() => openConversation(priorityConversation(rows, track.cards,

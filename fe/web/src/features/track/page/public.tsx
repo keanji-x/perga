@@ -56,8 +56,6 @@ export type TrackPageProps = Readonly<{
   onOpenOriginTrack?: (trackId: string) => void;
   /** Fill the reading column with an app-owned interactive surface. */
   fillReading?: boolean;
-  /** Give a standalone reading surface the complete workspace width. */
-  hideEmptyPanel?: boolean;
   /** The centered conversation owns this visit's reading column. */
   reportHidden?: boolean;
   /** Render the desktop title as an editorial masthead in the reading column (viewport-invariant). */
@@ -102,9 +100,6 @@ export type TrackPageProps = Readonly<{
   onCreateMailLink?: (origin: DialogOrigin) => void;
   /** The Terminals module head's `+`, composed by `app/router`. */
   cardsAction?: ReactNode;
-  /** Opens a new terminal from the desktop header when the companion panel is hidden. */
-  onCreateTerminal?: (opener: HTMLButtonElement) => void;
-  creatingTerminal?: boolean;
   /** Browser-local file history, composed by the report feature through app. */
   recentFiles?: ReactNode;
   onOpenCard?: (cardId: string) => void;
@@ -171,16 +166,16 @@ function rowModule(view: TrackPageView, key: RowModuleView['key']): RowModuleVie
   return found;
 }
 
-export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, reportHidden = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
+export function TrackPage({ isReportEmpty = false, fillReading = false, reportHidden = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
   panelHeader, panelContent, progressDisclosure, onRevealActivitySource, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
   shareLinks, onShareTrack, onCreateMailLink, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
-  cardsAction, onCreateTerminal, creatingTerminal = false, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
+  cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
   panel = null, onOpenPanel, onClosePanel,
   mobileBackLabel = 'Workspace', mobileSurfaceBackLabel = 'Report', onMobileBack, mobileHeaderActionsHost = null, mobileHeaderTitleHost, areaName, onOpenMobileArea, mobileReportTitleOnScroll = false, mobileTitleReadView,
   canReopenTrack, canCloseTrack, onRenameTrack, onRenamePrimaryConversation, onOpenOriginTrack, closedControl, onDeleteTrack, onTrackDeleted,
 }: TrackPageProps) {
   const compactViewport = useCompactViewport();
-  const desktopPanelHidden = !compactViewport && (hideEmptyPanel || reportHidden);
+  const desktopPanelHidden = !compactViewport && reportHidden;
   const headerActionsHost = compactViewport ? mobileHeaderActionsHost : null;
   const titleSlotRef = useRef<HTMLDivElement | null>(null);
   const lastFocusedTitleRef = useRef<HTMLElement | null>(null);
@@ -516,18 +511,6 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
           onClick={() => onShareTrack({ kind: 'anchor', anchor: { ref: shareTriggerRef }, unavailable: 'surface-center' })} />}
         actions={(
           <span className={styles.headerActions}>
-            {!compactViewport && hideEmptyPanel && closeSurface === undefined && onCreateTerminal !== undefined && (
-              <IconButton
-                className={styles.headerAction}
-                label="New terminal"
-                tooltip="New terminal"
-                variant="ghost"
-                size="sm"
-                icon={<Icon name="terminal" />}
-                isDisabled={creatingTerminal}
-                onClick={event => onCreateTerminal(event.currentTarget)}
-              />
-            )}
             {trackMutationActions.length > 0 && <span ref={desktopSourceRef} className={styles.trackActions}>
               <DropdownMenu
                 alignment="end"
@@ -591,7 +574,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
 
       <div className={styles.workspace}>
       <div
-        className={hideEmptyPanel || reportHidden ? `${styles.content} ${styles.contentWithoutPanel}` : styles.content}
+        className={reportHidden ? `${styles.content} ${styles.contentWithoutPanel}` : styles.content}
       >
         <div className={styles.doc} inert={fileViewer !== undefined} aria-hidden={fileViewer !== undefined ? true : undefined}>
           {usesMastheadHost && (

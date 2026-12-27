@@ -281,9 +281,7 @@ export const XtermView = forwardRef<XtermViewHandle, XtermViewProps>(function Xt
     if (helperTextarea) {
       helperTextarea.setAttribute('tabindex', '0');
       helperTextarea.setAttribute('data-nc-terminal-input', '');
-      const focusUnclaimed = document.activeElement === focusOrigin.current
-        || (document.activeElement === document.body && focusOrigin.current !== null && !focusOrigin.current.isConnected);
-      if (visibleRef.current && focusedRef.current && focusUnclaimed) term.focus();
+      if (visibleRef.current && focusedRef.current && document.activeElement === focusOrigin.current) term.focus();
     }
     try {
       fit.fit();
