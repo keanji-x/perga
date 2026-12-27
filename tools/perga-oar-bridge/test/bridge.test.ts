@@ -1022,7 +1022,12 @@ test("preparePromptImages removes its directory after a later image fails", asyn
   }
 });
 
-test("OarBridgeServer resumes Antigravity percent-encoded Unicode cwd while isolating sibling literal %XX and different directories", async () => {
+for (const [version, encoded] of [["1.5.16", true], ["1.5.32", false]] as const) {
+  test(`Antigravity ${version} resumes Unicode paths and isolates literal percent-encoded siblings`, () =>
+    checkAntigravityResume(version, encoded));
+}
+
+async function checkAntigravityResume(version: string, encoded: boolean) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "perga-agy-resume-"));
   const shQuote = (value: string): string => `'${value.replace(/'/gu, "'\\''")}'`;
 
@@ -1037,9 +1042,10 @@ test("OarBridgeServer resumes Antigravity percent-encoded Unicode cwd while isol
     const resumeLogPath = path.join(tmpDir, "resumes.jsonl");
     const stubJsPath = path.join(tmpDir, "agy-acp-stub.mjs");
     const stubBinPath = path.join(tmpDir, "agy-acp-stub.sh");
+    const listedCwd = (dir: string) => encoded ? pathToFileURL(dir).pathname : dir;
     const sessions = [
-      { sessionId: "sess-unicode", cwd: pathToFileURL(unicodeDir).pathname },
-      { sessionId: "sess-literal", cwd: pathToFileURL(literalPctDir).pathname },
+      { sessionId: "sess-unicode", cwd: listedCwd(unicodeDir) },
+      { sessionId: "sess-literal", cwd: listedCwd(literalPctDir) },
     ];
 
     fs.writeFileSync(
@@ -1062,6 +1068,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line
       id: req.id,
       result: {
         protocolVersion: req.params?.protocolVersion ?? 1,
+        agentInfo: { name: "agy", version: ${JSON.stringify(version)} },
         agentCapabilities: {
           loadSession: true,
           sessionCapabilities: { list: {}, resume: {}, close: {} },
@@ -1101,7 +1108,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line
         kind: "available" as const,
         via: "executable" as const,
         command: stubBinPath,
-        version: "1.5.16",
+        version,
       }),
     };
 
@@ -1127,12 +1134,12 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line
       }
     };
 
-    // 1. Percent-encoded Unicode listing resumes cleanly in its unencoded directory.
+    // 1. Unicode listing resumes in its original directory.
     const unicodeRes = await openResume(unicodeDir, "sess-unicode");
     assert.equal(unicodeRes.error, undefined, `Expected Unicode resume to succeed, got: ${JSON.stringify(unicodeRes.error)}`);
     assert.equal((unicodeRes.result as Record<string, unknown>).sessionId, "sess-unicode");
 
-    // 2. Sibling literal %E5%B0%8F%E7%B1%B3 listing (encoded as %25...) resumes cleanly in its own directory.
+    // 2. Literal percent-encoded sibling resumes in its own directory.
     const literalRes = await openResume(literalPctDir, "sess-literal");
     assert.equal(literalRes.error, undefined, `Expected literal %XX resume to succeed, got: ${JSON.stringify(literalRes.error)}`);
     assert.equal((literalRes.result as Record<string, unknown>).sessionId, "sess-literal");
@@ -1169,7 +1176,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}
 
 test("OarBridgeServer probe surfaces OpenCode v2 per-model display names and effortLevels", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "perga-opencode-probe-"));
