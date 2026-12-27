@@ -184,7 +184,7 @@ export function TrackRouteBody({
     && (templateViews.projection.flow.nodes.length > 0 || templateViews.projection.flow.archived.length > 0);
   const hasTrackReportContent = reportPresentation.hasBody || hasFlowContent;
   const centerLead = center === undefined && reportEmpty === undefined && !isMemoryTrack
-    && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
+    && plannerCard !== undefined && !hasTrackReportContent && !compactViewport && fileViewer.path === null;
   const effectiveCenter = center ?? (centerLead ? deriveEmptyTrackCenter(track.title) : undefined);
   const centerAvailable = effectiveCenter !== undefined && !compactViewport;
   const reportCanHide = !compactViewport && !isMemoryTrack && track.areaId !== 'sys_daily'
@@ -294,7 +294,11 @@ export function TrackRouteBody({
   const centerActive = chat.embeddedActive;
   const defaultCenterActive = centerActive && !reportHidden;
   const showPanelConversations = !centerActive || centerLead || rows.length > 1;
-  const centeredPrimary = !showPanelConversations && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;
+  const panelConversationsHidden = reportHidden || !showPanelConversations;
+  const primaryRow = rows.find(row => row.isLead);
+  const centeredPrimary = panelConversationsHidden && primaryRow !== undefined
+    && (rows.length === 1 || chat.selectedConversationId === primaryRow.id)
+    ? primaryRow : undefined;
   // Desktop bookmarks still reveal their terminal in the companion.
   const admittedTerminalRoute = useRef<string | null>(null);
   const linkedTerminal = terminals.some(terminal => terminal.id === requestedCardId);
@@ -496,7 +500,7 @@ export function TrackRouteBody({
       onMarkAllConversationsRead={showPanelConversations ? chat.markAllRead : undefined}
       conversationContextList={showPanelConversations ? chat.contextList : undefined}
       conversationList={showPanelConversations ? chat.mobileList : undefined}
-      onStartConversation={showPanelConversations ? chat.startConversation : undefined}
+      onStartConversation={showPanelConversations && track.closedAt === null ? chat.startConversation : undefined}
       conversationOpen={!centerActive && chat.isOpen}
       unread={trackReceipts.isTrackUnread(track.id, track.notifiableSessions)}
       onReply={() => openConversation(priorityConversation(rows, track.cards,

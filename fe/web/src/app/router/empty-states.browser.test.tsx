@@ -351,3 +351,66 @@ it('returns focus to the panel New terminal button when a failed create is hidde
   await page.getByRole('button', { name: 'Hide terminal', exact: true }).click();
   await expect.element(panelNewButton).toHaveFocus();
 });
+
+it('reveals and focuses the Primary conversation beside an open file on an empty Track', async () => {
+  await page.viewport(1440, 900);
+  const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'File track', leadSessionId: lead.id });
+  renderDailyFixture({
+    initial: '/track/project?file=README.md',
+    reply: request => {
+      if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(track, [lead]));
+      if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(lead));
+      if (request.path.startsWith('/api/v1/tracks/project/files?path=README.md')) {
+        return sessionReply({ path: 'README.md', size: 26, text: '# Readme\n\nProject guide.\n', truncated: false });
+      }
+      return undefined;
+    },
+  });
+
+  await expect.element(page.getByText('Project guide.', { exact: true })).toBeVisible();
+  const primaryRow = page.getByRole('button', { name: /^Conversation File track\b/ });
+  await expect.element(primaryRow).toBeVisible();
+  await primaryRow.click();
+
+  const drawer = page.getByRole('complementary', { name: 'File track', exact: true });
+  await expect.element(drawer).toBeVisible();
+  await expect.element(drawer.getByRole('combobox', { name: 'Message', exact: true })).toHaveFocus();
+  await expect.element(page.getByText('Project guide.', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Back to track', exact: true }).click();
+  const stage = page.getByRole('region', { name: 'Lead', exact: true });
+  await expect.element(stage).toBeVisible();
+  await expect.element(drawer).not.toBeInTheDocument();
+});
+
+it('hides New conversation on a closed empty Track and restores it on reopen', async () => {
+  await page.viewport(1440, 900);
+  const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  let track = fixtureTrack('project', { areaId: 'project-area', title: 'Closed blank track', leadSessionId: lead.id, closedAtMs: null });
+  renderDailyFixture({
+    initial: '/track/project',
+    reply: request => {
+      if (request.path === '/api/v1/tracks/project' && request.method === 'GET') return sessionReply(fixtureSnapshot(track, [lead]));
+      if (request.path === '/api/v1/tracks/project' && request.method === 'PATCH') {
+        const body = request.body as { closed?: boolean };
+        track = { ...track, closedAtMs: body.closed ? 500 : null };
+        return sessionReply(track);
+      }
+      if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(lead));
+      return undefined;
+    },
+  });
+
+  const newConversation = page.getByRole('button', { name: 'New conversation', exact: true });
+  await expect.element(newConversation).toBeVisible();
+
+  await page.getByRole('button', { name: 'Track actions for Closed blank track', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Close', exact: true }).click();
+  await expect.element(newConversation).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: /^Conversation Closed blank track\b/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Track actions for Closed blank track', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Reopen', exact: true }).click();
+  await expect.element(newConversation).toBeVisible();
+});

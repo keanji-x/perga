@@ -152,7 +152,7 @@ export function useConversationPane(
   const compactViewport = useCompactViewport();
   const compactComposer = options?.reportComposer !== undefined && compactViewport && options?.enabled !== false && options?.inline !== true;
   const mobileSheet = compactComposer || (compactViewport && options?.mobileSheet === true);
-  const allowNewConversation = options?.inline !== true && options?.allowNewConversation !== false;
+  const allowNewConversation = !source.trackClosed && options?.inline !== true && options?.allowNewConversation !== false;
   const receipts = useReadReceipts();
   // Keep the selected conversation and its draft together when its sheet closes.
   // Status priority chooses a destination only when there is no retained owner.

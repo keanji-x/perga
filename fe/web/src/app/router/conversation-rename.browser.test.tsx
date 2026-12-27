@@ -183,12 +183,15 @@ it('renames Primary from the Conversations list on a blank Track without duplica
   ]);
 });
 
-it('renames the centered Primary from Track actions when hiding the Report hides the Conversations list', async () => {
+it.each(['single', 'multi'] as const)('renames the centered Primary from Track actions when hiding the Report hides the Conversations list (%s row)', async mode => {
   await page.viewport(1280, 844);
   let primary = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const review = fixtureSession('project-review', 'project', { title: 'Review' });
   const track = fixtureTrack('project', { areaId: 'project-area', title: 'Release runbook', leadSessionId: primary.id });
   const { requests } = renderDailyFixture({ initial: '/track/project', reply: request => {
-    if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(track, [primary], fixtureReport('# Plan')));
+    if (request.path === '/api/v1/tracks/project') {
+      return sessionReply(fixtureSnapshot(track, mode === 'multi' ? [primary, review] : [primary], fixtureReport('# Plan')));
+    }
     if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(primary));
     if (request.method === 'PATCH' && request.path === '/api/v1/sessions/project-lead') {
       const { title } = request.body as { title: string };
