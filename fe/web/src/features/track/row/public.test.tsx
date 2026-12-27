@@ -179,30 +179,30 @@ it('dispatches menu actions and toggles without opening the row', async () => {
   const onOpen = vi.fn();
   const onSetPinned = vi.fn();
   const onSetAreaPinned = vi.fn();
-  const onMarkUnread = vi.fn();
+  const onSetUnread = vi.fn();
   render(<TrackRow track={track({ pinnedAt: 10 })} onOpen={onOpen}
-    actions={{ areaPinned: true, onSetPinned, onSetAreaPinned, onMarkUnread }} />);
+    actions={{ areaPinned: true, onSetPinned, onSetAreaPinned, onSetUnread }} />);
   for (const label of ['Unpin globally', 'Unpin within area', 'Mark as unread']) {
     await userEvent.click(screen.getByRole('button', { name: 'Actions for track Open track' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: label }));
   }
   expect(onSetPinned).toHaveBeenCalledWith('w1', false);
   expect(onSetAreaPinned).toHaveBeenCalledWith('w1', false);
-  expect(onMarkUnread).toHaveBeenCalledWith('w1');
+  expect(onSetUnread).toHaveBeenCalledWith('w1', true);
   expect(onOpen).not.toHaveBeenCalled();
 });
 
 it('omits sharing from track actions', async () => {
-  const props = { track: track(), areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onMarkUnread: vi.fn() };
-  render(<TrackActions {...props} />);
+  const props = { track: track(), areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onSetUnread: vi.fn() };
+  render(<TrackActions unread={false} {...props} />);
   await userEvent.click(screen.getByRole('button', { name: 'Actions for track Open track' }));
   expect(screen.queryByRole('menuitem', { name: 'Share track' })).toBeNull();
 });
 
 it('offers Share track after Mark as unread while Pin globally remains first', async () => {
   const onShare = vi.fn();
-  render(<TrackActions track={track()} areaPinned={false} onSetPinned={vi.fn()}
-    onSetAreaPinned={vi.fn()} onMarkUnread={vi.fn()} onShare={onShare} />);
+  render(<TrackActions unread={false} track={track()} areaPinned={false} onSetPinned={vi.fn()}
+    onSetAreaPinned={vi.fn()} onSetUnread={vi.fn()} onShare={onShare} />);
   await userEvent.click(screen.getByRole('button', { name: 'Actions for track Open track' }));
   expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual([
     'Pin globally', 'Pin within area', 'Mark as unread', 'Share track', 'Copy',

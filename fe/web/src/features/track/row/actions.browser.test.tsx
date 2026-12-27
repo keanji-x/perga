@@ -11,8 +11,8 @@ const track: Track = Object.freeze({ ...NEUTRAL_ACTIVITY, id: 'one', areaId: 'wo
   cwd: '/tmp', isolation: 'none', agentCwd: '/tmp', pinnedAt: null, closedAt: null, createdAt: 1, updatedAt: 1 });
 
 it('mounts track menu items only while open and preserves keyboard navigation and actions', async () => {
-  const markUnread = vi.fn();
-  render(<TrackActions track={track} areaPinned={false} onSetPinned={vi.fn()} onSetAreaPinned={vi.fn()} onMarkUnread={markUnread} />);
+  const setUnread = vi.fn();
+  render(<TrackActions unread={false} track={track} areaPinned={false} onSetPinned={vi.fn()} onSetAreaPinned={vi.fn()} onSetUnread={setUnread} />);
   const trigger = page.getByRole('button', { name: 'Actions for track Example' });
   expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(0);
   trigger.element().focus();
@@ -23,6 +23,6 @@ it('mounts track menu items only while open and preserves keyboard navigation an
   expect(document.activeElement).toBe(trigger.element());
   await trigger.click();
   await page.getByRole('menuitem', { name: 'Mark as unread' }).click();
-  expect(markUnread).toHaveBeenCalledExactlyOnceWith('one');
+  expect(setUnread).toHaveBeenCalledExactlyOnceWith('one', true);
   await expect.poll(() => document.querySelectorAll('[role="menuitem"]').length).toBe(0);
 });

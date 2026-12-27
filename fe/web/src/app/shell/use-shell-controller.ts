@@ -262,6 +262,8 @@ export function useShellController({
     setTrackPinned,
     closeTrack,
     deleteTrack,
+    trackReadReady: receipts.ready && !workspace.overlaysLoading && activityError === null,
+    markTrackRead: receipts.markTrackRead,
     markTrackUnread: (id: string) => receipts.markUnread('track', id),
     requestCreateArea,
     requestEditArea,

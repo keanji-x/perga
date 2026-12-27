@@ -14,7 +14,8 @@ export type TrackActionsProps = Readonly<{
   areaPinned: boolean;
   onSetPinned: (id: string, pinned: boolean) => void;
   onSetAreaPinned: (id: string, pinned: boolean) => void;
-  onMarkUnread: (id: string) => void;
+  unread: boolean;
+  onSetUnread: ((id: string, unread: boolean) => void) | undefined;
   onClose?: (source: HTMLElement | null) => void;
   onShare?: (id: string, origin: DialogOrigin) => void;
   onDelete?: (id: string, origin: DialogOrigin) => void;
@@ -22,7 +23,7 @@ export type TrackActionsProps = Readonly<{
 
 }>;
 
-export function TrackActions({ track, areaPinned, onSetPinned, onSetAreaPinned, onMarkUnread, onClose, onShare, onDelete, className }: TrackActionsProps) {
+export function TrackActions({ track, areaPinned, onSetPinned, onSetAreaPinned, unread, onSetUnread, onClose, onShare, onDelete, className }: TrackActionsProps) {
   const sourceRef = useRef<HTMLSpanElement | null>(null);
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
@@ -41,7 +42,8 @@ export function TrackActions({ track, areaPinned, onSetPinned, onSetAreaPinned, 
   }}>
     <DropdownMenuItem label={track.pinnedAt === null ? 'Pin globally' : 'Unpin globally'} onClick={() => onSetPinned(track.id, track.pinnedAt === null)} />
     <DropdownMenuItem label={areaPinned ? 'Unpin within area' : 'Pin within area'} onClick={() => onSetAreaPinned(track.id, !areaPinned)} />
-    <DropdownMenuItem label="Mark as unread" onClick={() => onMarkUnread(track.id)} />
+    <DropdownMenuItem label={unread ? 'Mark as read' : 'Mark as unread'} isDisabled={onSetUnread === undefined}
+      onClick={() => onSetUnread?.(track.id, !unread)} />
     {onShare !== undefined && <DropdownMenuItem label="Share track" onClick={() => onShare(track.id, { kind: 'anchor', anchor: { ref: sourceRef }, unavailable: 'surface-center' })} />}
     <DropdownMenuSubMenu label="Copy">
       <DropdownMenuItem label="Track link" icon={<Icon name="link" size="sm" />} onClick={() => copy(trackReportLinkUrl(track.id))} />

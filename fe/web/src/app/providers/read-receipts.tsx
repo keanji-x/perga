@@ -7,6 +7,7 @@ import {
   isUnread, isTrackUnread, markReadOperation, markUnreadOperation, readReceiptsOperation, receiptKey, toReadState, withMarkedRead,
   withMarkedUnread, withReceipt, type ReadReceipt, type ReadReceiptKind, type ReadState,
 } from '../../../../core/domain/read-receipts.ts';
+import type { Track } from '../../../../core/domain/track.ts';
 import { useState } from '../../ui/state/public.ts';
 import { useConnectionStatus } from './connection-status.tsx';
 import { queryKeys } from './query-keys.ts';
@@ -132,7 +133,7 @@ export function readReceiptsQueryOptions(transport: ApiTransportPort, unauthoriz
 export type ReadReceipts = Readonly<{
   /** Until the kernel's receipts are read nothing is unread: no verdict is not "everything is unread". */
   isTrackUnread(trackId: string, notifiableSessions: readonly NotifiableSessionWatermark[]): boolean;
-  hasManualUnread(kind: ReadReceiptKind, id: string): boolean;
+  markTrackRead(track: Pick<Track, 'id' | 'notifiableSessions'>): void;
   isUnread(kind: ReadReceiptKind, id: string, activityAt: number | null): boolean;
   /** Owes the reader an acknowledgement of `activityAt`, sent now and, if refused or failed, on the next trigger. */
   markRead(kind: ReadReceiptKind, id: string, activityAt: number | null): void;
@@ -164,7 +165,16 @@ export function useReadReceipts(): ReadReceipts {
     failed: isError && data === undefined,
     retry: () => { void refetch(); },
     isTrackUnread: (id, sessions) => data !== undefined && isTrackUnread(data, id, sessions),
-    hasManualUnread: (kind, id) => data?.receipts[receiptKey(kind, id)]?.manualUnread === true,
+    markTrackRead: track => {
+      if (!data) return;
+      // A manual reminder and conversation updates can contribute to the same dot.
+      if (data.receipts[receiptKey('track', track.id)]?.manualUnread) channel.markRead('track', track.id, 0);
+      for (const { sessionId, lastNotifiableTurnAtMs } of track.notifiableSessions) {
+        if (isUnread(data, 'conversation', sessionId, lastNotifiableTurnAtMs)) {
+          channel.markRead('conversation', sessionId, lastNotifiableTurnAtMs);
+        }
+      }
+    },
     isUnread: (kind, id, activityAt) => data !== undefined && isUnread(data, kind, id, activityAt),
   }), [data, isPending, isError, refetch, channel]);
 }

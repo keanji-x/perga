@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { queryKeys } from '../providers/query-keys.ts';
+import { createReadReceiptsKernel } from '../providers/read-receipts-fixture.tsx';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { fixtureTrack } from './session-contract-fixture.ts';
 
@@ -43,6 +44,27 @@ function renderArea({ closed = false, refuseFirst = false, holdClose = false } =
     writes: () => requests.filter(request => request.method === 'PATCH' || request.method === 'DELETE'),
   };
 }
+
+it('switches the Area menu action and count without opening the Track', async () => {
+  await page.viewport(390, 844);
+  const receipts = createReadReceiptsKernel({ receipts: [
+    { kind: 'track', targetId: 'project', manualUnread: true, readThroughMs: 0 },
+  ] });
+  const { router } = renderDailyFixture({ initial: areaPath, receipts });
+  const actions = page.getByRole('button', { name: 'Actions for track Project evidence' });
+  const count = page.getByText('1 open track · 1 unread', { exact: true });
+  await expect.element(count).toBeVisible();
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Mark as read' }).click();
+  await expect.element(page.getByText('1 open track', { exact: true })).toBeVisible();
+  await actions.click();
+  await page.getByRole('menuitem', { name: 'Mark as unread' }).click();
+  await expect.element(count).toBeVisible();
+  expect(receipts.posts().map(request => request.path)).toEqual([
+    '/api/v1/read-receipts/track/project/read', '/api/v1/read-receipts/track/project/unread',
+  ]);
+  expect(router.state.location.pathname).toBe(areaPath);
+});
 
 it('retries Close in place and moves just the selected Track to the closed section', async () => {
   await page.viewport(390, 844);
