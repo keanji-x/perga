@@ -76,7 +76,8 @@ function WorkspacePage({ controller, areaId, historyIndex, onOpenSettings, onSea
       void feedback.run(controller.setTrackPinned(id, next), writeFailureText(TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT.pin));
     },
     onSetAreaPinned: (id: string, next: boolean) => controller.preferences.setAreaTrackPinned(track.areaId, id, next),
-    onMarkUnread: (id: string) => {
+    onSetUnread: !controller.trackReadReady ? undefined : (id: string, unread: boolean) => {
+      if (!unread) return controller.markTrackRead(track);
       void feedback.run(controller.markTrackUnread(id), writeFailureText(READ_RECEIPT_FAILURES, MARK_UNREAD_TEXT));
     },
     onClose: (source: HTMLElement | null) => { void closeTrack(track.id, source); },

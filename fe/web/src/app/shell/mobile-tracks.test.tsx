@@ -156,7 +156,7 @@ describe('Mobile workspace pages', () => {
 it('omits owner sharing from mobile navigation menus', async () => {
   render(<AreaLevelTwo backLabel="Workspace" scrollRef={null} onClosedExpandedChange={vi.fn()} onOpenAreaMemory={vi.fn()} areas={[area]} tracksByArea={new Map([['c1', [track]]])} areaId="c1" currentTrackId="w1"
     onBack={vi.fn()} onNewTrack={vi.fn()} onEditArea={vi.fn()} onOpenTrack={vi.fn()}
-    trackActions={() => ({ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onMarkUnread: vi.fn() })}
+    trackActions={() => ({ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onSetUnread: vi.fn() })}
     isUnread={() => false} readError={null} readLoading={false} onRetryRead={vi.fn()} />);
   await userEvent.click(screen.getByRole('button', { name: 'Area actions' }));
   expect(screen.queryByRole('menuitem', { name: 'Share area' })).toBeNull();

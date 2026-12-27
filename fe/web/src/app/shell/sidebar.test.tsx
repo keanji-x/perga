@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Behaviour of the workspace rail: disclosure, badges, create/delete, account menu.
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -773,6 +774,54 @@ it('offers personal Track actions without navigation and pins before the Area li
   expect(group.queryByRole('button', { name: 'Track Old' })).toBeNull();
 });
 
+
+it('waits for receipts, then clears only the selected Track and its unread conversations through their known turns', async () => {
+  const kernel = createReadReceiptsKernel({ baselineMs: 1, receipts: [
+    { kind: 'track', targetId: 'w1', manualUnread: true, readThroughMs: 0 },
+    { kind: 'conversation', targetId: 'seen', manualUnread: false, readThroughMs: 20 },
+  ] });
+  const release = kernel.holdReads();
+  const row = track({ updatedAt: 500, notifiableSessions: [
+    { sessionId: 'a', lastNotifiableTurnAtMs: 10 },
+    { sessionId: 'b', lastNotifiableTurnAtMs: 15 },
+    { sessionId: 'seen', lastNotifiableTurnAtMs: 20 },
+  ] });
+  const { update } = renderSidebar({ tracks: [row] }, createUiPreferences(), kernel);
+  const area = within(screen.getByRole('group', { name: 'area Work' }));
+  await userEvent.click(area.getByRole('button', { name: 'Actions for track Task' }));
+  expect((await screen.findByRole('menuitem', { name: 'Mark as unread' })).getAttribute('aria-disabled')).toBe('true');
+  release();
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as read' }));
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'Focus' })).toBeNull());
+  await waitFor(() => {
+    expect(kernel.stored('track', 'w1')?.manualUnread).toBe(false);
+    expect(kernel.stored('conversation', 'a')?.readThroughMs).toBe(10);
+    expect(kernel.stored('conversation', 'b')?.readThroughMs).toBe(15);
+    expect(kernel.posts()).toHaveLength(3);
+  });
+  update({ tracks: [{ ...row, notifiableSessions: [{ sessionId: 'a', lastNotifiableTurnAtMs: 11 }] }] });
+  expect(await screen.findByRole('group', { name: 'Focus' })).toBeTruthy();
+});
+
+it('retries an offline read without showing a delayed notice or moving focus on reconnect', async () => {
+  const kernel = createReadReceiptsKernel({ baselineMs: 1 });
+  const row = track({ notifiableSessions: [{ sessionId: 'a', lastNotifiableTurnAtMs: 10 }] });
+  renderSidebar({ tracks: [row] }, createUiPreferences(), kernel);
+  const focus = await screen.findByRole('group', { name: 'Focus' });
+  act(() => onlineManager.setOnline(false));
+  try {
+    await userEvent.click(within(focus).getByRole('button', { name: 'Actions for track Task' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as read' }));
+    expect(kernel.posts()).toHaveLength(0);
+    (document.activeElement as HTMLElement)?.blur();
+  } finally {
+    act(() => onlineManager.setOnline(true));
+  }
+  await waitFor(() => expect(kernel.stored('conversation', 'a')?.readThroughMs).toBe(10));
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'Focus' })).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Mark as unread' })).toBeNull();
+  expect(document.activeElement).toBe(document.body);
+});
 
 it('keeps manually unread until the selected Track view acknowledges it', async () => {
   const kernel = createReadReceiptsKernel({ baselineMs: 1_000 });

@@ -461,6 +461,73 @@ it('recovers hidden groups through the full pointer list and Escape layers', asy
 });
 
 
+it('marks one Track read from Focus and lets the reader put its reminder back without navigating', async () => {
+  const { kernel, onGo, tracks, sidebar, view } = await scene();
+  const rows = tracks.map(track => ({ ...track, attention: 'none' as const, updatedAt: track.id === 'review' ? 20 : 10,
+    notifiableSessions: [{ sessionId: track.id, lastNotifiableTurnAtMs: 10 }] }));
+  view.rerender(sidebar(rows));
+  const focus = page.getByRole('group', { name: 'Focus', exact: true });
+  const menu = focus.getByRole('button', { name: 'Actions for track Review result' });
+  (await menu.findElement()).focus();
+  await userEvent.keyboard('{Enter}{ArrowDown}{ArrowDown}');
+  await expect.element(page.getByRole('menuitem', { name: 'Mark as read' })).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(menu).not.toBeInTheDocument();
+  await expect.element(focus.getByRole('button', { name: /^Track Next task/ })).toHaveFocus();
+  const area = page.getByRole('group', { name: 'area Work' });
+  await expect.element(area.getByRole('button', { name: 'Track Review result', exact: true })).not.toHaveAccessibleDescription('Unread updates');
+  expect(kernel.posts().map(request => request.path)).toEqual(['/api/v1/read-receipts/conversation/review/read']);
+  const restore = page.getByRole('button', { name: 'Mark as unread', exact: true });
+  (await restore.findElement()).focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(area.getByRole('button', { name: 'Collapse area Work' })).toHaveFocus();
+  await expect.element(menu).toBeInTheDocument();
+  await expect.poll(() => kernel.stored('track', 'review')?.manualUnread).toBe(true);
+  expect(kernel.stored('conversation', 'review')?.readThroughMs).toBe(10);
+  expect(onGo).not.toHaveBeenCalled();
+});
+
+it('returns keyboard focus to the Area when the last Focus update is read', async () => {
+  const { tracks, sidebar, view } = await scene();
+  view.rerender(sidebar(tracks.map(track => ({ ...track, attention: 'none' as const }))));
+  const focus = page.getByRole('group', { name: 'Focus', exact: true });
+  const menu = focus.getByRole('button', { name: 'Actions for track Review result' });
+  (await menu.findElement()).focus();
+  await userEvent.keyboard('{Enter}{ArrowDown}{ArrowDown}{Enter}');
+  await expect.element(focus).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'Collapse area Work' })).toHaveFocus();
+});
+
+it('offers the reminder again when marking a closed Track read hides its Area row', async () => {
+  const { tracks, sidebar, view } = await scene();
+  view.rerender(sidebar(tracks.map(track => track.id === 'review'
+    ? { ...track, closedAt: 20, attention: 'none' as const } : track)));
+  const area = page.getByRole('group', { name: 'area Work', exact: true });
+  const menu = area.getByRole('button', { name: 'Actions for track Review result' });
+  (await menu.findElement()).focus();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Mark as read' }).click();
+  await expect.element(menu).not.toBeInTheDocument();
+  await page.getByRole('button', { name: 'Mark as unread', exact: true }).click();
+  await expect.element(menu).toBeInTheDocument();
+});
+
+it('keeps pending input in Focus when its updates are marked read', async () => {
+  const { kernel } = await scene();
+  const focus = page.getByRole('group', { name: 'Focus', exact: true });
+  const row = focus.getByRole('button', { name: /^Track Review result, waiting on you/ });
+  await row.hover();
+  const menu = focus.getByRole('button', { name: 'Actions for track Review result' });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Mark as read' }).click();
+  await expect.poll(() => kernel.stored('conversation', 'session-review')?.readThroughMs).toBe(10);
+  await expect.element(row).toBeVisible();
+  expect(page.getByRole('button', { name: 'Mark as unread', exact: true }).query()).toBeNull();
+  await menu.click();
+  await expect.element(page.getByRole('menuitem', { name: 'Mark as unread' })).toBeVisible();
+});
+
 it('uses the three-dot Track menu with keyboard and keeps actions separate from navigation', async () => {
   await page.viewport(1400, 900);
   const preferences = createUiPreferences();
@@ -517,7 +584,7 @@ it('reserves room for menu actions and metadata in Today compact rows', async ()
   render(<ThemeProvider storage={{ getItem: () => 'light', setItem: () => undefined }}>
     <div style={{ inlineSize: '20rem' }}><TrackRow track={track} variant="compact" nowMs={10_000}
       onOpen={vi.fn()} onDelete={vi.fn()}
-      actions={{ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onMarkUnread: vi.fn() }} /></div>
+      actions={{ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onSetUnread: vi.fn() }} /></div>
   </ThemeProvider>);
   const row = page.getByRole('button', { name: 'Track Compact row', exact: true });
   await row.hover();
@@ -536,7 +603,7 @@ it('ellipsizes overflowing rail titles and keeps the action menu distinct', asyn
   const tree = (title: string, width: string) => <ThemeProvider storage={{ getItem: () => 'light', setItem: () => undefined }}>
     <div style={{ inlineSize: width }}><TrackRow track={{ ...base, title }} variant="rail" presentation={{ kind: 'entry', depth: 0 }}
       onOpen={vi.fn()} onDelete={vi.fn()}
-      actions={{ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onMarkUnread: vi.fn() }} /></div>
+      actions={{ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onSetUnread: vi.fn() }} /></div>
   </ThemeProvider>;
   const english = 'Review the exceptionally long navigation title';
   const chinese = '验证很长的任务标题与右侧操作菜单是否存在视觉冲突';
@@ -569,7 +636,7 @@ it('reveals Track controls on hover or focus and lets the title use idle space',
     pinnedAt: null, closedAt: null, createdAt: 1, updatedAt: 1, ...NEUTRAL_ACTIVITY };
   render(<ThemeProvider storage={{ getItem: () => 'light', setItem: () => undefined }}>
     <div style={{ inlineSize: '14rem' }}><TrackRow track={track} variant="rail" presentation={{ kind: 'entry', depth: 0 }} unread onOpen={vi.fn()} onDelete={vi.fn()}
-      actions={{ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onMarkUnread: vi.fn() }} /></div>
+      actions={{ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onSetUnread: vi.fn() }} /></div>
     <button type="button">Outside row</button>
   </ThemeProvider>);
   const outside = page.getByRole('button', { name: 'Outside row', exact: true });

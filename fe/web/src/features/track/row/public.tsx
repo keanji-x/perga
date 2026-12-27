@@ -15,7 +15,7 @@ import { HoverPreview } from '../../../ui/hover-preview/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import styles from './row.module.css';
 import { navigationRowClass as rowLayout, navigationRowPresentation, type NavigationEntrySpec } from '../../../ui/navigation-row/public.ts';
-import { TrackActions } from './actions.tsx';
+import { TrackActions, type TrackActionsProps } from './actions.tsx';
 
 export type TrackRowVariant = 'default' | 'compact' | 'panel' | 'rail';
 
@@ -35,14 +35,7 @@ export type TrackRowProps = Readonly<{
   /** Supplying this reveals a delete button. The caller owns the confirm. */
   onDelete?: (trackId: string, origin: DialogOrigin) => void;
   /** Hosts provide the same personal actions on every workspace surface. */
-  actions?: Readonly<{
-    areaPinned: boolean;
-    onSetPinned: (id: string, pinned: boolean) => void;
-    onSetAreaPinned: (id: string, pinned: boolean) => void;
-    onMarkUnread: (id: string) => void;
-    onClose?: (source: HTMLElement | null) => void;
-    onShare?: (id: string, origin: DialogOrigin) => void;
-  }>;
+  actions?: Omit<TrackActionsProps, 'track' | 'unread' | 'className' | 'onDelete'>;
   rowRef?: Ref<HTMLButtonElement>;
 } & ({
   variant: 'rail';
@@ -166,7 +159,7 @@ export function TrackRow(props: TrackRowProps) {
         </button>
       )}
       {actions !== undefined && <span className={`${styles.menuSlot} ${variant === 'rail' ? rowLayout('inner') : ''}`}>
-        <TrackActions track={track} {...actions} onDelete={onDelete} className={styles.menuButton} />
+        <TrackActions track={track} unread={unread} {...actions} onDelete={onDelete} className={styles.menuButton} />
       </span>}
       {onDelete !== undefined && (
         <span ref={removeRef} className={`${styles.action} ${styles.remove} ${variant === 'rail' ? rowLayout('outer') : ''}`}><button

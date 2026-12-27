@@ -57,16 +57,7 @@ function MobileFocusPage({
   );
 
   const handleMarkAllRead = useCallback((unreadTracks: readonly Track[]) => {
-    for (const track of unreadTracks) {
-      if (receipts.hasManualUnread('track', track.id)) {
-        receipts.markRead('track', track.id, 0);
-      }
-      for (const session of track.notifiableSessions) {
-        if (receipts.isUnread('conversation', session.sessionId, session.lastNotifiableTurnAtMs)) {
-          receipts.markRead('conversation', session.sessionId, session.lastNotifiableTurnAtMs);
-        }
-      }
-    }
+    for (const track of unreadTracks) receipts.markTrackRead(track);
   }, [receipts]);
 
   const handleNewTrack = shareScope !== null ? undefined : (areaId?: string) => {

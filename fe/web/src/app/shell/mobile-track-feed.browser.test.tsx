@@ -39,7 +39,7 @@ function fixture({ view = 'tracks', ...overrides }: Partial<ComponentProps<typeo
   });
   const tracksByArea = new Map<string, readonly Track[]>([[product.id, [...open, closed]], [platform.id, [closedWithoutPreview]]]);
   const onOpenTrack = vi.fn();
-  const onMarkUnread = vi.fn();
+  const onSetUnread = vi.fn();
   const props = {
     areas: [product, platform], currentTrackId: 'current', tracksByArea,
     isUnread: (candidate: Track) => candidate.id === 'reply' || candidate.id === 'closed-product',
@@ -52,9 +52,9 @@ function fixture({ view = 'tracks', ...overrides }: Partial<ComponentProps<typeo
       ? <WorkspaceLevelOne {...props} onCreateArea={vi.fn()} onSelectArea={vi.fn()}
           onOpenSettings={vi.fn()} onOpenToday={vi.fn()} onOpenMemory={vi.fn()} accountLabel="Test account" />
       : <AreaLevelTwo areaId={product.id} onEditArea={vi.fn()} onNewTrack={vi.fn()} onOpenAreaMemory={vi.fn()}
-          trackActions={() => ({ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onMarkUnread })} {...props} />}
+          trackActions={() => ({ areaPinned: false, onSetPinned: vi.fn(), onSetAreaPinned: vi.fn(), onSetUnread })} {...props} />}
   </div>);
-  return { onOpenTrack, onMarkUnread };
+  return { onOpenTrack, onSetUnread };
 }
 
 function color(token: string): string {
@@ -87,7 +87,7 @@ it.each([
 ] as const)('renders a flush Area feed with an independent repair-row menu in %s at %ix%i', async (theme, width, height) => {
   await page.viewport(width, height);
   document.documentElement.dataset.theme = theme;
-  const { onOpenTrack, onMarkUnread } = fixture();
+  const { onOpenTrack, onSetUnread } = fixture();
 
   const open = page.getByRole('region', { name: 'Open tracks', exact: true });
   const fullFeed = open.getByRole('list');
@@ -180,7 +180,7 @@ it.each([
 
   await action.click();
   await page.getByRole('menuitem', { name: 'Mark as unread', exact: true }).click();
-  expect(onMarkUnread).toHaveBeenCalledWith('failed');
+  expect(onSetUnread).toHaveBeenCalledWith('failed', true);
   expect(onOpenTrack).not.toHaveBeenCalled();
   await failed.click();
   expect(onOpenTrack).toHaveBeenCalledExactlyOnceWith('failed');

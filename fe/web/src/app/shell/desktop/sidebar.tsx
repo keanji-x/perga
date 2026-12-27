@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import type { SidebarTrackGroups } from '../sidebar-track-groups.ts';
@@ -9,12 +10,14 @@ import { visibleAreas,type Area,type ExecutionTargetDto } from '../../../../../c
 import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../../core/domain/failure-class.ts';
 import { MARK_UNREAD_TEXT,READ_RECEIPT_FAILURES } from '../../../../../core/domain/read-receipts.ts';
 import {
-TRACK_PATCH_FAILURES,TRACK_PATCH_TEXT,userVisibleTracks,type Track,
+TRACK_PATCH_FAILURES,TRACK_PATCH_TEXT,trackDisplayTitle,userVisibleTracks,type Track,
 } from '../../../../../core/domain/track.ts';
 import { SIDEBAR_SECTION_IDS,moveSidebarGroup,type SidebarGroupId,type SidebarMove,type SidebarSectionId } from '../../../../../core/view/sidebar-layout.ts';
 import { DELETE_TRACK_COPY } from '../../../features/track/delete-copy.ts';
 import { deleteAreaCopy } from '../../../features/area/delete-copy.ts';
 import { BrandMark } from '../../../ui/brand/mark.tsx';
+import { Banner } from '../../../ui/banner/public.tsx';
+import { Button } from '../../../ui/button/public.tsx';
 import { Icon, type IconName } from '../../../ui/icon/public.tsx';
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { Menu } from '../../../ui/menu/public.tsx';
@@ -36,6 +39,11 @@ import { ConnectionIndicator } from './connection-indicator.tsx';
 import styles from './sidebar.module.css';
 import { SidebarTrackGroup,revealSidebarRow,type GroupManagement,type RowProps } from './sidebar-group.tsx';
 import { SystemUpgradeBannerHost } from '../system-upgrade-banner.tsx';
+
+function focusSidebarRow(target: HTMLButtonElement | null | undefined) {
+  target?.focus({ preventScroll: true });
+  revealSidebarRow(target);
+}
 
 export type SidebarProps = Readonly<{
   areas: readonly Area[];
@@ -104,6 +112,8 @@ export function Sidebar({
   const areaDisclosureRefs = useRef(new Map<string, HTMLButtonElement>());
   const shortcutDisclosureRefs = useRef(new Map<Exclude<SidebarSectionId, 'areas'>, HTMLButtonElement>());
   const groupTrackRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingRead = useRef<{ id: string; group: string; index: number; path: string } | null>(null);
+  const [recentReadId, setRecentReadId] = useState<string | null>(null);
   const pendingOptionsFocusRef = useRef(false);
   const pendingPinFocusRef = useRef<Readonly<{
     from: Exclude<SidebarSectionId, 'areas'>;
@@ -255,10 +265,48 @@ export function Sidebar({
     ))
       ?? shortcutDisclosureRefs.current.get(pending.from)
       ?? optionsButton();
-    target?.focus({ preventScroll: true });
-    revealSidebarRow(target);
+    focusSidebarRow(target);
   });
 
+  // Only the next projection can transfer focus. A later retry or visit must not revive this gesture.
+  useEffect(() => {
+    const pending = pendingRead.current;
+    if (!pending) return;
+    pendingRead.current = null;
+    if (collapsed || pending.path !== currentPath || memberships.unread.some(row => row.id === pending.id)
+      || groupTrackRefs.current.has(`${pending.group}:${pending.id}`)) return;
+    const track = tracks.find(row => row.id === pending.id);
+    if (!track) return;
+    setRecentReadId(track.id);
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active !== document.documentElement) return;
+    const visible = pending.group === 'focus'
+      ? memberships.focus.filter(row => groupTrackRefs.current.has(`focus:${row.id}`)) : [];
+    const next = visible[pending.index] ?? visible.at(-1);
+    const target = (next && groupTrackRefs.current.get(`focus:${next.id}`))
+      ?? areaDisclosureRefs.current.get(track.areaId) ?? optionsButton();
+    focusSidebarRow(target);
+  }, [memberships, tracks, currentPath, collapsed]);
+
+  const recentRead = recentReadId === null ? undefined : userTracks.find(row => row.id === recentReadId);
+  const showReadNotice = !collapsed && recentRead !== undefined && !isUnread(recentRead);
+  const [noticeHovered, setNoticeHovered] = useState(false);
+  const [noticeFocused, setNoticeFocused] = useState(false);
+  useEffect(() => {
+    if (!showReadNotice) {
+      setRecentReadId(null);
+      setNoticeHovered(false);
+      setNoticeFocused(false);
+      return;
+    }
+    if (noticeHovered || noticeFocused) return;
+    const timer = setTimeout(() => setRecentReadId(null), 8000);
+    return () => clearTimeout(timer);
+  }, [recentReadId, showReadNotice, noticeHovered, noticeFocused]);
+  const markUnread = (id: string) => {
+    pendingRead.current = null;
+    void writeFeedback.run(receipts.markUnread('track', id), writeFailureText(READ_RECEIPT_FAILURES, MARK_UNREAD_TEXT));
+  };
   const setTrackRef = (groupKey: string, trackId: string, element: HTMLButtonElement | null) => {
     const key = `${groupKey}:${trackId}`;
     if (element === null) groupTrackRefs.current.delete(key);
@@ -296,9 +344,7 @@ export function Sidebar({
         if (source?.isConnected && areaKeepsRow) return;
 
         // The Track row and its shortcut group can disappear on separate refreshes.
-        const target = areaDisclosureRefs.current.get(track.areaId) ?? optionsButton();
-        target?.focus({ preventScroll: true });
-        revealSidebarRow(target);
+        focusSidebarRow(areaDisclosureRefs.current.get(track.areaId) ?? optionsButton());
       })
       .finally(() => closingTracks.current.delete(track.id));
   };
@@ -320,7 +366,14 @@ export function Sidebar({
         areaPinned: preferences.areaTrackPinned(track.areaId, track.id),
         onSetPinned: handleSetPinned,
         onSetAreaPinned: (id: string, next: boolean) => preferences.setAreaTrackPinned(track.areaId, id, next),
-        onMarkUnread: (id: string) => { void writeFeedback.run(receipts.markUnread('track', id), writeFailureText(READ_RECEIPT_FAILURES, MARK_UNREAD_TEXT)); },
+        onSetUnread: !receipts.ready || readLoading || activityError !== null ? undefined : (id: string, unread: boolean) => {
+          if (unread) return markUnread(id);
+          // Offline receipts are still queued, but reconnecting is not a sidebar interaction.
+          pendingRead.current = onlineManager.isOnline() && (origin === 'focus' || track.closedAt !== null)
+            ? { id, group: groupKey, index: memberships.focus.findIndex(row => row.id === id), path: currentPath }
+            : null;
+          receipts.markTrackRead(track);
+        },
         onClose: onCloseTrack === undefined ? undefined : (source: HTMLElement | null) => closeTrack(track, source, origin),
       }),
     };
@@ -472,6 +525,15 @@ export function Sidebar({
       )}
 
       {!collapsed && <div className={styles.railFooter}>
+        {showReadNotice && <Banner title="Marked as read"
+          description={<span className={styles.readTitle}>{trackDisplayTitle(recentRead.title)}</span>}
+          onPointerEnter={() => setNoticeHovered(true)} onPointerLeave={() => setNoticeHovered(false)}
+          onFocus={() => setNoticeFocused(true)} onBlur={() => setNoticeFocused(false)}
+          endContent={<Button size="sm" variant="ghost" label="Mark as unread" onClick={() => {
+            setRecentReadId(null);
+            markUnread(recentRead.id);
+            focusSidebarRow(areaDisclosureRefs.current.get(recentRead.areaId) ?? optionsButton());
+          }} />} />}
         <SystemUpgradeBannerHost variant="sidebar" />
         <div className={styles.userRow}>
             <Menu

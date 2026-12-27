@@ -31,7 +31,7 @@ export function AreaLevelTwo({
   onEditArea: (area: Area, origin: DialogOrigin) => void;
   onNewTrack: (areaId: string) => void;
   onOpenAreaMemory: (areaId: string) => void;
-  trackActions?: (track: Track) => Omit<TrackActionsProps, 'track' | 'className'>;
+  trackActions?: (track: Track) => Omit<TrackActionsProps, 'track' | 'unread' | 'className'>;
 }>) {
   const selected = areas.find((candidate) => candidate.id === areaId);
   const preferences = useUiPreferences();
@@ -53,22 +53,25 @@ export function AreaLevelTwo({
   const unreadCount = openTracks.filter(isUnread).length;
   const showMemory = selected !== undefined && preferences.areaShowsMemory(selected.id);
 
-  const renderTrack = (track: Track) => (
-    <MobileTrackFeedRow
-      key={track.id}
-      track={track}
-      now={now}
-      unread={isUnread(track)}
-      formatters={timeFormatters}
-      onOpenTrack={onOpenTrack}
-      renderTitle={(track) => <TrackTitle track={track} />}
-      current={track.id === currentTrackId}
-      timestampMs={track.closedAt ?? undefined}
-      trailingAction={trackActions && (
-        <TrackActions track={track} {...trackActions(track)} className={styles.trackActions} />
-      )}
-    />
-  );
+  const renderTrack = (track: Track) => {
+    const unread = isUnread(track);
+    return (
+      <MobileTrackFeedRow
+        key={track.id}
+        track={track}
+        now={now}
+        unread={unread}
+        formatters={timeFormatters}
+        onOpenTrack={onOpenTrack}
+        renderTitle={(track) => <TrackTitle track={track} />}
+        current={track.id === currentTrackId}
+        timestampMs={track.closedAt ?? undefined}
+        trailingAction={trackActions && (
+          <TrackActions track={track} unread={unread} {...trackActions(track)} className={styles.trackActions} />
+        )}
+      />
+    );
+  };
 
   return (
     <div className={styles.page}>

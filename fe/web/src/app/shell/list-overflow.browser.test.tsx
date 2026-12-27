@@ -42,7 +42,7 @@ it('keeps unchanged Track title observers and measurements out of a real row sel
       tracks={tracks} activeTrackId={active} onGo={target => { if (target.name === 'track') setActive(target.trackId); }}
       management={{ menuLabel: 'Group actions', canMoveUp: false, canMoveDown: false, onMove: () => {}, onHide: () => {} }}
       isUnread={() => false} onSetPinned={() => {}} onDelete={() => {}}
-      trackActions={() => ({ areaPinned: false, onSetPinned: () => {}, onSetAreaPinned: () => {}, onMarkUnread: () => {} })} /></div>;
+      trackActions={() => ({ areaPinned: false, onSetPinned: () => {}, onSetAreaPinned: () => {}, onSetUnread: () => {} })} /></div>;
   }
   render(<Scene />);
   await frames();
