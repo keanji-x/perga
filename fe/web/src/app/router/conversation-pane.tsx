@@ -771,7 +771,8 @@ export function useConversationPane(
               const modelDisabled = draftLocked;
               return (
                 /* Initial submit hands words to the held draft, including refusal; only recovery uses the takeover boolean. */
-                <ConversationComposer commands={conversationCommands({ terminal: onTerminal, openFile: source.openFileCommand, compactViewport: compactComposer, newConversation: allowNewConversation ? startAnother : undefined })} target={{ kind: 'scope', id: sourceScopeId }} layout={mobileSheet ? 'mobile' : 'standard'} disabled={creating} sendWaiting={creating} onSend={text => {
+                <ConversationComposer commands={conversationCommands({ terminal: onTerminal, openFile: source.openFileCommand, compactViewport: compactComposer, newConversation: allowNewConversation ? startAnother : undefined })} target={{ kind: 'scope', id: sourceScopeId }} layout={mobileSheet ? 'mobile' : 'standard'} disabled={creating || source.trackClosed} sendWaiting={creating} onSend={text => {
+                  if (source.trackClosed) return;
                   sendDraft(formatForDraftSend(draft, text));
                 }}
                   focusOnMount={panePresented} focusRequest={composerFocusRequest} focusHandle={draftFocus.handle}

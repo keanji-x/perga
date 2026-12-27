@@ -184,9 +184,9 @@ export function TrackRouteBody({
     && (templateViews.projection.flow.nodes.length > 0 || templateViews.projection.flow.archived.length > 0);
   const hasTrackReportContent = reportPresentation.hasBody || hasFlowContent;
   const centerLead = center === undefined && reportEmpty === undefined && !isMemoryTrack
-    && plannerCard !== undefined && !hasTrackReportContent && !compactViewport && fileViewer.path === null;
+    && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
   const effectiveCenter = center ?? (centerLead ? deriveEmptyTrackCenter(track.title) : undefined);
-  const centerAvailable = effectiveCenter !== undefined && !compactViewport;
+  const centerAvailable = effectiveCenter !== undefined && !compactViewport && (!centerLead || fileViewer.path === null);
   const reportCanHide = !compactViewport && !isMemoryTrack && track.areaId !== 'sys_daily'
     && center === undefined && reportEmpty === undefined && requestedCardId === null && fileViewer.path === null
     && reportPresentation.presentable && (reportPresentation.report !== null || hasFlowContent);

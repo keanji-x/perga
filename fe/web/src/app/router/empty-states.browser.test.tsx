@@ -384,11 +384,55 @@ it('reveals and focuses the Primary conversation beside an open file on an empty
   await expect.element(drawer).not.toBeInTheDocument();
 });
 
-it('hides New conversation on a closed empty Track and restores it on reopen', async () => {
+it('preserves an implicit Lead /side draft across opening and closing a file on an empty Track', async () => {
+  await page.viewport(1440, 900);
+  const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'File track', leadSessionId: lead.id });
+  renderDailyFixture({
+    initial: '/track/project',
+    reply: request => {
+      if (request.path === '/api/v1/tracks/project') return sessionReply(fixtureSnapshot(track, [lead]));
+      if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) {
+        return sessionReply(sessionPage(lead, [sessionItem(lead.id, 1, 'Initial lead context.')]));
+      }
+      if (request.path.startsWith('/api/v1/tracks/project/files/search?')) {
+        return sessionReply({ paths: ['README.md'], truncated: false });
+      }
+      if (request.path.startsWith('/api/v1/tracks/project/files?path=README.md')) {
+        return sessionReply({ path: 'README.md', size: 26, text: '# Readme\n\nProject guide.\n', truncated: false });
+      }
+      return undefined;
+    },
+  });
+
+  const stage = page.getByRole('region', { name: 'Lead', exact: true });
+  await expect.element(stage.getByText('Initial lead context.', { exact: true })).toBeVisible();
+  await stage.getByRole('combobox', { name: 'Message', exact: true }).fill('/side ');
+  await userEvent.keyboard('{Enter}');
+
+  const sidePane = page.getByRole('region', { name: 'Side conversation · Codex', exact: true });
+  await expect.element(sidePane).toBeVisible();
+  const sideComposer = sidePane.getByRole('combobox', { name: 'Message', exact: true });
+  await sideComposer.fill('Side note to preserve');
+  await expect.element(sideComposer).toHaveTextContent('Side note to preserve');
+
+  await userEvent.keyboard('{Control>}p{/Control}');
+  await page.getByRole('option', { name: 'README.md', exact: true }).click();
+  await expect.element(page.getByText('Project guide.', { exact: true })).toBeVisible();
+  await expect.element(sidePane).toBeVisible();
+  await expect.element(sidePane.getByRole('combobox', { name: 'Message', exact: true })).toHaveTextContent('Side note to preserve');
+
+  await page.getByRole('button', { name: 'Back to track', exact: true }).click();
+  await expect.element(stage).toBeVisible();
+  await expect.element(sidePane).toBeVisible();
+  await expect.element(sidePane.getByRole('combobox', { name: 'Message', exact: true })).toHaveTextContent('Side note to preserve');
+});
+
+it('hides New conversation and disables an open draft on a closed empty Track, restoring both on reopen', async () => {
   await page.viewport(1440, 900);
   const lead = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
   let track = fixtureTrack('project', { areaId: 'project-area', title: 'Closed blank track', leadSessionId: lead.id, closedAtMs: null });
-  renderDailyFixture({
+  const { requests } = renderDailyFixture({
     initial: '/track/project',
     reply: request => {
       if (request.path === '/api/v1/tracks/project' && request.method === 'GET') return sessionReply(fixtureSnapshot(track, [lead]));
@@ -404,11 +448,19 @@ it('hides New conversation on a closed empty Track and restores it on reopen', a
 
   const newConversation = page.getByRole('button', { name: 'New conversation', exact: true });
   await expect.element(newConversation).toBeVisible();
+  await newConversation.click();
+  const draft = page.getByRole('complementary', { name: 'Untitled', exact: true });
+  const draftComposer = draft.getByRole('combobox', { name: 'Message', exact: true });
+  await draftComposer.fill('Pending draft');
 
   await page.getByRole('button', { name: 'Track actions for Closed blank track', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Close', exact: true }).click();
+  await expect.element(draftComposer).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(draft.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await draft.getByRole('button', { name: 'Close conversation', exact: true }).click();
   await expect.element(newConversation).not.toBeInTheDocument();
   await expect.element(page.getByRole('button', { name: /^Conversation Closed blank track\b/ })).toBeVisible();
+  expect(requests.filter(request => request.method === 'POST' && request.path === '/api/v1/tracks/project/sessions')).toEqual([]);
 
   await page.getByRole('button', { name: 'Track actions for Closed blank track', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Reopen', exact: true }).click();
