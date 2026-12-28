@@ -56,8 +56,6 @@ export type TrackPageProps = Readonly<{
   onOpenOriginTrack?: (trackId: string) => void;
   /** Fill the reading column with an app-owned interactive surface. */
   fillReading?: boolean;
-  /** Give a standalone reading surface the complete workspace width. */
-  hideEmptyPanel?: boolean;
   /** The centered conversation owns this visit's reading column. */
   reportHidden?: boolean;
   /** Render the desktop title as an editorial masthead in the reading column (viewport-invariant). */
@@ -168,7 +166,7 @@ function rowModule(view: TrackPageView, key: RowModuleView['key']): RowModuleVie
   return found;
 }
 
-export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmptyPanel = false, reportHidden = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
+export function TrackPage({ isReportEmpty = false, fillReading = false, reportHidden = false, articleMasthead = !fillReading, showWorkspaceIsolation = true, mobileReportIntro, mobileChatComposer,
   panelHeader, panelContent, progressDisclosure, onRevealActivitySource, track, terminals, existingSessionIds, tasks, outlineItems = [], report, conversationList, conversationContextList,
   shareLinks, onShareTrack, onCreateMailLink, onStartConversation, onMarkAllConversationsRead, conversationOpen = false, mobilePanelObscured, unread = false, onReply,
   cardsAction, recentFiles, onOpenCard, onDeleteCard, onOpenTask, onOpenOutline, fileViewer,
@@ -177,6 +175,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
   canReopenTrack, canCloseTrack, onRenameTrack, onRenamePrimaryConversation, onOpenOriginTrack, closedControl, onDeleteTrack, onTrackDeleted,
 }: TrackPageProps) {
   const compactViewport = useCompactViewport();
+  const desktopPanelHidden = !compactViewport && reportHidden;
   const headerActionsHost = compactViewport ? mobileHeaderActionsHost : null;
   const titleSlotRef = useRef<HTMLDivElement | null>(null);
   const lastFocusedTitleRef = useRef<HTMLElement | null>(null);
@@ -575,7 +574,7 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
 
       <div className={styles.workspace}>
       <div
-        className={hideEmptyPanel || reportHidden ? `${styles.content} ${styles.contentWithoutPanel}` : styles.content}
+        className={reportHidden ? `${styles.content} ${styles.contentWithoutPanel}` : styles.content}
       >
         <div className={styles.doc} inert={fileViewer !== undefined} aria-hidden={fileViewer !== undefined ? true : undefined}>
           {usesMastheadHost && (
@@ -689,8 +688,8 @@ export function TrackPage({ isReportEmpty = false, fillReading = false, hideEmpt
             className={styles.desktopPanelSurface}
             /* The projection's root on this surface; `.mobileListSurface` is a sibling in the DOM at the same time. */
             data-nc-desktop-panel=""
-            aria-hidden={mobilePanelOpen ? true : undefined}
-            inert={mobilePanelOpen}
+            aria-hidden={mobilePanelOpen || desktopPanelHidden ? true : undefined}
+            inert={mobilePanelOpen || desktopPanelHidden}
           >
           <PanelCard className={inventoryStyles.workCard} companion>
             <ContextFrame companion>

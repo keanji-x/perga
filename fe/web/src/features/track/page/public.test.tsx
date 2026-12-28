@@ -724,3 +724,27 @@ it('hides the mobile Chat entry while a conversation or another panel obscures R
   renderPage({ onStartConversation: vi.fn(), mobilePanelObscured: true });
   expect(document.querySelector('[data-nc-mobile-report-chat]')).toBeNull();
 });
+
+describe('desktop companion panel visibility', () => {
+  it('exposes the panel New terminal action when reportHidden is false and hides the desktop panel surface when reportHidden is true', () => {
+    renderPage({
+      reportHidden: false,
+      cardsAction: <button type="button">New terminal</button>,
+    });
+    const panelButton = screen.getByRole('button', { name: 'New terminal' });
+    expect(panelButton.closest('[data-nc-desktop-panel]')).not.toBeNull();
+    const visiblePanelSurface = document.querySelector('[data-nc-desktop-panel]')!;
+    expect(visiblePanelSurface.getAttribute('aria-hidden')).toBeNull();
+    expect(visiblePanelSurface.hasAttribute('inert')).toBe(false);
+
+    cleanup();
+    renderPage({
+      reportHidden: true,
+      cardsAction: <button type="button">New terminal</button>,
+    });
+    expect(screen.queryByRole('button', { name: 'New terminal' })).toBeNull();
+    const hiddenPanelSurface = document.querySelector('[data-nc-desktop-panel]')!;
+    expect(hiddenPanelSurface.getAttribute('aria-hidden')).toBe('true');
+    expect(hiddenPanelSurface.hasAttribute('inert')).toBe(true);
+  });
+});

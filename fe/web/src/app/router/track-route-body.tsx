@@ -186,7 +186,7 @@ export function TrackRouteBody({
   const centerLead = center === undefined && reportEmpty === undefined && !isMemoryTrack
     && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
   const effectiveCenter = center ?? (centerLead ? deriveEmptyTrackCenter(track.title) : undefined);
-  const centerAvailable = effectiveCenter !== undefined && !compactViewport;
+  const centerAvailable = effectiveCenter !== undefined && !compactViewport && (!centerLead || fileViewer.path === null);
   const reportCanHide = !compactViewport && !isMemoryTrack && track.areaId !== 'sys_daily'
     && center === undefined && reportEmpty === undefined && requestedCardId === null && fileViewer.path === null
     && reportPresentation.presentable && (reportPresentation.report !== null || hasFlowContent);
@@ -293,7 +293,12 @@ export function TrackRouteBody({
   useShortcutAction('track.toggleReport', canToggleReport ? toggleReport : undefined, { overrideBrowserShortcut: false });
   const centerActive = chat.embeddedActive;
   const defaultCenterActive = centerActive && !reportHidden;
-  const centeredPrimary = centerActive && rows.length === 1 && rows[0]?.isLead === true ? rows[0] : undefined;
+  const showPanelConversations = !centerActive || centerLead || rows.length > 1;
+  const panelConversationsHidden = reportHidden || !showPanelConversations;
+  const primaryRow = rows.find(row => row.isLead);
+  const centeredPrimary = panelConversationsHidden && primaryRow !== undefined
+    && (rows.length === 1 || chat.selectedConversationId === primaryRow.id)
+    ? primaryRow : undefined;
   // Desktop bookmarks still reveal their terminal in the companion.
   const admittedTerminalRoute = useRef<string | null>(null);
   const linkedTerminal = terminals.some(terminal => terminal.id === requestedCardId);
@@ -384,7 +389,6 @@ export function TrackRouteBody({
   const quoteFileSelection = useCallback((ref: FilePergaRef) => {
     addDraftRef(ref);
   }, [addDraftRef]);
-  const hasPanelActivity = track.activitySources.some(source => source.state !== 'working' || source.target.kind === 'task');
   const emptyState = workspaceWaiting ? 'workspace-waiting'
     : track.working ? 'working'
     : rows.some(row => (row.turns ?? 0) > 0 || row.lastTurnCompletedAt != null) ? 'conversing' : 'blank';
@@ -428,8 +432,6 @@ export function TrackRouteBody({
       isReportEmpty={report === null}
       fillReading={centerActive}
       articleMasthead={effectiveCenter === undefined && !reportHidden}
-      hideEmptyPanel={centerLead && centerActive && panelContent === undefined && rows.length <= 1 && terminals.length === 0
-        && !hasPanelActivity && tasks.length === 0 && fileViewer.recent === undefined && !mailLinks.hasActiveLinks}
       reportHidden={reportHidden}
       showWorkspaceIsolation={showWorkspaceIsolation}
       shareLinks={mailLinks.panel}
@@ -495,10 +497,10 @@ export function TrackRouteBody({
         {!defaultCenterActive && reportRegion}
       </>}
       mobileChatComposer={chat.dock}
-      onMarkAllConversationsRead={!centerActive || rows.length > 1 ? chat.markAllRead : undefined}
-      conversationContextList={!centerActive || rows.length > 1 ? chat.contextList : undefined}
-      conversationList={!centerActive || rows.length > 1 ? chat.mobileList : undefined}
-      onStartConversation={!centerActive || rows.length > 1 ? chat.startConversation : undefined}
+      onMarkAllConversationsRead={showPanelConversations ? chat.markAllRead : undefined}
+      conversationContextList={showPanelConversations ? chat.contextList : undefined}
+      conversationList={showPanelConversations ? chat.mobileList : undefined}
+      onStartConversation={showPanelConversations && track.closedAt === null ? chat.startConversation : undefined}
       conversationOpen={!centerActive && chat.isOpen}
       unread={trackReceipts.isTrackUnread(track.id, track.notifiableSessions)}
       onReply={() => openConversation(priorityConversation(rows, track.cards,

@@ -19,7 +19,7 @@ import { createMemoryStorage } from './share-reuse-fixture.ts';
 afterEach(cleanup);
 
 it.each(['report', 'workspace-pending'] as const)(
-  'opens the appropriate Lead surface on the first Track commit without showing the context panel (%s)',
+  'opens the appropriate Lead surface on the first Track commit (%s)',
   async (mode) => {
   await page.viewport(1280, 800);
   const identity = { userId: 'new-track-open-planner', displayName: 'Owner', username: 'owner', expiresAtMs: 2000000000000, mode: 'owner', role: 'owner', sessionId: 'one' } as const;
@@ -98,11 +98,12 @@ it.each(['report', 'workspace-pending'] as const)(
       await expect.element(drawer.getByRole('combobox', { name: 'Message' })).toHaveFocus();
       expect(commits[0]).toMatchObject({ lead: false, report: true, drawerOpen: true, panelVisible: false });
       await expect.element(page.getByRole('paragraph').filter({ hasText: message })).toBeVisible();
+      expect(panelVisibility).not.toContain(true);
     } else {
       const lead = page.getByRole('region', { name: 'Lead', exact: true });
       await expect.element(lead).toBeVisible();
       await expect.element(lead.getByText('Preparing the workspace.')).toBeVisible();
-      expect(commits[0]).toEqual({ lead: true, report: false, drawerOpen: false, panelVisible: false, greeting: false });
+      expect(commits[0]).toEqual({ lead: true, report: false, drawerOpen: false, panelVisible: true, greeting: false });
       expect(document.querySelector('section[aria-label="Track report"]')).toBeNull();
       expect(document.querySelector('[data-nc-drawer-open]')).toBeNull();
       snapshot = { ...snapshot, workspacePreparation: null };
@@ -114,7 +115,6 @@ it.each(['report', 'workspace-pending'] as const)(
       expect(commits.filter(commit => !commit.lead || commit.report || commit.drawerOpen || commit.greeting)).toEqual([]);
     }
     expect(router.state.location.pathname).toBe('/track/created');
-    expect(panelVisibility).not.toContain(true);
     expect(creates.map(({ body }) => body)).toEqual([expect.objectContaining({ prompt: message })]);
     expect(messages).toEqual([]);
   } finally {

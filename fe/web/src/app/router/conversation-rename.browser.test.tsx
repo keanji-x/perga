@@ -5,7 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
-import { fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
+import { fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 
 afterEach(cleanup);
 
@@ -149,7 +149,7 @@ it('offers Primary rename without archive and keeps the draft after a refused sa
   ]);
 });
 
-it('renames the centered Primary when a blank Track has no Conversations list', async () => {
+it('renames Primary from the Conversations list on a blank Track without duplicating it in Track actions', async () => {
   await page.viewport(1280, 844);
   let primary = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
   const track = fixtureTrack('project', { areaId: 'project-area', title: 'Release runbook', leadSessionId: primary.id });
@@ -163,6 +163,47 @@ it('renames the centered Primary when a blank Track has no Conversations list', 
     }
     return undefined;
   } });
+
+  const actions = page.getByRole('button', { name: 'Track actions for Release runbook', exact: true });
+  await actions.click();
+  await expect.element(page.getByRole('menuitem', { name: 'Rename Primary conversation', exact: true })).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+
+  const menuButton = page.getByRole('button', { name: 'Actions for conversation: Release runbook', exact: true });
+  await menuButton.click();
+  await page.getByRole('menuitem', { name: 'Rename conversation', exact: true }).click();
+  const { dialog, input, save } = renameDialog();
+  await expect.element(input).toHaveValue('Release runbook');
+  await input.fill('Release plan');
+  await save.click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: /^Conversation Release plan\b/ })).toBeVisible();
+  expect(requests.filter(request => request.method === 'PATCH')).toEqual([
+    expect.objectContaining({ path: '/api/v1/sessions/project-lead', body: { title: 'Release plan' } }),
+  ]);
+});
+
+it.each(['single', 'multi'] as const)('renames the centered Primary from Track actions when hiding the Report hides the Conversations list (%s row)', async mode => {
+  await page.viewport(1280, 844);
+  let primary = fixtureSession('project-lead', 'project', { title: 'Lead', isLead: true });
+  const review = fixtureSession('project-review', 'project', { title: 'Review' });
+  const track = fixtureTrack('project', { areaId: 'project-area', title: 'Release runbook', leadSessionId: primary.id });
+  const { requests } = renderDailyFixture({ initial: '/track/project', reply: request => {
+    if (request.path === '/api/v1/tracks/project') {
+      return sessionReply(fixtureSnapshot(track, mode === 'multi' ? [primary, review] : [primary], fixtureReport('# Plan')));
+    }
+    if (request.path.startsWith('/api/v1/sessions/project-lead/items?')) return sessionReply(sessionPage(primary));
+    if (request.method === 'PATCH' && request.path === '/api/v1/sessions/project-lead') {
+      const { title } = request.body as { title: string };
+      primary = { ...primary, title };
+      return sessionReply(primary);
+    }
+    return undefined;
+  } });
+
+  await page.getByRole('button', { name: /^Conversation Release runbook\b/ }).click();
+  await expect.element(page.getByRole('complementary', { name: 'Release runbook', exact: true })).toBeVisible();
+  await userEvent.keyboard('{Control>}/{/Control}');
 
   const actions = page.getByRole('button', { name: 'Track actions for Release runbook', exact: true });
   await actions.click();

@@ -152,7 +152,7 @@ export function useConversationPane(
   const compactViewport = useCompactViewport();
   const compactComposer = options?.reportComposer !== undefined && compactViewport && options?.enabled !== false && options?.inline !== true;
   const mobileSheet = compactComposer || (compactViewport && options?.mobileSheet === true);
-  const allowNewConversation = options?.inline !== true && options?.allowNewConversation !== false;
+  const allowNewConversation = !source.trackClosed && options?.inline !== true && options?.allowNewConversation !== false;
   const receipts = useReadReceipts();
   // Keep the selected conversation and its draft together when its sheet closes.
   // Status priority chooses a destination only when there is no retained owner.
@@ -771,7 +771,8 @@ export function useConversationPane(
               const modelDisabled = draftLocked;
               return (
                 /* Initial submit hands words to the held draft, including refusal; only recovery uses the takeover boolean. */
-                <ConversationComposer commands={conversationCommands({ terminal: onTerminal, openFile: source.openFileCommand, compactViewport: compactComposer, newConversation: allowNewConversation ? startAnother : undefined })} target={{ kind: 'scope', id: sourceScopeId }} layout={mobileSheet ? 'mobile' : 'standard'} disabled={creating} sendWaiting={creating} onSend={text => {
+                <ConversationComposer commands={conversationCommands({ terminal: onTerminal, openFile: source.openFileCommand, compactViewport: compactComposer, newConversation: allowNewConversation ? startAnother : undefined })} target={{ kind: 'scope', id: sourceScopeId }} layout={mobileSheet ? 'mobile' : 'standard'} disabled={creating || source.trackClosed} sendWaiting={creating} onSend={text => {
+                  if (source.trackClosed) return;
                   sendDraft(formatForDraftSend(draft, text));
                 }}
                   focusOnMount={panePresented} focusRequest={composerFocusRequest} focusHandle={draftFocus.handle}
