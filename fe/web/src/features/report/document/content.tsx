@@ -42,8 +42,10 @@ function PreviewProse({ markdown, referenceContext, ...options }: ProseOptions &
 export function PreparedProseBlock({
   prepared, trackId, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview,
   referenceRepository = null, density, destinationMode = 'interactive', sourceInsertion, highlightLines, templateViews, codePreviews,
+  sectionHeading = false,
 }: ProseOptions & Readonly<{
   prepared: PreparedProse; sourceInsertion?: ReportSourceInsertion; highlightLines?: LineRange; codePreviews?: boolean;
+  sectionHeading?: boolean;
 }>) {
   const { result } = prepared;
   const highlightStart = highlightLines?.start;
@@ -94,11 +96,15 @@ export function PreparedProseBlock({
     presentation={{
       classes: proseClasses,
       codePreviews: destinationMode !== 'inert' && codePreviews !== false,
-      heading: (depth, offset, children) => depth === 1
-        ? <h2 className={density === 'compact' ? proseClasses.section : `${proseClasses.chapter} ${styles.h1}`} id={headingIds.get(offset)}>
-            <span className={styles.headingText}>{children}</span>
-          </h2>
-        : <h3 className={density === 'compact' ? proseClasses.minor : proseClasses.section} id={headingIds.get(offset)}>{children}</h3>,
+      heading: (depth, offset, children) => {
+        const id = destinationMode === 'inert' ? undefined : headingIds.get(offset);
+        return depth === 1
+          ? <h2 className={density === 'compact' ? proseClasses.section : `${proseClasses.chapter} ${styles.h1}`} id={id}
+              data-nc-report-section-heading={sectionHeading ? '' : undefined}>
+              <span className={styles.headingText}>{children}</span>
+            </h2>
+          : <h3 className={density === 'compact' ? proseClasses.minor : proseClasses.section} id={id}>{children}</h3>;
+      },
       text: (value, inLink) => inLink ? value : <PlainReportText text={value} context={context} />,
       inlineCode: (value, inLink, body) => {
         const destination = inLink ? null : qualifiedReportInlineReference(value);

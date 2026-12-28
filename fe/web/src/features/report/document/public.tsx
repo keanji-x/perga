@@ -1,4 +1,4 @@
-import { Prose } from '../../../ui/prose/public.tsx';
+import { Prose, proseClasses } from '../../../ui/prose/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
 import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import { useCompactViewport } from '../../../ui/viewport/public.ts';
@@ -7,7 +7,7 @@ import { useCompactViewport } from '../../../ui/viewport/public.ts';
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { PreparedProseBlock, PlainReportText, ProseBlock } from './content.tsx';
-export { ProseBlock, ReportTextLink } from './content.tsx';
+export { PreparedProseBlock, ProseBlock, ReportTextLink } from './content.tsx';
 import type { LineRange } from '../../../../../core/domain/markdown-line-target.ts';
 import type { ReportPergaRef } from '../../../../../core/domain/perga-ref.ts';
 import type { ReferenceRepository } from '../../../../../core/domain/report-references.ts';
@@ -240,16 +240,45 @@ function BlockSlot({
   onControlFlowNode?: ReportFlowBlockProps['onControlFlowNode'];
   sourceInsertion?: ReportSourceInsertion;
 }) {
-  const { block, prose } = slot;
+  const { block, sectionHeading, prose } = slot;
+  const headingSourceInsertion = sectionHeading !== null && sourceInsertion?.position?.sectionHeading === true
+    ? sourceInsertion : undefined;
+  const bodySourceInsertion = headingSourceInsertion === undefined ? sourceInsertion : undefined;
   return (
     <div className={styles.row}>
       <div className={styles.block} id={block.id} data-nc-report-reading="" data-nc-link-reading="" data-nc-report-source-block={block.id}>
+        {sectionHeading !== null && (
+          sectionHeading.prose.result.status === 'ready'
+            ? (
+              <PreparedProseBlock
+                prepared={sectionHeading.prose}
+                trackId={trackId}
+                sectionHeading
+                sourceInsertion={headingSourceInsertion}
+                referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
+                onOpenFileLink={onOpenFileLink}
+                onOpenSourceLink={onOpenSourceLink}
+                fileRoot={fileRoot}
+                fileBasePath={fileBasePath}
+                linkPreview={linkPreview}
+                templateViews={templateViews}
+              />
+            )
+            : (
+              <>
+                <h2 className={`${proseClasses.chapter} ${styles.h1}`} id={sectionHeading.id} data-nc-report-section-heading="">
+                  <span className={styles.headingText}>{sectionHeading.title}</span>
+                </h2>
+                {headingSourceInsertion?.content}
+              </>
+            )
+        )}
         {prose !== null
           ? (
             <PreparedProseBlock
               prepared={prose}
               trackId={trackId}
-              sourceInsertion={sourceInsertion}
+              sourceInsertion={bodySourceInsertion}
               referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
               onOpenFileLink={onOpenFileLink}
               onOpenSourceLink={onOpenSourceLink}
@@ -262,7 +291,7 @@ function BlockSlot({
           : <BlockBody trackId={trackId} block={block} taskRows={taskRows} referenceRepository={referenceRepository} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink}
               onOpenFileLink={onOpenFileLink} onOpenWorker={onOpenWorker} onOpenTrack={onOpenTrack} fileRoot={fileRoot} fileBasePath={fileBasePath}
               onOpenSourceLink={onOpenSourceLink} linkPreview={linkPreview} templateViews={templateViews} flowArrival={flowArrival} onControlFlowNode={onControlFlowNode} />}
-        {!prose && sourceInsertion?.content}
+        {!prose && bodySourceInsertion?.content}
       </div>
       {backlinks > 0 && (
         <span className={styles.sidenote} title={`${backlinks} report${backlinks === 1 ? '' : 's'} cite this block`}>

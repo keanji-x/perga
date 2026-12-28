@@ -4,7 +4,10 @@ import { afterEach, expect, it } from 'vitest';
 
 import '../../../styles/entry.css';
 import type { ReportOutlineItem } from '../../../../../core/domain/report.ts';
+import { readTrackReportPayload } from '../../../../../core/domain/report.ts';
 import documentStyles from '../document/document.module.css';
+import { prepareReportDocument } from '../document/preparation.ts';
+import { ReportDocument } from '../document/public.tsx';
 import { ReportOutline } from './public.tsx';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); delete document.documentElement.dataset.theme; document.documentElement.style.removeProperty('font-size'); });
@@ -226,4 +229,53 @@ it('stays left of the report prose when the document column fits the rail, and h
     </div>,
   );
   expect(getComputedStyle(rail).display).toBe('none');
+});
+
+it('renders Perga sectionH1 chapter headings and navigates between them from the outline rail', async () => {
+  await page.viewport(1400, 900);
+  const filler = Array.from({ length: 16 }, (_, index) => `- Item ${index + 1}`).join('\n');
+  const report = readTrackReportPayload({
+    pergaSnapshot: true,
+    blocks: [
+      { id: 'b_08f7', kind: 'prose', rev: 1, sectionH1: '子文档', markdown: `### SOP 与采集入口\n\n${filler}` },
+      { id: 'b_3324', kind: 'prose', rev: 1, sectionH1: '历史报文', markdown: '| 日期 | 版本 |\n|---|---|\n| 2026-12-10 | 3.13.301 |' },
+      { id: 'b_748f', kind: 'prose', rev: 1, sectionH1: 'Keeta TEE 签名行为核验', markdown: '**结论：离线静态分析。**' },
+    ],
+  });
+  const preparation = prepareReportDocument(report);
+  render(
+    <div data-testid="report-scroller" style={{
+      position: 'relative', inlineSize: 960, blockSize: 420, overflow: 'auto',
+      ['--document-measure' as string]: '640px',
+      ['--document-start' as string]: '160px',
+    }}>
+      <ReportDocument report={report} preparation={preparation} empty={null}
+        rail={<ReportOutline items={preparation.outline} />} />
+    </div>,
+  );
+
+  const rail = document.querySelector<HTMLElement>('nav[aria-label="Outline"]')!;
+  expect(rail).not.toBeNull();
+  expect(getComputedStyle(rail).display).not.toBe('none');
+  const dots = [...rail.querySelectorAll<HTMLButtonElement>('button')];
+  expect(dots.map(dot => dot.getAttribute('aria-label'))).toEqual([
+    '子文档',
+    '历史报文',
+    'Keeta TEE 签名行为核验',
+  ]);
+  expect(document.getElementById('b_08f7-h0')?.textContent).toBe('子文档');
+  expect(document.getElementById('b_3324-h0')?.textContent).toBe('历史报文');
+  expect(document.getElementById('b_748f-h0')?.textContent).toBe('Keeta TEE 签名行为核验');
+
+  await page.getByRole('button', { name: 'Keeta TEE 签名行为核验' }).hover();
+  await waitFor(() => expect(document.querySelector('[data-nc-rail-preview]')).not.toBeNull());
+  expect(document.querySelector('[data-nc-rail-preview]')?.textContent).toContain('结论：离线静态分析。');
+
+  const scroller = document.querySelector<HTMLElement>('[data-testid="report-scroller"]')!;
+  await page.getByRole('button', { name: 'Keeta TEE 签名行为核验' }).click();
+  await waitFor(() => {
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    const target = document.getElementById('b_748f-h0')!;
+    expect(target.getBoundingClientRect().top).toBeLessThan(scroller.getBoundingClientRect().bottom);
+  });
 });

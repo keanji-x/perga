@@ -42,14 +42,18 @@ const REPORT_CARD = {
 const unauthorized = createUnauthorizedChannel({ enqueue: (task) => task() });
 const ok = (body: unknown): ApiTransportResponse => ({ status: 200, statusText: 'OK', body });
 
-function setup(path: string, onCommit: ProfilerOnRenderCallback = () => {}) {
+function setup(
+  path: string,
+  onCommit: ProfilerOnRenderCallback = () => {},
+  blocksOverride?: readonly { id: string; kind: string; rev: number; sectionH1?: string | null; markdown: string; payload?: unknown }[],
+) {
   const transport: ApiTransportPort = {
     send(request) {
       if (request.path.startsWith('/api/v1/today/daily')) return Promise.resolve(ok(null));
       if (request.path === '/api/v1/areas') return Promise.resolve(ok([AREA, OTHER_AREA]));
       if (request.path === '/api/v1/areas/c1/tracks?includeClosed=true') return Promise.resolve(ok([TRACK]));
       if (request.path === '/api/v1/areas/c2/tracks?includeClosed=true') return Promise.resolve(ok([]));
-      if (request.path === '/api/v1/tracks/w1') return Promise.resolve(ok({ ...fixtureSnapshot(TRACK, [], { docRev: REPORT_CARD.payload.docRev, summary: REPORT_CARD.payload.summary, leadingComment: '', blocks: REPORT_CARD.payload.blocks.map(block => ({ ...block, markdown: block.payload.markdown ?? '' })) }), tasks: [{ id: 'task', trackId: 'w1', blockId: 'b-task', taskKey: 'ship-it', kind: 'command', ready: true, status: 'pending', createdAtMs: 1, updatedAtMs: 1 }] }));
+      if (request.path === '/api/v1/tracks/w1') return Promise.resolve(ok({ ...fixtureSnapshot(TRACK, [], { docRev: REPORT_CARD.payload.docRev, summary: REPORT_CARD.payload.summary, leadingComment: '', blocks: blocksOverride !== undefined ? [...blocksOverride] : REPORT_CARD.payload.blocks.map(block => ({ ...block, markdown: block.payload.markdown ?? '' })) }), tasks: [{ id: 'task', trackId: 'w1', blockId: 'b-task', taskKey: 'ship-it', kind: 'command', ready: true, status: 'pending', createdAtMs: 1, updatedAtMs: 1 }] }));
       if (request.path === '/api/v1/tracks/w1/terminals') return Promise.resolve(ok([CARD]));
       if (request.path === '/api/v1/tracks/w1/report') return Promise.resolve(ok({ taskDiagnostics: [] }));
       return Promise.resolve(ok([]));
@@ -350,5 +354,20 @@ describe('a desktop viewport never lets ?panel= disable the track panel', () => 
     expect(router.history.length).toBe(1);
     /* `^` anchors to the row itself: the delete sibling's accessible name also carries the card's title. */
     expect(await screen.findByRole('button', { name: /^Build log/ })).toBeTruthy();
+  });
+
+  it('keeps sectionH1 chapters with H3-only bodies visible and navigable from mobile Outline', async () => {
+    const router = setup('/track/w1', () => {}, [
+      { id: 'b_1', kind: 'prose', rev: 1, sectionH1: 'First chapter', markdown: '### Sub A', payload: null },
+      { id: 'b_2', kind: 'prose', rev: 1, sectionH1: 'Second chapter', markdown: '### Sub B', payload: null },
+    ]);
+    expect(await screen.findByRole('heading', { name: 'First chapter' })).toBeTruthy();
+    expect(screen.queryByText('Progress will be compiled here')).toBeNull();
+    await userEvent.click(reportEntry());
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Outline' }));
+    await waitFor(() => { expect(href(router)).toBe('/track/w1?panel=outline'); });
+    const panel = within(mobilePanel() as HTMLElement);
+    await userEvent.click(panel.getByRole('button', { name: /Second chapter/ }));
+    await waitFor(() => { expect(href(router)).toBe('/track/w1#b_2-h0'); });
   });
 });

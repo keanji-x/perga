@@ -1,16 +1,24 @@
 // Natural-language references. The Markdown parser and file admission keep their owners.
 import { parse, sanitizeAstPolicy, type SafeBlock, type SafeInline } from '../markdown/public.js';
 import { parseGitHubReferenceUrl, type GitHubReference } from './issue-url.js';
-import { sessionLinkUrl, trackReportLinkUrl, type TrackReport } from './report.js';
+import { resolveReportSectionPlan, sessionLinkUrl, trackReportLinkUrl, type TrackReport } from './report.js';
 import { parseReportFileLink } from './report-file.js';
 
 export type ReferenceRepository = Readonly<Pick<GitHubReference, 'owner' | 'name'>>;
 export type ReportTextReference = Readonly<{ text: string; destination: string | null }>;
 
-/** Repository context belongs to all visible prose of one report, including its block previews. */
+/** Repository context belongs to all visible prose of one report, including chapter headings and block previews. */
 export function reportDocumentReferenceRepository(report: TrackReport | null, readMarkdown: typeof parse = parse): ReferenceRepository | null {
-  return reportReferenceRepository(report === null ? [] : report.blocks === null
-    ? [report.body || report.summary] : report.blocks.flatMap(block => block.kind === 'prose' ? [block.payload.markdown] : []), readMarkdown);
+  if (report === null) return null;
+  if (report.blocks === null) return reportReferenceRepository([report.body || report.summary], readMarkdown);
+  const sectionPlan = resolveReportSectionPlan(report.blocks);
+  return reportReferenceRepository(report.blocks.flatMap((block, index) => {
+    const heading = sectionPlan[index]?.sectionHeadingMarkdown;
+    return [
+      ...(heading != null ? [heading] : []),
+      ...(block.kind === 'prose' ? [block.payload.markdown] : []),
+    ];
+  }), readMarkdown);
 }
 
 /** Only explicit links in visible prose establish a unique repository. Code/HTML are not context. */

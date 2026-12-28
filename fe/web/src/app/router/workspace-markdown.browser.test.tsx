@@ -7,6 +7,7 @@ import type { WorkspaceFilePort } from '../../../../core/domain/fs.ts';
 import { WorkspaceFileOverlay } from '../../features/files/viewer/public.tsx';
 import { DropdownMenu, DropdownMenuItem } from '../../ui/menu/public.tsx';
 import { WorkspaceMarkdownDocument } from './use-track-file-viewer.tsx';
+import { README_TRACK_ID, README_TRACK_URL, renderReadmeFixture } from './report-readme-fixture.tsx';
 
 afterEach(() => { cleanup(); document.getSelection()?.removeAllRanges(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 
@@ -259,4 +260,163 @@ it('dismisses a native preview menu and preview before its file viewer', async (
   await expect.element(page.getByRole('dialog', { name: 'Preview: Evidence' })).not.toBeInTheDocument();
   await userEvent.keyboard('{Escape}');
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('renders the left-gutter outline rail for multi-section Markdown previews and jumps to headings', async () => {
+  await page.viewport(1400, 900);
+  const filler = Array.from({ length: 18 }, (_, i) => `Filler paragraph ${i + 1}.`).join('\n\n');
+  const doc = [
+    '# System Architecture',
+    '',
+    'Top-level introduction.',
+    '',
+    '## Storage Layer',
+    '',
+    filler,
+    '',
+    '## Runtime Pipeline',
+    '',
+    'Pipeline conclusion.',
+  ].join('\n');
+
+  render(
+    <>
+      <div data-testid="underlying-report" data-nc-report="" style={{ blockSize: 120, overflow: 'auto' }}>
+        <div id="md-h-2" style={{ marginBlockStart: 200 }}>Underlying report block</div>
+      </div>
+      <div style={{
+        position: 'relative', inlineSize: 960, blockSize: 500,
+        ['--document-measure' as string]: '640px',
+        ['--document-start' as string]: '160px',
+      }}>
+        <WorkspaceFileOverlay
+          path="docs/architecture.md"
+          files={files('docs/architecture.md', doc)}
+          renderMarkdown={args => <WorkspaceMarkdownDocument {...args} fileRoot="/repo" />}
+          wide
+          onClose={vi.fn()}
+        />
+      </div>
+    </>,
+  );
+
+  await waitFor(() => {
+    expect(document.querySelector('nav[aria-label="Outline"]')).not.toBeNull();
+  });
+  const rail = document.querySelector<HTMLElement>('nav[aria-label="Outline"]')!;
+  const dots = [...rail.querySelectorAll<HTMLButtonElement>('button')];
+  expect(dots.map(dot => dot.getAttribute('aria-label'))).toEqual([
+    'System Architecture',
+    'Storage Layer',
+    'Runtime Pipeline',
+  ]);
+
+  await page.getByRole('button', { name: 'Runtime Pipeline' }).hover();
+  await waitFor(() => expect(document.querySelector('[data-nc-rail-preview]')).not.toBeNull());
+  expect(document.querySelector('[data-nc-rail-preview]')?.textContent).toContain('Runtime Pipeline');
+  expect(document.querySelector('[data-nc-rail-preview]')?.textContent).toContain('Pipeline conclusion.');
+
+  const underlying = document.querySelector<HTMLElement>('[data-testid="underlying-report"]')!;
+  const layer = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!;
+  expect(layer.scrollTop).toBe(0);
+  expect(underlying.scrollTop).toBe(0);
+  await page.getByRole('button', { name: 'Runtime Pipeline' }).click();
+  await waitFor(() => {
+    expect(layer.scrollTop).toBeGreaterThan(0);
+    expect(underlying.scrollTop).toBe(0);
+    const target = layer.querySelector<HTMLElement>('[id="md-h-2"]')!;
+    expect(target).not.toBeNull();
+    const layerRect = layer.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    expect(targetRect.top).toBeGreaterThanOrEqual(layerRect.top - 2);
+    expect(targetRect.top).toBeLessThan(layerRect.bottom);
+  });
+});
+
+it('jumps to the last file heading inside a real TrackPage without scrolling the ancestor Track page', async () => {
+  await page.viewport(1600, 900);
+  const { router } = renderReadmeFixture(README_TRACK_URL);
+
+  await expect.element(page.getByRole('button', { name: 'docs/README.md', exact: true })).toBeVisible();
+  const trackPage = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
+  expect(trackPage.scrollHeight).toBeGreaterThan(trackPage.clientHeight);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await router.navigate({
+    to: '/track/$trackId',
+    params: { trackId: README_TRACK_ID },
+    search: { file: 'docs/README.md' },
+  });
+  await expect.element(page.getByRole('heading', { name: 'Documentation', exact: true })).toBeVisible();
+  const layer = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!;
+  expect(layer.closest('[data-nc-track-page]')).toBe(trackPage);
+  expect(trackPage.scrollTop).toBe(0);
+  expect(layer.scrollTop).toBe(0);
+
+  await waitFor(() => {
+    expect(layer.querySelector('nav[aria-label="Outline"]')).not.toBeNull();
+  });
+  const lastDot = [...layer.querySelectorAll<HTMLButtonElement>('nav[aria-label="Outline"] button')].at(-1);
+  expect(lastDot?.getAttribute('aria-label')).toBe('Documentation topic 17');
+  await userEvent.click(lastDot!);
+
+  let previous = -1;
+  let stable = 0;
+  await expect.poll(() => {
+    const current = layer.scrollTop;
+    stable = current === previous && current > 0 ? stable + 1 : 0;
+    previous = current;
+    return stable;
+  }, { interval: 50, timeout: 5_000 }).toBeGreaterThanOrEqual(3);
+
+  expect(layer.scrollTop).toBeGreaterThan(200);
+  expect(trackPage.scrollTop).toBe(0);
+  await waitFor(() => {
+    const target = layer.querySelector<HTMLElement>('[data-nc-arrived]');
+    expect(target?.textContent).toBe('Documentation topic 17');
+  });
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('region', { name: 'File docs/README.md' })).not.toBeInTheDocument();
+  expect(trackPage.scrollTop).toBe(0);
+});
+
+it('keeps the ancestor Track page stationary when clicking an already-visible heading in a short file', async () => {
+  await page.viewport(1600, 900);
+  const { router } = renderReadmeFixture(README_TRACK_URL);
+
+  await expect.element(page.getByRole('button', { name: 'docs/README.md', exact: true })).toBeVisible();
+  const trackPage = document.querySelector<HTMLElement>('[data-nc-track-page]')!;
+  expect(trackPage.scrollHeight).toBeGreaterThan(trackPage.clientHeight);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await router.navigate({
+    to: '/track/$trackId',
+    params: { trackId: README_TRACK_ID },
+    search: { file: 'docs/../README.md' },
+  });
+  await expect.element(page.getByRole('heading', { name: 'Why Perga?', exact: true })).toBeVisible();
+  const layer = document.querySelector<HTMLElement>('[data-nc-workspace-file-overlay]')!;
+  expect(layer.closest('[data-nc-track-page]')).toBe(trackPage);
+  expect(layer.scrollHeight).toBeLessThanOrEqual(layer.clientHeight);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await waitFor(() => {
+    expect(layer.querySelector('nav[aria-label="Outline"]')).not.toBeNull();
+  });
+  const secondDot = layer.querySelector<HTMLButtonElement>('nav[aria-label="Outline"] button[aria-label="Why Perga?"]');
+  expect(secondDot).not.toBeNull();
+  await userEvent.click(secondDot!);
+
+  await waitFor(() => {
+    const target = layer.querySelector<HTMLElement>('[data-nc-arrived]');
+    expect(target?.textContent).toBe('Why Perga?');
+  });
+  await new Promise(resolve => setTimeout(resolve, 250));
+  expect(layer.scrollTop).toBe(0);
+  expect(trackPage.scrollTop).toBe(0);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('region', { name: 'File docs/../README.md' })).not.toBeInTheDocument();
+  expect(trackPage.scrollTop).toBe(0);
 });

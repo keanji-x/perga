@@ -1,20 +1,31 @@
 import { z } from 'zod';
 import type { ReportDocumentDto } from '../api/perga-v1.js';
-import { extractOutline, markdownExcerpt, parse, REPORT_MAX_DEPTH, reportHeadingIdPolicy } from '../markdown/public.js';
+import {
+  extractOutline,
+  FILE_VIEWER_MAX_DEPTH,
+  fileViewerHeadingIdPolicy,
+  markdownBlocksExcerpt,
+  parse,
+  REPORT_MAX_DEPTH,
+  reportHeadingIdPolicy,
+  type MarkdownParseResult,
+  type NormalizedBlock,
+} from '../markdown/public.js';
 import { widgetBlockPayloadSchema, type WidgetBlockPayload } from './report-widget.js';
 
 /** Client registry kind for the headless report presentation. */
 export const TRACK_REPORT_CARD_KIND = 'track-report';
 
 export type ReportBlock =
-  | Readonly<{ id: string; kind: 'prose'; payload: { markdown: string } }>
-  | Readonly<{ id: string; kind: 'widget'; payload: WidgetBlockPayload }>
-  | Readonly<{ id: string; kind: 'unsupported'; declaredKind: string }>;
+  | Readonly<{ id: string; kind: 'prose'; sectionH1?: string; payload: { markdown: string } }>
+  | Readonly<{ id: string; kind: 'widget'; sectionH1?: string; payload: WidgetBlockPayload }>
+  | Readonly<{ id: string; kind: 'unsupported'; sectionH1?: string; declaredKind: string }>;
 
 const blockWireSchema = z.object({
   id: z.string().min(1),
   kind: z.string(),
   rev: z.number().int().nonnegative().optional(),
+  sectionH1: z.string().nullish(),
   markdown: z.string().nullish(),
   payload: z.unknown().optional(),
 });
@@ -23,9 +34,12 @@ const proseBlockPayloadSchema = z.object({ markdown: z.string() });
 
 function toReportBlock(wire: z.infer<typeof blockWireSchema>): ReportBlock {
   const { id, kind, markdown } = wire;
+  // Preserve the exact wire string (including U+FEFF) for ordinal parity with ReportDocEngine.RenderMarkdown.
+  const sectionH1 = wire.sectionH1 != null && /[^\s]|\uFEFF/.test(wire.sectionH1) ? wire.sectionH1 : undefined;
+  const section = sectionH1 === undefined ? {} : { sectionH1 };
   if (kind === 'prose') {
     const parsed = proseBlockPayloadSchema.safeParse(wire.payload ?? { markdown });
-    if (parsed.success) return { id, kind, payload: parsed.data };
+    if (parsed.success) return { id, kind, ...section, payload: parsed.data };
   }
   if (kind === 'widget') {
     let payload = wire.payload;
@@ -33,9 +47,9 @@ function toReportBlock(wire: z.infer<typeof blockWireSchema>): ReportBlock {
       try { payload = JSON.parse(markdown); } catch { /* unreadable payload */ }
     }
     const parsed = widgetBlockPayloadSchema.safeParse(payload);
-    if (parsed.success) return { id, kind, payload: parsed.data };
+    if (parsed.success) return { id, kind, ...section, payload: parsed.data };
   }
-  return { id, kind: 'unsupported', declaredKind: kind };
+  return { id, kind: 'unsupported', ...section, declaredKind: kind };
 }
 
 /** A deliberately narrow read: `schemaVersion` stays unparsed so a newer payload stays readable. */
@@ -81,7 +95,7 @@ export function readTrackReportPayload(payload: unknown): TrackReport | null {
   const isPerga = parsed.data.pergaSnapshot === true;
   const allBlankProse = blocks !== null
     && blocks.length > 0
-    && blocks.every((block) => block.kind === 'prose' && block.payload.markdown.trim() === '');
+    && blocks.every((block) => block.kind === 'prose' && block.payload.markdown.trim() === '' && block.sectionH1 === undefined);
   // An empty blocks array (or untouched blank Perga seed prose) is the same emptiness as a blank body.
   if (summary === '' && body === '' && (blocks === null || blocks.length === 0 || (isPerga && allBlankProse))) {
     return null;
@@ -108,49 +122,153 @@ export type ReportOutlineItem = Readonly<{
   children: readonly ReportOutlineChild[];
 }>;
 
+export function reportSectionHeadingId(blockId: string, reservedIds?: ReadonlySet<string>): string {
+  const base = blockId.slice(0, 61);
+  let candidate = `${base}-h0`;
+  if (reservedIds === undefined || !reservedIds.has(candidate)) return candidate;
+  for (let suffix = 1; ; suffix += 1) {
+    const tag = `-s${suffix}`;
+    candidate = `${blockId.slice(0, 64 - tag.length)}${tag}`;
+    if (!reservedIds.has(candidate)) return candidate;
+  }
+}
+
+export type ReportBlockSectionPlan = Readonly<{
+  sectionHeadingId: string | null;
+  sectionHeadingMarkdown: string | null;
+}>;
+
 /**
- * Derive the outline: every H1 is a numbered top-level item, an H2 hangs beneath the H1 above
- * it (or stays top-level with no preceding H1), and a non-prose block hangs under the numbered
- * section above it or becomes an unnumbered top-level item.
+ * Mirrors `ReportDocEngine.RenderMarkdown`: emits `# <sectionH1>` whenever `block.sectionH1`
+ * changes ordinally to a new non-empty value, leaving every block's own markdown verbatim.
+ */
+export function resolveReportSectionPlan(
+  blocks: readonly ReportBlock[],
+): readonly ReportBlockSectionPlan[] {
+  const reservedIds = new Set(blocks.map(block => block.id));
+  let emittedSection: string | null = null;
+
+  return blocks.map((block) => {
+    const nextSection = block.sectionH1 ?? null;
+    const isNewSection = nextSection !== null && nextSection !== emittedSection;
+    emittedSection = nextSection;
+    if (!isNewSection) {
+      return { sectionHeadingId: null, sectionHeadingMarkdown: null };
+    }
+    const id = reportSectionHeadingId(block.id, reservedIds);
+    reservedIds.add(id);
+    return {
+      sectionHeadingId: id,
+      sectionHeadingMarkdown: `# ${nextSection.replace(/[\r\n]+/g, ' ')}`,
+    };
+  });
+}
+
+export function visibleSectionHeadingLabel(headingMarkdown: string, readMarkdown: typeof parse = parse): string | null {
+  const parsed = readMarkdown(headingMarkdown);
+  if (parsed.status !== 'ready') return null;
+  const [heading] = extractOutline([{ context: undefined, ast: parsed.value }], {
+    maxDepth: 1,
+    headingId: fileViewerHeadingIdPolicy,
+    textPolicy: 'non-empty-heading-label',
+    referenceText: 'visible',
+    traversal: 'recursive',
+  });
+  return heading?.text ?? null;
+}
+
+function collectSectionExcerpts(
+  nodes: readonly NormalizedBlock[],
+  sectionOffsets: ReadonlyMap<number, number>,
+  sectionCount: number,
+): Readonly<{ leading: string; sections: readonly string[] }> {
+  const leading: string[] = [];
+  const buckets = Array.from({ length: sectionCount }, () => [] as string[]);
+  let active = -1;
+  const visit = (children: readonly NormalizedBlock[]): void => {
+    for (const node of children) {
+      if (node.type === 'heading') {
+        const next = sectionOffsets.get(node.position.start.offset);
+        if (next !== undefined) active = next;
+        continue;
+      }
+      if (node.type === 'blockquote') { visit(node.children); continue; }
+      if (node.type === 'list') { for (const item of node.children) visit(item.children); continue; }
+      const snippet = markdownBlocksExcerpt([node]);
+      if (snippet !== '') (active === -1 ? leading : buckets[active]).push(snippet);
+    }
+  };
+  visit(nodes);
+  return {
+    leading: leading.join(' '),
+    sections: buckets.map(parts => parts.join(' ')),
+  };
+}
+
+/**
+ * Derive the outline: every H1 (including `sectionH1` transitions) is a numbered top-level item,
+ * an H2 hangs beneath the H1 above it (or stays top-level with no preceding H1), and a non-prose
+ * block hangs under the numbered section above it or becomes an unnumbered top-level item.
  */
 export function deriveReportOutline(blocks: readonly ReportBlock[] | null, readMarkdown: typeof parse = parse): ReportOutlineItem[] {
   if (blocks === null) return [];
+  const sectionPlan = resolveReportSectionPlan(blocks);
   const outline: ReportOutlineItem[] = [];
   let sectionNumber = 0;
   let lastNumbered: { children: ReportOutlineChild[] } | null = null;
   let lastH1: { children: ReportOutlineChild[] } | null = null;
 
-  for (const block of blocks) {
-    if (block.kind === 'prose') {
-      const parsed = readMarkdown(block.payload.markdown);
-      if (parsed.status === 'failed') continue;
-      const headings = extractOutline([{ context: { blockId: block.id }, ast: parsed.value }], {
-        maxDepth: REPORT_MAX_DEPTH,
-        headingId: reportHeadingIdPolicy,
-        textPolicy: 'non-empty-heading-label',
-        referenceText: 'visible',
-        traversal: 'recursive',
-      });
-      const boundary = headings.find(heading => heading.depth === 1 || lastH1 === null);
-      const continuation = markdownExcerpt(block.payload.markdown.slice(0, boundary?.position.start.offset), readMarkdown);
-      const previous = outline.at(-1);
-      if (lastNumbered !== null && previous !== undefined && continuation !== '') {
-        outline[outline.length - 1] = { ...previous, excerpt: `${previous.excerpt} ${continuation}`.trim() };
+  const pushProseHeadings = (blockId: string, parsed: MarkdownParseResult): void => {
+    if (parsed.status === 'failed') return;
+    const headings = extractOutline([{ context: { blockId }, ast: parsed.value }], {
+      maxDepth: REPORT_MAX_DEPTH,
+      headingId: reportHeadingIdPolicy,
+      textPolicy: 'non-empty-heading-label',
+      referenceText: 'visible',
+      traversal: 'recursive',
+    });
+    const sectionOffsets = new Map<number, number>();
+    const addedOutlineIndices: number[] = [];
+    for (const heading of headings) {
+      if (heading.depth === 2 && lastH1 !== null) {
+        lastH1.children.push({ blockId: heading.id, label: heading.text });
+        continue;
       }
-      for (const [index, heading] of headings.entries()) {
-        const next = headings.slice(index + 1).find(candidate => candidate.depth <= heading.depth);
-        const section = block.payload.markdown.slice(heading.position.end.offset, next?.position.start.offset);
-        const excerpt = markdownExcerpt(section, readMarkdown);
-        if (heading.depth === 2 && lastH1 !== null) {
-          lastH1.children.push({ blockId: heading.id, label: heading.text });
-          continue;
-        }
+      sectionOffsets.set(heading.position.start.offset, addedOutlineIndices.length);
+      sectionNumber += 1;
+      const children: ReportOutlineChild[] = [];
+      addedOutlineIndices.push(outline.length);
+      outline.push({ blockId: heading.id, label: heading.text, excerpt: '', number: sectionNumber, children });
+      lastNumbered = { children };
+      if (heading.depth === 1) lastH1 = { children };
+    }
+    const excerpts = collectSectionExcerpts(parsed.value.children, sectionOffsets, addedOutlineIndices.length);
+    const firstAdded = addedOutlineIndices[0] ?? outline.length;
+    const previous = firstAdded > 0 ? outline[firstAdded - 1] : undefined;
+    if (previous !== undefined && previous.number !== null && excerpts.leading !== '') {
+      outline[firstAdded - 1] = { ...previous, excerpt: `${previous.excerpt} ${excerpts.leading}`.trim() };
+    }
+    for (const [slot, outlineIndex] of addedOutlineIndices.entries()) {
+      const item = outline[outlineIndex];
+      const excerpt = excerpts.sections[slot] ?? '';
+      if (item !== undefined && excerpt !== '') outline[outlineIndex] = { ...item, excerpt };
+    }
+  };
+
+  for (const [blockIndex, block] of blocks.entries()) {
+    const plan = sectionPlan[blockIndex];
+    if (plan?.sectionHeadingId != null && plan.sectionHeadingMarkdown !== null) {
+      const sectionLabel = visibleSectionHeadingLabel(plan.sectionHeadingMarkdown, readMarkdown);
+      if (sectionLabel !== null) {
         sectionNumber += 1;
         const children: ReportOutlineChild[] = [];
-        outline.push({ blockId: heading.id, label: heading.text, excerpt, number: sectionNumber, children });
+        outline.push({ blockId: plan.sectionHeadingId, label: sectionLabel, excerpt: '', number: sectionNumber, children });
         lastNumbered = { children };
-        if (heading.depth === 1) lastH1 = { children };
+        lastH1 = { children };
       }
+    }
+    if (block.kind === 'prose') {
+      pushProseHeadings(block.id, readMarkdown(block.payload.markdown));
       continue;
     }
     const label = block.kind === 'widget' ? block.payload.title || block.payload.use : block.declaredKind;
@@ -162,6 +280,52 @@ export function deriveReportOutline(blocks: readonly ReportBlock[] | null, readM
     lastNumbered.children.push(child);
   }
   return outline;
+}
+
+/**
+ * Derive an outline for a standalone Markdown workspace file using the file-viewer heading ID policy.
+ * Documents with a single H1 title promote H2 headings to top-level rail items so chapters stay navigable.
+ */
+export function deriveMarkdownOutline(markdown: string, readMarkdown: typeof parse = parse): ReportOutlineItem[] {
+  const parsed = readMarkdown(markdown);
+  if (parsed.status === 'failed') return [];
+  const headings = extractOutline([{ context: undefined, ast: parsed.value }], {
+    maxDepth: FILE_VIEWER_MAX_DEPTH,
+    headingId: fileViewerHeadingIdPolicy,
+    textPolicy: 'non-empty-heading-label',
+    referenceText: 'visible',
+    traversal: 'recursive',
+  });
+  if (headings.length === 0) return [];
+
+  let topLevelMaxDepth: number = FILE_VIEWER_MAX_DEPTH;
+  for (let depth = 1; depth <= FILE_VIEWER_MAX_DEPTH; depth += 1) {
+    if (headings.filter(heading => heading.depth <= depth).length >= 2) {
+      topLevelMaxDepth = depth;
+      break;
+    }
+  }
+
+  const sectionOffsets = new Map<number, number>();
+  const outline: ReportOutlineItem[] = [];
+  let sectionNumber = 0;
+  let currentTop: { children: ReportOutlineChild[] } | null = null;
+  for (const heading of headings) {
+    if (heading.depth > topLevelMaxDepth) {
+      if (heading.depth === topLevelMaxDepth + 1 && currentTop !== null) {
+        currentTop.children.push({ blockId: heading.id, label: heading.text });
+      }
+      continue;
+    }
+    sectionOffsets.set(heading.position.start.offset, outline.length);
+    sectionNumber += 1;
+    const children: ReportOutlineChild[] = [];
+    outline.push({ blockId: heading.id, label: heading.text, excerpt: '', number: sectionNumber, children });
+    currentTop = { children };
+  }
+
+  const { sections } = collectSectionExcerpts(parsed.value.children, sectionOffsets, outline.length);
+  return outline.map((item, index) => ({ ...item, excerpt: sections[index] ?? '' }));
 }
 
 const TRACK_REPORT_LINK_PREFIX = 'perga://track/';

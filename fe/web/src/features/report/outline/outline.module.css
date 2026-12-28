@@ -10,11 +10,11 @@
   }
   .viewport {
     position: sticky;
-    inset-block-start: calc(var(--header-band) + var(--header-h) + var(--space-7));
+    inset-block-start: calc(var(--header-band, 0px) + var(--header-h, 0px) + var(--space-7));
     block-size: 0;
   }
   .navigator {
-    block-size: min(320px, calc(100dvh - var(--header-band) - var(--header-h) - var(--space-7) * 2));
+    block-size: min(320px, calc(100dvh - var(--header-band, 0px) - var(--header-h, 0px) - var(--space-7) * 2));
     inline-size: var(--control-h);
     opacity: 0.45;
     pointer-events: auto;

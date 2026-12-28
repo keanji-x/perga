@@ -1,12 +1,13 @@
 import type { ReportDocumentDto } from "../../../../../core/api/perga-v1.ts";
 import { reportDocumentReferenceRepository,reportReferenceRepository,type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import {
-deriveReportOutline,readReportDocument,
-type ReportBlock,type ReportOutlineItem,type TrackReport,
+  deriveMarkdownOutline, deriveReportOutline, readReportDocument, resolveReportSectionPlan,
+  visibleSectionHeadingLabel,
+  type ReportBlock, type ReportBlockSectionPlan, type ReportOutlineItem, type TrackReport,
 } from '../../../../../core/domain/report.ts';
 import {
-extractOutline,parse,REPORT_MAX_DEPTH,reportHeadingIdPolicy,sanitizeAstPolicy,
-type MarkdownParseResult,
+  extractOutline, FILE_VIEWER_MAX_DEPTH, fileViewerHeadingIdPolicy, parse, REPORT_MAX_DEPTH,
+  reportHeadingIdPolicy, sanitizeAstPolicy, type MarkdownParseResult,
 } from '../../../../../core/markdown/public.ts';
 
 export type PreparedProse = Readonly<{
@@ -18,9 +19,15 @@ export type PreparedProse = Readonly<{
   }>;
 }>;
 
+export type PreparedSectionHeading = Readonly<{
+  id: string;
+  title: string;
+  prose: PreparedProse;
+}>;
+
 export type PreparedReportBlock =
-  | Readonly<{ block: Extract<ReportBlock, { kind: 'prose' }>; prose: PreparedProse }>
-  | Readonly<{ block: Exclude<ReportBlock, { kind: 'prose' }>; prose: null }>;
+  | Readonly<{ block: Extract<ReportBlock, { kind: 'prose' }>; sectionHeading: PreparedSectionHeading | null; prose: PreparedProse }>
+  | Readonly<{ block: Exclude<ReportBlock, { kind: 'prose' }>; sectionHeading: PreparedSectionHeading | null; prose: null }>;
 
 type PreparedMetadata = Readonly<{
   outline: readonly ReportOutlineItem[];
@@ -34,7 +41,11 @@ export type PreparedReport = PreparedMetadata & (
 );
 
 /** One syntax preparation; admission and navigation remain in the current renderer context. */
-export function prepareProse(source: string, blockId: string | null, readMarkdown: typeof parse = parse): PreparedProse {
+export function prepareProse(
+  source: string,
+  blockId: string | null,
+  readMarkdown: typeof parse = parse,
+): PreparedProse {
   const parsed = readMarkdown(source);
   if (parsed.status === 'failed') return { source, result: parsed };
   const headingIds = blockId === null ? new Map<number, string>()
@@ -69,6 +80,47 @@ export function preparePreviewProse(source: string, context: PreviewReferenceCon
   return { prose: prepareProse(source, null, readMarkdown), referenceRepository };
 }
 
+function prepareSectionHeading(
+  plan: ReportBlockSectionPlan | undefined,
+  readMarkdown: typeof parse,
+): PreparedSectionHeading | null {
+  if (plan === undefined || plan.sectionHeadingId === null || plan.sectionHeadingMarkdown === null) {
+    return null;
+  }
+  const title = plan.sectionHeadingMarkdown.slice(2);
+  const parsed = readMarkdown(plan.sectionHeadingMarkdown);
+  if (parsed.status === 'failed') {
+    return { id: plan.sectionHeadingId, title, prose: { source: plan.sectionHeadingMarkdown, result: parsed } };
+  }
+  const headingOffset = parsed.value.children[0]?.position.start.offset ?? 0;
+  const hasVisibleLabel = visibleSectionHeadingLabel(plan.sectionHeadingMarkdown, readMarkdown) !== null;
+  return {
+    id: plan.sectionHeadingId,
+    title,
+    prose: {
+      source: plan.sectionHeadingMarkdown,
+      result: {
+        status: 'ready',
+        ast: sanitizeAstPolicy(parsed.value, { rawHtml: 'drop' }),
+        headingIds: hasVisibleLabel ? new Map([[headingOffset, plan.sectionHeadingId]]) : new Map(),
+      },
+    },
+  };
+}
+
+function prepareMarkdownProse(source: string, readMarkdown: typeof parse): PreparedProse {
+  const parsed = readMarkdown(source);
+  if (parsed.status === 'failed') return { source, result: parsed };
+  const headingIds = new Map(extractOutline([{ context: undefined, ast: parsed.value }], {
+    maxDepth: FILE_VIEWER_MAX_DEPTH,
+    headingId: fileViewerHeadingIdPolicy,
+    textPolicy: 'non-empty-heading-label',
+    referenceText: 'visible',
+    traversal: 'recursive',
+  }).map(heading => [heading.position.start.offset ?? -1, heading.id]));
+  return { source, result: { status: 'ready', ast: sanitizeAstPolicy(parsed.value, { rawHtml: 'drop' }), headingIds } };
+}
+
 /** Report-local work sharing. Core continues to own parsing, excerpts, references and heading policy. */
 export function prepareReportDocument(report: TrackReport | null): PreparedReport {
   if (report === null) return { kind: 'empty', report, outline: [], referenceRepository: null };
@@ -79,11 +131,25 @@ export function prepareReportDocument(report: TrackReport | null): PreparedRepor
     const prose = prepareProse(report.body || report.summary, null, readMarkdown);
     return { kind: 'legacy', report, outline, referenceRepository, prose, outlineOnly: headingsOnly(prose) };
   }
-  const blocks: PreparedReportBlock[] = report.blocks.map(block => block.kind === 'prose'
-    ? { block, prose: prepareProse(block.payload.markdown, block.id, readMarkdown) }
-    : { block, prose: null });
+  const sectionPlan = resolveReportSectionPlan(report.blocks);
+  const blocks: PreparedReportBlock[] = report.blocks.map((block, index) => {
+    const sectionHeading = prepareSectionHeading(sectionPlan[index], readMarkdown);
+    return block.kind === 'prose'
+      ? { block, sectionHeading, prose: prepareProse(block.payload.markdown, block.id, readMarkdown) }
+      : { block, sectionHeading, prose: null };
+  });
   return { kind: 'blocks', report, outline, referenceRepository, blocks,
-    outlineOnly: blocks.every(slot => slot.prose !== null && headingsOnly(slot.prose)) };
+    outlineOnly: blocks.every((slot) => slot.block.sectionH1 === undefined && slot.prose !== null && headingsOnly(slot.prose)) };
+}
+
+/** Standalone workspace Markdown preview: shares parsing across references, outline, and heading anchors. */
+export function prepareMarkdownDocument(report: TrackReport): PreparedReport {
+  const readMarkdown = sharedMarkdownReader();
+  const source = report.body || report.summary;
+  const referenceRepository = reportDocumentReferenceRepository(report, readMarkdown);
+  const outline = deriveMarkdownOutline(source, readMarkdown);
+  const prose = prepareMarkdownProse(source, readMarkdown);
+  return { kind: 'legacy', report, outline, referenceRepository, prose, outlineOnly: false };
 }
 
 export type ReportPreparationPort = (report: TrackReport | null, signal: AbortSignal) => PreparedReport | Promise<PreparedReport>;

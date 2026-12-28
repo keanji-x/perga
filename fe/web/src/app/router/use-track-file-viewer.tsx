@@ -14,7 +14,10 @@ import { FileLayoutNav } from '../../features/files/layout-nav/public.tsx';
 import { QuickOpen } from '../../features/files/quick-open/public.tsx';
 import { RecentFiles } from '../../features/files/recent-files/public.tsx';
 import { WorkspaceFileOverlay } from '../../features/files/viewer/public.tsx';
+import { revealReportAnchor } from '../../features/report/anchor/public.ts';
+import { prepareMarkdownDocument } from '../../features/report/document/preparation.ts';
 import { ReportDocument, type ReportDocumentProps } from '../../features/report/document/public.tsx';
+import { ReportOutline } from '../../features/report/outline/public.tsx';
 import type { TrackPageProps } from '../../features/track/page/public.tsx';
 import type { WorkspaceFileViewProps } from '../../systems/fs-viewers/public.tsx';
 import { modalIsOpen } from '../../ui/layer/public.tsx';
@@ -99,11 +102,18 @@ type MarkdownContent = Parameters<NonNullable<WorkspaceFileViewProps['renderMark
 export function WorkspaceMarkdownDocument({ text, basePath, highlightLines, filePath, onQuoteSelection, linkFeedback, ...props }: MarkdownContent & MarkdownOptions & Pick<ReportDocumentProps, 'fileRoot' | 'onOpenFileLink'> & Readonly<{
   filePath?: string;
 }>) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const report = useMemo(() => ({ summary: '', body: text, blocks: null }), [text]);
-  return <>{linkFeedback}<ReportDocument {...props} report={report} empty={null} fileBasePath={basePath} highlightLines={highlightLines}
+  const preparation = useMemo(() => prepareMarkdownDocument(report), [report]);
+  const selectAnchor = useCallback((anchorId: string) => {
+    revealReportAnchor(anchorId, containerRef.current ?? document, 'smooth');
+  }, []);
+  return <div ref={containerRef}>{linkFeedback}<ReportDocument {...props} report={report} preparation={preparation}
+    rail={<ReportOutline items={preparation.outline} onSelect={selectAnchor} />}
+    empty={null} fileBasePath={basePath} highlightLines={highlightLines}
     onQuoteSelection={onQuoteSelection === undefined || filePath === undefined ? undefined : (quoted) => {
       onQuoteSelection({ kind: 'file', path: filePath, ...(quoted.quote !== undefined ? { quote: quoted.quote } : {}) });
-    }} /></>;
+    }} /></div>;
 }
 
 export function useTrackFileViewer({ trackId, fileRoot, alias, transport, unauthorized, recentFiles }: Readonly<{
