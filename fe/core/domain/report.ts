@@ -164,7 +164,7 @@ export function resolveReportSectionPlan(
   });
 }
 
-function visibleHeadingLabel(headingMarkdown: string, readMarkdown: typeof parse): string | null {
+export function visibleSectionHeadingLabel(headingMarkdown: string, readMarkdown: typeof parse = parse): string | null {
   const parsed = readMarkdown(headingMarkdown);
   if (parsed.status !== 'ready') return null;
   const [heading] = extractOutline([{ context: undefined, ast: parsed.value }], {
@@ -258,7 +258,7 @@ export function deriveReportOutline(blocks: readonly ReportBlock[] | null, readM
   for (const [blockIndex, block] of blocks.entries()) {
     const plan = sectionPlan[blockIndex];
     if (plan?.sectionHeadingId != null && plan.sectionHeadingMarkdown !== null) {
-      const sectionLabel = visibleHeadingLabel(plan.sectionHeadingMarkdown, readMarkdown);
+      const sectionLabel = visibleSectionHeadingLabel(plan.sectionHeadingMarkdown, readMarkdown);
       if (sectionLabel !== null) {
         sectionNumber += 1;
         const children: ReportOutlineChild[] = [];

@@ -2,6 +2,7 @@ import type { ReportDocumentDto } from "../../../../../core/api/perga-v1.ts";
 import { reportDocumentReferenceRepository,reportReferenceRepository,type ReferenceRepository } from '../../../../../core/domain/report-references.ts';
 import {
   deriveMarkdownOutline, deriveReportOutline, readReportDocument, resolveReportSectionPlan,
+  visibleSectionHeadingLabel,
   type ReportBlock, type ReportBlockSectionPlan, type ReportOutlineItem, type TrackReport,
 } from '../../../../../core/domain/report.ts';
 import {
@@ -92,13 +93,7 @@ function prepareSectionHeading(
     return { id: plan.sectionHeadingId, title, prose: { source: plan.sectionHeadingMarkdown, result: parsed } };
   }
   const headingOffset = parsed.value.children[0]?.position.start.offset ?? 0;
-  const hasVisibleLabel = extractOutline([{ context: undefined, ast: parsed.value }], {
-    maxDepth: 1,
-    headingId: fileViewerHeadingIdPolicy,
-    textPolicy: 'non-empty-heading-label',
-    referenceText: 'visible',
-    traversal: 'recursive',
-  }).length > 0;
+  const hasVisibleLabel = visibleSectionHeadingLabel(plan.sectionHeadingMarkdown, readMarkdown) !== null;
   return {
     id: plan.sectionHeadingId,
     title,
