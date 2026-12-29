@@ -285,4 +285,62 @@ describe('disambiguateFilePaths', () => {
       { path: '', prefix: '', name: '' },
     ]);
   });
+
+  it('compacts long shared leading and trailing prefix text while preserving distinguishing tokens and uniqueness', () => {
+    expect(disambiguateFilePaths([
+      'runs/experiment-machine-learning-evaluation-3605/tracking.md',
+      'runs/experiment-machine-learning-evaluation-3606/tracking.md',
+    ])).toEqual([
+      { path: 'runs/experiment-machine-learning-evaluation-3605/tracking.md', prefix: '…3605/', name: 'tracking.md' },
+      { path: 'runs/experiment-machine-learning-evaluation-3606/tracking.md', prefix: '…3606/', name: 'tracking.md' },
+    ]);
+
+    expect(disambiguateFilePaths([
+      'runs/experiment-alpha-machine-learning-evaluation/tracking.md',
+      'runs/experiment-beta-machine-learning-evaluation/tracking.md',
+    ])).toEqual([
+      { path: 'runs/experiment-alpha-machine-learning-evaluation/tracking.md', prefix: '…alpha…/', name: 'tracking.md' },
+      { path: 'runs/experiment-beta-machine-learning-evaluation/tracking.md', prefix: '…beta…/', name: 'tracking.md' },
+    ]);
+
+    expect(disambiguateFilePaths([
+      'a/long-shared-directory-segment-name/tracking.md',
+      'b/long-shared-directory-segment-name/tracking.md',
+    ])).toEqual([
+      { path: 'a/long-shared-directory-segment-name/tracking.md', prefix: 'a/…/', name: 'tracking.md' },
+      { path: 'b/long-shared-directory-segment-name/tracking.md', prefix: 'b/…/', name: 'tracking.md' },
+    ]);
+
+    // Multi-way collision backoff: never collapse distinct groups onto identical compacted strings.
+    const multi = disambiguateFilePaths([
+      'team-a-experiment-evaluation-3605/tracking.md',
+      'team-a-experiment-evaluation-3606/tracking.md',
+      'team-a-archive-evaluation-3605/tracking.md',
+      'team-a-archive-evaluation-3606/tracking.md',
+    ]);
+    expect(new Set(multi.map((item) => item.prefix)).size).toBe(4);
+    expect(multi.map((item) => item.prefix)).toEqual([
+      '…experiment-evaluation-3605/',
+      '…experiment-evaluation-3606/',
+      '…archive-evaluation-3605/',
+      '…archive-evaluation-3606/',
+    ]);
+
+    // Preserve repeated-space differences and avoid splitting no-separator or Unicode strings poorly.
+    expect(disambiguateFilePaths([
+      'experiment-machine-learning-evaluation-run 1/tracking.md',
+      'experiment-machine-learning-evaluation-run  1/tracking.md',
+    ])).toEqual([
+      { path: 'experiment-machine-learning-evaluation-run 1/tracking.md', prefix: '…run 1/', name: 'tracking.md' },
+      { path: 'experiment-machine-learning-evaluation-run  1/tracking.md', prefix: '…run  1/', name: 'tracking.md' },
+    ]);
+
+    expect(disambiguateFilePaths([
+      'aaaaaaaaaaaaaaaaaaaaaaaaaa1/tracking.md',
+      'aaaaaaaaaaaaaaaaaaaaaaaaaa2/tracking.md',
+    ])).toEqual([
+      { path: 'aaaaaaaaaaaaaaaaaaaaaaaaaa1/tracking.md', prefix: '…aa1/', name: 'tracking.md' },
+      { path: 'aaaaaaaaaaaaaaaaaaaaaaaaaa2/tracking.md', prefix: '…aa2/', name: 'tracking.md' },
+    ]);
+  });
 });

@@ -351,6 +351,59 @@ it('distinguishes duplicate recent filenames with a single-line prefix in Relate
   expect(openFile).toHaveBeenCalledWith('runs/v3606/tracking.md');
 });
 
+it('keeps distinguishing prefixes, basenames, and repeated spaces visible in narrow Related panels', async () => {
+  await page.viewport(1000, 900);
+  const paths = [
+    'runs/experiment-machine-learning-evaluation-3605/tracking.md',
+    'runs/experiment-machine-learning-evaluation-3606/tracking.md',
+    'alpha-completely-different-experiment-directory/notes.md',
+    'beta-totally-unrelated-evaluation-directory/notes.md',
+    'run 1/log.md',
+    'run  1/log.md',
+  ];
+  renderPage({ recentFiles: <RecentFiles inline paths={paths} onOpen={vi.fn()} /> });
+  const panel = document.querySelector<HTMLElement>('[data-nc-desktop-panel]')!;
+  panel.style.width = '240px';
+  await page.getByRole('button', { name: 'Related', exact: true }).click();
+
+  for (const [path, expectedPrefix] of [
+    ['runs/experiment-machine-learning-evaluation-3605/tracking.md', '…3605'],
+    ['runs/experiment-machine-learning-evaluation-3606/tracking.md', '…3606'],
+  ] as const) {
+    const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
+    const disambiguated = row.children[1].firstElementChild!.firstElementChild!;
+    const [prefixEl, separatorEl, basenameEl] = [...disambiguated.children] as HTMLElement[];
+    expect(prefixEl.textContent).toBe(expectedPrefix);
+    expect(prefixEl.scrollWidth).toBeLessThanOrEqual(prefixEl.clientWidth);
+    expect(separatorEl.textContent).toBe('/');
+    expect(basenameEl.textContent).toBe('tracking.md');
+    expect(basenameEl.getBoundingClientRect().width).toBeGreaterThan(30);
+    expect(row.getBoundingClientRect().height).toBe(27);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  }
+
+  for (const path of [
+    'alpha-completely-different-experiment-directory/notes.md',
+    'beta-totally-unrelated-evaluation-directory/notes.md',
+  ]) {
+    const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
+    const disambiguated = row.children[1].firstElementChild!.firstElementChild!;
+    const [prefixEl, separatorEl, basenameEl] = [...disambiguated.children] as HTMLElement[];
+    expect(prefixEl.getBoundingClientRect().width).toBeGreaterThan(25);
+    expect(separatorEl.textContent).toBe('/');
+    expect(separatorEl.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(basenameEl.getBoundingClientRect().width).toBeGreaterThan(30);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  }
+
+  const singleSpacePrefix = document.querySelector<HTMLButtonElement>('button[aria-label="Open run 1/log.md"]')!
+    .children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
+  const doubleSpacePrefix = document.querySelector<HTMLButtonElement>('button[aria-label="Open run  1/log.md"]')!
+    .children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
+  expect(getComputedStyle(singleSpacePrefix).whiteSpace).toBe('pre');
+  expect(doubleSpacePrefix.getBoundingClientRect().width).toBeGreaterThan(singleSpacePrefix.getBoundingClientRect().width);
+});
+
 
 it('keeps Planner-managed execution folded without presenting worker failure as a user task', async () => {
   await page.viewport(1400, 900);

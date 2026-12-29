@@ -3,6 +3,8 @@ import { ContextItem } from '../../../ui/panel-card/context.tsx';
 import { PanelModule } from '../../../ui/panel-card/public.tsx';
 import styles from './recent-files.module.css';
 
+const SHORT_PREFIX_MAX_CHARS = 8;
+
 export function RecentFiles({ paths, onOpen, inline = false }: Readonly<{
   paths: readonly string[];
   inline?: boolean;
@@ -13,10 +15,14 @@ export function RecentFiles({ paths, onOpen, inline = false }: Readonly<{
   const list = (
       <ul className={`${styles.list} ${inline ? styles.context : ''}`} data-nc-recent-files="" aria-label={inline ? "Recently opened files" : undefined}>
         {items.map(({ path, prefix, name }) => {
-          const label = prefix === '' ? name : <>
-            <span className={styles.prefix}>{prefix}</span>
-            {name}
-          </>;
+          const hasTrailingSlash = prefix.endsWith('/');
+          const prefixBody = hasTrailingSlash ? prefix.slice(0, -1) : prefix;
+          const shortPrefix = Array.from(prefix).length <= SHORT_PREFIX_MAX_CHARS;
+          const label = prefix === '' ? name : <span className={styles.disambiguated}>
+            {prefixBody !== '' && <span className={`${styles.prefix} ${shortPrefix ? styles.prefixShort : ''}`}>{prefixBody}</span>}
+            {hasTrailingSlash && <span className={styles.separator}>/</span>}
+            <span className={styles.basename}>{name}</span>
+          </span>;
           return (
             <li key={path} className={styles.item}>
               {inline ? <ContextItem icon="file" label={label} companion={{ suffix: 'Recent' }} buttonProps={{ 'aria-label': `Open ${path}`,

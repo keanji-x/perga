@@ -43,7 +43,39 @@
     white-space: nowrap;
   }
 
+  .disambiguated {
+    display: flex;
+    align-items: baseline;
+    min-inline-size: 0;
+  }
+
+  .prefix,
+  .basename {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .prefix {
+    flex: 0 2 auto;
+    min-inline-size: min(6ch, 45%);
+    max-inline-size: min(16ch, 100%);
+    white-space: pre;
     color: var(--text-3);
+  }
+
+  .prefixShort {
+    flex: 0 0 auto;
+    min-inline-size: 0;
+  }
+
+  .separator {
+    flex: none;
+    color: var(--text-3);
+  }
+
+  .basename {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    white-space: nowrap;
   }
 }

@@ -61,4 +61,26 @@ describe('RecentFiles', () => {
     expect(screen.getByRole('button', { name: 'Open tracking.md' }).textContent).toBe('tracking.md');
     expect(screen.getByRole('button', { name: 'Open archive/tracking.md' }).textContent).toBe('archive/tracking.md');
   });
+
+  it('compacts long shared directory starts and keeps repeated-space prefixes distinct', () => {
+    render(
+      <RecentFiles
+        inline
+        paths={[
+          'runs/experiment-machine-learning-evaluation-3605/tracking.md',
+          'runs/experiment-machine-learning-evaluation-3606/tracking.md',
+          'run 1/notes.md',
+          'run  1/notes.md',
+        ]}
+        onOpen={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Open runs/experiment-machine-learning-evaluation-3605/tracking.md' }).textContent)
+      .toBe('…3605/tracking.mdRecent');
+    expect(screen.getByRole('button', { name: 'Open runs/experiment-machine-learning-evaluation-3606/tracking.md' }).textContent)
+      .toBe('…3606/tracking.mdRecent');
+    expect(document.querySelector('button[aria-label="Open run 1/notes.md"]')?.textContent).toBe('run 1/notes.mdRecent');
+    expect(document.querySelector('button[aria-label="Open run  1/notes.md"]')?.textContent).toBe('run  1/notes.mdRecent');
+  });
 });
