@@ -242,6 +242,9 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     Task<bool> ISessionMessageStore.DeliverSteerAsync(SessionMessage message, IReadOnlyList<SessionItemDto> items, CancellationToken ct) =>
         ((ISessionMessageStore)_sessionMessagesRepository).DeliverSteerAsync(message, items, ct);
 
+    Task<IReadOnlyDictionary<string, int>> ISessionMessageStore.CountQueuedBySessionAsync(string trackId, CancellationToken ct) =>
+        ((ISessionMessageStore)_sessionMessagesRepository).CountQueuedBySessionAsync(trackId, ct);
+
     Task<IReadOnlyList<SessionMessage>> ISessionMessageStore.ListQueueAsync(string sessionId, CancellationToken ct) =>
         ((ISessionMessageStore)_sessionMessagesRepository).ListQueueAsync(sessionId, ct);
 

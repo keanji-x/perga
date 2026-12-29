@@ -69,7 +69,7 @@ public partial interface IPergaKernel : IAsyncDisposable
         string? workspaceOptionId, string? query, int limit, CancellationToken ct = default);
     Task RetryWorkspaceAsync(string trackId, CancellationToken ct = default);
     Task<TrackAggregateSnapshot> GetTrackAggregateAsync(string trackId, CancellationToken ct = default);
-    Task<TrackStatusDto> GetTrackStatusAsync(string trackId, CancellationToken ct = default);
+    Task<TrackStatusDto> GetTrackStatusAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? caller = null);
     Task<string?> GetTrackLeadSessionIdAsync(string trackId, CancellationToken ct);
     Task<TrackDto> PatchTrackAsync(string trackId, PatchTrackRequest req, CancellationToken ct = default);
     Task<TrackDto> RenameTrackAsync(string trackId, string callerSessionId, string newTitle, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
@@ -107,7 +107,7 @@ public partial interface IPergaKernel : IAsyncDisposable
         CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
 
     // Tasks, Governance & Completion
-    Task<IReadOnlyList<TaskDto>> ListTasksAsync(string trackId, CancellationToken ct = default);
+    Task<IReadOnlyList<TaskDto>> ListTasksAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? caller = null);
     Task<TaskDto> CancelTaskAsync(string trackId, string? callerSessionId, string taskKeyOrId, string? reason = null, CancellationToken ct = default, InteropPrincipal.Session? authorization = null);
     Task<TaskDto> CompleteTaskDoneAsync(string trackId, string callerSessionId, JsonElement? workerResult = null, CancellationToken ct = default, WorkerCompletionOrigin? origin = null, FlowOutcome outcome = FlowOutcome.Ok, string? summary = null);
     Task<TaskDto> CompleteTaskFailAsync(string trackId, string callerSessionId, string reason, JsonElement? workerResult = null, CancellationToken ct = default, WorkerCompletionOrigin? origin = null);
@@ -922,8 +922,10 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     public Task<TrackAggregateSnapshot> GetTrackAggregateAsync(string trackId, CancellationToken ct = default) =>
         Actors.GetOrActivate(trackId).GetAggregateSnapshotAsync(ct);
 
-    public Task<TrackStatusDto> GetTrackStatusAsync(string trackId, CancellationToken ct = default) =>
-        Actors.GetOrActivate(trackId).GetStatusAsync(ct);
+    public Task<TrackStatusDto> GetTrackStatusAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? caller = null) =>
+        caller is not null && caller.TrackId != trackId
+            ? ObserveAsync(trackId, caller, (model, _) => model.StatusAsync(_timeProvider, ct), ct)
+            : Actors.GetOrActivate(trackId).GetStatusAsync(ct);
 
     public Task<TrackDto> PatchTrackAsync(string trackId, PatchTrackRequest req, CancellationToken ct = default) =>
         Actors.GetOrActivate(trackId).PatchTrackAsync(req, ct);
@@ -1167,8 +1169,10 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
 
     // ------------------- Tasks, Governance & Completion -------------------
 
-    public Task<IReadOnlyList<TaskDto>> ListTasksAsync(string trackId, CancellationToken ct = default) =>
-        Actors.GetOrActivate(trackId).ListTasksAsync(ct);
+    public Task<IReadOnlyList<TaskDto>> ListTasksAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? caller = null) =>
+        caller is not null && caller.TrackId != trackId
+            ? ObserveAsync(trackId, caller, (model, _) => Task.FromResult(model.ProjectTasks(model.Interpolator(Templates, _policyVm))), ct)
+            : Actors.GetOrActivate(trackId).ListTasksAsync(ct);
 
     public Task<TaskDto> CancelTaskAsync(
         string trackId,

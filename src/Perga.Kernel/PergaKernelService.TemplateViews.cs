@@ -16,7 +16,10 @@ public sealed partial class PergaKernelService
         Actors.GetOrActivate(trackId).SetTrackMountsAsync(mounts, caller, ct);
 
     public Task<FlowSnapshotDto> GetTrackFlowAsync(string trackId, CancellationToken ct = default, InteropPrincipal.Session? authorization = null) =>
-        Actors.GetOrActivate(trackId).GetFlowSnapshotAsync(ct, authorization);
+        authorization is not null && authorization.TrackId != trackId
+            ? ObserveAsync(trackId, authorization, (model, _) =>
+                model.FlowAsync(_options, model.Interpolator(Templates, _policyVm), ct), ct, flow: true)
+            : Actors.GetOrActivate(trackId).GetFlowSnapshotAsync(ct, authorization);
 
     public Task<FlowCommitResultDto> CommitTrackFlowAsync(
         string trackId,

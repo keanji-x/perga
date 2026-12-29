@@ -160,7 +160,9 @@ public sealed record SessionItemsPageDto(
     SessionCapabilitiesDto? Capabilities = null, IReadOnlyList<PendingInteractionDto>? PendingInteractions = null,
     AgentRuntimeStatusDto? RuntimeStatus = null, IReadOnlyList<AgentRuntimeTaskDto>? RuntimeTasks = null, bool AttachmentsSupported = false,
     IReadOnlyList<SessionTurnDto>? Turns = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] SessionMcpHealthDto? McpHealth = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] SessionMcpHealthDto? McpHealth = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? LastActivityAtMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastEventKind = null);
 
 public sealed record WorkerActivityEvent(long Sequence, string Kind, JsonElement Payload, long CreatedAtMs);
 
@@ -219,6 +221,9 @@ public sealed record HostListDirResultDto(
 public sealed record TrackOverlaysResponseDto(
     IReadOnlyList<TrackOverlayDto> Tracks);
 
+public sealed record TrackWorkspaceStatus(string Phase, string? FailureDetail);
+public sealed record ActiveWatchDto(string NodeId, string Kind, string? Detail, long? StartedAtMs, long? TimeoutAtMs);
+
 public sealed record TrackStatusDto(
     TrackDto Track,
     IReadOnlyList<AgentSessionDto> Sessions,
@@ -227,6 +232,19 @@ public sealed record TrackStatusDto(
     IReadOnlyList<TerminalDto> Terminals,
     int UnreadMailCount)
 {
+    public bool InMemory { get; init; }
+    public bool IsWorking => IsAgentWorking || IsFlowWorking;
+    public bool IsAgentWorking { get; init; }
+    public bool IsFlowWorking { get; init; }
+    public bool IsFlowWaiting { get; init; }
+    public bool HasBlockedSession { get; init; }
+    public bool WorkspaceFailed { get; init; }
+    public string State => TrackActivity.State(Track.ClosedAtMs, HasBlockedSession, WorkspaceFailed,
+        OpenAsks.Count, PendingApprovals.Count, IsWorking);
+    public TrackWorkspaceStatus? Workspace { get; init; }
+    public IReadOnlyList<ActiveWatchDto> ActiveWatches { get; init; } = [];
+    public IReadOnlyDictionary<string, SessionLivenessDto> Liveness { get; init; } = new Dictionary<string, SessionLivenessDto>();
+    internal long ObservedAtMs { get; init; }
     public IReadOnlyList<ApprovalDto> PendingApprovals { get; init; } = [];
 }
 

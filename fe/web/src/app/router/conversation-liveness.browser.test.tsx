@@ -197,6 +197,26 @@ it('opens a blocked conversation before Lead and keeps its red indicator after v
   view.client.clear();
 });
 
+it('shows quiet duration on a running tool and clears it when activity resumes', async () => {
+  await page.viewport(1280, 850);
+  let lastActivityAtMs = Date.now() - 65_000;
+  const turn = { ...sessionTurn('daily-planner'), startedAtMs: lastActivityAtMs - 5000 };
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+    if (request.path.includes('/daily-planner/items?')) return sessionReply({
+      ...sessionPage(view.sessions[0], [], turn), lastActivityAtMs,
+      runtimeStatus: { kind: 'running', phase: 'tool', toolName: 'shell' },
+    });
+    return undefined;
+  } });
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  await expect.element(page.getByText('Tool: shell')).toBeVisible();
+  await expect.element(page.getByText(/quiet 1m/)).toBeVisible();
+  lastActivityAtMs = Date.now();
+  await view.client.invalidateQueries();
+  await expect.element(page.getByText(/quiet 1m/)).not.toBeInTheDocument();
+  view.client.clear();
+});
+
 it('displays OAR runtime phase, active background tasks, and idle activity in the session header without blocking idle input', async () => {
   await page.viewport(1280, 850);
   let runtimeStatus: Record<string, unknown> = { kind: 'running', phase: 'tool', toolName: 'shell', toolCallId: 'call-1', writing: true };

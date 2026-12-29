@@ -443,6 +443,18 @@ public sealed partial class TrackFlowTests
         Assert.Empty(flow.Projection.Nodes);
         var archived = Assert.Single(flow.Projection.Archived);
         Assert.Equal(("quick-check", "ok", "all green"), (archived.Id, archived.Outcome, archived.OutcomeSummary));
+
+        var (_, observer) = await ctx.CreateDefaultTrackAsync();
+        var caller = await ctx.OpenMcpCallerAsync(observer.Track.LeadSessionId!);
+        foreach (var hot in new[] { true, false })
+        {
+            if (!hot) await ctx.Kernel.Actors.RemoveAndDisposeAsync(trackId);
+            var read = await ctx.Kernel.InvokeKernelMcpToolAsync(caller, "flow_read", TestJson.FromObject(new { trackId, format = "full" }));
+            Assert.Empty(read.GetProperty("spec").GetProperty("nodes").EnumerateArray());
+            Assert.Empty(read.GetProperty("projection").GetProperty("nodes").EnumerateArray());
+            Assert.Equal("quick-check", read.GetProperty("projection").GetProperty("archived")[0].GetProperty("id").GetString());
+            Assert.Equal(hot, ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
+        }
     }
 
     [Fact]
@@ -599,6 +611,17 @@ public sealed partial class TrackFlowTests
         Assert.False(overlay.IsWorking);
         Assert.True(overlay.IsFlowWaiting);
         Assert.True(ctx.Kernel.Actors.GetOrActivate(trackId).HasActiveWork);
+
+        var status = await ctx.Kernel.GetTrackStatusAsync(trackId);
+        var entry = Assert.Single((await ctx.Kernel.DiscoverTracksAsync(trackId, null, null, false)).Tracks);
+        Assert.Equal(("idle", false, false, false, true),
+            (status.State, status.IsWorking, status.IsAgentWorking, status.IsFlowWorking, status.IsFlowWaiting));
+        Assert.Equal(("idle", false, false, false, true),
+            (entry.State, entry.IsWorking, entry.IsAgentWorking, entry.IsFlowWorking, entry.IsFlowWaiting));
+        var watch = Assert.Single(status.ActiveWatches);
+        Assert.Equal("watch-deploy", watch.NodeId);
+        Assert.Equal("still rolling out", watch.Detail);
+        Assert.Equal(30_000, watch.TimeoutAtMs - watch.StartedAtMs);
 
         // Advance controllable clock by 5s -> second probe returns 0 -> watch settles Ok -> after-deploy runs!
         clock.Advance(TimeSpan.FromSeconds(5));

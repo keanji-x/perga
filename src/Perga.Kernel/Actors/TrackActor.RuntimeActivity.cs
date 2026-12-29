@@ -16,10 +16,29 @@ public sealed partial class TrackActor
         open.RuntimeActivity.McpHealth is { } health && !_mcpBridge.HasKernelMcpHandshake(sessionId, open.RuntimeBindingId)
             ? health : null;
 
+    private SessionLivenessDto ReadLivenessCore(AgentSessionDto session, int queued)
+    {
+        _scheduler.TryGetActive(session.Id, out var active);
+        var open = ReadOpenRuntimeCore(session);
+        var runtime = open?.RuntimeActivity;
+        var last = active?.Activity.LastEvent ?? runtime?.LastEvent ?? default;
+        return new(active?.TurnDto.Id, active?.TurnDto.StartedAtMs, last.AtMs, last.Kind,
+            runtime?.Status, open is null ? null : ReadMcpHealthCore(session.Id, open),
+            runtime?.Tasks.Values.Count(t => t.Ambient != true && t.Status is "running" or "pending" or "paused") ?? 0, queued);
+    }
+
+    private void RecordRuntimeEvent(string sessionId, LiveRuntimeActivity state, long now, string kind)
+    {
+        state.LastEvent = (now, kind);
+        if (_scheduler.TryGetActive(sessionId, out var active) && ReferenceEquals(state, active.RuntimeActivity))
+            active.Activity.RecordEvent(kind, now);
+    }
+
     private void SetMcpHealthCore(string sessionId, LiveRuntimeActivity state, SessionMcpHealthDto? health)
     {
         if (state.McpHealth == health) return;
         state.McpHealth = health;
+        RecordRuntimeEvent(sessionId, state, NowMs(), KernelEventKinds.SessionRuntimeStatus);
         PublishRuntimeStatus(sessionId, state.Status);
     }
 
@@ -67,6 +86,7 @@ public sealed partial class TrackActor
         if (state.Epoch != session.Epoch)
         {
             state.Status = null;
+            state.LastEvent = default;
             SetMcpHealthCore(session.Id, state, null);
             state.Tasks.Clear();
             state.EndedOrder.Clear();
@@ -105,6 +125,7 @@ public sealed partial class TrackActor
         var now = NowMs();
         if (observation is UnifiedAgentEvent.RuntimeExited)
         {
+            RecordRuntimeEvent(sessionId, state, now, KernelEventKinds.SessionRuntimeStatus);
             state.Exited = true;
             EndRuntimeBinding(sessionId, open);
             state.Status = null;
@@ -126,6 +147,7 @@ public sealed partial class TrackActor
         }
         if (observation is UnifiedAgentEvent.AgentStatusChanged changed)
         {
+            RecordRuntimeEvent(sessionId, state, now, KernelEventKinds.SessionRuntimeStatus);
             var status = changed.Status;
             if (status.IdleActivity is { } idle && state.Status?.IdleActivity?.LastEventAt != idle.LastEventAt)
                 state.LastIdleActivityTimestamp = _timeProvider.GetTimestamp();
@@ -149,6 +171,12 @@ public sealed partial class TrackActor
         if (observation is UnifiedAgentEvent.TextDelta or UnifiedAgentEvent.ThinkingDelta
             or UnifiedAgentEvent.ToolCallStarted or UnifiedAgentEvent.ToolCallCompleted)
         {
+            RecordRuntimeEvent(sessionId, state, now, observation switch
+            {
+                UnifiedAgentEvent.TextDelta => KernelEventKinds.SessionTextDelta,
+                UnifiedAgentEvent.ThinkingDelta => KernelEventKinds.SessionThinkingDelta,
+                _ => KernelEventKinds.SessionToolProgress
+            });
             // Starting turns have not entered the adapter yet, so this output precedes
             // their reply. After dispatch the stream can end before durable settlement.
             if (_scheduler.TryGetActive(sessionId, out var turn) && turn.PromptDispatchStarted)
@@ -165,6 +193,7 @@ public sealed partial class TrackActor
             _ => null
         };
         if (task is null) return;
+        state.LastEvent = (now, KernelEventKinds.SessionTaskProgress);
         state.Tasks.TryGetValue(task.TaskId, out var previous);
         var reopened = previous?.Status is "completed" or "failed" or "stopped" &&
             (observation is UnifiedAgentEvent.TaskStarted || task.Status is "running" or "pending" or "paused");

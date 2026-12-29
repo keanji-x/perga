@@ -39,7 +39,8 @@ public readonly record struct SessionTextSegment(long Sequence, int Length, int 
 public sealed record SessionActivityDto(string? TurnId, long Sequence, bool Reset, IReadOnlyList<WorkerActivityEvent> Events,
     string Text, bool Truncated, IReadOnlyList<SessionTextSegment>? TextSegments = null);
 public sealed record SessionSummaryDto(AgentSessionDto Session, string State, string? ReadonlyReason,
-    bool WorkerPaused, SessionTurnDto? LastTurn, int PendingInteractionCount, string? TaskId = null);
+    bool WorkerPaused, SessionTurnDto? LastTurn, int PendingInteractionCount, string? TaskId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SessionLivenessDto? Liveness = null);
 
 public sealed record SessionTaskBindingDto(TaskDto Task, string Phase, string? WaitingReason);
 public sealed record SessionCapabilitiesDto(IReadOnlyList<Perga.AgentKit.WorkerModelOption> Models,

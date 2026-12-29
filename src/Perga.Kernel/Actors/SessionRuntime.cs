@@ -23,6 +23,7 @@ internal sealed class LiveRuntimeActivity
     public ITimer? OutputTimer { get; set; }
     public long FirstOutputTimestamp { get; set; }
     public long LastOutputTimestamp { get; set; }
+    public (long? AtMs, string? Kind) LastEvent { get; set; }
     public long? LastIdleActivityTimestamp { get; set; }
     public bool Exited { get; set; }
     public AgentRuntimeStatusDto? Status { get; set; }

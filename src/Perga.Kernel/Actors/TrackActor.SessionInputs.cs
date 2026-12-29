@@ -256,17 +256,6 @@ public sealed partial class TrackActor
 
     private ISessionMessageStore Messages => _store.SessionMessages ?? throw new InvalidOperationException("Session message storage is unavailable.");
 
-    private async Task<(IReadOnlyList<QueuedSessionMessageDto> Queue, IReadOnlyList<string> Handoffs)> ReadMessageQueueCoreAsync(
-        string sessionId, CancellationToken ct)
-    {
-        if (_store.SessionMessages is null) return ([], []);
-        var messages = await Messages.ListQueueAsync(sessionId, ct).ConfigureAwait(false);
-        var queue = messages.Select(message => new QueuedSessionMessageDto(message.Id, message.Content, message.CreatedAtMs,
-            message.Delivery switch { "dispatching" => "steering", "unknown" => "unconfirmed", _ => "waiting" },
-            message.Attachments.Count == 0 ? null : message.Attachments.Select(image => image.ToDto(TrackId)).ToArray())).ToArray();
-        return (queue, await Messages.ListHandoffsAsync(sessionId, ct).ConfigureAwait(false));
-    }
-
     internal Task ResumeSchedulingAsync(CancellationToken ct = default) => EnqueueAsync(async _ =>
     {
         await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);

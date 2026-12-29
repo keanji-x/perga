@@ -50,11 +50,12 @@
 
 ### 原语 1：`List`（列出对话）
 - **HTTP**：`GET /api/v1/tracks/{trackId}/sessions?includeArchived=false&parentSessionId=...`
-- **MCP**：`perga_session_list`
-  - 入参：`{ "includeArchived"?: boolean, "parentSessionId"?: string }`
+- **MCP**：`session_list`
+  - 入参：`{ "trackId"?: string, "includeArchived"?: boolean, "parentSessionId"?: string }`
 - **Kernel**：`Task<IReadOnlyList<SessionSummaryDto>> ListSessionsAsync(string trackId, SessionListFilter filter, InteropPrincipal caller, CancellationToken ct)`
 - **返回**：`SessionSummaryDto[]`，包含 `session`（含 `id / role / title / parentSessionId / spawnDepth / boundTaskId / boundAttemptId / provider / model / reasoningEffort / permissionMode / epoch / configVersion / notifyParent / contextUsage / archivedAtMs`）、`state`、`readonlyReason`、`workerPaused`、`lastTurn`（`id / status / errorText / completedAtMs`）、`pendingInteractionCount`。
-- **权限**：`Human` 或同 Track 任意 `Session` 只读。
+- 可选的 `liveness` 包含当前轮次、开始时间、最近事件的时间与类型、运行状态、MCP 健康状况、后台任务数和排队消息数。HTTP 返回客观时间戳，`track_status` 还为进行中的轮次计算 `quietMs`。
+- 人类和未归档的活跃会话都可读取。MCP 省略 `trackId` 时读取当前 Track。跨 Track 观察禁止访问 `sys_memory`。同一规则也适用于 `track_status`、`task_list` 和仅限 Lead 的 `flow_read`。读取不会启动冷 Track、准备工作区或改写其他 Track 的 Flow 文件。
 
 ---
 
@@ -101,7 +102,7 @@
 
 ### 原语 3：`Read`（观察状态、错误、历史、实时进度与待决交互）
 - **HTTP**：`GET /api/v1/sessions/{sessionId}/items?afterId=0&beforeId=...&limit=100&latest=false&activityTurnId=...&afterSequence=...&waitMs=0`
-- **MCP**：`perga_session_read`
+- **MCP**：`session_read`
   - 入参：`{ "sessionId": string, "beforeId"?: integer, "afterId"?: integer, "limit"?: 1..100 (默认 20), "activityTurnId"?: string, "afterSequence"?: integer, "waitMs"?: 0..10000 }`
 - **Kernel**：`Task<SessionItemsPageDto> GetSessionItemsAsync(string sessionId, SessionReadQuery query, InteropPrincipal caller, CancellationToken ct)`
 - **返回（统一后的 `SessionItemsPageDto`）**：
@@ -114,6 +115,8 @@
     "workerPaused": false,
     "activeTurn": { /* SessionTurnDto | null */ },
     "lastTurn": { /* SessionTurnDto | null：含 status / errorText */ },
+    "lastActivityAtMs": 1794891200000,        // 可选，最近一次轮次或运行时事件
+    "lastEventKind": "session.text_delta",
     "unknownDetail": { /* SessionUnknownDetailDto | null：reason / detail / canReconnect / canResetContext / recovering / lastError */ },
     "items": [ /* SessionItemDto[] */ ],
     "hasMoreBefore": false,
@@ -162,7 +165,7 @@
   }
   ```
 - **长轮询语义**：当 `waitMs > 0` 且（提供 `activityTurnId + afterSequence` 或 `state` 未达稳态）时，在 `TrackActor` 邮箱外订阅 `EventHub`，收到目标会话的状态/进度/队列/交互变更事件立刻重读返回。
-- **权限**：`Human`、自身、父会话或同 Track Lead。
+- 读取权限同 List。跨 Track 按 `sessionId` 定位，返回历史正文和实时进度，所有待处理交互均为 `canRespond: false`，不清除父会话唤醒。冷 Track 直接从存储读取并忽略 `waitMs`。写入和控制仍受当前 Track 和会话所有权限制。
 
 ---
 

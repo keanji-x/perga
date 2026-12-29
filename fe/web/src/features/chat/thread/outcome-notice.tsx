@@ -42,9 +42,10 @@ function terminalStatusHeading(status: ConfirmedTurnStatus): string | null {
 }
 
 /** The current Turn line combines the server's lastTurn with live runtime phase and background task liveness. */
-export function CurrentStatusNotice({ lastTurn, runtimeStatus, runtimeTasks, messageActions = 'all', copyAction, regenerateAction, detailsExpanded, onDetailsExpandedChange, leading }: {
+export function CurrentStatusNotice({ lastTurn, lastActivityAtMs, runtimeStatus, runtimeTasks, messageActions = 'all', copyAction, regenerateAction, detailsExpanded, onDetailsExpandedChange, leading }: {
   leading?: import('react').ReactNode;
   lastTurn: SessionTurnDto | null;
+  lastActivityAtMs?: number | null;
   runtimeStatus?: SessionItemsPageDto['runtimeStatus'];
   runtimeTasks?: RuntimeTasksProp;
   messageActions?: 'all' | 'copy-only';
@@ -53,7 +54,8 @@ export function CurrentStatusNotice({ lastTurn, runtimeStatus, runtimeTasks, mes
   detailsExpanded?: boolean;
   onDetailsExpandedChange?: (expanded: boolean) => void;
 }) {
-  const elapsed = useRunningElapsedMs(lastTurn?.status === 'running' ? lastTurn.startedAtMs : null);
+  const startedAtMs = lastTurn?.status === 'running' ? lastTurn.startedAtMs : null;
+  const elapsed = useRunningElapsedMs(startedAtMs);
   const phaseLabel = runtimePhaseLabel(runtimeStatus);
   const runtimeRunning = runtimeStatus?.kind === 'running';
   const backgroundTasks = activeBackgroundTaskCount(runtimeTasks);
@@ -82,6 +84,10 @@ export function CurrentStatusNotice({ lastTurn, runtimeStatus, runtimeTasks, mes
   const heading = status === 'running' ? phaseLabel
     : terminal !== undefined ? terminalStatusHeading(terminal) : 'Turn outcome unconfirmed';
   const details: string[] = [];
+  if (startedAtMs != null && elapsed != null && lastActivityAtMs != null) {
+    const seconds = Math.floor((startedAtMs + elapsed - lastActivityAtMs) / 1000);
+    if (seconds >= 30) details.push(`quiet ${seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`}`);
+  }
   if (status !== 'running' && phaseLabel !== null) details.push(phaseLabel);
   if (backgroundTasks > 0) details.push(`${backgroundTasks} background tasks`);
   else if (status !== 'running' && hasIdleActivity) details.push('Recent background activity');

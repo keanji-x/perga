@@ -642,15 +642,14 @@ public sealed partial class MemoryIntegrationTests
             JsonSerializer.SerializeToElement(new { }), ct);
         var (_, sessionId) = await host.CreateTrackAsync();
         var reader = await kernel.OpenMcpCallerAsync(sessionId, ct);
-        var snapshot = await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, reader, KernelMcpToolNames.ReportRead,
-            JsonSerializer.SerializeToElement(new { trackId = binding.TrackId }), ct);
-        foreach (var response in new[] { report, snapshot })
-        {
-            Assert.False(response.TryGetProperty("computed", out _));
-            Assert.False(response.TryGetProperty("data", out _));
-            AssertOmitted(response);
-            Assert.DoesNotContain("\"sources\"", response.GetRawText());
-        }
+        var denied = await Assert.ThrowsAsync<KernelException>(() =>
+            KernelMcpDispatcher.ExecuteGuardedAsync(kernel, reader, KernelMcpToolNames.ReportRead,
+                JsonSerializer.SerializeToElement(new { trackId = binding.TrackId }), ct));
+        Assert.Equal(KernelErrorCode.Forbidden, denied.Code);
+        Assert.False(report.TryGetProperty("computed", out _));
+        Assert.False(report.TryGetProperty("data", out _));
+        AssertOmitted(report);
+        Assert.DoesNotContain("\"sources\"", report.GetRawText());
 
         var replaced = await SuccessfulCallAsync(host, lead, "put", new
         {

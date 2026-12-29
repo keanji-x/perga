@@ -48,6 +48,12 @@ public sealed partial class TrackActor
         if (session.Status != "unknown") return null;
         var supports = _runtimes.TryGetOpen(session.Id, out var handle)
             ? handle.Agent.SupportsSessionResume : EffectiveAgentRuntime.CanResumeSession(session.Provider);
+        return UnknownDetail(session, supports, !_taskCoordinator.IsSessionFrozenForDispatchCore(session), _scheduler.IsRecovering(session.Id));
+    }
+
+    private static SessionUnknownDetailDto? UnknownDetail(AgentSessionDto session, bool supports, bool recoverable, bool recovering)
+    {
+        if (session.Status != "unknown") return null;
         var reason = session.UnknownReason ?? "stream_lost";
         var detail = reason switch
         {
@@ -58,9 +64,8 @@ public sealed partial class TrackActor
             _ => "The provider stream ended without a confirmed outcome."
         };
         if (string.IsNullOrWhiteSpace(session.NativeThreadId)) detail += " No original provider session ID is available.";
-        var recoverable = !_taskCoordinator.IsSessionFrozenForDispatchCore(session);
         return new(reason, detail, recoverable && supports && !session.ReconnectInvalidated &&
-            !string.IsNullOrWhiteSpace(session.NativeThreadId), recoverable, _scheduler.IsRecovering(session.Id), session.UnknownLastError);
+            !string.IsNullOrWhiteSpace(session.NativeThreadId), recoverable, recovering, session.UnknownLastError);
     }
 
     private void RequireSessionDispatchAvailableCore(string sessionId)

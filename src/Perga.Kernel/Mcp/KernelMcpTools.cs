@@ -186,7 +186,7 @@ public static class KernelMcpCatalog
                 Schema("""{"type":"object","additionalProperties":false,"properties":{}}"""), localDestructive),
             new(KernelMcpToolNames.AreaList, "List Areas and their open and closed Track counts.",
                 Schema("""{"type":"object","additionalProperties":false,"properties":{}}"""), readOnlyLocal),
-            new(KernelMcpToolNames.TrackList, "List Tracks and their report summaries. Defaults to open Tracks in the current Area.",
+            new(KernelMcpToolNames.TrackList, "List Tracks with their activity state and report summaries. Defaults to open Tracks in the current Area.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
                   "area":{"type":"string","minLength":1,"description":"Area ID or exact Area name (case-insensitive). Use '*' for all Areas."},
@@ -250,6 +250,7 @@ public static class KernelMcpCatalog
                 "List active task summaries by default. Pass taskKey (a task key, task ID, or Flow node ID) for the active or latest archived result. Set includeArchived to include archived runs. Choose detail summary, result, or full.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
+                  "trackId":{"type":"string","minLength":1},
                   "taskKey":{"type":"string","minLength":1},
                   "includeArchived":{"type":"boolean","default":false},
                   "detail":{"type":"string","enum":["summary","result","full"]}
@@ -262,7 +263,7 @@ public static class KernelMcpCatalog
             new(KernelMcpToolNames.MailRead, "Read a specific mail by ID and mark it as read.",
                 Schema("""{"type":"object","required":["mailId"],"properties":{"mailId":{"type":"string"}}}"""), localIdempotentWrite),
             new(KernelMcpToolNames.TrackStatus, "Inspect track status, active sessions, active task summaries, archived counts, open asks, terminals, pending approvals, and unread mail count.",
-                Schema("""{"type":"object","properties":{}}"""), readOnlyLocal),
+                Schema("""{"type":"object","additionalProperties":false,"properties":{"trackId":{"type":"string","minLength":1}}}"""), readOnlyLocal),
             new(KernelMcpToolNames.ProviderList, "List providers, models, supported reasoning efforts, and permission modes for this Track. " +
                 "If permissionCatalogSource is dynamic and permissionModes is empty, the Track has no observed modes for that provider yet. Omit permissionMode to use its workspace default.",
                 Schema("""
@@ -281,6 +282,7 @@ public static class KernelMcpCatalog
             new(KernelMcpToolNames.FlowRead, "Read the current Flow revision and Host file path (Lead only). Use format 'summary' (default) for live status, 'spec' for editable JSON containing live nodes, or 'full' for both with prompts and gate output. Archived nodes are included by default in full only. Override with includeArchived.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
+                  "trackId":{"type":"string","minLength":1},
                   "format":{"type":"string","enum":["summary","spec","full"]},
                   "includeArchived":{"type":"boolean"}
                 }}
@@ -337,9 +339,10 @@ public static class KernelMcpCatalog
                 Schema("""{"type":"object","properties":{"outcome":{"enum":["ok","attention","blocked"],"description":"Domain-neutral business outcome. Defaults to 'ok'."},"summary":{"type":"string","description":"Concise settlement summary."},"result":{}}}"""), localWrite),
             new(KernelMcpToolNames.TaskFail, "Report failure for the bound task (contract subagent only).",
                 Schema("""{"type":"object","required":["reason"],"properties":{"reason":{"type":"string"},"result":{}}}"""), localWrite),
-            new(KernelMcpToolNames.SessionList, "List conversations in this Track.",
+            new(KernelMcpToolNames.SessionList, "List conversations in the requested Track (defaults to this Track).",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
+                  "trackId":{"type":"string","minLength":1},
                   "includeArchived":{"type":"boolean","description":"Set true to include archived conversations."},
                   "parentSessionId":{"type":"string","description":"Filter to direct children of this conversation."}
                 }}
@@ -474,6 +477,7 @@ public static class KernelMcpDispatcher
     {
         var authorization = new InteropPrincipal.Session(caller.TrackId, caller.SessionId, caller.IsLead, caller.BoundTaskId,
             0, caller.Token, caller.RuntimeBindingId) { AuthorizedPolicyGeneration = expectedPolicyGeneration };
+        string TargetTrack() => OptionalNonBlankStringArg(args, ["trackId"]) ?? caller.TrackId;
         switch (toolName)
         {
             case KernelMcpToolNames.AreaList:
@@ -578,7 +582,7 @@ public static class KernelMcpDispatcher
             {
                 RejectUnknownArgs(args, ToolSchema(toolName));
                 var query = KernelMcpReadProjections.ParseTaskListArgs(args);
-                var tasks = await kernel.ListTasksAsync(caller.TrackId, ct).ConfigureAwait(false);
+                var tasks = await kernel.ListTasksAsync(TargetTrack(), ct, authorization).ConfigureAwait(false);
                 return KernelMcpReadProjections.ProjectTasks(tasks, query);
             }
 
@@ -611,8 +615,10 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.TrackStatus:
             {
-                var status = await kernel.GetTrackStatusAsync(caller.TrackId, ct).ConfigureAwait(false);
-                return KernelMcpReadProjections.ProjectTrackStatus(status);
+                RejectUnknownArgs(args, ToolSchema(toolName));
+                var target = TargetTrack();
+                var status = await kernel.GetTrackStatusAsync(target, ct, authorization).ConfigureAwait(false);
+                return KernelMcpReadProjections.ProjectTrackStatus(status, compact: target != caller.TrackId);
             }
 
             case KernelMcpToolNames.ProviderList:
@@ -626,7 +632,7 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.SessionList:
             {
-                var sessions = await kernel.ListSessionsAsync(caller.TrackId,
+                var sessions = await kernel.ListSessionsAsync(TargetTrack(),
                     ParseToolArgs<SessionListFilter>(args, toolName), authorization, ct).ConfigureAwait(false);
                 return JsonHelpers.ToElement(KernelMcpReadProjections.SlimSessionList(sessions));
             }
@@ -716,7 +722,7 @@ public static class KernelMcpDispatcher
             {
                 RejectUnknownArgs(args, ToolSchema(toolName));
                 var (format, includeArchived) = KernelMcpReadProjections.ParseFlowReadArgs(args);
-                var snapshot = await kernel.GetTrackFlowAsync(caller.TrackId, ct, authorization).ConfigureAwait(false);
+                var snapshot = await kernel.GetTrackFlowAsync(TargetTrack(), ct, authorization).ConfigureAwait(false);
                 return KernelMcpReadProjections.ProjectFlow(snapshot, format, includeArchived);
             }
 

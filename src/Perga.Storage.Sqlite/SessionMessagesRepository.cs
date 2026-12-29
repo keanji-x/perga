@@ -128,12 +128,24 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
         await _sessionRepository.InsertSessionItemsAsync(conn, tx, trackId, items, ct, ordinal).ConfigureAwait(false);
     }
 
+    private const string Queued = "turn_id IS NULL AND kind IN ('queue', 'steer') AND delivery IN ('queued', 'dispatching', 'unknown')";
+
+    async Task<IReadOnlyDictionary<string, int>> ISessionMessageStore.CountQueuedBySessionAsync(string trackId, CancellationToken ct)
+    {
+        await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        var rows = await conn.QueryAsync<(string SessionId, int Count)>(new CommandDefinition($"""
+            SELECT session_id, COUNT(*) FROM session_messages
+            WHERE session_id IN (SELECT id FROM agent_sessions WHERE track_id = @TrackId) AND {Queued}
+            GROUP BY session_id;
+            """, new { TrackId = trackId }, cancellationToken: ct)).ConfigureAwait(false);
+        return rows.ToDictionary(row => row.SessionId, row => row.Count);
+    }
+
     async Task<IReadOnlyList<SessionMessage>> ISessionMessageStore.ListQueueAsync(string sessionId, CancellationToken ct)
     {
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
-        var rows = await conn.QueryAsync<MessageRow>(new CommandDefinition(MessageSelect + "\n" + """
-            WHERE session_id = @SessionId AND turn_id IS NULL
-              AND kind IN ('queue', 'steer') AND delivery IN ('queued', 'dispatching', 'unknown')
+        var rows = await conn.QueryAsync<MessageRow>(new CommandDefinition(MessageSelect + "\n" + $"""
+            WHERE session_id = @SessionId AND {Queued}
             ORDER BY ordinal;
             """, new { SessionId = sessionId }, cancellationToken: ct)).ConfigureAwait(false);
         return rows.Select(row => row.ToMessage()).ToArray();

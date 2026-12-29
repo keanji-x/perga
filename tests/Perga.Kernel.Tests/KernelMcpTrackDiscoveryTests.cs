@@ -94,6 +94,8 @@ public sealed class KernelMcpTrackDiscoveryTests
         Assert.Equal(caller.Track.UpdatedAtMs, currentEntry.GetProperty("updatedAtMs").GetInt64());
         Assert.Equal(JsonValueKind.Null, currentEntry.GetProperty("closedAtMs").ValueKind);
         var notes = defaultList.GetProperty("tracks")[1];
+        Assert.Equal("idle", notes.GetProperty("state").GetString());
+        Assert.False(notes.GetProperty("isWorking").GetBoolean());
         Assert.False(notes.GetProperty("isCurrent").GetBoolean());
         Assert.Equal("Needle summary", notes.GetProperty("reportSummary").GetString());
 
@@ -103,6 +105,7 @@ public sealed class KernelMcpTrackDiscoveryTests
         Assert.Equal(byId.GetRawText(), (await List("""{"area":"  rEsEaRcH  "}""")).GetRawText());
 
         var all = await List("""{"area":"*","includeClosed":true}""");
+        Assert.Equal("closed", all.GetProperty("tracks")[0].GetProperty("state").GetString());
         Assert.Equal("all", all.GetProperty("scope").GetString());
         Assert.False(all.TryGetProperty("area", out var area) && area.ValueKind != JsonValueKind.Null);
         Assert.Equal([closed.Track.Id, caller.Track.Id, open.Track.Id, peer.Track.Id], TrackIds(all));
@@ -158,6 +161,84 @@ public sealed class KernelMcpTrackDiscoveryTests
         var (_, caller) = await ctx.CreateDefaultTrackAsync();
         var error = await Assert.ThrowsAsync<KernelException>(() => Call(ctx, caller, tool, arguments));
         Assert.Equal(KernelErrorCode.InvalidArgument, error.Code);
+    }
+
+    [Theory]
+    [InlineData("task_list")]
+    [InlineData("flow_read")]
+    public async Task ColdInspectionPreservesCommittedWorkWithDamagedTemplate(string tool)
+    {
+        await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
+        var (area, caller) = await ctx.CreateDefaultTrackAsync();
+        var trackId = (await CreateTrackAsync(ctx, area, "Peer")).Track.Id;
+        await FlowFixture.AddAsync(ctx.Kernel, trackId, new FlowNodeSpecDto("later", new("run", Cmd: "echo saved"),
+            When: new(At: "2099-01-01T00:00:00Z")));
+        await EvictAsync(ctx, trackId);
+        var saved = (await ctx.Store.LoadTrackAggregateAsync(trackId, default))!;
+        ctx.Store.SeedDirectAggregate(saved.Track, saved.Report, saved.Tasks, saved.Sessions, templateSnapshot: "export default {");
+
+        var result = await Call(ctx, caller, tool, JsonSerializer.Serialize(new { trackId }));
+        if (tool == "task_list") Assert.Equal("later", result[0].GetProperty("taskKey").GetString());
+        else Assert.Equal("echo saved", result.GetProperty("projection").GetProperty("nodes")[0].GetProperty("cmd").GetString());
+        Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
+    }
+
+    [Fact]
+    public async Task ColdInspectionReturnsSavedWorkspaceFailureAndNeverMaterializesFlow()
+    {
+        await using var ctx = new KernelTestContext();
+        var (area, caller) = await ctx.CreateDefaultTrackAsync();
+        var peer = await CreateTrackAsync(ctx, area, "Peer");
+        var trackId = peer.Track.Id;
+        var session = Assert.Single(peer.Sessions);
+        var path = (await ctx.Kernel.GetTrackFlowAsync(trackId)).FilePath!;
+        await EvictAsync(ctx, trackId);
+        File.Delete(path);
+        await ctx.Store.UpsertSessionAsync(session with { Status = "unknown", UnknownReason = "host_restarted" }, null, default);
+        await ctx.Store.SaveWorkspacePreparationAsync(trackId,
+            new(new Perga.VcsKit.WorkspaceProvisionRequest(trackId, "source", "target", []), null,
+                WorkspacePreparationPhase.Failed, FailureDetail: "Mount failed"), null, null, default);
+        var args = JsonSerializer.Serialize(new { trackId });
+        var status = await Call(ctx, caller, KernelMcpToolNames.TrackStatus, args);
+        Assert.False(status.GetProperty("inMemory").GetBoolean());
+        Assert.Equal("blocked", status.GetProperty("state").GetString());
+        Assert.True(status.GetProperty("workspaceFailed").GetBoolean());
+        Assert.True(status.GetProperty("hasBlockedSession").GetBoolean());
+        Assert.Equal("failed", status.GetProperty("workspace").GetProperty("phase").GetString());
+        Assert.Equal("Mount failed", status.GetProperty("workspace").GetProperty("failureDetail").GetString());
+        var page = await Call(ctx, caller, KernelMcpToolNames.SessionRead,
+            JsonSerializer.Serialize(new { sessionId = session.Id, waitMs = 10_000 })).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("host_restarted", page.GetProperty("unknownDetail").GetProperty("reason").GetString());
+        Assert.Single((await Call(ctx, caller, KernelMcpToolNames.SessionList, args)).EnumerateArray());
+        Assert.Empty((await Call(ctx, caller, KernelMcpToolNames.TaskList, args)).EnumerateArray());
+        Assert.Equal(0, (await Call(ctx, caller, KernelMcpToolNames.FlowRead, args)).GetProperty("flowRev").GetInt32());
+        Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
+        ctx.Kernel.Actors.GetOrActivate(trackId);
+        var entry = (await Call(ctx, caller, KernelMcpToolNames.TrackList, "{}")).GetProperty("tracks")
+            .EnumerateArray().Single(t => t.GetProperty("id").GetString() == trackId);
+        Assert.Equal("blocked", entry.GetProperty("state").GetString());
+        Assert.Equal("Mount failed", entry.GetProperty("previewText").GetString());
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task MemoryTrackCannotBeInspectedFromAnotherTrack()
+    {
+        await using var ctx = new KernelTestContext();
+        ctx.DriverRegistry.Register(new SpyWorkspaceDriver(Perga.VcsKit.VcsWorkspaceDriver.Id));
+        var (area, caller) = await ctx.CreateDefaultTrackAsync();
+        var memory = await ctx.Kernel.GetOrEnsureMemoryTrackAsync(area.Id);
+        var trackId = memory.TrackId;
+        var sessionId = (await ctx.Store.GetTrackAsync(trackId, default))!.LeadSessionId;
+        await EvictAsync(ctx, trackId);
+        Assert.DoesNotContain(trackId, TrackIds(await Call(ctx, caller, KernelMcpToolNames.TrackList, """{"area":"*"}""")));
+        foreach (var tool in new[] { "track_status", "session_list", "session_read", "task_list", "flow_read", "report_read" })
+        {
+            var args = tool == "session_read" ? JsonSerializer.Serialize(new { sessionId }) : JsonSerializer.Serialize(new { trackId });
+            var error = await Assert.ThrowsAsync<KernelException>(() => Call(ctx, caller, tool, args));
+            Assert.Equal(KernelErrorCode.Forbidden, error.Code);
+        }
+        Assert.False(ctx.Kernel.Actors.IsTrackActiveInMemory(trackId));
     }
 
     private static Task<JsonElement> Call(KernelTestContext ctx, TrackAggregateSnapshot caller, string tool, string args) =>

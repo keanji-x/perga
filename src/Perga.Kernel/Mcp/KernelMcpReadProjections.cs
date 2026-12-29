@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Perga.Contracts;
 using Perga.Kernel.Events;
 using Perga.Kernel.Flow;
@@ -9,11 +10,19 @@ namespace Perga.Kernel.Mcp;
 
 internal static class KernelMcpReadProjections
 {
-    internal static JsonElement ProjectTrackStatus(TrackStatusDto status) => JsonHelpers.ToElement(new
+    internal static JsonElement ProjectTrackStatus(TrackStatusDto status, bool compact = false) => JsonHelpers.ToElement(new
     {
-        status.Track,
+        Track = compact ? (object)new JsonObject
+        {
+            ["id"] = status.Track.Id, ["areaId"] = status.Track.AreaId, ["title"] = status.Track.Title,
+            ["closedAtMs"] = status.Track.ClosedAtMs, ["updatedAtMs"] = status.Track.UpdatedAtMs,
+            ["originTrackId"] = status.Track.OriginTrackId
+        } : status.Track,
+        status.State, status.IsWorking, status.IsAgentWorking, status.IsFlowWorking, status.IsFlowWaiting,
+        status.HasBlockedSession, status.WorkspaceFailed,
+        status.InMemory, status.Workspace, status.ActiveWatches,
         Sessions = status.Sessions.Where(session => session.ArchivedAtMs is null)
-            .Select(session => session with { SystemPrompt = null }),
+            .Select(session => ProjectSession(session, status)),
         Tasks = status.Tasks.Where(task => task.ArchivedAtMs is null)
             .Select(task => ProjectTask(task, includeResult: false)),
         status.OpenAsks,
@@ -23,6 +32,19 @@ internal static class KernelMcpReadProjections
         ArchivedSessionCount = status.Sessions.Count(session => session.ArchivedAtMs is not null),
         ArchivedTaskCount = status.Tasks.Count(task => task.ArchivedAtMs is not null)
     });
+
+    private static JsonNode ProjectSession(AgentSessionDto session, TrackStatusDto status)
+    {
+        var result = JsonSerializer.SerializeToNode(session with { SystemPrompt = null }, JsonHelpers.SerializerOptions)!;
+        if (status.Liveness.TryGetValue(session.Id, out var live))
+        {
+            var liveness = JsonSerializer.SerializeToNode(live, JsonHelpers.SerializerOptions)!;
+            if (live.ActiveTurnId is not null && live.LastActivityAtMs is { } last)
+                liveness["quietMs"] = Math.Max(0, status.ObservedAtMs - last);
+            result["liveness"] = liveness;
+        }
+        return result;
+    }
 
     internal sealed record TaskListArgs(string? TaskKey, bool IncludeArchived, string Detail);
 

@@ -27,6 +27,9 @@ public sealed record TrackDiscoveryEntry(
     bool IsCurrent,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] long? ClosedAtMs,
     long UpdatedAtMs,
+    string State, bool IsWorking, bool IsAgentWorking, bool IsFlowWorking, bool IsFlowWaiting,
+    int OpenAskCount, int PendingApprovalCount,
+    bool HasBlockedSession, bool WorkspaceFailed, TrackOverlayPreviewKind? PreviewKind, string? PreviewText,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginTrackId = null);
 
 public sealed partial class PergaKernelService
@@ -53,6 +56,9 @@ public sealed partial class PergaKernelService
         var areas = selectedArea is null ? await _store.ListAreasAsync(ct, includeSystem: true).ConfigureAwait(false) : [selectedArea];
         var areasById = areas.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var summaries = await _store.GetReportSummariesAsync(tracks.Select(track => track.Id).ToArray(), ct).ConfigureAwait(false);
+        var stored = await _store.ListStoredTrackOverlaysAsync(includeClosed, ct).ConfigureAwait(false);
+        var overlays = (await MergeOverlaysAsync(stored.Where(s => selectedArea is null ||
+            s.Overlay.AreaId == selectedArea.Id).ToArray(), ct).ConfigureAwait(false)).Tracks.ToDictionary(o => o.TrackId);
         var entries = new List<TrackDiscoveryEntry>(tracks.Count);
         foreach (var track in tracks)
         {
@@ -68,8 +74,14 @@ public sealed partial class PergaKernelService
                 continue;
             }
 
+            if (!overlays.TryGetValue(track.Id, out var overlay)) continue;
+            var state = TrackActivity.State(track.ClosedAtMs, overlay.HasBlockedSession, overlay.WorkspaceFailed,
+                overlay.OpenAskCount, overlay.PendingApprovalCount, overlay.IsWorking);
             entries.Add(new TrackDiscoveryEntry(track.Id, track.Title, track.AreaId,
-                trackArea.Name, summary, track.Id == currentTrackId, track.ClosedAtMs, track.UpdatedAtMs, track.OriginTrackId));
+                trackArea.Name, summary, track.Id == currentTrackId, track.ClosedAtMs, track.UpdatedAtMs,
+                state, overlay.IsWorking, overlay.IsAgentWorking, overlay.IsFlowWorking, overlay.IsFlowWaiting,
+                overlay.OpenAskCount, overlay.PendingApprovalCount, overlay.HasBlockedSession,
+                overlay.WorkspaceFailed, overlay.PreviewKind, overlay.PreviewText, track.OriginTrackId));
         }
 
         return new TrackDiscoveryResult(scope,

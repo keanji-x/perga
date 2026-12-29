@@ -1039,10 +1039,13 @@ public sealed partial class TrackActor
             }
         }
 
-        public TaskDto? TryGetActiveOwningTaskCore(string sessionId)
+        public TaskDto? TryGetActiveOwningTaskCore(string sessionId) =>
+            FindOwner(_tasks, sessionId, _activeTasks.ContainsKey);
+
+        public static TaskDto? FindOwner(IEnumerable<TaskDto> tasks, string sessionId, Func<string, bool>? active = null)
         {
             TaskDto? pending = null;
-            foreach (var task in _tasks)
+            foreach (var task in tasks)
             {
                 if (!string.Equals(task.SessionId, sessionId, StringComparison.Ordinal) ||
                     (task.Kind == "flow_wake" && FlowConstants.IsFlowTask(task)))
@@ -1050,7 +1053,7 @@ public sealed partial class TrackActor
                     continue;
                 }
 
-                if (_activeTasks.ContainsKey(task.Id))
+                if (active?.Invoke(task.Id) == true)
                 {
                     return task;
                 }
@@ -1224,12 +1227,14 @@ public sealed partial class TrackActor
             }
         }
 
-        public TaskDto RequireTaskCore(string taskKeyOrId)
+        public TaskDto RequireTaskCore(string taskKeyOrId) => RequireTask(_tasks, actor.TrackId, taskKeyOrId);
+
+        public static TaskDto RequireTask(IReadOnlyList<TaskDto> tasks, string trackId, string taskKeyOrId)
         {
-            var task = _tasks.FirstOrDefault(t =>
+            var task = tasks.FirstOrDefault(t =>
                            string.Equals(t.TaskKey, taskKeyOrId, StringComparison.Ordinal) ||
                            string.Equals(t.Id, taskKeyOrId, StringComparison.Ordinal))
-                       ?? throw KernelException.NotFound($"Task '{taskKeyOrId}' not found on track '{actor.TrackId}'.");
+                       ?? throw KernelException.NotFound($"Task '{taskKeyOrId}' not found on track '{trackId}'.");
             return task;
         }
 

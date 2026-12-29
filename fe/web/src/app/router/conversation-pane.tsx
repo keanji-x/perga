@@ -875,7 +875,7 @@ export function useConversationPane(
                 renderMemoryMention={renderMemoryMention}
                 onOpenRef={openMessageRef}
                 turns={openTurns} lastSessionTurn={store.lastTurn} sessionTurns={store.sessionTurns}
-                runtimeStatus={store.runtimeStatus}
+                lastActivityAtMs={store.lastActivityAtMs} runtimeStatus={store.runtimeStatus}
                 runtimeTasks={store.runtimeTasks}
                 sending={store.sending}
                 submissionRequest={submission?.conversationId === open.id ? submission.request : 0}

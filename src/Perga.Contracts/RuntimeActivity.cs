@@ -8,6 +8,11 @@ public enum SessionMcpHealthStatus { Failed, Unconnected }
 public sealed record SessionMcpHealthDto(SessionMcpHealthStatus Status,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Error = null);
 
+public sealed record SessionLivenessDto(
+    string? ActiveTurnId, long? StartedAtMs, long? LastActivityAtMs, string? LastEventKind,
+    AgentRuntimeStatusDto? RuntimeStatus, SessionMcpHealthDto? McpHealth,
+    int RunningBackgroundTaskCount, int QueuedMessageCount);
+
 public sealed record AgentIdleActivityDto(long Since, long LastEventAt);
 public sealed record AgentTurnOutcomeDto(string Kind, string? Failure = null, string? Reason = null,
     int? Status = null, string? Credential = null, string? ResetsAt = null, string? RateLimitType = null,

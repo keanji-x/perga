@@ -6,7 +6,7 @@ import { sessionContextUsage } from '../domain/session-context-usage.js';
 import { trackTemplatesOperation } from '../domain/track.js';
 import { bootstrapOperation,whoamiOperation } from './auth.js';
 import openapi from './generated/openapi.json';
-import type { TrackDto as WireTrackDto } from './generated/wire.js';
+import type { AgentRuntimeStatusDto, TrackDto as WireTrackDto } from './generated/wire.js';
 import hostPayloads from './fixtures/unified-host-payloads.json';
 import { taskDtoSchema } from './perga-v1.js';
 
@@ -25,7 +25,7 @@ import { canSwitchSessionProvider, modelCatalogOperation, setPlannerModelOperati
 import { decodeEventFrame } from '../events/protocol.js';
 import { initialEventState,reduceEventFrame } from '../events/reducer.js';
 import { DEPLOYMENT_OWNER_USER_ID,loginOperation } from './auth.js';
-import { agentSessionDtoSchema, bootstrapDtoSchema, createSessionRequestSchema, decodePergaEventEnvelope, sessionCreationReceiptSchema, sessionItemsPageDtoSchema, MAX_ATTACHMENT_BYTES, messageAttachmentDtoSchema, multipartMessagePayloadSchema, trackAggregateSnapshotDtoSchema, trackDataPatchResultSchema, trackDtoSchema } from './perga-v1.js';
+import { agentSessionDtoSchema, bootstrapDtoSchema, createSessionRequestSchema, decodePergaEventEnvelope, sessionCreationReceiptSchema, sessionItemsPageDtoSchema, sessionSummarySchema, MAX_ATTACHMENT_BYTES, messageAttachmentDtoSchema, multipartMessagePayloadSchema, trackAggregateSnapshotDtoSchema, trackDataPatchResultSchema, trackDtoSchema } from './perga-v1.js';
 import { decodeWireEvent } from './schemas.js';
 
 
@@ -819,10 +819,45 @@ it('decodes task ownership and latest evidence from the C# task fixture', () => 
   expect(task).not.toHaveProperty('latestAttemptId');
 });
 
-it('matches published MCP health status and required nullable fields', () => {
+function publishedSessionSchema(name: 'SessionSummaryDto' | 'SessionItemsPageDto') {
   const definitions = JSON.parse(JSON.stringify(openapi.components.schemas)
     .replaceAll('#/components/schemas/', '#/$defs/')) as Record<string, z.core.JSONSchema.JSONSchema>;
-  const published = z.fromJSONSchema({ $defs: definitions, $ref: '#/$defs/SessionItemsPageDto' });
+  return z.fromJSONSchema({ $defs: definitions, $ref: '#/$defs/' + name });
+}
+
+it('matches published liveness timestamps and runtime counters on session reads and summaries', () => {
+  const runtimeStatus: AgentRuntimeStatusDto = {
+    kind: 'running', phase: 'tool', toolName: 'shell', toolCallId: null, writing: null, sinceSeq: null,
+    requestId: null, inputId: null, released: null, lastTurnOutcome: null, idleActivity: null,
+    pendingPrompt: null, stop: null, compaction: null,
+  };
+  const activity = { lastActivityAtMs: 1234, lastEventKind: 'session.runtime_status', runtimeStatus,
+    mcpHealth: { status: 'unconnected', error: null } };
+  const liveness = { ...activity, activeTurnId: 'turn', startedAtMs: 1230, runningBackgroundTaskCount: 1, queuedMessageCount: 2 };
+  const summary = { session: hostPayloads.page.session, state: 'running', workerPaused: false,
+    readonlyReason: null, pendingInteractionCount: 0, lastTurn: null, taskId: null, liveness };
+  const page = { ...hostPayloads.page, ...activity };
+  const invalid = [
+    { mcpHealth: undefined }, { lastActivityAtMs: 'now' }, { lastActivityAtMs: 12.5 },
+    { runtimeStatus: { ...runtimeStatus, sinceSeq: 1.5 } },
+    { runtimeStatus: { ...runtimeStatus, idleActivity: { since: 1.5, lastEventAt: 2 } } },
+    { runtimeStatus: { ...runtimeStatus, idleActivity: { since: 1, lastEventAt: 2.5 } } },
+    { runtimeStatus: { ...runtimeStatus, pendingPrompt: { inputId: 'i', sinceSeq: 1.5, requestId: null, stop: null } } },
+  ];
+  for (const schema of [sessionSummarySchema, publishedSessionSchema('SessionSummaryDto')]) {
+    expect(schema.parse(summary)).toMatchObject({ liveness });
+    for (const change of invalid)
+      expect(schema.safeParse({ ...summary, liveness: { ...liveness, ...change } }).success).toBe(false);
+  }
+  for (const schema of [sessionItemsPageDtoSchema, publishedSessionSchema('SessionItemsPageDto')]) {
+    expect(schema.parse(page)).toMatchObject(activity);
+    for (const change of invalid)
+      expect(schema.safeParse({ ...page, ...change }).success).toBe(false);
+  }
+});
+
+it('matches published MCP health status and required nullable fields', () => {
+  const published = publishedSessionSchema('SessionItemsPageDto');
   const { mcpHealth: healthy, ...page } = hostPayloads.page;
   expect(healthy).toBeNull();
   expect(openapi.components.schemas.SessionMcpHealthDto.properties.status.enum).toEqual(['failed', 'unconnected']);

@@ -83,7 +83,7 @@ public sealed partial class TrackActor
             JsonHelpers.ToElement(new { v = 1, text = Text.ToString(), sequence, messageId, phase = Phase }), now);
     }
 
-    private sealed class TurnActivity
+    private sealed class TurnActivity(long? startedAtMs)
     {
         private const int Capacity = 128;
         private const int PayloadLimit = 4096;
@@ -97,11 +97,26 @@ public sealed partial class TrackActor
         public long NextSequence { get { lock (_recent) return _sequence + 1; } }
         public TranscriptChunk? Pending { get; set; }
 
+        private (long? AtMs, string Kind) _last = (startedAtMs, "turn.started");
+
+        public (long? AtMs, string Kind) LastEvent { get { lock (_recent) return _last; } }
+
+        public void RecordEvent(string kind, long now)
+        {
+            lock (_recent) RecordEventLocked(kind, now);
+        }
+
+        private void RecordEventLocked(string kind, long now)
+        {
+            if (_last.AtMs is null || now >= _last.AtMs) _last = (now, kind);
+        }
+
         public long Append(string kind, JsonElement payload, long now)
         {
             var raw = kind == KernelEventKinds.SessionToolProgress ? null : payload.GetRawText();
             lock (_recent)
             {
+                RecordEventLocked(kind, now);
                 if (kind == KernelEventKinds.SessionTextDelta && payload.TryGetProperty("delta", out var delta))
                 {
                     var sequence = payload.GetProperty("segment").GetInt64();

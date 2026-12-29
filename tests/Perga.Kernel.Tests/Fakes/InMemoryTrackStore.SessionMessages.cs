@@ -295,6 +295,14 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
         return true;
     }
 
+    public Task<IReadOnlyDictionary<string, int>> CountQueuedBySessionAsync(string trackId, CancellationToken ct)
+    {
+        lock (_gate) return Task.FromResult<IReadOnlyDictionary<string, int>>(_messages.Values
+            .Where(m => _sessions[m.SessionId].TrackId == trackId && m.TurnId is null &&
+                m.Kind is "queue" or "steer" && m.Delivery is "queued" or "dispatching" or "unknown")
+            .GroupBy(m => m.SessionId).ToDictionary(g => g.Key, g => g.Count()));
+    }
+
     public Task<IReadOnlyList<SessionMessage>> ListQueueAsync(string sessionId, CancellationToken ct)
     {
         lock (_gate) return Task.FromResult<IReadOnlyList<SessionMessage>>(_messages.Values.Where(m => m.SessionId == sessionId && m.TurnId is null && m.Delivery is "queued" or "dispatching" or "unknown").ToArray());

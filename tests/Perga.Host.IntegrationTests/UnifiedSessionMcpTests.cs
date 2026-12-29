@@ -24,6 +24,53 @@ public sealed class UnifiedSessionMcpTests
     private static readonly InteropPrincipal Human = new InteropPrincipal.Human();
 
     [Fact]
+    public async Task CrossTrackInspectionReadsHistoryWithoutActivatingWritingOrPermittingCommands()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var (_, lead) = await host.CreateTrackAsync();
+        var token = (await kernel.OpenMcpCallerAsync(lead, ct)).Token;
+        var (trackId, sessionId) = await host.CreateTrackAsync();
+        await kernel.SendSessionMessageAsync(sessionId, new("Inspect this history", "history"), Human, ct);
+        await kernel.WaitForTrackIdleAsync(trackId, ct);
+        var path = (await kernel.GetTrackFlowAsync(trackId, ct)).FilePath!;
+        var actor = kernel.Actors.GetOrActivate(trackId);
+        var lastUsed = actor.LastActivityAtMs;
+        File.Delete(path);
+
+        foreach (var hot in new[] { true, false })
+        {
+            if (!hot) await kernel.Actors.RemoveAndDisposeAsync(trackId);
+            var status = await Success<JsonElement>(host, token, "track_status", new { trackId }, ct);
+            Assert.Equal(hot, status.GetProperty("inMemory").GetBoolean());
+            var track = status.GetProperty("track");
+            Assert.Equal(trackId, track.GetProperty("id").GetString());
+            Assert.Equal(["areaId", "closedAtMs", "id", "originTrackId", "title", "updatedAtMs"],
+                track.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+            var summary = Assert.Single(await Success<SessionSummaryDto[]>(host, token, "session_list", new { trackId }, ct));
+            Assert.Equal(sessionId, summary.Session.Id);
+            Assert.NotNull(summary.Liveness);
+            var page = await Success<SessionItemsPageDto>(host, token, "session_read", new { sessionId }, ct);
+            Assert.Contains(page.Items, item => item.Kind == "user" && item.Payload.GetRawText().Contains("Inspect this history"));
+            Assert.Empty(await Success<JsonElement[]>(host, token, "task_list", new { trackId }, ct));
+            var flow = await Success<JsonElement>(host, token, "flow_read", new { trackId, format = "spec" }, ct);
+            Assert.Equal(path, flow.GetProperty("flowPath").GetString());
+            Assert.False(File.Exists(path));
+            Assert.Equal(hot, kernel.Actors.IsTrackActiveInMemory(trackId));
+            if (hot) Assert.Equal(lastUsed, actor.LastActivityAtMs);
+        }
+
+        await Error(host, token, "session_send", new { sessionId, content = "hello", requestKey = "write" }, "forbidden", ct);
+        await Error(host, token, "session_control", new { sessionId, action = "reset_context" }, "forbidden", ct);
+        await Error(host, token, "session_update", new { sessionId, title = "changed" }, "forbidden", ct);
+        await Error(host, token, "session_respond", new { sessionId, interactionId = "ask", answers = new[] { "A" } }, "forbidden", ct);
+        await Error(host, token, "session_withdraw", new { sessionId, messageId = "queued" }, "forbidden", ct);
+        Assert.False(kernel.Actors.IsTrackActiveInMemory(trackId));
+    }
+
+    [Fact]
     public async Task SessionReadFiltersSqliteHistoryBeforeApplyingCursorsAndLimits()
     {
         await using var host = new PergaHostTestCluster();
@@ -84,6 +131,25 @@ public sealed class UnifiedSessionMcpTests
         var full = await WaitPage(kernel, sessionId,
             page => page.Activity?.Events.Any(evt => evt.Kind == KernelEventKinds.SessionToolProgress) == true, ct);
         var page = await Success<SessionItemsPageDto>(host, caller.Token, KernelMcpToolNames.SessionRead, new { sessionId }, ct);
+
+        var (_, observer) = await host.CreateTrackAsync();
+        var token = await StartCaller(host, kernel, observer, ct);
+        var cross = await Success<SessionItemsPageDto>(host, token, "session_read", new { sessionId }, ct);
+        Assert.Equal("Working", cross.Activity!.Text);
+        Assert.Equal(full.LastActivityAtMs, cross.LastActivityAtMs);
+        Assert.Equal(KernelEventKinds.SessionToolProgress, cross.LastEventKind);
+        var summaries = await host.AuthenticatedClient.GetFromJsonAsync<SessionSummaryDto[]>(
+            $"/api/v1/tracks/{trackId}/sessions", PergaJsonDefaults.ApiOptions, ct);
+        var live = Assert.Single(summaries!, s => s.Session.Id == sessionId).Liveness!;
+        Assert.Equal(cross.ActiveTurn!.Id, live.ActiveTurnId);
+        Assert.Equal(cross.LastActivityAtMs, live.LastActivityAtMs);
+        var tracks = await Success<TrackDiscoveryResult>(host, token, "track_list", new { area = "*" }, ct);
+        var entry = Assert.Single(tracks.Tracks, t => t.Id == trackId);
+        Assert.Equal(("working", false, true, false), (entry.State, entry.IsAgentWorking, entry.IsFlowWorking, entry.IsFlowWaiting));
+        var status = await Success<JsonElement>(host, token, "track_status", new { trackId }, ct);
+        Assert.False(status.GetProperty("isAgentWorking").GetBoolean());
+        Assert.True(status.GetProperty("isFlowWorking").GetBoolean());
+        Assert.False(status.GetProperty("isFlowWaiting").GetBoolean());
 
         Assert.NotEmpty(full.ActiveTurn!.Input.EnumerateObject());
         Assert.Empty(page.ActiveTurn!.Input.EnumerateObject());
@@ -199,6 +265,9 @@ public sealed class UnifiedSessionMcpTests
             new { sessionId = child.Session.Id, content = "busy", requestKey = "busy" }, "conflict", ct);
         var queued = await Success<SessionMessageReceipt>(host, parentToken, KernelMcpToolNames.SessionSend,
             new { sessionId = child.Session.Id, content = "queued", mode = "queue", requestKey = "queue" }, ct);
+        var status = await Success<JsonElement>(host, parentToken, "track_status", new { }, ct);
+        var queuedSession = status.GetProperty("sessions").EnumerateArray().Single(s => s.GetProperty("id").GetString() == child.Session.Id);
+        Assert.Equal(1, queuedSession.GetProperty("liveness").GetProperty("queuedMessageCount").GetInt32());
         await Success<JsonElement>(host, parentToken, KernelMcpToolNames.SessionWithdraw,
             new { sessionId = child.Session.Id, messageId = queued.MessageId }, ct);
         await Success<AgentSessionDto>(host, parentToken, KernelMcpToolNames.SessionControl,
@@ -674,6 +743,17 @@ public sealed class UnifiedSessionMcpTests
         var listing = CallToolAsync(host, "/mcp/kernel", token, KernelMcpToolNames.SessionCreate, new { title = "probe" }, ct);
         await WaitPage(kernel, child.Id, p => p.PendingInteractions?.Count == 1, ct);
         var approval = Assert.Single((await kernel.GetTrackStatusAsync(track.Id, ct)).PendingApprovals);
+        var (_, observer) = await host.CreateTrackAsync();
+        var observerToken = await StartCaller(host, kernel, observer, ct);
+        var observed = await Success<SessionItemsPageDto>(host, observerToken, "session_read", new { sessionId = child.Id }, ct);
+        Assert.False(Assert.Single(observed.PendingInteractions!).CanRespond);
+        var status = await Success<JsonElement>(host, observerToken, "track_status", new { trackId = track.Id }, ct);
+        Assert.Equal("waiting_input", status.GetProperty("state").GetString());
+        Assert.Equal(approval.Id, Assert.Single(status.GetProperty("pendingApprovals").EnumerateArray()).GetProperty("id").GetString());
+        var tracks = await Success<TrackDiscoveryResult>(host, observerToken, "track_list", new { area = "*" }, ct);
+        var entry = Assert.Single(tracks.Tracks, t => t.Id == track.Id);
+        Assert.Equal("waiting_input", entry.State);
+        Assert.Equal(1, entry.PendingApprovalCount);
         Assert.Equal("policy", approval.Source);
         Assert.Equal(KernelMcpToolNames.SessionCreate, approval.ToolName);
         Assert.Equal("probe", approval.Arguments!.Value.GetProperty("title").GetString());

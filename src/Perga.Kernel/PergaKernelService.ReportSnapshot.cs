@@ -17,6 +17,8 @@ public sealed partial class PergaKernelService
         var snapshot = await _store.LoadTrackAggregateAsync(trackId, ct).ConfigureAwait(false)
             ?? throw KernelException.NotFound($"Track '{trackId}' not found.");
         var track = snapshot.Track;
+        if (track.AreaId == MemoryTrackBinding.SystemAreaId)
+            throw KernelException.Forbidden("System Tracks are private.");
         var isMemory = track.TemplateId == MemoryTemplate.Id;
         var report = LegacyReportWidgets.Normalize(snapshot.Report, isMemory);
         if (sectionH1 is not null || blockIds is not null)
