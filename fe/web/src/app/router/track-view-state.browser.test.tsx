@@ -174,7 +174,7 @@ it('keeps recent files as typed entries within Related', async () => {
   await page.getByRole('button', { name: 'Related', exact: true }).click();
   const entry = page.getByRole('button', { name: 'Open README.md', exact: true });
   await expect.element(entry).toBeVisible();
-  expect(entry.element().textContent).toContain('Recent');
+  expect(entry.element().textContent).toBe('README.md');
   const icon = entry.element().querySelector('svg');
   expect(icon).not.toBeNull();
   expect(icon!.getAttribute('aria-hidden')).toBe('true');

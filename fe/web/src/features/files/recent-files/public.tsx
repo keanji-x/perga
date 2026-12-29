@@ -25,7 +25,7 @@ export function RecentFiles({ paths, onOpen, inline = false }: Readonly<{
           </span>;
           return (
             <li key={path} className={styles.item}>
-              {inline ? <ContextItem icon="file" label={label} companion={{ suffix: 'Recent' }} buttonProps={{ 'aria-label': `Open ${path}`,
+              {inline ? <ContextItem icon="file" label={label} companion={{}} buttonProps={{ 'aria-label': `Open ${path}`,
                 title: `Recently opened: ${path}`, onClick: () => onOpen(path) }} /> : <button
                 type="button"
                 className={styles.row}

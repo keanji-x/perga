@@ -304,16 +304,11 @@ it('keeps recent files readable in single-line related entries', async () => {
   });
   await page.getByRole('button', { name: 'Related', exact: true }).click();
   const file = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
-  for (const [row, relation] of [[file, 'Recent']] as const) {
-    const metadata = [...row.querySelectorAll('span')].find(span => span.textContent === relation)!;
-    expect(metadata).toBeDefined();
-    expect(metadata.getBoundingClientRect().height).toBe(16);
-    expect(row.getBoundingClientRect().height).toBe(27);
-    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-    const label = row.children[1].firstElementChild!;
-    expect(label.getBoundingClientRect().width).toBeGreaterThan(100);
-    expect(label.getBoundingClientRect().right).toBeLessThan(metadata.getBoundingClientRect().left);
-  }
+  expect(file.textContent).toBe('context-card-information-and-layout-notes.md');
+  expect(file.getBoundingClientRect().height).toBe(27);
+  expect(file.scrollWidth).toBeLessThanOrEqual(file.clientWidth);
+  const label = file.children[1].firstElementChild!;
+  expect(label.getBoundingClientRect().width).toBeGreaterThan(100);
   expect(file.querySelector('svg')!.classList.contains('lucide-file')).toBe(true);
   expect(file.getAttribute('title')).toContain(path);
   await userEvent.click(file); expect(openFile).toHaveBeenCalledWith(path);
@@ -341,11 +336,10 @@ it('distinguishes duplicate recent filenames with a single-line prefix in Relate
   for (const [path, text] of expected) {
     const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
     const name = row.children[1].firstElementChild!;
-    const suffix = [...row.querySelectorAll('span')].find(span => span.textContent === 'Recent')!;
+    expect(row.textContent).toBe(text);
     expect(name.textContent).toBe(text);
     expect(row.getBoundingClientRect().height).toBe(27);
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
-    expect(name.getBoundingClientRect().right).toBeLessThan(suffix.getBoundingClientRect().left);
   }
   await page.getByRole('button', { name: 'Open runs/v3606/tracking.md', exact: true }).click();
   expect(openFile).toHaveBeenCalledWith('runs/v3606/tracking.md');
