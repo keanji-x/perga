@@ -47,11 +47,11 @@ describe('RecentFiles', () => {
     const fourth = screen.getByRole('button', { name: 'Open docs/b/notes/research-notes.md' });
     const unique = screen.getByRole('button', { name: 'Open docs/15-raw-material-research-notes.md' });
 
-    expect(first.textContent).toBe('v3605/tracking.mdRecent');
-    expect(second.textContent).toBe('v3606/tracking.mdRecent');
-    expect(third.textContent).toBe('a/notes/research-notes.mdRecent');
-    expect(fourth.textContent).toBe('b/notes/research-notes.mdRecent');
-    expect(unique.textContent).toBe('15-raw-material-research-notes.mdRecent');
+    expect(first.textContent).toBe('v3605/tracking.md');
+    expect(second.textContent).toBe('v3606/tracking.md');
+    expect(third.textContent).toBe('a/notes/research-notes.md');
+    expect(fourth.textContent).toBe('b/notes/research-notes.md');
+    expect(unique.textContent).toBe('15-raw-material-research-notes.md');
 
     await userEvent.click(second);
     expect(onOpen).toHaveBeenCalledWith('runs/v3606/tracking.md');
@@ -77,12 +77,12 @@ describe('RecentFiles', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Open runs/experiment-machine-learning-evaluation-3605/tracking.md' }).textContent)
-      .toBe('…3605/tracking.mdRecent');
+      .toBe('…3605/tracking.md');
     expect(screen.getByRole('button', { name: 'Open runs/experiment-machine-learning-evaluation-3606/tracking.md' }).textContent)
-      .toBe('…3606/tracking.mdRecent');
+      .toBe('…3606/tracking.md');
     expect(screen.getByRole('button', { name: 'Open runs/20261229-181401/notes.md' }).textContent)
-      .toBe('…181401/notes.mdRecent');
+      .toBe('…181401/notes.md');
     expect(screen.getByRole('button', { name: 'Open runs/20261229-181402/notes.md' }).textContent)
-      .toBe('…181402/notes.mdRecent');
+      .toBe('…181402/notes.md');
   });
 });
