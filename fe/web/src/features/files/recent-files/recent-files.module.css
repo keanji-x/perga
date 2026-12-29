@@ -42,4 +42,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  .prefix {
+    color: var(--text-3);
+  }
 }

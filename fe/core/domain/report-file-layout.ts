@@ -31,6 +31,14 @@ export type FileNameTail = Readonly<{
   tail: string;
 }>;
 
+export type DisambiguatedFileLabel = Readonly<{
+  path: string;
+  /** Shortest distinguishing directory prefix ending with '/', or '' when the basename is unique or root-level. */
+  prefix: string;
+  /** Leaf filename (basename). */
+  name: string;
+}>;
+
 function stripTrailingSlashes(path: string): string {
   if (path === '/' || /^[A-Za-z]:\/$/.test(path)) return path;
   return path.replace(/\/+$/, '');
@@ -146,4 +154,100 @@ export function quickOpenQueryForDirectory(directory: string): string {
     return trailing;
   }
   return `./${trailing}`;
+}
+
+type ParsedDisambiguationPath = Readonly<{
+  path: string;
+  dirs: readonly string[];
+  name: string;
+  rawPrefix: string;
+}>;
+
+function splitPathForDisambiguation(path: string): ParsedDisambiguationPath {
+  if (path === '' || path === '/') return { path, dirs: [], name: path, rawPrefix: '' };
+  const lastSlash = path.lastIndexOf('/');
+  if (lastSlash < 0) return { path, dirs: [], name: path, rawPrefix: '' };
+  const name = path.slice(lastSlash + 1);
+  const rawPrefix = path.slice(0, lastSlash + 1);
+  const dirPart = path.slice(0, lastSlash);
+  const segments = dirPart.split('/').filter((segment) => segment !== '');
+  const dirs = path.startsWith('/') ? ['/', ...segments] : segments;
+  return { path, dirs, name, rawPrefix };
+}
+
+function formatDirectoryPrefix(dirs: readonly string[], depth: number): string {
+  if (depth <= 0 || dirs.length === 0) return '';
+  const slice = dirs.slice(-depth);
+  if (slice[0] === '/') {
+    return slice.length === 1 ? '/' : `/${slice.slice(1).join('/')}/`;
+  }
+  return `${slice.join('/')}/`;
+}
+
+/**
+ * Derive display labels for a list of file paths, keeping unique basenames bare and
+ * prepending the shortest distinguishing trailing directory prefix only when multiple
+ * distinct paths share a basename.
+ */
+export function disambiguateFilePaths(paths: readonly string[]): readonly DisambiguatedFileLabel[] {
+  if (paths.length === 0) return [];
+  const parsedByPath = new Map<string, ParsedDisambiguationPath>();
+  const byName = new Map<string, ParsedDisambiguationPath[]>();
+  for (const path of paths) {
+    if (parsedByPath.has(path)) continue;
+    const parsed = splitPathForDisambiguation(path);
+    parsedByPath.set(path, parsed);
+    const group = byName.get(parsed.name);
+    if (group === undefined) byName.set(parsed.name, [parsed]);
+    else group.push(parsed);
+  }
+
+  const prefixByPath = new Map<string, string>();
+  for (const group of byName.values()) {
+    if (group.length === 1) {
+      prefixByPath.set(group[0].path, '');
+      continue;
+    }
+    const depths = new Map<string, number>(group.map((item) => [item.path, 1]));
+    let buckets = new Map<string, ParsedDisambiguationPath[]>();
+    for (;;) {
+      buckets = new Map<string, ParsedDisambiguationPath[]>();
+      for (const item of group) {
+        const candidate = formatDirectoryPrefix(item.dirs, depths.get(item.path) ?? 1);
+        const bucket = buckets.get(candidate);
+        if (bucket === undefined) buckets.set(candidate, [item]);
+        else bucket.push(item);
+      }
+      let progressed = false;
+      for (const bucket of buckets.values()) {
+        if (bucket.length <= 1) continue;
+        for (const item of bucket) {
+          const current = depths.get(item.path) ?? 1;
+          if (current < item.dirs.length) {
+            depths.set(item.path, current + 1);
+            progressed = true;
+          }
+        }
+      }
+      if (!progressed) break;
+    }
+    for (const [prefix, bucket] of buckets) {
+      if (bucket.length === 1) {
+        prefixByPath.set(bucket[0].path, prefix);
+      } else {
+        for (const item of bucket) {
+          prefixByPath.set(item.path, item.rawPrefix);
+        }
+      }
+    }
+  }
+
+  return paths.map((path) => {
+    const parsed = parsedByPath.get(path) ?? splitPathForDisambiguation(path);
+    return {
+      path,
+      prefix: prefixByPath.get(path) ?? '',
+      name: parsed.name,
+    };
+  });
 }

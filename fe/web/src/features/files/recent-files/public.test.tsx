@@ -24,4 +24,41 @@ describe('RecentFiles', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open src/app/main.ts' }));
     expect(onOpen).toHaveBeenCalledWith('src/app/main.ts');
   });
+
+  it('shows the shortest distinguishing prefix for duplicate basenames in inline and panel lists', async () => {
+    const onOpen = vi.fn();
+    render(
+      <RecentFiles
+        inline
+        paths={[
+          'runs/v3605/tracking.md',
+          'runs/v3606/tracking.md',
+          'docs/a/notes/research-notes.md',
+          'docs/b/notes/research-notes.md',
+          'docs/15-raw-material-research-notes.md',
+        ]}
+        onOpen={onOpen}
+      />,
+    );
+
+    const first = screen.getByRole('button', { name: 'Open runs/v3605/tracking.md' });
+    const second = screen.getByRole('button', { name: 'Open runs/v3606/tracking.md' });
+    const third = screen.getByRole('button', { name: 'Open docs/a/notes/research-notes.md' });
+    const fourth = screen.getByRole('button', { name: 'Open docs/b/notes/research-notes.md' });
+    const unique = screen.getByRole('button', { name: 'Open docs/15-raw-material-research-notes.md' });
+
+    expect(first.textContent).toBe('v3605/tracking.mdRecent');
+    expect(second.textContent).toBe('v3606/tracking.mdRecent');
+    expect(third.textContent).toBe('a/notes/research-notes.mdRecent');
+    expect(fourth.textContent).toBe('b/notes/research-notes.mdRecent');
+    expect(unique.textContent).toBe('15-raw-material-research-notes.mdRecent');
+
+    await userEvent.click(second);
+    expect(onOpen).toHaveBeenCalledWith('runs/v3606/tracking.md');
+
+    cleanup();
+    render(<RecentFiles paths={['tracking.md', 'archive/tracking.md']} onOpen={onOpen} />);
+    expect(screen.getByRole('button', { name: 'Open tracking.md' }).textContent).toBe('tracking.md');
+    expect(screen.getByRole('button', { name: 'Open archive/tracking.md' }).textContent).toBe('archive/tracking.md');
+  });
 });

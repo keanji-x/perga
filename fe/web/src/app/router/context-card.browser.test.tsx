@@ -319,6 +319,38 @@ it('keeps recent files readable in single-line related entries', async () => {
   await userEvent.click(file); expect(openFile).toHaveBeenCalledWith(path);
 });
 
+it('distinguishes duplicate recent filenames with a single-line prefix in Related', async () => {
+  await page.viewport(1400, 900);
+  const paths = [
+    'runs/v3605/tracking.md',
+    'runs/v3606/tracking.md',
+    'docs/a/notes/research-notes.md',
+    'docs/b/notes/research-notes.md',
+    'docs/15-raw-material-research-notes.md',
+  ];
+  const openFile = vi.fn();
+  renderPage({ recentFiles: <RecentFiles inline paths={paths} onOpen={openFile} /> });
+  await page.getByRole('button', { name: 'Related', exact: true }).click();
+  const expected = [
+    ['runs/v3605/tracking.md', 'v3605/tracking.md'],
+    ['runs/v3606/tracking.md', 'v3606/tracking.md'],
+    ['docs/a/notes/research-notes.md', 'a/notes/research-notes.md'],
+    ['docs/b/notes/research-notes.md', 'b/notes/research-notes.md'],
+    ['docs/15-raw-material-research-notes.md', '15-raw-material-research-notes.md'],
+  ] as const;
+  for (const [path, text] of expected) {
+    const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
+    const name = row.children[1].firstElementChild!;
+    const suffix = [...row.querySelectorAll('span')].find(span => span.textContent === 'Recent')!;
+    expect(name.textContent).toBe(text);
+    expect(row.getBoundingClientRect().height).toBe(27);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    expect(name.getBoundingClientRect().right).toBeLessThan(suffix.getBoundingClientRect().left);
+  }
+  await page.getByRole('button', { name: 'Open runs/v3606/tracking.md', exact: true }).click();
+  expect(openFile).toHaveBeenCalledWith('runs/v3606/tracking.md');
+});
+
 
 it('keeps Planner-managed execution folded without presenting worker failure as a user task', async () => {
   await page.viewport(1400, 900);
