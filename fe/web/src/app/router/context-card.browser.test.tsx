@@ -319,6 +319,87 @@ it('keeps recent files readable in single-line related entries', async () => {
   await userEvent.click(file); expect(openFile).toHaveBeenCalledWith(path);
 });
 
+it('distinguishes duplicate recent filenames with a single-line prefix in Related', async () => {
+  await page.viewport(1400, 900);
+  const paths = [
+    'runs/v3605/tracking.md',
+    'runs/v3606/tracking.md',
+    'docs/a/notes/research-notes.md',
+    'docs/b/notes/research-notes.md',
+    'docs/15-raw-material-research-notes.md',
+  ];
+  const openFile = vi.fn();
+  renderPage({ recentFiles: <RecentFiles inline paths={paths} onOpen={openFile} /> });
+  await page.getByRole('button', { name: 'Related', exact: true }).click();
+  const expected = [
+    ['runs/v3605/tracking.md', 'v3605/tracking.md'],
+    ['runs/v3606/tracking.md', 'v3606/tracking.md'],
+    ['docs/a/notes/research-notes.md', 'a/notes/research-notes.md'],
+    ['docs/b/notes/research-notes.md', 'b/notes/research-notes.md'],
+    ['docs/15-raw-material-research-notes.md', '15-raw-material-research-notes.md'],
+  ] as const;
+  for (const [path, text] of expected) {
+    const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
+    const name = row.children[1].firstElementChild!;
+    const suffix = [...row.querySelectorAll('span')].find(span => span.textContent === 'Recent')!;
+    expect(name.textContent).toBe(text);
+    expect(row.getBoundingClientRect().height).toBe(27);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    expect(name.getBoundingClientRect().right).toBeLessThan(suffix.getBoundingClientRect().left);
+  }
+  await page.getByRole('button', { name: 'Open runs/v3606/tracking.md', exact: true }).click();
+  expect(openFile).toHaveBeenCalledWith('runs/v3606/tracking.md');
+});
+
+it('keeps distinguishing prefixes and basenames visible on single lines in a 240px Related panel', async () => {
+  await page.viewport(1000, 900);
+  const paths = [
+    'runs/experiment-machine-learning-evaluation-3605/tracking.md',
+    'runs/experiment-machine-learning-evaluation-3606/tracking.md',
+    'runs/20261229-181401/run.md',
+    'runs/20261229-181402/run.md',
+    'alpha-completely-different-experiment-directory/notes.md',
+    'beta-totally-unrelated-evaluation-directory/notes.md',
+  ];
+  renderPage({ recentFiles: <RecentFiles inline paths={paths} onOpen={vi.fn()} /> });
+  const aside = document.querySelector<HTMLElement>('[data-nc-panel]')!;
+  aside.parentElement!.style.setProperty('--panel-rest-span', '240px');
+  expect(aside.getBoundingClientRect().width).toBeCloseTo(240, 1);
+  await page.getByRole('button', { name: 'Related', exact: true }).click();
+
+  for (const [path, expectedPrefix, expectedName] of [
+    ['runs/experiment-machine-learning-evaluation-3605/tracking.md', '…3605', 'tracking.md'],
+    ['runs/experiment-machine-learning-evaluation-3606/tracking.md', '…3606', 'tracking.md'],
+    ['runs/20261229-181401/run.md', '…181401', 'run.md'],
+    ['runs/20261229-181402/run.md', '…181402', 'run.md'],
+  ] as const) {
+    const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
+    const disambiguated = row.children[1].firstElementChild!.firstElementChild!;
+    const [prefixEl, separatorEl, basenameEl] = [...disambiguated.children] as HTMLElement[];
+    expect(prefixEl.textContent).toBe(expectedPrefix);
+    expect(prefixEl.scrollWidth).toBeLessThanOrEqual(prefixEl.clientWidth);
+    expect(separatorEl.textContent).toBe('/');
+    expect(basenameEl.textContent).toBe(expectedName);
+    expect(basenameEl.getBoundingClientRect().width).toBeGreaterThan(24);
+    expect(row.getBoundingClientRect().height).toBe(27);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  }
+
+  for (const path of [
+    'alpha-completely-different-experiment-directory/notes.md',
+    'beta-totally-unrelated-evaluation-directory/notes.md',
+  ]) {
+    const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
+    const disambiguated = row.children[1].firstElementChild!.firstElementChild!;
+    const [prefixEl, separatorEl, basenameEl] = [...disambiguated.children] as HTMLElement[];
+    expect(prefixEl.getBoundingClientRect().width).toBeGreaterThan(25);
+    expect(separatorEl.textContent).toBe('/');
+    expect(separatorEl.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(basenameEl.getBoundingClientRect().width).toBeGreaterThan(30);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  }
+});
+
 
 it('keeps Planner-managed execution folded without presenting worker failure as a user task', async () => {
   await page.viewport(1400, 900);

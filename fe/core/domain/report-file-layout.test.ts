@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { quickOpenQuery } from './quick-open.js';
 import {
   collapseBreadcrumbSegments,
+  disambiguateFilePaths,
   normalizeWorkspaceDisplayPath,
   quickOpenQueryForDirectory,
   splitFileNameTail,
@@ -198,5 +199,116 @@ describe('quickOpenQueryForDirectory', () => {
         prefix: '',
       });
     }
+  });
+});
+
+describe('disambiguateFilePaths', () => {
+  it('omits prefixes when basenames are unique and preserves input order', () => {
+    expect(disambiguateFilePaths([])).toEqual([]);
+    expect(disambiguateFilePaths(['src/app/main.ts', 'README.md', '/var/log/server.log'])).toEqual([
+      { path: 'src/app/main.ts', prefix: '', name: 'main.ts' },
+      { path: 'README.md', prefix: '', name: 'README.md' },
+      { path: '/var/log/server.log', prefix: '', name: 'server.log' },
+    ]);
+  });
+
+  it('adds the shortest distinguishing directory prefix only for colliding basenames', () => {
+    expect(disambiguateFilePaths([
+      'runs/v3605/tracking.md',
+      'runs/v3606/tracking.md',
+      'docs/a/notes/research-notes.md',
+      'docs/b/notes/research-notes.md',
+      'docs/unique.md',
+    ])).toEqual([
+      { path: 'runs/v3605/tracking.md', prefix: 'v3605/', name: 'tracking.md' },
+      { path: 'runs/v3606/tracking.md', prefix: 'v3606/', name: 'tracking.md' },
+      { path: 'docs/a/notes/research-notes.md', prefix: 'a/notes/', name: 'research-notes.md' },
+      { path: 'docs/b/notes/research-notes.md', prefix: 'b/notes/', name: 'research-notes.md' },
+      { path: 'docs/unique.md', prefix: '', name: 'unique.md' },
+    ]);
+  });
+
+  it('refines only still-colliding entries within a multi-way basename group', () => {
+    expect(disambiguateFilePaths([
+      'docs/v1/tracking.md',
+      'docs/v2/tracking.md',
+      'archive/v2/tracking.md',
+    ])).toEqual([
+      { path: 'docs/v1/tracking.md', prefix: 'v1/', name: 'tracking.md' },
+      { path: 'docs/v2/tracking.md', prefix: 'docs/v2/', name: 'tracking.md' },
+      { path: 'archive/v2/tracking.md', prefix: 'archive/v2/', name: 'tracking.md' },
+    ]);
+  });
+
+  it('distinguishes root, relative, absolute, home-relative, drive-prefixed, and nested-suffix paths', () => {
+    expect(disambiguateFilePaths(['tracking.md', 'archive/tracking.md'])).toEqual([
+      { path: 'tracking.md', prefix: '', name: 'tracking.md' },
+      { path: 'archive/tracking.md', prefix: 'archive/', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['v2/tracking.md', 'docs/v2/tracking.md'])).toEqual([
+      { path: 'v2/tracking.md', prefix: 'v2/', name: 'tracking.md' },
+      { path: 'docs/v2/tracking.md', prefix: 'docs/v2/', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['/tracking.md', 'tracking.md'])).toEqual([
+      { path: '/tracking.md', prefix: '/', name: 'tracking.md' },
+      { path: 'tracking.md', prefix: '', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['/a/tracking.md', 'a/tracking.md'])).toEqual([
+      { path: '/a/tracking.md', prefix: '/a/', name: 'tracking.md' },
+      { path: 'a/tracking.md', prefix: 'a/', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['~/a/tracking.md', 'a/tracking.md'])).toEqual([
+      { path: '~/a/tracking.md', prefix: '~/a/', name: 'tracking.md' },
+      { path: 'a/tracking.md', prefix: 'a/', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['./tracking.md', 'tracking.md'])).toEqual([
+      { path: './tracking.md', prefix: './', name: 'tracking.md' },
+      { path: 'tracking.md', prefix: '', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['C:/a/tracking.md', 'D:/a/tracking.md'])).toEqual([
+      { path: 'C:/a/tracking.md', prefix: 'C:/a/', name: 'tracking.md' },
+      { path: 'D:/a/tracking.md', prefix: 'D:/a/', name: 'tracking.md' },
+    ]);
+  });
+
+  it('handles duplicate path strings, repeated slashes, and degenerate roots without looping', () => {
+    expect(disambiguateFilePaths(['a/tracking.md', 'a/tracking.md'])).toEqual([
+      { path: 'a/tracking.md', prefix: '', name: 'tracking.md' },
+      { path: 'a/tracking.md', prefix: '', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['a/tracking.md', 'a//tracking.md'])).toEqual([
+      { path: 'a/tracking.md', prefix: 'a/', name: 'tracking.md' },
+      { path: 'a//tracking.md', prefix: 'a//', name: 'tracking.md' },
+    ]);
+    expect(disambiguateFilePaths(['/', ''])).toEqual([
+      { path: '/', prefix: '', name: '/' },
+      { path: '', prefix: '', name: '' },
+    ]);
+  });
+
+  it('trims long shared leading prefix runs for timestamped and experiment sibling directories', () => {
+    expect(disambiguateFilePaths([
+      'runs/experiment-machine-learning-evaluation-3605/tracking.md',
+      'runs/experiment-machine-learning-evaluation-3606/tracking.md',
+    ])).toEqual([
+      { path: 'runs/experiment-machine-learning-evaluation-3605/tracking.md', prefix: '…3605/', name: 'tracking.md' },
+      { path: 'runs/experiment-machine-learning-evaluation-3606/tracking.md', prefix: '…3606/', name: 'tracking.md' },
+    ]);
+
+    expect(disambiguateFilePaths([
+      'runs/20261229-181401/tracking.md',
+      'runs/20261229-181402/tracking.md',
+    ])).toEqual([
+      { path: 'runs/20261229-181401/tracking.md', prefix: '…181401/', name: 'tracking.md' },
+      { path: 'runs/20261229-181402/tracking.md', prefix: '…181402/', name: 'tracking.md' },
+    ]);
+
+    expect(disambiguateFilePaths([
+      'aaaaaaaaaaaaaaaaaaaaaaaaaa1/tracking.md',
+      'aaaaaaaaaaaaaaaaaaaaaaaaaa2/tracking.md',
+    ])).toEqual([
+      { path: 'aaaaaaaaaaaaaaaaaaaaaaaaaa1/tracking.md', prefix: '…aa1/', name: 'tracking.md' },
+      { path: 'aaaaaaaaaaaaaaaaaaaaaaaaaa2/tracking.md', prefix: '…aa2/', name: 'tracking.md' },
+    ]);
   });
 });

@@ -31,6 +31,14 @@ export type FileNameTail = Readonly<{
   tail: string;
 }>;
 
+export type DisambiguatedFileLabel = Readonly<{
+  path: string;
+  /** Shortest distinguishing directory prefix ending with '/', or '' when the basename is unique or root-level. */
+  prefix: string;
+  /** Leaf filename (basename). */
+  name: string;
+}>;
+
 function stripTrailingSlashes(path: string): string {
   if (path === '/' || /^[A-Za-z]:\/$/.test(path)) return path;
   return path.replace(/\/+$/, '');
@@ -54,23 +62,38 @@ export function normalizeWorkspaceDisplayPath(path: string, fileRoot?: string): 
   return unprefixed;
 }
 
+type SplitPathSegments = Readonly<{
+  absolute: boolean;
+  literalDotPrefix: boolean;
+  fileName: string;
+  dirParts: readonly string[];
+}>;
+
+function splitPathSegments(path: string): SplitPathSegments {
+  const absolute = path.startsWith('/');
+  const literalDotPrefix = path.startsWith('./');
+  const trimmed = literalDotPrefix ? path.slice(2) : path;
+  const parts = trimmed.split('/').filter((part) => part !== '');
+  return {
+    absolute,
+    literalDotPrefix,
+    fileName: parts.at(-1) ?? path,
+    dirParts: parts.slice(0, -1),
+  };
+}
+
 /** Split a file path into ancestor directory segments and leaf filename. */
 export function splitWorkspaceRelativePath(path: string, fileRoot?: string): WorkspacePathParts {
   const normalizedPath = normalizeWorkspaceDisplayPath(path, fileRoot);
   if (normalizedPath === '') {
     return { normalizedPath: '', fileName: path, parentDir: '', directorySegments: [] };
   }
-  const absolute = normalizedPath.startsWith('/');
-  const literalPrefix = normalizedPath.startsWith('./');
-  const trimmed = literalPrefix ? normalizedPath.slice(2) : normalizedPath;
-  const parts = trimmed.split('/').filter((part) => part !== '');
-  const fileName = parts.at(-1) ?? normalizedPath;
-  const dirParts = parts.slice(0, -1);
+  const { absolute, literalDotPrefix, fileName, dirParts } = splitPathSegments(normalizedPath);
   const directorySegments: BreadcrumbSegment[] = [];
   let acc = '';
   for (const name of dirParts) {
     if (acc === '') {
-      acc = absolute ? `/${name}` : literalPrefix ? `./${name}` : name;
+      acc = absolute ? `/${name}` : literalDotPrefix ? `./${name}` : name;
     } else {
       acc = `${acc}/${name}`;
     }
@@ -146,4 +169,125 @@ export function quickOpenQueryForDirectory(directory: string): string {
     return trailing;
   }
   return `./${trailing}`;
+}
+
+type ParsedDisambiguationPath = Readonly<{
+  path: string;
+  dirs: readonly string[];
+  name: string;
+  rawPrefix: string;
+}>;
+
+function parseDisambiguationPath(path: string): ParsedDisambiguationPath {
+  if (path === '' || path === '/') return { path, dirs: [], name: path, rawPrefix: '' };
+  const lastSlash = path.lastIndexOf('/');
+  if (lastSlash < 0) return { path, dirs: [], name: path, rawPrefix: '' };
+  const { absolute, literalDotPrefix, fileName, dirParts } = splitPathSegments(path);
+  const dirs = absolute ? ['/', ...dirParts] : literalDotPrefix ? ['.', ...dirParts] : dirParts;
+  return { path, dirs, name: fileName, rawPrefix: path.slice(0, lastSlash + 1) };
+}
+
+function formatDirectoryPrefix(dirs: readonly string[], depth: number): string {
+  if (depth <= 0 || dirs.length === 0) return '';
+  const slice = dirs.slice(-depth);
+  return slice[0] === '/'
+    ? (slice.length === 1 ? '/' : `/${slice.slice(1).join('/')}/`)
+    : `${slice.join('/')}/`;
+}
+
+/**
+ * Trim a long shared leading run across a colliding group's prefixes (e.g.
+ * `20261229-181401/` vs `20261229-181402/` -> `…181401/` vs `…181402/`) so
+ * distinguishing suffixes stay visible in narrow rows.
+ */
+function trimSharedLeadingPrefix(prefixes: readonly string[]): readonly string[] {
+  const bodies = prefixes.map((prefix) => (prefix.endsWith('/') ? Array.from(prefix.slice(0, -1)) : []));
+  if (bodies.some((body) => body.length === 0)) return prefixes;
+  let shared = bodies[0].length;
+  for (let i = 1; i < bodies.length; i += 1) {
+    let k = 0;
+    const limit = Math.min(shared, bodies[i].length);
+    while (k < limit && bodies[0][k] === bodies[i][k]) k += 1;
+    shared = k;
+  }
+  if (shared < 6 || bodies.every((body) => body.length + 1 <= 10)) return prefixes;
+  const separator = Math.max(
+    bodies[0].lastIndexOf('/', shared - 1),
+    bodies[0].lastIndexOf('-', shared - 1),
+    bodies[0].lastIndexOf('_', shared - 1),
+    bodies[0].lastIndexOf('.', shared - 1),
+  );
+  const cut = separator >= 3 && shared - separator <= 8 ? separator + 1 : shared - 2;
+  if (cut < 4) return prefixes;
+  const ellipsis = bodies[0][cut - 1] === '/' ? '…/' : '…';
+  const trimmed = bodies.map((body) => (cut < body.length ? `${ellipsis}${body.slice(cut).join('')}/` : null));
+  if (trimmed.some((value) => value === null) || new Set(trimmed).size !== prefixes.length) return prefixes;
+  return trimmed.map((value) => value ?? '');
+}
+
+/**
+ * Derive display labels for a list of file paths, keeping unique basenames bare and
+ * prepending the shortest distinguishing trailing directory prefix only when multiple
+ * distinct paths share a basename.
+ */
+export function disambiguateFilePaths(paths: readonly string[]): readonly DisambiguatedFileLabel[] {
+  if (paths.length === 0) return [];
+  const parsedByPath = new Map<string, ParsedDisambiguationPath>();
+  const byName = new Map<string, ParsedDisambiguationPath[]>();
+  for (const path of paths) {
+    if (parsedByPath.has(path)) continue;
+    const parsed = parseDisambiguationPath(path);
+    parsedByPath.set(path, parsed);
+    const group = byName.get(parsed.name);
+    if (group === undefined) byName.set(parsed.name, [parsed]);
+    else group.push(parsed);
+  }
+
+  const prefixByPath = new Map<string, string>();
+  for (const group of byName.values()) {
+    if (group.length === 1) {
+      prefixByPath.set(group[0].path, '');
+      continue;
+    }
+    const depths = new Map<string, number>(group.map((item) => [item.path, 1]));
+    let buckets = new Map<string, ParsedDisambiguationPath[]>();
+    for (;;) {
+      buckets = new Map<string, ParsedDisambiguationPath[]>();
+      for (const item of group) {
+        const candidate = formatDirectoryPrefix(item.dirs, depths.get(item.path) ?? 1);
+        const bucket = buckets.get(candidate);
+        if (bucket === undefined) buckets.set(candidate, [item]);
+        else bucket.push(item);
+      }
+      let progressed = false;
+      for (const bucket of buckets.values()) {
+        if (bucket.length <= 1) continue;
+        for (const item of bucket) {
+          const current = depths.get(item.path) ?? 1;
+          if (current < item.dirs.length) {
+            depths.set(item.path, current + 1);
+            progressed = true;
+          }
+        }
+      }
+      if (!progressed) break;
+    }
+    for (const [prefix, bucket] of buckets) {
+      if (bucket.length === 1) {
+        prefixByPath.set(bucket[0].path, prefix);
+      } else {
+        for (const item of bucket) prefixByPath.set(item.path, item.rawPrefix);
+      }
+    }
+    const resolved = group.map((item) => prefixByPath.get(item.path) ?? '');
+    const compacted = trimSharedLeadingPrefix(resolved);
+    for (let i = 0; i < group.length; i += 1) {
+      prefixByPath.set(group[i].path, compacted[i]);
+    }
+  }
+
+  return paths.map((path) => {
+    const parsed = parsedByPath.get(path) ?? parseDisambiguationPath(path);
+    return { path, prefix: prefixByPath.get(path) ?? '', name: parsed.name };
+  });
 }
