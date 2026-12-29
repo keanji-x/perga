@@ -165,6 +165,7 @@ type ParsedDisambiguationPath = Readonly<{
 
 function escapeSingleLineDisplay(value: string): string {
   return value
+    .replace(/\\/g, '\\\\')
     .replace(/\r/g, '\\r')
     .replace(/\n/g, '\\n')
     .replace(/\t/g, '\\t')
@@ -196,7 +197,7 @@ function formatDirectoryPrefix(dirs: readonly string[], depth: number): string {
   return `${slice.join('/')}/`;
 }
 
-const COMPACT_PREFIX_THRESHOLD = 16;
+const COMPACT_PREFIX_THRESHOLD = 10;
 const MIDDLE_COMPACT_TARGET = 11;
 const MIN_ELIDED_PREFIX_CHARS = 3;
 const BOUNDARY_SEARCH_WINDOW = 8;
@@ -239,7 +240,8 @@ function chooseLeadingCut(body: readonly string[], commonLead: number): number {
   if (cut >= body.length) {
     cut = Math.max(0, body.length - FALLBACK_CONTEXT_CHARS);
   }
-  return cut >= MIN_ELIDED_PREFIX_CHARS ? cut : 0;
+  const ellipsisLen = cut > 0 && body[cut - 1] === '/' ? 2 : 1;
+  return cut - ellipsisLen >= MIN_ELIDED_PREFIX_CHARS ? cut : 0;
 }
 
 function chooseTrailingCut(body: readonly string[], leadCut: number, commonTrail: number): number {
@@ -259,7 +261,8 @@ function chooseTrailingCut(body: readonly string[], leadCut: number, commonTrail
     keepEnd = Math.min(body.length, diffEnd + FALLBACK_CONTEXT_CHARS);
   }
   const trailCut = body.length - keepEnd;
-  return keepEnd > leadCut && trailCut >= MIN_ELIDED_PREFIX_CHARS ? trailCut : 0;
+  const ellipsisLen = keepEnd < body.length && body[keepEnd] === '/' ? 2 : 1;
+  return keepEnd > leadCut && trailCut - ellipsisLen >= MIN_ELIDED_PREFIX_CHARS ? trailCut : 0;
 }
 
 function formatCompactedPrefix(

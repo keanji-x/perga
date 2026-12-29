@@ -336,10 +336,20 @@ describe('disambiguateFilePaths', () => {
     ]);
 
     expect(disambiguateFilePaths([
+      'runs/20261229-181401/tracking.md',
+      'runs/20261229-181402/tracking.md',
+    ])).toEqual([
+      { path: 'runs/20261229-181401/tracking.md', prefix: '…181401/', name: 'tracking.md' },
+      { path: 'runs/20261229-181402/tracking.md', prefix: '…181402/', name: 'tracking.md' },
+    ]);
+
+    expect(disambiguateFilePaths([
       'a\nb/tracking.md',
+      'a\\nb/tracking.md',
       'a\nc/tracking.md',
     ])).toEqual([
       { path: 'a\nb/tracking.md', prefix: 'a\\nb/', name: 'tracking.md' },
+      { path: 'a\\nb/tracking.md', prefix: 'a\\\\nb/', name: 'tracking.md' },
       { path: 'a\nc/tracking.md', prefix: 'a\\nc/', name: 'tracking.md' },
     ]);
 

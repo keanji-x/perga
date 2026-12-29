@@ -357,6 +357,8 @@ it('keeps distinguishing prefixes, basenames, four-way collisions, repeated spac
   const paths = [
     'runs/experiment-machine-learning-evaluation-3605/tracking.md',
     'runs/experiment-machine-learning-evaluation-3606/tracking.md',
+    'runs/20261229-181401/run.md',
+    'runs/20261229-181402/run.md',
     'team-a-experiment-evaluation-3605/report.md',
     'team-a-experiment-evaluation-3606/report.md',
     'team-a-archive-evaluation-3605/report.md',
@@ -366,7 +368,7 @@ it('keeps distinguishing prefixes, basenames, four-way collisions, repeated spac
     'run 1/log.md',
     'run  1/log.md',
     'a\nb/spec.md',
-    'a\nc/spec.md',
+    'a\\nb/spec.md',
   ];
   renderPage({ recentFiles: <RecentFiles inline paths={paths} onOpen={openFile} /> });
   const aside = document.querySelector<HTMLElement>('[data-nc-panel]')!;
@@ -377,6 +379,8 @@ it('keeps distinguishing prefixes, basenames, four-way collisions, repeated spac
   for (const [path, expectedPrefix, expectedName] of [
     ['runs/experiment-machine-learning-evaluation-3605/tracking.md', '…3605', 'tracking.md'],
     ['runs/experiment-machine-learning-evaluation-3606/tracking.md', '…3606', 'tracking.md'],
+    ['runs/20261229-181401/run.md', '…181401', 'run.md'],
+    ['runs/20261229-181402/run.md', '…181402', 'run.md'],
     ['team-a-experiment-evaluation-3605/report.md', '…exp…3605', 'report.md'],
     ['team-a-experiment-evaluation-3606/report.md', '…exp…3606', 'report.md'],
     ['team-a-archive-evaluation-3605/report.md', '…arc…3605', 'report.md'],
@@ -417,9 +421,14 @@ it('keeps distinguishing prefixes, basenames, four-way collisions, repeated spac
 
   const newlineRow = [...document.querySelectorAll<HTMLButtonElement>('[data-nc-recent-files] button')]
     .find(button => button.getAttribute('aria-label') === 'Open a\nb/spec.md')!;
+  const escapedBackslashRow = [...document.querySelectorAll<HTMLButtonElement>('[data-nc-recent-files] button')]
+    .find(button => button.getAttribute('aria-label') === 'Open a\\nb/spec.md')!;
   const newlinePrefix = newlineRow.children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
+  const escapedBackslashPrefix = escapedBackslashRow.children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
   expect(newlinePrefix.textContent).toBe('a\\nb');
+  expect(escapedBackslashPrefix.textContent).toBe('a\\\\nb');
   expect(newlineRow.getBoundingClientRect().height).toBe(27);
+  expect(escapedBackslashRow.getBoundingClientRect().height).toBe(27);
   await userEvent.click(newlineRow);
   expect(openFile).toHaveBeenCalledWith('a\nb/spec.md');
 });
