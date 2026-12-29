@@ -543,13 +543,13 @@ export const agentRuntimeTaskSchema = z.object({
 const agentStopEvidenceSchema = z.object({ pendingAbortIds: z.array(z.string()), abortedOnExit: z.boolean() });
 export const agentRuntimeStatusSchema = z.object({
   kind: z.string(), phase: z.string().nullish(), toolName: z.string().nullish(), toolCallId: z.string().nullish(),
-  writing: z.boolean().nullish(), sinceSeq: z.number().nullish(), requestId: z.string().nullish(),
+  writing: z.boolean().nullish(), sinceSeq: z.number().int().nullish(), requestId: z.string().nullish(),
   inputId: z.string().nullish(), released: z.boolean().nullish(),
   lastTurnOutcome: z.object({ kind: z.string(), failure: z.string().nullish(), reason: z.string().nullish(),
     status: z.number().nullish(), credential: z.string().nullish(), resetsAt: z.string().nullish(),
     rateLimitType: z.string().nullish(), structuredOutput: z.unknown().optional() }).nullish(),
-  idleActivity: z.object({ since: z.number(), lastEventAt: z.number() }).nullish(),
-  pendingPrompt: z.object({ inputId: z.string(), sinceSeq: z.number(), requestId: z.string().nullish(),
+  idleActivity: z.object({ since: z.number().int(), lastEventAt: z.number().int() }).nullish(),
+  pendingPrompt: z.object({ inputId: z.string(), sinceSeq: z.number().int(), requestId: z.string().nullish(),
     stop: agentStopEvidenceSchema.nullish() }).nullish(),
   stop: agentStopEvidenceSchema.nullish(),
   compaction: z.object({ requestId: z.string(), started: z.boolean().nullish() }).nullish(),
@@ -561,7 +561,15 @@ export type SessionTaskProgressPayload = z.infer<typeof sessionTaskProgressPaylo
 export type AgentRuntimeStatusDto = z.infer<typeof agentRuntimeStatusSchema>;
 export type AgentRuntimeTaskDto = z.infer<typeof agentRuntimeTaskSchema>;
 
+const sessionMcpHealthSchema = z.object({ status: z.enum(['failed', 'unconnected']), error: z.string().nullable() });
+const sessionLivenessSchema = z.object({
+  activeTurnId: z.string().nullable(), startedAtMs: z.number().int().nullable(),
+  lastActivityAtMs: z.number().int().nullable(), lastEventKind: z.string().nullable(),
+  runtimeStatus: agentRuntimeStatusSchema.nullable(), mcpHealth: sessionMcpHealthSchema.nullable(),
+  runningBackgroundTaskCount: z.number().int(), queuedMessageCount: z.number().int(),
+});
 export const sessionSummarySchema = z.object({
+  liveness: sessionLivenessSchema.nullish(),
   session: agentSessionDtoSchema, state: z.enum(['idle', 'running', 'stopping', 'compacting', 'unknown']),
   taskId: z.string().nullish(), readonlyReason: z.enum(['archived', 'track_closed', 'waiting_task', 'task_verifying', 'task_finished']).nullable(), workerPaused: z.boolean(), lastTurn: sessionTurnDtoSchema.nullish(), pendingInteractionCount: z.number().int(),
 });
@@ -591,7 +599,6 @@ export const pendingInteractionSchema = z.object({
   canRespond: z.boolean(), createdAtMs: z.number(), toolName: z.string().nullish(), arguments: z.unknown().nullish(),
 });
 export type PendingInteraction = z.infer<typeof pendingInteractionSchema>;
-const sessionMcpHealthSchema = z.object({ status: z.enum(['failed', 'unconnected']), error: z.string().nullable() });
 
 const sessionSearchItemDtoSchema = z.object({
   sessionId: z.string(),
@@ -642,6 +649,7 @@ export const sessionItemsPageDtoSchema = z.object({
   runtimeStatus: agentRuntimeStatusSchema.nullish(),
   runtimeTasks: z.array(agentRuntimeTaskSchema).nullish(),
   mcpHealth: sessionMcpHealthSchema.nullable(),
+  lastActivityAtMs: z.number().int().nullish(), lastEventKind: z.string().nullish(),
   turns: z.array(sessionTurnDtoSchema).nullish(),
 });
 export type SessionItemsPageDto = z.infer<typeof sessionItemsPageDtoSchema>;

@@ -716,11 +716,14 @@ public sealed partial class TrackActor
     private string? InterpolateFlowTextCore(string? text) =>
         TemplateFlow.Interpolate(text, _track.TemplateInputs, _policy, _policyVm);
 
-    private TaskDto ProjectFlowTaskCore(TaskDto task) => !FlowConstants.IsFlowTask(task) ? task : task with
-    {
-        GoalOrCmd = InterpolateFlowTextCore(task.GoalOrCmd) ?? task.GoalOrCmd,
-        Acceptance = InterpolateFlowTextCore(task.Acceptance)
-    };
+    private TaskDto ProjectFlowTaskCore(TaskDto task) => ProjectFlowTask(task, InterpolateFlowTextCore);
+
+    private static TaskDto ProjectFlowTask(TaskDto task, Func<string?, string?> interpolate) =>
+        !FlowConstants.IsFlowTask(task) ? task : task with
+        {
+            GoalOrCmd = interpolate(task.GoalOrCmd) ?? task.GoalOrCmd,
+            Acceptance = interpolate(task.Acceptance)
+        };
 
     private TaskDto InterpolateFlowTaskForExecutionCore(TaskDto task)
     {

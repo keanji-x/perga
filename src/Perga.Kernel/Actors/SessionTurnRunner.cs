@@ -266,6 +266,7 @@ public sealed partial class TrackActor
             switch (evt)
             {
                 case UnifiedAgentEvent.ThreadBound tb:
+                    active.Activity.RecordEvent("turn.thread_bound", now);
                     outcome.BoundThreadId = tb.NativeThreadId;
                     break;
 
@@ -277,6 +278,7 @@ public sealed partial class TrackActor
                     break;
 
                 case UnifiedAgentEvent.ApprovalRequested approval:
+                    active.Activity.RecordEvent(KernelEventKinds.ApprovalsChanged, now);
                     await actor.EnqueueAsync(_ =>
                     {
                         actor.AdmitProviderApproval(active, approval);
@@ -285,6 +287,7 @@ public sealed partial class TrackActor
                     break;
 
                 case UnifiedAgentEvent.ContextUsageUpdated contextUsage:
+                    active.Activity.RecordEvent("turn.context_usage", now);
                     await actor.EnqueueAsync(async _ =>
                     {
                         var current = actor.RequireSessionCore(active.SessionId);

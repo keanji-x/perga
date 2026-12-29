@@ -318,7 +318,7 @@ public sealed partial class TrackActor
         public IAgentSession AgentSession { get; } = agentSession;
         public CancellationTokenSource TurnCts { get; } = turnCts;
         public ExecutionControl Control { get; } = new(starting: true);
-        public TurnActivity Activity { get; } = new();
+        public TurnActivity Activity { get; } = new(turnDto.StartedAtMs);
         public long? WakeSteerRetryAfterMs { get; set; }
         public int WakeSteerDeclines { get; set; }
         public ITimer? WakeSteerTimer { get; set; }

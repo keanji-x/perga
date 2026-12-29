@@ -226,15 +226,9 @@ public sealed partial class TrackActor : IAsyncDisposable
         return EnqueueAsync(async _ =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
-            var unreadMails = await _store.ListMailsAsync(TrackId, unreadOnly: true, ct).ConfigureAwait(false);
-            return new TrackStatusDto(
-                Track: TemplatePresentation.Project(await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false), _policy, _policyVm)
-                    with { Data = _track.Data },
-                Sessions: OrderedSessionsCore(),
-                Tasks: _taskCoordinator.Snapshot(),
-                OpenAsks: _interactions.OpenAsks(),
-                Terminals: _terminalLifecycle.Snapshot(),
-                UnreadMailCount: unreadMails.Count) { PendingApprovals = ReadPendingApprovals() };
+            var track = TemplatePresentation.Project(await ProjectMemoryDataCoreAsync(ct).ConfigureAwait(false), _policy, _policyVm)
+                with { Data = _track.Data };
+            return await ReadModelCore().StatusAsync(_timeProvider, ct).ConfigureAwait(false) with { Track = track };
         }, ct);
     }
 

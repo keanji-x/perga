@@ -1,3 +1,4 @@
+using Perga.Kernel.Ports;
 using System.Runtime.CompilerServices;
 using Perga.AgentKit;
 using Perga.Contracts;
@@ -56,6 +57,32 @@ public sealed class SessionRuntimeActivityTests
                 provider.EmitRuntimeActivity(new UnifiedAgentEvent.McpServerStatusChanged("perga", "failed", "HTTP 502"));
                 await ExpectRuntimeStatusAsync();
                 await ExpectHealthAsync(new(SessionMcpHealthStatus.Failed, "HTTP 502"));
+                var (_, observer) = await ctx.CreateDefaultTrackAsync();
+                var target = ctx.Kernel.Actors.GetOrActivate(snapshot.Track.Id);
+                ctx.Time.Advance(TimeSpan.FromSeconds(2));
+                provider.EmitRuntimeActivity(new UnifiedAgentEvent.AgentStatusChanged(new("running", Phase: "tool", ToolName: "shell")));
+                await ExpectRuntimeStatusAsync();
+                await target.EnqueueAsync(_ => Task.CompletedTask, deadline.Token, touchActivity: false);
+                var actorTime = target.LastActivityAtMs;
+                ctx.Time.Advance(TimeSpan.FromSeconds(75));
+                var caller = new McpSessionPrincipal("token", observer.Track.Id, observer.Track.LeadSessionId!, true, null, null, []);
+                var args = TestJson.FromObject(new { trackId = snapshot.Track.Id });
+                var status = await ctx.Kernel.InvokeKernelMcpToolAsync(caller, "track_status", args);
+                Assert.True(status.GetProperty("inMemory").GetBoolean());
+                Assert.Equal("working", status.GetProperty("state").GetString());
+                var live = status.GetProperty("sessions")[0].GetProperty("liveness");
+                Assert.Equal(75_000, live.GetProperty("quietMs").GetInt64());
+                Assert.Equal("shell", live.GetProperty("runtimeStatus").GetProperty("toolName").GetString());
+                Assert.Equal("failed", live.GetProperty("mcpHealth").GetProperty("status").GetString());
+                var list = await ctx.Kernel.InvokeKernelMcpToolAsync(caller, "session_list", args);
+                var page = await ctx.Kernel.InvokeKernelMcpToolAsync(caller, "session_read", TestJson.FromObject(new { sessionId = id }));
+                Assert.Equal(live.GetProperty("lastActivityAtMs").GetInt64(), page.GetProperty("lastActivityAtMs").GetInt64());
+                Assert.Equal(KernelEventKinds.SessionRuntimeStatus, list[0].GetProperty("liveness").GetProperty("lastEventKind").GetString());
+                Assert.Equal(actorTime, target.LastActivityAtMs);
+                provider.EmitRuntimeActivity(new UnifiedAgentEvent.TextDelta("buffered"));
+                var updated = await ctx.Kernel.GetSessionItemsAsync(id, new(), human, deadline.Token);
+                Assert.Equal(ctx.Time.GetUtcNow().ToUnixTimeMilliseconds(), updated.LastActivityAtMs);
+                Assert.Equal(KernelEventKinds.SessionTextDelta, updated.LastEventKind);
             }
         }
         finally { finish.TrySetResult(); }

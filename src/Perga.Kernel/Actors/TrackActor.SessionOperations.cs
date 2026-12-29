@@ -33,26 +33,10 @@ public sealed partial class TrackActor
     private async Task<SessionItemsPageDto> ReadSessionItemsAsync(string sessionId, SessionReadQuery query,
         InteropPrincipal caller, CancellationToken ct)
     {
-        await using var events = _eventHub.Subscribe(TrackId);
-        var page = await ReadSessionItemsPageAsync(sessionId, query, caller, ct).ConfigureAwait(false);
-        if (ShouldWaitForSessionItems(query, page))
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(Math.Min(query.WaitMs, 10_000));
-            while (true)
-            {
-                EventEnvelopeDto evt;
-                try { evt = await events.Reader.ReadAsync(timeout.Token).ConfigureAwait(false); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
-                var relevant = evt.Payload.TryGetProperty("sessionId", out var target) && target.GetString() == sessionId ||
-                    evt.Kind == KernelEventKinds.SessionUpdated && evt.Payload.TryGetProperty("id", out var id) && id.GetString() == sessionId ||
-                    evt.Kind == KernelEventKinds.AskChanged;
-                if (relevant) break;
-            }
-            page = await ReadSessionItemsPageAsync(sessionId, query, caller, ct).ConfigureAwait(false);
-        }
+        var page = await ReadWithWaitAsync(_eventHub, TrackId, sessionId, query,
+            async () => (await ReadSessionItemsPageAsync(sessionId, query, caller, ct).ConfigureAwait(false), true), ct).ConfigureAwait(false);
 
-        if (caller is InteropPrincipal.Session parent &&
+        if (caller is InteropPrincipal.Session parent && parent.TrackId == TrackId &&
             string.Equals(page.Session.ParentSessionId, parent.SessionId, StringComparison.Ordinal) &&
             page.Session.NotifyParent == "turn_end")
         {
@@ -76,6 +60,31 @@ public sealed partial class TrackActor
                     System.Diagnostics.Trace.TraceWarning("Best-effort dismissal of observed turn wakes failed on track {0}: {1}", TrackId, ex);
                 }
             }
+        }
+
+        return page;
+    }
+
+    internal static async Task<SessionItemsPageDto> ReadWithWaitAsync(IKernelEventBus eventsHub, string trackId,
+        string sessionId, SessionReadQuery query, Func<Task<(SessionItemsPageDto Page, bool Live)>> read, CancellationToken ct)
+    {
+        await using var events = eventsHub.Subscribe(trackId);
+        var (page, live) = await read().ConfigureAwait(false);
+        if (live && ShouldWaitForSessionItems(query, page))
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Math.Min(query.WaitMs, 10_000));
+            while (true)
+            {
+                EventEnvelopeDto evt;
+                try { evt = await events.Reader.ReadAsync(timeout.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
+                var relevant = evt.Payload.TryGetProperty("sessionId", out var target) && target.GetString() == sessionId ||
+                    evt.Kind == KernelEventKinds.SessionUpdated && evt.Payload.TryGetProperty("id", out var id) && id.GetString() == sessionId ||
+                    evt.Kind == KernelEventKinds.AskChanged;
+                if (relevant) break;
+            }
+            (page, _) = await read().ConfigureAwait(false);
         }
 
         return page;
@@ -347,38 +356,8 @@ public sealed partial class TrackActor
         return EnqueueAsync(async _ =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
-            var session = RequireSessionCore(sessionId);
-            RequireInteropCore(principal, session);
-            var (items, hasMoreBefore) = await _store
-                .ListSessionItemsPageAsync(sessionId, query.AfterId, query.Limit, ct, query.Latest, query.BeforeId, query.Kinds)
-                .ConfigureAwait(false);
-            var activeTurn = _scheduler.TryGetActive(sessionId, out var running) ? running.TurnDto : null;
-            var allTurns = await _store.ListSessionTurnsAsync(sessionId, ct).ConfigureAwait(false);
-            var lastTurn = allTurns.MaxBy(turn => turn.TurnIndex);
-            var pageTurnIds = new HashSet<string>(
-                items.Where(item => item.TurnId is not null).Select(item => item.TurnId!),
-                StringComparer.Ordinal);
-            if (lastTurn is not null) pageTurnIds.Add(lastTurn.Id);
-            if (activeTurn is not null) pageTurnIds.Add(activeTurn.Id);
-            var pageTurns = allTurns.Where(turn => pageTurnIds.Contains(turn.Id)).ToArray();
-            var binding = ReadTaskBindingCore(session);
-            var queue = await ReadMessageQueueCoreAsync(sessionId, ct).ConfigureAwait(false);
-            var settingsSession = session.Provider.StartsWith("acp:", StringComparison.OrdinalIgnoreCase)
-                ? FindOpenSessionForSettingsCore(sessionId, session.Provider) : null;
-            var open = ReadOpenRuntimeCore(session);
-            var runtimeActivity = open?.RuntimeActivity;
-            return new SessionItemsPageDto(items.Select(item => WithMessageStatus(item, running)).ToArray(),
-                activeTurn, session, hasMoreBefore,
-                queue.Queue, running?.CanSteerQueuedMessages == true, queue.Handoffs,
-                session.Status == "queued" ? "running" : session.Status,
-                ReadSessionReadonlyReasonCore(session),
-                session.ArchivedAtMs is not null && _track.ClosedAtMs is null && binding is null,
-                binding?.Phase == "paused", lastTurn, ReadUnknownDetailCore(session), settingsSession?.AvailablePermissionModes,
-                ReadActivityCore(running, query.ActivityTurnId, query.AfterSequence), binding, ReadCapabilitiesCore(session),
-                ReadInteractionsCore(session, principal ?? new InteropPrincipal.Human()),
-                runtimeActivity?.Status, runtimeActivity?.Tasks.Values.ToArray(),
-                AttachmentsSupported: ReadAttachmentSupportCore(session),
-                Turns: pageTurns, McpHealth: open is null ? null : ReadMcpHealthCore(sessionId, open));
+            var caller = RequireInteropCore(principal);
+            return await ReadModelCore().ReadPageAsync(sessionId, query, principal, caller, ct).ConfigureAwait(false);
         }, ct);
     }
 

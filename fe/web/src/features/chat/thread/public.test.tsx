@@ -136,6 +136,27 @@ describe('ChatThread', () => {
     expect(screen.queryByRole('heading')).toBeNull();
   });
 
+  it('shows quiet time from 30 seconds until new activity or completion', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(100_000);
+      const lastSessionTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 1,
+        triggerKind: 'user', status: 'running', startedAtMs: 10_000 };
+      const props = { conversation: conversation(), turns: [turn()], canContinue: false, cards: {}, stalled: false,
+        lastSessionTurn, lastActivityAtMs: 71_000 };
+      const view = render(<ChatThread {...props} />);
+      expect(screen.queryByText(/quiet/)).toBeNull();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(screen.getByText(/quiet 30s/)).toBeTruthy();
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(screen.getByText(/quiet 1m/)).toBeTruthy();
+      view.rerender(<ChatThread {...props} lastActivityAtMs={130_000} />);
+      expect(screen.queryByText(/quiet/)).toBeNull();
+      view.rerender(<ChatThread {...props} lastSessionTurn={{ ...lastSessionTurn, status: 'completed' }} />);
+      expect(screen.queryByText(/quiet/)).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('announces an unnamed tool and uses the concrete phase label when named', () => {
     const props = { conversation: conversation(), turns: [turn()], canContinue: false, cards: {}, stalled: false };
     const view = render(<ChatThread {...props} runtimeStatus={{ kind: 'running', phase: 'tool' }} />);

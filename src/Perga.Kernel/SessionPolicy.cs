@@ -32,12 +32,16 @@ public static class SessionPolicy
         AgentSessionDto? caller, bool write, bool activeTurn, bool destructive)
     {
         if (principal is InteropPrincipal.Human) return null;
-        if (caller is null || caller.TrackId != target.TrackId || caller.ArchivedAtMs is not null)
+        var identity = (InteropPrincipal.Session)principal;
+        if (caller is null || caller.Id != identity.SessionId || caller.TrackId != identity.TrackId || caller.ArchivedAtMs is not null)
+            return "The caller must be an active session.";
+        if (!write) return null;
+        if (caller.TrackId != target.TrackId)
             return "The session is outside the caller's ownership tree.";
         var self = caller.Id == target.Id;
-        if (self && write && (activeTurn || destructive))
+        if (self && (activeTurn || destructive))
             return "A session cannot modify or interrupt its own execution.";
-        if ((!write && self) || target.ParentSessionId == caller.Id || caller.IsLead && !self) return null;
+        if (target.ParentSessionId == caller.Id || caller.IsLead && !self) return null;
         return "The session is outside the caller's ownership tree.";
     }
 

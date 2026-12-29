@@ -79,7 +79,7 @@ public sealed class TrackActorRegistry : IAsyncDisposable
 
     public bool IsTrackActiveInMemory(string trackId) => _actors.ContainsKey(trackId);
 
-    public bool TryGetActive(string trackId, out TrackActor? actor) =>
+    public bool TryGetActive(string trackId, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TrackActor? actor) =>
         _actors.TryGetValue(trackId, out actor);
 
     private void OnKernelMcpHandshakeRecorded(KernelMcpHandshake handshake)

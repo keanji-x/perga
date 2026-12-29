@@ -292,9 +292,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         (long UpdatedAtMs, string SessionId)? before, int? limit, CancellationToken ct) =>
         throw new NotSupportedException();
 
+    public Action<string>? OnListSessionItems { get; set; }
+
     public Task<IReadOnlyList<SessionItemDto>> ListSessionItemsAsync(string sessionId, long afterId = 0, int limit = 100,
         CancellationToken ct = default, bool latest = false, long? beforeId = null, IReadOnlyList<string>? kinds = null)
     {
+        OnListSessionItems?.Invoke(sessionId);
         lock (_gate)
         {
             if (!_itemsBySession.TryGetValue(sessionId, out var list))

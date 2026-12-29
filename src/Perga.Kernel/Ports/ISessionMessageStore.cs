@@ -24,6 +24,7 @@ public interface ISessionMessageStore
     Task<(string Delivery, bool Appended)> SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome,
         IReadOnlyList<Perga.Contracts.SessionItemDto> items, CancellationToken ct);
     Task<bool> DeliverSteerAsync(SessionMessage message, IReadOnlyList<Perga.Contracts.SessionItemDto> items, CancellationToken ct);
+    Task<IReadOnlyDictionary<string, int>> CountQueuedBySessionAsync(string trackId, CancellationToken ct);
     Task<IReadOnlyList<SessionMessage>> ListQueueAsync(string sessionId, CancellationToken ct);
     Task<IReadOnlyList<string>> ListHandoffsAsync(string sessionId, CancellationToken ct);
     Task<IReadOnlyList<(string TrackId, string SessionId)>> ListRecoverableQueuesAsync(CancellationToken ct);

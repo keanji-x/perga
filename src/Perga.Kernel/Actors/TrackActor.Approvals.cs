@@ -465,6 +465,8 @@ public sealed partial class TrackActor
                 await EnsureHydratedCoreAsync(ct, projectFlowFile: !kernelTool || toolName != KernelMcpToolNames.FlowControl)
                     .ConfigureAwait(false);
                 var caller = RequireSessionCore(sessionId);
+                if (!write && caller.ArchivedAtMs is not null)
+                    throw KernelException.Forbidden("The caller is archived.");
                 RequireMcpToolAccessCore(sessionId, mcpServer, toolName, isPlugin);
                 // Capture before evaluation, including across an AskHuman suspension.
                 authorizedPolicyGeneration = _policyGeneration;

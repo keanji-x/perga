@@ -304,6 +304,7 @@ export function useConversationStore(
     },
     session: run.data?.session ?? null,
     sessionState, readonlyReason,
+    lastActivityAtMs: run.data?.lastActivityAtMs ?? null,
     runtimeStatus: run.data?.runtimeStatus ?? null,
     runtimeTasks: run.data?.runtimeTasks ?? null,
     mcpHealth: run.data?.mcpHealth ?? null,

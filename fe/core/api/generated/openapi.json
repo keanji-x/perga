@@ -4597,6 +4597,26 @@
             },
             "type": "array"
           },
+          "lastActivityAtMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastEventKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lastTurn": {
             "anyOf": [
               {
@@ -4755,6 +4775,87 @@
           "turns",
           "unknownDetail",
           "workerPaused"
+        ],
+        "type": "object"
+      },
+      "SessionLivenessDto": {
+        "properties": {
+          "activeTurnId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastActivityAtMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastEventKind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mcpHealth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionMcpHealthDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queuedMessageCount": {
+            "type": "integer"
+          },
+          "runningBackgroundTaskCount": {
+            "type": "integer"
+          },
+          "runtimeStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentRuntimeStatusDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startedAtMs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "activeTurnId",
+          "lastActivityAtMs",
+          "lastEventKind",
+          "mcpHealth",
+          "queuedMessageCount",
+          "runningBackgroundTaskCount",
+          "runtimeStatus",
+          "startedAtMs"
         ],
         "type": "object"
       },
@@ -4956,6 +5057,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/SessionTurnDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "liveness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionLivenessDto"
               },
               {
                 "type": "null"

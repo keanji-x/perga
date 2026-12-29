@@ -32,6 +32,78 @@ public sealed class UnifiedSessionLifecycleTests
         yield return new UnifiedAgentEvent.TurnCompleted(null);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CrossTrackLongPollRechecksRuntimeBeforeReadingNewActivity(bool revoke)
+    {
+        await using var ctx = new KernelTestContext();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        var (_, origin) = await ctx.CreateDefaultTrackAsync();
+        var caller = await ctx.OpenMcpCallerAsync(origin.Track.LeadSessionId!, ct);
+        var (_, target) = await ctx.CreateDefaultTrackAsync();
+        var sessionId = target.Track.LeadSessionId!;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.AgentRuntime.TurnScript = (_, _, token) => Hold(release.Task, token);
+        try
+        {
+            await ctx.Kernel.SendSessionMessageAsync(sessionId, new("work", "work"), Human, ct);
+            var page = await WaitForPage(ctx, sessionId, p => p.Activity?.Text == "started");
+            var firstRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reads = 0;
+            ctx.Store.OnListSessionItems = id =>
+            {
+                if (id == sessionId && Interlocked.Increment(ref reads) == 1) firstRead.SetResult();
+            };
+            var poll = ctx.Kernel.InvokeKernelMcpToolAsync(caller, "session_read", TestJson.FromObject(new
+            {
+                sessionId, activityTurnId = page.ActiveTurn!.Id, afterSequence = page.Activity!.Sequence, waitMs = 10_000
+            }), ct);
+            await firstRead.Task.WaitAsync(ct);
+            // Drain the first page's mailbox operation before changing credentials or publishing the event.
+            await ctx.Kernel.Actors.GetOrActivate(target.Track.Id).EnqueueAsync(_ => Task.CompletedTask, ct, touchActivity: false);
+            Assert.False(poll.IsCompleted);
+            if (revoke) ctx.Kernel.McpSessionBridge.RevokeSession(caller.SessionId, caller.RuntimeBindingId);
+            var provider = Assert.Single(ctx.AgentRuntime.OpenedSessions, s => s.LaunchSpec.StateKey == sessionId);
+            provider.EmitRuntimeActivity(new UnifiedAgentEvent.AgentStatusChanged(new("running", Phase: "tool", ToolName: "new-tool")));
+            if (revoke)
+            {
+                var error = await Assert.ThrowsAsync<KernelException>(() => poll);
+                Assert.Equal(KernelErrorCode.Conflict, error.Code);
+                Assert.Equal(1, reads);
+            }
+            else
+            {
+                Assert.Equal("new-tool", (await poll).GetProperty("runtimeStatus").GetProperty("toolName").GetString());
+                Assert.Equal(2, reads);
+            }
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task OlderRuntimeEventDoesNotReplaceNewerTurnActivity()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, target) = await ctx.CreateDefaultTrackAsync();
+        var id = target.Track.LeadSessionId!;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.AgentRuntime.TurnScript = (_, _, ct) => Hold(release.Task, ct);
+        try
+        {
+            await ctx.Kernel.SendSessionMessageAsync(id, new("work", "work"), Human, default);
+            var page = await WaitForPage(ctx, id, p => p.Activity?.Text == "started");
+            Assert.Equal(KernelEventKinds.SessionTextDelta, page.LastEventKind);
+            ctx.Time.Advance(TimeSpan.FromSeconds(-1));
+            Assert.Single(ctx.AgentRuntime.OpenedSessions).EmitRuntimeActivity(new UnifiedAgentEvent.AgentStatusChanged(new("running")));
+            var updated = await ctx.Kernel.GetSessionItemsAsync(id, new(), Human, default);
+            Assert.Equal("running", updated.RuntimeStatus?.Kind);
+            Assert.Equal((page.LastActivityAtMs, page.LastEventKind), (updated.LastActivityAtMs, updated.LastEventKind));
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Fact]
     public async Task VerifyingFreezesQueuedFollowUpAndRevokesWorkerToken()
     {
@@ -554,6 +626,7 @@ public sealed class UnifiedSessionLifecycleTests
     [Theory]
     [InlineData("human", false)]
     [InlineData("lead", false)]
+    [InlineData("other-track", false)]
     [InlineData("parent-history", false)]
     [InlineData("parent-canceled-wait", false)]
     [InlineData("parent-turn-items", true)]
@@ -612,6 +685,8 @@ public sealed class UnifiedSessionLifecycleTests
             {
                 "human" => Human,
                 "lead" => leadCaller!,
+                "other-track" => await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(
+                    (await ctx.CreateDefaultTrackAsync()).TrackSnap.Track.LeadSessionId!)),
                 _ => parentCaller
             };
             var query = reader switch

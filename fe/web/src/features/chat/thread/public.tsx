@@ -101,6 +101,7 @@ export type ChatThreadProps = Readonly<{
   /** Local reply images use the open conversation's workspace, never the browser's URL base. */
   imageFiles?: ReplyImageFiles | null;
   /** Live OAR runtime phase and background task signals rendered in the bottom turn status strip. */
+  lastActivityAtMs?: number | null;
   runtimeStatus?: import('../../../../../core/api/perga-v1.ts').SessionItemsPageDto['runtimeStatus'];
   runtimeTasks?: import('../../../../../core/api/perga-v1.ts').SessionItemsPageDto['runtimeTasks']
     | readonly NonNullable<import('../../../../../core/api/perga-v1.ts').SessionItemsPageDto['runtimeTasks']>[number][];
@@ -110,7 +111,7 @@ export type ChatThreadProps = Readonly<{
   onOpenRef?: (ref: import('../../../../../core/domain/perga-ref.ts').PergaRef) => void;
 }>;
 
-export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, onOpenRef, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, runtimeStatus, runtimeTasks }: ChatThreadProps) {
+export const ChatThread = memo(function ChatThread({ conversation, density, turns, pendingMessages, submissionRequest = 0, messageActions = 'all', copyText, regenerateMessage, editing = null, replacement = null, imageFiles = null, renderLink, renderMemoryMention, onOpenRef, readingView, historyPrefetch, lastSessionTurn = null, sessionTurns, lastActivityAtMs, runtimeStatus, runtimeTasks }: ChatThreadProps) {
   const compactViewport = useCompactViewport();
   // Observe the browser timezone on render; keep formatters stable for memoized rows.
   const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -308,7 +309,7 @@ export const ChatThread = memo(function ChatThread({ conversation, density, turn
   };
 
   const hasLiveRuntime = runtimeStatus?.kind === 'running' || activeBackgroundTaskCount(runtimeTasks) > 0;
-  const currentMeta = <CurrentStatusNotice lastTurn={lastSessionTurn} runtimeStatus={runtimeStatus} runtimeTasks={runtimeTasks}
+  const currentMeta = <CurrentStatusNotice lastTurn={lastSessionTurn} lastActivityAtMs={lastActivityAtMs} runtimeStatus={runtimeStatus} runtimeTasks={runtimeTasks}
     leading={(live || hasLiveRuntime) && !tailCarriesLiveMark ? <ActivityIndicator state="working" /> : undefined}
     detailsExpanded={reading.expanded.get('current-status') ?? false}
     onDetailsExpandedChange={expanded => reading.setExpanded('current-status', expanded)}

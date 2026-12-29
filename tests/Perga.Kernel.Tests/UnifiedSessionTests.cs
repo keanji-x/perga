@@ -100,8 +100,8 @@ public sealed class UnifiedSessionTests
     [InlineData(true, false, false, true, true)]
     [InlineData(false, false, true, false, true)]
     [InlineData(false, false, true, true, false)]
-    [InlineData(false, false, false, false, false)]
-    public async Task OwnershipIsHumanParentLeadOrReadOnlySelf(bool human, bool parent, bool self, bool write, bool allowed)
+    [InlineData(false, false, false, false, true)]
+    public async Task ActiveSessionsCanReadButWritesRequireOwnership(bool human, bool parent, bool self, bool write, bool allowed)
     {
         await using var ctx = new KernelTestContext();
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -116,6 +116,18 @@ public sealed class UnifiedSessionTests
             SessionPolicy.RequireAccess(principal, target, caller, write, activeTurn: true)).Code);
     }
 
+    [Fact]
+    public async Task LeadCanObserveOtherTracksWithoutOwningTheirSessions()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var lead = Assert.Single(snapshot.Sessions);
+        var identity = new InteropPrincipal.Session(lead.TrackId, lead.Id, true, null, 0, "", null);
+        var peer = lead with { Id = "peer", TrackId = "elsewhere" };
+        Assert.True(SessionPolicy.CanAccess(identity, peer, lead, write: false));
+        Assert.False(SessionPolicy.CanAccess(identity, peer, lead, write: true));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -126,6 +138,7 @@ public sealed class UnifiedSessionTests
         var caller = snapshot.Sessions.Single() with { ArchivedAtMs = 1, IsLead = lead };
         var target = caller with { Id = "child", ParentSessionId = caller.Id, ArchivedAtMs = null, IsLead = false };
         var principal = new InteropPrincipal.Session(caller.TrackId, caller.Id, lead, null, 0, "", null);
+        Assert.False(SessionPolicy.CanAccess(principal, target, caller, write: false));
         Assert.False(SessionPolicy.CanAccess(principal, target, caller, write: true));
         Assert.Equal(KernelErrorCode.Forbidden, Assert.Throws<KernelException>(() =>
             SessionPolicy.RequireAccess(principal, target, caller, write: true)).Code);
