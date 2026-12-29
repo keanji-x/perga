@@ -3,7 +3,7 @@ import { ContextItem } from '../../../ui/panel-card/context.tsx';
 import { PanelModule } from '../../../ui/panel-card/public.tsx';
 import styles from './recent-files.module.css';
 
-const SHORT_PREFIX_MAX_CHARS = 8;
+const SHORT_PREFIX_MAX_CHARS = 10;
 
 export function RecentFiles({ paths, onOpen, inline = false }: Readonly<{
   paths: readonly string[];

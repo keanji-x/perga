@@ -311,7 +311,7 @@ describe('disambiguateFilePaths', () => {
       { path: 'b/long-shared-directory-segment-name/tracking.md', prefix: 'b/…/', name: 'tracking.md' },
     ]);
 
-    // Multi-way collision backoff: never collapse distinct groups onto identical compacted strings.
+    // Multi-way collision backoff + interior compaction: keep both differences visible within narrow width.
     const multi = disambiguateFilePaths([
       'team-a-experiment-evaluation-3605/tracking.md',
       'team-a-experiment-evaluation-3606/tracking.md',
@@ -320,19 +320,27 @@ describe('disambiguateFilePaths', () => {
     ]);
     expect(new Set(multi.map((item) => item.prefix)).size).toBe(4);
     expect(multi.map((item) => item.prefix)).toEqual([
-      '…experiment-evaluation-3605/',
-      '…experiment-evaluation-3606/',
-      '…archive-evaluation-3605/',
-      '…archive-evaluation-3606/',
+      '…exp…3605/',
+      '…exp…3606/',
+      '…arc…3605/',
+      '…arc…3606/',
     ]);
 
-    // Preserve repeated-space differences and avoid splitting no-separator or Unicode strings poorly.
+    // Preserve repeated-space differences, escape line breaks for single-line rendering, and handle no-separator names.
     expect(disambiguateFilePaths([
       'experiment-machine-learning-evaluation-run 1/tracking.md',
       'experiment-machine-learning-evaluation-run  1/tracking.md',
     ])).toEqual([
       { path: 'experiment-machine-learning-evaluation-run 1/tracking.md', prefix: '…run 1/', name: 'tracking.md' },
       { path: 'experiment-machine-learning-evaluation-run  1/tracking.md', prefix: '…run  1/', name: 'tracking.md' },
+    ]);
+
+    expect(disambiguateFilePaths([
+      'a\nb/tracking.md',
+      'a\nc/tracking.md',
+    ])).toEqual([
+      { path: 'a\nb/tracking.md', prefix: 'a\\nb/', name: 'tracking.md' },
+      { path: 'a\nc/tracking.md', prefix: 'a\\nc/', name: 'tracking.md' },
     ]);
 
     expect(disambiguateFilePaths([
