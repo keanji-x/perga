@@ -351,26 +351,17 @@ it('distinguishes duplicate recent filenames with a single-line prefix in Relate
   expect(openFile).toHaveBeenCalledWith('runs/v3606/tracking.md');
 });
 
-it('keeps distinguishing prefixes, basenames, four-way collisions, repeated spaces, and escaped line breaks on single lines at 240px', async () => {
+it('keeps distinguishing prefixes and basenames visible on single lines in a 240px Related panel', async () => {
   await page.viewport(1000, 900);
-  const openFile = vi.fn();
   const paths = [
     'runs/experiment-machine-learning-evaluation-3605/tracking.md',
     'runs/experiment-machine-learning-evaluation-3606/tracking.md',
     'runs/20261229-181401/run.md',
     'runs/20261229-181402/run.md',
-    'team-a-experiment-evaluation-3605/report.md',
-    'team-a-experiment-evaluation-3606/report.md',
-    'team-a-archive-evaluation-3605/report.md',
-    'team-a-archive-evaluation-3606/report.md',
     'alpha-completely-different-experiment-directory/notes.md',
     'beta-totally-unrelated-evaluation-directory/notes.md',
-    'run 1/log.md',
-    'run  1/log.md',
-    'a\nb/spec.md',
-    'a\\nb/spec.md',
   ];
-  renderPage({ recentFiles: <RecentFiles inline paths={paths} onOpen={openFile} /> });
+  renderPage({ recentFiles: <RecentFiles inline paths={paths} onOpen={vi.fn()} /> });
   const aside = document.querySelector<HTMLElement>('[data-nc-panel]')!;
   aside.parentElement!.style.setProperty('--panel-rest-span', '240px');
   expect(aside.getBoundingClientRect().width).toBeCloseTo(240, 1);
@@ -381,10 +372,6 @@ it('keeps distinguishing prefixes, basenames, four-way collisions, repeated spac
     ['runs/experiment-machine-learning-evaluation-3606/tracking.md', '…3606', 'tracking.md'],
     ['runs/20261229-181401/run.md', '…181401', 'run.md'],
     ['runs/20261229-181402/run.md', '…181402', 'run.md'],
-    ['team-a-experiment-evaluation-3605/report.md', '…exp…3605', 'report.md'],
-    ['team-a-experiment-evaluation-3606/report.md', '…exp…3606', 'report.md'],
-    ['team-a-archive-evaluation-3605/report.md', '…arc…3605', 'report.md'],
-    ['team-a-archive-evaluation-3606/report.md', '…arc…3606', 'report.md'],
   ] as const) {
     const row = page.getByRole('button', { name: `Open ${path}`, exact: true }).element();
     const disambiguated = row.children[1].firstElementChild!.firstElementChild!;
@@ -411,26 +398,6 @@ it('keeps distinguishing prefixes, basenames, four-way collisions, repeated spac
     expect(basenameEl.getBoundingClientRect().width).toBeGreaterThan(30);
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
   }
-
-  const singleSpacePrefix = document.querySelector<HTMLButtonElement>('button[aria-label="Open run 1/log.md"]')!
-    .children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
-  const doubleSpacePrefix = document.querySelector<HTMLButtonElement>('button[aria-label="Open run  1/log.md"]')!
-    .children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
-  expect(getComputedStyle(singleSpacePrefix).whiteSpace).toBe('pre');
-  expect(doubleSpacePrefix.getBoundingClientRect().width).toBeGreaterThan(singleSpacePrefix.getBoundingClientRect().width);
-
-  const newlineRow = [...document.querySelectorAll<HTMLButtonElement>('[data-nc-recent-files] button')]
-    .find(button => button.getAttribute('aria-label') === 'Open a\nb/spec.md')!;
-  const escapedBackslashRow = [...document.querySelectorAll<HTMLButtonElement>('[data-nc-recent-files] button')]
-    .find(button => button.getAttribute('aria-label') === 'Open a\\nb/spec.md')!;
-  const newlinePrefix = newlineRow.children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
-  const escapedBackslashPrefix = escapedBackslashRow.children[1].firstElementChild!.firstElementChild!.firstElementChild as HTMLElement;
-  expect(newlinePrefix.textContent).toBe('a\\nb');
-  expect(escapedBackslashPrefix.textContent).toBe('a\\\\nb');
-  expect(newlineRow.getBoundingClientRect().height).toBe(27);
-  expect(escapedBackslashRow.getBoundingClientRect().height).toBe(27);
-  await userEvent.click(newlineRow);
-  expect(openFile).toHaveBeenCalledWith('a\nb/spec.md');
 });
 
 

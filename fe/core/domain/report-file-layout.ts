@@ -62,23 +62,38 @@ export function normalizeWorkspaceDisplayPath(path: string, fileRoot?: string): 
   return unprefixed;
 }
 
+type SplitPathSegments = Readonly<{
+  absolute: boolean;
+  literalDotPrefix: boolean;
+  fileName: string;
+  dirParts: readonly string[];
+}>;
+
+function splitPathSegments(path: string): SplitPathSegments {
+  const absolute = path.startsWith('/');
+  const literalDotPrefix = path.startsWith('./');
+  const trimmed = literalDotPrefix ? path.slice(2) : path;
+  const parts = trimmed.split('/').filter((part) => part !== '');
+  return {
+    absolute,
+    literalDotPrefix,
+    fileName: parts.at(-1) ?? path,
+    dirParts: parts.slice(0, -1),
+  };
+}
+
 /** Split a file path into ancestor directory segments and leaf filename. */
 export function splitWorkspaceRelativePath(path: string, fileRoot?: string): WorkspacePathParts {
   const normalizedPath = normalizeWorkspaceDisplayPath(path, fileRoot);
   if (normalizedPath === '') {
     return { normalizedPath: '', fileName: path, parentDir: '', directorySegments: [] };
   }
-  const absolute = normalizedPath.startsWith('/');
-  const literalPrefix = normalizedPath.startsWith('./');
-  const trimmed = literalPrefix ? normalizedPath.slice(2) : normalizedPath;
-  const parts = trimmed.split('/').filter((part) => part !== '');
-  const fileName = parts.at(-1) ?? normalizedPath;
-  const dirParts = parts.slice(0, -1);
+  const { absolute, literalDotPrefix, fileName, dirParts } = splitPathSegments(normalizedPath);
   const directorySegments: BreadcrumbSegment[] = [];
   let acc = '';
   for (const name of dirParts) {
     if (acc === '') {
-      acc = absolute ? `/${name}` : literalPrefix ? `./${name}` : name;
+      acc = absolute ? `/${name}` : literalDotPrefix ? `./${name}` : name;
     } else {
       acc = `${acc}/${name}`;
     }
@@ -163,305 +178,51 @@ type ParsedDisambiguationPath = Readonly<{
   rawPrefix: string;
 }>;
 
-function escapeSingleLineDisplay(value: string): string {
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/\r/g, '\\r')
-    .replace(/\n/g, '\\n')
-    .replace(/\t/g, '\\t')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
-function splitPathForDisambiguation(path: string): ParsedDisambiguationPath {
+function parseDisambiguationPath(path: string): ParsedDisambiguationPath {
   if (path === '' || path === '/') return { path, dirs: [], name: path, rawPrefix: '' };
   const lastSlash = path.lastIndexOf('/');
-  if (lastSlash < 0) return { path, dirs: [], name: escapeSingleLineDisplay(path), rawPrefix: '' };
-  const name = escapeSingleLineDisplay(path.slice(lastSlash + 1));
-  const rawPrefix = escapeSingleLineDisplay(path.slice(0, lastSlash + 1));
-  const dirPart = path.slice(0, lastSlash);
-  const segments = dirPart
-    .split('/')
-    .filter((segment) => segment !== '')
-    .map(escapeSingleLineDisplay);
-  const dirs = path.startsWith('/') ? ['/', ...segments] : segments;
-  return { path, dirs, name, rawPrefix };
+  if (lastSlash < 0) return { path, dirs: [], name: path, rawPrefix: '' };
+  const { absolute, literalDotPrefix, fileName, dirParts } = splitPathSegments(path);
+  const dirs = absolute ? ['/', ...dirParts] : literalDotPrefix ? ['.', ...dirParts] : dirParts;
+  return { path, dirs, name: fileName, rawPrefix: path.slice(0, lastSlash + 1) };
 }
 
 function formatDirectoryPrefix(dirs: readonly string[], depth: number): string {
   if (depth <= 0 || dirs.length === 0) return '';
   const slice = dirs.slice(-depth);
-  if (slice[0] === '/') {
-    return slice.length === 1 ? '/' : `/${slice.slice(1).join('/')}/`;
-  }
-  return `${slice.join('/')}/`;
-}
-
-const COMPACT_PREFIX_THRESHOLD = 10;
-const MIDDLE_COMPACT_TARGET = 11;
-const MIN_ELIDED_PREFIX_CHARS = 3;
-const BOUNDARY_SEARCH_WINDOW = 8;
-const FALLBACK_CONTEXT_CHARS = 2;
-
-type MiddleCut = Readonly<{ headEnd: number; tailStart: number }>;
-
-function isPrefixSeparator(char: string, includeSpace: boolean): boolean {
-  return char === '/' || char === '-' || char === '_' || char === '.' || (includeSpace && char === ' ');
-}
-
-function commonLeadingLength(left: readonly string[], right: readonly string[]): number {
-  const limit = Math.min(left.length, right.length);
-  let index = 0;
-  while (index < limit && left[index] === right[index]) index += 1;
-  return index;
-}
-
-function commonTrailingLength(left: readonly string[], right: readonly string[]): number {
-  const limit = Math.min(left.length, right.length);
-  let count = 0;
-  while (count < limit && left[left.length - 1 - count] === right[right.length - 1 - count]) count += 1;
-  return count;
-}
-
-function chooseLeadingCut(body: readonly string[], commonLead: number): number {
-  if (commonLead < MIN_ELIDED_PREFIX_CHARS) return 0;
-  const nearSpaceDiff = body[commonLead] === ' ' || body[commonLead - 1] === ' ';
-  const windowStart = Math.max(0, commonLead - BOUNDARY_SEARCH_WINDOW);
-  let cut = -1;
-  for (let index = commonLead - 1; index >= windowStart; index -= 1) {
-    if (isPrefixSeparator(body[index], !nearSpaceDiff)) {
-      cut = index + 1;
-      break;
-    }
-  }
-  if (cut < 0) {
-    cut = Math.max(0, commonLead - FALLBACK_CONTEXT_CHARS);
-  }
-  if (cut >= body.length) {
-    cut = Math.max(0, body.length - FALLBACK_CONTEXT_CHARS);
-  }
-  const ellipsisLen = cut > 0 && body[cut - 1] === '/' ? 2 : 1;
-  return cut - ellipsisLen >= MIN_ELIDED_PREFIX_CHARS ? cut : 0;
-}
-
-function chooseTrailingCut(body: readonly string[], leadCut: number, commonTrail: number): number {
-  if (commonTrail < MIN_ELIDED_PREFIX_CHARS) return 0;
-  const diffEnd = body.length - commonTrail;
-  if (diffEnd <= leadCut) return 0;
-  const nearSpaceDiff = body[diffEnd] === ' ' || body[diffEnd - 1] === ' ';
-  const windowEnd = Math.min(body.length - 1, diffEnd + BOUNDARY_SEARCH_WINDOW);
-  let keepEnd = -1;
-  for (let index = diffEnd; index <= windowEnd; index += 1) {
-    if (isPrefixSeparator(body[index], !nearSpaceDiff)) {
-      keepEnd = index;
-      break;
-    }
-  }
-  if (keepEnd < 0) {
-    keepEnd = Math.min(body.length, diffEnd + FALLBACK_CONTEXT_CHARS);
-  }
-  const trailCut = body.length - keepEnd;
-  const ellipsisLen = keepEnd < body.length && body[keepEnd] === '/' ? 2 : 1;
-  return keepEnd > leadCut && trailCut - ellipsisLen >= MIN_ELIDED_PREFIX_CHARS ? trailCut : 0;
-}
-
-function formatCompactedPrefix(
-  body: readonly string[],
-  leadCut: number,
-  trailCut: number,
-  middleCut: MiddleCut | null = null,
-): string {
-  const keepEnd = body.length - trailCut;
-  const kept = body.slice(leadCut, keepEnd);
-  const leadEllipsis = leadCut > 0 ? (body[leadCut - 1] === '/' ? '…/' : '…') : '';
-  const trailEllipsis = trailCut > 0 ? (body[keepEnd] === '/' ? '/…' : '…') : '';
-  if (middleCut === null) {
-    return `${leadEllipsis}${kept.join('')}${trailEllipsis}/`;
-  }
-  const head = kept.slice(0, middleCut.headEnd).join('');
-  const tail = kept.slice(middleCut.tailStart).join('');
-  const midEllipsis = kept[middleCut.headEnd] === '/' && kept[middleCut.tailStart - 1] === '/'
-    ? '/…/'
-    : kept[middleCut.headEnd] === '/'
-      ? '/…'
-      : kept[middleCut.tailStart - 1] === '/'
-        ? '…/'
-        : '…';
-  return `${leadEllipsis}${head}${midEllipsis}${tail}${trailEllipsis}/`;
-}
-
-function chooseMiddleCut(
-  kept: readonly string[],
-  otherKepts: readonly (readonly string[])[],
-  extraChars: number,
-): MiddleCut | null {
-  let maxLead = 0;
-  for (const other of otherKepts) {
-    if (other.length === 0) continue;
-    const lead = commonLeadingLength(kept, other);
-    if (lead > maxLead) maxLead = lead;
-  }
-  const tailStart = chooseLeadingCut(kept, maxLead);
-  if (tailStart <= MIN_ELIDED_PREFIX_CHARS) return null;
-
-  let headDiffEnd = 0;
-  for (const other of otherKepts) {
-    if (other.length === 0) continue;
-    const lead = commonLeadingLength(kept, other);
-    if (lead < tailStart) {
-      headDiffEnd = Math.max(headDiffEnd, lead + 1);
-    }
-  }
-  if (headDiffEnd === 0) return null;
-
-  const tailLen = kept.length - tailStart;
-  const maxHead = tailStart - MIN_ELIDED_PREFIX_CHARS;
-  if (headDiffEnd > maxHead) return null;
-
-  const minHead = Math.min(maxHead, Math.max(headDiffEnd + FALLBACK_CONTEXT_CHARS, 3));
-  const budget = Math.min(
-    maxHead,
-    Math.max(minHead, MIDDLE_COMPACT_TARGET - extraChars - 1 - tailLen),
-  );
-  const nearSpaceDiff = kept[headDiffEnd] === ' ' || kept[headDiffEnd - 1] === ' ';
-  let headEnd = -1;
-  for (let index = headDiffEnd; index <= budget; index += 1) {
-    if (isPrefixSeparator(kept[index], !nearSpaceDiff)) {
-      headEnd = index;
-      break;
-    }
-  }
-  if (headEnd < 0) headEnd = minHead;
-  if (headEnd <= 0 || tailStart - headEnd < MIN_ELIDED_PREFIX_CHARS) return null;
-  return { headEnd, tailStart };
+  return slice[0] === '/'
+    ? (slice.length === 1 ? '/' : `/${slice.slice(1).join('/')}/`)
+    : `${slice.join('/')}/`;
 }
 
 /**
- * Compact long prefixes inside a colliding basename group by eliding shared leading,
- * trailing, and interior substrings so distinguishing tokens stay visible in narrow
- * panels, while preserving uniqueness across the group.
+ * Trim a long shared leading run across a colliding group's prefixes (e.g.
+ * `20261229-181401/` vs `20261229-181402/` -> `…181401/` vs `…181402/`) so
+ * distinguishing suffixes stay visible in narrow rows.
  */
-function compactCollidingPrefixes(
-  group: readonly ParsedDisambiguationPath[],
-  prefixByPath: Map<string, string>,
-): void {
-  const entries = group.map((item) => {
-    const full = prefixByPath.get(item.path) ?? '';
-    const chars = Array.from(full);
-    const hasTrailingSlash = chars.at(-1) === '/';
-    const body = hasTrailingSlash ? chars.slice(0, -1) : chars;
-    return {
-      path: item.path,
-      full,
-      hasTrailingSlash,
-      body,
-      leadCut: 0,
-      trailCut: 0,
-      middleCut: null as MiddleCut | null,
-    };
-  });
-
-  for (const entry of entries) {
-    if (!entry.hasTrailingSlash || entry.body.length + 1 <= COMPACT_PREFIX_THRESHOLD) continue;
-    let maxLead = 0;
-    for (const sibling of entries) {
-      if (sibling === entry || !sibling.hasTrailingSlash || sibling.body.length === 0) continue;
-      const lead = commonLeadingLength(entry.body, sibling.body);
-      if (lead > maxLead) maxLead = lead;
-    }
-    entry.leadCut = chooseLeadingCut(entry.body, maxLead);
-
-    if (entry.body.length - entry.leadCut + 1 > COMPACT_PREFIX_THRESHOLD) {
-      let maxTrail = 0;
-      for (const sibling of entries) {
-        if (sibling === entry || !sibling.hasTrailingSlash || sibling.body.length === 0) continue;
-        const trail = commonTrailingLength(entry.body, sibling.body);
-        if (trail > maxTrail) maxTrail = trail;
-      }
-      entry.trailCut = chooseTrailingCut(entry.body, entry.leadCut, maxTrail);
-    }
+function trimSharedLeadingPrefix(prefixes: readonly string[]): readonly string[] {
+  const bodies = prefixes.map((prefix) => (prefix.endsWith('/') ? Array.from(prefix.slice(0, -1)) : []));
+  if (bodies.some((body) => body.length === 0)) return prefixes;
+  let shared = bodies[0].length;
+  for (let i = 1; i < bodies.length; i += 1) {
+    let k = 0;
+    const limit = Math.min(shared, bodies[i].length);
+    while (k < limit && bodies[0][k] === bodies[i][k]) k += 1;
+    shared = k;
   }
-
-  for (;;) {
-    const buckets = new Map<string, typeof entries>();
-    for (const entry of entries) {
-      const candidate = entry.leadCut === 0 && entry.trailCut === 0
-        ? entry.full
-        : formatCompactedPrefix(entry.body, entry.leadCut, entry.trailCut);
-      const bucket = buckets.get(candidate);
-      if (bucket === undefined) buckets.set(candidate, [entry]);
-      else bucket.push(entry);
-    }
-    let adjusted = false;
-    for (const bucket of buckets.values()) {
-      if (bucket.length <= 1) continue;
-      for (const entry of bucket) {
-        if (entry.leadCut === 0 && entry.trailCut === 0) continue;
-        let minLead = entry.body.length;
-        let minTrail = entry.body.length;
-        for (const other of bucket) {
-          if (other === entry) continue;
-          minLead = Math.min(minLead, commonLeadingLength(entry.body, other.body));
-          minTrail = Math.min(minTrail, commonTrailingLength(entry.body, other.body));
-        }
-        const nextLead = entry.leadCut > 0 ? Math.min(entry.leadCut, chooseLeadingCut(entry.body, minLead)) : 0;
-        const nextTrail = entry.trailCut > 0 ? Math.min(entry.trailCut, chooseTrailingCut(entry.body, nextLead, minTrail)) : 0;
-        if (nextLead < entry.leadCut || nextTrail < entry.trailCut) {
-          entry.leadCut = nextLead;
-          entry.trailCut = nextTrail;
-        } else {
-          entry.leadCut = 0;
-          entry.trailCut = 0;
-        }
-        adjusted = true;
-      }
-    }
-    if (!adjusted) break;
-  }
-
-  const keptByEntry = entries.map((entry) =>
-    entry.hasTrailingSlash ? entry.body.slice(entry.leadCut, entry.body.length - entry.trailCut) : [],
+  if (shared < 6 || bodies.every((body) => body.length + 1 <= 10)) return prefixes;
+  const separator = Math.max(
+    bodies[0].lastIndexOf('/', shared - 1),
+    bodies[0].lastIndexOf('-', shared - 1),
+    bodies[0].lastIndexOf('_', shared - 1),
+    bodies[0].lastIndexOf('.', shared - 1),
   );
-  for (let index = 0; index < entries.length; index += 1) {
-    const entry = entries[index];
-    const kept = keptByEntry[index];
-    if (!entry.hasTrailingSlash || kept.length + 1 <= COMPACT_PREFIX_THRESHOLD) continue;
-    const otherKepts = keptByEntry.filter((_, otherIndex) => otherIndex !== index);
-    const extraChars = (entry.leadCut > 0 ? 1 : 0) + (entry.trailCut > 0 ? 1 : 0) + 1;
-    entry.middleCut = chooseMiddleCut(kept, otherKepts, extraChars);
-  }
-
-  for (;;) {
-    const buckets = new Map<string, typeof entries>();
-    for (const entry of entries) {
-      const candidate = entry.leadCut === 0 && entry.trailCut === 0 && entry.middleCut === null
-        ? entry.full
-        : formatCompactedPrefix(entry.body, entry.leadCut, entry.trailCut, entry.middleCut);
-      const bucket = buckets.get(candidate);
-      if (bucket === undefined) buckets.set(candidate, [entry]);
-      else bucket.push(entry);
-    }
-    let cleared = false;
-    for (const bucket of buckets.values()) {
-      if (bucket.length <= 1) continue;
-      for (const entry of bucket) {
-        if (entry.middleCut !== null) {
-          entry.middleCut = null;
-          cleared = true;
-        }
-      }
-    }
-    if (!cleared) break;
-  }
-
-  for (const entry of entries) {
-    if (entry.leadCut > 0 || entry.trailCut > 0 || entry.middleCut !== null) {
-      prefixByPath.set(
-        entry.path,
-        formatCompactedPrefix(entry.body, entry.leadCut, entry.trailCut, entry.middleCut),
-      );
-    }
-  }
+  const cut = separator >= 3 && shared - separator <= 8 ? separator + 1 : shared - 2;
+  if (cut < 4) return prefixes;
+  const ellipsis = bodies[0][cut - 1] === '/' ? '…/' : '…';
+  const trimmed = bodies.map((body) => (cut < body.length ? `${ellipsis}${body.slice(cut).join('')}/` : null));
+  if (trimmed.some((value) => value === null) || new Set(trimmed).size !== prefixes.length) return prefixes;
+  return trimmed.map((value) => value ?? '');
 }
 
 /**
@@ -475,7 +236,7 @@ export function disambiguateFilePaths(paths: readonly string[]): readonly Disamb
   const byName = new Map<string, ParsedDisambiguationPath[]>();
   for (const path of paths) {
     if (parsedByPath.has(path)) continue;
-    const parsed = splitPathForDisambiguation(path);
+    const parsed = parseDisambiguationPath(path);
     parsedByPath.set(path, parsed);
     const group = byName.get(parsed.name);
     if (group === undefined) byName.set(parsed.name, [parsed]);
@@ -515,20 +276,18 @@ export function disambiguateFilePaths(paths: readonly string[]): readonly Disamb
       if (bucket.length === 1) {
         prefixByPath.set(bucket[0].path, prefix);
       } else {
-        for (const item of bucket) {
-          prefixByPath.set(item.path, item.rawPrefix);
-        }
+        for (const item of bucket) prefixByPath.set(item.path, item.rawPrefix);
       }
     }
-    compactCollidingPrefixes(group, prefixByPath);
+    const resolved = group.map((item) => prefixByPath.get(item.path) ?? '');
+    const compacted = trimSharedLeadingPrefix(resolved);
+    for (let i = 0; i < group.length; i += 1) {
+      prefixByPath.set(group[i].path, compacted[i]);
+    }
   }
 
   return paths.map((path) => {
-    const parsed = parsedByPath.get(path) ?? splitPathForDisambiguation(path);
-    return {
-      path,
-      prefix: prefixByPath.get(path) ?? '',
-      name: parsed.name,
-    };
+    const parsed = parsedByPath.get(path) ?? parseDisambiguationPath(path);
+    return { path, prefix: prefixByPath.get(path) ?? '', name: parsed.name };
   });
 }

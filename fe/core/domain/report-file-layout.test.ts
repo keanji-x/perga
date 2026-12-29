@@ -286,7 +286,7 @@ describe('disambiguateFilePaths', () => {
     ]);
   });
 
-  it('compacts long shared leading and trailing prefix text while preserving distinguishing tokens and uniqueness', () => {
+  it('trims long shared leading prefix runs for timestamped and experiment sibling directories', () => {
     expect(disambiguateFilePaths([
       'runs/experiment-machine-learning-evaluation-3605/tracking.md',
       'runs/experiment-machine-learning-evaluation-3606/tracking.md',
@@ -296,61 +296,11 @@ describe('disambiguateFilePaths', () => {
     ]);
 
     expect(disambiguateFilePaths([
-      'runs/experiment-alpha-machine-learning-evaluation/tracking.md',
-      'runs/experiment-beta-machine-learning-evaluation/tracking.md',
-    ])).toEqual([
-      { path: 'runs/experiment-alpha-machine-learning-evaluation/tracking.md', prefix: '…alpha…/', name: 'tracking.md' },
-      { path: 'runs/experiment-beta-machine-learning-evaluation/tracking.md', prefix: '…beta…/', name: 'tracking.md' },
-    ]);
-
-    expect(disambiguateFilePaths([
-      'a/long-shared-directory-segment-name/tracking.md',
-      'b/long-shared-directory-segment-name/tracking.md',
-    ])).toEqual([
-      { path: 'a/long-shared-directory-segment-name/tracking.md', prefix: 'a/…/', name: 'tracking.md' },
-      { path: 'b/long-shared-directory-segment-name/tracking.md', prefix: 'b/…/', name: 'tracking.md' },
-    ]);
-
-    // Multi-way collision backoff + interior compaction: keep both differences visible within narrow width.
-    const multi = disambiguateFilePaths([
-      'team-a-experiment-evaluation-3605/tracking.md',
-      'team-a-experiment-evaluation-3606/tracking.md',
-      'team-a-archive-evaluation-3605/tracking.md',
-      'team-a-archive-evaluation-3606/tracking.md',
-    ]);
-    expect(new Set(multi.map((item) => item.prefix)).size).toBe(4);
-    expect(multi.map((item) => item.prefix)).toEqual([
-      '…exp…3605/',
-      '…exp…3606/',
-      '…arc…3605/',
-      '…arc…3606/',
-    ]);
-
-    // Preserve repeated-space differences, escape line breaks for single-line rendering, and handle no-separator names.
-    expect(disambiguateFilePaths([
-      'experiment-machine-learning-evaluation-run 1/tracking.md',
-      'experiment-machine-learning-evaluation-run  1/tracking.md',
-    ])).toEqual([
-      { path: 'experiment-machine-learning-evaluation-run 1/tracking.md', prefix: '…run 1/', name: 'tracking.md' },
-      { path: 'experiment-machine-learning-evaluation-run  1/tracking.md', prefix: '…run  1/', name: 'tracking.md' },
-    ]);
-
-    expect(disambiguateFilePaths([
       'runs/20261229-181401/tracking.md',
       'runs/20261229-181402/tracking.md',
     ])).toEqual([
       { path: 'runs/20261229-181401/tracking.md', prefix: '…181401/', name: 'tracking.md' },
       { path: 'runs/20261229-181402/tracking.md', prefix: '…181402/', name: 'tracking.md' },
-    ]);
-
-    expect(disambiguateFilePaths([
-      'a\nb/tracking.md',
-      'a\\nb/tracking.md',
-      'a\nc/tracking.md',
-    ])).toEqual([
-      { path: 'a\nb/tracking.md', prefix: 'a\\nb/', name: 'tracking.md' },
-      { path: 'a\\nb/tracking.md', prefix: 'a\\\\nb/', name: 'tracking.md' },
-      { path: 'a\nc/tracking.md', prefix: 'a\\nc/', name: 'tracking.md' },
     ]);
 
     expect(disambiguateFilePaths([
