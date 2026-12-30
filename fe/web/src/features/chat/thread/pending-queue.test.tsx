@@ -18,12 +18,17 @@ it('renders queued text with steer and withdraw only', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
   expect(onDelete).toHaveBeenCalledWith(entry);
 });
-it('shows the peer author alongside the queued status', () => {
+it('links only queued peers with a sender session', async () => {
+  const onOpenRef = vi.fn();
   const peer = { entry_id: 'peer', text: 'Update', rev: 1, queued_at_ms: 1, state: 'waiting' as const, author_label: 'From Reviewer' };
-  render(<PendingQueue entries={[peer]} pendingInputCount={0} overflow={0} busy={false}
+  const deleted = { ...peer, entry_id: 'deleted', author_label: 'From Conversation' };
+  render(<PendingQueue entries={[{ ...peer, author_session_id: 'sender' }, deleted]} onOpenRef={onOpenRef} pendingInputCount={0} overflow={0} busy={false}
     queueDisplayAccounting={{ displayed: [], suppressed: [] }} onDelete={vi.fn()} />);
-  expect(screen.getByText('From Reviewer')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toBe('Queued');
+  expect(screen.getAllByRole('status').map(node => node.textContent)).toEqual(['Queued', 'Queued']);
+  await userEvent.click(screen.getByRole('button', { name: 'From Reviewer' }));
+  expect(onOpenRef).toHaveBeenCalledExactlyOnceWith({ kind: 'session', sessionId: 'sender' });
+  expect(screen.getByText('From Conversation')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'From Conversation' })).toBeNull();
 });
 
 it('hides the empty queue', () => {

@@ -81,12 +81,16 @@ export function conversationName(conversation: Pick<Conversation, 'title' | 'kin
   return conversation.title ?? CONVERSATION_KIND_LABEL[conversation.kind];
 }
 
+export function isDefaultLeadTitle(title: string | null): boolean {
+  return title === null || title === 'Lead';
+}
+
 /** Prefer the Track’s title when the kernel only supplies the default primary role name. */
 export function conversationDisplayTitle(
   conversation: Pick<Conversation, 'title' | 'kind' | 'isLead' | 'trackTitle'>,
   trackTitle = conversation.trackTitle,
 ): string {
-  return conversation.isLead === true && (conversation.title === null || conversation.title === 'Lead')
+  return conversation.isLead === true && isDefaultLeadTitle(conversation.title)
     ? trackTitle ?? conversationName(conversation)
     : conversationName(conversation);
 }
@@ -139,7 +143,7 @@ export type ConversationTurn = NativeTurnContext & Readonly<{
   id: string;
   author: TurnAuthor;
   /** Present only for actual canonical Human identity; native user echoes have none. */
-  human?: Readonly<{ userId: string; displayName: string; messageId: string; revision: number }>;
+  human?: Readonly<{ userId: string; displayName: string; sessionId?: string; messageId: string; revision: number }>;
   displayPosition?: number;
   imported?: boolean;
   /** Verbatim. Line breaks are the author's and are preserved on render. */
@@ -239,6 +243,7 @@ export type PendingQueueEntry = Readonly<{
   rev: number;
   queued_at_ms: number;
   author_label?: string;
+  author_session_id?: string;
   state?: 'waiting' | 'steering' | 'sending' | 'processing' | 'unconfirmed';
   attachments?: readonly ConversationAttachment[];
 }>;

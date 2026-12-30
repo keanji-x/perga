@@ -129,6 +129,7 @@ export function PendingQueue({ entries, pendingInputCount, queueDisplayAccountin
             const failed = refusal?.entryId === entry.entry_id ? refusal.outcome : null;
             const canWithdraw = entry.state === undefined || entry.state === 'waiting' || entry.state === 'unconfirmed';
             const current = failed?.kind === 'stale' ? { ...entry, text: failed.text, rev: failed.rev } : entry;
+            const senderId = current.author_session_id;
             return <CollapsePresence key={entry.entry_id} present={alive || isEditing} onExited={() => {
               setSnapshot(previous => ({ ...previous, rows: previous.rows.filter(row => row.entry_id !== entry.entry_id) }));
             }}>
@@ -139,7 +140,11 @@ export function PendingQueue({ entries, pendingInputCount, queueDisplayAccountin
                       {(current.text !== '' || !current.attachments?.length) && <OutgoingMessage speaker="unknown" text={current.text} mobile={mobile} edited={isEditing} onOpenRef={onOpenRef} />}
                       {current.attachments?.length ? <MessageImages attachments={current.attachments} /> : null}
                     </div>
-                    {current.author_label && <p className={threadStyles.queuedNote}>{current.author_label}</p>}
+                    {current.author_label && <p className={threadStyles.queuedNote}>
+                      {senderId !== undefined && onOpenRef !== undefined
+                        ? <button type="button" className={threadStyles.authorLink} onClick={() => onOpenRef({ kind: 'session', sessionId: senderId })}>{current.author_label}</button>
+                        : current.author_label}
+                    </p>}
                     <div className={styles.actions}>
                       <MessageActions label="Queued message actions" actions={[
                         { id: 'undo', kind: 'undo', label: 'Withdraw', tooltip: 'Withdraw this queued message.', disabled: blocked || isEditing || !canWithdraw,

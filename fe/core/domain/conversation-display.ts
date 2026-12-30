@@ -7,7 +7,7 @@ import type { SessionMessageAuthorDto } from '../api/generated/wire.js';
 import type { ApiOperation } from '../api/types.js';
 import { activityContent } from './conversation-activity-content.js';
 import { toolActivity, toolCall, toolEntryId, toolResult } from './conversation-tool.js';
-import { retireFollowedThoughts,SYSTEM_PRESENTATION_LABELS,systemInputPresentationSchema,type TranscriptEntry, type TranscriptObservation } from './conversation.js';
+import { isDefaultLeadTitle, retireFollowedThoughts,SYSTEM_PRESENTATION_LABELS,systemInputPresentationSchema,type TranscriptEntry, type TranscriptObservation } from './conversation.js';
 
 /** Authored fixtures and canonical human/system metadata use the same renderer contract. */
 type AuthoredSource = Exclude<Extract<WireDisplayItem['source'], { kind: 'human' | 'system' | 'removed' }>, { kind: 'system' }>
@@ -34,7 +34,8 @@ function nativeTranscriptEntryId(threadId: string, itemId: string | null, index:
 }
 
 function formatPeerAuthorDisplayName(author: SessionMessageAuthorDto, currentTrackId: string): string {
-  const label = author.sessionTitle?.trim() || (author.isLead ? 'Lead' : 'Conversation');
+  const title = author.sessionTitle?.trim() || null;
+  const label = author.isLead === true && isDefaultLeadTitle(title) ? 'Primary' : title ?? 'Conversation';
   const trackTitle = author.trackTitle?.trim() || author.trackId;
   const source = author.trackId && author.trackId !== currentTrackId ? `Track "${trackTitle}" · ` : '';
   return `From ${source}${label}`;
@@ -42,14 +43,15 @@ function formatPeerAuthorDisplayName(author: SessionMessageAuthorDto, currentTra
 
 function messageAuthor(payload: SessionItemsPageDto['items'][number]['payload'], trackId: string) {
   if (typeof payload.authorSessionId !== 'string') return { user_id: DEPLOYMENT_OWNER_USER_ID, display_name: 'Owner' };
-  const displayName = formatPeerAuthorDisplayName({
+  const author = {
     sessionId: payload.authorSessionId,
     trackId: typeof payload.authorTrackId === 'string' ? payload.authorTrackId : null,
     sessionTitle: typeof payload.authorSessionTitle === 'string' ? payload.authorSessionTitle : null,
     trackTitle: typeof payload.authorTrackTitle === 'string' ? payload.authorTrackTitle : null,
     isLead: payload.authorIsLead === true,
-  }, trackId);
-  return { user_id: payload.authorSessionId, display_name: displayName };
+  };
+  return { user_id: author.sessionId, display_name: formatPeerAuthorDisplayName(author, trackId),
+    ...(author.trackId ? { session_id: author.sessionId } : {}) };
 }
 
 export function sessionItemsPageDtoToConversationPage(
@@ -310,7 +312,9 @@ export function buildConversationTranscript(
     const authorId = source.author.user_id;
     const authoredByViewer = authorId === viewerId || (viewerIsOwner && authorId === DEPLOYMENT_OWNER_USER_ID);
     return [{ id: `human:${source.message_id}`, author: authoredByViewer ? 'you' : 'human',
-      human: { userId: source.author.user_id, displayName: source.author.display_name, messageId: source.message_id, revision: source.revision },
+      human: { userId: source.author.user_id, displayName: source.author.display_name,
+        ...(source.author.session_id === undefined ? {} : { sessionId: source.author.session_id }),
+        messageId: source.message_id, revision: source.revision },
       ...(turnId === undefined ? {} : { sessionTurnId: turnId }),
       ...(sequence === undefined ? {} : { observation: { id: cursor.position, turnId, sequence, outcome: false, itemId: null, completed: true } }),
       ...(source.request_key === undefined ? {} : { requestKey: source.request_key }),
@@ -347,6 +351,7 @@ export function conversationRunningTurn(run: ConversationRun, now: number): impo
 export function conversationPendingQueue(run: ConversationRun): readonly import('./conversation.js').PendingQueueEntry[] {
   return run.queuedMessages?.map(message => ({ entry_id: message.id, text: message.text,
     rev: 1, queued_at_ms: message.queuedAtMs, state: message.state,
-    ...(message.author == null ? {} : { author_label: formatPeerAuthorDisplayName(message.author, run.session.trackId) }),
+    ...(message.author == null ? {} : { author_label: formatPeerAuthorDisplayName(message.author, run.session.trackId),
+      ...(message.author.trackId ? { author_session_id: message.author.sessionId } : {}) }),
     ...(message.attachments == null ? {} : { attachments: message.attachments }) })) ?? [];
 }

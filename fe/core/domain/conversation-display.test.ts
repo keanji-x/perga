@@ -89,13 +89,16 @@ it('distinguishes the owner, local sessions and cross-Track authors', () => {
     { authorSessionId: 'deleted' },
   ].map((author, i) => ({ id: i + 1, createdAtMs: i, sessionId: 'session', turnId: null,
     kind: 'user', payload: { content: 'Update', ...author } }))));
-  expect(buildConversationTranscript(page.items, null, true)).toMatchObject([
+  const entries = buildConversationTranscript(page.items, null, true);
+  expect(entries).toMatchObject([
     { author: 'you' },
-    { author: 'human', human: { userId: 'local', displayName: 'From Reviewer' } },
-    { author: 'human', human: { userId: 'peer', displayName: 'From Track "Release" · Lead' } },
-    { author: 'human', human: { userId: 'blank', displayName: 'From Track "fallback" · Lead' } },
+    { author: 'human', human: { userId: 'local', sessionId: 'local', displayName: 'From Reviewer' } },
+    { author: 'human', human: { userId: 'peer', sessionId: 'peer', displayName: 'From Track "Release" · Primary' } },
+    { author: 'human', human: { userId: 'blank', sessionId: 'blank', displayName: 'From Track "fallback" · Primary' } },
     { author: 'human', human: { userId: 'deleted', displayName: 'From Conversation' } },
   ]);
+  expect(entries[0]).not.toHaveProperty('human.sessionId');
+  expect(entries[4]).not.toHaveProperty('human.sessionId');
 });
 
 it('labels queued peers like transcript authors and leaves owner messages unlabeled', () => {
@@ -110,9 +113,26 @@ it('labels queued peers like transcript authors and leaves owner messages unlabe
   const run = conversationRunOperation('session').responseSchema.parse(pergaPage([], { queuedMessages }));
   const [owner, ...peers] = conversationPendingQueue(run);
   expect(owner).not.toHaveProperty('author_label');
+  expect(owner).not.toHaveProperty('author_session_id');
+  expect(peers.map(entry => entry.author_session_id)).toEqual(['local', 'peer', 'blank', undefined]);
+  expect(peers[3]).not.toHaveProperty('author_session_id');
   expect(peers.map(entry => entry.author_label)).toEqual([
-    'From Reviewer', 'From Track "Release" · Lead', 'From Track "fallback" · Lead', 'From Conversation',
+    'From Reviewer', 'From Track "Release" · Primary', 'From Track "fallback" · Primary', 'From Conversation',
   ]);
+});
+
+it.each([
+  ['Lead', 'Primary'], [' Lead ', 'Primary'], ['  ', 'Primary'], [undefined, 'Primary'], ['Coordinator', 'Coordinator'],
+])('uses the same local primary label for title %j in the transcript and queue', (sessionTitle, label) => {
+  const author = { sessionId: 'local', trackId: 'track', isLead: true, sessionTitle };
+  const payload = { content: 'Update', authorSessionId: 'local', authorTrackId: 'track', authorIsLead: true, authorSessionTitle: sessionTitle };
+  const data = pergaPage([{ id: 1, createdAtMs: 1, sessionId: 'session', turnId: null, kind: 'user', payload }], {
+    queuedMessages: [{ id: 'q', text: 'Next', queuedAtMs: 2, state: 'waiting', author }],
+  });
+  const page = conversationItemsOperation('session', null).responseSchema.parse(data);
+  const run = conversationRunOperation('session').responseSchema.parse(data);
+  expect(buildConversationTranscript(page.items, null)[0]).toMatchObject({ human: { displayName: `From ${label}` } });
+  expect(conversationPendingQueue(run)[0].author_label).toBe(`From ${label}`);
 });
 
 it('keeps Copy and Regenerate on the completed response when a steered wake arrives', () => {

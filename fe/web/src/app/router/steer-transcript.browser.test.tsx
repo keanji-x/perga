@@ -7,6 +7,7 @@ import { decodeEventFrame } from '../../../../core/events/protocol.ts';
 import { initialEventState, reduceEventFrame } from '../../../../core/events/reducer.ts';
 import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 import { queryKeys } from '../providers/query-keys.ts';
+import { fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
 
@@ -87,20 +88,33 @@ it.each([1360, 390])('keeps progress above Send now through a late result and hi
   expect(view.requests.filter(request => request.method === 'POST' && request.path.endsWith('/messages'))).toHaveLength(1);
 });
 
-it.each([1360, 390])('shows the sending Track and Lead on a queued peer message at %i px', async width => {
+it.each([
+  [1360, 'queue'], [390, 'queue'], [1360, 'transcript'], [390, 'transcript'],
+] as const)('opens the peer author at %i px from the %s', async (width, source) => {
   await page.viewport(width, 760);
   const id = 'daily-planner';
-  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
-    if (!request.path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+  const sender = fixtureSession('sender', 'other', { title: 'Lead', isLead: true });
+  const track = fixtureTrack('other', { title: 'Release', leadSessionId: sender.id });
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: ({ path }) => {
+    if (path === '/api/v1/tracks/other') return sessionReply(fixtureSnapshot(track, [sender]));
+    if (path.startsWith('/api/v1/sessions/sender/items?')) {
+      return sessionReply(sessionPage(sender, [sessionItem(sender.id, 1, 'Release checks passed.')]));
+    }
+    if (!path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+    if (source === 'transcript') return sessionReply(sessionPage(view.sessions[0], [
+      { ...sessionItem(id, 1, '', 'user'), payload: { content: 'Review the build', authorSessionId: sender.id,
+        authorTrackId: track.id, authorTrackTitle: track.title, authorIsLead: true, authorSessionTitle: 'Lead' } },
+    ]));
     return sessionReply({ ...sessionPage(view.sessions[0], [], sessionTurn(id)),
       queuedMessages: [{ id: 'peer', text: 'Review the build', queuedAtMs: 4, state: 'waiting',
-        author: { sessionId: 'sender', trackId: 'other', trackTitle: 'Release', isLead: true } }] });
+        author: { sessionId: sender.id, trackId: track.id, trackTitle: track.title, isLead: true } }] });
   } });
   await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
-  const queue = page.getByRole('region', { name: 'Queued messages' });
-  await expect.element(queue.getByText('Review the build')).toBeVisible();
-  await expect.element(queue.getByText('From Track "Release" · Lead')).toBeVisible();
-  await expect.element(queue.getByText('Queued', { exact: true })).toBeVisible();
+  const area = source === 'queue' ? page.getByRole('region', { name: 'Queued messages' }) : page;
+  await expect.element(area.getByText('Review the build')).toBeVisible();
+  if (source === 'queue') await expect.element(area.getByText('Queued', { exact: true })).toBeVisible();
+  await area.getByRole('button', { name: 'From Track "Release" · Primary', exact: true }).click();
+  await expect.element(page.getByText('Release checks passed.')).toBeVisible();
 });
 
 it('keeps the same tool failure above a steer from a WebSocket completion through history refresh', async () => {

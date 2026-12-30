@@ -43,6 +43,7 @@ type MessageEntryProps = Readonly<{
 export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, supplemental, attachments,
   opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText,
 }: MessageEntryProps) {
+  const senderId = human?.sessionId;
   return (
     <div
       className={[opens ? styles.exchange : '', mobile && author !== 'agent' ? mobileStyles.userTurn : ''].filter(Boolean).join(' ')}
@@ -59,7 +60,12 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
           {(text !== '' || !attachments?.length) && <OutgoingMessage speaker={author} text={text} mobile={mobile} queued={queued} edited={edited} replacement={replacement} supplemental={supplemental} renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} />}
           {/* Attribution follows the bubble so a real source handoff preserves its position. */}
           {imported && <p className={styles.queuedNote}>Imported history · Unknown author</p>}
-          {!imported && author !== 'you' && <p className={styles.queuedNote}>{author === 'human' ? human?.displayName : 'Unknown author'}</p>}
+          {!imported && author === 'unknown' && <p className={styles.queuedNote}>Unknown author</p>}
+          {!imported && author === 'human' && human?.displayName && <p className={styles.queuedNote}>
+            {senderId !== undefined && onOpenRef !== undefined
+              ? <button type="button" className={styles.authorLink} onClick={() => onOpenRef({ kind: 'session', sessionId: senderId })}>{human.displayName}</button>
+              : human.displayName}
+          </p>}
           {attachments !== undefined && attachments.length > 0 && <MessageImages attachments={attachments} edited={edited} />}
           {queued && (
             /* `role="status"`: it appears in response to the reader's own press, answering "did that go anywhere?". */
