@@ -33,12 +33,8 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
         ReadMessageAsync("WHERE session_id = @SessionId AND id = @Id",
             new { SessionId = sessionId, Id = messageId }, ct);
 
-    Task<SessionMessage?> ISessionMessageStore.NextAsync(string sessionId, CancellationToken ct) =>
-        ReadMessageAsync("""
-            WHERE session_id = @SessionId AND delivery = 'queued'
-              AND turn_id IS NULL AND kind IN ('queue', 'steer')
-            ORDER BY ordinal LIMIT 1
-            """, new { SessionId = sessionId }, ct);
+    Task<SessionMessage?> ISessionMessageStore.NextAsync(string sessionId, CancellationToken ct, TaskQueueScope? scope) =>
+        ReadMessageAsync(SessionMessageSql.EligibleQueue + " LIMIT 1", SessionMessageSql.QueueParameters(sessionId, scope), ct);
 
     private async Task<SessionMessage?> ReadMessageAsync(string clause, object parameters, CancellationToken ct)
     {
@@ -49,12 +45,52 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
         return row?.ToMessage();
     }
 
+    public async Task<int> CountConsecutivePeerMessagesAsync(string sessionId, int limit, CancellationToken ct)
+    {
+        await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        // Worker launch records use the owner sentinel but are not human messages.
+        var authors = await conn.QueryAsync<string>(new CommandDefinition("""
+            SELECT author_id FROM session_messages
+            WHERE session_id = @sessionId AND kind <> 'worker'
+              AND delivery IN ('queued', 'dispatching', 'delivered', 'unknown')
+              AND NOT (kind = 'steer' AND delivery = 'dispatching')
+            ORDER BY ordinal DESC LIMIT @limit
+            """, new { sessionId, limit }, cancellationToken: ct)).ConfigureAwait(false);
+        return authors.TakeWhile(id => id != SessionMessageAuthors.Owner).Count();
+    }
+
+    public async Task<TrackSendReceipt?> FindTrackSendReceiptAsync(string trackId, string authorId, string requestKey, CancellationToken ct)
+    {
+        await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        return await conn.QuerySingleOrDefaultAsync<TrackSendReceipt>(new CommandDefinition("""
+            SELECT request_hash AS RequestHash, resource_id AS SessionId, first_input_id AS MessageId
+            FROM creation_receipts
+            WHERE author_id = @authorId AND operation = @Operation AND scope_id = @trackId AND request_key = @requestKey
+            """, new { authorId, TrackSendReceipt.Operation, trackId, requestKey }, cancellationToken: ct)).ConfigureAwait(false);
+    }
+
+    public async Task<SessionMessageSender?> FindSenderAsync(string authorId, string sessionId, CancellationToken ct)
+    {
+        await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
+        return await conn.QuerySingleOrDefaultAsync<SessionMessageSender>(new CommandDefinition("""
+            SELECT t.id AS TrackId, t.title AS TrackTitle, sender.title AS SessionTitle,
+                   t.lead_session_id AS LeadSessionId, target.parent_session_id AS TargetParentId
+            FROM agent_sessions sender JOIN tracks t ON t.id = sender.track_id
+            JOIN agent_sessions target ON target.id = @SessionId
+            WHERE sender.id = @AuthorId
+            """, new { AuthorId = authorId, SessionId = sessionId }, cancellationToken: ct)).ConfigureAwait(false);
+    }
+
     Task ISessionMessageStore.InsertAsync(SessionMessage message, CancellationToken ct) =>
         InsertWithMediaAsync("", message, [], ct);
 
-    public Task InsertWithMediaAsync(string trackId, SessionMessage message, IReadOnlyList<ImageMediaWrite> images, CancellationToken ct) =>
+    public Task InsertWithMediaAsync(string trackId, SessionMessage message, IReadOnlyList<ImageMediaWrite> images,
+        CancellationToken ct, Action? beforeWrite = null) =>
         _context.WriteWithMediaAsync(trackId, images, async (conn, tx, innerCt) =>
-            await SessionMessageSql.InsertSessionMessageAsync(conn, tx, message, innerCt).ConfigureAwait(false), ct);
+        {
+            beforeWrite?.Invoke();
+            return await SessionMessageSql.InsertSessionMessageAsync(conn, tx, message, innerCt).ConfigureAwait(false);
+        }, ct);
 
     Task<bool> ISessionMessageStore.TransitionAsync(SessionMessage message, string expected, CancellationToken ct) =>
         _context.Writer.EnqueueAsync(async (conn, tx, innerCt) =>
@@ -74,9 +110,10 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
             WHERE m.session_id = @SessionId AND m.id = @Id AND a.target_turn_id = @TurnId;
             """, new { message.SessionId, message.Id, TurnId = turnId }, tx, cancellationToken: ct));
 
-    Task<bool> ISessionMessageStore.ClaimQueuedSteerAsync(SessionMessage message, string turnId, CancellationToken ct) =>
+    Task<bool> ISessionMessageStore.ClaimQueuedSteerAsync(SessionMessage message, string turnId, CancellationToken ct, Action? beforeWrite) =>
         _context.Writer.EnqueueAsync(async (conn, tx, innerCt) =>
         {
+            beforeWrite?.Invoke();
             if (!await SessionMessageSql.TransitionMessageAsync(conn, tx, message with { Delivery = "dispatching" }, "queued", innerCt).ConfigureAwait(false))
                 return false;
             SessionMessageSql.RequireOne(await conn.ExecuteAsync(new CommandDefinition("""

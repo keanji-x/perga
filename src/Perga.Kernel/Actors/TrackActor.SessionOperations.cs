@@ -95,8 +95,8 @@ public sealed partial class TrackActor
             ? page.ActiveTurn?.Id == turnId && page.Activity is { Reset: false } activity && activity.Sequence <= sequence
             : page.State is "running" or "stopping" or "compacting" or "unknown");
 
-    public async Task<SessionMessageReceipt> SendSessionMessageAsync(string sessionId, SendSessionMessageRequest request,
-        InteropPrincipal caller, CancellationToken ct)
+    internal async Task<SessionMessageReceipt> SendSessionMessageAsync(string? addressedSessionId, SendSessionMessageRequest request,
+        InteropPrincipal caller, CancellationToken ct, VerifiedSender? verified)
     {
         var images = ImageAttachmentPolicy.Validate(request.Images);
         if (images.Count > 0)
@@ -116,19 +116,45 @@ public sealed partial class TrackActor
         var hash = HashMessage(request.Content, request.Mode, request.TurnId, request.ExpectedEpoch, images);
         var attachments = images.Select(image => image.Attachment).ToArray();
         var author = caller is InteropPrincipal.Session sessionAuthor ? sessionAuthor.SessionId : SessionMessageAuthors.Owner;
+        var trackSend = addressedSessionId is null && request.Content is not null
+            ? new ResourceCreationKey(TrackSendReceipt.Operation, TrackId, request.RequestKey!, hash) : null;
+        // Only the Track receipt uses the caller's key. Keep the message's private key independent of its public ID.
+        var messageKey = trackSend is null ? request.RequestKey! : Guid.NewGuid().ToString("N");
         var startedAt = _timeProvider.GetTimestamp();
         var delivery = await EnqueueAsync(async actor =>
         {
             await EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+            var crossTrack = caller is InteropPrincipal.Session identity && identity.TrackId != TrackId;
+            if (crossTrack && _track.AreaId == MemoryTrackBinding.SystemAreaId)
+                throw KernelException.Forbidden("System Tracks are private.");
+
+            // Resolve Track retries in the same mailbox as Lead switches and message admission.
+            var receipt = trackSend is null ? null
+                : await Messages.FindTrackSendReceiptAsync(TrackId, author, trackSend.Key, ct).ConfigureAwait(false);
+            if (receipt is not null)
+            {
+                RequireMatchingHash(receipt.RequestHash, hash);
+                if (!_sessions.ContainsKey(receipt.SessionId)) throw KernelException.Gone("The original conversation was deleted.");
+            }
+            var sessionId = receipt?.SessionId ?? addressedSessionId ?? _track.LeadSessionId
+                ?? throw KernelException.NotFound("Track Lead not found.");
             var session = RequireSessionCore(sessionId);
-            RequireInteropCore(caller, session, write: true);
+            var sender = crossTrack ? verified!.Session : RequireInteropCore(caller, write: true);
+            SessionPolicy.RequireSend(caller, session, sender, request.Mode == "steer",
+                _taskCoordinator.IsTaskOwnedSessionCore(sessionId) || _taskCoordinator.IsSessionAcquiringTaskCore(sessionId));
+            var peer = sender is not null && !SessionPolicy.Owns(sender, session);
             if (request.ExpectedEpoch is { } expectedEpoch && session.Epoch != expectedEpoch)
                 throw KernelException.Conflict("The session epoch changed.");
 
-            var existing = request.MessageId is { } id
-                ? await Messages.GetAsync(sessionId, id, ct).ConfigureAwait(false)
-                    ?? throw KernelException.NotFound("Message not found in this session.")
-                : await Messages.FindAsync(sessionId, author, request.RequestKey!, ct).ConfigureAwait(false);
+            SessionMessage? existing = null;
+            if (receipt is not null)
+                existing = await Messages.GetAsync(sessionId, receipt.MessageId, ct).ConfigureAwait(false)
+                    ?? throw KernelException.Gone("The original message was deleted.");
+            else if (request.MessageId is { } id)
+                existing = await Messages.GetAsync(sessionId, id, ct).ConfigureAwait(false)
+                    ?? throw KernelException.NotFound("Message not found in this session.");
+            else if (trackSend is null)
+                existing = await Messages.FindAsync(sessionId, author, messageKey, ct).ConfigureAwait(false);
             if (request.MessageId is null)
             {
                 if (existing is not null)
@@ -158,6 +184,11 @@ public sealed partial class TrackActor
             }
 
             RequireSessionWritableCore(session);
+            var limit = _options.MaxConsecutivePeerMessages;
+            if (peer && await Messages.CountConsecutivePeerMessagesAsync(sessionId, limit, ct).ConfigureAwait(false) >= limit)
+                throw KernelException.PreconditionFailed("Peer message limit reached. Wait for a human message.");
+
+            if (crossTrack) StartWorkspacePreparationCore(retry: false);
             RequireSessionDispatchAvailableCore(sessionId);
             if ((existing?.Attachments ?? attachments).Count > 0)
                 RequireImagesSupported(ReadAttachmentSupportCore(session));
@@ -169,6 +200,8 @@ public sealed partial class TrackActor
                 {
                     if (existing!.Kind != "queue" || existing.Delivery != "queued" || existing.TurnId is not null)
                         throw KernelException.Conflict("Only waiting messages can be steered.");
+                    if (_scheduler.QueueScope(session)?.Allows(existing) == false)
+                        throw KernelException.Forbidden("This queued message must wait until the task releases the conversation.");
                 }
                 if (active?.TurnDto.Id != turnId || active.Interrupted)
                 {
@@ -180,17 +213,15 @@ public sealed partial class TrackActor
                 if (request.Mode == "steer" && (!active.AgentSession.SupportsNativeSteer ||
                     request.MessageId is not null && !active.CanSteerQueuedMessages))
                     throw KernelException.PreconditionFailed("The runtime does not support steering this turn.");
-                var originatingTurn = caller is InteropPrincipal.Session callerSession &&
-                    _scheduler.TryGetActive(callerSession.SessionId, out var callerTurn) ? callerTurn : null;
                 var message = existing ?? new SessionMessage($"inp_{Guid.NewGuid():N}", sessionId,
-                    author, request.RequestKey!, hash, turnId, null, request.Content!, "dispatching", NowMs(), "steer")
-                    { Attachments = attachments };
+                    author, messageKey, hash, turnId, null, request.Content!, "dispatching", NowMs(), "steer")
+                    { Attachments = attachments, TrackSend = trackSend };
                 if (existing is null)
-                    await Messages.InsertWithMediaAsync(TrackId, message, images, ct).ConfigureAwait(false);
-                else if (!await Messages.ClaimQueuedSteerAsync(message, turnId, ct).ConfigureAwait(false))
+                    await Messages.InsertWithMediaAsync(TrackId, message, images, ct, verified?.BeforeWrite).ConfigureAwait(false);
+                else if (!await Messages.ClaimQueuedSteerAsync(message, turnId, ct, verified?.BeforeWrite).ConfigureAwait(false))
                     throw KernelException.Conflict("This message is already being sent or has been withdrawn.");
                 _scheduler.TryGetSteering(sessionId, out var previous);
-                var send = RunSteeringAsync(previous.Attempt, message, active, existing is not null, startedAt, caller, originatingTurn);
+                var send = RunSteeringAsync(previous.Attempt, message, active, existing is not null, startedAt, caller, verified?.BeforeWrite);
                 _scheduler.SetSteering(sessionId, (message.Id, send));
                 _ = TrackBackgroundJob(() => send);
                 NotifyQueueChangedCore(sessionId);
@@ -208,9 +239,11 @@ public sealed partial class TrackActor
                 RequireWorkspaceReadyCore();
                 _taskCoordinator.RequireDispatchWorkspace(session);
                 var message = new SessionMessage($"inp_{Guid.NewGuid():N}", sessionId, author,
-                    request.RequestKey!, hash, null, null, request.Content!, "queued", NowMs(), "queue")
-                    { Attachments = attachments };
-                await Messages.InsertWithMediaAsync(TrackId, message, images, ct).ConfigureAwait(false);
+                    messageKey, hash, null, null, request.Content!, "queued", NowMs(), "queue")
+                    { Attachments = attachments, TrackSend = trackSend };
+                await Messages.InsertWithMediaAsync(TrackId, message, images, ct, verified?.BeforeWrite).ConfigureAwait(false);
+                if (sender is { IsLead: true } && sender.Id != session.ParentSessionId)
+                    activeTask?.LeadMessageIds.Add(message.Id);
                 // Persist the resume input before opening the existing queue for dispatch.
                 if (resuming) _taskCoordinator.SetPaused(activeTask!, false);
                 await PokeSessionCoreAsync(sessionId).ConfigureAwait(false);
@@ -221,7 +254,7 @@ public sealed partial class TrackActor
             var evt = SessionUpdatedEvent(session);
             await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
             var accepted = await _store.SessionInputs.AcceptAsync(session,
-                new(request.RequestKey!, hash, request.Content!, author) { MediaWrites = images }, evt, ct).ConfigureAwait(false);
+                new(messageKey, hash, request.Content!, author) { MediaWrites = images, TrackSend = trackSend }, evt, ct, verified?.BeforeWrite).ConfigureAwait(false);
             if (resuming) _taskCoordinator.SetPaused(activeTask!, false);
             RegisterAcceptedInput(session, accepted);
             await PublishInputEventAsync(evt).ConfigureAwait(false);

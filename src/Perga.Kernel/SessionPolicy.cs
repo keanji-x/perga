@@ -17,6 +17,22 @@ public static class SessionPolicy
 {
     public const int MaxSessionSpawnDepth = 2;
 
+    public static void RequireSend(InteropPrincipal principal, AgentSessionDto target, AgentSessionDto? caller,
+        bool steer, bool targetIsTaskOwned)
+    {
+        if (principal is InteropPrincipal.Human) return;
+        RequireAccess(principal, target, caller, write: false);
+        if (principal is InteropPrincipal.Session { BoundTaskId: not null })
+            throw KernelException.Forbidden("Only an active independent session may send messages.");
+        if (caller!.Id == target.Id) throw KernelException.Forbidden("A session cannot send messages to itself.");
+        if (Owns(caller, target)) return;
+        if (steer) throw KernelException.Forbidden("Only the conversation owner may steer an active turn.");
+        if (targetIsTaskOwned) throw KernelException.Forbidden("Only the Track owner may send messages to a task-owned worker.");
+    }
+
+    internal static bool Owns(AgentSessionDto caller, AgentSessionDto target) =>
+        caller.TrackId == target.TrackId && (target.ParentSessionId == caller.Id || caller.IsLead);
+
     public static void RequireAccess(InteropPrincipal principal, AgentSessionDto target,
         AgentSessionDto? caller, bool write, bool activeTurn = false, bool destructive = false)
     {
@@ -41,7 +57,7 @@ public static class SessionPolicy
         var self = caller.Id == target.Id;
         if (self && (activeTurn || destructive))
             return "A session cannot modify or interrupt its own execution.";
-        if (target.ParentSessionId == caller.Id || caller.IsLead && !self) return null;
+        if (!self && Owns(caller, target)) return null;
         return "The session is outside the caller's ownership tree.";
     }
 

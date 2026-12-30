@@ -25,7 +25,10 @@ public sealed partial class TrackActor
     {
         private readonly List<TaskDto> _tasks = [];
         private readonly Dictionary<string, ActiveTaskRunState> _activeTasks = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _acquiringSessions = new(StringComparer.Ordinal);
         private int _activeTaskCount;
+
+        public bool IsSessionAcquiringTaskCore(string sessionId) => _acquiringSessions.Contains(sessionId);
 
         public void SetPaused(ActiveTaskRunState run, bool paused) => run.SetPaused(paused);
         public TaskDto[] Snapshot() => _tasks.ToArray();
@@ -390,6 +393,7 @@ public sealed partial class TrackActor
                     {
                         var cleanupReservation = Guid.NewGuid();
                         actor._scheduler.Reserve(previousSession.Id, cleanupReservation);
+                        _acquiringSessions.Add(previousSession.Id);
                         _ = actor.TrackBackgroundJob(async () =>
                         {
                             var confirmed = false;
@@ -403,6 +407,7 @@ public sealed partial class TrackActor
                             if (!actor._actorShutdownCts.IsCancellationRequested)
                                 await actor.EnqueueAsync(async _ =>
                                 {
+                                    _acquiringSessions.Remove(previousSession.Id);
                                     actor._scheduler.ReleaseReservation(previousSession.Id);
                                     if (confirmed) await ScheduleEligibleTasksCoreAsync(CancellationToken.None).ConfigureAwait(false);
                                     else
@@ -1343,6 +1348,8 @@ public sealed partial class TrackActor
             public string? SessionId { get; } = sessionId;
             public CancellationTokenSource Cts { get; } = cts;
             public CancellationToken Token { get; } = cts.Token;
+            // Authority belongs to the message admitted during this run, not to the current Lead.
+            public HashSet<string> LeadMessageIds { get; } = new(StringComparer.Ordinal);
             public bool Paused { get; private set; }
             public bool VerificationWriteFailed { get; set; }
             public void SetPaused(bool paused) => Paused = paused;

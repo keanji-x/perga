@@ -165,7 +165,7 @@
   }
   ```
 - **长轮询语义**：当 `waitMs > 0` 且（提供 `activityTurnId + afterSequence` 或 `state` 未达稳态）时，在 `TrackActor` 邮箱外订阅 `EventHub`，收到目标会话的状态/进度/队列/交互变更事件立刻重读返回。
-- 读取权限同 List。跨 Track 按 `sessionId` 定位，返回历史正文和实时进度，所有待处理交互均为 `canRespond: false`，不清除父会话唤醒。冷 Track 直接从存储读取并忽略 `waitMs`。写入和控制仍受当前 Track 和会话所有权限制。
+- 读取权限同 List。跨 Track 按 `sessionId` 定位，返回历史正文和实时进度，所有待处理交互均为 `canRespond: false`，不清除父会话唤醒。冷 Track 直接从存储读取并忽略 `waitMs`。除发送新消息外，写入和控制仍受当前 Track 和会话所有权限制。
 
 ---
 
@@ -195,7 +195,7 @@
 
 ### 原语 5：`Send`（发消息 / 排队 / 插队）
 - **HTTP**：`POST /api/v1/sessions/{sessionId}/messages`（Header `Idempotency-Key` 发新消息时必填）
-- **MCP**：`perga_session_send`
+- **MCP**：`perga_session_send` 指定 `sessionId` 或 `trackId` 二选一，后者投递给该 Track 的 Lead。内部协作统一用此工具。仅外部邮件链接的来信可通过 `mail_send(replyToMailId, summary, body)` 回复，系统通知仍进收件箱。
 - **Kernel**：`Task<SessionMessageReceipt> SendSessionMessageAsync(string sessionId, SendSessionMessageRequest req, InteropPrincipal caller, CancellationToken ct)`
 - **入参（`SendSessionMessageRequest`）**：
   ```jsonc
@@ -230,7 +230,11 @@
   - `mode: "default"`：空闲时立即开始新轮（暂停的 Worker 同步恢复执行）；忙碌时返回 `409 Conflict`（明确区分，不静默猜排队）。
   - `mode: "queue"`：入队等待下一轮；暂停的 Worker 保持暂停。
   - `mode: "steer"`：强校验 `turnId` 与 `SupportsNativeSteer`，通过 OAR `session/steer` 实时注入当前轮。
-- **权限**：`Human`、父会话或同 Track Lead；禁止向自身运行中的会话 `send`。
+- **权限**：人类、同 Track 直接父会话和 Lead 可用全部模式。活跃独立会话可向其他非任务绑定会话发送新消息（含跨 Track），限 `default` 和 `queue`。Agent 不能向自己发送消息，也不能跨 Track 向 `sys_memory` 投递。Memory Track 内的会话可按同 Track 规则协作。契约 Worker 不能调用 `session_send`。
+- 源 Actor 在解析地址前记录调用方运行时和轮次，SQLite 写入前再次校验凭证和中断状态。按会话直发沿用 `session_messages` 中的原始 `requestKey`。按 Track 发送将作者、目标 Track、原始键和请求哈希与原会话、消息 ID 一起记入 `creation_receipts`（`track-send`），和消息同事务提交。即使 Lead 已切换，重试也返回原消息，内容不符返回 409，原会话或消息已删除返回 410。控制权限不随消息传递。
+- 队列按连续相同作者分批，使用已有的 `author_id` 恢复来源。新轮次和排队后插队的消息中，仅人类和同 Track 直接父会话的消息保留原文，其余消息带来源提示。直接发起的 `steer` 在写入提供方前复验所有权，保留原文。
+- Flow 获取和借用会话期间禁止新的同级或跨 Track 消息。Worker 只处理人类、直接父会话和本次任务运行期间获准入队的 Lead 消息。其他消息暂留队列，不阻塞追问，在会话释放后恢复派发。
+- 每个目标会话默认连续收到 12 条非人类消息后拒绝新的同级或跨 Track 消息。按持久化顺序检查排队中、投递中、已投递和结果未知的消息，仅人类新消息重置。仍在等待提供方确认的直接 `steer` 不参与计数。重试、切换 Lead、上下文压缩和重启均不重置。
 
 ---
 

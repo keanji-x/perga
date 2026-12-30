@@ -17,8 +17,19 @@ namespace Perga.Host.IntegrationTests;
 
 public sealed class TrackMailRecoveryTests
 {
-    [Fact]
-    public async Task RevokedSenderCannotCommitMailAlreadyQueuedAtSqliteWriter()
+    public interface ISendStore : ITrackStore, ISessionInputStore, ISessionMessageStore;
+
+    public class SendStoreProxy : AnswerPublicationStoreProxy
+    {
+        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+            method!.Name is "get_SessionInputs" or "get_SessionMessages" ? this : base.Invoke(method, args);
+    }
+
+    [Theory]
+    [InlineData("memory", nameof(ITrackStore.UpsertMailAsync))]
+    [InlineData("default", nameof(ISessionInputStore.AcceptAsync))]
+    [InlineData("queue", nameof(ISessionMessageStore.InsertWithMediaAsync))]
+    public async Task RevokedSenderCannotCommitMessageAlreadyQueuedAtSqliteWriter(string mode, string operation)
     {
         AnswerPublicationStoreProxy proxy = null!;
         await using var host = new PergaHostTestCluster(configureExtraServices: services =>
@@ -26,7 +37,7 @@ public sealed class TrackMailRecoveryTests
             services.RemoveAll<ITrackStore>();
             services.AddSingleton<ITrackStore>(sp =>
             {
-                var store = DispatchProxy.Create<ITrackStore, AnswerPublicationStoreProxy>();
+                var store = DispatchProxy.Create<ISendStore, SendStoreProxy>();
                 proxy = (AnswerPublicationStoreProxy)store;
                 var sqlite = sp.GetRequiredService<SqliteTrackStore>();
                 sqlite.InitializeAsync().GetAwaiter().GetResult();
@@ -37,10 +48,13 @@ public sealed class TrackMailRecoveryTests
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = deadline.Token;
-        var (from, lead) = await host.CreateTrackAsync();
-        var (to, _) = await host.CreateTrackAsync();
+        var (_, lead) = await host.CreateTrackAsync();
+        var (to, target) = await host.CreateTrackAsync();
         var kernel = host.Services.GetRequiredService<IPergaKernel>();
         var caller = await kernel.OpenMcpCallerAsync(lead, ct);
+        var memory = mode == "memory" ? await kernel.GetOrEnsureMemoryTrackAsync(null, ct) : null;
+        // Bind the planner template before blocking the SQLite writer.
+        if (memory is not null) await kernel.GetTrackAggregateAsync(memory.TrackId, ct);
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         var context = typeof(SqliteTrackStore).GetField("_context", privateInstance)!.GetValue(proxy.Inner)!;
         var writer = (SqliteSingleWriter)context.GetType().GetProperty("Writer", privateInstance)!.GetValue(context)!;
@@ -51,15 +65,23 @@ public sealed class TrackMailRecoveryTests
             writerBlocked.TrySetResult();
             await releaseWriter.Task.WaitAsync(token);
         }, ct);
-        var mailQueued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        proxy.AfterNextMailEnqueue = () => mailQueued.TrySetResult();
-        Task<JsonElement> send;
+        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        proxy.AfterStoreCall = name => { if (name == operation) queued.TrySetResult(); };
+        Task send;
         try
         {
             await writerBlocked.Task.WaitAsync(ct);
-            send = kernel.InvokeKernelMcpToolAsync(caller, KernelMcpToolNames.MailSend,
-                JsonSerializer.SerializeToElement(new { toTrackId = to, summary = "Queued", body = "Must not deliver" }), ct);
-            await mailQueued.Task.WaitAsync(ct);
+            if (memory is not null)
+            {
+                var generation = await kernel.GuardMcpToolCallAsync(caller, "perga_memory", "propose", JsonSerializer.SerializeToElement(new { }), ct);
+                send = kernel.DeliverMemoryProposalAsync(caller, generation, "global", "Queued", "Must not deliver", false, ct);
+            }
+            else
+            {
+                send = kernel.InvokeKernelMcpToolAsync(caller, KernelMcpToolNames.SessionSend,
+                    JsonSerializer.SerializeToElement(new { trackId = to, mode, content = "Must not deliver", requestKey = "blocked" }), ct);
+            }
+            if (await Task.WhenAny(queued.Task, send).WaitAsync(ct) == send) await send;
             Assert.False(send.IsCompleted);
             kernel.McpSessionBridge.RevokeSession(lead, caller.RuntimeBindingId);
         }
@@ -67,11 +89,17 @@ public sealed class TrackMailRecoveryTests
 
         await hold.WaitAsync(ct);
         var error = await Assert.ThrowsAsync<KernelException>(() => send.WaitAsync(ct));
-        Assert.Equal(KernelErrorCode.Conflict, error.Code);
-        Assert.Empty(await proxy.Inner.ListMailsAsync(to, ct: ct));
-        Assert.Empty(await proxy.Inner.TrackWakes.ListAsync(to, ct));
-        Assert.DoesNotContain(await proxy.Inner.ListEventsSinceAsync(0, to, ct: ct), evt =>
-            evt.Kind == "mail.received" && evt.Payload.GetProperty("fromTrackId").GetString() == from);
+        Assert.Equal(memory is null ? KernelErrorCode.Conflict : KernelErrorCode.Forbidden, error.Code);
+        if (memory is not null)
+        {
+            Assert.Empty(await proxy.Inner.ListMailsAsync(memory.TrackId, ct: ct));
+            Assert.Empty(await proxy.Inner.TrackWakes.ListAsync(memory.TrackId, ct));
+            Assert.DoesNotContain(await proxy.Inner.ListEventsSinceAsync(0, memory.TrackId, ct: ct), evt => evt.Kind == "mail.received");
+            return;
+        }
+        Assert.Null(await proxy.Inner.SessionMessages!.FindTrackSendReceiptAsync(to, lead, "blocked", ct));
+        Assert.Empty(await proxy.Inner.SessionMessages.ListQueueAsync(target, ct));
+        Assert.Empty(await proxy.Inner.ListSessionItemsAsync(target, ct: ct));
     }
 
     [Theory]

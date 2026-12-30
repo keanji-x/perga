@@ -9,6 +9,19 @@ namespace Perga.Kernel.Actors;
 
 public sealed partial class TrackActor
 {
+    internal sealed record VerifiedSender(AgentSessionDto Session, Action BeforeWrite);
+
+    internal Task<VerifiedSender> RequireSenderAsync(InteropPrincipal.Session identity, CancellationToken ct) =>
+        EnqueueAsync(_ =>
+        {
+            var sender = RequireGovernanceSessionCore(identity.SessionId, Mcp.KernelMcpToolNames.SessionSend);
+            if (identity.BoundTaskId is not null || sender.ArchivedAtMs is not null)
+                throw KernelException.Forbidden("Only an active independent session may send messages.");
+            var open = RequireRuntimeBindingCore(identity);
+            _scheduler.TryGetActive(sender.Id, out var turn);
+            return Task.FromResult(new VerifiedSender(sender, () => RequireRuntimeWriteFence(identity, open, originatingTurn: turn)));
+        }, ct);
+
     internal Task<AgentSessionDto> RequireObserverAsync(InteropPrincipal.Session caller, bool flow, CancellationToken ct) =>
         EnqueueAsync(_ =>
         {

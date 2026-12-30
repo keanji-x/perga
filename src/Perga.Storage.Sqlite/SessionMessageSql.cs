@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Perga.Kernel.Ports;
@@ -8,6 +9,19 @@ namespace Perga.Storage.Sqlite;
 /// Each operation uses the caller's transaction; this class never enqueues work.</summary>
 internal static class SessionMessageSql
 {
+    // Selection and transactional promotion must see the same ordered subset of the queue.
+    internal const string EligibleQueue = """
+        WHERE session_id = @SessionId AND delivery = 'queued' AND turn_id IS NULL AND kind IN ('queue', 'steer')
+          AND (@Unrestricted OR author_id IN (@Owner, @Parent) OR id IN (SELECT value FROM json_each(@LeadIds)))
+        ORDER BY ordinal
+        """;
+
+    internal static object QueueParameters(string sessionId, TaskQueueScope? scope) => new
+    {
+        SessionId = sessionId, Unrestricted = scope is null, SessionMessageAuthors.Owner,
+        Parent = scope?.ParentSessionId, LeadIds = scope is null ? null : JsonSerializer.Serialize(scope.LeadMessageIds)
+    };
+
     internal static async Task<(bool QueueChanged, bool SessionConverged)> InterruptUnstartedOwnedSessionWorkAsync(
         SqliteConnection conn, SqliteTransaction tx, string sessionId, long nowMs, CancellationToken ct)
     {
@@ -54,6 +68,8 @@ internal static class SessionMessageSql
             message.TargetTurnId, message.TurnId, message.DeliveredTurnId, message.Content, message.Delivery,
             message.CreatedAtMs, AttachmentsJson = TrackMediaStore.Serialize(message.Attachments)
         }, tx, cancellationToken: ct)).ConfigureAwait(false);
+        await CreationRepository.InsertResourceReceiptAsync(conn, tx, message.TrackSend, message.SessionId,
+            message.CreatedAtMs, message.Id, ct, message.AuthorId).ConfigureAwait(false);
         foreach (var attachment in message.Attachments)
             await conn.ExecuteAsync(new CommandDefinition("""
                 INSERT INTO track_media_refs (track_id, file_name)

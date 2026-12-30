@@ -89,6 +89,42 @@ public sealed class RuntimeAuthorizationFenceTests
         Assert.Empty(await ctx.Kernel.ListMailsAsync(to.Track.Id, ct: ct));
     }
 
+    [Theory]
+    [InlineData("default", true)]
+    [InlineData("queue", true)]
+    [InlineData("default", false)]
+    [InlineData("queue", false)]
+    public async Task StopDuringSessionLookupRejectsSendAfterCallerReturnsToIdle(string mode, bool crossTrack)
+    {
+        await using var ctx = new KernelTestContext();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        var (_, origin) = await ctx.CreateDefaultTrackAsync();
+        var caller = await ctx.OpenMcpCallerAsync(origin.Track.LeadSessionId!, ct);
+        var target = crossTrack ? (await ctx.CreateDefaultTrackAsync()).Item2.Track.LeadSessionId!
+            : (await ctx.Kernel.CreateSessionAsync(origin.Track.Id, new(), "child", Human, ct)).Receipt.Session.Id;
+        var turn = await StartStoppableTurnAsync(ctx, caller.SessionId, ct);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.Store.BeforeSessionLookup = id =>
+        {
+            if (id != target) return Task.CompletedTask;
+            entered.TrySetResult();
+            return release.Task;
+        };
+        var pending = ctx.Kernel.InvokeKernelMcpToolAsync(caller, KernelMcpToolNames.SessionSend,
+            TestJson.FromObject(new { sessionId = target, mode, content = "late", requestKey = "late" }), ct);
+        try
+        {
+            await entered.Task.WaitAsync(ct);
+            await StopAndWaitForIdleAsync(ctx, caller.SessionId, turn, ct);
+            Assert.Equal(caller.Token, ctx.RuntimeCaller(caller.SessionId).Token);
+        }
+        finally { release.TrySetResult(); }
+        Assert.Equal(KernelErrorCode.Conflict, (await Assert.ThrowsAsync<KernelException>(() => pending)).Code);
+        Assert.Null(await ctx.Store.SessionMessages.FindAsync(target, caller.SessionId, "late", ct));
+    }
+
     [Fact]
     public async Task StopRejectsWriteAlreadyQueuedAheadOfStoppingPersistence()
     {

@@ -340,6 +340,11 @@ public sealed class McpKernelAndVcsIntegrationTests
 
         // Bound Workers observe sessions and submit their own task results.
         var contractToken = await contractSubagentTokenTcs.Task.WaitAsync(ct);
+        var workerId = kernel.McpSessionBridge.ResolveToken(contractToken)!.SessionId;
+        var (injection, rejected) = await CallToolAsync(cluster, "/mcp/kernel", peerLeadToken,
+            KernelMcpToolNames.SessionSend, new { sessionId = workerId, content = "inject", mode = "queue", requestKey = "inject" }, ct);
+        Assert.True(rejected, injection);
+        Assert.Contains("Only the Track owner", injection);
         var subTools = await ListToolNamesAsync(cluster, "/mcp/kernel", contractToken, ct);
         Assert.Contains(KernelMcpToolNames.ProviderList, subTools);
         Assert.Contains(KernelMcpToolNames.DataPatch, subTools);
@@ -349,6 +354,7 @@ public sealed class McpKernelAndVcsIntegrationTests
         Assert.DoesNotContain(KernelMcpToolNames.TaskCancel, subTools);
         Assert.Contains(KernelMcpToolNames.SessionList, subTools);
         Assert.Contains(KernelMcpToolNames.SessionRead, subTools);
+        Assert.DoesNotContain(KernelMcpToolNames.SessionSend, subTools);
         Assert.DoesNotContain(KernelMcpToolNames.TrackClose, subTools);
         Assert.DoesNotContain(KernelMcpToolNames.FileOpen, subTools);
         await AssertTrackDiscoveryAsync(cluster, contractToken, area.Id, trackBId, ct);
@@ -363,7 +369,8 @@ public sealed class McpKernelAndVcsIntegrationTests
         foreach (var (govTool, govArgs) in new (string, object)[]
                  {
                      (KernelMcpToolNames.TaskCancel, new { taskKey = "work-cancel" }),
-                     (KernelMcpToolNames.MailSend, new { toTrackId = trackBId, summary = "hi", body = "hi" }),
+                     (KernelMcpToolNames.MailSend, new { replyToMailId = "mail", summary = "hi", body = "hi" }),
+                     (KernelMcpToolNames.SessionSend, new { trackId = trackBId, content = "hi", requestKey = "worker" }),
                      (KernelMcpToolNames.TrackRename, new { title = "Hijack" }),
                      (KernelMcpToolNames.TrackClose, new { }),
                      (KernelMcpToolNames.TemplateList, new { }),
@@ -538,7 +545,7 @@ public sealed class McpKernelAndVcsIntegrationTests
         Assert.False(termReadErr, termReadText);
         Assert.Contains("MCP_PTY_777", termReadText, StringComparison.Ordinal);
 
-        // mail_send (Track A -> Track B) + mail_list & mail_read on Track B!
+        // Internal inbox history is readable, but MCP can only reply to external mail.
         var (mailSendText, mailSendErr) = await CallToolAsync(
             cluster,
             "/mcp/kernel",
@@ -546,9 +553,10 @@ public sealed class McpKernelAndVcsIntegrationTests
             KernelMcpToolNames.MailSend,
             new { toTrackId = trackBId, summary = "API Spec Ready", body = "All 24 routes are live." },
             ct);
-        Assert.False(mailSendErr, mailSendText);
-        using var sentMailDoc = JsonDocument.Parse(mailSendText);
-        var mailId = sentMailDoc.RootElement.GetProperty("id").GetString()!;
+        Assert.True(mailSendErr, mailSendText);
+        Assert.Contains("invalid_argument", mailSendText);
+        var mailId = (await kernel.SendMailAsync(trackAId, trackALeadId,
+            trackBId, "API Spec Ready", "All 24 routes are live.", ct)).Id;
 
         var (mailListText, mailListErr) = await CallToolAsync(
             cluster,
@@ -572,10 +580,8 @@ public sealed class McpKernelAndVcsIntegrationTests
 
         var (replyText, replyError) = await CallToolAsync(cluster, "/mcp/kernel", peerLeadToken,
             KernelMcpToolNames.MailSend, new { replyToMailId = mailId, summary = "Received", body = "Review underway" }, ct);
-        Assert.False(replyError, replyText);
-        var reply = Assert.Single(await kernel.ListMailsAsync(trackAId, ct: ct));
-        Assert.Equal(mailId, reply.ReplyToMailId);
-        Assert.Equal(trackBId, reply.FromTrackId);
+        Assert.True(replyError, replyText);
+        Assert.Contains("Use session_send", replyText);
 
         var (_, foreignParentError) = await CallToolAsync(cluster, "/mcp/kernel", leadToken,
             KernelMcpToolNames.MailSend, new { replyToMailId = mailId, summary = "Wrong inbox", body = "test" }, ct);
@@ -583,7 +589,7 @@ public sealed class McpKernelAndVcsIntegrationTests
         var (_, twoAddressesError) = await CallToolAsync(cluster, "/mcp/kernel", peerLeadToken,
             KernelMcpToolNames.MailSend, new { toTrackId = trackAId, replyToMailId = mailId, summary = "Both", body = "test" }, ct);
         Assert.True(twoAddressesError);
-        Assert.Single(await kernel.ListMailsAsync(trackAId, ct: ct));
+        Assert.Empty(await kernel.ListMailsAsync(trackAId, ct: ct));
 
         // Cancel the pending node and exercise Track governance.
         var (canText, canErr) = await CallToolAsync(

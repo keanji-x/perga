@@ -36,5 +36,5 @@ export const DEV_PUBLISH_TOOL = 'publish_pr';
 /** Human approval/question prompt (`user_ask`). */
 export const USER_ASK_TOOL = 'user_ask';
 
-/** Cross-track mail (`mail_send`). */
+/** Reply to external mail links (`mail_send`). */
 export const MAIL_SEND_TOOL = 'mail_send';

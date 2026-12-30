@@ -289,7 +289,7 @@ public sealed partial class TrackActor
     }
 
     private string BuildTrackOriginNote() => _track.OriginTrackId is { } origin
-        ? $"\n\nTrack `{origin}` spawned this Track. Use `report_read(trackId: \"{origin}\")` for context and `mail_send(toTrackId: \"{origin}\")` to coordinate."
+        ? $"\n\nTrack `{origin}` spawned this Track. Use `report_read(trackId: \"{origin}\")` for context and `session_send(trackId: \"{origin}\", content, requestKey, mode: \"queue\")` to coordinate."
         : string.Empty;
 
     private string BuildActiveTemplateDataSectionCore()

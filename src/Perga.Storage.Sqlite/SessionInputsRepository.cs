@@ -123,9 +123,10 @@ internal sealed class SessionInputsRepository
     }
 
     public Task<PersistedSessionInput> AcceptAsync(
-        AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct) =>
+        AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct, Action? beforeWrite = null) =>
         _context.WriteWithMediaAsync(session.TrackId, request.MediaWrites, async (conn, tx, innerCt) =>
         {
+            beforeWrite?.Invoke();
             if (!await ReserveInputSlotAsync(conn, tx, session, innerCt).ConfigureAwait(false))
                 throw Perga.Kernel.KernelException.Conflict("The session already has an active or unresolved turn.");
             var input = await InsertInputAsync(conn, tx, session, request, innerCt).ConfigureAwait(false);
@@ -134,13 +135,13 @@ internal sealed class SessionInputsRepository
         }, ct);
 
     public Task<PersistedSessionInput?> PromoteQueuedBatchAsync(AgentSessionDto session, SessionMessage message,
-        EventEnvelopeDto sessionEvent, CancellationToken ct) =>
+        EventEnvelopeDto sessionEvent, CancellationToken ct, TaskQueueScope? scope = null) =>
         _context.Writer.EnqueueAsync<PersistedSessionInput?>(async (conn, tx, innerCt) =>
         {
-            var messages = (await conn.QueryAsync<QueuedInputRow>(new CommandDefinition("""
-                SELECT ordinal AS Ordinal, id AS Id, content AS Content, attachments_json AS AttachmentsJson, author_id AS AuthorId FROM session_messages WHERE session_id=@SessionId
-                    AND delivery='queued' AND turn_id IS NULL AND kind IN ('queue', 'steer') ORDER BY ordinal;
-                """, new { SessionId = session.Id }, tx, cancellationToken: innerCt)).ConfigureAwait(false)).AsList();
+            var messages = (await conn.QueryAsync<QueuedInputRow>(new CommandDefinition($"""
+                SELECT ordinal AS Ordinal, id AS Id, content AS Content, attachments_json AS AttachmentsJson, author_id AS AuthorId
+                FROM session_messages {SessionMessageSql.EligibleQueue}
+                """, SessionMessageSql.QueueParameters(session.Id, scope), tx, cancellationToken: innerCt)).ConfigureAwait(false)).AsList();
             if (messages.Count == 0 || messages[0].Id != message.Id ||
                 !await ReserveInputSlotAsync(conn, tx, session, innerCt).ConfigureAwait(false))
                 return null;
@@ -151,6 +152,7 @@ internal sealed class SessionInputsRepository
             var ownerPrompts = new List<string>();
             foreach (var next in messages)
             {
+                if (next.AuthorId != messages[0].AuthorId) break;
                 var images = TrackMediaStore.Deserialize(next.AttachmentsJson);
                 if (prompts.Count > 0 && (attachments.Count > 0 || images.Count > 0)) break;
                 attachments.AddRange(images);
@@ -172,7 +174,7 @@ internal sealed class SessionInputsRepository
                 message.RequestHash, CombineContent(prompts), turnIndex, session.Epoch,
                 session.Provider, session.Model, session.ReasoningEffort, true, primaryItemId,
                 OwnerContent: JoinOwnerContent(ownerPrompts))
-            { Attachments = attachments.Count == 0 ? [] : attachments.ToArray() };
+            { AuthorId = messages[0].AuthorId, Attachments = attachments.Count == 0 ? [] : attachments.ToArray() };
             await EventRepository.InsertEventInternalAsync(conn, tx, sessionEvent, innerCt).ConfigureAwait(false);
             return input;
         }, ct);
@@ -223,7 +225,7 @@ internal sealed class SessionInputsRepository
     {
         var message = new SessionMessage($"inp_{Guid.NewGuid():N}", session.Id, request.AuthorId, request.Key, request.Hash,
             null, null, request.Content, "queued", session.UpdatedAtMs, "input")
-        { Attachments = request.MediaWrites.Select(write => write.Attachment).ToArray() };
+        { TrackSend = request.TrackSend, Attachments = request.MediaWrites.Select(write => write.Attachment).ToArray() };
         var (turnId, turnIndex) = await CreateInputTurnAsync(conn, tx, session, ct, request.SourceExcerpt).ConfigureAwait(false);
         var ordinal = await SessionMessageSql.InsertSessionMessageAsync(conn, tx, message with { TurnId = turnId }, ct).ConfigureAwait(false);
 
@@ -236,7 +238,7 @@ internal sealed class SessionInputsRepository
         return new PersistedSessionInput(new(message.Id, turnId, session.Id, "accepted", "queued", null),
             message.RequestHash, message.Content, turnIndex, session.Epoch, session.Provider, session.Model, session.ReasoningEffort, false, userItemId, request.SourceExcerpt,
             request.AuthorId == OwnerAuthor ? request.Content : null)
-        { Attachments = message.Attachments };
+        { AuthorId = request.AuthorId, Attachments = message.Attachments };
     }
 
     public Task<bool> ClaimAsync(
@@ -458,6 +460,6 @@ internal sealed class SessionInputsRepository
             new(InputId, TurnId, SessionId, DeliveryState, TurnStatus, ResolvedAtMs),
             RequestHash, Content, TurnIndex, Epoch, Provider, Model, ReasoningEffort, IsQueuedFollowUp, UserItemId, SourceExcerpt,
             AuthorId == OwnerAuthor ? Content : null)
-        { Attachments = TrackMediaStore.Deserialize(AttachmentsJson) };
+        { AuthorId = AuthorId, Attachments = TrackMediaStore.Deserialize(AttachmentsJson) };
     }
 }

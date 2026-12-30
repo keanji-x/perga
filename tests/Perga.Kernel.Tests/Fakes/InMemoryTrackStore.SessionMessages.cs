@@ -8,10 +8,41 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
     private readonly Dictionary<(string SessionId, string Id), PersistedSessionInput> _inputs = new();
     private readonly Dictionary<(string SessionId, string Id), SessionMessage> _messages = new();
     private readonly Dictionary<(string Track, string Author, string Key), StoredSessionCreation> _sessionCreations = new();
+    private readonly Dictionary<(string Track, string Author, string Key), TrackSendReceipt> _trackSends = new();
     private readonly Dictionary<(string Id, string Turn), string> _queuedSteers = new();
 
     private static (string SessionId, string Id) Key(SessionMessage message) => (message.SessionId, message.Id);
     private static (string SessionId, string Id) Key(PersistedSessionInput input) => (input.Receipt.SessionId, input.Receipt.InputId);
+
+    public Task<int> CountConsecutivePeerMessagesAsync(string sessionId, int limit, CancellationToken ct)
+    {
+        lock (_gate) return Task.FromResult(_messages.Values.Reverse()
+            .Where(m => m.SessionId == sessionId && m.Kind != "worker" && m.Delivery is "queued" or "dispatching" or "delivered" or "unknown")
+            .Where(m => !(m.Kind == "steer" && m.Delivery == "dispatching"))
+            .Take(limit).TakeWhile(m => m.AuthorId != SessionMessageAuthors.Owner).Count());
+    }
+
+    public Task<TrackSendReceipt?> FindTrackSendReceiptAsync(string trackId, string authorId, string requestKey, CancellationToken ct)
+    {
+        lock (_gate) return Task.FromResult(_trackSends.GetValueOrDefault((trackId, authorId, requestKey)));
+    }
+
+    private void RecordTrackSend(SessionMessage message)
+    {
+        if (message.TrackSend is { } key)
+            _trackSends.Add((key.ScopeId, message.AuthorId, key.Key), new(key.Hash, message.SessionId, message.Id));
+    }
+
+    public Task<SessionMessageSender?> FindSenderAsync(string authorId, string sessionId, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            if (!_sessions.TryGetValue(authorId, out var sender)) return Task.FromResult<SessionMessageSender?>(null);
+            var track = _tracks[sender.TrackId];
+            return Task.FromResult<SessionMessageSender?>(new(track.Id, track.Title, sender.Title,
+                track.LeadSessionId, _sessions[sessionId].ParentSessionId));
+        }
+    }
 
     public Action? BeforeInputWrite { get; set; }
 
@@ -100,7 +131,8 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
         var index = (_turnsBySession.GetValueOrDefault(session.Id)?.Select(t => t.TurnIndex).DefaultIfEmpty().Max() ?? 0) + 1;
         var turnId = $"trn_{index:D6}_{Guid.NewGuid():N}";
         var input = new PersistedSessionInput(new(message.Id, turnId, session.Id, "accepted", "queued", null),
-            message.RequestHash, message.Content, index, session.Epoch, session.Provider, session.Model, session.ReasoningEffort, followUp, SourceExcerpt: sourceExcerpt);
+            message.RequestHash, message.Content, index, session.Epoch, session.Provider, session.Model, session.ReasoningEffort, followUp, SourceExcerpt: sourceExcerpt)
+            { AuthorId = message.AuthorId };
         _inputs.Add(Key(message), input);
         _messages[Key(message)] = message with { TurnId = turnId };
         var turn = new SessionTurnDto(turnId, session.Id, index, session.Epoch, "user", TestJson.FromObject(new { }), "queued", null, null, null, null);
@@ -111,31 +143,35 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
         return input;
     }
 
-    public Task<PersistedSessionInput> AcceptAsync(AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct)
+    public Task<PersistedSessionInput> AcceptAsync(AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct, Action? beforeWrite = null)
     {
         lock (_gate)
         {
             if (_sessions[session.Id].Status is "queued" or "running" or "unknown")
                 throw KernelException.Conflict("The session already has an active or unresolved turn.");
             BeforeInputWrite?.Invoke();
+            beforeWrite?.Invoke();
             var input = InsertInputLocked(session, request);
             AppendEventLocked(sessionEvent);
             return Task.FromResult(input);
         }
     }
 
-    private PersistedSessionInput InsertInputLocked(AgentSessionDto session, SessionInputRequest request) =>
-        BindInputLocked(session, new($"inp_{Guid.NewGuid():N}", session.Id, request.AuthorId, request.Key,
-            request.Hash, null, null, request.Content, "queued", session.UpdatedAtMs, "input"), false, request.SourceExcerpt);
+    private PersistedSessionInput InsertInputLocked(AgentSessionDto session, SessionInputRequest request)
+    {
+        var message = new SessionMessage($"inp_{Guid.NewGuid():N}", session.Id, request.AuthorId, request.Key,
+            request.Hash, null, null, request.Content, "queued", session.UpdatedAtMs, "input") { TrackSend = request.TrackSend };
+        RecordTrackSend(message);
+        return BindInputLocked(session, message, false, request.SourceExcerpt);
+    }
 
-    public Task<PersistedSessionInput?> PromoteQueuedBatchAsync(AgentSessionDto session, SessionMessage message, EventEnvelopeDto sessionEvent, CancellationToken ct)
+    public Task<PersistedSessionInput?> PromoteQueuedBatchAsync(AgentSessionDto session, SessionMessage message, EventEnvelopeDto sessionEvent, CancellationToken ct, TaskQueueScope? scope = null)
     {
         lock (_gate)
         {
-            if (_messages.GetValueOrDefault(Key(message)) is not { Delivery: "queued", TurnId: null } ||
-                _sessions[session.Id].Status is "queued" or "running" or "unknown")
+            var batch = EligibleQueue(session.Id, scope).TakeWhile(m => m.AuthorId == message.AuthorId).ToArray();
+            if (batch.Length == 0 || batch[0].Id != message.Id || _sessions[session.Id].Status is "queued" or "running" or "unknown")
                 return Task.FromResult<PersistedSessionInput?>(null);
-            var batch = _messages.Values.Where(m => m.SessionId == session.Id && m.Delivery == "queued" && m.TurnId is null).ToArray();
             var input = BindInputLocked(session, message, true);
             foreach (var next in batch.Where(m => m.Id != message.Id))
             {
@@ -239,16 +275,29 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
             return Task.FromResult(_messages.GetValueOrDefault((sessionId, messageId)) is { } m && m.SessionId == sessionId ? m : null);
     }
 
-    public Task<SessionMessage?> NextAsync(string sessionId, CancellationToken ct)
+    private IEnumerable<SessionMessage> EligibleQueue(string sessionId, TaskQueueScope? scope) =>
+        _messages.Values.Where(m => m.SessionId == sessionId && m.Delivery == "queued" && m.TurnId is null &&
+            m.Kind is "queue" or "steer" && (scope is null || scope.Allows(m)));
+
+    public Task<SessionMessage?> NextAsync(string sessionId, CancellationToken ct, TaskQueueScope? scope = null)
     {
-        lock (_gate)
-            return Task.FromResult(_messages.Values.FirstOrDefault(m => m.SessionId == sessionId && m.Delivery == "queued" && m.TurnId is null));
+        lock (_gate) return Task.FromResult(EligibleQueue(sessionId, scope).FirstOrDefault());
     }
 
-    public Task InsertAsync(SessionMessage message, CancellationToken ct)
+    public Task InsertAsync(SessionMessage message, CancellationToken ct) =>
+        InsertWithMediaAsync("", message, [], ct);
+
+    public Task InsertWithMediaAsync(string trackId, SessionMessage message, IReadOnlyList<ImageMediaWrite> images,
+        CancellationToken ct, Action? beforeWrite = null)
     {
+        if (images.Count != 0) throw new NotSupportedException("This message store does not support image attachments.");
         BeforeInputWrite?.Invoke();
-        lock (_gate) _messages.Add(Key(message), message);
+        lock (_gate)
+        {
+            beforeWrite?.Invoke();
+            RecordTrackSend(message);
+            _messages.Add(Key(message), message);
+        }
         return Task.CompletedTask;
     }
 
@@ -267,8 +316,9 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
         lock (_gate) return Task.FromResult(_queuedSteers.GetValueOrDefault((message.Id, turnId)));
     }
 
-    public Task<bool> ClaimQueuedSteerAsync(SessionMessage message, string turnId, CancellationToken ct)
+    public Task<bool> ClaimQueuedSteerAsync(SessionMessage message, string turnId, CancellationToken ct, Action? beforeWrite)
     {
+        beforeWrite?.Invoke();
         lock (_gate) return Task.FromResult(_messages.GetValueOrDefault(Key(message)) is { Delivery: "queued", TurnId: null } && _queuedSteers.TryAdd((message.Id, turnId), "dispatching"));
     }
 

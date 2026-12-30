@@ -22,6 +22,24 @@ afterEach(async () => {
   await page.viewport(1280, 800);
 });
 
+it('shows the peer label only under its message without overflowing a narrow thread', () => {
+  const displayName = `From Track "${'Release'.repeat(12)}" · Lead`;
+  render(<div style={{ width: 240 }}>
+    <ChatThread canContinue={false} cards={{}} stalled={false}
+      conversation={{ id: 'chat', provider: 'codex', trackId: 'track', title: null, kind: 'codex', state: 'idle', updatedAt: 1 }}
+      turns={[
+        { id: 'owner', author: 'you', text: 'My question', atMs: 1 },
+        { id: 'peer', author: 'human', human: { userId: 'peer', displayName, messageId: 'm1', revision: 1 },
+          text: 'Release details', atMs: 2 },
+      ]} />
+  </div>);
+  const label = screen.getByText(displayName);
+  expect(label.checkVisibility()).toBe(true);
+  expect(label.closest('[data-nc-entry]')?.textContent).toContain('Release details');
+  expect(screen.queryByText('Owner')).toBeNull();
+  expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth + 1);
+});
+
 function completed(): ConversationActivity {
   return { id: 'search', author: 'activity', tool: null, verb: 'Searched the web', target: 'a-long-search-query',
     state: 'done', durationMs: 600000, detail: 'Search results', atMs: 1 };

@@ -162,7 +162,7 @@ public static class KernelMcpCatalog
     public static bool IsLeadOnly(string toolName) => toolName is
         KernelMcpToolNames.ComputeSet or KernelMcpToolNames.MountSet or
         KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or KernelMcpToolNames.FlowControl or
-        KernelMcpToolNames.TrackSet or KernelMcpToolNames.TemplateUpdateInputs or
+        KernelMcpToolNames.MailSend or KernelMcpToolNames.TrackSet or KernelMcpToolNames.TemplateUpdateInputs or
         KernelMcpToolNames.SystemUpgradeCheck or KernelMcpToolNames.SystemUpgradeApply or KernelMcpToolNames.SystemUpgradeRollback;
 
     private static IReadOnlyList<McpToolDescriptor> BuildDescriptors()
@@ -258,9 +258,9 @@ public static class KernelMcpCatalog
                 """), readOnlyLocal),
             new(KernelMcpToolNames.UserAsk, "Suspend and ask the human user one or more structured multiple-choice questions.",
                 Schema(KernelMcpReportSupport.UserAskSchemaJson), localWrite),
-            new(KernelMcpToolNames.MailList, "List cross-track mails delivered to this track.",
+            new(KernelMcpToolNames.MailList, "List external mail link messages and system inbox notifications. Use session_send for internal conversations.",
                 Schema("""{"type":"object","properties":{"unreadOnly":{"type":"boolean"}}}"""), readOnlyLocal),
-            new(KernelMcpToolNames.MailRead, "Read a specific mail by ID and mark it as read.",
+            new(KernelMcpToolNames.MailRead, "Read an external mail link message or system inbox notification and mark it as read. Use session_send for internal Tracks.",
                 Schema("""{"type":"object","required":["mailId"],"properties":{"mailId":{"type":"string"}}}"""), localIdempotentWrite),
             new(KernelMcpToolNames.TrackStatus, "Inspect track status, active sessions, active task summaries, archived counts, open asks, terminals, pending approvals, and unread mail count.",
                 Schema("""{"type":"object","additionalProperties":false,"properties":{"trackId":{"type":"string","minLength":1}}}"""), readOnlyLocal),
@@ -319,8 +319,8 @@ public static class KernelMcpCatalog
                 Schema("""{"type":"object","additionalProperties":false,"required":["nodeId","action"],"properties":{"nodeId":{"type":"string","minLength":1},"action":{"const":"probe"}}}"""), localWrite),
             new(KernelMcpToolNames.TaskCancel, "Cancel a task and stop any active execution (task parent or Track Lead).",
                 Schema("""{"type":"object","required":["taskKey"],"properties":{"taskKey":{"type":"string"},"reason":{"type":"string"}}}"""), localWrite),
-            new(KernelMcpToolNames.MailSend, "Send mail by specifying exactly one of toTrackId or replyToMailId (a message in your inbox). Internal delivery wakes the recipient Lead. Replies to external mail go to its shared mailbox. Governance only.",
-                Schema("""{"type":"object","required":["summary","body"],"properties":{"replyToMailId":{"type":"string"},"toTrackId":{"type":"string"},"summary":{"type":"string"},"body":{"type":"string"}}}"""),
+            new(KernelMcpToolNames.MailSend, "Reply only to inbound external mail links (Lead only). Use session_send for internal conversations and Tracks.",
+                Schema("""{"type":"object","additionalProperties":false,"required":["replyToMailId","summary","body"],"properties":{"replyToMailId":{"type":"string","minLength":1},"summary":{"type":"string"},"body":{"type":"string"}}}"""),
                 localWrite with { OpenWorldHint = true }),
             new(KernelMcpToolNames.TrackRename, "Rename the current track (governance only).",
                 Schema("""{"type":"object","required":["title"],"properties":{"title":{"type":"string"}}}"""), localIdempotentWrite),
@@ -390,17 +390,18 @@ public static class KernelMcpCatalog
                   "permissionMode":{"type":["string","null"],"description":"Omit to keep the current mode on the same provider, use null for the provider default, or pass a native mode ID."}
                 },"required":["sessionId"]}
                 """), localIdempotentWrite),
-            new(KernelMcpToolNames.SessionSend, "Send content with requestKey, or steer a queued messageId into turnId. Default requires idle; queue waits; steer targets a running turn.",
+            new(KernelMcpToolNames.SessionSend, "Specify exactly one sessionId or trackId (Lead). Send content with requestKey. Default requires idle, queue waits. Only owners can steer content or a queued messageId into turnId. Peers cannot target task workers.",
                 Schema("""
                 {"type":"object","additionalProperties":false,"properties":{
-                  "sessionId":{"type":"string","description":"ID of the conversation that should receive the message."},
+                  "sessionId":{"type":"string","minLength":1,"description":"ID of the conversation that should receive the message."},
+                  "trackId":{"type":"string","minLength":1,"description":"Send to this Track's Lead instead of specifying sessionId."},
                   "expectedEpoch":{"type":"integer","description":"Require this conversation epoch."},
                   "content":{"type":"string","description":"Text for a new message, supplied with requestKey in place of messageId."},
                   "requestKey":{"type":"string","description":"Idempotency key required with new content and reused for identical retries."},
                   "messageId":{"type":"string","description":"ID of a queued message to steer into the active turn."},
                   "turnId":{"type":"string","description":"ID of the active turn targeted by steer mode."},
                   "mode":{"enum":["default","queue","steer"],"description":"Choose default for idle delivery, queue to wait for dispatch, or steer to target the active turn."}
-                },"required":["sessionId"]}
+                },"oneOf":[{"required":["sessionId"]},{"required":["trackId"]}]}
                 """), localWrite),
             new(KernelMcpToolNames.SessionWithdraw, "Withdraw a queued or unresolved conversation message.",
                 Schema("""
@@ -665,9 +666,17 @@ public static class KernelMcpDispatcher
                     authorization, ct).ConfigureAwait(false));
 
             case KernelMcpToolNames.SessionSend:
-                return JsonHelpers.ToElement(await kernel.SendSessionMessageAsync(RequireStringArg(args, ["sessionId"]),
-                    ParseToolArgs<SendSessionMessageRequest>(args, toolName),
-                    authorization, ct).ConfigureAwait(false));
+            {
+                var request = ParseToolArgs<SendSessionMessageRequest>(args, toolName);
+                var sessionId = OptionalNonBlankStringArg(args, ["sessionId"]);
+                var trackId = OptionalNonBlankStringArg(args, ["trackId"]);
+                if ((sessionId is null) == (trackId is null))
+                    throw KernelException.InvalidArgument("Specify exactly one of sessionId and trackId.");
+                var receipt = trackId is not null
+                    ? await kernel.SendSessionMessageToTrackAsync(trackId, request, authorization, ct).ConfigureAwait(false)
+                    : await kernel.SendSessionMessageAsync(sessionId!, request, authorization, ct).ConfigureAwait(false);
+                return JsonHelpers.ToElement(receipt);
+            }
 
             case KernelMcpToolNames.SessionWithdraw:
                 RejectUnknownArgs(args, ToolSchema(toolName));
@@ -772,11 +781,11 @@ public static class KernelMcpDispatcher
 
             case KernelMcpToolNames.MailSend:
             {
-                var toTrackId = MailAddressArg(args, ["toTrackId", "to_track_id"]);
-                var replyToMailId = MailAddressArg(args, ["replyToMailId", "reply_to_mail_id"]);
+                RejectUnknownArgs(args, ToolSchema(toolName));
+                var replyToMailId = RequireStringArg(args, ["replyToMailId"]);
                 var summary = RequireStringArg(args, ["summary"]);
                 var body = RequireStringArg(args, ["body"]);
-                var res = await kernel.SendMailAsync(caller.TrackId, caller.SessionId, toTrackId, summary, body, ct, replyToMailId, authorization)
+                var res = await kernel.SendMailAsync(caller.TrackId, caller.SessionId, null, summary, body, ct, replyToMailId, authorization)
                     .ConfigureAwait(false);
                 return JsonHelpers.ToElement(res);
             }
@@ -987,15 +996,6 @@ public static class KernelMcpDispatcher
         if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
             throw KernelException.InvalidArgument($"'{key}' must be a non-empty string.");
         return value.GetString();
-    }
-
-    private static string? MailAddressArg(JsonElement args, ReadOnlySpan<string> keys)
-    {
-        if (!JsonHelpers.TryGetPropertyIgnoreCase(args, keys, out var address))
-            return null;
-        if (address.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(address.GetString()))
-            throw KernelException.InvalidArgument($"'{keys[0]}' must be a non-empty mail address.");
-        return address.GetString();
     }
 
     private static string RequireStringArg(JsonElement obj, ReadOnlySpan<string> keys)

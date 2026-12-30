@@ -768,6 +768,33 @@ public sealed class TrackWakeSteerSchedulingTests
         }
     }
 
+    [Fact]
+    public async Task OrdinaryWakeReservationAcceptsPeerQueue()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var track = snapshot.Track.Id;
+        var child = (await ctx.Kernel.CreateSessionAsync(track, new(), "child", Human, default)).Receipt.Session.Id;
+        var sender = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(child));
+        var opening = Signal();
+        var release = Signal();
+        ctx.AgentRuntime.BeforeOpenAsync = () => { opening.TrySetResult(); return release.Task; };
+        await ctx.Store.TrackWakes.EnqueueAsync(TrackWakeRequests.Prompt(track, "mail", null, "notice"), default);
+        var wake = ctx.Kernel.Actors.GetOrActivate(track).PokePendingWakesAsync();
+        try
+        {
+            await opening.Task.WaitAsync(Deadline);
+            var sent = await ctx.Kernel.SendSessionMessageAsync(snapshot.Track.LeadSessionId!,
+                new("follow-up", "peer", Mode: "queue"), sender, default).WaitAsync(Deadline);
+            Assert.Equal("queued", sent.Delivery);
+        }
+        finally { release.TrySetResult(); }
+        await wake.WaitAsync(Deadline);
+        await ctx.Kernel.WaitForTrackIdleAsync(track).WaitAsync(Deadline);
+        Assert.Single(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs),
+            input => input.Prompt.EndsWith("\n\nfollow-up", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

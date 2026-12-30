@@ -62,12 +62,230 @@ public sealed class UnifiedSessionMcpTests
             if (hot) Assert.Equal(lastUsed, actor.LastActivityAtMs);
         }
 
-        await Error(host, token, "session_send", new { sessionId, content = "hello", requestKey = "write" }, "forbidden", ct);
         await Error(host, token, "session_control", new { sessionId, action = "reset_context" }, "forbidden", ct);
         await Error(host, token, "session_update", new { sessionId, title = "changed" }, "forbidden", ct);
         await Error(host, token, "session_respond", new { sessionId, interactionId = "ask", answers = new[] { "A" } }, "forbidden", ct);
         await Error(host, token, "session_withdraw", new { sessionId, messageId = "queued" }, "forbidden", ct);
         Assert.False(kernel.Actors.IsTrackActiveInMemory(trackId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CrossTrackSendWakesColdLeadAndSeparatesQueuedAuthors(bool byTrack)
+    {
+        await using var host = new PergaHostTestCluster();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var (origin, sender) = await host.CreateTrackAsync();
+        var token = (await kernel.OpenMcpCallerAsync(sender, ct)).Token;
+        var (trackId, sessionId) = await host.CreateTrackAsync();
+        await kernel.Actors.RemoveAndDisposeAsync(trackId);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<UnifiedAgentEvent> Hold([EnumeratorCancellation] CancellationToken cancellation)
+        {
+            yield return new UnifiedAgentEvent.TextDelta("started");
+            await release.Task.WaitAsync(cancellation);
+            yield return new UnifiedAgentEvent.TurnCompleted(null);
+        }
+        host.AgentRuntime.SetTurnHandler((_, _, cancellation) => Hold(cancellation));
+        Task<SessionMessageReceipt> Send(string content, string mode) => Success<SessionMessageReceipt>(host, token, "session_send",
+            byTrack ? new { trackId, content, requestKey = content, mode } : new { sessionId, content, requestKey = content, mode }, ct);
+        try
+        {
+            var first = await Send("peer one", "default");
+            Assert.Equal(sessionId, first.SessionId);
+            await WaitPage(kernel, sessionId, p => p.Activity?.Text == "started", ct);
+            var retry = await Send("peer one", "default");
+            Assert.True(retry.Replay);
+            Assert.Equal(first.MessageId, retry.MessageId);
+            var next = await Send("peer two", "queue");
+            Assert.Equal("queued", next.Delivery);
+            Assert.Equal(next with { Replay = true }, await Send("peer two", "queue"));
+            await kernel.SendSessionMessageAsync(sessionId, new("owner text", "peer two", Mode: "queue"), Human, ct);
+        }
+        finally { release.TrySetResult(); }
+        await kernel.WaitForTrackIdleAsync(trackId, ct);
+        var prompts = host.AgentRuntime.ExecutedTurns.Where(t => t.Spec.StateKey == sessionId).Select(t => t.Input.Prompt).ToArray();
+        Assert.Equal(3, prompts.Length);
+        Assert.All(prompts.Take(2), prompt =>
+        {
+            Assert.Contains("[Peer message from Track", prompt);
+            Assert.Contains(origin, prompt);
+            Assert.Contains($"session_send(sessionId: \"{sender}\"", prompt);
+        });
+        Assert.EndsWith("peer one", prompts[0]);
+        Assert.EndsWith("peer two", prompts[1]);
+        Assert.DoesNotContain("[Peer message", prompts[2]);
+        Assert.EndsWith("owner text", prompts[2]);
+        var page = await host.AuthenticatedClient.GetFromJsonAsync<SessionItemsPageDto>(
+            $"/api/v1/sessions/{sessionId}/items", PergaJsonDefaults.ApiOptions, ct);
+        var items = page!.Items.Where(i => i.Kind == "user").ToArray();
+        Assert.Equal(3, items.Length);
+        Assert.All(items.Take(2), item =>
+        {
+            Assert.False(item.Payload.TryGetProperty("requestKey", out _));
+            Assert.Equal(sender, item.Payload.GetProperty("authorSessionId").GetString());
+            Assert.Equal(origin, item.Payload.GetProperty("authorTrackId").GetString());
+            Assert.True(item.Payload.GetProperty("authorIsLead").GetBoolean());
+        });
+        Assert.Equal("peer two", items[2].Payload.GetProperty("requestKey").GetString());
+        Assert.False(items[2].Payload.TryGetProperty("authorSessionId", out _));
+    }
+
+    [Fact]
+    public async Task RawAgentKeysSurviveUpgradeAndCannotInterceptTrackSends()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = deadline.Token;
+        var directory = Directory.CreateTempSubdirectory("track-send-upgrade-");
+        try
+        {
+            string sender, trackId, lead, child;
+            SessionMessageReceipt earlier;
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+            {
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                (trackId, lead) = await host.CreateTrackAsync();
+                sender = (await kernel.CreateSessionAsync(trackId, new(), "sender", Human, ct)).Receipt.Session.Id;
+                var token = (await kernel.OpenMcpCallerAsync(sender, ct)).Token;
+                child = (await Success<SessionCreationReceipt>(host, token, "session_create", new { title = "child" }, ct)).Session.Id;
+                earlier = await Success<SessionMessageReceipt>(host, token, "session_send",
+                    new { sessionId = child, content = "old", requestKey = "seed1" }, ct);
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+                var legacy = await Success<SessionMessageReceipt>(host, token, "session_send",
+                    new { sessionId = child, content = "legacy", requestKey = "seed2" }, ct);
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+                // Seed the exact pre-upgrade keys independently of the current writer, retaining real hashes and turns.
+                await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+                Assert.Equal(2, await db.ExecuteAsync("""
+                    UPDATE session_messages SET request_key = CASE id WHEN @First THEN 'earlier' ELSE @Legacy END
+                    WHERE session_id = @child AND author_id = @sender AND id IN (@First, @Second)
+                    """, new { First = earlier.MessageId, Second = legacy.MessageId, Legacy = $"track:{trackId}:legacy", child, sender }));
+            }
+
+            await using var reopened = new PergaHostTestCluster(directory.FullName);
+            var resumed = reopened.Services.GetRequiredService<IPergaKernel>();
+            var caller = (await resumed.OpenMcpCallerAsync(sender, ct)).Token;
+            Task<SessionMessageReceipt> Send(object args) => Success<SessionMessageReceipt>(reopened, caller, "session_send", args, ct);
+            var retry = await Send(new { sessionId = child, content = "old", requestKey = "earlier" });
+            Assert.True(retry.Replay);
+            Assert.Equal((earlier.MessageId, earlier.TurnId), (retry.MessageId, retry.TurnId));
+            await Error(reopened, caller, "session_send", new { sessionId = child, content = "changed", requestKey = "earlier" }, "conflict", ct);
+            var fresh = await Send(new { trackId, content = "legacy", requestKey = "legacy" });
+            Assert.False(fresh.Replay);
+            Assert.Equal(lead, fresh.SessionId);
+            await resumed.WaitForTrackIdleAsync(trackId, ct);
+            var direct = await Send(new { sessionId = lead, content = "same", requestKey = "same" });
+            await resumed.WaitForTrackIdleAsync(trackId, ct);
+            var addressed = new { trackId, content = "same", requestKey = "same" };
+            var original = await Send(addressed);
+            Assert.False(original.Replay);
+            Assert.NotEqual(direct.MessageId, original.MessageId);
+            await resumed.WaitForTrackIdleAsync(trackId, ct);
+            var next = (await resumed.CreateSessionAsync(trackId, new(), "next", Human, ct)).Receipt.Session;
+            await resumed.PatchTrackAsync(trackId, new(LeadSessionId: next.Id), ct);
+            var replay = await Send(addressed);
+            Assert.True(replay.Replay);
+            Assert.Equal((lead, original.MessageId, original.TurnId), (replay.SessionId, replay.MessageId, replay.TurnId));
+            await Error(reopened, caller, "session_send", new { trackId, content = "changed", requestKey = "same" }, "conflict", ct);
+            await using var inspect = new SqliteConnection($"Data Source={Path.Combine(directory.FullName, "perga.db")};Pooling=False");
+            Assert.Equal(1, await inspect.ExecuteAsync("DELETE FROM session_messages WHERE session_id=@lead AND id=@MessageId",
+                new { lead, original.MessageId }));
+            await Error(reopened, caller, "session_send", addressed, "gone", ct);
+            Assert.Equal(1, await inspect.ExecuteAsync("""
+                UPDATE creation_receipts SET resource_id='deleted' WHERE author_id=@sender AND operation='track-send'
+                    AND scope_id=@trackId AND request_key='same'
+                """, new { sender, trackId }));
+            await Error(reopened, caller, "session_send", addressed, "gone", ct);
+            await resumed.WaitForTrackIdleAsync(trackId, ct);
+            Assert.DoesNotContain(reopened.AgentRuntime.ExecutedTurns, turn => turn.Spec.StateKey == child || turn.Spec.StateKey == next.Id);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task TrackRetryAndHumanOnlyLimitSurviveLeadChangeEvictionAndRestart()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = deadline.Token;
+        var directory = Directory.CreateTempSubdirectory("peer-restart-");
+        PergaHostTestCluster Open() => new(directory.FullName, configureExtraServices: services =>
+        {
+            var factory = services.Single(s => s.ServiceType == typeof(KernelOptions)).ImplementationFactory!;
+            services.AddSingleton(sp => ((KernelOptions)factory(sp)) with { MaxConsecutivePeerMessages = 1 });
+        });
+        try
+        {
+            string sender, trackId, target;
+            SessionMessageReceipt first;
+            await using (var host = Open())
+            {
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                (_, sender) = await host.CreateTrackAsync();
+                (trackId, target) = await host.CreateTrackAsync();
+                var token = (await kernel.OpenMcpCallerAsync(sender, ct)).Token;
+                await kernel.SendSessionMessageAsync(target, new("human", "old"), Human, ct);
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+                var other = (await kernel.CreateSessionAsync(trackId, new(), "other", Human, ct)).Receipt.Session;
+                var direct = await Success<SessionMessageReceipt>(host, token, "session_send",
+                    new { sessionId = other.Id, content = "original", requestKey = "once" }, ct);
+                Assert.Equal(other.Id, direct.SessionId);
+                var next = (await kernel.CreateSessionAsync(trackId, new(), "next", Human, ct)).Receipt.Session;
+                await Success<SessionMessageReceipt>(host, token, "session_send",
+                    new { sessionId = next.Id, content = "original", requestKey = $"track:{trackId}:once" }, ct);
+                first = await Success<SessionMessageReceipt>(host, token, "session_send",
+                    new { trackId, content = "original", requestKey = "once" }, ct);
+                Assert.False(first.Replay);
+                Assert.Equal(target, first.SessionId);
+                await kernel.WaitForTrackIdleAsync(trackId, ct);
+                await kernel.PatchTrackAsync(trackId, new(LeadSessionId: next.Id), ct);
+                await kernel.Actors.RemoveAndDisposeAsync(trackId);
+                await Error(host, token, "session_send", new { sessionId = target, content = "blocked", requestKey = "two" },
+                    "precondition_failed", ct);
+            }
+            await using var restarted = Open();
+            var resumed = restarted.Services.GetRequiredService<IPergaKernel>();
+            var caller = (await resumed.OpenMcpCallerAsync(sender, ct)).Token;
+            var replay = await Success<SessionMessageReceipt>(restarted, caller, "session_send",
+                new { trackId, content = "original", requestKey = "once" }, ct);
+            Assert.True(replay.Replay);
+            Assert.Equal((target, first.MessageId, first.TurnId), (replay.SessionId, replay.MessageId, replay.TurnId));
+            Assert.True((await resumed.SendSessionMessageAsync(target, new("human", "old"), Human, ct)).Replay);
+            var later = new { sessionId = target, content = "next", requestKey = "two", mode = "queue" };
+            await Error(restarted, caller, "session_send", later, "precondition_failed", ct);
+            await resumed.SendSessionMessageAsync(target, new("reset", "fresh"), Human, ct);
+            await Success<SessionMessageReceipt>(restarted, caller, "session_send", later, ct);
+            await resumed.WaitForTrackIdleAsync(trackId, ct);
+            Assert.DoesNotContain(restarted.AgentRuntime.ExecutedTurns, t => t.Input.Prompt.EndsWith("original", StringComparison.Ordinal));
+            await resumed.DeleteTrackAsync(trackId, ct);
+            await Error(restarted, caller, "session_send", new { trackId, content = "original", requestKey = "once" }, "gone", ct);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task SessionSendValidatesAddressesAndProtectsSystemTracks()
+    {
+        await using var host = new PergaHostTestCluster();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var (trackId, sessionId) = await host.CreateTrackAsync();
+        var token = (await kernel.OpenMcpCallerAsync(sessionId, ct)).Token;
+        const string content = "test", requestKey = "key";
+        await Error(host, token, "session_send", new { trackId, sessionId, content, requestKey }, "invalid_argument", ct);
+        await Error(host, token, "session_send", new { content, requestKey }, "invalid_argument", ct);
+        await Error(host, token, "session_send", new { sessionId, content, requestKey }, "forbidden", ct);
+        var memory = await kernel.GetOrEnsureMemoryTrackAsync(null, ct);
+        await Error(host, token, "session_send", new { trackId = memory.TrackId, content, requestKey }, "forbidden", ct);
+        await Error(host, token, "session_send", new { sessionId = memory.LeadSessionId, content, requestKey }, "forbidden", ct);
+        var memoryLead = await kernel.OpenMcpCallerAsync(memory.LeadSessionId, ct);
+        var child = await Success<SessionCreationReceipt>(host, memoryLead.Token, "session_create", new { title = "helper" }, ct);
+        await Success<SessionMessageReceipt>(host, memoryLead.Token, "session_send", new { sessionId = child.Session.Id, content, requestKey }, ct);
+        var (other, _) = await host.CreateTrackAsync();
+        await Error(host, token, "session_send", new { trackId = other, content, requestKey, mode = "steer", turnId = "turn" }, "forbidden", ct);
     }
 
     [Fact]
