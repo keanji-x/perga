@@ -327,6 +327,20 @@
     text-align: end;
   }
 
+  .authorLink {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    cursor: pointer;
+  }
+
+  .authorLink:hover { color: var(--text); }
+
   .deliveryNote,
   .systemResult {
     display: flex;

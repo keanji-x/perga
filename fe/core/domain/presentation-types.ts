@@ -36,7 +36,7 @@ export type ConversationDisplayItem = { cursor: ConversationCursor, source: Conv
 
 export type ConversationDisplaySource = { "kind": "human", message_id: string, request_key?: string, revision: number, author: ConversationHumanAuthor, text: string, attachments: Array<PlannerAttachment>, created_at_ms: number, delivery_error?: string | undefined, supplemental?: boolean | undefined, message_status?: "queued" | "sending" | "processing" | "completed" | "failed" | "unconfirmed" | undefined, } | { "kind": "system", observation_id: string, presentation: SystemInputPresentation, text: string, created_at_ms: number, } | { "kind": "native", item: HarnessItem, } | { "kind": "imported_item", item: HarnessItem, provenance: ImportedProvenance, } | { "kind": "historical_raw", item: HarnessItem, } | { "kind": "removed", identity: ConversationDisplayIdentity, };
 
-export type ConversationHumanAuthor = { user_id: string, display_name: string, };
+export type ConversationHumanAuthor = { user_id: string, display_name: string, session_id?: string, };
 
 export type ConversationLiveReplies = { contract: ConversationReadContract, turn: ConversationLiveTurn | null, };
 
