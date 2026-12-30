@@ -1,6 +1,6 @@
 import { describe,it,expect } from 'vitest';
 import { currentResponseMessage, lastResponseEntryIndex, latestUserMessage } from './conversation-actions.js';
-import { buildConversationTranscript, conversationItemsOperation, conversationRunOperation, sessionPreviewOperation } from './conversation-display.js';
+import { buildConversationTranscript, conversationItemsOperation, conversationPendingQueue, conversationRunOperation, sessionPreviewOperation } from './conversation-display.js';
 describe('system wake projection', () => {
   it.each([
     ['system', undefined, 'system'],
@@ -85,6 +85,7 @@ it('distinguishes the owner, local sessions and cross-Track authors', () => {
   const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
     {}, { authorSessionId: 'local', authorTrackId: 'track', authorSessionTitle: 'Reviewer' },
     { authorSessionId: 'peer', authorTrackId: 'other', authorTrackTitle: 'Release', authorIsLead: true },
+    { authorSessionId: 'blank', authorTrackId: 'fallback', authorTrackTitle: '   ', authorIsLead: true },
     { authorSessionId: 'deleted' },
   ].map((author, i) => ({ id: i + 1, createdAtMs: i, sessionId: 'session', turnId: null,
     kind: 'user', payload: { content: 'Update', ...author } }))));
@@ -92,7 +93,25 @@ it('distinguishes the owner, local sessions and cross-Track authors', () => {
     { author: 'you' },
     { author: 'human', human: { userId: 'local', displayName: 'From Reviewer' } },
     { author: 'human', human: { userId: 'peer', displayName: 'From Track "Release" · Lead' } },
+    { author: 'human', human: { userId: 'blank', displayName: 'From Track "fallback" · Lead' } },
     { author: 'human', human: { userId: 'deleted', displayName: 'From Conversation' } },
+  ]);
+});
+
+it('labels queued peers like transcript authors and leaves owner messages unlabeled', () => {
+  const authors = [
+    undefined,
+    { sessionId: 'local', trackId: 'track', sessionTitle: ' Reviewer ' },
+    { sessionId: 'peer', trackId: 'other', trackTitle: ' Release ', isLead: true },
+    { sessionId: 'blank', trackId: 'fallback', trackTitle: '   ', isLead: true },
+    { sessionId: 'deleted' },
+  ];
+  const queuedMessages = authors.map((author, i) => ({ id: String(i), text: 'Update', queuedAtMs: i, state: 'waiting', author }));
+  const run = conversationRunOperation('session').responseSchema.parse(pergaPage([], { queuedMessages }));
+  const [owner, ...peers] = conversationPendingQueue(run);
+  expect(owner).not.toHaveProperty('author_label');
+  expect(peers.map(entry => entry.author_label)).toEqual([
+    'From Reviewer', 'From Track "Release" · Lead', 'From Track "fallback" · Lead', 'From Conversation',
   ]);
 });
 

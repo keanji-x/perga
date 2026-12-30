@@ -623,6 +623,26 @@ public sealed class UnifiedSessionLifecycleTests
     }
 
     [Fact]
+    public async Task QueueObservationIncludesOnlyPeerAuthors()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var id = snapshot.Track.LeadSessionId!;
+        var author = new SessionMessageAuthorDto("sender", "other", "Reviewer", "Release", true);
+        var peer = new SessionMessage("peer", id, author.SessionId, "key", "hash", null, null, "Update", "queued", 1, "queue")
+            { Author = author };
+        await ctx.Store.SessionMessages.InsertAsync(peer, default);
+        await ctx.Store.SessionMessages.InsertAsync(peer with { Id = "human", AuthorId = SessionMessageAuthors.Owner, Author = null }, default);
+
+        var page = await ctx.Kernel.GetSessionItemsAsync(id, new(), Human, default);
+        Assert.Equal(author, Assert.Single(page.QueuedMessages, m => m.Id == peer.Id).Author);
+        var owner = Assert.Single(page.QueuedMessages, m => m.Id == "human");
+        Assert.Null(owner.Author);
+        Assert.False(System.Text.Json.JsonSerializer.SerializeToElement(owner, System.Text.Json.JsonSerializerOptions.Web)
+            .TryGetProperty("author", out _));
+    }
+
+    [Fact]
     public async Task QueueSteerAndAuthorReceiptsShareAdmission()
     {
         await using var ctx = new KernelTestContext();

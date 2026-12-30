@@ -635,6 +635,8 @@ export const sessionItemsPageDtoSchema = z.object({
     canResetContext: z.boolean(), recovering: z.boolean(), lastError: z.string().nullable() }).nullable(),
   queuedMessages: z.array(z.object({ id: z.string(), text: z.string(), queuedAtMs: z.number(),
     state: z.enum(['waiting', 'steering', 'sending', 'processing', 'unconfirmed']),
+    author: z.object({ sessionId: z.string(), trackId: z.string().nullish(), sessionTitle: z.string().nullish(),
+      trackTitle: z.string().nullish(), isLead: z.boolean().optional() }).nullish(),
     attachments: z.array(messageAttachmentDtoSchema).nullish() })).optional(),
   attachmentsSupported: z.boolean(),
   canSteer: z.boolean().optional(),

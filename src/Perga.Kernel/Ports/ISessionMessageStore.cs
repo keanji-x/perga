@@ -6,6 +6,7 @@ public sealed record SessionMessage(
     string? TargetTurnId, string? TurnId, string Content, string Delivery, long CreatedAtMs, string Kind,
     string? DeliveredTurnId = null)
 {
+    public SessionMessageAuthorDto? Author { get; init; }
     public ResourceCreationKey? TrackSend { get; init; }
     public IReadOnlyList<Perga.Contracts.StoredImageAttachment> Attachments { get; init; } = [];
 }

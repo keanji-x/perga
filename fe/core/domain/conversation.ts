@@ -238,6 +238,7 @@ export type PendingQueueEntry = Readonly<{
   text: string;
   rev: number;
   queued_at_ms: number;
+  author_label?: string;
   state?: 'waiting' | 'steering' | 'sending' | 'processing' | 'unconfirmed';
   attachments?: readonly ConversationAttachment[];
 }>;

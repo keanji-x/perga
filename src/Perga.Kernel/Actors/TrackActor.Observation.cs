@@ -226,7 +226,8 @@ public sealed partial class TrackActor
             var queued = messages is null ? [] : await messages.ListQueueAsync(sessionId, ct).ConfigureAwait(false);
             var queue = queued.Select(message => new QueuedSessionMessageDto(message.Id, message.Content, message.CreatedAtMs,
                 message.Delivery switch { "dispatching" => "steering", "unknown" => "unconfirmed", _ => "waiting" },
-                message.Attachments.Count == 0 ? null : message.Attachments.Select(image => image.ToDto(track.Id)).ToArray())).ToArray();
+                message.Attachments.Count == 0 ? null : message.Attachments.Select(image => image.ToDto(track.Id)).ToArray(),
+                message.Author)).ToArray();
             var handoffs = messages is null ? [] : await messages.ListHandoffsAsync(sessionId, ct).ConfigureAwait(false);
             var settings = session.Provider.StartsWith("acp:", StringComparison.OrdinalIgnoreCase)
                 ? actor?.FindOpenSessionForSettingsCore(sessionId, session.Provider) : null;
