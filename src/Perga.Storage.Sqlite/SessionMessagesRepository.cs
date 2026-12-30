@@ -1,6 +1,7 @@
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Perga.Contracts;
+using Perga.Kernel;
 using Perga.Kernel.Ports;
 
 namespace Perga.Storage.Sqlite;
@@ -17,13 +18,13 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
         _sessionRepository = sessionRepository;
     }
 
-    private const string MessageSelect = """
-        SELECT id AS Id, session_id AS SessionId, author_id AS AuthorId,
-               request_key AS RequestKey, request_hash AS RequestHash, target_turn_id AS TargetTurnId,
-               turn_id AS TurnId, content AS Content, delivery AS Delivery, created_at_ms AS CreatedAtMs,
-               kind AS Kind, delivered_turn_id AS DeliveredTurnId, attachments_json AS AttachmentsJson
-        FROM session_messages
+    private const string MessageColumns = """
+        m.id AS Id, m.session_id AS SessionId, m.author_id AS AuthorId,
+        m.request_key AS RequestKey, m.request_hash AS RequestHash, m.target_turn_id AS TargetTurnId,
+        m.turn_id AS TurnId, m.content AS Content, m.delivery AS Delivery, m.created_at_ms AS CreatedAtMs,
+        m.kind AS Kind, m.delivered_turn_id AS DeliveredTurnId, m.attachments_json AS AttachmentsJson
         """;
+    private const string MessageSelect = $"SELECT {MessageColumns} FROM session_messages m";
 
     Task<SessionMessage?> ISessionMessageStore.FindAsync(string sessionId, string authorId, string requestKey, CancellationToken ct) =>
         ReadMessageAsync("WHERE session_id = @SessionId AND author_id = @AuthorId AND request_key = @RequestKey",
@@ -165,13 +166,13 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
         await _sessionRepository.InsertSessionItemsAsync(conn, tx, trackId, items, ct, ordinal).ConfigureAwait(false);
     }
 
-    private const string Queued = "turn_id IS NULL AND kind IN ('queue', 'steer') AND delivery IN ('queued', 'dispatching', 'unknown')";
+    private const string Queued = "m.turn_id IS NULL AND m.kind IN ('queue', 'steer') AND m.delivery IN ('queued', 'dispatching', 'unknown')";
 
     async Task<IReadOnlyDictionary<string, int>> ISessionMessageStore.CountQueuedBySessionAsync(string trackId, CancellationToken ct)
     {
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
         var rows = await conn.QueryAsync<(string SessionId, int Count)>(new CommandDefinition($"""
-            SELECT session_id, COUNT(*) FROM session_messages
+            SELECT session_id, COUNT(*) FROM session_messages m
             WHERE session_id IN (SELECT id FROM agent_sessions WHERE track_id = @TrackId) AND {Queued}
             GROUP BY session_id;
             """, new { TrackId = trackId }, cancellationToken: ct)).ConfigureAwait(false);
@@ -181,20 +182,47 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
     async Task<IReadOnlyList<SessionMessage>> ISessionMessageStore.ListQueueAsync(string sessionId, CancellationToken ct)
     {
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
-        var rows = await conn.QueryAsync<MessageRow>(new CommandDefinition(MessageSelect + "\n" + $"""
-            WHERE session_id = @SessionId AND {Queued}
-            ORDER BY ordinal;
-            """, new { SessionId = sessionId }, cancellationToken: ct)).ConfigureAwait(false);
+        var rows = await conn.QueryAsync<MessageRow>(new CommandDefinition($"""
+            SELECT {MessageColumns},
+                   CASE WHEN m.author_id <> @OwnerAuthor THEN m.author_id END AS AuthorSessionId,
+                   sender.track_id AS AuthorTrackId, sender.title AS AuthorSessionTitle,
+                   sender_track.title AS AuthorTrackTitle, sender.id = sender_track.lead_session_id AS AuthorIsLead
+            FROM session_messages m
+            LEFT JOIN agent_sessions sender ON sender.id = m.author_id
+            LEFT JOIN tracks sender_track ON sender_track.id = sender.track_id
+            WHERE m.session_id = @SessionId AND {Queued}
+            ORDER BY m.ordinal;
+            """, new { SessionId = sessionId, OwnerAuthor = SessionMessageAuthors.Owner }, cancellationToken: ct)).ConfigureAwait(false);
         return rows.Select(row => row.ToMessage()).ToArray();
     }
 
-    private sealed record MessageRow(string Id, string SessionId, string AuthorId, string RequestKey, string RequestHash,
-        string? TargetTurnId, string? TurnId, string Content, string Delivery, long CreatedAtMs, string Kind,
-        string? DeliveredTurnId, string? AttachmentsJson)
+    private sealed class MessageRow
     {
+        public required string Id { get; init; }
+        public required string SessionId { get; init; }
+        public required string AuthorId { get; init; }
+        public required string RequestKey { get; init; }
+        public required string RequestHash { get; init; }
+        public string? TargetTurnId { get; init; }
+        public string? TurnId { get; init; }
+        public required string Content { get; init; }
+        public required string Delivery { get; init; }
+        public long CreatedAtMs { get; init; }
+        public required string Kind { get; init; }
+        public string? DeliveredTurnId { get; init; }
+        public string? AttachmentsJson { get; init; }
+        public string? AuthorSessionId { get; init; }
+        public string? AuthorTrackId { get; init; }
+        public string? AuthorSessionTitle { get; init; }
+        public string? AuthorTrackTitle { get; init; }
+        public bool AuthorIsLead { get; init; }
+
         public SessionMessage ToMessage() => new(Id, SessionId, AuthorId, RequestKey, RequestHash, TargetTurnId,
             TurnId, Content, Delivery, CreatedAtMs, Kind, DeliveredTurnId)
-        { Attachments = TrackMediaStore.Deserialize(AttachmentsJson) };
+        {
+            Attachments = TrackMediaStore.Deserialize(AttachmentsJson),
+            Author = AuthorSessionId is null ? null : new(AuthorSessionId, AuthorTrackId, AuthorSessionTitle, AuthorTrackTitle, AuthorIsLead)
+        };
     }
 
     async Task<IReadOnlyList<string>> ISessionMessageStore.ListHandoffsAsync(string sessionId, CancellationToken ct)

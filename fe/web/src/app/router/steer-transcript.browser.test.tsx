@@ -87,6 +87,22 @@ it.each([1360, 390])('keeps progress above Send now through a late result and hi
   expect(view.requests.filter(request => request.method === 'POST' && request.path.endsWith('/messages'))).toHaveLength(1);
 });
 
+it.each([1360, 390])('shows the sending Track and Lead on a queued peer message at %i px', async width => {
+  await page.viewport(width, 760);
+  const id = 'daily-planner';
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+    if (!request.path.startsWith(`/api/v1/sessions/${id}/items?`)) return undefined;
+    return sessionReply({ ...sessionPage(view.sessions[0], [], sessionTurn(id)),
+      queuedMessages: [{ id: 'peer', text: 'Review the build', queuedAtMs: 4, state: 'waiting',
+        author: { sessionId: 'sender', trackId: 'other', trackTitle: 'Release', isLead: true } }] });
+  } });
+  await page.getByRole('button', { name: /Conversation Daily Planner conversation/ }).click();
+  const queue = page.getByRole('region', { name: 'Queued messages' });
+  await expect.element(queue.getByText('Review the build')).toBeVisible();
+  await expect.element(queue.getByText('From Track "Release" · Lead')).toBeVisible();
+  await expect.element(queue.getByText('Queued', { exact: true })).toBeVisible();
+});
+
 it('keeps the same tool failure above a steer from a WebSocket completion through history refresh', async () => {
   await page.viewport(1360, 760);
   const id = 'daily-planner';

@@ -3,6 +3,7 @@
 import { DEPLOYMENT_OWNER_USER_ID } from '../api/auth.js';
 import type { ConversationCursor, ConversationDisplayItem as WireDisplayItem } from './presentation-types.js';
 import { sessionItemsPageDtoSchema, type SessionItemsPageDto, type SessionTurnDto } from '../api/perga-v1.js';
+import type { SessionMessageAuthorDto } from '../api/generated/wire.js';
 import type { ApiOperation } from '../api/types.js';
 import { activityContent } from './conversation-activity-content.js';
 import { toolActivity, toolCall, toolEntryId, toolResult } from './conversation-tool.js';
@@ -32,13 +33,23 @@ function nativeTranscriptEntryId(threadId: string, itemId: string | null, index:
   return `native:${encodeURIComponent(JSON.stringify([threadId, itemId]))}:${index}`;
 }
 
+function formatPeerAuthorDisplayName(author: SessionMessageAuthorDto, currentTrackId: string): string {
+  const label = author.sessionTitle?.trim() || (author.isLead ? 'Lead' : 'Conversation');
+  const trackTitle = author.trackTitle?.trim() || author.trackId;
+  const source = author.trackId && author.trackId !== currentTrackId ? `Track "${trackTitle}" · ` : '';
+  return `From ${source}${label}`;
+}
+
 function messageAuthor(payload: SessionItemsPageDto['items'][number]['payload'], trackId: string) {
   if (typeof payload.authorSessionId !== 'string') return { user_id: DEPLOYMENT_OWNER_USER_ID, display_name: 'Owner' };
-  const label = typeof payload.authorSessionTitle === 'string' && payload.authorSessionTitle.trim()
-    || (payload.authorIsLead === true ? 'Lead' : 'Conversation');
-  const source = typeof payload.authorTrackId === 'string' && payload.authorTrackId !== trackId
-    ? `Track "${typeof payload.authorTrackTitle === 'string' ? payload.authorTrackTitle : payload.authorTrackId}" · ` : '';
-  return { user_id: payload.authorSessionId, display_name: `From ${source}${label}` };
+  const displayName = formatPeerAuthorDisplayName({
+    sessionId: payload.authorSessionId,
+    trackId: typeof payload.authorTrackId === 'string' ? payload.authorTrackId : null,
+    sessionTitle: typeof payload.authorSessionTitle === 'string' ? payload.authorSessionTitle : null,
+    trackTitle: typeof payload.authorTrackTitle === 'string' ? payload.authorTrackTitle : null,
+    isLead: payload.authorIsLead === true,
+  }, trackId);
+  return { user_id: payload.authorSessionId, display_name: displayName };
 }
 
 export function sessionItemsPageDtoToConversationPage(
@@ -336,5 +347,6 @@ export function conversationRunningTurn(run: ConversationRun, now: number): impo
 export function conversationPendingQueue(run: ConversationRun): readonly import('./conversation.js').PendingQueueEntry[] {
   return run.queuedMessages?.map(message => ({ entry_id: message.id, text: message.text,
     rev: 1, queued_at_ms: message.queuedAtMs, state: message.state,
+    ...(message.author == null ? {} : { author_label: formatPeerAuthorDisplayName(message.author, run.session.trackId) }),
     ...(message.attachments == null ? {} : { attachments: message.attachments }) })) ?? [];
 }

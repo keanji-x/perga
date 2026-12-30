@@ -3794,6 +3794,16 @@
               }
             ]
           },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionMessageAuthorDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -4882,6 +4892,50 @@
         "required": [
           "error",
           "status"
+        ],
+        "type": "object"
+      },
+      "SessionMessageAuthorDto": {
+        "properties": {
+          "isLead": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sessionId"
         ],
         "type": "object"
       },

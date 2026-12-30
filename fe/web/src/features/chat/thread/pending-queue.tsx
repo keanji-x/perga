@@ -13,6 +13,7 @@ import { useState } from '../../../ui/state/public.ts';
 import { SizeMotion } from '../../../ui/motion/size.tsx';
 import { CollapsePresence } from '../../../ui/motion/collapse.tsx';
 import styles from './pending-queue.module.css';
+import threadStyles from './thread.module.css';
 
 export type PendingQueueProps = Readonly<{
   entries: readonly PendingQueueEntry[];
@@ -138,6 +139,7 @@ export function PendingQueue({ entries, pendingInputCount, queueDisplayAccountin
                       {(current.text !== '' || !current.attachments?.length) && <OutgoingMessage speaker="unknown" text={current.text} mobile={mobile} edited={isEditing} onOpenRef={onOpenRef} />}
                       {current.attachments?.length ? <MessageImages attachments={current.attachments} /> : null}
                     </div>
+                    {current.author_label && <p className={threadStyles.queuedNote}>{current.author_label}</p>}
                     <div className={styles.actions}>
                       <MessageActions label="Queued message actions" actions={[
                         { id: 'undo', kind: 'undo', label: 'Withdraw', tooltip: 'Withdraw this queued message.', disabled: blocked || isEditing || !canWithdraw,

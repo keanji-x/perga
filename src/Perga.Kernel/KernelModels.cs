@@ -136,8 +136,15 @@ public sealed record CreateSessionRequest(
 
 public sealed record SteeringResult(string InputId, string Delivery);
 
+public sealed record SessionMessageAuthorDto(string SessionId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrackId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SessionTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrackTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsLead = false);
+
 public sealed record QueuedSessionMessageDto(string Id, string Text, long QueuedAtMs, string State,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MessageAttachmentDto>? Attachments = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MessageAttachmentDto>? Attachments = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SessionMessageAuthorDto? Author = null);
 public sealed record SessionUnknownDetailDto(string Reason, string Detail, bool CanReconnect,
     bool CanResetContext, bool Recovering, string? LastError);
 

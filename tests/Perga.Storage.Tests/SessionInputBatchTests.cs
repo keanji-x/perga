@@ -1,5 +1,6 @@
 using Dapper;
 using Perga.Contracts;
+using Perga.Kernel;
 using Perga.Kernel.Ports;
 using Perga.Kernel.Events;
 
@@ -137,6 +138,32 @@ public sealed class SessionInputBatchTests
         await Add(SessionMessageAuthors.Owner, "queued");
         await Add("other", "queued");
         Assert.Equal(1, await messages.CountConsecutivePeerMessagesAsync(lead.Id, 12, default));
+    }
+
+    [Fact]
+    public async Task QueueAttributesLocalAndRemoteSendersAndKeepsDeletedSenderId()
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        var peer = lead with { Id = "peer", Title = "Reviewer", IsLead = false };
+        await h.Store.UpsertSessionAsync(peer, null, default);
+        var (other, otherReport, remote) = StorageTestHarness.CreateSeedTrack("other", leadSessionId: "remote");
+        await h.Store.CreateTrackAsync(other, otherReport, null, remote, default);
+        var messages = h.Store.SessionMessages!;
+        foreach (var author in new[] { SessionMessageAuthors.Owner, peer.Id, remote.Id })
+            await messages.InsertAsync(new(author, lead.Id, author, "key", "hash", null, null, "Update", "queued", 1, "queue"), default);
+
+        Assert.Collection(await messages.ListQueueAsync(lead.Id, default),
+            owner => Assert.Null(owner.Author),
+            local => Assert.Equal(new SessionMessageAuthorDto(peer.Id, track.Id, peer.Title, track.Title), local.Author),
+            cross => Assert.Equal(new SessionMessageAuthorDto(remote.Id, other.Id, remote.Title, other.Title, true), cross.Author));
+
+        using var db = h.OpenRawInspectConnection();
+        await db.ExecuteAsync("DELETE FROM agent_sessions WHERE id = @Id", peer);
+        var deleted = Assert.Single(await messages.ListQueueAsync(lead.Id, default), m => m.AuthorId == peer.Id);
+        Assert.Equal(new SessionMessageAuthorDto(peer.Id), deleted.Author);
     }
 
     [Fact]

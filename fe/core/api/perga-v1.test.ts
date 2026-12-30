@@ -872,6 +872,19 @@ it('matches published MCP health status and required nullable fields', () => {
   }
 });
 
+it('matches the published author contract for queued messages', () => {
+  const message = { id: 'queued', text: 'Update', queuedAtMs: 1, state: 'waiting' };
+  const peer = { sessionId: 'peer', trackId: 'other', sessionTitle: 'Reviewer', trackTitle: 'Release', isLead: false };
+  const pageWith = (author: unknown) => ({ ...hostPayloads.page, queuedMessages: [message, { ...message, author }] });
+  for (const schema of [sessionItemsPageDtoSchema, publishedSessionSchema('SessionItemsPageDto')]) {
+    for (const author of [peer, { sessionId: 'deleted' }, { sessionId: 'peer', trackId: null, sessionTitle: null, trackTitle: null }, null])
+      expect(schema.parse(pageWith(author))).toMatchObject({ queuedMessages: [message, { author }] });
+    for (const author of [{}, { sessionId: 42 }, { ...peer, trackId: 1 }, { ...peer, sessionTitle: false },
+      { ...peer, trackTitle: [] }, { ...peer, isLead: 'true' }])
+      expect(schema.safeParse(pageWith(author)).success).toBe(false);
+  }
+});
+
 describe('session image attachment contract', () => {
   const id = `${'a'.repeat(64)}.png`;
   const attachment = Object.freeze({ id, contentType: 'image/png', size: MAX_ATTACHMENT_BYTES, url: `/api/v1/tracks/trk_image/media/${id}` });
