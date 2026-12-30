@@ -126,6 +126,17 @@ public sealed class UnifiedSessionTests
         var peer = lead with { Id = "peer", TrackId = "elsewhere" };
         Assert.True(SessionPolicy.CanAccess(identity, peer, lead, write: false));
         Assert.False(SessionPolicy.CanAccess(identity, peer, lead, write: true));
+        SessionPolicy.RequireSend(identity, peer, lead, steer: false, targetIsTaskOwned: false);
+        Assert.Equal(KernelErrorCode.Forbidden, Assert.Throws<KernelException>(() =>
+            SessionPolicy.RequireSend(identity, peer, lead, steer: true, targetIsTaskOwned: false)).Code);
+        Assert.Equal(KernelErrorCode.Forbidden, Assert.Throws<KernelException>(() =>
+            SessionPolicy.RequireSend(identity, peer, lead, steer: false, targetIsTaskOwned: true)).Code);
+        Assert.Equal(KernelErrorCode.Forbidden, Assert.Throws<KernelException>(() =>
+            SessionPolicy.RequireSend(identity with { BoundTaskId = "task" }, peer, lead, false, false)).Code);
+        Assert.Equal(KernelErrorCode.Forbidden, Assert.Throws<KernelException>(() =>
+            SessionPolicy.RequireSend(identity, lead, lead, false, false)).Code);
+        SessionPolicy.RequireSend(identity, peer with { TrackId = lead.TrackId }, lead, true, true);
+        SessionPolicy.RequireSend(Human, peer, null, true, true);
     }
 
     [Theory]
@@ -138,6 +149,8 @@ public sealed class UnifiedSessionTests
         var caller = snapshot.Sessions.Single() with { ArchivedAtMs = 1, IsLead = lead };
         var target = caller with { Id = "child", ParentSessionId = caller.Id, ArchivedAtMs = null, IsLead = false };
         var principal = new InteropPrincipal.Session(caller.TrackId, caller.Id, lead, null, 0, "", null);
+        Assert.Equal(KernelErrorCode.Forbidden, Assert.Throws<KernelException>(() =>
+            SessionPolicy.RequireSend(principal, target, caller, false, false)).Code);
         Assert.False(SessionPolicy.CanAccess(principal, target, caller, write: false));
         Assert.False(SessionPolicy.CanAccess(principal, target, caller, write: true));
         Assert.Equal(KernelErrorCode.Forbidden, Assert.Throws<KernelException>(() =>

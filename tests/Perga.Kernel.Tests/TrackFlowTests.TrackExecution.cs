@@ -158,7 +158,7 @@ public sealed partial class TrackFlowTests
         await ctx.Kernel.WaitForTrackIdleAsync(overriddenId).WaitAsync(TimeSpan.FromSeconds(10));
         var launch = Assert.Single(ctx.AgentRuntime.OpenedSessions, session => session.LaunchSpec.StateKey == overriddenLead.Id);
         Assert.Contains($"report_read(trackId: \"{parent.Track.Id}\")", launch.LaunchSpec.SystemPrompt);
-        Assert.Contains($"mail_send(toTrackId: \"{parent.Track.Id}\")", launch.LaunchSpec.SystemPrompt);
+        Assert.Contains($"session_send(trackId: \"{parent.Track.Id}\", content, requestKey, mode: \"queue\")", launch.LaunchSpec.SystemPrompt);
         Assert.Equal("/workspace/research", (await ctx.Kernel.GetTrackAggregateAsync(overriddenId)).Track.Cwd);
     }
 

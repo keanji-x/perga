@@ -168,6 +168,8 @@ public sealed class PolicyGuardMailTerminalScheduleBootTests
         // 4. Independent sessions get unified controls; bound Workers retain observation and completion.
         var leadTools = KernelMcpCatalog.GetToolsForSession(boundTaskId: null, isLead: true);
         Assert.Contains(leadTools, tool => tool.Name == KernelMcpToolNames.SessionSend);
+        Assert.Contains(leadTools, tool => tool.Name == KernelMcpToolNames.MailSend);
+        Assert.DoesNotContain(KernelMcpCatalog.GetToolsForSession(null, isLead: false), tool => tool.Name == KernelMcpToolNames.MailSend);
         Assert.Contains(leadTools, tool => tool.Name == KernelMcpToolNames.FlowCommit);
         Assert.True(Assert.Single(leadTools, tool => tool.Name == KernelMcpToolNames.FlowRead).Annotations?.ReadOnlyHint);
         Assert.Contains(KernelMcpCatalog.GetToolsForSession(boundTaskId: null), tool => tool.Name == KernelMcpToolNames.SessionCreate);

@@ -81,6 +81,21 @@ const pergaPage = (items: unknown[], extra = {}) => ({
   state: 'idle', readonlyReason: null, canReopen: false, workerPaused: false, lastTurn: null, unknownDetail: null, mcpHealth: null, attachmentsSupported: false, items, ...extra,
 });
 
+it('distinguishes the owner, local sessions and cross-Track authors', () => {
+  const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
+    {}, { authorSessionId: 'local', authorTrackId: 'track', authorSessionTitle: 'Reviewer' },
+    { authorSessionId: 'peer', authorTrackId: 'other', authorTrackTitle: 'Release', authorIsLead: true },
+    { authorSessionId: 'deleted' },
+  ].map((author, i) => ({ id: i + 1, createdAtMs: i, sessionId: 'session', turnId: null,
+    kind: 'user', payload: { content: 'Update', ...author } }))));
+  expect(buildConversationTranscript(page.items, null, true)).toMatchObject([
+    { author: 'you' },
+    { author: 'human', human: { userId: 'local', displayName: 'From Reviewer' } },
+    { author: 'human', human: { userId: 'peer', displayName: 'From Track "Release" · Lead' } },
+    { author: 'human', human: { userId: 'deleted', displayName: 'From Conversation' } },
+  ]);
+});
+
 it('keeps Copy and Regenerate on the completed response when a steered wake arrives', () => {
   const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage([
     { kind: 'user', payload: { content: 'Prompt' } },

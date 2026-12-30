@@ -62,6 +62,110 @@ public sealed class SessionInputBatchTests
         Assert.Empty(await h.Store.ListSessionItemsAsync(other.Id));
     }
 
+    [Theory]
+    [InlineData(SessionMessageAuthors.Owner)]
+    [InlineData("parent")]
+    [InlineData("new-lead")]
+    public async Task WorkerSelectionAndPromotionSkipOnlyHeldMessages(string author)
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        var messages = h.Store.SessionMessages!;
+        var held = new SessionMessage("held", lead.Id, "new-lead", "before", "hash", null, null, "peer", "queued", 1, "queue");
+        var followUp = held with { Id = "allowed", AuthorId = author, RequestKey = "after", Content = "follow-up" };
+        await messages.InsertAsync(held, default);
+        await messages.InsertAsync(followUp, default);
+        var scope = new TaskQueueScope("parent", new HashSet<string> { "allowed" });
+        var next = await messages.NextAsync(lead.Id, default, scope);
+        Assert.Equal(followUp.Id, next!.Id);
+        var input = await h.Store.SessionInputs.PromoteQueuedBatchAsync(lead with { Status = "queued" },
+            next, StorageTestHarness.CreateEvent("session.updated"), default, scope);
+        Assert.Equal(followUp.Content, input!.Content);
+        Assert.Null(await messages.NextAsync(lead.Id, default, scope));
+        Assert.Equal(held.Id, (await messages.NextAsync(lead.Id, default))!.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TrackSendReceiptFailureRollsBackMessageAndTurn(bool queue)
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        using var db = h.OpenRawInspectConnection();
+        await db.ExecuteAsync("""
+            CREATE TRIGGER fail_receipt AFTER INSERT ON creation_receipts WHEN NEW.operation = 'track-send'
+            BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;
+            """);
+        var key = new ResourceCreationKey(TrackSendReceipt.Operation, track.Id, "raw", "hash");
+        var messages = h.Store.SessionMessages!;
+        var error = await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => queue
+            ? messages.InsertWithMediaAsync(track.Id, new("message", lead.Id, "agent", "token", "hash",
+                null, null, "text", "queued", 1, "queue") { TrackSend = key }, [], default)
+            : h.Store.SessionInputs.AcceptAsync(lead with { Status = "queued" },
+                new("token", "hash", "text", "agent") { TrackSend = key }, StorageTestHarness.CreateEvent("session.updated"), default));
+        Assert.Contains("receipt failed", error.Message);
+        Assert.Null(await messages.FindTrackSendReceiptAsync(track.Id, "agent", "raw", default));
+        Assert.Null(await messages.FindAsync(lead.Id, "agent", "token", default));
+        Assert.Empty(await h.Store.ListSessionTurnsAsync(lead.Id, default));
+        Assert.Equal("idle", await db.ExecuteScalarAsync<string>("SELECT status FROM agent_sessions WHERE id=@Id", lead));
+    }
+
+    [Fact]
+    public async Task PeerLimitUsesCommittedOrderAndOnlyHumanInputResetsIt()
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        var messages = h.Store.SessionMessages!;
+        Task Add(string author, string delivery, string kind = "queue") => messages.InsertAsync(
+            new(Guid.NewGuid().ToString(), lead.Id, author, Guid.NewGuid().ToString(), "hash",
+                null, null, "text", delivery, 1000, kind), default);
+        foreach (var delivery in new[] { "delivered", "queued", "dispatching", "unknown" })
+            await Add("peer", delivery);
+        foreach (var delivery in new[] { "withdrawn", "interrupted", "rejected" })
+            await Add(SessionMessageAuthors.Owner, delivery);
+        await Add(SessionMessageAuthors.Owner, "delivered", "worker");
+        await Add(SessionMessageAuthors.Owner, "dispatching", "steer");
+        Assert.Equal(4, await messages.CountConsecutivePeerMessagesAsync(lead.Id, 12, default));
+        Assert.Equal(2, await messages.CountConsecutivePeerMessagesAsync(lead.Id, 2, default));
+        await Add(SessionMessageAuthors.Owner, "queued");
+        await Add("other", "queued");
+        Assert.Equal(1, await messages.CountConsecutivePeerMessagesAsync(lead.Id, 12, default));
+    }
+
+    [Fact]
+    public async Task RecoveryKeepsOnlyTheContiguousAuthorBatchAndDeletedSenderId()
+    {
+        await using var h = await StorageTestHarness.CreateAsync();
+        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
+        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
+        await h.Store.CreateTrackAsync(track, report, null, lead, default);
+        var first = new SessionMessage("one", lead.Id, "deleted", "one", "hash", null, null, "First", "queued", 1000, "queue");
+        var messages = h.Store.SessionMessages!;
+        await messages.InsertAsync(first, default);
+        await messages.InsertAsync(first with { Id = "two", RequestKey = "two", Content = "Second" }, default);
+        await messages.InsertAsync(first with { Id = "human", AuthorId = SessionMessageAuthors.Owner }, default);
+        await messages.InsertAsync(first with { Id = "three", RequestKey = "three" }, default);
+
+        var batch = (await h.Store.SessionInputs.PromoteQueuedBatchAsync(lead with { Status = "queued" },
+            first, StorageTestHarness.CreateEvent("session.updated"), default))!;
+        Assert.Equal("First\n\nSecond", batch.Content);
+        Assert.Equal("deleted", batch.AuthorId);
+        Assert.Null(batch.OwnerContent);
+        var restored = Assert.Single(await h.Store.RecoverSessionInputsAsync(default)).Input;
+        Assert.Equal(batch.AuthorId, restored.AuthorId);
+        Assert.Equal(batch.Content, restored.Content);
+        Assert.Equal("human", (await messages.NextAsync(lead.Id, default))!.Id);
+        Assert.All(await h.Store.ListSessionItemsAsync(lead.Id), item =>
+            Assert.Equal("deleted", item.Payload.GetProperty("authorSessionId").GetString()));
+    }
+
     [Fact]
     public async Task BatchPromotionDeliveryRecoveryAndResolutionApplyToWholeTurn()
     {

@@ -178,7 +178,8 @@ public sealed class WorkerSessionIntegrationTests
             release.TrySetResult();
         }
         await kernel.WaitForTrackIdleAsync(trackId, ct);
-        Assert.Single(host.AgentRuntime.ExecutedTurns, turn => turn.Input.Prompt == "Look at dates\n\nLead follow-up");
+        Assert.Equal(["Look at dates", "Lead follow-up"], host.AgentRuntime.ExecutedTurns
+            .Where(turn => turn.Spec.StateKey == worker.Id).Skip(1).Select(turn => turn.Input.Prompt));
         Assert.DoesNotContain(host.AgentRuntime.ExecutedTurns, turn => turn.Input.Prompt.Contains("Withdraw this", StringComparison.Ordinal));
         var (delivered, deliveredError) = await CallFromRunningLeadAsync(host, "/mcp/kernel", lead.SessionId, KernelMcpToolNames.SessionSend, leadQueue, ct);
         Assert.False(deliveredError, delivered);
@@ -187,6 +188,7 @@ public sealed class WorkerSessionIntegrationTests
         var followup = Assert.Single(persisted.Items, item => item.Kind == "user" &&
             item.Payload.GetProperty("content").GetString() == "Lead follow-up");
         Assert.Equal("delivered", followup.InputDelivery);
+        Assert.Equal(leadId, followup.Payload.GetProperty("authorSessionId").GetString());
         await kernel.CancelTaskAsync(trackId, leadId, dispatched.Task.TaskKey, ct: ct);
         var (afterCancel, afterCancelError) = await CallFromRunningLeadAsync(host, "/mcp/kernel", lead.SessionId, KernelMcpToolNames.SessionSend,
             new { sessionId = worker.Id, turnId = "old-turn", content = "Stale steer", mode = "steer", requestKey = "stale" }, ct);

@@ -155,12 +155,12 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         _sessionInputsRepository.FindCreationAsync(intent, ct);
 
     public Task<PersistedSessionInput> AcceptAsync(
-        AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct) =>
-        _sessionInputsRepository.AcceptAsync(session, request, sessionEvent, ct);
+        AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct, Action? beforeWrite = null) =>
+        _sessionInputsRepository.AcceptAsync(session, request, sessionEvent, ct, beforeWrite);
 
     public Task<PersistedSessionInput?> PromoteQueuedBatchAsync(AgentSessionDto session, SessionMessage message,
-        EventEnvelopeDto sessionEvent, CancellationToken ct) =>
-        _sessionInputsRepository.PromoteQueuedBatchAsync(session, message, sessionEvent, ct);
+        EventEnvelopeDto sessionEvent, CancellationToken ct, TaskQueueScope? scope = null) =>
+        _sessionInputsRepository.PromoteQueuedBatchAsync(session, message, sessionEvent, ct, scope);
 
     public Task<PersistedSessionInput?> CreateAsync(
         SessionCreateIntent intent, AgentSessionDto session, SessionInputRequest? firstInput,
@@ -216,15 +216,24 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     Task<SessionMessage?> ISessionMessageStore.GetAsync(string sessionId, string messageId, CancellationToken ct) =>
         ((ISessionMessageStore)_sessionMessagesRepository).GetAsync(sessionId, messageId, ct);
 
-    Task<SessionMessage?> ISessionMessageStore.NextAsync(string sessionId, CancellationToken ct) =>
-        ((ISessionMessageStore)_sessionMessagesRepository).NextAsync(sessionId, ct);
+    Task<int> ISessionMessageStore.CountConsecutivePeerMessagesAsync(string sessionId, int limit, CancellationToken ct) =>
+        _sessionMessagesRepository.CountConsecutivePeerMessagesAsync(sessionId, limit, ct);
+
+    Task<TrackSendReceipt?> ISessionMessageStore.FindTrackSendReceiptAsync(string trackId, string authorId, string requestKey, CancellationToken ct) =>
+        _sessionMessagesRepository.FindTrackSendReceiptAsync(trackId, authorId, requestKey, ct);
+
+    Task<SessionMessageSender?> ISessionMessageStore.FindSenderAsync(string authorId, string sessionId, CancellationToken ct) =>
+        _sessionMessagesRepository.FindSenderAsync(authorId, sessionId, ct);
+
+    Task<SessionMessage?> ISessionMessageStore.NextAsync(string sessionId, CancellationToken ct, TaskQueueScope? scope) =>
+        ((ISessionMessageStore)_sessionMessagesRepository).NextAsync(sessionId, ct, scope);
 
     Task ISessionMessageStore.InsertAsync(SessionMessage message, CancellationToken ct) =>
         ((ISessionMessageStore)_sessionMessagesRepository).InsertAsync(message, ct);
 
     Task ISessionMessageStore.InsertWithMediaAsync(string trackId, SessionMessage message,
-        IReadOnlyList<ImageMediaWrite> images, CancellationToken ct) =>
-        _sessionMessagesRepository.InsertWithMediaAsync(trackId, message, images, ct);
+        IReadOnlyList<ImageMediaWrite> images, CancellationToken ct, Action? beforeWrite) =>
+        _sessionMessagesRepository.InsertWithMediaAsync(trackId, message, images, ct, beforeWrite);
 
     Task<bool> ISessionMessageStore.TransitionAsync(SessionMessage message, string expected, CancellationToken ct) =>
         ((ISessionMessageStore)_sessionMessagesRepository).TransitionAsync(message, expected, ct);
@@ -232,8 +241,8 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     Task<string?> ISessionMessageStore.FindQueuedSteerAsync(SessionMessage message, string turnId, CancellationToken ct) =>
         ((ISessionMessageStore)_sessionMessagesRepository).FindQueuedSteerAsync(message, turnId, ct);
 
-    Task<bool> ISessionMessageStore.ClaimQueuedSteerAsync(SessionMessage message, string turnId, CancellationToken ct) =>
-        ((ISessionMessageStore)_sessionMessagesRepository).ClaimQueuedSteerAsync(message, turnId, ct);
+    Task<bool> ISessionMessageStore.ClaimQueuedSteerAsync(SessionMessage message, string turnId, CancellationToken ct, Action? beforeWrite) =>
+        ((ISessionMessageStore)_sessionMessagesRepository).ClaimQueuedSteerAsync(message, turnId, ct, beforeWrite);
 
     Task<(string Delivery, bool Appended)> ISessionMessageStore.SettleQueuedSteerAsync(SessionMessage message, string turnId, string outcome,
         IReadOnlyList<SessionItemDto> items, CancellationToken ct) =>

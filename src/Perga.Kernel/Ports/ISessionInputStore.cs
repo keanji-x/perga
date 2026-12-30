@@ -9,6 +9,7 @@ public static class SessionMessageAuthors
 
 public sealed record SessionInputRequest(string Key, string Hash, string Content, string AuthorId = SessionMessageAuthors.Owner, string? SourceExcerpt = null)
 {
+    public ResourceCreationKey? TrackSend { get; init; }
     public IReadOnlyList<ImageMediaWrite> MediaWrites { get; init; } = [];
 }
 
@@ -17,6 +18,7 @@ public sealed record PersistedSessionInput(
     string Provider, string? Model, string? ReasoningEffort, bool IsQueuedFollowUp = false, long? UserItemId = null, string? SourceExcerpt = null,
     string? OwnerContent = null)
 {
+    public required string AuthorId { get; init; }
     public IReadOnlyList<StoredImageAttachment> Attachments { get; init; } = [];
 }
 
@@ -32,9 +34,9 @@ public interface ISessionInputStore
     Task<PersistedSessionInput?> FindUnresolvedAsync(string sessionId, CancellationToken ct);
     Task<StoredSessionCreation?> FindCreationAsync(SessionCreateIntent intent, CancellationToken ct);
     Task<PersistedSessionInput> AcceptAsync(
-        AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct);
+        AgentSessionDto session, SessionInputRequest request, EventEnvelopeDto sessionEvent, CancellationToken ct, Action? beforeWrite = null);
     Task<PersistedSessionInput?> PromoteQueuedBatchAsync(AgentSessionDto session, SessionMessage message,
-        EventEnvelopeDto sessionEvent, CancellationToken ct);
+        EventEnvelopeDto sessionEvent, CancellationToken ct, TaskQueueScope? scope = null);
     Task<PersistedSessionInput?> CreateAsync(
         SessionCreateIntent intent, AgentSessionDto session, SessionInputRequest? firstInput,
         EventEnvelopeDto sessionEvent, CancellationToken ct);

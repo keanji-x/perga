@@ -199,6 +199,8 @@ public sealed partial class TrackActor
                 {
                     var parent = await actor._store.FindReceivedMailAsync(actor.TrackId, replyToMailId, ct).ConfigureAwait(false)
                         ?? throw KernelException.NotFound("Original mail was not found in this Track's inbox.");
+                    if (authorization is not null && parent.Direction != MailDirections.ExternalIn)
+                        throw KernelException.InvalidArgument("mail_send only replies to external mail links. Use session_send for internal conversations and Tracks.");
                     externalLinkId = parent.Direction == MailDirections.ExternalIn ? parent.MailLinkId : null;
                     toTrackId = externalLinkId is null ? parent.FromTrackId : actor.TrackId;
                 }

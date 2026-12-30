@@ -292,6 +292,10 @@ internal sealed class SessionRepository
                        END AS PayloadJson,
                        item.created_at_ms AS CreatedAtMs,
                        input.attachments_json AS AttachmentsJson,
+                       CASE WHEN input.author_id <> @OwnerAuthor
+                            THEN input.author_id END AS AuthorSessionId,
+                       sender.track_id AS AuthorTrackId, sender.title AS AuthorSessionTitle,
+                       sender_track.title AS AuthorTrackTitle, sender.id = sender_track.lead_session_id AS AuthorIsLead,
                        CASE WHEN item.kind = 'user' AND input.author_id = @OwnerAuthor
                             THEN input.request_key END AS OwnerRequestKey,
                        (SELECT track_id FROM agent_sessions WHERE id = item.session_id) AS TrackId,
@@ -299,6 +303,8 @@ internal sealed class SessionRepository
                        CASE WHEN input.delivery = 'queued' THEN 'accepted' ELSE input.delivery END AS InputDelivery
                 FROM session_items item
                 LEFT JOIN session_messages input ON input.ordinal = item.message_ordinal
+                LEFT JOIN agent_sessions sender ON sender.id = input.author_id
+                LEFT JOIN tracks sender_track ON sender_track.id = sender.track_id
                 LEFT JOIN session_turns turn ON turn.session_id = item.session_id AND turn.id = item.turn_id
                 WHERE item.session_id = @SessionId
                   AND item.id > @AfterId AND (@BeforeId IS NULL OR item.id < @BeforeId)
@@ -469,11 +475,20 @@ internal sealed class SessionRepository
     private JsonElement MapSessionPayload(SessionItemRow row)
     {
         var payload = _context.ColdBlobs.Hydrate(row.PayloadJson, "session_items.payload_json");
-        if (row.Kind != "user" || row.AttachmentsJson is null) return payload;
+        if (row.Kind != "user" || row.AttachmentsJson is null && row.AuthorSessionId is null) return payload;
         var fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(payload)!;
-        fields["attachments"] = JsonSerializer.SerializeToElement(
-            TrackMediaStore.Deserialize(row.AttachmentsJson).Select(image => image.ToDto(row.TrackId)),
-            JsonSerializerOptions.Web);
+        if (row.AuthorSessionId is not null)
+        {
+            fields["authorSessionId"] = JsonSerializer.SerializeToElement(row.AuthorSessionId);
+            fields["authorTrackId"] = JsonSerializer.SerializeToElement(row.AuthorTrackId);
+            fields["authorSessionTitle"] = JsonSerializer.SerializeToElement(row.AuthorSessionTitle);
+            fields["authorTrackTitle"] = JsonSerializer.SerializeToElement(row.AuthorTrackTitle);
+            fields["authorIsLead"] = JsonSerializer.SerializeToElement(row.AuthorIsLead);
+        }
+        if (row.AttachmentsJson is not null)
+            fields["attachments"] = JsonSerializer.SerializeToElement(
+                TrackMediaStore.Deserialize(row.AttachmentsJson).Select(image => image.ToDto(row.TrackId)),
+                JsonSerializerOptions.Web);
         return JsonSerializer.SerializeToElement(fields);
     }
 
@@ -536,6 +551,11 @@ internal sealed class SessionRepository
         public long CreatedAtMs { get; init; }
         public string? TurnStatus { get; init; }
         public string? InputDelivery { get; init; }
+        public string? AuthorSessionId { get; init; }
+        public string? AuthorTrackId { get; init; }
+        public string? AuthorSessionTitle { get; init; }
+        public string? AuthorTrackTitle { get; init; }
+        public bool AuthorIsLead { get; init; }
         public string? OwnerRequestKey { get; init; }
     }
 }

@@ -430,6 +430,198 @@ public sealed class UnifiedSessionLifecycleTests
         Assert.Equal("new-model", ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.Model);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QueuedPeerKeepsAttributionAfterBecomingLead(bool steer)
+    {
+        await using var ctx = new KernelTestContext(new KernelOptions { MaxConsecutivePeerMessages = 1 });
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = deadline.Token;
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var track = snapshot.Track.Id;
+        var from = (await ctx.Kernel.CreateSessionAsync(track, new(), "writer", Human, ct)).Receipt.Session.Id;
+        var target = (await ctx.Kernel.CreateSessionAsync(track, new(), "reader", Human, ct)).Receipt.Session.Id;
+        var sender = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(from, ct), ct);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.AgentRuntime.TurnScript = (_, _, token) => Hold(release.Task, token);
+        var active = await ctx.Kernel.SendSessionMessageAsync(target, new("work", "work"), Human, ct);
+        await WaitForPage(ctx, target, p => p.Activity?.Text == "started");
+        var provider = ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == target);
+        try
+        {
+            var queued = await ctx.Kernel.SendSessionMessageAsync(target, new("peer", "peer", Mode: "queue"), sender, ct);
+            await ctx.Kernel.PatchTrackAsync(track, new(LeadSessionId: from), ct);
+            if (steer)
+                await ctx.Kernel.SendSessionMessageAsync(target,
+                    new(MessageId: queued.MessageId, Mode: "steer", TurnId: active.TurnId), Human, ct);
+        }
+        finally { release.TrySetResult(); }
+        await ctx.Kernel.WaitForTrackIdleAsync(track, ct);
+        var prompt = steer ? Assert.Single(provider.SteeredMessages) : provider.RecordedInputs.Last().Prompt.WithoutReportState();
+        Assert.StartsWith("[Peer message from Track", prompt);
+        Assert.EndsWith("\n\npeer", prompt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FlowReuseHoldsPeerQueueUntilReleaseAndRejectsNewPeersDuringReservation(bool promoteSender)
+    {
+        await using var ctx = new KernelTestContext();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var track = snapshot.Track.Id;
+        var from = (await ctx.Kernel.CreateSessionAsync(track, new(), "sender", Human, ct)).Receipt.Session.Id;
+        var target = (await ctx.Kernel.CreateSessionAsync(track, new(), "target", Human, ct)).Receipt.Session.Id;
+        var sender = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(from, ct), ct);
+        await ctx.OpenMcpCallerAsync(target, ct);
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == target);
+        provider.DisposeHandler = () => { closing.TrySetResult(); return release.Task; };
+        try
+        {
+            // Start at the durable queue boundary, before the scheduler has promoted the message.
+            await ctx.Store.SessionMessages.InsertAsync(new("queued", target, from, "peer", "hash",
+                null, null, "peer", "queued", 1, "queue"), ct);
+            await FlowFixture.AddAsync(ctx.Kernel, track, FlowFixture.Worker("borrow", "work", session: target));
+            await closing.Task.WaitAsync(ct);
+            Assert.Equal(KernelErrorCode.Forbidden, (await Assert.ThrowsAsync<KernelException>(() =>
+                ctx.Kernel.SendSessionMessageAsync(target, new("late", "late", Mode: "queue"), sender, ct))).Code);
+            if (promoteSender) await ctx.Kernel.PatchTrackAsync(track, new(LeadSessionId: from), ct);
+            release.TrySetResult();
+            await ctx.Kernel.WaitForTrackIdleAsync(track, ct);
+            Assert.Equal(TaskRunStatus.Running, Assert.Single(await ctx.Kernel.ListTasksAsync(track, ct)).Status);
+            Assert.Equal("completed", ctx.Store.GetTurnsForSession(target).Last().Status);
+            Assert.Null((await ctx.Store.SessionMessages.GetAsync(target, "queued", ct))!.TurnId);
+            var human = await ctx.Kernel.SendSessionMessageAsync(target, new("follow-up", "human", Mode: "queue"), Human, ct);
+            await ctx.Kernel.WaitForTrackIdleAsync(track, ct);
+            Assert.Equal("delivered", (await ctx.Store.SessionMessages.GetAsync(target, human.MessageId, ct))!.Delivery);
+            if (!promoteSender)
+            {
+                ctx.AgentRuntime.TurnScript = (_, _, token) => Hold(Task.Delay(Timeout.Infinite, token), token);
+                var running = await ctx.Kernel.SendSessionMessageAsync(target, new("pause", "pause"), Human, ct);
+                await WaitForPage(ctx, target, p => p.Activity?.Text == "started");
+                Assert.Equal(KernelErrorCode.Forbidden, (await Assert.ThrowsAsync<KernelException>(() =>
+                    ctx.Kernel.SendSessionMessageAsync(target,
+                        new(MessageId: "queued", Mode: "steer", TurnId: running.TurnId), Human, ct))).Code);
+                await ctx.Kernel.ControlSessionAsync(target, new("stop", TurnId: running.TurnId), Human, ct);
+                await WaitForPage(ctx, target, p => p.WorkerPaused && p.State == "idle");
+                await ctx.Kernel.WaitForTrackIdleAsync(track, ct);
+                ctx.AgentRuntime.TurnScript = null;
+            }
+            await ctx.Kernel.SendSessionMessageAsync(target, new("continue", "default"), Human, ct);
+            await ctx.Kernel.WaitForTrackIdleAsync(track, ct);
+            Assert.Contains(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs),
+                input => input.Prompt.WithoutReportState() == "continue");
+            if (promoteSender)
+            {
+                var lead = await ctx.Kernel.SendSessionMessageAsync(target, new("lead", "lead", Mode: "queue"), sender, ct);
+                await ctx.Kernel.WaitForTrackIdleAsync(track, ct);
+                Assert.Equal("delivered", (await ctx.Store.SessionMessages.GetAsync(target, lead.MessageId, ct))!.Delivery);
+            }
+            Assert.Equal(TaskRunStatus.Running, Assert.Single(await ctx.Kernel.ListTasksAsync(track, ct)).Status);
+            Assert.Null((await ctx.Store.SessionMessages.GetAsync(target, "queued", ct))!.TurnId);
+            await ctx.Kernel.CompleteTaskDoneAsync(track, target, ct: ct);
+            await ctx.Kernel.WaitForTrackIdleAsync(track, ct);
+            Assert.Equal("delivered", (await ctx.Store.SessionMessages.GetAsync(target, "queued", ct))!.Delivery);
+            Assert.Single(ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs),
+                input => input.Prompt.EndsWith("\n\npeer", StringComparison.Ordinal));
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task DeclinedQueuedSteerAndEpochCompactionDoNotResetPeerLimit()
+    {
+        await using var ctx = new KernelTestContext(new KernelOptions { MaxConsecutivePeerMessages = 1 });
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var id = snapshot.Track.LeadSessionId!;
+        var writer = (await ctx.Kernel.CreateSessionAsync(snapshot.Track.Id, new(), "writer", Human, ct)).Receipt.Session;
+        var sender = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(writer.Id, ct), ct);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctx.AgentRuntime.OnOpenedSession = s => s.SteerResult = SteerDelivery.Declined;
+        ctx.AgentRuntime.TurnScript = (_, _, token) => Hold(release.Task, token);
+        var active = await ctx.Kernel.SendSessionMessageAsync(id, new("work", "work"), Human, ct);
+        await WaitForPage(ctx, id, p => p.Activity?.Text == "started");
+        async Task Blocked() => Assert.Equal(KernelErrorCode.PreconditionFailed,
+            (await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.SendSessionMessageAsync(id,
+                new("next", "next", Mode: "queue"), sender, ct))).Code);
+        try
+        {
+            var queued = await ctx.Kernel.SendSessionMessageAsync(id, new("peer", "peer", Mode: "queue"), sender, ct);
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var permit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var provider = ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == id);
+            provider.WaitForSteerWrite = token => { waiting.TrySetResult(); return permit.Task.WaitAsync(token); };
+            var pending = ctx.Kernel.SendSessionMessageAsync(id,
+                new("human", "steer", Mode: "steer", TurnId: active.TurnId), Human, ct);
+            try
+            {
+                await waiting.Task.WaitAsync(ct);
+                await Blocked();
+            }
+            finally { permit.TrySetResult(); }
+            Assert.Equal("rejected", (await pending).Delivery);
+            await Blocked();
+            var steer = await ctx.Kernel.SendSessionMessageAsync(id,
+                new(MessageId: queued.MessageId, Mode: "steer", TurnId: active.TurnId), Human, ct);
+            Assert.Equal("queued", steer.Delivery);
+            await Blocked();
+        }
+        finally { release.TrySetResult(); }
+        await ctx.Kernel.WaitForTrackIdleAsync(snapshot.Track.Id, ct);
+        var compacted = await ctx.Kernel.ControlSessionAsync(id, new("compact"), Human, ct);
+        Assert.True(compacted.Epoch > snapshot.Sessions.Single().Epoch);
+        await Blocked();
+    }
+
+    [Fact]
+    public async Task SiblingsAndChildrenSendWithAttributionAndPerConversationLimit()
+    {
+        await using var ctx = new KernelTestContext(new KernelOptions { MaxConsecutivePeerMessages = 1 });
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = deadline.Token;
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var lead = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!, ct), ct);
+        async Task<string> Child(string title) => (await ctx.Kernel.CreateSessionAsync(lead.TrackId,
+            new(Title: title), title, lead, ct)).Receipt.Session.Id;
+        var sender = await Child("Writer");
+        var sibling = await Child("Reader");
+        var writer = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(sender, ct), ct);
+        Task<SessionMessageReceipt> Send(string target, string key, InteropPrincipal caller) =>
+            ctx.Kernel.SendSessionMessageAsync(target, new(key, key, Mode: "queue"), caller, ct);
+
+        var first = await Send(sibling, "sibling", writer);
+        Assert.Equal(first.MessageId, (await Send(sibling, "sibling", writer)).MessageId);
+        Assert.Equal(KernelErrorCode.PreconditionFailed, (await Assert.ThrowsAsync<KernelException>(
+            () => Send(sibling, "blocked", writer))).Code);
+        await Send(lead.SessionId, "to lead", writer);
+        await Send(sibling, "owner", Human);
+        await Send(sibling, "after human", writer);
+        await Send(sibling, "from parent", lead);
+        Assert.Equal(KernelErrorCode.PreconditionFailed, (await Assert.ThrowsAsync<KernelException>(
+            () => Send(sibling, "after parent", writer))).Code);
+        await ctx.Kernel.WaitForTrackIdleAsync(lead.TrackId, ct);
+        var prompts = ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs)
+            .Select(i => i.Prompt.WithoutReportState()).ToArray();
+        Assert.Contains("owner", prompts);
+        Assert.Contains("from parent", prompts);
+        foreach (var body in new[] { "sibling", "to lead", "after human" })
+        {
+            var prompt = Assert.Single(prompts, p => p.EndsWith("\n\n" + body, StringComparison.Ordinal));
+            Assert.Contains("[Peer message from Track", prompt);
+            Assert.Contains($"Session \"Writer\" (`{sender}`)", prompt);
+        }
+        var item = (await ctx.Store.ListSessionItemsAsync(sibling, ct: ct)).First(i => i.Kind == "user");
+        Assert.Equal(sender, item.Payload.GetProperty("authorSessionId").GetString());
+        Assert.Null(item.OwnerRequestKey);
+    }
+
     [Fact]
     public async Task QueueSteerAndAuthorReceiptsShareAdmission()
     {
@@ -458,8 +650,16 @@ public sealed class UnifiedSessionLifecycleTests
         var steer = new SendSessionMessageRequest(MessageId: queued.MessageId, Mode: "steer", TurnId: page.ActiveTurn!.Id);
         Assert.Equal("delivered", (await ctx.Kernel.SendSessionMessageAsync(id, steer, caller, default)).Delivery);
         Assert.True((await ctx.Kernel.SendSessionMessageAsync(id, steer, caller, default)).Replay);
-        Assert.Single(ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == id).SteeredMessages);
+        var steered = ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == id).SteeredMessages;
+        Assert.Equal("queued", Assert.Single(steered));
         Assert.Equal("delivered", (await ctx.Store.SessionMessages.GetAsync(id, queued.MessageId, default))!.Delivery);
+        var peer = await ctx.AuthorizeAsync(ctx.RuntimeCaller(id));
+        var toParent = await ctx.Kernel.SendSessionMessageAsync(lead.Id, request, peer, default);
+        await ctx.Kernel.SendSessionMessageAsync(lead.Id,
+            steer with { MessageId = toParent.MessageId, TurnId = parentPage.ActiveTurn!.Id }, Human, default);
+        var promoted = Assert.Single(ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == lead.Id).SteeredMessages);
+        Assert.Contains("[Peer message", promoted);
+        Assert.Contains(id, promoted);
         var stale = caller with { RuntimeBindingId = "old-binding" };
         Assert.Equal(KernelErrorCode.Conflict, (await Assert.ThrowsAsync<KernelException>(() =>
             ctx.Kernel.SendSessionMessageAsync(id, request, stale, default))).Code);

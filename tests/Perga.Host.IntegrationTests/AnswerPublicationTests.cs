@@ -24,7 +24,6 @@ public class AnswerPublicationStoreProxy : DispatchProxy
     public Action? AfterNextAskWrite;
     public Action? BeforeNextApprovalAudit;
     public Action? BeforeNextOutput;
-    public Action? AfterNextMailEnqueue;
     public Action<string>? AfterStoreCall;
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -38,8 +37,6 @@ public class AnswerPublicationStoreProxy : DispatchProxy
             Interlocked.Exchange(ref BeforeNextOutput, null)?.Invoke();
         var result = Forward(method, args);
         AfterStoreCall?.Invoke(method.Name);
-        if (method.Name == nameof(ITrackStore.UpsertMailAsync))
-            Interlocked.Exchange(ref AfterNextMailEnqueue, null)?.Invoke();
         if (method.Name == nameof(ITrackStore.UpsertAskAsync) &&
             Interlocked.Exchange(ref AfterNextAskWrite, null) is { } writeHook)
             return AfterWrite((Task)result!, writeHook);

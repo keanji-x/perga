@@ -314,6 +314,7 @@
    * same way — a green gate is not evidence about this rule.
    */
   .queuedNote {
+    overflow-wrap: anywhere;
     font-size: var(--font-step-1-size);
     font-weight: var(--weight-normal);
     line-height: var(--font-step-1-line);

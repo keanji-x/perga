@@ -32,6 +32,15 @@ function nativeTranscriptEntryId(threadId: string, itemId: string | null, index:
   return `native:${encodeURIComponent(JSON.stringify([threadId, itemId]))}:${index}`;
 }
 
+function messageAuthor(payload: SessionItemsPageDto['items'][number]['payload'], trackId: string) {
+  if (typeof payload.authorSessionId !== 'string') return { user_id: DEPLOYMENT_OWNER_USER_ID, display_name: 'Owner' };
+  const label = typeof payload.authorSessionTitle === 'string' && payload.authorSessionTitle.trim()
+    || (payload.authorIsLead === true ? 'Lead' : 'Conversation');
+  const source = typeof payload.authorTrackId === 'string' && payload.authorTrackId !== trackId
+    ? `Track "${typeof payload.authorTrackTitle === 'string' ? payload.authorTrackTitle : payload.authorTrackId}" · ` : '';
+  return { user_id: payload.authorSessionId, display_name: `From ${source}${label}` };
+}
+
 export function sessionItemsPageDtoToConversationPage(
   card: string,
   page: SessionItemsPageDto,
@@ -118,7 +127,7 @@ export function sessionItemsPageDtoToConversationPage(
           message_id: typeof payloadObj.inputId === 'string' ? payloadObj.inputId : `msg-${item.id}`,
           ...(payloadObj.requestKey === undefined ? {} : { request_key: payloadObj.requestKey }),
           revision: 1,
-          author: { user_id: DEPLOYMENT_OWNER_USER_ID, display_name: 'Owner' },
+          author: messageAuthor(payloadObj, page.session.trackId),
           text: content,
           ...(payloadObj.steered === true ? { supplemental: true } : {}),
           ...(item.messageStatus == null ? {} : { message_status: item.messageStatus }),

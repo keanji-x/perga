@@ -161,9 +161,13 @@ public sealed partial class TrackActor
                 (input is null && session.Status is "queued" or "running" or "unknown");
         }
 
+        public TaskQueueScope? QueueScope(AgentSessionDto session) =>
+            actor._taskCoordinator.TryGetActiveTaskForSessionCore(session.Id) is { } run
+                ? new(session.ParentSessionId, run.Active.LeadMessageIds) : null;
+
         public async Task<bool> HasQueuedMessageAsync(AgentSessionDto session, CancellationToken ct) =>
             actor._store.SessionMessages is not null &&
-            await actor.Messages.NextAsync(session.Id, ct).ConfigureAwait(false) is not null;
+            await actor.Messages.NextAsync(session.Id, ct, QueueScope(session)).ConfigureAwait(false) is not null;
 
         public Task<Func<CancellationToken, Task>?> PokeLeadAsync(bool allowInline = false) =>
             actor._track.LeadSessionId is { } lead ? PokeAsync(lead, allowInline: allowInline) : Task.FromResult<Func<CancellationToken, Task>?>(null);
@@ -255,13 +259,14 @@ public sealed partial class TrackActor
                 return null;
             }
 
+            var scope = QueueScope(session);
             if (actor._store.SessionMessages is not null &&
-                await actor.Messages.NextAsync(sessionId, CancellationToken.None).ConfigureAwait(false) is { } next)
+                await actor.Messages.NextAsync(sessionId, CancellationToken.None, scope).ConfigureAwait(false) is { } next)
             {
                 var queued = session with { Status = "queued", UpdatedAtMs = actor.NowMs(), HasItems = true };
                 var evt = actor.SessionUpdatedEvent(queued);
                 await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, CancellationToken.None).ConfigureAwait(false);
-                var input = await actor._store.SessionInputs.PromoteQueuedBatchAsync(queued, next, evt, CancellationToken.None).ConfigureAwait(false);
+                var input = await actor._store.SessionInputs.PromoteQueuedBatchAsync(queued, next, evt, CancellationToken.None, scope).ConfigureAwait(false);
                 if (input is not null)
                 {
                     actor.RegisterAcceptedInput(queued, input);

@@ -58,12 +58,12 @@ internal sealed class CreationRepository
     private sealed record ResourceCreationRow(string Id, string Hash);
 
     internal static Task InsertResourceReceiptAsync(SqliteConnection conn, SqliteTransaction tx,
-        ResourceCreationKey? key, string id, long createdAt, string? inputId, CancellationToken ct) =>
+        ResourceCreationKey? key, string id, long createdAt, string? inputId, CancellationToken ct, string author = SessionMessageAuthors.Owner) =>
         key is null ? Task.CompletedTask : conn.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO creation_receipts (author_id, operation, scope_id, request_key, request_hash, resource_id, first_input_id, created_at_ms)
             VALUES (@Author, @Operation, @ScopeId, @Key, @Hash, @Id, @InputId, @CreatedAt);
-            """, new { Author = SessionInputsRepository.OwnerAuthor, key.Operation, key.ScopeId, key.Key, key.Hash, Id = id, InputId = inputId, CreatedAt = createdAt },
+            """, new { Author = author, key.Operation, key.ScopeId, key.Key, key.Hash, Id = id, InputId = inputId, CreatedAt = createdAt },
             tx, cancellationToken: ct));
 
     public async Task<WorkspacePreparation?> GetWorkspacePreparationAsync(string trackId, CancellationToken ct)

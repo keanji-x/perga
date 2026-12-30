@@ -9,6 +9,7 @@ public sealed record KernelOptions
     public string WorkspacesRootDirectory { get; init; } = Path.Combine(Path.GetTempPath(), "perga-workspaces");
     public string DefaultProvider { get; init; } = "codex";
     public string? DefaultModel { get; init; }
+    public int MaxConsecutivePeerMessages { get; init; } = 12;
     public int MaxSessionSpawnDepth { get; init; } = 2;
     public int MaxTrackSpawnDepth { get; init; } = 8;
     public string DefaultWorkspaceDriver { get; init; } = "direct";

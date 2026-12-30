@@ -311,7 +311,24 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
             var page = latest || beforeId is not null
                 ? items.OrderByDescending(item => item.Id).Take(limit).Reverse()
                 : items.OrderBy(item => item.Id).Take(limit);
-            return Task.FromResult<IReadOnlyList<SessionItemDto>>(page.ToArray());
+            return Task.FromResult<IReadOnlyList<SessionItemDto>>(page.Select(WithAuthor).ToArray());
+        }
+
+        SessionItemDto WithAuthor(SessionItemDto item)
+        {
+            if (item.Kind != "user" || !item.Payload.TryGetProperty("inputId", out var input) ||
+                !_messages.TryGetValue((sessionId, input.GetString()!), out var message))
+                return item;
+            if (message.AuthorId == SessionMessageAuthors.Owner) return item with { OwnerRequestKey = message.RequestKey };
+            var sender = _sessions.GetValueOrDefault(message.AuthorId);
+            var track = sender is null ? null : _tracks.GetValueOrDefault(sender.TrackId);
+            var payload = item.Payload.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            payload["authorSessionId"] = message.AuthorId;
+            payload["authorTrackId"] = sender?.TrackId;
+            payload["authorSessionTitle"] = sender?.Title;
+            payload["authorTrackTitle"] = track?.Title;
+            payload["authorIsLead"] = track?.LeadSessionId == message.AuthorId;
+            return item with { Payload = TestJson.FromObject(payload) };
         }
     }
 
@@ -390,12 +407,12 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
-    public Task<string?> FindTrackIdBySessionAsync(string sessionId, CancellationToken ct)
+    public Func<string, Task>? BeforeSessionLookup { get; set; }
+
+    public async Task<string?> FindTrackIdBySessionAsync(string sessionId, CancellationToken ct)
     {
-        lock (_gate)
-        {
-            return Task.FromResult(_sessions.TryGetValue(sessionId, out var s) ? s.TrackId : null);
-        }
+        if (BeforeSessionLookup is { } before) await before(sessionId).WaitAsync(ct);
+        lock (_gate) return _sessions.GetValueOrDefault(sessionId)?.TrackId;
     }
 
     public Task<AreaDto> UpsertAreaAsync(AreaDto area, CancellationToken ct)

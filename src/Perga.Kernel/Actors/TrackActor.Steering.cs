@@ -186,7 +186,7 @@ public sealed partial class TrackActor
     }
 
     private async Task<SteeringResult> RunSteeringAsync(Task? previous, SessionMessage message,
-        ActiveTurnState target, bool queued, long startedAt, InteropPrincipal caller, ActiveTurnState? originatingTurn)
+        ActiveTurnState target, bool queued, long startedAt, InteropPrincipal caller, Action? beforeWrite)
     {
         var ct = _actorShutdownCts.Token;
         var turnId = target.TurnDto.Id;
@@ -197,7 +197,7 @@ public sealed partial class TrackActor
         KernelException? deterministicFailure = null;
         try
         {
-            var delivery = await AttemptSteeringAsync(message, turnId, startedAt, caller, originatingTurn, ct).ConfigureAwait(false);
+            var delivery = await AttemptSteeringAsync(message, turnId, startedAt, caller, beforeWrite, ct).ConfigureAwait(false);
             outcome = delivery switch
             {
                 SteerDelivery.Accepted => "delivered",
@@ -330,7 +330,7 @@ public sealed partial class TrackActor
     });
 
     private async Task<SteerDelivery?> AttemptSteeringAsync(SessionMessage message, string turnId, long startedAt,
-        InteropPrincipal caller, ActiveTurnState? originatingTurn, CancellationToken ct)
+        InteropPrincipal caller, Action? beforeWrite, CancellationToken ct)
     {
         var target = await EnqueueAsync(_ =>
         {
@@ -353,8 +353,7 @@ public sealed partial class TrackActor
         Task AuthorizeWriteAsync(CancellationToken token) => EnqueueAsync(_ =>
         {
             token.ThrowIfCancellationRequested();
-            if (originatingTurn?.Interrupted == true)
-                throw KernelException.Conflict("The originating turn stopped before steering was written.");
+            beforeWrite?.Invoke();
             var session = RequireSessionCore(message.SessionId);
             RequireInteropCore(caller, session, write: true);
             _taskCoordinator.RequireDispatchWorkspace(session);
@@ -366,7 +365,9 @@ public sealed partial class TrackActor
 
         try
         {
-            var prompt = message.Content;
+            // Fresh steering is owner-only and reauthorized at provider write. Queued text keeps its original author.
+            var prompt = message.Kind == "steer" ? message.Content
+                : await MessagePromptAsync(message.AuthorId, message.SessionId, message.Content, deadline.Token).ConfigureAwait(false);
             if (message.AuthorId == SessionMessageAuthors.Owner)
             {
                 var memory = await _memoryContext.HydrateMentionsAsync(_memoryAreaId, prompt, deadline.Token).ConfigureAwait(false);
