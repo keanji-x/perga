@@ -348,6 +348,15 @@ it.each(['rollover', 'equal', 'remount', 'reset', 'ABA'] as const)(
   },
 );
 
+it.each([{ epoch: 2, provider: 'a' }, { epoch: 1, provider: 'b' }])('drops retained pages on thread change %j', next => {
+  const current = { epoch: 1, provider: 'a' };
+  const first = applyLatestPage(undefined, { ...page(rows(1)), ...current });
+  const second = applyLatestPage(first, { ...page(rows(61)), ...current });
+  const third = applyLatestPage(second, { ...page(rows(121)), ...current });
+  expect(historyRows(third)).toHaveLength(180);
+  expect(applyLatestPage(third, { ...page(rows(122)), ...next }).retained).toEqual([]);
+});
+
 it('retains observed terminal turn completion timestamps across overlapping compaction and stale retained rollover', () => {
   const turn = (id: string, turnIndex: number, status: string, completedAtMs: number | null) => ({
     id, sessionId: 'ses_1', turnIndex, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status, startedAtMs: 1000, completedAtMs,
@@ -396,4 +405,13 @@ it.each(['earlier', 'later'])('matches a result in the %s turn only after loadin
   expect(state(contiguous)).toMatchObject([{ state: 'failed' }]);
   const beyondGap = applyLatestPage(contiguous, read([sessionItem('card', 250, 'More')], true));
   expect(state(beyondGap)[0]).toMatchObject({ state: 'failed' });
+});
+
+it('keeps supersession when a stale terminal run patches the same turn', () => {
+  const stale = { id: 'old', sessionId: 'card', turnIndex: 1, epoch: 1, hasForkAnchor: true, supersededByEpoch: null,
+    triggerKind: 'user', status: 'completed', startedAtMs: 1, completedAtMs: 2 };
+  const retired = { ...stale, hasForkAnchor: false, supersededByEpoch: 2 };
+  const history = applyLatestPage(undefined, { ...page(rows(1)), epoch: 2, turns: [retired] });
+  expect(mergeObservedTurns([retired], [stale])[0].supersededByEpoch).toBe(2);
+  expect(patchHistoryTurns(history, [stale])?.latest.turns?.[0].supersededByEpoch).toBe(2);
 });

@@ -20,6 +20,7 @@ import { createConversationDraftActions } from '../conversations/draft-actions.t
 import { useConversationDraftAutoSend,useConversationDraftRetention,useConversationPaneTarget,useRequestedConversationOpen } from '../conversations/pane-lifecycle.ts';
 import { useConversationStore } from '../conversations/store.ts';
 import { managedProvidersQueryOptions,useManagedProviders } from '../providers/managed-providers.ts';
+import { useConversationUndo } from './conversation-undo.tsx';
 import { useConversationActionArea } from './conversation-action-area.tsx';
 import { useConversationLinks } from './conversation-links.tsx';
 import { useOpenSessionLink } from './session-reference.tsx';
@@ -278,7 +279,7 @@ export function useConversationPane(
   const threadPresented = useContentAdmission(open?.id ?? null, threadAvailable);
   const outgoingPreview = open === null || threadPresented ? undefined : openTurns.findLast((entry): entry is ConversationTurn & { author: 'you' | 'human' | 'unknown' } =>
     isUserConversationTurn(entry) && (entry.text !== '' || (entry.attachments?.length ?? 0) > 0));
-  const conversationBodyVisible = hasPendingMessages || (threadPresented ? openTurns.length > 0 : outgoingPreview !== undefined);
+  const conversationBodyVisible = hasPendingMessages || store.hasEarlier || (threadPresented ? openTurns.length > 0 : outgoingPreview !== undefined);
   const sideSourceReady = threadPresented && store.historyReady;
   /* While an Edit is held nothing else acts on the conversation; its replace, once sent, blocks as any send does. */
   const respondable = canContinue;
@@ -344,6 +345,7 @@ export function useConversationPane(
   useConversationDraftAutoSend({ draftOpen, draft, creating, registry, sendDraft });
 
   const existingId = open?.id ?? null;
+  const undo = useConversationUndo(existingId, store, focusComposer);
   const retrySend = useCommittedCallback(existingId, () => {
     if (open !== null && store.failedSend !== null && store.retrySend(store.failedSend.key)) focusComposer(open.id);
   });
@@ -686,7 +688,7 @@ export function useConversationPane(
   const { actionArea, mcpNotice, changeArchive } = useConversationActionArea({ open, options, store, shownComposer, existingId,
     conversationAsks, conversationApprovals, decideApproval, answerAsk, retrySend, focusComposer });
 
-  const centeredEmpty = options?.embedded?.active === true && open !== null && openTurns.length === 0
+  const centeredEmpty = options?.embedded?.active === true && open !== null && openTurns.length === 0 && !store.hasEarlier
     && (store.historyReady || (open.hasItems === false && open.state === 'idle'))
     && !hasPendingMessages && !(pendingPresentation?.conversationId === existingId && pendingPresentation.visible)
     && !store.sending && !store.working && store.failedSend === null;
@@ -874,6 +876,7 @@ export function useConversationPane(
                 renderLink={chatLinks.renderLink}
                 renderMemoryMention={renderMemoryMention}
                 onOpenRef={openMessageRef}
+                undoTargets={store.undoTargets} onUndo={undo.request}
                 turns={openTurns} lastSessionTurn={store.lastTurn} sessionTurns={store.sessionTurns}
                 lastActivityAtMs={store.lastActivityAtMs} runtimeStatus={store.runtimeStatus}
                 runtimeTasks={store.runtimeTasks}
@@ -910,6 +913,7 @@ export function useConversationPane(
           onNew={allowNewConversation ? start : undefined}
         />
       )}
+      {undo.dialog}
       {renameTarget !== null && onRename !== undefined && <RenameConversationDialog
         key={renameTarget.id} conversation={renameTarget} onRename={onRename} onClose={() => setRenameTarget(null)} />}
       </>

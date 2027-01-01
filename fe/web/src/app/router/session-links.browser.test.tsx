@@ -4,8 +4,10 @@ import { afterEach, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { sessionLinkUrl, trackReportLinkUrl } from '../../../../core/domain/report.ts';
 import { sessionPreviewOperation } from '../../../../core/domain/conversation-display.ts';
+import { invalidationPlanFor } from '../../../../core/events/invalidation-plan.ts';
+import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 import { queryKeys } from '../providers/query-keys.ts';
-import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
+import { sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
 import { renderDailyFixture } from './daily-planner-fixture.tsx';
 import { fixtureReport, fixtureSession, fixtureSnapshot, fixtureTrack } from './session-contract-fixture.ts';
 
@@ -66,6 +68,9 @@ async function setup({ newlyCreated = false, previewReady }: { newlyCreated?: bo
       if (foreignPreviewStatus !== 200) return {
         status: foreignPreviewStatus, statusText: '', body: {},
       };
+      return sessionReply({ ...sessionPage(foreign, [...foreignItems,
+        sessionItem(foreign.id, 5, 'Discarded reply', 'assistant_text', 'discarded')]),
+        turns: [{ ...sessionTurn(foreign.id, 'discarded', 'completed'), turnIndex: 2, supersededByEpoch: 2 }] });
     }
     for (const session of [active, archived, foreign, minted, newSession]) {
       if (path.startsWith(`/api/v1/sessions/${session.id}/items?`)) {
@@ -135,6 +140,7 @@ it('reads the latest visible messages on hover and reuses that result to open th
   await link('Open destination').hover();
   const preview = page.getByRole('dialog', { name: 'Preview: Open destination' });
   await expect.element(preview.getByRole('heading', { name: 'Destination conversation' })).toBeVisible();
+  await expect.element(preview.getByText('Discarded reply', { exact: false })).not.toBeInTheDocument();
   await expect.element(preview.getByText('Please check the rollout.', { exact: false })).toBeVisible();
   await expect.element(preview.getByText('Rollout checks passed.', { exact: false })).toBeVisible();
   await expect.element(preview.getByText('An older message.', { exact: false })).not.toBeInTheDocument();
@@ -144,10 +150,14 @@ it('reads the latest visible messages on hover and reuses that result to open th
   expect(fixture.previewReads(fixture.foreign.id)).toHaveLength(1);
 });
 
-it('keeps the shared lookup pending when the reader opens a conversation before its preview loads', async () => {
+it('keeps the shared lookup pending across session.updated after the hover closes', async () => {
   let finishPreview!: () => void;
   const previewReady = new Promise<void>(resolve => { finishPreview = resolve; });
   const fixture = await setup({ previewReady });
+  let opens = 0;
+  const unsubscribe = fixture.router.subscribe('onBeforeNavigate', ({ toLocation }) => {
+    if (toLocation.state.ncOpenSession?.sessionId === fixture.foreign.id) opens++;
+  });
   try {
     await link('Open destination').hover();
     const preview = page.getByRole('dialog', { name: 'Preview: Open destination' });
@@ -155,10 +165,18 @@ it('keeps the shared lookup pending when the reader opens a conversation before 
     const previewElement = preview.element();
     await preview.getByRole('button', { name: 'Open conversation', exact: true }).click();
     await expect.poll(() => previewElement.isConnected).toBe(false);
+    const session = fixture.foreign;
+    const plan = invalidationPlanFor({ ev: 'session.updated', data: { track_id: session.trackId, session } });
+    act(() => applyEventEffects(fixture.client, [
+      { type: 'write-through', writes: plan.writeThrough }, { type: 'invalidate', keys: plan.invalidate },
+    ]));
     finishPreview();
     await expect.element(drawer('Destination conversation')).toBeVisible();
+    await expect.element(page.getByText('Could not open conversation.')).not.toBeInTheDocument();
+    expect(opens).toBe(1);
     expect(fixture.previewReads(fixture.foreign.id)).toHaveLength(1);
   } finally {
+    unsubscribe();
     finishPreview();
   }
 });

@@ -25,13 +25,13 @@ type HeldCopies = Readonly<{ cardId: string; read: number; copies: readonly Live
 /**
  * The open conversation's streamed replies (#1923 S2), as agent turns for the transcript's tail.
  * Polls `GET …/harness/live` only while this card is mounted and a reply may stream; the query
- * layer's recovery gating applies as it does to every read. The copies are held per card, so a
- * switch never shows one card's text in another.
+ * layer's recovery gating applies as it does to every read. Copies belong to one card and epoch.
  */
-export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase, runningTurnId, nextRead, transcriptKey, transcriptReads, items, activity }: {
+export function useLiveReplies({ transport, unauthorized, cardId, epoch, enabled, phase, runningTurnId, nextRead, transcriptKey, transcriptReads, items, activity }: {
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   cardId: string;
+  epoch: number;
   enabled: boolean;
   phase: HarnessPhaseTag | null;
   /** Confirmed run identity, or null while no running turn is known. */
@@ -49,7 +49,7 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
   const client = useQueryClient();
   const wsConnected = useConnectionStatus()?.connected === true;
   const streaming = enabled && replyMayStream(phase);
-  const scope = useStreamReadScope(cardId, streaming, phase, runningTurnId, nextRead);
+  const scope = useStreamReadScope(cardId, epoch, streaming, phase, runningTurnId, nextRead);
   const liveOptions = harnessLiveQueryOptions(transport, cardId, unauthorized);
   const live = useQuery({
     ...liveOptions,
@@ -116,17 +116,18 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     () => client.getQueryData<SessionLiveBuffer>(sessionLiveKey),
   );
 
-  const turnId = scope.turnId ?? buffer?.turnId;
+  // Deltas carry no epoch. After a reset, wait for a confirmed turn before trusting the buffer.
+  const turnId = scope.turnId ?? (epoch === 1 ? buffer?.turnId : undefined);
   // The run can finish before history catches up. Only a later latest-page read can
   // discard unmatched previews. A stored tool start says nothing about its result.
   const [settlement, setSettlement] = useState<{ read: number; turnId?: string; at: number } | null>(null);
   const settledAt = settlement?.read === scope.read && settlement.turnId === turnId ? settlement.at : null;
   const retired = settledAt !== null && transcriptStart > settledAt;
   // Preserve the snapshot prefix when the run settles before its newest history page arrives.
-  const [last, setLast] = useState({ cardId, turnId, activity });
-  const snapshot = retired ? null : activity ?? (!streaming && last.cardId === cardId && last.turnId === turnId ? last.activity : null);
-  if (last.cardId !== cardId || last.turnId !== turnId || last.activity !== snapshot)
-    setLast({ cardId, turnId, activity: snapshot });
+  const [last, setLast] = useState({ cardId, epoch, turnId, activity });
+  const snapshot = retired ? null : activity ?? (!streaming && last.cardId === cardId && last.epoch === epoch && last.turnId === turnId ? last.activity : null);
+  if (last.cardId !== cardId || last.epoch !== epoch || last.turnId !== turnId || last.activity !== snapshot)
+    setLast({ cardId, epoch, turnId, activity: snapshot });
 
   const wsLive = !retired && buffer?.turnId === turnId ? buffer : undefined;
   const latestSegment = useMemo(() => wsLive === undefined ? 0 : wsLive.tools.reduce(
@@ -182,12 +183,13 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
     : liveToolActivities(turnId, items, through, snapshot?.events ?? [], wsLive?.tools),
     [turnId, retired, items, through, snapshot?.events, wsLive?.tools]);
   // An automatic queue handoff can replace the stream before an older history read finishes.
-  const [tools, setTools] = useState({ cardId, turnId, after: transcriptStart, source: updates, shown: updates });
-  if (tools.cardId !== cardId || tools.turnId !== turnId || tools.source !== updates || transcriptStart > tools.after) {
-    const after = tools.turnId === turnId ? tools.after : transcriptReads.latest();
-    const shown = tools.cardId === cardId && !retired && transcriptStart <= after
+  const [tools, setTools] = useState({ cardId, epoch, turnId, after: transcriptStart, source: updates, shown: updates });
+  const sameEpoch = tools.cardId === cardId && tools.epoch === epoch;
+  if (!sameEpoch || tools.turnId !== turnId || tools.source !== updates || transcriptStart > tools.after) {
+    const after = sameEpoch && tools.turnId === turnId ? tools.after : transcriptReads.latest();
+    const shown = sameEpoch && !retired && transcriptStart <= after
       ? retainToolUpdates(items, tools.shown, updates) : updates;
-    setTools({ cardId, turnId, after: Math.max(transcriptStart, after), source: updates, shown });
+    setTools({ cardId, epoch, turnId, after: Math.max(transcriptStart, after), source: updates, shown });
   }
 
   const hasPreview = visible.length > 0 || thoughts.length > 0 || updates.length > 0;
@@ -241,15 +243,17 @@ export function useLiveReplies({ transport, unauthorized, cardId, enabled, phase
  * must not drop its reply. Entering issuing_turn is a new start even when no
  * non-streaming phase was observed. Query keys bind separately to confirmed ids. */
 function useStreamReadScope(
-  cardId: string, streaming: boolean, phase: HarnessPhaseTag | null,
+  cardId: string, epoch: number, streaming: boolean, phase: HarnessPhaseTag | null,
   runningTurnId: string | null, nextRead: () => number,
 ) {
-  const [scope, setScope] = useState(() => ({ cardId, streaming, phase, turnId: runningTurnId, read: nextRead() }));
-  const starts = scope.cardId !== cardId || (streaming && !scope.streaming)
+  const [scope, setScope] = useState(() => ({ cardId, epoch, streaming, phase, turnId: runningTurnId, read: nextRead() }));
+  const starts = scope.cardId !== cardId || scope.epoch !== epoch || (streaming && !scope.streaming)
     || (streaming && phase === 'issuing_turn' && scope.phase !== 'issuing_turn');
   const turnId = starts ? runningTurnId : runningTurnId ?? scope.turnId;
   if (starts || scope.streaming !== streaming || scope.phase !== phase || scope.turnId !== turnId) {
-    setScope({ cardId, streaming, phase, turnId, read: starts ? nextRead() : scope.read });
+    const next = { cardId, epoch, streaming, phase, turnId, read: starts ? nextRead() : scope.read };
+    setScope(next);
+    return next;
   }
   return scope;
 }

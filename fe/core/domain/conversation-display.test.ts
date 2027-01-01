@@ -33,11 +33,13 @@ it('requests a bounded window of the latest session items for link previews', ()
   });
 });
 
-it('preserves a nullable epoch boundary as a visible memory divider', () => {
+it('omits legacy Undo boundaries and preserves the plain reset divider', () => {
   const page = conversationItemsOperation('session', null).responseSchema.parse({
     session: { id: 'session', trackId: 'track', provider: 'codex', contextUsage: null, createdAtMs: 1, updatedAtMs: 2 },
     state: 'idle', readonlyReason: null, canReopen: false, workerPaused: false, lastTurn: null, unknownDetail: null, mcpHealth: null, attachmentsSupported: false,
-    items: [{ id: 2, sessionId: 'session', turnId: null, kind: 'epoch_boundary',
+    items: [{ id: 1, sessionId: 'session', turnId: null, kind: 'epoch_boundary',
+      payload: { epoch: 1, reason: 'rollback' }, createdAtMs: 1 },
+    { id: 2, sessionId: 'session', turnId: null, kind: 'epoch_boundary',
       payload: { epoch: 2, reason: 'reset_context' }, createdAtMs: 2 }],
   });
   expect(buildConversationTranscript(page.items, null)).toMatchObject([

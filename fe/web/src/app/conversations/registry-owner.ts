@@ -16,6 +16,7 @@ const NO_CONVERSATIONS: readonly Conversation[] = Object.freeze([]);
 
 type ById<T> = Readonly<Record<string, T>>;
 export type ConversationSnapshot = Readonly<{
+  epochs: ById<number>;
   entries: ById<RememberedConversation>;
   conversations: readonly Conversation[];
   drafts: DraftSlots;
@@ -87,12 +88,11 @@ function withoutIds<T>(items: ById<T>, ids: ReadonlySet<string>): ById<T> {
 /** The only local conversation authority. Commands finish before any observer is notified. */
 export function createConversationOwner() {
   let state: ConversationSnapshot = {
-    entries: {}, conversations: NO_CONVERSATIONS, drafts: {}, openRequest: null,
+    epochs: {}, entries: {}, conversations: NO_CONVERSATIONS, drafts: {}, openRequest: null,
     outboxes: {}, acceptedTurns: {},
     composers: {}, newComposers: {}, queueWrites: {}, restarts: {}, resolutions: {},
   };
   const sendGenerations = new Map<string, number>();
-  const epochs = new Map<string, number>();
   const conversationTracks = new Map<string, string>();
   const draftTracks = new Map<string, string>();
   const retiredTracks = new Set<string>();
@@ -141,6 +141,16 @@ export function createConversationOwner() {
     const conversations = previous?.conversation === summary ? state.conversations : Object.values(entries).map(entry => entry.conversation);
     commit({ ...state, entries, conversations });
   };
+  const invalidateSends = (id: string, snapshot: ConversationSnapshot) => {
+    sendGenerations.set(id, (sendGenerations.get(id) ?? 0) + 1);
+    let next = snapshot;
+    for (const op of snapshot.outboxes[id] ?? []) {
+      if (op.phase !== 'accepted' && op.fromComposer) {
+        next = withRefilledComposer(next, id, composerContentFromSentMessage(op.echo.text, op.echo.attachments ?? []));
+      }
+    }
+    return { ...withOutbox(next, id, NO_SENDS), acceptedTurns: put(next.acceptedTurns, id, undefined) };
+  };
   const commands: ConversationRegistry = {
     permissionWriteOf: id => permissionWrites.get(id),
     holdPermissionWrite: (id, write) => holdWrite(permissionWrites, id, write),
@@ -182,12 +192,11 @@ export function createConversationOwner() {
       const scopes = new Set([trackId, ...[...draftTracks].filter(([, owner]) => owner === trackId).map(([id]) => id)]);
       for (const id of ids) {
         sendGenerations.delete(id);
-        epochs.delete(id);
         permissionWrites.delete(id);
         providerWrites.delete(id);
       }
       const entries = withoutIds(state.entries, ids);
-      commit({ ...state, entries, conversations: state.conversations.filter(row => !ids.has(row.id)),
+      commit({ ...state, epochs: withoutIds(state.epochs, ids), entries, conversations: state.conversations.filter(row => !ids.has(row.id)),
         drafts: withoutIds(state.drafts, scopes), newComposers: withoutIds(state.newComposers, scopes),
         composers: withoutIds(state.composers, ids), outboxes: withoutIds(state.outboxes, ids),
         acceptedTurns: withoutIds(state.acceptedTurns, ids),
@@ -239,20 +248,15 @@ export function createConversationOwner() {
     acceptedTurnOf: id => state.acceptedTurns[id] ?? null,
     rememberAcceptedTurn: (id, turnId) => { if (!retiredTracks.has(conversationTracks.get(id) ?? '')) commit({ ...state, acceptedTurns: put(state.acceptedTurns, id, turnId ?? undefined) }); },
     sendGenerationOf: id => retiredTracks.has(conversationTracks.get(id) ?? '') ? -1 : sendGenerations.get(id) ?? 0,
-    invalidateSends: id => {
-      sendGenerations.set(id, (sendGenerations.get(id) ?? 0) + 1);
-      let next = state;
-      for (const op of state.outboxes[id] ?? []) {
-        if (op.phase !== 'accepted' && op.fromComposer) {
-          next = withRefilledComposer(next, id, composerContentFromSentMessage(op.echo.text, op.echo.attachments ?? []));
-        }
-      }
-      commit({ ...withOutbox(next, id, NO_SENDS), acceptedTurns: put(next.acceptedTurns, id, undefined) });
-    },
+    invalidateSends: id => commit(invalidateSends(id, state)),
     observeEpoch: (id, epoch) => {
-      const previous = epochs.get(id);
-      if (previous !== undefined && epoch > previous) commands.invalidateSends(id);
-      if (previous === undefined || epoch > previous) epochs.set(id, epoch);
+      const previous = state.epochs[id];
+      if (previous !== undefined && epoch <= previous) return;
+      const entry = state.entries[id];
+      const entries = previous === undefined || entry === undefined ? state.entries
+        : put(state.entries, id, { conversation: entry.conversation, turns: NO_TURNS });
+      const next = { ...state, epochs: put(state.epochs, id, epoch), entries };
+      commit(previous === undefined ? next : invalidateSends(id, next));
     },
     outboxOf: id => state.outboxes[id] ?? NO_SENDS,
     beginSend: (id, op) => {

@@ -101,7 +101,15 @@ export function historyRows(data: History | undefined): Row[] {
   return data === undefined ? [] : rowsOfWindows([data.latest, ...data.retained]);
 }
 
-/** Merge turn snapshots oldest-to-newest without downgrading an already observed terminal turn to a stale non-terminal state. */
+// Completion and supersession are irreversible even when older reads arrive late.
+function mergeTurn(existing: SessionTurnDto | undefined, incoming: SessionTurnDto): SessionTurnDto {
+  if (existing === undefined) return incoming;
+  const snapshot = confirmedTurnStatus(existing.status) !== undefined && confirmedTurnStatus(incoming.status) === undefined
+    ? existing : incoming;
+  const supersededByEpoch = existing.supersededByEpoch ?? incoming.supersededByEpoch;
+  return snapshot.supersededByEpoch === supersededByEpoch ? snapshot : { ...snapshot, supersededByEpoch };
+}
+
 export function mergeObservedTurns(
   ...sources: readonly (readonly SessionTurnDto[] | null | undefined)[]
 ): readonly SessionTurnDto[] {
@@ -109,11 +117,7 @@ export function mergeObservedTurns(
   for (const list of sources) {
     if (list == null) continue;
     for (const turn of list) {
-      const existing = byId.get(turn.id);
-      if (existing !== undefined && confirmedTurnStatus(existing.status) !== undefined && confirmedTurnStatus(turn.status) === undefined) {
-        continue;
-      }
-      byId.set(turn.id, turn);
+      byId.set(turn.id, mergeTurn(byId.get(turn.id), turn));
     }
   }
   return [...byId.values()];
@@ -136,7 +140,7 @@ export function patchHistoryTurns(
   if (previous === undefined || terminalTurns.length === 0) return previous;
   const terminalById = new Map<string, SessionTurnDto>();
   for (const turn of terminalTurns) {
-    if (confirmedTurnStatus(turn.status) !== undefined) terminalById.set(turn.id, turn);
+    if (confirmedTurnStatus(turn.status) !== undefined) terminalById.set(turn.id, mergeTurn(terminalById.get(turn.id), turn));
   }
   if (terminalById.size === 0) return previous;
   const patchWindow = <Upper extends TranscriptPosition>(window: ObservedWindow<Upper>): ObservedWindow<Upper> => {
@@ -144,10 +148,12 @@ export function patchHistoryTurns(
     if (existing === undefined || existing.length === 0) return window;
     let changed = false;
     const nextTurns = existing.map(turn => {
-      const updated = terminalById.get(turn.id);
-      if (updated === undefined
-        || (turn.status === updated.status && turn.completedAtMs === updated.completedAtMs
-          && turn.startedAtMs === updated.startedAtMs && turn.errorText === updated.errorText)) {
+      const incoming = terminalById.get(turn.id);
+      if (incoming === undefined) return turn;
+      const updated = mergeTurn(turn, incoming);
+      if (turn.status === updated.status && turn.completedAtMs === updated.completedAtMs
+          && turn.startedAtMs === updated.startedAtMs && turn.errorText === updated.errorText
+          && turn.userItemId === updated.userItemId && turn.hasForkAnchor === updated.hasForkAnchor && turn.supersededByEpoch === updated.supersededByEpoch) {
         return turn;
       }
       changed = true;
@@ -184,10 +190,14 @@ function compactWindows(windows: readonly ObservedWindow[]): ObservedWindow[] {
   return compacted;
 }
 
+function sameContext(a: ConversationPage, b: ConversationPage) {
+  return a.source === b.source && a.epoch === b.epoch && a.provider === b.provider;
+}
+
 export function latestHistory(previous: History | undefined, page: ConversationPage): History {
   const latest = observedWindow(page, { kind: 'latest' });
   const lower = latest.coverage.lower;
-  const retained = previous === undefined || lower.kind === 'start' || previous.latest.page.source !== page.source ? []
+  const retained = previous === undefined || lower.kind === 'start' || !sameContext(previous.latest.page, page) ? []
     : compactWindows([previous.latest, ...previous.retained].filter(old => old.rows[0] !== undefined && old.rows[0].cursor.position < lower.cursor.position));
   return { latest, retained };
 }
@@ -236,6 +246,7 @@ export function useTranscriptHistory(options: ReadOptions, enabled: boolean, rea
       const page = await options.queryFn({ position: intent.position });
       const state = client.getQueryState<History>(queryKey);
       if (!currentEarlier(intent, state)) return;
+      if (!sameContext(intent.snapshot.latest.page, page)) return client.invalidateQueries({ queryKey, exact: true });
       client.setQueryData<History>(queryKey, previous => previous === undefined ? previous : earlierHistory(previous, intent.position.cursor, page));
     },
   });

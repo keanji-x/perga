@@ -11,7 +11,7 @@ import type { ApiOperation,ApiTransportPort } from '../../../../core/api/types.t
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { type AskId,type AskQuestion } from '../../../../core/domain/activity.ts';
 import { answerAskOperation } from '../../../../core/domain/ask.ts';
-import { compactPlannerOperation, interruptPlannerOperation, recoverSessionOperation, removeQueuedSessionMessageOperation, sendPlannerInputOperation, steerQueuedSessionMessageOperation } from '../../../../core/domain/conversation-commands.ts';
+import { compactPlannerOperation, interruptPlannerOperation, recoverSessionOperation, type ConversationUndo, removeQueuedSessionMessageOperation, sendPlannerInputOperation, steerQueuedSessionMessageOperation } from '../../../../core/domain/conversation-commands.ts';
 import { createSerialWriter, setPlannerModelOperation, type ModelSelectionResult } from '../../../../core/domain/conversation-models.ts';
 import { type ModelSelection } from '../../../../core/domain/conversation.ts';
 import { ApiError } from '../../../../core/domain/failure-class.ts';
@@ -118,8 +118,14 @@ export function usePlannerMutations(transport: ApiTransportPort, cardId: string,
   /* As `refreshAfter`, but each read is cancelled first: the query layer would otherwise hand back a read still in
      flight from before the answer; input acceptance must reconcile against actual reads started after its ACK. */
   const refreshAfterInput = <T,>(result: T, resetTranscript: boolean): T => {
-    if (resetTranscript) void client.resetQueries({ queryKey: transcriptKey }).catch(() => undefined);
-    else void cancelThenInvalidate(client, transcriptKey);
+    if (resetTranscript) {
+      client.removeQueries({ queryKey: queryKeys.sessionLive(cardId) });
+      // A closed hover can leave an unobserved lookup in flight for link navigation.
+      const preview = queryKeys.sessionPreview(cardId);
+      client.removeQueries({ queryKey: preview, type: 'inactive', fetchStatus: 'idle' });
+      void client.invalidateQueries({ queryKey: preview }, { cancelRefetch: false });
+      void client.resetQueries({ queryKey: transcriptKey }).catch(() => undefined);
+    } else void cancelThenInvalidate(client, transcriptKey);
     void cancelThenInvalidate(client, queryKeys.plannerRun(cardId));
     refreshInputMetadata();
     return result;
@@ -147,9 +153,24 @@ export function usePlannerMutations(transport: ApiTransportPort, cardId: string,
     removeQueuedSessionMessage: (inputId: string) =>
       execute(transport, removeQueuedSessionMessageOperation(cardId, inputId), unauthorized)
         .finally(() => { refreshAfterInput(undefined, false); }),
-    recover: (mode: 'reconnect' | 'reset_context') => execute(transport, recoverSessionOperation(cardId, mode), unauthorized)
-      .finally(() => { refreshAfterInput(undefined, false); }),
-    compact: () => execute(transport, compactPlannerOperation(cardId), unauthorized).then(refreshAfter),
+    recover: (mode: 'reconnect' | 'reset_context' | ConversationUndo) => {
+      return execute(transport, recoverSessionOperation(cardId, mode), unauthorized).then(
+        session => {
+          permissions.observeEpoch(cardId, session.epoch);
+          return refreshAfterInput(session, mode !== 'reconnect');
+        },
+        (error: unknown) => { refreshAfterInput(undefined, false); throw error; },
+      );
+    },
+    compact: () => execute(transport, compactPlannerOperation(cardId), unauthorized)
+      .then(session => {
+        // Cancel older reads before publishing the fence. A remounted pane shares this cached run.
+        refreshAfterInput(session, false);
+        client.setQueryData<ConversationRun>(runKey, current => current?.capabilities == null ? current : {
+          ...current, capabilities: { ...current.capabilities, rollbackFloorTurnIndex: Number.MAX_SAFE_INTEGER, rollbackStartsEmpty: false },
+        });
+        return session;
+      }),
     interrupt: (worker?: { epoch?: number; turnId: string }) => execute(transport, interruptPlannerOperation(cardId, worker), unauthorized).then(refreshAfter),
     answerInteraction: (sessionId: string, askId: AskId, answers: readonly AskAnswer[], questions: readonly AskQuestion[]) =>
       execute(transport, answerAskOperation(sessionId, askId, answers, questions), unauthorized)
