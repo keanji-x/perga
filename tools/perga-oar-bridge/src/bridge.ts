@@ -3,6 +3,7 @@ import { awaitTurnEnd, eventsOf, initialStatus, reduceStatus, type StatusState }
 import {
   type Event,
   type AgentStatus,
+  type AvailableInstallation,
   type InstallationSnapshot,
   type InputImage,
   type RawEvent,
@@ -22,12 +23,14 @@ import {
   installationReason,
   installationVersion,
   listEnabledModels,
+  type ListedModel,
   parseToolArgs,
   rpcError,
   statusEmissionKey,
   toValidInputId,
   withLoopbackNoProxy,
 } from "./bridge-helpers.ts";
+import { OpenCodeFork } from "./opencode-fork.ts";
 import { preparePromptImages } from "./prompt-images.ts";
 import { prepareMcpServers, type RawMcpServerInput } from "./mcp-proxy.ts";
 import { buildExecutableEnv, loadOarRuntime, normalizeRuntimeId } from "./runtime-loader.ts";
@@ -52,16 +55,28 @@ interface ActiveTurnCollector {
   readonly imageCleanups: Array<() => Promise<void>>;
   text: string;
   forkAnchor?: string;
+  preparing?: boolean;
 }
 
 // OAR reports the first line of --version, e.g. "codex-cli 0.143.0".
-function supportsForkThrough(runtimeId: string, version: string): boolean {
+function supportsForkThrough(runtimeId: string, version: string, refused: object): boolean {
+  // OAR sessionCapabilities does not yet expose a forkThrough flag.
+  if ("fork" in refused) return false;
+  if (runtimeId === "opencode") return true;
   if (runtimeId !== "codex") return false;
   const match = /^(?:codex(?:-cli)?\s+)?v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?:\+[\w.-]+)?$/i.exec(version);
   if (!match) return false;
   const [, major, minor, patch, prerelease] = match;
   return Number(major) > 0 || Number(minor) > 143 ||
     (Number(minor) === 143 && (Number(patch) > 0 || !prerelease));
+}
+
+function sessionCapabilities(runtimeId: string, runtime: Runtime, installation: AvailableInstallation) {
+  const caps = runtime.sessionCapabilities?.(installation);
+  const refused = { ...runtime.refusedSessionOptions, ...caps?.refusedSessionOptions };
+  const forkCommand = installation.via === "executable" &&
+    supportsForkThrough(runtimeId, installationVersion(installation), refused) ? installation.command : undefined;
+  return { caps, refused, supportsFork: forkCommand !== undefined, forkCommand };
 }
 
 function imageRefusal(code: "attachments_unsupported" | "attachment_unavailable") {
@@ -85,7 +100,9 @@ export class OarBridgeServer {
 
   private _runtimeId: string | null = null;
   private _session: Session | null = null;
-  private _openingSession = false;
+  private _openingSession?: Promise<Record<string, unknown>>;
+  private _closingSession?: Promise<void>;
+  private _openCodeFork?: OpenCodeFork;
   private _closeMcpProxy: (() => Promise<void>) | null = null;
   private _unsubEvents: (() => void) | null = null;
   private _unsubRaw: (() => void) | null = null;
@@ -139,12 +156,8 @@ export class OarBridgeServer {
   }
 
   public async dispose(): Promise<void> {
-    if (this._disposed) {
-      return;
-    }
     this._disposed = true;
-    this.cancelShellEnvironment();
-    await this.closeSessionInternal();
+    await this.closeSession();
   }
 
   private emitEvent(payload: Record<string, unknown>): void {
@@ -159,18 +172,19 @@ export class OarBridgeServer {
   }
 
   private async dispatch(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (this._disposed) throw new Error("The bridge is disposed.");
     switch (method) {
       case "probe":
         return await this.handleProbe(params);
       case "session/open":
-        if (this._openingSession || this._session !== null) {
+        if (this._closingSession || this._openingSession || this._session !== null) {
           throw new Error("A session is already opening or open in this bridge process.");
         }
-        this._openingSession = true;
+        this._openingSession = this.handleSessionOpen(params, this._shellEnvironment.signal);
         try {
-          return await this.handleSessionOpen(params);
+          return await this._openingSession;
         } finally {
-          this._openingSession = false;
+          this._openingSession = undefined;
         }
       case "session/prompt":
         return await this.handleSessionPrompt(params);
@@ -183,9 +197,7 @@ export class OarBridgeServer {
       case "session/compact":
         return await this.handleSessionCompact(params);
       case "session/close":
-        this.cancelShellEnvironment();
-        this._shellEnvironment = new AbortController();
-        await this.closeSessionInternal();
+        await this.closeSession();
         return { closed: true };
       default:
         throw rpcError(-32601, `Unknown method '${method}'.`);
@@ -230,7 +242,7 @@ export class OarBridgeServer {
       };
     }
 
-    const caps = runtime.sessionCapabilities?.(installation);
+    const { caps, supportsFork } = sessionCapabilities(runtimeId, runtime, installation);
     const manualCompaction = caps?.manualCompaction ?? runtime.manualCompaction;
     const supportsManualCompaction =
       manualCompaction?.kind === "supported" || runtimeId === "antigravity";
@@ -249,7 +261,7 @@ export class OarBridgeServer {
       available,
       version: installationVersion(installation),
       reason: probeReason ?? (available ? null : "DSH did not report any enabled models. Check the execution target's DSH configuration."),
-      supportsFork: supportsForkThrough(runtimeId, installationVersion(installation)),
+      supportsFork,
       supportsNativeSteer: caps?.steer === true,
       supportsImages: caps?.images ?? null,
       supportsManualCompaction,
@@ -264,8 +276,7 @@ export class OarBridgeServer {
     };
   }
 
-  private async handleSessionOpen(params: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const signal = this._shellEnvironment.signal;
+  private async handleSessionOpen(params: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>> {
     const rawRuntime = asString(params.runtime);
     const cwd = asString(params.cwd);
     if (!rawRuntime || !cwd) {
@@ -286,13 +297,7 @@ export class OarBridgeServer {
       );
     }
 
-    const caps = runtime.sessionCapabilities?.(installation);
-    const refused = {
-      ...(runtime.refusedSessionOptions ?? {}),
-      ...(caps?.refusedSessionOptions ?? {}),
-    };
-
-    const supportsFork = supportsForkThrough(runtimeId, installationVersion(installation));
+    const { refused, supportsFork, forkCommand } = sessionCapabilities(runtimeId, runtime, installation);
     const resume = asString(params.resume);
     const through = asRecord(params.fork)?.through;
     if (params.fork != null) {
@@ -329,13 +334,15 @@ export class OarBridgeServer {
 
     const childEnv = withLoopbackNoProxy(env, preparedMcp.servers, process.env);
 
+    const openCode = forkCommand !== undefined && runtimeId === "opencode"
+      ? new OpenCodeFork({ command: forkCommand, cwd, env: childEnv }) : undefined;
     const sessionOptions: SessionOptions = {
       cwd,
       ...(runtimeId === "dsh" ? { sessionLogUpload: "off" } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(resume ? { resume } : {}),
-      ...(typeof through === "string" ? { fork: { through } } : {}),
+      ...(!openCode && typeof through === "string" ? { fork: { through } } : {}),
       ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
       ...(replaceSystemPrompt ? { systemPrompt: replaceSystemPrompt } : {}),
       ...(launchArgs && launchArgs.length > 0 ? { launchArgs } : {}),
@@ -343,36 +350,48 @@ export class OarBridgeServer {
       ...(childEnv && Object.keys(childEnv).length > 0 ? { env: childEnv } : {}),
     };
 
-    let session: Session;
+    let forked: string | undefined;
+    this._closeMcpProxy = preparedMcp.close;
     try {
       signal.throwIfAborted();
-      session = await runtime.session(installation, sessionOptions);
+      if (openCode && resume && typeof through === "string") {
+        forked = await openCode.fork(resume, through, signal);
+        signal.throwIfAborted();
+      }
+      const session = await runtime.session(installation, forked ? { ...sessionOptions, resume: forked } : sessionOptions);
+      this._session = session;
+      signal.throwIfAborted();
+      if (forked && session.id !== forked) throw new Error("OpenCode did not resume the new fork.");
+
+      this._runtimeId = runtimeId;
+      this._slashCompactAdvertised = false;
+      this._availableCommandsObserved = false;
+      this.attachSessionListeners(session, supportsFork && !openCode);
+
+      // Keep the HTTP copy provisional until ACP and configuration discovery both finish.
+      const { models } = await listEnabledModels(runtime, installation, cwd, DEFAULT_PROBE_TIMEOUT_MS, childEnv);
+      signal.throwIfAborted();
+      const result = this.describeSession(session, supportsFork, model, effort, models);
+      this._openCodeFork = openCode;
+      return result;
     } catch (err) {
-      await preparedMcp.close();
+      await this.releaseSession();
+      if (forked) await openCode?.discard(forked);
+      await openCode?.close();
       throw err;
     }
+  }
 
-    this._runtimeId = runtimeId;
-    this._session = session;
-    this._closeMcpProxy = preparedMcp.close;
-    this._slashCompactAdvertised = false;
-    this._availableCommandsObserved = false;
-
-    this.attachSessionListeners(session, supportsFork);
-
+  private describeSession(
+    session: Session, supportsFork: boolean, model: string | undefined, effort: string | undefined,
+    catalog: readonly ListedModel[],
+  ): Record<string, unknown> {
     const nativeCompact = typeof session.compact === "function";
     const resolvedModel = session.model().value ?? model ?? null;
     const resolvedEffort = session.effort().value ?? effort ?? null;
 
     let sessionConfiguration: Record<string, unknown> | null = null;
     {
-      const { models: catalog } = await listEnabledModels(
-        runtime,
-        installation,
-        cwd,
-        DEFAULT_PROBE_TIMEOUT_MS,
-        childEnv,
-      );
       const workerModels = catalog.map((m) => ({
         id: m.id,
         name: m.displayName,
@@ -552,7 +571,7 @@ export class OarBridgeServer {
   }
 
   private requireSession(): Session {
-    if (!this._session) {
+    if (!this._session || this._openingSession || this._closingSession) {
       throw new Error("No open OAR session.");
     }
     return this._session;
@@ -571,14 +590,8 @@ export class OarBridgeServer {
       return { status: "failed", ...imageRefusal("attachment_unavailable") };
     }
 
-    let effectivePrompt = rawPrompt;
-    if (this._pendingSystemPrompt) {
-      effectivePrompt = `${this._pendingSystemPrompt}\n\n${rawPrompt}`;
-      this._pendingSystemPrompt = null;
-    }
-
     try {
-      return await this.runPromptTurn(session, effectivePrompt, correlationId, false, prepared?.images);
+      return await this.runPromptTurn(session, rawPrompt, correlationId, false, prepared?.images);
     } finally {
       await prepared?.cleanup();
     }
@@ -591,6 +604,10 @@ export class OarBridgeServer {
     captureText: boolean,
     images?: readonly InputImage[],
   ): Promise<Record<string, unknown>> {
+    if (session !== this._session) return { status: "aborted" };
+    // OpenCode's baseline and final read must bracket exactly one prompt.
+    if (this._openCodeFork && this._activeTurn)
+      return { status: "failed", code: "busy", message: "A turn is active.", beforePrompt: true, isRetryable: true };
     const collector: ActiveTurnCollector = {
       captureText,
       correlationId,
@@ -599,7 +616,20 @@ export class OarBridgeServer {
     };
     this._activeTurn = collector;
     try {
+      const openCode = this._openCodeFork;
+      let prior: string | null | undefined;
+      if (openCode) {
+        collector.preparing = true;
+        prior = await openCode.beginTurn(session.id);
+        if (session !== this._session || !collector.preparing) return { status: "aborted" };
+        collector.preparing = false;
+      }
       const inputId = toValidInputId(correlationId);
+      // Slash compaction must remain a literal command and leave the first user prompt pending.
+      if (!captureText && this._pendingSystemPrompt) {
+        prompt = `${this._pendingSystemPrompt}\n\n${prompt}`;
+        this._pendingSystemPrompt = null;
+      }
       const outcome = await session.prompt(prompt, { inputId, ...(images && { images }) });
       if (outcome.kind !== "accepted") {
         if (images && outcome.code === "unsupported")
@@ -618,6 +648,7 @@ export class OarBridgeServer {
       const usage = buildUsagePayload(session);
 
       if (settled.kind === "completed") {
+        if (openCode) collector.forkAnchor = await openCode.capture(session.id, prior);
         return {
           status: "completed",
           usage,
@@ -697,6 +728,10 @@ export class OarBridgeServer {
 
   private async handleSessionAbort(): Promise<Record<string, unknown>> {
     const session = this.requireSession();
+    if (this._activeTurn?.preparing) {
+      this._activeTurn.preparing = false;
+      return { accepted: true };
+    }
     const outcome = await session.abort();
     return { accepted: outcome.kind === "accepted" };
   }
@@ -740,6 +775,7 @@ export class OarBridgeServer {
 
     // Path 1: OAR native session.compact() (Codex, OpenCode v2, Claude, Grok, Qoder, etc.)
     if (typeof session.compact === "function") {
+      this._openCodeFork?.invalidate();
       const outcome = await session.compact({ timeoutMs });
       const usage = buildUsagePayload(session);
       if (outcome.kind === "completed") {
@@ -827,7 +863,22 @@ export class OarBridgeServer {
     this.emitEvent({ kind: "agent_status", status });
   }
 
-  private async closeSessionInternal(): Promise<void> {
+  private closeSession(): Promise<void> {
+    if (this._closingSession) return this._closingSession;
+    this.cancelShellEnvironment();
+    // The cancelled opener owns any provisional copy until DELETE and shutdown finish.
+    this._closingSession = (async () => {
+      if (this._openingSession) await this._openingSession.catch(() => {});
+      await this.releaseSession();
+    })().finally(() => {
+      this._closingSession = undefined;
+      if (!this._disposed) this._shellEnvironment = new AbortController();
+    });
+    return this._closingSession;
+  }
+
+  private async releaseSession(): Promise<void> {
+    this._activeTurn = null;
     this._lastAgentStatus = null;
     this._statusState = initialStatus;
     this._unsubEvents?.();
@@ -844,6 +895,9 @@ export class OarBridgeServer {
 
     const session = this._session;
     this._session = null;
+    const openCode = this._openCodeFork;
+    this._openCodeFork = undefined;
+    await openCode?.close();
     if (session) {
       try {
         await session.dispose();
