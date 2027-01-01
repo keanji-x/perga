@@ -385,6 +385,30 @@ test("prepareMcpServers tears down upstream SSE connections on client disconnect
   }
 });
 
+test("system prompt fallback prepends only on the first turn of a fresh session", async () => {
+  const inputs: string[] = [];
+  const runtime = {
+    ...scriptedRuntime({ turn: async ({ input }) => { inputs.push(input); } }),
+    refusedSessionOptions: { appendSystemPrompt: "unsupported", systemPrompt: "unsupported" },
+  };
+  const transport = new MemoryTransport();
+  const bridge = new OarBridgeServer(transport, async () => runtime);
+  try {
+    const params = { runtime: "codex", cwd: process.cwd(), systemPrompt: "rules" };
+    await bridge.handleMessage({ id: 1, method: "session/open", params });
+    const opened = transport.responseFor(1).result as { sessionId: string };
+    await bridge.handleMessage({ id: 2, method: "session/prompt", params: { prompt: "first" } });
+    await bridge.handleMessage({ id: 3, method: "session/prompt", params: { prompt: "next" } });
+    await bridge.handleMessage({ id: 4, method: "session/close" });
+    await bridge.handleMessage({ id: 5, method: "session/open", params: { ...params, resume: opened.sessionId } });
+    assert.ok(transport.responseFor(5).result);
+    await bridge.handleMessage({ id: 6, method: "session/prompt", params: { prompt: "resumed" } });
+    assert.deepEqual(inputs, ["rules\n\nfirst", "next", "resumed"]);
+  } finally {
+    await bridge.dispose();
+  }
+});
+
 test("OarBridgeServer streams prompt events and completes turns with scriptedRuntime", async () => {
   const runtime = scriptedRuntime({
     turn: async ({ input, say, think, tool }) => {

@@ -476,7 +476,7 @@ public sealed partial class TrackActor
                 // 2. Dispose old IAgentSession instance.
                 await _runtimes.Get(sessionId).CloseAsync(_options.SessionStartupTimeout, ct).ConfigureAwait(false);
 
-                // 3 & 4. Update Epoch = Epoch + 1, NativeThreadId = null, clear context usage -> seed fresh IAgentSession with latest Report + handover summary!
+                // 3 & 4. Update Epoch = Epoch + 1, NativeThreadId = null, clear context usage -> seed the new session with the handover summary.
                 var handover = await EnqueueAsync(async _ =>
                 {
 
@@ -521,11 +521,7 @@ public sealed partial class TrackActor
                     _sessions[sessionId] = compacted;
                     await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, ct).ConfigureAwait(false);
 
-                    var latestReportMarkdown = _reportEngine.RenderMarkdown(_reports.Document, withMarkers: true);
-                    var seedPrompt = BuildEpochSeedSystemPrompt(compacted, latestReportMarkdown, handoverSummary);
-                    _reports.ObserveRead(sessionId, _reports.CreateReadAnchor());
-
-                    return (Session: compacted, SeedPrompt: seedPrompt);
+                    return (Session: compacted, SeedPrompt: BuildEpochSeedSystemPrompt(compacted, handoverSummary));
                 }, ct).ConfigureAwait(false);
                 await GetOrOpenAgentSessionCoreAsync(handover.Session, handover.SeedPrompt, ct).ConfigureAwait(false);
                 return await EnqueueAsync(_ => Task.FromResult(RequireSessionCore(sessionId)), ct).ConfigureAwait(false);

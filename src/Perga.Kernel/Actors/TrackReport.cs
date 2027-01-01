@@ -36,6 +36,8 @@ public sealed partial class TrackActor
             _report.Blocks.ToDictionary(block => block.Id, block => block.Rev, StringComparer.Ordinal),
             WholeDocumentRead: true);
 
+        public void ForgetRead(string sessionId) => _sessionAnchors.Remove(sessionId);
+
         public void ObserveRead(string sessionId, ReadAnchor anchor)
         {
             if (!anchor.WholeDocumentRead &&

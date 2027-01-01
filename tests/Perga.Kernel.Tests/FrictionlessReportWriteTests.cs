@@ -73,7 +73,7 @@ public sealed class FrictionlessReportWriteTests
 
         Assert.Equal(3, Revision(receipt));
         var session = Assert.Single(ctx.AgentRuntime.OpenedSessions);
-        Assert.Contains("The Report is empty.", session.LaunchSpec.SystemPrompt);
+        Assert.DoesNotContain("The Report is empty.", session.LaunchSpec.SystemPrompt);
         Assert.DoesNotContain("ReadAnchor", session.LaunchSpec.SystemPrompt);
         Assert.StartsWith("<report_state>empty</report_state>",
             session.RecordedInputs.First().Prompt);
@@ -192,7 +192,7 @@ public sealed class FrictionlessReportWriteTests
         var lead = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
         await Commit(ctx, lead, new { ops = new[] { Upsert("draft", "Draft. Keep."), Upsert("other", "Other.") } });
         var scoped = await Read(ctx, lead, new { blockIds = new[] { readTarget ? "draft" : "other" } });
-        var peer = await OpenPeer(ctx, lead.TrackId);
+        var peer = await OpenPeerAndReadReport(ctx, lead.TrackId);
         await Commit(ctx, peer, new { ops = new[] { Edit("draft", "Keep.", "Peer update.") } });
 
         var receipt = await Commit(ctx, lead, new
@@ -249,7 +249,7 @@ public sealed class FrictionlessReportWriteTests
         var lead = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
         const string id = "draft";
         await Commit(ctx, lead, new { ops = new[] { Upsert(id, "Draft") } });
-        var peer = await OpenPeer(ctx, lead.TrackId);
+        var peer = await OpenPeerAndReadReport(ctx, lead.TrackId);
         var deletion = await Commit(ctx, peer, new { ops = new[] { new { op = "delete", id } } });
 
         await ctx.Kernel.WaitForTrackIdleAsync(lead.TrackId);
@@ -268,7 +268,24 @@ public sealed class FrictionlessReportWriteTests
     }
 
     [Fact]
-    public async Task TemplateSeedAndEpochHandoverRefreshTheObservedReport()
+    public async Task FreshPeerNeedsAReadBeforeOverwritingExistingReport()
+    {
+        await using var ctx = new KernelTestContext();
+        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
+        var lead = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
+        await Commit(ctx, lead, new { ops = new[] { Upsert("draft", "# Plan\n\nDraft") } });
+        var (created, _) = await ctx.Kernel.CreateSessionAsync(lead.TrackId, new(Title: "Peer"), "peer", Human, default);
+        var peer = await ctx.OpenMcpCallerAsync(created.Session.Id);
+        var update = new { ops = new[] { Upsert("draft", "Revised") } };
+        var conflict = await Assert.ThrowsAsync<KernelException>(() => Commit(ctx, peer, update));
+        Assert.Equal(KernelErrorCode.Conflict, conflict.Code);
+        Assert.DoesNotContain("Draft", ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.SystemPrompt);
+        await Read(ctx, peer, new { blockIds = new[] { "draft" } });
+        Assert.Equal(2, Revision(await Commit(ctx, peer, update)));
+    }
+
+    [Fact]
+    public async Task TemplateSeedRecordsTheReportButEpochHandoverRequiresANewRead()
     {
         await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -282,14 +299,14 @@ public sealed class FrictionlessReportWriteTests
         Assert.Equal(1, seeded.GetProperty("reportAnchor").GetProperty("docRev").GetInt32());
         await Commit(ctx, lead, new { ops = new[] { Section("Plan", "Lead update") } });
 
-        var peer = await OpenPeer(ctx, lead.TrackId);
-        await Commit(ctx, peer, new { ops = new[] { Section("Plan", "Peer update") } });
         var compacted = await ctx.Kernel.ControlSessionAsync(lead.SessionId, new("compact"), Human, default);
         Assert.Equal(2, compacted.Epoch);
-        Assert.Contains("Peer update", ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.SystemPrompt);
-
-        var receipt = await Commit(ctx, ctx.RuntimeCaller(lead.SessionId), new { ops = new[] { Section("Plan", "After handover") } });
-        Assert.Equal(4, Revision(receipt));
+        var resumed = ctx.RuntimeCaller(lead.SessionId);
+        var update = new { ops = new[] { Section("Plan", "After handover") } };
+        var conflict = await Assert.ThrowsAsync<KernelException>(() => Commit(ctx, resumed, update));
+        Assert.Equal(KernelErrorCode.Conflict, conflict.Code);
+        await Read(ctx, resumed, new { sectionH1 = "Plan" });
+        Assert.Equal(3, Revision(await Commit(ctx, resumed, update)));
     }
 
     [Fact]
@@ -299,7 +316,7 @@ public sealed class FrictionlessReportWriteTests
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var lead = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
         await Commit(ctx, lead, new { ops = new[] { Upsert("old", "Original"), Upsert("keep", "Keep") } });
-        var peer = await OpenPeer(ctx, lead.TrackId);
+        var peer = await OpenPeerAndReadReport(ctx, lead.TrackId);
         var delete = new { ops = new[] { new { op = "delete", id = "old" } } };
         await Commit(ctx, peer, delete);
         var replacement = await Commit(ctx, peer, new { ops = new[] { Upsert("old", "Peer replacement") } });
@@ -331,7 +348,7 @@ public sealed class FrictionlessReportWriteTests
         var observed = await Read(ctx, lead, new { blockIds = new[] { id } });
         Assert.Equal(2, observed.GetProperty("anchor").GetProperty("knownBlockRevs").GetProperty(id).GetInt32());
 
-        var peer = await OpenPeer(ctx, lead.TrackId);
+        var peer = await OpenPeerAndReadReport(ctx, lead.TrackId);
         await Commit(ctx, peer, new { ops = new[] { delete } });
         var recreated = await Commit(ctx, peer, new { ops = new[] { Upsert(id, "Peer replacement.") } });
         Assert.Equal(1, recreated.GetProperty("anchor").GetProperty("knownBlockRevs").GetProperty(id).GetInt32());
@@ -361,7 +378,7 @@ public sealed class FrictionlessReportWriteTests
         var lead = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
         const string id = "draft";
         await Commit(ctx, lead, new { ops = new[] { Upsert(id, "Draft") } });
-        var peer = await OpenPeer(ctx, lead.TrackId);
+        var peer = await OpenPeerAndReadReport(ctx, lead.TrackId);
         await Commit(ctx, peer, new { ops = new[] { new { op = "delete", id } } });
 
         var conflict = await Assert.ThrowsAsync<ReportConflictException>(() =>
@@ -397,7 +414,7 @@ public sealed class FrictionlessReportWriteTests
         }, ct);
         const string id = "draft";
         await Commit(ctx, lead, new { ops = new[] { Upsert(id, "Draft") } }, ct);
-        var peer = await OpenPeer(ctx, lead.TrackId);
+        var peer = await OpenPeerAndReadReport(ctx, lead.TrackId);
         var pending = Commit(ctx, lead, new { ops = new[] { Upsert(id, "Approval candidate") } }, ct);
         ApprovalDto? approval;
         while ((approval = (await ctx.Kernel.GetTrackAggregateAsync(lead.TrackId, ct)).PendingApprovals.SingleOrDefault()) is null)
@@ -476,7 +493,7 @@ public sealed class FrictionlessReportWriteTests
 
         if (moveTarget)
         {
-            var peer = await OpenPeer(ctx, lead.TrackId);
+            var peer = await OpenPeerAndReadReport(ctx, lead.TrackId);
             await Commit(ctx, peer, new
             {
                 ops = new[]
@@ -541,10 +558,12 @@ public sealed class FrictionlessReportWriteTests
         Assert.Equal("Writes disabled", denied.Message);
     }
 
-    private static async Task<McpSessionPrincipal> OpenPeer(KernelTestContext ctx, string trackId)
+    private static async Task<McpSessionPrincipal> OpenPeerAndReadReport(KernelTestContext ctx, string trackId)
     {
         var (peer, _) = await ctx.Kernel.CreateSessionAsync(trackId, new(Title: "Peer"), "peer", Human, default);
-        return await ctx.OpenMcpCallerAsync(peer.Session.Id);
+        var caller = await ctx.OpenMcpCallerAsync(peer.Session.Id);
+        await Read(ctx, caller, new { });
+        return caller;
     }
 
     private static object Section(string title, string markdown) => new { op = "replace_section", sectionH1 = title, markdown };

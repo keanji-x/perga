@@ -183,8 +183,8 @@ function bridgeFixture(t: TestContext, { version = "2.1.4", onOpen, onInstall, r
     if (response.error) throw new Error((response.error as Error).message);
     return response.result as Record<string, unknown>;
   }
-  const open = (fork?: { through: string }) => call("open", {
-    runtime: "opencode", cwd: fake.cwd, env: fake.env, resume: "s1", fork,
+  const open = (fork?: { through: string }, resume: string | null = "s1") => call("open", {
+    runtime: "opencode", cwd: fake.cwd, env: fake.env, ...(resume !== null ? { resume } : {}), fork,
     model: "chosen", effort: "high", systemPrompt: "system",
   });
   return { ...fake, open, call, bridge, inputs, opens, started: started.promise };
@@ -284,7 +284,7 @@ test("OpenCode close cancels pending capture and prevents a late anchor", posix,
 
 test("OpenCode 2.0.29 preserves the pending system prompt across a baseline abort", posix, async t => {
   const { open, call, replies, inputs } = bridgeFixture(t, { version: "2.0.29" });
-  await open();
+  await open(undefined, null);
   const baseline = blockRequest([]);
   replies.push(baseline.reply, { data: [] }, { data: [target] }, { data: [latest] });
   const prompt = call("prompt", { prompt: "cancel before dispatch" });

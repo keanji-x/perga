@@ -259,6 +259,8 @@ public sealed partial class MemoryIntegrationTests
         var uri = $"/api/v1/tracks/{local.TrackId}";
         var views = await host.AuthenticatedClient.GetFromJsonAsync<JsonElement>(uri + "/views", ct);
         Assert.Equal("Use the runbook.", views.GetProperty("computed").GetProperty("pinned").GetProperty("entries")[0].GetProperty("body").GetString());
+        await KernelMcpDispatcher.ExecuteGuardedAsync(kernel, lead, KernelMcpToolNames.ReportRead,
+            JsonSerializer.SerializeToElement(new { }), ct);
         var commit = await Assert.ThrowsAsync<KernelException>(() => KernelMcpDispatcher.ExecuteGuardedAsync(
             kernel, lead, KernelMcpToolNames.ReportCommit, JsonSerializer.SerializeToElement(new
             {

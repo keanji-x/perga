@@ -4,7 +4,6 @@ using Perga.AgentKit;
 using Perga.Kernel.Flow;
 using Perga.Kernel.Mcp;
 using Perga.Kernel.Tasks;
-using Perga.Kernel.Templates;
 using Perga.PolicyVm;
 using Perga.ReportDoc;
 using Perga.TermClient;
@@ -162,40 +161,29 @@ public sealed partial class TrackActor
     }
     private string BuildDefaultSystemPromptCore(AgentSessionDto session)
     {
-        var report = _reports.Document;
-        var reportMd = _reportEngine.RenderMarkdown(report, withMarkers: true);
-        var templateDataSection = BuildActiveTemplateDataSectionCore();
         if (session.IsLead)
         {
             if (_memoryBinding is not null)
             {
                 return $"""
-                        You are the Lead Session for Perga Track `{TrackId}` (title: `{_track.Title}`).
+                        You are the Lead Session for Perga Track `{TrackId}`.
 
                         ## Workspace & Collaboration Model
-                        - **Report** — live read-only projection of this Track's Memory entries.
+                        - **Report** — live read-only projection of this Track's Memory entries. Use `report_read` on demand. For large reports, start with `format: "outline"` and select `sectionH1` or `blockIds`.
+                        - Use `perga_memory` `list` and `read` for scoped Markdown. Only the Memory Planner can update entries with `perga_memory` `put` and `delete`.
                         - **Conversation** — the working thread for discussion, clarification, and coordination.
-                        - **Orchestration** — use `session_create` for lightweight helpers, or Flow (`flow_commit`; Host file: `{_flowFileStore.GetFlowFilePath(TrackId)}`, `flowRev`: {_track.FlowRev}) for formal tasks, schedules, or child Tracks.
+                        - **Orchestration** — use `session_create` for lightweight helpers, or Flow (`flow_read` / `flow_commit`, Host file: `{_flowFileStore.GetFlowFilePath(TrackId)}`) for formal tasks, schedules, or child Tracks.
 
                         ## Boundaries
                         - Never stop, reset, or archive yourself.
                         - Follow each tool's schema for exact parameters and receipts.
-
-                        ## Current Report
-                        {reportMd}{templateDataSection}
                         """;
             }
 
-            if (TemplateReport.IsBlank(report))
-                reportMd = "The Report is empty.";
-
             return $"""
-                    You are the Lead Session for Perga Track `{TrackId}` (title: `{_track.Title}`).{BuildTrackOriginNote()}
+                    You are the Lead Session for Perga Track `{TrackId}`.{BuildTrackOriginNote()}
 
                     {BuildLeadOperatingRules()}
-
-                    ## Current Report
-                    {reportMd}{templateDataSection}
                     """;
         }
 
@@ -213,14 +201,17 @@ public sealed partial class TrackActor
             : boundGovernanceNote + (HasHostGate(boundTask)
                 ? BuildHostGateGuidance(boundTask)
                 : "If blocked by missing permissions or sandbox restrictions (such as EPERM, blocked local ports/network, or denied actions), do not loop or silently skip required checks: call task_fail (which settles the task) with the exact permission gap so Flow wake rules or the Lead can re-dispatch with higher permissionMode or run the restricted check via Host do.gate (note: Flows with explicit join wakes may not auto-wake an idle Lead on settlement), or end the turn without calling task_done/task_fail only when an active operator/Lead is observing via session_read to adjust permissionMode via session_update (ending a turn without settling does not auto-wake an idle Lead); call user_ask only when waiting for explicit human/parent input (it does not auto-wake an idle parent).");
-        return $"You are operating in Perga Track '{_track.Title}' ({TrackId}) as {role}.\n\n{sessionNote}\n\n## Current Report\n{reportMd}{templateDataSection}";
+        return $"""
+                You are operating in Perga Track `{TrackId}` as {role}.
+
+                {sessionNote}
+
+                The Track Report and structured data are not embedded in this prompt. Use `report_read` or `compute_read` on demand. For large reports, start with `format: "outline"` and select `sectionH1` or `blockIds`.
+                """;
     }
 
     private string BuildLeadOperatingRules()
     {
-        var templateGuidance = _policy is null
-            ? "\n- **Structured or recurring work**: Templates are optional and composable (widgets, structured `data`, starter Flow, worker routing). If the task fits a repeatable workflow (e.g., structured engineering delivery, ongoing tracking, or periodic checks), check `template_list` before writing the first Report, resolve any task-specific inputs (`template_read` if needed), and apply a fit with `track_set`; skip templates for ad-hoc work."
-            : "\n- **Active template**: Keep structured facts in `data` (`data_patch`) and narrative in the Report without duplicating widget content. You may adjust or cancel seeded Flow nodes as needed.";
         return $"""
                 ## Workspace & Collaboration Model
                 The user sees two surfaces side by side:
@@ -229,9 +220,11 @@ public sealed partial class TrackActor
 
                 ## How to Work
                 - **Report-first by default**: Write or update the Report with `report_commit` before ending the turn for any analysis, comparison, plan, design, decision, research finding, progress update, or multi-point structured output. Give an untitled Track a clear title with `track_rename`.
+                - **Read the Report**: The Report is not embedded in this prompt. Use `report_read` on demand and before overwriting unread content. For large reports, start with `format: "outline"` and fetch specific `sectionH1` or `blockIds`.
                 - **Report links**: {ReportAuthoring.LinkGuidance}
-                - **Trivial Q&A only**: Reply briefly in Conversation.{templateGuidance}
-                - **Parallel work, independent review, gates, or schedules**: Use a child session (`session_create`) for lightweight collaboration, or declare formal multi-step tasks, reviews, watches, schedules, and independent child Tracks in Flow (`flow_commit`; Host file: `{_flowFileStore.GetFlowFilePath(TrackId)}`, `flowRev`: {_track.FlowRev}).
+                - **Trivial Q&A only**: Reply briefly in Conversation.
+                - **Templates & structured data**: Templates are optional and composable (widgets, structured `data`, starter Flow, worker routing). For structured or recurring work, check `template_list` and `template_read` before writing the first Report, and apply a fit with `track_set`; skip templates for ad-hoc work. For an active template or live data, inspect `template_read(templateId: "__current__")`, read data with `compute_read` and computed values/widget contract with `report_read` (widgets bind computed values with `from: "val:<path>"`), update structured facts with `data_patch`, keep narrative in `report_commit` without duplicating widget content, and adjust or cancel seeded Flow nodes as needed.
+                - **Parallel work, independent review, gates, or schedules**: Use a child session (`session_create`) for lightweight collaboration, or declare formal multi-step tasks, reviews, watches, schedules, and independent child Tracks in Flow (`flow_read` / `flow_commit`, Host file: `{_flowFileStore.GetFlowFilePath(TrackId)}`).
 
                 ## Boundaries
                 - You are the single authority over template binding and Flow orchestration on this Track; never stop, reset, or archive yourself.
@@ -265,7 +258,6 @@ public sealed partial class TrackActor
 
     private string BuildEpochSeedSystemPrompt(
         AgentSessionDto compactedSession,
-        string latestReportMarkdown,
         string handoverSummary)
     {
         var boundTask = _taskCoordinator.TryGetActiveOwningTaskCore(compactedSession.Id);
@@ -274,16 +266,12 @@ public sealed partial class TrackActor
             : boundTask is not null
                 ? $"Contract Subagent (BoundTaskId={boundTask.Id})"
                 : "Collaborative Subagent";
-        var templateDataSection = BuildActiveTemplateDataSectionCore();
         var leadRules = IsRegularLead(compactedSession) ? BuildLeadOperatingRules() + "\n\n" : string.Empty;
 
         return $"""
-                You are resuming Perga Track '{_track.Title}' ({TrackId}) as {role} in Epoch {compactedSession.Epoch}.{(compactedSession.IsLead ? BuildTrackOriginNote() : string.Empty)}
+                You are resuming Perga Track `{TrackId}` as {role} in Epoch {compactedSession.Epoch}.{(compactedSession.IsLead ? BuildTrackOriginNote() : string.Empty)}
 
-                {leadRules}## Latest Track Report
-                {latestReportMarkdown}{templateDataSection}
-
-                ## Epoch {compactedSession.Epoch - 1} Handover Summary
+                {leadRules}## Epoch {compactedSession.Epoch - 1} Handover Summary
                 {handoverSummary}
                 """;
     }
@@ -291,52 +279,6 @@ public sealed partial class TrackActor
     private string BuildTrackOriginNote() => _track.OriginTrackId is { } origin
         ? $"\n\nTrack `{origin}` spawned this Track. Use `report_read(trackId: \"{origin}\")` for context and `session_send(trackId: \"{origin}\", content, requestKey, mode: \"queue\")` to coordinate."
         : string.Empty;
-
-    private string BuildActiveTemplateDataSectionCore()
-    {
-        if (_memoryBinding is not null)
-            return "\n\nThis Track's report projects live Memory entries. Read scoped Markdown with perga_memory list and read. Only the Memory Planner can update entries with perga_memory put and delete.";
-
-        if (_policy is null)
-        {
-            return string.Empty;
-        }
-
-        var hasCompute = _policy.Manifest.HasCompute;
-        var hasState = _track.Data.ValueKind == JsonValueKind.Object &&
-                       _track.Data.EnumerateObject().Any();
-        if (!hasCompute && !hasState)
-        {
-            return string.Empty;
-        }
-
-        const int maxChars = 16 * 1024;
-        var sb = new StringBuilder();
-        sb.AppendLine();
-        sb.AppendLine();
-        sb.AppendLine($"## Active Template Data ({_policy.TemplateId})");
-        sb.AppendLine($"dataRev: {_track.DataRev} (pass expectedDataRev to data_patch to reject stale writes).");
-        if (hasCompute)
-        {
-            sb.AppendLine($"Report widgets can bind template compute results with `from: \"val:<path>\"`. Use `{KernelMcpToolNames.ReportRead}` to inspect computed values and the widget contract.");
-            sb.AppendLine($"Update structured facts with `{KernelMcpToolNames.DataPatch}`, keep narrative and layout in `{KernelMcpToolNames.ReportCommit}`, and avoid duplicating widget tables or lists in Markdown prose.");
-        }
-
-        if (hasState)
-        {
-            var rawJson = _track.Data.GetRawText();
-            if (rawJson.Length > maxChars)
-            {
-                rawJson = rawJson[..maxChars] + "\n... (truncated)";
-            }
-
-            sb.AppendLine("```json");
-            sb.AppendLine(rawJson);
-            sb.Append("```");
-        }
-
-        return sb.ToString();
-    }
 
     private static string BuildContractSubagentPrompt(TaskDto task)
     {

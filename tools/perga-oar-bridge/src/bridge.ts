@@ -328,7 +328,7 @@ export class OarBridgeServer {
         appendSystemPrompt = systemPrompt;
       } else if (!("systemPrompt" in refused)) {
         replaceSystemPrompt = systemPrompt;
-      } else {
+      } else if (!resume) {
         this._pendingSystemPrompt = systemPrompt;
       }
     }

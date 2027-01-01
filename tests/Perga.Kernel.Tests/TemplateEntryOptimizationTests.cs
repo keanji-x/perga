@@ -29,7 +29,7 @@ public sealed class TemplateEntryOptimizationTests
 
         var flow = await ctx.Kernel.GetTrackFlowAsync(snap.Track.Id);
         Assert.Equal($$"""
-            You are the Lead Session for Perga Track `{{snap.Track.Id}}` (title: `{{snap.Track.Title}}`).
+            You are the Lead Session for Perga Track `{{snap.Track.Id}}`.
 
             ## Workspace & Collaboration Model
             The user sees two surfaces side by side:
@@ -38,17 +38,15 @@ public sealed class TemplateEntryOptimizationTests
 
             ## How to Work
             - **Report-first by default**: Write or update the Report with `report_commit` before ending the turn for any analysis, comparison, plan, design, decision, research finding, progress update, or multi-point structured output. Give an untitled Track a clear title with `track_rename`.
+            - **Read the Report**: The Report is not embedded in this prompt. Use `report_read` on demand and before overwriting unread content. For large reports, start with `format: "outline"` and fetch specific `sectionH1` or `blockIds`.
             - **Report links**: Prefer Markdown links such as `[Spec](docs/spec.md#L12-L20)` or `[README](README.md)`. Resolve relative paths from the Track working directory and encode spaces in link destinations as `%20`. For automatic links in plain text, use simple ASCII paths with a slash and a file extension, as in `docs/spec.md:12-20` or `./README.md`. Use an explicit Markdown link for paths with spaces or punctuation such as `+`. For Unicode paths such as `交付/报告.md`, use a Markdown link or put backticks around the full path. Link to Tracks with `[Title](perga://track/<trackId>)` or `[Section](perga://track/<trackId>#<blockId>)`. Use `#flow:<nodeId>` for a Flow node. Link to conversations with `[Conversation](perga://session/<sessionId>)`.
             - **Trivial Q&A only**: Reply briefly in Conversation.
-            - **Structured or recurring work**: Templates are optional and composable (widgets, structured `data`, starter Flow, worker routing). If the task fits a repeatable workflow (e.g., structured engineering delivery, ongoing tracking, or periodic checks), check `template_list` before writing the first Report, resolve any task-specific inputs (`template_read` if needed), and apply a fit with `track_set`; skip templates for ad-hoc work.
-            - **Parallel work, independent review, gates, or schedules**: Use a child session (`session_create`) for lightweight collaboration, or declare formal multi-step tasks, reviews, watches, schedules, and independent child Tracks in Flow (`flow_commit`; Host file: `{{flow.FilePath}}`, `flowRev`: {{snap.Track.FlowRev}}).
+            - **Templates & structured data**: Templates are optional and composable (widgets, structured `data`, starter Flow, worker routing). For structured or recurring work, check `template_list` and `template_read` before writing the first Report, and apply a fit with `track_set`; skip templates for ad-hoc work. For an active template or live data, inspect `template_read(templateId: "__current__")`, read data with `compute_read` and computed values/widget contract with `report_read` (widgets bind computed values with `from: "val:<path>"`), update structured facts with `data_patch`, keep narrative in `report_commit` without duplicating widget content, and adjust or cancel seeded Flow nodes as needed.
+            - **Parallel work, independent review, gates, or schedules**: Use a child session (`session_create`) for lightweight collaboration, or declare formal multi-step tasks, reviews, watches, schedules, and independent child Tracks in Flow (`flow_read` / `flow_commit`, Host file: `{{flow.FilePath}}`).
 
             ## Boundaries
             - You are the single authority over template binding and Flow orchestration on this Track; never stop, reset, or archive yourself.
             - Follow each tool's schema for exact parameters and receipts.
-
-            ## Current Report
-            The Report is empty.
             """, leadPrompt);
         Assert.Equal("""
             <report_state>empty</report_state>
@@ -139,26 +137,44 @@ public sealed class TemplateEntryOptimizationTests
     }
 
     [Fact]
-    public async Task LeadSystemPrompt_SwitchesTemplateGuidanceWhenTemplateIsActive()
+    public async Task LeadSystemPrompt_IsIdenticalAfterTrackChangesAndResume()
     {
         await using var ctx = new KernelTestContext(policyVm: new global::Perga.PolicyVm.PolicyVm());
-        ctx.Kernel.Templates.RegisterTemplate("""
-            export default { id: 'delivery', title: 'Delivery', description: 'Deliver changes cleanly.' };
-            """);
-        var (_, snap) = await ctx.CreateDefaultTrackAsync(templateId: "delivery");
-        await ctx.SendAndWaitForTurnAsync(snap.Track.LeadSessionId!, new("Review the scope", "lead-bound-template"));
+        ctx.AgentRuntime.SupportsSessionResume = true;
+        var (_, snap) = await ctx.CreateDefaultTrackAsync();
+        var lead = await ctx.OpenMcpCallerAsync(snap.Track.LeadSessionId!);
+        var initial = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec;
 
-        var leadPrompt = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SystemPrompt;
-        Assert.Contains("**Active template**", leadPrompt, StringComparison.Ordinal);
-        Assert.DoesNotContain("check `template_list`", leadPrompt, StringComparison.Ordinal);
-        Assert.DoesNotContain("apply a fitting template with `track_set` first", leadPrompt, StringComparison.Ordinal);
-        Assert.Contains("The Report is empty.", leadPrompt, StringComparison.Ordinal);
+        await ctx.Kernel.InvokeKernelMcpToolAsync(lead, KernelMcpToolNames.TrackSet, TestJson.FromObject(new
+        {
+            source = "export default { id: 'delivery', title: 'Delivery', data: { initial: { note: '' } } };"
+        }));
+        await ctx.Kernel.InvokeKernelMcpToolAsync(lead, KernelMcpToolNames.DataPatch,
+            TestJson.Parse("""{"patch":{"note":"private template value"}}"""));
+        await ctx.Kernel.InvokeKernelMcpToolAsync(lead, KernelMcpToolNames.ReportCommit,
+            TestJson.Parse("""{"ops":[{"op":"replace_section","sectionH1":"Plan","markdown":"private report body"}]}"""));
+        await ctx.Kernel.InvokeKernelMcpToolAsync(lead, KernelMcpToolNames.TrackRename,
+            TestJson.Parse("""{"title":"Renamed Track"}"""));
+        var flow = await ctx.Kernel.InvokeKernelMcpToolAsync(lead, KernelMcpToolNames.FlowCommit, TestJson.Parse("""
+            {"expectedFlowRev":0,"ops":[{"op":"upsert","node":{"id":"future","when":{"at":"2099-01-01T00:00:00Z"},"do":{"kind":"run","cmd":"later"}}}]}
+            """));
+        Assert.True(flow.GetProperty("ok").GetBoolean(), flow.GetRawText());
+
+        await ctx.Kernel.WaitForTrackIdleAsync(lead.TrackId);
+        await ctx.Kernel.Actors.RemoveAndDisposeAsync(lead.TrackId);
+        await ctx.OpenMcpCallerAsync(lead.SessionId);
+        var resumed = ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec;
+        Assert.NotNull(resumed.ResumeNativeThreadId);
+        Assert.Equal(initial.SystemPrompt, resumed.SystemPrompt);
+        Assert.DoesNotContain("Renamed Track", resumed.SystemPrompt);
+        Assert.DoesNotContain("private report body", resumed.SystemPrompt);
+        Assert.DoesNotContain("private template value", resumed.SystemPrompt);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LeadSystemPrompt_ReflectsTheCurrentReportAfterEarlierCommits(bool emptyAfterDeletion)
+    public async Task LeadSystemPrompt_OmitsReportAfterEarlierCommits(bool emptyAfterDeletion)
     {
         await using var ctx = new KernelTestContext();
         var (_, snap) = await ctx.CreateDefaultTrackAsync();
@@ -176,20 +192,15 @@ public sealed class TemplateEntryOptimizationTests
 
         var session = Assert.Single(ctx.AgentRuntime.OpenedSessions);
         var prompt = session.LaunchSpec.SystemPrompt;
-        if (emptyAfterDeletion)
-        {
-            Assert.Contains("The Report is empty.", prompt, StringComparison.Ordinal);
-            Assert.StartsWith("<report_state>rev 2, empty</report_state>", Assert.Single(session.RecordedInputs).Prompt);
-        }
-        else
-        {
-            Assert.Contains($"## Current Report\n{committed.RenderedMarkdown}", prompt, StringComparison.Ordinal);
-            Assert.DoesNotContain("The Report is empty.", prompt, StringComparison.Ordinal);
-        }
+        Assert.DoesNotContain("## Current Report", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("An existing plan.", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("The Report is empty.", prompt, StringComparison.Ordinal);
+        Assert.StartsWith(emptyAfterDeletion ? "<report_state>rev 2, empty</report_state>" : "<report_state>rev 1</report_state>",
+            Assert.Single(session.RecordedInputs).Prompt);
     }
 
     [Fact]
-    public async Task LeadSystemPrompt_PreservesLeadingCommentOnlyReport()
+    public async Task LeadSystemPrompt_OmitsLeadingCommentOnlyReport()
     {
         var reportEngine = new ReportDocEngine();
         await using var ctx = new KernelTestContext(reportEngine: reportEngine);
@@ -210,7 +221,7 @@ public sealed class TemplateEntryOptimizationTests
         await ctx.SendAndWaitForTurnAsync(leadId, new("Review header", "lead-comment-only-report"));
 
         var prompt = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SystemPrompt;
-        Assert.Contains("## Current Report\n<!-- track header -->", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("<!-- track header -->", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("The Report is empty.", prompt, StringComparison.Ordinal);
     }
 
@@ -229,7 +240,9 @@ public sealed class TemplateEntryOptimizationTests
         var session = Assert.Single(ctx.AgentRuntime.OpenedSessions);
         var prompt = session.LaunchSpec.SystemPrompt;
         Assert.DoesNotContain("<report_state>", Assert.Single(session.RecordedInputs).Prompt, StringComparison.Ordinal);
-        Assert.Contains("This Track's report projects live Memory entries", prompt, StringComparison.Ordinal);
+        Assert.Contains("`report_read`", prompt, StringComparison.Ordinal);
+        Assert.Contains("Only the Memory Planner", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("## Current Report", prompt, StringComparison.Ordinal);
         Assert.Contains("live read-only projection", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("The Report is empty.", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("Report-first", prompt, StringComparison.Ordinal);
@@ -258,6 +271,9 @@ public sealed class TemplateEntryOptimizationTests
         var prompt = session.LaunchSpec.SystemPrompt;
         Assert.DoesNotContain("<report_state>", Assert.Single(session.RecordedInputs).Prompt, StringComparison.Ordinal);
         Assert.Contains("Collaborative Subagent", prompt, StringComparison.Ordinal);
+        Assert.Contains("`report_read`", prompt, StringComparison.Ordinal);
+        Assert.Contains("`compute_read`", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("## Current Report", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("The Report is empty.", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("Report-first", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("`report_commit`", prompt, StringComparison.Ordinal);
