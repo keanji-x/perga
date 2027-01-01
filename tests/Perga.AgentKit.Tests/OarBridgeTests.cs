@@ -367,8 +367,10 @@ public sealed class OarBridgeTests : IDisposable
         Assert.Equal(expectedMs, compact.GetProperty("params").GetProperty("timeoutMs").GetInt32());
     }
 
-    [Fact]
-    public async Task NativeForkCarriesAnchorAndConfigurationAndReturnsTheNextAnchor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeForkCarriesAnchorAndConfigurationAndReturnsTheNextAnchor(bool skipModelCatalog)
     {
         await using var runtime = new AgentRuntime(new AgentRuntimeOptions
         {
@@ -380,7 +382,7 @@ public sealed class OarBridgeTests : IDisposable
         });
         await using var session = runtime.CreateSession(new HarnessLaunchSpec(
             "codex", "selected", _workspaceDir, "original", null, new Dictionary<string, McpServerConfig>(),
-            ReasoningEffort: "high", ForkThroughAnchor: "opaque"));
+            ReasoningEffort: "high", ForkThroughAnchor: "opaque", SkipModelCatalog: skipModelCatalog));
         await session.InitializeAsync(default);
         Assert.True(session.SupportsFork);
         Assert.True(runtime.CanForkSession("codex"));
@@ -392,6 +394,8 @@ public sealed class OarBridgeTests : IDisposable
             call => call.GetProperty("method").GetString() == "session/open").GetProperty("params");
         Assert.Equal("original", open.GetProperty("resume").GetString());
         Assert.Equal("opaque", open.GetProperty("fork").GetProperty("through").GetString());
+        Assert.Equal(skipModelCatalog, open.TryGetProperty("skipModelCatalog", out var skip));
+        if (skipModelCatalog) Assert.True(skip.GetBoolean());
         Assert.Equal("selected", open.GetProperty("model").GetString());
         Assert.Equal("high", open.GetProperty("effort").GetString());
     }

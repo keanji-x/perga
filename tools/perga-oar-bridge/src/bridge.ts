@@ -298,6 +298,7 @@ export class OarBridgeServer {
     }
 
     const { refused, supportsFork, forkCommand } = sessionCapabilities(runtimeId, runtime, installation);
+    const skipModelCatalog = params.skipModelCatalog === true;
     const resume = asString(params.resume);
     const through = asRecord(params.fork)?.through;
     if (params.fork != null) {
@@ -368,8 +369,9 @@ export class OarBridgeServer {
       this._availableCommandsObserved = false;
       this.attachSessionListeners(session, supportsFork && !openCode);
 
-      // Keep the HTTP copy provisional until ACP and configuration discovery both finish.
-      const { models } = await listEnabledModels(runtime, installation, cwd, DEFAULT_PROBE_TIMEOUT_MS, childEnv);
+      // A skipped catalog must not replace the cached defaults with session overrides.
+      const models = skipModelCatalog ? null
+        : (await listEnabledModels(runtime, installation, cwd, DEFAULT_PROBE_TIMEOUT_MS, childEnv)).models;
       signal.throwIfAborted();
       const result = this.describeSession(session, supportsFork, model, effort, models);
       this._openCodeFork = openCode;
@@ -384,14 +386,14 @@ export class OarBridgeServer {
 
   private describeSession(
     session: Session, supportsFork: boolean, model: string | undefined, effort: string | undefined,
-    catalog: readonly ListedModel[],
+    catalog: readonly ListedModel[] | null,
   ): Record<string, unknown> {
     const nativeCompact = typeof session.compact === "function";
     const resolvedModel = session.model().value ?? model ?? null;
     const resolvedEffort = session.effort().value ?? effort ?? null;
 
     let sessionConfiguration: Record<string, unknown> | null = null;
-    {
+    if (catalog !== null) {
       const workerModels = catalog.map((m) => ({
         id: m.id,
         name: m.displayName,

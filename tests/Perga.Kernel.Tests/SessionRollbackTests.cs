@@ -188,6 +188,73 @@ public sealed class SessionRollbackTests
         Assert.Equal(session.Epoch + 1, reset.Epoch);
     }
 
+    [Theory]
+    [InlineData("none")]
+    [InlineData("session")]
+    [InlineData("actor")]
+    public async Task ConsecutiveRollbacksReuseOnlyTheLiveModelCatalog(string eviction)
+    {
+        await using var ctx = new KernelTestContext(new KernelOptions
+        {
+            ActorIdleTimeout = TimeSpan.FromMinutes(1),
+            SessionIdleTimeout = TimeSpan.FromMinutes(1),
+            ActorEvictionSweepInterval = TimeSpan.Zero
+        });
+        ctx.AgentRuntime.SupportsSessionResume = true;
+        var catalog = new WorkerProviderConfiguration(
+            [new("main", "Main", ["low", "high"], "high"), new("mini", "Mini", ["low"], "low")], "main", "high");
+        ctx.AgentRuntime.OnOpenedSession = agent =>
+        {
+            if (!agent.LaunchSpec.SkipModelCatalog) agent.WorkerConfiguration = catalog;
+        };
+        var page = await SeedAsync(ctx, 3);
+        var session = page.Session;
+        Assert.False(Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SkipModelCatalog);
+        if (eviction != "none")
+        {
+            await ctx.WaitForActorQuiescenceAsync(session.TrackId, default);
+            ctx.Time.Advance(TimeSpan.FromMinutes(2));
+            if (eviction == "actor")
+                Assert.Equal(1, await ctx.Kernel.Actors.EvictIdleActorsAsync());
+            else
+            {
+                Assert.Equal(1, await ctx.Kernel.Actors.EvictIdleSessionRuntimesAsync());
+                Assert.True(ctx.Kernel.Actors.IsTrackActiveInMemory(session.TrackId));
+            }
+            catalog = catalog with { DefaultModel = "mini", DefaultReasoningEffort = "low" };
+        }
+
+        foreach (var index in new[] { 1, 0 })
+        {
+            session = await ctx.Kernel.ControlSessionAsync(session.Id, new("rollback", page.Turns![index].Id, session.Epoch), Human, default);
+            var fork = ctx.AgentRuntime.OpenedSessions.Last();
+            Assert.Equal(eviction == "none" || index == 0, fork.LaunchSpec.SkipModelCatalog);
+            var capabilities = (await ctx.Kernel.GetSessionItemsAsync(session.Id, new(), Human, default)).Capabilities!;
+            Assert.Equal(catalog.Models, capabilities.Models);
+            Assert.Equal(catalog.DefaultModel, capabilities.DefaultModel);
+            Assert.Equal(catalog.DefaultReasoningEffort, capabilities.DefaultReasoningEffort);
+        }
+    }
+
+    [Fact]
+    public async Task RollbackReloadsAfterReopenWithoutCatalog()
+    {
+        await using var ctx = new KernelTestContext();
+        ctx.AgentRuntime.OnOpenedSession = agent => agent.WorkerConfiguration = new([new("main", "Main", [])]);
+        var page = await SeedAsync(ctx);
+        var id = page.Session.Id;
+        ctx.AgentRuntime.OnOpenedSession = null;
+        await ctx.Kernel.UpdateSessionAsync(id, new(Model: new("other")), Human, default);
+        var second = await ctx.SendAndWaitForTurnAsync(id, new("second", "second"));
+        Assert.Equal(2, ctx.AgentRuntime.OpenedSessions.Count);
+        var reopened = ctx.AgentRuntime.OpenedSessions.Last();
+        Assert.False(reopened.LaunchSpec.SkipModelCatalog);
+        Assert.Null(reopened.WorkerConfiguration);
+
+        await ctx.Kernel.ControlSessionAsync(id, new("rollback", page.LastTurn!.Id, second.Epoch), Human, default);
+        Assert.False(ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.SkipModelCatalog);
+    }
+
     [Fact]
     public async Task RepeatedRollbackForksTheCurrentThreadAndRefusesSupersededTurns()
     {
@@ -416,6 +483,7 @@ public sealed class SessionRollbackTests
         var request = new SessionControlRequest("rollback", page.Turns![0].Id, session.Epoch);
         ctx.AgentRuntime.OnOpenedSession = agent =>
         {
+            agent.WorkerConfiguration = new([new("main", "Main", [])]);
             if (failure == "same-id") agent.NativeThreadId = session.NativeThreadId;
             if (failure == "empty-id") agent.NativeThreadId = "";
             if (failure == "open") agent.InitializeHandler = _ => throw new ProviderSessionNotFoundException("lost");
@@ -423,6 +491,7 @@ public sealed class SessionRollbackTests
         if (failure == "commit") ctx.Store.BeforeRollbackCommit = () => throw new InvalidOperationException("commit failed");
         await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.ControlSessionAsync(session.Id, request, Human, default));
         Assert.Equal(2, ctx.AgentRuntime.OpenedSessions.Count);
+        Assert.False(ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.SkipModelCatalog);
         Assert.All(ctx.AgentRuntime.OpenedSessions, agent => Assert.True(agent.Disposed));
         var after = await ctx.Kernel.GetSessionItemsAsync(session.Id, new(), Human, default);
         Assert.Equal(session, after.Session);
@@ -431,6 +500,7 @@ public sealed class SessionRollbackTests
         ctx.Store.BeforeRollbackCommit = null;
         await ctx.Kernel.ControlSessionAsync(session.Id, request, Human, default);
         Assert.Equal(session.NativeThreadId, ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.ResumeNativeThreadId);
+        Assert.False(ctx.AgentRuntime.OpenedSessions.Last().LaunchSpec.SkipModelCatalog);
     }
 
     [Fact]

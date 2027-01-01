@@ -426,7 +426,41 @@ test("OarBridgeServer streams prompt events and completes turns with scriptedRun
   assert.deepEqual(transport.responseFor(3).result, { closed: true });
 });
 
-test("OarBridgeServer returns sessionConfiguration from listModels and session readback for every session", async () => {
+test("hot fork skips listModels but keeps native session readback", async t => {
+  const base = scriptedRuntime({ turn: async () => {} });
+  const transport = new MemoryTransport();
+  let listings = 0;
+  const bridge = new OarBridgeServer(transport, async () => ({
+    ...base,
+    refusedSessionOptions: {},
+    installation: async () => ({ kind: "available", via: "executable", command: "codex", version: "0.143.0" }),
+    listModels: async () => {
+      listings++;
+      return { kind: "ok", models: [] };
+    },
+    session: async (installation, options) => {
+      const inner = await base.session(installation, { cwd: options.cwd, resume: "forked" });
+      return {
+        ...inner,
+        model: () => ({ ...inner.model(), value: "resolved" }),
+        effort: () => ({ ...inner.effort(), value: "high" }),
+      };
+    },
+  }));
+  t.after(() => bridge.dispose());
+  await bridge.handleMessage({ id: 1, method: "session/open", params: {
+    runtime: "codex", cwd: process.cwd(), resume: "source", fork: { through: "opaque" }, skipModelCatalog: true,
+  } });
+  const opened = transport.responseFor(1).result as Record<string, unknown>;
+  assert.equal(listings, 0);
+  assert.equal(opened.sessionConfiguration, null);
+  assert.equal(opened.sessionId, "forked");
+  assert.equal(opened.model, "resolved");
+  assert.equal(opened.effort, "high");
+  assert.equal(opened.supportsFork, true);
+});
+
+test("OarBridgeServer returns sessionConfiguration from listModels and session readback by default", async () => {
   const baseRuntime = scriptedRuntime({
     turn: async ({ say }) => { say("ok"); },
   });
@@ -464,7 +498,7 @@ test("OarBridgeServer returns sessionConfiguration from listModels and session r
 
   const opened = transport.responseFor(1).result as Record<string, unknown>;
   const workerConfig = opened.sessionConfiguration as Record<string, unknown>;
-  assert.ok(workerConfig, "Expected sessionConfiguration for every session");
+  assert.ok(workerConfig);
   assert.equal(workerConfig.defaultModel, "gpt-5.4");
   assert.equal(workerConfig.defaultReasoningEffort, "low");
   assert.deepEqual(workerConfig.models, [

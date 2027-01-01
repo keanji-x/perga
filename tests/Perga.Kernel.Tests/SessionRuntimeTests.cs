@@ -40,6 +40,24 @@ public sealed class SessionRuntimeTests
     }
 
     [Fact]
+    public async Task WorkerCatalogMatchesProviderIgnoringCaseAndWorkspaceExactly()
+    {
+        var runtime = new SessionRuntime();
+        var provider = new ScriptableFakeAgentRuntime
+        {
+            OnOpenedSession = agent => agent.WorkerConfiguration = new([new("main", "Main", [])])
+        };
+        var handle = await Open(runtime, provider, default);
+
+        Assert.True(handle.CanSupplyModelCatalog(Spec with { Provider = "CODEX" }));
+        Assert.False(handle.CanSupplyModelCatalog(Spec with { Provider = "claude" }));
+        Assert.False(handle.CanSupplyModelCatalog(Spec with { Cwd = Spec.Cwd.ToUpperInvariant() }));
+        Assert.False((handle with { Confirmation = null }).CanSupplyModelCatalog(Spec));
+        Assert.False((handle with { WorkerConfiguration = null }).CanSupplyModelCatalog(Spec));
+        await runtime.CloseAsync(Timeout, default);
+    }
+
+    [Fact]
     public async Task ProviderCasingDoesNotReopenExistingSession()
     {
         var runtime = new SessionRuntime();
