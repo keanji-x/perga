@@ -4277,10 +4277,19 @@
             },
             "type": "array"
           },
+          "rollbackFloorTurnIndex": {
+            "type": "integer"
+          },
+          "rollbackStartsEmpty": {
+            "type": "boolean"
+          },
           "supportsCompact": {
             "type": "boolean"
           },
           "supportsNativeSteer": {
+            "type": "boolean"
+          },
+          "supportsRollback": {
             "type": "boolean"
           },
           "supportsSessionResume": {
@@ -4292,8 +4301,11 @@
           "defaultReasoningEffort",
           "models",
           "permissionModes",
+          "rollbackFloorTurnIndex",
+          "rollbackStartsEmpty",
           "supportsCompact",
           "supportsNativeSteer",
+          "supportsRollback",
           "supportsSessionResume"
         ],
         "type": "object"

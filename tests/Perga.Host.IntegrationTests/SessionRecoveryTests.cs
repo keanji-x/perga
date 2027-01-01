@@ -63,6 +63,174 @@ public sealed class SessionRecoveryTests
     }
 
     [Fact]
+    public async Task FailedCompactItemWriteRetiresUndoAcrossRestart()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-compact-");
+        try
+        {
+            var human = new InteropPrincipal.Human();
+            string id;
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+            {
+                host.AgentRuntime.SupportsFork = true;
+                var (track, sessionId) = await host.CreateTrackAsync();
+                id = sessionId;
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                foreach (var text in new[] { "first", "second" })
+                {
+                    await kernel.SendSessionMessageAsync(id, new(Content: text, RequestKey: text), human, default);
+                    await kernel.WaitForTrackIdleAsync(track);
+                }
+                Assert.All((await kernel.GetSessionItemsAsync(id, new(), human, default)).Turns!, t => Assert.True(t.HasForkAnchor));
+                host.AgentRuntime.CompactHandler = _ => Task.FromResult(new NativeCompactResult());
+                await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+                await db.OpenAsync();
+                await db.ExecuteAsync("""
+                    CREATE TRIGGER fail_compact BEFORE INSERT ON session_items
+                    BEGIN SELECT RAISE(ABORT, 'compact write failed'); END;
+                    """);
+                var error = await Assert.ThrowsAsync<SqliteException>(() => kernel.ControlSessionAsync(id, new("compact"), human, default));
+                Assert.Contains("compact write failed", error.Message);
+                await db.ExecuteAsync("DROP TRIGGER fail_compact");
+                await AssertRetiredAsync(kernel);
+            }
+            await using var reopened = new PergaHostTestCluster(directory.FullName);
+            reopened.AgentRuntime.SupportsFork = true;
+            await AssertRetiredAsync(reopened.Services.GetRequiredService<IPergaKernel>());
+
+            async Task AssertRetiredAsync(IPergaKernel kernel)
+            {
+                var page = await kernel.GetSessionItemsAsync(id, new(), human, default);
+                Assert.Equal("idle", page.State);
+                Assert.True(page.Capabilities!.SupportsRollback);
+                Assert.Equal((2, false), (page.Capabilities.RollbackFloorTurnIndex, page.Capabilities.RollbackStartsEmpty));
+                Assert.Equal(2, page.Turns!.Count);
+                Assert.All(page.Turns, t => Assert.False(t.HasForkAnchor));
+                foreach (var action in new[] { "reset_context", "rollback" })
+                    Assert.Equal(KernelErrorCode.PreconditionFailed, (await Assert.ThrowsAsync<KernelException>(() =>
+                        kernel.ControlSessionAsync(id, new(action, page.Turns[0].Id, page.Session.Epoch), human, default))).Code);
+            }
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task RollbackThroughHttpKeepsOpaqueAnchorsPrivateAndCanRetryAfterCommitFailure()
+    {
+        await using var host = new PergaHostTestCluster();
+        host.AgentRuntime.SupportsFork = true;
+        host.AgentRuntime.SetTurnHandler((_, input, _) => Stream(input));
+        static async IAsyncEnumerable<UnifiedAgentEvent> Stream(TurnInput input)
+        {
+            yield return new UnifiedAgentEvent.ThreadBound("thr-1");
+            yield return new UnifiedAgentEvent.TurnAccepted(input.CorrelationId);
+            yield return new UnifiedAgentEvent.ContextUsageUpdated(new TokenUsage(10, 0, 0, 1000));
+            await Task.Yield();
+            yield return new UnifiedAgentEvent.TurnCompleted(null, ForkAnchor: $"opaque-{input.CorrelationId}");
+        }
+        var (track, id) = await host.CreateTrackAsync();
+        var kernel = host.Services.GetRequiredService<IPergaKernel>();
+        var path = $"/api/v1/sessions/{id}";
+        foreach (var prompt in new[] { "first", "second" })
+        {
+            await kernel.SendSessionMessageAsync(id, new(Content: prompt, RequestKey: prompt), new InteropPrincipal.Human(), default);
+            await kernel.WaitForTrackIdleAsync(track);
+        }
+        using var before = await host.AuthenticatedClient.GetFromJsonAsync<JsonDocument>(path + "/items");
+        var root = before!.RootElement;
+        Assert.True(root.GetProperty("capabilities").GetProperty("supportsRollback").GetBoolean());
+        var target = root.GetProperty("turns")[0];
+        var events = await host.Services.GetRequiredService<ITrackStore>().ListEventsSinceAsync(0, track);
+        var completed = events.First(e => e.Kind == KernelEventKinds.TurnCompleted).Payload;
+        Assert.True(completed.GetProperty("hasForkAnchor").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, completed.GetProperty("supersededByEpoch").ValueKind);
+        Assert.Equal(root.GetProperty("items")[0].GetProperty("id").GetInt64(), target.GetProperty("userItemId").GetInt64());
+        Assert.True(target.GetProperty("hasForkAnchor").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, target.GetProperty("supersededByEpoch").ValueKind);
+        Assert.Equal("thr-1", root.GetProperty("session").GetProperty("nativeThreadId").GetString());
+        Assert.False(target.TryGetProperty("forkAnchor", out _));
+        Assert.DoesNotContain("opaque-", root.GetRawText());
+        var epoch = root.GetProperty("session").GetProperty("epoch").GetInt32();
+        var original = root.GetProperty("session").GetProperty("nativeThreadId").GetString();
+        var request = new { action = "rollback", turnId = target.GetProperty("id").GetString(), expectedEpoch = epoch };
+        await using var db = new SqliteConnection($"Data Source={Path.Combine(host.DataDir, "perga.db")};Pooling=False");
+        await db.OpenAsync();
+        await db.ExecuteAsync("CREATE TRIGGER reject_update BEFORE INSERT ON events WHEN NEW.kind = 'session.updated' BEGIN SELECT RAISE(ABORT, 'failure'); END;");
+        using var failed = await host.AuthenticatedClient.PostAsJsonAsync(path + "/control", request);
+        Assert.Equal(HttpStatusCode.Conflict, failed.StatusCode);
+        var fork = host.AgentRuntime.OpenedSessions.Last();
+        Assert.Equal(original, fork.Spec.ResumeNativeThreadId);
+        Assert.StartsWith("opaque-", fork.Spec.ForkThroughAnchor);
+        Assert.Contains(fork.NativeThreadId, host.AgentRuntime.DisposedSessions);
+        var unchanged = await kernel.GetSessionItemsAsync(id, new(), new InteropPrincipal.Human(), default);
+        Assert.Equal((original, epoch, "idle"), (unchanged.Session.NativeThreadId, unchanged.Session.Epoch, unchanged.State));
+        Assert.All(unchanged.Turns!, turn => Assert.Null(turn.SupersededByEpoch));
+        await db.ExecuteAsync("DROP TRIGGER reject_update;");
+        using var retry = await host.AuthenticatedClient.PostAsJsonAsync(path + "/control", request);
+        retry.EnsureSuccessStatusCode();
+        var after = await kernel.GetSessionItemsAsync(id, new(), new InteropPrincipal.Human(), default);
+        Assert.Equal(epoch + 1, after.Session.Epoch);
+        Assert.Equal(host.AgentRuntime.OpenedSessions.Last().NativeThreadId, after.Session.NativeThreadId);
+        Assert.Null(after.Turns![0].SupersededByEpoch);
+        Assert.Equal(epoch + 1, after.Turns[1].SupersededByEpoch);
+        Assert.False(after.Turns[1].HasForkAnchor);
+        Assert.DoesNotContain(after.Items, i => i.Kind == "epoch_boundary");
+        using var stale = await host.AuthenticatedClient.PostAsJsonAsync(path + "/control", request);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(2, host.AgentRuntime.ExecutedTurns.Count);
+    }
+
+    [Fact]
+    public async Task RestartResumesCommittedForkAndResetRetiresRemainingAnchors()
+    {
+        var directory = Directory.CreateTempSubdirectory("perga-rollback-");
+        try
+        {
+            string track, id;
+            AgentSessionDto fork;
+            var human = new InteropPrincipal.Human();
+            await using (var host = new PergaHostTestCluster(directory.FullName))
+            {
+                host.AgentRuntime.SupportsFork = true;
+                (track, id) = await host.CreateTrackAsync();
+                var kernel = host.Services.GetRequiredService<IPergaKernel>();
+                await kernel.SendSessionMessageAsync(id, new(Content: "original", RequestKey: "original"), human, default);
+                await kernel.WaitForTrackIdleAsync(track);
+                var page = await kernel.GetSessionItemsAsync(id, new(), human, default);
+                await kernel.SendSessionMessageAsync(id, new(Content: "discard", RequestKey: "discard"), human, default);
+                await kernel.WaitForTrackIdleAsync(track);
+                fork = await kernel.ControlSessionAsync(id, new("rollback", page.LastTurn!.Id, page.Session.Epoch), human, default);
+            }
+            await using var reopened = new PergaHostTestCluster(directory.FullName);
+            reopened.AgentRuntime.SupportsFork = true;
+            var next = reopened.Services.GetRequiredService<IPergaKernel>();
+            await next.SendSessionMessageAsync(id, new(Content: "continue", RequestKey: "continue"), human, default);
+            await next.WaitForTrackIdleAsync(track);
+            var launch = Assert.Single(reopened.AgentRuntime.OpenedSessions).Spec;
+            Assert.Equal(fork.NativeThreadId, launch.ResumeNativeThreadId);
+            Assert.Null(launch.ForkThroughAnchor);
+            var reset = await next.ControlSessionAsync(id, new("reset_context", ExpectedEpoch: fork.Epoch), human, default);
+            Assert.Null(reset.NativeThreadId);
+            var history = await next.GetSessionItemsAsync(id, new(), human, default);
+            Assert.Equal(new int?[] { null, fork.Epoch, null }, history.Turns!.Select(t => t.SupersededByEpoch));
+            Assert.All(history.Turns!, turn => Assert.False(turn.HasForkAnchor));
+            Assert.Equal(3, history.Capabilities!.RollbackFloorTurnIndex);
+            await next.SendSessionMessageAsync(id, new(Content: "fresh", RequestKey: "fresh"), human, default);
+            await next.WaitForTrackIdleAsync(track);
+            var fresh = (await next.GetSessionItemsAsync(id, new(), human, default)).LastTurn!;
+            var undo = await next.ControlSessionAsync(id, new("reset_context", fresh.Id, reset.Epoch), human, default);
+            var after = await next.GetSessionItemsAsync(id, new(), human, default);
+            Assert.Equal(new int?[] { null, fork.Epoch, null, undo.Epoch }, after.Turns!.Select(t => t.SupersededByEpoch));
+            Assert.All(after.Turns!, t => Assert.False(t.HasForkAnchor));
+            Assert.Equal(reset.Epoch + 1, undo.Epoch);
+            var boundary = Assert.Single(after.Items, i => i.Kind == "epoch_boundary").Payload;
+            Assert.Equal("reset_context", boundary.GetProperty("reason").GetString());
+            Assert.Equal(reset.Epoch, boundary.GetProperty("epoch").GetInt32());
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public async Task IdleSessionCanResetContextAndRetainsBoundary()
     {
         await using var host = new PergaHostTestCluster();

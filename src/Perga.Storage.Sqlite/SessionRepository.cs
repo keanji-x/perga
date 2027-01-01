@@ -41,7 +41,6 @@ internal sealed class SessionRepository
                 {
                     await EventRepository.InsertEventInternalAsync(conn, tx, evt, innerCt).ConfigureAwait(false);
                 }
-                if (!invalidateForkAnchors) return session;
                 var boundary = await conn.QuerySingleAsync<(int Floor, bool StartsEmpty)>(new CommandDefinition("""
                     SELECT rollback_floor_turn_index, rollback_starts_empty FROM agent_sessions WHERE id = @Id;
                     """, new { session.Id }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
@@ -350,7 +349,8 @@ internal sealed class SessionRepository
             SET rollback_floor_turn_index = MAX(rollback_floor_turn_index, COALESCE(
                     (SELECT MAX(turn_index) FROM session_turns WHERE session_id = @Id), 0)),
                 rollback_starts_empty = @StartsEmpty
-            WHERE id = @Id AND (@InvalidateForkAnchors OR epoch <> @Epoch OR provider <> @Provider OR
+            WHERE id = @Id AND (@InvalidateForkAnchors OR
+                (@Epoch IS NOT NULL AND epoch <> @Epoch) OR (@Provider IS NOT NULL AND provider <> @Provider) OR
                 (native_thread_id IS NOT NULL AND @NativeThreadId IS NOT NULL AND native_thread_id <> @NativeThreadId));
             """, new { Id = id, NativeThreadId = nativeThreadId, Epoch = epoch, Provider = provider,
                 InvalidateForkAnchors = invalidateForkAnchors, StartsEmpty = !invalidateForkAnchors || rollbackStartsEmpty },

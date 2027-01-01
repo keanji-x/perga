@@ -29,6 +29,17 @@ public sealed class OpenApiExportTests
         Assert.True(paths.TryGetProperty("/api/v1/today/daily", out _));
         Assert.False(paths.TryGetProperty("/api/today/daily", out _));
         var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        var turn = schemas.GetProperty("SessionTurnDto").GetProperty("properties");
+        Assert.True(turn.TryGetProperty("hasForkAnchor", out _));
+        Assert.True(turn.TryGetProperty("supersededByEpoch", out _));
+        Assert.False(turn.TryGetProperty("forkAnchor", out _));
+        var capabilities = schemas.GetProperty("SessionCapabilitiesDto").GetProperty("properties");
+        Assert.True(capabilities.TryGetProperty("supportsRollback", out _));
+        Assert.True(capabilities.TryGetProperty("rollbackFloorTurnIndex", out _));
+        Assert.True(capabilities.TryGetProperty("rollbackStartsEmpty", out _));
+        var sessionProperties = schemas.GetProperty("AgentSessionDto").GetProperty("properties");
+        Assert.False(sessionProperties.TryGetProperty("rollbackFloorTurnIndex", out _));
+        Assert.False(sessionProperties.TryGetProperty("rollbackStartsEmpty", out _));
         var area = schemas.GetProperty("AreaDto").GetProperty("properties");
         Assert.True(area.TryGetProperty("createdAtMs", out _));
         Assert.False(area.TryGetProperty("created_at", out _));

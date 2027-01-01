@@ -21,6 +21,7 @@ public sealed partial class TrackActor
         {
             public string Status { get; set; } = "completed";
             public string? ErrorText { get; set; }
+            public string? ForkAnchor { get; set; }
             public TokenUsage? FinalUsage { get; set; }
             public long? FinalUsageRevision { get; set; }
             public long? CompletedPromptId { get; set; }
@@ -268,6 +269,21 @@ public sealed partial class TrackActor
                 case UnifiedAgentEvent.ThreadBound tb:
                     active.Activity.RecordEvent("turn.thread_bound", now);
                     outcome.BoundThreadId = tb.NativeThreadId;
+                    // Delivery persists this binding independently of subsequent session updates.
+                    await actor.EnqueueAsync(async _ =>
+                    {
+                        var current = actor.RequireSessionCore(active.SessionId);
+                        if (current.Epoch != active.TurnDto.Epoch || current.NativeThreadId == tb.NativeThreadId) return;
+                        var bound = current with { NativeThreadId = tb.NativeThreadId };
+                        if (current.NativeThreadId is null)
+                            actor._sessions[current.Id] = bound;
+                        else
+                        {
+                            // Retire the previous thread's anchors before delivery can overwrite the binding.
+                            bound = await actor.StartEmptyLineageAsync(bound with { UpdatedAtMs = now }, CancellationToken.None).ConfigureAwait(false);
+                            await actor.PersistAndEmitSessionUpdatedCoreAsync(bound, now, CancellationToken.None).ConfigureAwait(false);
+                        }
+                    }, CancellationToken.None).ConfigureAwait(false);
                     break;
 
                 case UnifiedAgentEvent.TextDelta or UnifiedAgentEvent.ThinkingDelta or
@@ -304,6 +320,7 @@ public sealed partial class TrackActor
                     if (active.AgentSession.ExpectsKernelMcpHandshake)
                         await actor.ObserveTurnMcpExecutionAsync(active).ConfigureAwait(false);
                     outcome.Conclusive = true;
+                    outcome.ForkAnchor = tc.ForkAnchor;
                     outcome.FinalUsage = tc.Usage;
                     outcome.FinalUsageRevision = tc.ContextUsageRevision;
                     outcome.CompletedPromptId = tc.CompletedPromptId;
@@ -529,9 +546,14 @@ public sealed partial class TrackActor
                     ? Math.Max(currentSession.LastNotifiableTurnAtMs ?? 0, endNow)
                     : currentSession.LastNotifiableTurnAtMs
             };
+            if (currentSession.NativeThreadId is not null && currentSession.NativeThreadId != updatedSession.NativeThreadId)
+                updatedSession = await actor.StartEmptyLineageAsync(updatedSession, CancellationToken.None).ConfigureAwait(false);
+            var anchor = active.TurnDto.TurnIndex > updatedSession.RollbackFloorTurnIndex && outcome.Status == "completed" && !string.IsNullOrWhiteSpace(outcome.ForkAnchor) ? outcome.ForkAnchor : null;
             var completedTurn = active.TurnDto with
             {
                 Status = outcome.Status,
+                HasForkAnchor = anchor is not null,
+                ForkAnchor = anchor,
                 Usage = outcome.FinalUsage is null ? null : JsonHelpers.ToElement(outcome.FinalUsage),
                 ErrorText = outcome.ErrorText,
                 CompletedAtMs = outcome.Status == "unknown" ? null : endNow
