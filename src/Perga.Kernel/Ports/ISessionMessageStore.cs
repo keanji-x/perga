@@ -27,7 +27,6 @@ public sealed record TaskQueueScope(string? ParentSessionId, IReadOnlySet<string
 
 public interface ISessionMessageStore
 {
-    Task<int> CountConsecutivePeerMessagesAsync(string sessionId, int limit, CancellationToken ct);
     Task<TrackSendReceipt?> FindTrackSendReceiptAsync(string trackId, string authorId, string requestKey, CancellationToken ct);
     Task<SessionMessageSender?> FindSenderAsync(string authorId, string sessionId, CancellationToken ct);
     Task<SessionMessage?> FindAsync(string sessionId, string authorId, string requestKey, CancellationToken ct);

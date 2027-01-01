@@ -117,30 +117,6 @@ public sealed class SessionInputBatchTests
     }
 
     [Fact]
-    public async Task PeerLimitUsesCommittedOrderAndOnlyHumanInputResetsIt()
-    {
-        await using var h = await StorageTestHarness.CreateAsync();
-        await h.Store.UpsertAreaAsync(StorageTestHarness.CreateArea(), default);
-        var (track, report, lead) = StorageTestHarness.CreateSeedTrack();
-        await h.Store.CreateTrackAsync(track, report, null, lead, default);
-        var messages = h.Store.SessionMessages!;
-        Task Add(string author, string delivery, string kind = "queue") => messages.InsertAsync(
-            new(Guid.NewGuid().ToString(), lead.Id, author, Guid.NewGuid().ToString(), "hash",
-                null, null, "text", delivery, 1000, kind), default);
-        foreach (var delivery in new[] { "delivered", "queued", "dispatching", "unknown" })
-            await Add("peer", delivery);
-        foreach (var delivery in new[] { "withdrawn", "interrupted", "rejected" })
-            await Add(SessionMessageAuthors.Owner, delivery);
-        await Add(SessionMessageAuthors.Owner, "delivered", "worker");
-        await Add(SessionMessageAuthors.Owner, "dispatching", "steer");
-        Assert.Equal(4, await messages.CountConsecutivePeerMessagesAsync(lead.Id, 12, default));
-        Assert.Equal(2, await messages.CountConsecutivePeerMessagesAsync(lead.Id, 2, default));
-        await Add(SessionMessageAuthors.Owner, "queued");
-        await Add("other", "queued");
-        Assert.Equal(1, await messages.CountConsecutivePeerMessagesAsync(lead.Id, 12, default));
-    }
-
-    [Fact]
     public async Task QueueAttributesLocalAndRemoteSendersAndKeepsDeletedSenderId()
     {
         await using var h = await StorageTestHarness.CreateAsync();

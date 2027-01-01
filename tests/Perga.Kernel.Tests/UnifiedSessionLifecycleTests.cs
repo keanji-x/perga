@@ -435,7 +435,7 @@ public sealed class UnifiedSessionLifecycleTests
     [InlineData(false)]
     public async Task QueuedPeerKeepsAttributionAfterBecomingLead(bool steer)
     {
-        await using var ctx = new KernelTestContext(new KernelOptions { MaxConsecutivePeerMessages = 1 });
+        await using var ctx = new KernelTestContext();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var ct = deadline.Token;
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -534,56 +534,9 @@ public sealed class UnifiedSessionLifecycleTests
     }
 
     [Fact]
-    public async Task DeclinedQueuedSteerAndEpochCompactionDoNotResetPeerLimit()
+    public async Task SiblingsAndChildrenSendWithAttributionWithoutPeerLimit()
     {
-        await using var ctx = new KernelTestContext(new KernelOptions { MaxConsecutivePeerMessages = 1 });
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var ct = deadline.Token;
-        var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
-        var id = snapshot.Track.LeadSessionId!;
-        var writer = (await ctx.Kernel.CreateSessionAsync(snapshot.Track.Id, new(), "writer", Human, ct)).Receipt.Session;
-        var sender = await ctx.AuthorizeAsync(await ctx.OpenMcpCallerAsync(writer.Id, ct), ct);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ctx.AgentRuntime.OnOpenedSession = s => s.SteerResult = SteerDelivery.Declined;
-        ctx.AgentRuntime.TurnScript = (_, _, token) => Hold(release.Task, token);
-        var active = await ctx.Kernel.SendSessionMessageAsync(id, new("work", "work"), Human, ct);
-        await WaitForPage(ctx, id, p => p.Activity?.Text == "started");
-        async Task Blocked() => Assert.Equal(KernelErrorCode.PreconditionFailed,
-            (await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.SendSessionMessageAsync(id,
-                new("next", "next", Mode: "queue"), sender, ct))).Code);
-        try
-        {
-            var queued = await ctx.Kernel.SendSessionMessageAsync(id, new("peer", "peer", Mode: "queue"), sender, ct);
-            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var permit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var provider = ctx.AgentRuntime.OpenedSessions.Single(s => s.LaunchSpec.StateKey == id);
-            provider.WaitForSteerWrite = token => { waiting.TrySetResult(); return permit.Task.WaitAsync(token); };
-            var pending = ctx.Kernel.SendSessionMessageAsync(id,
-                new("human", "steer", Mode: "steer", TurnId: active.TurnId), Human, ct);
-            try
-            {
-                await waiting.Task.WaitAsync(ct);
-                await Blocked();
-            }
-            finally { permit.TrySetResult(); }
-            Assert.Equal("rejected", (await pending).Delivery);
-            await Blocked();
-            var steer = await ctx.Kernel.SendSessionMessageAsync(id,
-                new(MessageId: queued.MessageId, Mode: "steer", TurnId: active.TurnId), Human, ct);
-            Assert.Equal("queued", steer.Delivery);
-            await Blocked();
-        }
-        finally { release.TrySetResult(); }
-        await ctx.Kernel.WaitForTrackIdleAsync(snapshot.Track.Id, ct);
-        var compacted = await ctx.Kernel.ControlSessionAsync(id, new("compact"), Human, ct);
-        Assert.True(compacted.Epoch > snapshot.Sessions.Single().Epoch);
-        await Blocked();
-    }
-
-    [Fact]
-    public async Task SiblingsAndChildrenSendWithAttributionAndPerConversationLimit()
-    {
-        await using var ctx = new KernelTestContext(new KernelOptions { MaxConsecutivePeerMessages = 1 });
+        await using var ctx = new KernelTestContext();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var ct = deadline.Token;
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
@@ -596,24 +549,23 @@ public sealed class UnifiedSessionLifecycleTests
         Task<SessionMessageReceipt> Send(string target, string key, InteropPrincipal caller) =>
             ctx.Kernel.SendSessionMessageAsync(target, new(key, key, Mode: "queue"), caller, ct);
 
-        var first = await Send(sibling, "sibling", writer);
-        Assert.Equal(first.MessageId, (await Send(sibling, "sibling", writer)).MessageId);
-        Assert.Equal(KernelErrorCode.PreconditionFailed, (await Assert.ThrowsAsync<KernelException>(
-            () => Send(sibling, "blocked", writer))).Code);
-        await Send(lead.SessionId, "to lead", writer);
+        var first = await Send(sibling, "first-peer", writer);
+        Assert.Equal(first.MessageId, (await Send(sibling, "first-peer", writer)).MessageId);
+        for (var i = 2; i <= 15; i++)
+            await Send(sibling, $"peer-{i}", writer);
+        await Send(lead.SessionId, "to-lead", writer);
         await Send(sibling, "owner", Human);
-        await Send(sibling, "after human", writer);
-        await Send(sibling, "from parent", lead);
-        Assert.Equal(KernelErrorCode.PreconditionFailed, (await Assert.ThrowsAsync<KernelException>(
-            () => Send(sibling, "after parent", writer))).Code);
+        await Send(sibling, "after-human", writer);
+        await Send(sibling, "from-parent", lead);
+        await Send(sibling, "after-parent", writer);
         await ctx.Kernel.WaitForTrackIdleAsync(lead.TrackId, ct);
         var prompts = ctx.AgentRuntime.OpenedSessions.SelectMany(s => s.RecordedInputs)
             .Select(i => i.Prompt.WithoutReportState()).ToArray();
         Assert.Contains("owner", prompts);
-        Assert.Contains("from parent", prompts);
-        foreach (var body in new[] { "sibling", "to lead", "after human" })
+        Assert.Contains("from-parent", prompts);
+        foreach (var body in new[] { "first-peer", "peer-15", "to-lead", "after-human", "after-parent" })
         {
-            var prompt = Assert.Single(prompts, p => p.EndsWith("\n\n" + body, StringComparison.Ordinal));
+            var prompt = Assert.Single(prompts, p => p.Contains(body, StringComparison.Ordinal));
             Assert.Contains("[Peer message from Track", prompt);
             Assert.Contains($"Session \"Writer\" (`{sender}`)", prompt);
         }

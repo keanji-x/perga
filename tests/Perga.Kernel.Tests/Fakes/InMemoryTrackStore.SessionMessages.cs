@@ -14,14 +14,6 @@ internal sealed partial class InMemoryTrackStore : ISessionInputStore, ISessionM
     private static (string SessionId, string Id) Key(SessionMessage message) => (message.SessionId, message.Id);
     private static (string SessionId, string Id) Key(PersistedSessionInput input) => (input.Receipt.SessionId, input.Receipt.InputId);
 
-    public Task<int> CountConsecutivePeerMessagesAsync(string sessionId, int limit, CancellationToken ct)
-    {
-        lock (_gate) return Task.FromResult(_messages.Values.Reverse()
-            .Where(m => m.SessionId == sessionId && m.Kind != "worker" && m.Delivery is "queued" or "dispatching" or "delivered" or "unknown")
-            .Where(m => !(m.Kind == "steer" && m.Delivery == "dispatching"))
-            .Take(limit).TakeWhile(m => m.AuthorId != SessionMessageAuthors.Owner).Count());
-    }
-
     public Task<TrackSendReceipt?> FindTrackSendReceiptAsync(string trackId, string authorId, string requestKey, CancellationToken ct)
     {
         lock (_gate) return Task.FromResult(_trackSends.GetValueOrDefault((trackId, authorId, requestKey)));

@@ -142,7 +142,6 @@ public sealed partial class TrackActor
             var sender = crossTrack ? verified!.Session : RequireInteropCore(caller, write: true);
             SessionPolicy.RequireSend(caller, session, sender, request.Mode == "steer",
                 _taskCoordinator.IsTaskOwnedSessionCore(sessionId) || _taskCoordinator.IsSessionAcquiringTaskCore(sessionId));
-            var peer = sender is not null && !SessionPolicy.Owns(sender, session);
             if (request.ExpectedEpoch is { } expectedEpoch && session.Epoch != expectedEpoch)
                 throw KernelException.Conflict("The session epoch changed.");
 
@@ -184,9 +183,6 @@ public sealed partial class TrackActor
             }
 
             RequireSessionWritableCore(session);
-            var limit = _options.MaxConsecutivePeerMessages;
-            if (peer && await Messages.CountConsecutivePeerMessagesAsync(sessionId, limit, ct).ConfigureAwait(false) >= limit)
-                throw KernelException.PreconditionFailed("Peer message limit reached. Wait for a human message.");
 
             if (crossTrack) StartWorkspacePreparationCore(retry: false);
             RequireSessionDispatchAvailableCore(sessionId);
