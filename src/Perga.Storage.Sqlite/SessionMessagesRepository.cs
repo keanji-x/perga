@@ -46,20 +46,6 @@ internal sealed class SessionMessagesRepository : ISessionMessageStore
         return row?.ToMessage();
     }
 
-    public async Task<int> CountConsecutivePeerMessagesAsync(string sessionId, int limit, CancellationToken ct)
-    {
-        await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);
-        // Worker launch records use the owner sentinel but are not human messages.
-        var authors = await conn.QueryAsync<string>(new CommandDefinition("""
-            SELECT author_id FROM session_messages
-            WHERE session_id = @sessionId AND kind <> 'worker'
-              AND delivery IN ('queued', 'dispatching', 'delivered', 'unknown')
-              AND NOT (kind = 'steer' AND delivery = 'dispatching')
-            ORDER BY ordinal DESC LIMIT @limit
-            """, new { sessionId, limit }, cancellationToken: ct)).ConfigureAwait(false);
-        return authors.TakeWhile(id => id != SessionMessageAuthors.Owner).Count();
-    }
-
     public async Task<TrackSendReceipt?> FindTrackSendReceiptAsync(string trackId, string authorId, string requestKey, CancellationToken ct)
     {
         await using var conn = await _context.OpenReadConnectionAsync(ct).ConfigureAwait(false);

@@ -206,16 +206,12 @@ public sealed class UnifiedSessionMcpTests
     }
 
     [Fact]
-    public async Task TrackRetryAndHumanOnlyLimitSurviveLeadChangeEvictionAndRestart()
+    public async Task TrackRetrySurvivesLeadChangeEvictionAndRestart()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = deadline.Token;
         var directory = Directory.CreateTempSubdirectory("peer-restart-");
-        PergaHostTestCluster Open() => new(directory.FullName, configureExtraServices: services =>
-        {
-            var factory = services.Single(s => s.ServiceType == typeof(KernelOptions)).ImplementationFactory!;
-            services.AddSingleton(sp => ((KernelOptions)factory(sp)) with { MaxConsecutivePeerMessages = 1 });
-        });
+        PergaHostTestCluster Open() => new(directory.FullName);
         try
         {
             string sender, trackId, target;
@@ -242,8 +238,6 @@ public sealed class UnifiedSessionMcpTests
                 await kernel.WaitForTrackIdleAsync(trackId, ct);
                 await kernel.PatchTrackAsync(trackId, new(LeadSessionId: next.Id), ct);
                 await kernel.Actors.RemoveAndDisposeAsync(trackId);
-                await Error(host, token, "session_send", new { sessionId = target, content = "blocked", requestKey = "two" },
-                    "precondition_failed", ct);
             }
             await using var restarted = Open();
             var resumed = restarted.Services.GetRequiredService<IPergaKernel>();
@@ -254,8 +248,6 @@ public sealed class UnifiedSessionMcpTests
             Assert.Equal((target, first.MessageId, first.TurnId), (replay.SessionId, replay.MessageId, replay.TurnId));
             Assert.True((await resumed.SendSessionMessageAsync(target, new("human", "old"), Human, ct)).Replay);
             var later = new { sessionId = target, content = "next", requestKey = "two", mode = "queue" };
-            await Error(restarted, caller, "session_send", later, "precondition_failed", ct);
-            await resumed.SendSessionMessageAsync(target, new("reset", "fresh"), Human, ct);
             await Success<SessionMessageReceipt>(restarted, caller, "session_send", later, ct);
             await resumed.WaitForTrackIdleAsync(trackId, ct);
             Assert.DoesNotContain(restarted.AgentRuntime.ExecutedTurns, t => t.Input.Prompt.EndsWith("original", StringComparison.Ordinal));

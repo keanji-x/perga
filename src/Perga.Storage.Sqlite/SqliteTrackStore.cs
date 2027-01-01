@@ -216,9 +216,6 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     Task<SessionMessage?> ISessionMessageStore.GetAsync(string sessionId, string messageId, CancellationToken ct) =>
         ((ISessionMessageStore)_sessionMessagesRepository).GetAsync(sessionId, messageId, ct);
 
-    Task<int> ISessionMessageStore.CountConsecutivePeerMessagesAsync(string sessionId, int limit, CancellationToken ct) =>
-        _sessionMessagesRepository.CountConsecutivePeerMessagesAsync(sessionId, limit, ct);
-
     Task<TrackSendReceipt?> ISessionMessageStore.FindTrackSendReceiptAsync(string trackId, string authorId, string requestKey, CancellationToken ct) =>
         _sessionMessagesRepository.FindTrackSendReceiptAsync(trackId, authorId, requestKey, ct);
 
