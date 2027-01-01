@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { TranscriptEntry } from '../../../../core/domain/conversation.ts';
+import { serializeMessageWithRefs } from '../../../../core/domain/perga-ref.ts';
 import { ConversationProvider, useConversationCommands } from './public.tsx';
 import { useConversationOutbox } from './outbox.ts';
+import { KeyedSendFailure } from '../../../../core/domain/conversation-delivery.ts';
 import { sendPlannerInputOperation } from '../../../../core/domain/conversation-commands.ts';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -77,4 +79,45 @@ it('ignores a pre-reset successful reply without clearing restored draft or adop
   await act(async () => { answer({ card_id: 'a', worker_session_id: 'a', entry_id: 'old', turnId: 'old-turn' }); await delivery; });
   expect(result.current.registry.composerOf('a').text).toBe('original');
   expect(result.current.registry.acceptedTurnOf('a')).toBeNull();
+});
+
+it('waits for Undo and permission writes, keeping the new target for retries even without an initial target', async () => {
+  const { result, send } = setup();
+  send.mockRejectedValueOnce(new KeyedSendFailure(new Error('Try again'), 'refused'));
+  const { registry, outbox } = result.current;
+  let release!: () => void;
+  const permission = new Promise<void>(resolve => { release = resolve; });
+  void registry.holdPermissionWrite('a', permission);
+  const undo = registry.holdUndoWrite('a', 0, 1, Promise.resolve({ epoch: 2 }));
+  let delivery: Promise<void> | null = null;
+  await act(async () => {
+    delivery = outbox.send('a', 'edited', [], true, 'key');
+    await undo;
+  });
+  expect(send).not.toHaveBeenCalled();
+  await act(async () => { release(); await delivery; });
+  expect(send).toHaveBeenCalledExactlyOnceWith('edited', [], 'key', false, { epoch: 2, queue: false });
+  act(() => { expect(result.current.outbox.retrySend('key')).toBe(true); });
+  await waitFor(() => expect(registry.outboxOf('a')[0].phase).toBe('accepted'));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+});
+
+it('automatically restores text, refs and files without a retryable send after a rejected Undo', async () => {
+  const { result, send } = setup();
+  const { registry, outbox } = result.current;
+  const refs = [{ kind: 'session', sessionId: 's', label: 'Review', quote: 'Quoted text' }] as const;
+  const image = { id: 'file', url: 'blob:local', contentType: 'image/png', size: 1, file: new File(['a'], 'a.png') };
+  registry.editComposer('a', () => ({ text: '', attachments: [image] }));
+  const undo = registry.holdUndoWrite('a', 0, 1, Promise.reject(new Error('Undo refused')));
+  await act(async () => {
+    const delivery = outbox.send('a', serializeMessageWithRefs(refs, 'edited'), [image], true, 'key');
+    await expect(undo).rejects.toThrow('Undo refused');
+    await delivery;
+  });
+  expect(send).not.toHaveBeenCalled();
+  expect(registry.undoWriteOf('a')).toBeUndefined();
+  expect(registry.outboxOf('a')).toEqual([]);
+  expect(result.current.outbox.retrySend('key')).toBe(false);
+  expect(registry.composerOf('a')).toMatchObject({ text: 'edited', refs, attachments: [image] });
 });

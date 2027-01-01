@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { ApiTransportPort, ApiTransportResponse } from '../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { invalidationPlanFor } from '../../../../core/events/invalidation-plan.ts';
@@ -8,12 +8,12 @@ import { applyEventEffects } from '../events/query-invalidation-adapter.ts';
 import { ConnectionStatusScope } from '../providers/connection-status.tsx';
 import { SessionReferencePreview } from '../router/session-reference.tsx';
 import { queryKeys } from '../providers/query-keys.ts';
-import { sessionItem, sessionPage, sessionReply, sessionTurn } from '../router/conversation-session-data.ts';
+import { sessionInput, sessionItem, sessionPage, sessionReply, sessionTurn } from '../router/conversation-session-data.ts';
 import { fixtureSession } from '../router/session-contract-fixture.ts';
 import { ConversationProvider, useConversationCommands } from './public.tsx';
 import { useConversationStore } from './store.ts';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function deferredResponse() {
   let resolve!: (value: ApiTransportResponse) => void;
@@ -21,16 +21,21 @@ function deferredResponse() {
   return { promise, resolve };
 }
 
-async function mount() {
+async function mount({ failedSecond = false } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const unauthorized = createUnauthorizedChannel({ enqueue: task => task() });
   const session = fixtureSession('s', 't', { nativeThreadId: 'thread' });
   const turn = { ...sessionTurn('s', 'turn-1', 'completed'), userItemId: 1, hasForkAnchor: true };
-  const data = sessionPage(session, [sessionItem('s', 1, 'original', 'user')]);
-  const initial = { ...data, turns: [turn], lastTurn: turn, capabilities: { ...data.capabilities!, supportsRollback: true } };
+  const second = { ...sessionTurn('s', 'turn-2', 'failed'), userItemId: 2, turnIndex: 2, errorText: 'boom' };
+  const turns = failedSecond ? [turn, second] : [turn];
+  const data = sessionPage(session, turns.map(t => sessionItem('s', t.userItemId, t === turn ? 'original' : 'second', 'user', t.id)));
+  const initial = { ...data, turns, lastTurn: turns.at(-1)!, capabilities: { ...data.capabilities!, supportsRollback: true } };
   const reads = { history: Promise.resolve(sessionReply(initial)), run: Promise.resolve(sessionReply(initial)),
     control: deferredResponse() };
+  const writes: unknown[] = [];
   const transport: ApiTransportPort = { send: async request => {
+    if (request.method !== 'GET') writes.push(request.body);
+    if (request.path.endsWith('/messages')) return sessionReply(sessionInput('s', 'input-3'));
     if (request.method === 'POST') return reads.control.promise;
     if (!request.path.includes('/items?')) return sessionReply([]);
     return request.path.includes('limit=60') ? reads.history : reads.run;
@@ -43,9 +48,9 @@ async function mount() {
   }), { wrapper: ({ children }) => <QueryClientProvider client={client}><ConversationProvider>
     <ConnectionStatusScope key={visit} value={{ connected: true, label: '', detail: '' }}>{children}</ConnectionStatusScope>
   </ConversationProvider></QueryClientProvider> });
-  await waitFor(() => expect(result.current.store.undoTargets.size).toBe(1));
-  expect(result.current.registry.rememberedTurnsOf('s')).toHaveLength(1);
-  return { client, result, reads, initial, session, turn, transport, unauthorized, remount: () => { visit++; rerender(); } };
+  await waitFor(() => expect(result.current.store.undoTargets.size).toBe(turns.length));
+  expect(result.current.registry.rememberedTurnsOf('s')).toHaveLength(turns.length);
+  return { client, result, reads, writes, initial, session, turn, transport, unauthorized, remount: () => { visit++; rerender(); } };
 }
 
 it('does not overlay a cached run or its delayed refresh onto a newer rollback page', async () => {
@@ -175,5 +180,156 @@ it('releases compact on ACK but suppresses Undo across remounts until the run ca
   expect(result.current.store.undoTargets.size).toBe(0);
   act(() => { held.resolve(sessionReply({ ...initial, session: updated })); });
   await waitFor(() => expect(result.current.store.undoTargets.size).toBe(1));
+  client.clear();
+});
+
+const refusedUndo = { status: 409, statusText: 'Conflict', body: { code: 'conflict', error: 'Undo refused' } };
+
+it('hides history and refills immediately across remounts, blocking overlapping mutations but allowing send', async () => {
+  const { client, result, reads, writes, remount, session } = await mount();
+  const { store, registry } = result.current;
+  const undo = store.undoTargets.get(1)!;
+  act(() => store.recover(undo, () => registry.editComposer('s', draft => ({ ...draft, text: 'original' }))));
+  expect(result.current.store.turns).toEqual([]);
+  expect(result.current.store.lastTurn).toBeNull();
+  expect(registry.composerOf('s').text).toBe('original');
+  remount();
+  expect(result.current.store.turns).toEqual([]);
+  expect(registry.rememberedTurnsOf('s')).toHaveLength(1);
+  expect(result.current.store).toMatchObject({ sendBlocked: false, composerBlocked: false,
+    manualCompactSupported: false, modelChangeDisabled: true, permissionChangeDisabled: true });
+  expect(result.current.store.undoTargets.size).toBe(0);
+  await act(async () => {
+    for (const pane of [store, result.current.store]) {
+      pane.recover(undo);
+      pane.recover('reset_context');
+      pane.compact();
+      pane.setModel({ model: 'other', reasoning_effort: null });
+      await pane.setPermissionMode('other');
+    }
+  });
+  act(() => { expect(result.current.store.send('s', 'replacement', [], true)).not.toBeNull(); });
+  expect(result.current.store.turns).toMatchObject([{ text: 'replacement' }]);
+  expect(writes).toEqual([undo]);
+  const updated = { ...session, epoch: 2 };
+  const held = deferredResponse();
+  reads.history = held.promise;
+  reads.run = Promise.resolve(sessionReply(sessionPage(updated)));
+  act(() => reads.control.resolve(sessionReply(updated)));
+  await waitFor(() => expect(result.current.store.historyReady).toBe(false));
+  await waitFor(() => expect(writes).toEqual([undo, { content: 'replacement', expectedEpoch: 2, mode: 'default' }]));
+  expect(result.current.store.turns).toMatchObject([{ text: 'replacement' }]);
+  act(() => held.resolve(sessionReply(sessionPage(updated, [sessionItem('s', 3, 'replacement', 'user', 'next')]))));
+  await waitFor(() => expect(registry.outboxOf('s')).toEqual([]));
+  expect(result.current.store.turns).toMatchObject([{ text: 'replacement' }]);
+  client.clear();
+});
+
+it('restores history and the unsent replacement on refusal without allowing Retry on epoch 1', async () => {
+  const { client, result, reads, writes } = await mount();
+  const { store, registry } = result.current;
+  act(() => store.recover(store.undoTargets.get(1)!));
+  act(() => { expect(result.current.store.send('s', 'edited', [], true)).not.toBeNull(); });
+  expect(result.current.store.turns).toMatchObject([{ text: 'edited' }]);
+  act(() => reads.control.resolve(refusedUndo));
+  await waitFor(() => expect(result.current.store.actionError).toBe('Undo refused'));
+  expect(result.current.store.turns).toMatchObject([{ text: 'original' }]);
+  expect(result.current.store.failedSend).toBeNull();
+  expect(registry.outboxOf('s')).toEqual([]);
+  expect(writes).toEqual([store.undoTargets.get(1)]);
+  expect(registry.composerOf('s').text).toBe('edited');
+  client.clear();
+});
+
+it('restores a refused Undo in the remounted pane and keeps edits made while waiting', async () => {
+  const { client, result, reads, remount } = await mount();
+  act(() => { client.setQueryData(queryKeys.sessionLive('s'), { sessionId: 's', turnId: 'turn-1', updatedAtMs: 1,
+    textSegments: [{ sequence: 1, offset: 0, text: 'Old stream' }], tools: [] }); });
+  await waitFor(() => expect(result.current.store.turns).toHaveLength(2));
+  const { store, registry } = result.current;
+  act(() => store.recover(store.undoTargets.get(1)!));
+  expect(result.current.store.turns).toEqual([]);
+  remount();
+  act(() => { registry.editComposer('s', draft => ({ ...draft, text: 'new draft' })); });
+  expect(result.current.store.turns).toEqual([]);
+  act(() => reads.control.resolve(refusedUndo));
+  await waitFor(() => expect(result.current.store.turns[0]).toMatchObject({ text: 'original' }));
+  expect(registry.composerOf('s').text).toBe('new draft');
+  expect(result.current.store.actionError).toBe('Undo refused');
+  client.clear();
+});
+
+it('retries a 503 after Undo with the same key and acknowledged epoch', async () => {
+  const { client, result, reads, transport, session } = await mount();
+  const { store } = result.current;
+  const updated = { ...session, epoch: 2 };
+  reads.history = reads.run = Promise.resolve(sessionReply(sessionPage(updated)));
+  const send = transport.send.bind(transport);
+  const messages: { key?: string; body: unknown }[] = [];
+  let unavailable = true;
+  transport.send = async request => {
+    if (request.path.endsWith('/messages')) {
+      messages.push({ key: request.headers?.['Idempotency-Key'], body: request.body });
+      if (unavailable) return { status: 503, statusText: 'Unavailable', body: {} };
+    }
+    return send(request);
+  };
+  act(() => store.recover(store.undoTargets.get(1)!));
+  act(() => { expect(result.current.store.send('s', 'edited', [], true)).not.toBeNull(); });
+  vi.useFakeTimers();
+  await act(async () => {
+    reads.control.resolve(sessionReply(updated));
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  vi.useRealTimers();
+  const failed = result.current.store.failedSend!;
+  expect(failed.target?.epoch).toBe(2);
+  const attempts = messages.length;
+  expect(attempts).toBeGreaterThan(0);
+  unavailable = false;
+  act(() => { expect(result.current.store.retrySend(failed.key)).toBe(true); });
+  await waitFor(() => expect(messages).toHaveLength(attempts + 1));
+  for (const message of messages) expect(message).toMatchObject({ key: failed.key, body: { expectedEpoch: 2, content: 'edited' } });
+  client.clear();
+});
+
+it('projects the last kept turn during Undo and restores the failed turn on refusal', async () => {
+  const { client, result, reads, turn } = await mount({ failedSecond: true });
+  const { store } = result.current;
+  expect(store.lastTurn).toMatchObject({ status: 'failed', errorText: 'boom' });
+  act(() => store.recover(store.undoTargets.get(2)!));
+  expect(result.current.store.lastTurn).toEqual(turn);
+  act(() => reads.control.resolve(refusedUndo));
+  await waitFor(() => expect(result.current.store.lastTurn).toEqual(store.lastTurn));
+  client.clear();
+});
+
+it.each([false, true])('keeps the Undo prefix across remount until history arrives (queued send: %s)', async queued => {
+  const { client, result, reads, session, turn, remount } = await mount({ failedSecond: true });
+  const { store, registry } = result.current;
+  const held = deferredResponse();
+  reads.history = reads.run = held.promise;
+  act(() => store.recover(store.undoTargets.get(2)!));
+  expect(result.current.store.turns).toMatchObject([{ text: 'original' }]);
+  if (queued) act(() => { expect(result.current.store.send('s', 'new', [], true)).not.toBeNull(); });
+  const updated = { ...session, epoch: 2 };
+  act(() => reads.control.resolve(sessionReply(updated)));
+  await waitFor(() => expect(result.current.store).toMatchObject({ recovering: false, historyReady: false }));
+  const expectPrefix = () => {
+    expect(registry.rememberedTurnsOf('s')).toEqual([]);
+    expect(result.current.store.turns).toMatchObject(queued ? [{ text: 'original' }, { text: 'new' }] : [{ text: 'original' }]);
+    expect(result.current.store.lastTurn).toEqual(turn);
+  };
+  expectPrefix();
+  remount();
+  expectPrefix();
+  const next = { ...sessionTurn('s', 'turn-3', 'completed'), epoch: 2, turnIndex: 3, userItemId: 3 };
+  act(() => held.resolve(sessionReply({ ...sessionPage(updated, [
+    sessionItem('s', 1, 'original', 'user'), sessionItem('s', 3, 'new', 'user', 'turn-3'),
+  ]), turns: [turn, next], lastTurn: next })));
+  await waitFor(() => expect(result.current.store.historyReady).toBe(true));
+  await waitFor(() => expect(result.current.store.lastTurn).toEqual(next));
+  expect(registry.outboxOf('s')).toEqual([]);
+  expect(result.current.store.turns).toMatchObject([{ text: 'original' }, { text: 'new', sessionTurnId: 'turn-3' }]);
   client.clear();
 });

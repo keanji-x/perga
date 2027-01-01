@@ -271,3 +271,37 @@ it('retains ref-only composers and restores serialized refs back into ComposerCo
   registry.invalidateSends(card);
   expect(registry.composerOf(card)).toEqual({ text: 'Retry body', attachments: [], refs: [ref] });
 });
+
+it.each(['before', 'after'])('keeps replacement sends if the epoch arrives %s Undo settles, but fences a later reset', async order => {
+  const owner = createConversationOwner();
+  const registry = owner.commands;
+  registry.observeEpoch(card, 1);
+  registry.invalidateSends(card);
+  const generation = registry.sendGenerationOf(card);
+  const write = registry.holdUndoWrite(card, 3, 1, Promise.resolve({ epoch: 2 }));
+  const barrier = registry.undoWriteOf(card);
+  expect(owner.getSnapshot().pendingUndos[card]).toEqual({ throughTurnIndex: 3, expectedEpoch: 1 });
+  if (order === 'before') registry.observeEpoch(card, 2);
+  await write;
+  await expect(barrier).resolves.toBe(2);
+  expect(registry.undoWriteOf(card)).toBeUndefined();
+  if (order === 'after') registry.observeEpoch(card, 2);
+  registry.clearPendingUndo(card, 1);
+  expect(owner.getSnapshot().pendingUndos[card]?.resolvedEpoch).toBe(2);
+  expect(registry.sendGenerationOf(card)).toBe(generation);
+  registry.observeEpoch(card, 3);
+  expect(registry.sendGenerationOf(card)).toBe(generation + 1);
+  registry.clearPendingUndo(card, 2);
+  expect(owner.getSnapshot().pendingUndos[card]).toBeUndefined();
+});
+
+it('does not republish a pending Undo after retirement', async () => {
+  const owner = createConversationOwner();
+  const registry = owner.commands;
+  registry.bindConversation(card, 'track');
+  const write = registry.holdUndoWrite(card, 0, 1, Promise.resolve({ epoch: 2 }));
+  registry.retireTrack('track');
+  await write;
+  expect(registry.undoWriteOf(card)).toBeUndefined();
+  expect(owner.getSnapshot().pendingUndos[card]).toBeUndefined();
+});

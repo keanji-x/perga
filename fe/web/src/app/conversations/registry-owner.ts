@@ -7,7 +7,7 @@ import {
   moveDraft, slotHolds,
   type ConversationOpenRequest,
   type ConversationRegistry,
-  type DraftSlots, type InputResolutionIntent, type RememberedConversation
+  type DraftSlots, type InputResolutionIntent, type PendingUndo, type RememberedConversation
 } from './registry-model.ts';
 
 export const NO_SENDS: readonly ConversationOutboxOp[] = Object.freeze([]);
@@ -17,6 +17,7 @@ const NO_CONVERSATIONS: readonly Conversation[] = Object.freeze([]);
 type ById<T> = Readonly<Record<string, T>>;
 export type ConversationSnapshot = Readonly<{
   epochs: ById<number>;
+  pendingUndos: ById<PendingUndo>;
   entries: ById<RememberedConversation>;
   conversations: readonly Conversation[];
   drafts: DraftSlots;
@@ -88,7 +89,7 @@ function withoutIds<T>(items: ById<T>, ids: ReadonlySet<string>): ById<T> {
 /** The only local conversation authority. Commands finish before any observer is notified. */
 export function createConversationOwner() {
   let state: ConversationSnapshot = {
-    epochs: {}, entries: {}, conversations: NO_CONVERSATIONS, drafts: {}, openRequest: null,
+    epochs: {}, pendingUndos: {}, entries: {}, conversations: NO_CONVERSATIONS, drafts: {}, openRequest: null,
     outboxes: {}, acceptedTurns: {},
     composers: {}, newComposers: {}, queueWrites: {}, restarts: {}, resolutions: {},
   };
@@ -97,6 +98,7 @@ export function createConversationOwner() {
   const draftTracks = new Map<string, string>();
   const retiredTracks = new Set<string>();
   const permissionWrites = new Map<string, Promise<unknown>>();
+  const undoWrites = new Map<string, Promise<number>>();
   const providerWrites = new Map<string, Promise<unknown>>();
   const holdWrite = <T>(writes: Map<string, Promise<unknown>>, id: string, write: Promise<T>): Promise<T> => {
     const previous = writes.get(id);
@@ -156,6 +158,29 @@ export function createConversationOwner() {
     holdPermissionWrite: (id, write) => holdWrite(permissionWrites, id, write),
     providerWriteOf: id => providerWrites.get(id),
     holdProviderWrite: (id, write) => holdWrite(providerWrites, id, write),
+    undoWriteOf: id => undoWrites.get(id),
+    holdUndoWrite: async (id, throughTurnIndex, expectedEpoch, write, prefix) => {
+      const pending = { throughTurnIndex, expectedEpoch, prefix };
+      const barrier = write.then(session => session.epoch);
+      undoWrites.set(id, barrier);
+      commit({ ...state, pendingUndos: put(state.pendingUndos, id, pending) });
+      let resolvedEpoch: number | undefined;
+      try {
+        resolvedEpoch = await barrier;
+        return write;
+      } finally {
+        if (undoWrites.get(id) === barrier) {
+          undoWrites.delete(id);
+          // Release sends at ACK, but keep the cut until history confirms the epoch.
+          const cut = resolvedEpoch === undefined ? undefined : { ...pending, resolvedEpoch };
+          commit({ ...state, pendingUndos: put(state.pendingUndos, id, cut) });
+        }
+      }
+    },
+    clearPendingUndo: (id, resolvedEpoch) => {
+      if (state.pendingUndos[id]?.resolvedEpoch === resolvedEpoch)
+        commit({ ...state, pendingUndos: put(state.pendingUndos, id, undefined) });
+    },
     beginResolution: (id, decision, args, key) => {
       const slot = `${id}\u0000${args.attempt_id}`;
       const previous = state.resolutions[slot];
@@ -194,11 +219,13 @@ export function createConversationOwner() {
         sendGenerations.delete(id);
         permissionWrites.delete(id);
         providerWrites.delete(id);
+        undoWrites.delete(id);
       }
       const entries = withoutIds(state.entries, ids);
       commit({ ...state, epochs: withoutIds(state.epochs, ids), entries, conversations: state.conversations.filter(row => !ids.has(row.id)),
         drafts: withoutIds(state.drafts, scopes), newComposers: withoutIds(state.newComposers, scopes),
         composers: withoutIds(state.composers, ids), outboxes: withoutIds(state.outboxes, ids),
+        pendingUndos: withoutIds(state.pendingUndos, ids),
         acceptedTurns: withoutIds(state.acceptedTurns, ids),
         openRequest: state.openRequest !== null && ids.has(state.openRequest.id) ? null : state.openRequest });
     },
@@ -256,7 +283,11 @@ export function createConversationOwner() {
       const entries = previous === undefined || entry === undefined ? state.entries
         : put(state.entries, id, { conversation: entry.conversation, turns: NO_TURNS });
       const next = { ...state, epochs: put(state.epochs, id, epoch), entries };
-      commit(previous === undefined ? next : invalidateSends(id, next));
+      // The run read or recovery ACK can precede barrier settlement. Undo already
+      // invalidated old sends at admission. Only its own epoch keeps the replacements.
+      const undo = state.pendingUndos[id];
+      const undoEpoch = undo && (undo.resolvedEpoch ?? undo.expectedEpoch + 1);
+      commit(previous === undefined || epoch === undoEpoch ? next : invalidateSends(id, next));
     },
     outboxOf: id => state.outboxes[id] ?? NO_SENDS,
     beginSend: (id, op) => {

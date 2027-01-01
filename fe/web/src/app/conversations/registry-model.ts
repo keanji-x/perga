@@ -1,3 +1,4 @@
+import type { SessionTurnDto } from '../../../../core/api/perga-v1.ts';
 import type { KeepConversationInputRequest, AgentProvider } from '../../../../core/domain/presentation-types.ts';
 import type { Conversation, CreatedConversation, ModelSelection, SideConversation, ConversationAttachment, SubmittedConversationInput, TranscriptEntry, TranscriptObservation } from '../../../../core/domain/conversation.ts';
 import type { ConversationOutboxOp, SendOp } from '../../../../core/domain/conversation-outbox.ts';
@@ -108,6 +109,14 @@ export type RememberedConversation = Readonly<{
 
 export type InputResolutionIntent = Readonly<{ decision: 'keep' | 'retry'; key: string; args: Readonly<KeepConversationInputRequest>; status: 'sending' | 'unknown' }>;
 
+export type PendingUndo = Readonly<{
+  throughTurnIndex: number;
+  expectedEpoch: number;
+  resolvedEpoch?: number;
+  /** Display only while the acknowledged epoch's history reloads, including across pane remounts. */
+  prefix?: Readonly<{ entries: readonly TranscriptEntry[]; lastTurn: SessionTurnDto | null }>;
+}>;
+
 export type ConversationRegistry = Readonly<{
   beginResolution: (card: string, decision: 'keep' | 'retry', args: KeepConversationInputRequest, key: string) => InputResolutionIntent | null;
   finishResolution: (card: string, key: string, status: 'unknown' | 'done') => void;
@@ -158,6 +167,10 @@ export type ConversationRegistry = Readonly<{
   permissionWriteOf: (id: string) => Promise<unknown> | undefined;
   holdProviderWrite: <T>(id: string, write: Promise<T>) => Promise<T>;
   providerWriteOf: (id: string) => Promise<unknown> | undefined;
+  holdUndoWrite: (id: string, throughTurnIndex: number, expectedEpoch: number,
+    write: Promise<{ epoch: number }>, prefix?: PendingUndo['prefix']) => Promise<{ epoch: number }>;
+  undoWriteOf: (id: string) => Promise<number> | undefined;
+  clearPendingUndo: (id: string, resolvedEpoch: number) => void;
   /** Each existing conversation's unsent words and images, kept across closing, switching and remounts. */
   composerOf: (conversationId: string) => ComposerContent;
   /** Change one conversation's composer, whichever conversation is shown; returns it as written. */

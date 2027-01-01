@@ -3,7 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
-import { sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
+import { sessionInput, sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
 
 afterEach(cleanup);
 
@@ -21,11 +21,21 @@ async function openConversation(supportsRollback = true, hasForkAnchor = true, s
     { ...sessionTurn(id, 'turn-2', 'completed'), turnIndex: 2, userItemId: 3, hasForkAnchor: true },
   ];
   const controls: unknown[] = [];
-  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
+  const messages: unknown[] = [];
+  let control: Promise<boolean> | undefined;
+  const deferControl = () => {
+    let finish!: (success: boolean) => void;
+    control = new Promise<boolean>(resolve => { finish = resolve; });
+    return finish;
+  };
+  const view = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: async request => {
     const session = view.sessions[0];
     session.nativeThreadId = nativeThreadId;
     if (request.path === '/api/v1/sessions/daily-planner/control') {
       controls.push(request.body);
+      if (control && !await control) return {
+        status: 409, statusText: 'Conflict', body: { code: 'conflict', error: 'Undo refused' },
+      };
       const { action, turnId } = request.body as { action: string; turnId: string };
       const through = action === 'reset_context' ? turns.find(t => t.id === turnId)!.turnIndex - 1 : 1;
       session.epoch += 1;
@@ -37,6 +47,11 @@ async function openConversation(supportsRollback = true, hasForkAnchor = true, s
       }
       return sessionReply(session);
     }
+    if (request.method === 'POST' && request.path === '/api/v1/sessions/daily-planner/messages') {
+      messages.push(request.body);
+      items.push(sessionItem(id, 7, (request.body as { content: string }).content, 'user', 'turn-3'));
+      return sessionReply({ ...sessionInput(id, 'input-7'), turnId: 'turn-3' });
+    }
     if (!request.path.startsWith('/api/v1/sessions/daily-planner/items?')) return undefined;
     const data = sessionPage(session, splitBatch ? items.slice(3) : items);
     return sessionReply({ ...data, capabilities: { ...data.capabilities, supportsRollback, rollbackFloorTurnIndex: hasForkAnchor ? 0 : 1 }, turns, lastTurn: turns[1] });
@@ -45,7 +60,7 @@ async function openConversation(supportsRollback = true, hasForkAnchor = true, s
   await expect.element(page.getByText('Second reply', { exact: true })).toBeVisible();
   const field = page.getByRole('combobox', { name: 'Message' });
   await expect.element(field).toHaveAttribute('contenteditable', 'true');
-  return { controls, field, undo: page.getByRole('button', { name: 'Undo & edit', exact: true }) };
+  return { controls, messages, deferControl, field, undo: page.getByRole('button', { name: 'Undo & edit', exact: true }) };
 }
 
 it('hides Undo without support', async () => {
@@ -116,7 +131,7 @@ it('forks through the previous turn, hides the undone exchange and refills the c
   await expect.element(page.getByText('Batched follow-up', { exact: true })).not.toBeInTheDocument();
   await expect.element(page.getByText('Delivered steer', { exact: true })).not.toBeInTheDocument();
   await expect.element(page.getByText('First reply', { exact: true })).toBeVisible();
-  expect(undo.all()).toHaveLength(1);
+  await expect.poll(() => undo.all().length).toBe(1);
 });
 
 it.each([true, false])('resets before the first turn with an explicit draft choice (replace=%s)', async replace => {
@@ -132,4 +147,49 @@ it.each([true, false])('resets before the first turn with an explicit draft choi
   await expect.element(field).toHaveTextContent(replace ? 'First prompt' : 'Unsent draft');
   await expect.element(field).toHaveFocus();
   await expect.element(undo).not.toBeInTheDocument();
+});
+
+it.each([true, false])('edits and queues a replacement before Undo acknowledges (first turn=%s)', async first => {
+  const { field, undo, messages, deferControl } = await openConversation();
+  const finish = deferControl();
+  await (first ? undo.first() : undo.last()).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.element(page.getByText('Second reply', { exact: true })).not.toBeInTheDocument();
+  const kept = page.getByText('First reply', { exact: true });
+  if (first) await expect.element(kept).not.toBeInTheDocument();
+  else await expect.element(kept).toBeVisible();
+  await expect.element(field).toHaveTextContent(first ? 'First prompt' : 'Second prompt');
+  await expect.element(field).toHaveFocus();
+  await expect.element(undo).not.toBeInTheDocument();
+  await field.fill('Edited replacement');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.element(field).toHaveTextContent('');
+  const replacement = page.getByRole('paragraph').filter({ hasText: /^Edited replacement$/ });
+  await expect.element(replacement).toBeVisible();
+  expect(messages).toEqual([]);
+  finish(true);
+  await expect.poll(() => messages).toEqual([{ content: 'Edited replacement', mode: 'default', expectedEpoch: 2 }]);
+  await expect.element(field).toHaveAttribute('contenteditable', 'true');
+  await expect.element(replacement).toBeVisible();
+  await expect.element(page.getByText('Second reply', { exact: true })).not.toBeInTheDocument();
+});
+
+it.each([false, true])('restores the exchange and edits after a refused Undo (submitted=%s)', async submitted => {
+  const { field, undo, messages, deferControl } = await openConversation();
+  const finish = deferControl();
+  await undo.last().click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const reply = page.getByText('Second reply', { exact: true });
+  await expect.element(reply).not.toBeInTheDocument();
+  await expect.element(field).toHaveTextContent('Second prompt');
+  await field.fill('Keep these edits');
+  if (submitted) {
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.element(field).toHaveTextContent('');
+  }
+  finish(false);
+  await expect.element(reply).toBeVisible();
+  await expect.element(page.getByText('Undo refused', { exact: true })).toBeVisible();
+  await expect.element(field).toHaveTextContent('Keep these edits');
+  expect(messages).toEqual([]);
 });

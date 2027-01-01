@@ -64,6 +64,9 @@ export function useConversationOutbox({
   const run = (op: SendOp & { phase: 'sending' }): Promise<void> => {
     const sentTo = cardId;
     const { key, echo, target } = op;
+    const undoWrite = registry.undoWriteOf(sentTo);
+    // A replacement has no valid retry target until Undo acknowledges the new epoch.
+    let effectiveTarget = undoWrite === undefined ? target : undefined;
     const generation = registry.sendGenerationOf(sentTo);
     const current = () => registry.sendGenerationOf(sentTo) === generation && registry.outboxOf(sentTo).some(held => held.key === key);
     const requireCurrent = () => { if (!current()) throw new KeyedSendFailure(new NotSentError(), 'refused'); };
@@ -80,18 +83,22 @@ export function useConversationOutbox({
       return retryUnknownSend(
         () => {
           requireCurrent();
-          return send(echo.text, files, key, queueIfBusy, target);
+          return send(echo.text, files, key, queueIfBusy, effectiveTarget);
         },
         (error) => (error instanceof ApiError ? error.failure : null),
         (retry) => new Promise<void>((resolve) => { setTimeout(resolve, sendRetryDelay(retry, Math.random())); }),
         op.unknown, (target?.queue ?? queueIfBusy) ? 0 : SEND_RETRIES,
         // The session epoch and task admission checks reject a conflict before writing the message. After a lost
         // response the shared retry logic still keeps uncertainty until it receives a receipt.
-        failure => target !== undefined && failure?.kind === 'http' && failure.status === 409 && failure.code === 'conflict'
+        failure => effectiveTarget !== undefined && failure?.kind === 'http' && failure.status === 409 && failure.code === 'conflict'
           ? 'refused' : classifyFailure(failure, SEND_FAILURES),
       );
     };
-    const prerequisites = [registry.providerWriteOf(sentTo), registry.permissionWriteOf(sentTo)]
+    const bindTarget = undoWrite?.then(epoch => {
+      effectiveTarget = target === undefined ? { epoch, queue: queueIfBusy }
+        : { ...target, epoch: Math.max(target.epoch, epoch) };
+    });
+    const prerequisites = [registry.providerWriteOf(sentTo), registry.permissionWriteOf(sentTo), bindTarget]
       .filter((pending): pending is Promise<unknown> => pending !== undefined);
     const waitForPrerequisites = prerequisites.length === 0 ? null : Promise.allSettled(prerequisites).then(results => {
       for (const result of results) if (result.status === 'rejected') throw result.reason;
@@ -102,13 +109,17 @@ export function useConversationOutbox({
       if (!current()) return;
       if (answer.sent.turnId !== undefined) registry.rememberAcceptedTurn(sentTo, answer.sent.turnId);
       settle(answer.sent.entry_id === null || (answer.sent.queued === true && attachments.length === 0) ? null
-        : { ...op, phase: 'accepted', messageId: answer.sent.entry_id, queued: answer.sent.queued === true });
+        : { ...op, target: effectiveTarget, phase: 'accepted', messageId: answer.sent.entry_id, queued: answer.sent.queued === true });
     }, (error: unknown) => {
       if (!current()) return;
+      if (undoWrite !== undefined && effectiveTarget === undefined) {
+        removeSend(sentTo, key, op.fromComposer ? composerContentFromSentMessage(echo.text, attachments) : undefined);
+        return;
+      }
       const failed = error instanceof KeyedSendFailure ? error : new KeyedSendFailure(error, 'unknown');
       const message = sendFailureMessage(failed.cause);
       /* `message` is shown only for an op that was not sent: an unknown op's footer says no more than that it is unconfirmed. */
-      settle({ ...op, phase: 'failed', delivery: failed.delivery, message, code: sendFailureCode(failed.cause) });
+      settle({ ...op, target: effectiveTarget, phase: 'failed', delivery: failed.delivery, message, code: sendFailureCode(failed.cause) });
     });
   };
 
