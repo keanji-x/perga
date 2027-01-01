@@ -24,7 +24,8 @@ public sealed record HarnessLaunchSpec(
     string? ReasoningEffort = null,
     string? StateKey = null,
     string? PermissionMode = null,
-    string? ForkThroughAnchor = null);
+    string? ForkThroughAnchor = null,
+    bool SkipModelCatalog = false);
 
 public sealed record TurnInput(
     string Prompt,

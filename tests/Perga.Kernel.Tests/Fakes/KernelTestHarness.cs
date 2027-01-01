@@ -1699,6 +1699,7 @@ internal sealed class ScriptableFakeAgentSession : IAgentSession
         Effort = SessionConfigurationCapabilities.LaunchDimension() with { LiveChange = SupportsModelSwitch ? ConfigurationSupport.Supported : ConfigurationSupport.Unsupported }
     };
     public ConfirmedConfiguration? ConfigurationState { get; set; }
+    public WorkerProviderConfiguration? WorkerConfiguration { get; set; }
     public Func<SessionConfiguration, SessionConfigurationOutcome>? ConfigureHandler { get; set; }
     public ConcurrentQueue<SessionConfiguration> Configurations { get; } = new();
     public Task<SessionConfigurationOutcome> ConfigureAsync(SessionConfiguration configuration, CancellationToken ct = default)

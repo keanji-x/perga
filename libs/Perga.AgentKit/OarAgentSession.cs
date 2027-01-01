@@ -483,6 +483,7 @@ public sealed class OarAgentSession : IAgentSession
                 ["launchArgs"] = permissionLaunchArgs,
             };
             if (spec.ForkThroughAnchor is { } through) parameters["fork"] = new { through };
+            if (spec.SkipModelCatalog) parameters["skipModelCatalog"] = true;
             result = await _rpc.SendRequestAsync("session/open", parameters, ct, observeResult: response =>
             {
                 if (response.TryGetProperty("agentStatus", out var initialStatus) && initialStatus.ValueKind == JsonValueKind.Object &&

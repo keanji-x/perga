@@ -35,7 +35,14 @@ internal sealed class LiveRuntimeActivity
 
 internal sealed record OpenSessionHandle(IAgentSession Agent, HarnessLaunchSpec LaunchSpec,
     SessionConfiguration Selection, ConfirmedConfiguration? Confirmation, LiveContextUsage ContextUsage, long Generation,
-    LiveRuntimeActivity RuntimeActivity, long LastUsedAtMs, string RuntimeBindingId, TrackActor.ExecutionControl RuntimeControl);
+    LiveRuntimeActivity RuntimeActivity, long LastUsedAtMs, string RuntimeBindingId, TrackActor.ExecutionControl RuntimeControl,
+    WorkerProviderConfiguration? WorkerConfiguration)
+{
+    public bool CanSupplyModelCatalog(HarnessLaunchSpec next) =>
+        Confirmation is not null && WorkerConfiguration is not null &&
+        string.Equals(LaunchSpec.Provider, next.Provider, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(LaunchSpec.Cwd, next.Cwd, StringComparison.Ordinal);
+}
 
 // Provider methods are called only while holding the gate, never the snapshot lock.
 internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
@@ -48,6 +55,7 @@ internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
     private HarnessLaunchSpec? _spec;
     private SessionConfiguration? _selection;
     private ConfirmedConfiguration? _confirmation;
+    private WorkerProviderConfiguration? _workerConfiguration;
     private LiveContextUsage _contextUsage = new();
     private long _generation;
     private string? _runtimeBindingId;
@@ -79,7 +87,8 @@ internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
     }
 
     private OpenSessionHandle? SnapshotCore() =>
-        _agent is null ? null : new(_agent, _spec!, _selection!, _confirmation, _contextUsage, _generation, _runtimeActivity, _lastUsedAtMs, _runtimeBindingId!, _runtimeControl!);
+        _agent is null ? null : new(_agent, _spec!, _selection!, _confirmation, _contextUsage, _generation,
+            _runtimeActivity, _lastUsedAtMs, _runtimeBindingId!, _runtimeControl!, _workerConfiguration);
 
     private long NowMs() => _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
 
@@ -249,6 +258,7 @@ internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
                     if (agent.ShutdownConfirmed)
                     {
                         _agent = null;
+                        _workerConfiguration = null;
                         _runtimeBindingId = null;
                         _runtimeControl = null;
                         _spec = null;
@@ -266,7 +276,8 @@ internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
     }
 
     public async Task<OpenSessionHandle> OpenLockedAsync(IAgentRuntime runtime, Func<string, Task<HarnessLaunchSpec>> buildSpec,
-        Action<IAgentSession> validate, TimeSpan timeout, CancellationToken ct)
+        Action<IAgentSession> validate, TimeSpan timeout, CancellationToken ct,
+        WorkerProviderConfiguration? inheritedWorkerConfiguration = null)
     {
         if (Snapshot is not null) throw new InvalidOperationException("Close the owned provider before opening another.");
         var bindingId = $"rtb_{Guid.NewGuid():N}";
@@ -280,6 +291,7 @@ internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
             lock (_sync)
             {
                 _agent = agent;
+                _workerConfiguration = null;
                 _lastUsedAtMs = NowMs();
                 _spec = spec;
                 _selection = SessionConfiguration.FromLaunch(spec);
@@ -299,10 +311,12 @@ internal sealed class SessionRuntime(TimeProvider? timeProvider = null,
             else if (spec.ResumeNativeThreadId is not null && agent.NativeThreadId != spec.ResumeNativeThreadId)
                 throw new ProviderSessionNotFoundException("The provider did not restore the original session.");
             validate(agent);
+            var configuration = agent.WorkerConfiguration;
             lock (_sync)
             {
                 _lastUsedAtMs = NowMs();
                 _confirmation = agent.ConfigurationState;
+                _workerConfiguration = configuration ?? (spec.SkipModelCatalog ? inheritedWorkerConfiguration : null);
             }
             return Snapshot!;
         }

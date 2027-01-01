@@ -328,7 +328,7 @@ public sealed partial class TrackActor
     {
         _runtimes.TryGetOpen(session.Id, out var handle);
         if (!string.Equals(handle?.LaunchSpec.Provider, session.Provider, StringComparison.OrdinalIgnoreCase)) handle = null;
-        var configuration = handle?.Agent.WorkerConfiguration;
+        var configuration = handle?.WorkerConfiguration;
         var supportsResume = handle?.Agent.SupportsSessionResume ?? EffectiveAgentRuntime.CanResumeSession(session.Provider);
         // Live handles report their own native compact support; evicted resumable sessions can reopen on compact.
         var canResumeForCompact = supportsResume && !session.ReconnectInvalidated &&

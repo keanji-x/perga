@@ -175,6 +175,7 @@ public sealed partial class TrackActor
         {
             return await _runtimes.Get(sessionId).RunAsync(async owner =>
             {
+                var priorHandle = mode == "rollback" ? owner.Snapshot : null;
                 await owner.CloseLockedAsync(_options.SessionStartupTimeout, ct, scoped: mode == "reconnect").ConfigureAwait(false);
                 HarnessLaunchSpec? spec = null;
                 try
@@ -188,12 +189,16 @@ public sealed partial class TrackActor
                             RequireResumeWorkspaceCore(session);
                             if (session.Epoch != opEpoch) throw KernelException.Conflict("Session epoch changed during recovery.");
                             var launchSpec = await BuildAgentLaunchSpecCoreAsync(session, null, bindingId, ct).ConfigureAwait(false);
-                            return launchSpec with { ForkThroughAnchor = through?.ForkAnchor };
+                            return launchSpec with
+                            {
+                                ForkThroughAnchor = through?.ForkAnchor,
+                                SkipModelCatalog = priorHandle?.CanSupplyModelCatalog(launchSpec) == true
+                            };
                         }, ct), agent =>
                         {
                             if (mode == "reconnect" && (!agent.SupportsSessionResume || agent.NativeThreadId != nativeId))
                                 throw new ProviderSessionNotFoundException("The provider did not restore the original session.");
-                        }, _options.SessionStartupTimeout, ct).ConfigureAwait(false);
+                        }, _options.SessionStartupTimeout, ct, priorHandle?.WorkerConfiguration).ConfigureAwait(false);
                         replacement = opened.Agent;
                         spec = opened.LaunchSpec;
                         var launched = await EnqueueAsync(_ => Task.FromResult(RequireSessionCore(sessionId) with
