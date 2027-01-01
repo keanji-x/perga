@@ -25,7 +25,7 @@ const info = (sessionID: string, type = "before", messageID = next.id) =>
   ({ data: { fork: { sessionID, boundary: { type, messageID } } } });
 
 function fixture(t: TestContext, url = "http://127.0.0.1:12345") {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "fork test-"));
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fork test-")));
   const command = path.join(cwd, "opencode.cjs");
   const env = { OPENCODE_SERVER_USERNAME: "ignored", OPENCODE_PASSWORD: "old", XDG_DATA_HOME: cwd, UNRELATED: "private" };
   const file = (name: string) => path.join(cwd, name);
@@ -257,13 +257,23 @@ function blockRequest(data: unknown) {
   };
 }
 
+function awaitStarted<T>(started: Promise<T>, work: Promise<unknown>): Promise<T> {
+  return Promise.race([
+    started,
+    work.then(
+      () => { throw new Error("Operation settled before blocked request started."); },
+      err => { throw err; },
+    ),
+  ]);
+}
+
 test("OpenCode close cancels pending capture and prevents a late anchor", posix, async t => {
   const { open, call, replies, file } = bridgeFixture(t);
   await open();
   const capture = blockRequest([target]);
   replies.push({ data: [] }, capture.reply);
   const turn = call("prompt", { prompt: "last" });
-  const signal = await capture.started;
+  const signal = await awaitStarted(capture.started, turn);
   const closing = call("close");
   capture.release();
   await closing;
@@ -278,7 +288,7 @@ test("OpenCode 2.0.29 preserves the pending system prompt across a baseline abor
   const baseline = blockRequest([]);
   replies.push(baseline.reply, { data: [] }, { data: [target] }, { data: [latest] });
   const prompt = call("prompt", { prompt: "cancel before dispatch" });
-  await baseline.started;
+  await awaitStarted(baseline.started, prompt);
   assert.equal((await call("prompt", { prompt: "overlap" })).code, "busy");
   assert.equal((await call("abort")).accepted, true);
   baseline.release();
@@ -378,7 +388,7 @@ test("OpenCode close waits for a dispatched fork response and deletes the copy w
   const post = blockRequest({ id: "copy" });
   replies.push({ data: [target] }, post.reply, {});
   const opening = assert.rejects(open({ through }));
-  const signal = await post.started;
+  const signal = await awaitStarted(post.started, opening);
   const closing = call("close");
   post.release();
   await closing;
@@ -415,7 +425,7 @@ for (const method of ["close", "dispose"]) {
     const page = blockRequest([target]);
     replies.push({ data: [next], cursor: { next: "page2" } }, page.reply, { data: { id: "new" } }, {});
     const opening = assert.rejects(open({ through }));
-    const signal = await page.started;
+    const signal = await awaitStarted(page.started, opening);
     const closing = method === "close" ? call("close") : bridge.dispose();
     page.release();
     await closing;
