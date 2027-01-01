@@ -4,6 +4,7 @@ import type { ProseDensity } from '../../../ui/prose/public.tsx';
 import { messageStatusLabel, type ConversationTurn } from '../../../../../core/domain/conversation.ts';
 import type { PergaRef } from '../../../../../core/domain/perga-ref.ts';
 import { InputCopy } from './input-copy.tsx';
+import { MessageActions } from './message-actions.tsx';
 import { MessageImages } from './message-images.tsx';
 import { OutgoingMessage, type MemoryMentionRenderer } from './outgoing-message.tsx';
 import { Reply, type ReplyImageFiles, type ReplyLinkRenderer } from './reply.tsx';
@@ -37,13 +38,17 @@ type MessageEntryProps = Readonly<{
   renderLink?: ReplyLinkRenderer;
   renderMemoryMention?: MemoryMentionRenderer;
   onOpenRef?: (ref: PergaRef) => void;
+  undoItemId?: number;
+  onUndo?: (itemId: number, source: Pick<ConversationTurn, 'text' | 'attachments'>) => void;
   copyText: ((text: string) => Promise<void>) | undefined;
 }>;
 
 export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, human, imported, text, density, deliveryError, messageStatus, supplemental, attachments,
-  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText,
+  opens, gapLabel, queued, edited, replacement, imageFiles, renderLink, renderMemoryMention, onOpenRef, mobile, atMs, timestampFormatter, copyText, undoItemId, onUndo,
 }: MessageEntryProps) {
   const senderId = human?.sessionId;
+  const images = attachments?.length ? <MessageImages attachments={attachments} edited={edited} /> : null;
+  const imageOnly = text === '' && images !== null;
   return (
     <div
       className={[opens ? styles.exchange : '', mobile && author !== 'agent' ? mobileStyles.userTurn : ''].filter(Boolean).join(' ')}
@@ -57,7 +62,15 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
       {author !== 'agent' ? (
         <>
           {supplemental && <p className={`${styles.queuedNote} ${styles.steerLabel}`}>Steer</p>}
-          {(text !== '' || !attachments?.length) && <OutgoingMessage speaker={author} text={text} mobile={mobile} queued={queued} edited={edited} replacement={replacement} supplemental={supplemental} renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} />}
+          <div className={styles.userBubbleRow}>
+            {undoItemId !== undefined && onUndo !== undefined && <div className={styles.undoActions}>
+              <MessageActions label="Message actions" actions={[{ id: 'undo', kind: 'undo', label: 'Undo & edit',
+                tooltip: 'Undo & edit', run: () => onUndo(undoItemId, { text, attachments: attachments ?? [] }) }]} />
+            </div>}
+            {imageOnly ? images : <OutgoingMessage speaker={author} text={text} mobile={mobile} queued={queued}
+              edited={edited} replacement={replacement} supplemental={supplemental}
+              renderMemoryMention={renderMemoryMention} onOpenRef={onOpenRef} />}
+          </div>
           {/* Attribution follows the bubble so a real source handoff preserves its position. */}
           {imported && <p className={styles.queuedNote}>Imported history · Unknown author</p>}
           {!imported && author === 'unknown' && <p className={styles.queuedNote}>Unknown author</p>}
@@ -66,7 +79,7 @@ export const MessageEntry = memo(function MessageEntry({ id, entryKey, author, h
               ? <button type="button" className={styles.authorLink} onClick={() => onOpenRef({ kind: 'session', sessionId: senderId })}>{human.displayName}</button>
               : human.displayName}
           </p>}
-          {attachments !== undefined && attachments.length > 0 && <MessageImages attachments={attachments} edited={edited} />}
+          {!imageOnly && images}
           {queued && (
             /* `role="status"`: it appears in response to the reader's own press, answering "did that go anywhere?". */
             <p className={styles.queuedNote} data-nc-queued-note="" role="status">

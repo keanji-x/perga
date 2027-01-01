@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SessionControlRequest } from '../api/generated/wire.js';
 import { agentSessionDtoSchema, MAX_ATTACHMENTS_PER_MESSAGE, multipartMessagePayloadSchema, sessionMessageReceiptSchema } from '../api/perga-v1.js';
 import { imageMessageBody, type MultipartFile } from '../api/multipart.js';
 
@@ -62,9 +63,12 @@ export function sendPlannerInputOperation(
   };
 }
 
-export function recoverSessionOperation(sessionId: string, mode: 'reconnect' | 'reset_context') {
+export type ConversationUndo = Readonly<{ action: 'reset_context' | 'rollback'; turnId: string; expectedEpoch: number }>;
+
+export function recoverSessionOperation(sessionId: string, mode: 'reconnect' | 'reset_context' | ConversationUndo) {
+  const body: SessionControlRequest = typeof mode === 'string' ? { action: mode } : mode;
   return { method: 'POST', path: `/api/v1/sessions/${encodeURIComponent(sessionId)}/control`,
-    body: { action: mode }, timeoutMs: 30_000,
+    body, timeoutMs: 30_000,
     responseSchema: agentSessionDtoSchema.refine(session => session.id === sessionId),
   } satisfies ApiOperation<unknown>;
 }
@@ -130,14 +134,14 @@ export const COMPACT_FAILURES: FailureTable<WriteFailure> = Object.freeze({
 });
 export const COMPACT_TEXT = Object.freeze({ refused: 'Context was not compacted.', unknown: 'Context compaction is unconfirmed. Refresh before trying again.' });
 
-export function compactPlannerOperation(cardId: string): ApiOperation<{ started: boolean }> {
+export function compactPlannerOperation(cardId: string) {
   return {
     method: 'POST',
     path: `/api/v1/sessions/${encodeURIComponent(cardId)}/control`,
     body: { action: 'compact' },
     timeoutMs: 10 * 60_000,
-    responseSchema: agentSessionDtoSchema.transform(() => ({ started: true })),
-  };
+    responseSchema: agentSessionDtoSchema.refine(session => session.id === cardId),
+  } satisfies ApiOperation<unknown>;
 }
 
 export function interruptPlannerOperation(cardId: string, worker?: { epoch?: number; turnId: string }): ApiOperation<{ stopped: boolean }> {

@@ -4,7 +4,7 @@ import { NotSentError } from '../../../../core/domain/failure-class.ts';
 import { sessionModelCatalog } from '../../../../core/domain/worker-session.ts';
 import { sessionSteeringOutcome, pendingQueueWithCurrentHumanVersions, pendingQueueOwnsHumanEntry } from '../../../../core/domain/conversation-queue-controls.ts';
 import { useCurrentUser } from '../auth/current-user.tsx';
-import { buildConversationTranscript, conversationPendingQueue, conversationRunPhase, nativeDisplayRows } from '../../../../core/domain/conversation-display.ts';
+import { buildConversationTranscript, conversationPendingQueue, conversationRunPhase, conversationUndoTargets, hideRolledBackTurns, nativeDisplayRows } from '../../../../core/domain/conversation-display.ts';
 import { useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -24,7 +24,7 @@ import { conversationHistoryQueryOptions, plannerRunQueryOptions } from '../prov
 import { modelCatalogQueryOptions } from '../providers/model-queries.ts';
 import { usePlannerMutations } from '../providers/planner-mutations.ts';
 import { useState } from '../../ui/state/public.ts';
-import { useConversationAcceptedTurn, useConversationCommands, useConversationQueueWriteOut, useConversationRememberedTurns, useRememberedBoundary, useRememberedConversations } from './public.tsx';
+import { useConversationAcceptedTurn, useConversationCommands, useConversationEpoch, useConversationQueueWriteOut, useConversationRememberedTurns, useRememberedBoundary, useRememberedConversations } from './public.tsx';
 import { NO_TURNS } from './registry-owner.ts';
 import { useConversationStop } from './stop.ts';
 import { useLiveReplies } from './live-replies.ts';
@@ -66,7 +66,9 @@ export function useConversationStore(
   );
   const history = useTranscriptHistory(transcriptQuery, scope !== null, transcriptReads);
   const { loadEarlier } = history;
-  const historyKnown = history.data !== undefined;
+  const historyPage = history.data?.latest.page;
+  const observedEpoch = useConversationEpoch(cardId);
+  const minimumEpoch = Math.max(observedEpoch ?? 0, historyPage?.epoch ?? 0);
   const runQuery = useMemo(
     () => {
       const options = plannerRunQueryOptions(transport, cardId, unauthorized);
@@ -79,17 +81,20 @@ export function useConversationStore(
           if (acceptedAtStart !== null && registry.acceptedTurnOf(cardId) === acceptedAtStart
             && conversationStopTurn(page, acceptedAtStart, true) === null)
             registry.rememberAcceptedTurn(cardId, null);
-          const observed = mergeObservedTurns(page.turns, page.lastTurn == null ? null : [page.lastTurn]);
+          const observed = mergeObservedTurns(page.turns, page.lastTurn == null ? null : [page.lastTurn],
+            page.activeTurn == null ? null : [page.activeTurn]);
           if (observed.length > 0) {
-            queryClient.setQueryData<History>(transcriptQuery.queryKey, previous => patchHistoryTurns(previous, observed));
+            queryClient.setQueryData<History>(transcriptQuery.queryKey, previous =>
+              page.session.epoch < (previous?.latest.page.epoch ?? 0) ? undefined : patchHistoryTurns(previous, observed));
           }
           return page;
         });
       } };
     }, [transport, cardId, unauthorized, registry, queryClient, transcriptQuery.queryKey],
   );
-  const run = useQuery({ ...runQuery, enabled: scope !== null, refetchInterval: query =>
-    query.state.data?.state === 'running' || query.state.data?.state === 'stopping' ? 1000 : false });
+  const run = useQuery({ ...runQuery, enabled: scope !== null,
+    select: page => page.session.epoch < minimumEpoch ? undefined : page,
+    refetchInterval: query => query.state.data?.state === 'running' || query.state.data?.state === 'stopping' ? 1000 : false });
   const [readFailure, setReadFailure] = useState(() => ({ cardId, error: run.error }));
   const runReadError = run.error ?? (run.isFetching && readFailure.cardId === cardId ? readFailure.error : null);
   if (readFailure.cardId !== cardId || (run.error !== readFailure.error && (run.error !== null || !run.isFetching)))
@@ -102,15 +107,20 @@ export function useConversationStore(
   const modelCatalog = useQuery({
     ...modelCatalogQueryOptions(transport, { kind: 'card', cardId, provider: activeProvider ?? 'codex' }, unauthorized), enabled: scope !== null && (capabilities == null || capabilities.models.length === 0),
   });
-  const displayItems = history.loadedRows;
+  // Either read or a recovery ACK can be the first observation of a new epoch.
+  const epoch = run.data?.session.epoch ?? minimumEpoch;
+  const historyKnown = historyPage !== undefined && (historyPage.epoch ?? epoch) === epoch;
+  const displayItems = useMemo(() => historyKnown ? history.loadedRows : [], [historyKnown, history.loadedRows]);
   const sessionTurns = useMemo(
-    () => mergeObservedTurns(history.loadedTurns, run.data?.turns, run.data?.lastTurn == null ? null : [run.data.lastTurn]),
-    [history.loadedTurns, run.data?.turns, run.data?.lastTurn],
+    () => mergeObservedTurns(historyKnown ? history.loadedTurns : null, run.data?.turns,
+      run.data?.lastTurn == null ? null : [run.data.lastTurn],
+      run.data?.activeTurn == null ? null : [run.data.activeTurn]),
+    [historyKnown, history.loadedTurns, run.data?.turns, run.data?.lastTurn, run.data?.activeTurn],
   );
   const fallback = !historyKnown && scope !== null ? cardId : null;
   const rememberedSource = useConversationRememberedTurns(fallback);
   const rememberedBoundary = useRememberedBoundary(fallback);
-  const rememberedEntries = history.data === undefined ? rememberedSource : null;
+  const rememberedEntries = !historyKnown && (observedEpoch ?? epoch) === epoch ? rememberedSource : null;
   const queueWriteOut = useConversationQueueWriteOut(scope === null ? null : cardId);
   const viewerId = currentUser?.userId ?? null;
   const viewerIsOwner = currentUser?.role === 'owner';
@@ -118,7 +128,8 @@ export function useConversationStore(
     [displayItems, rememberedEntries, viewerId, viewerIsOwner]);
   const { items, boundary } = useMemo(() => nativeDisplayRows(displayItems, historyEntries, rememberedBoundary),
     [displayItems, historyEntries, rememberedBoundary]);
-  const serverTurns = useMemo(() => historyEntries.filter(isConversationMessage), [historyEntries]);
+  const visibleEntries = useMemo(() => hideRolledBackTurns(historyEntries, sessionTurns), [historyEntries, sessionTurns]);
+  const serverTurns = useMemo(() => visibleEntries.filter(isConversationMessage), [visibleEntries]);
   const servedQueue = useMemo(() => run.data === undefined ? EMPTY_PENDING_QUEUE : conversationPendingQueue(run.data), [run.data]);
   const phase = run.data === undefined ? null : conversationRunPhase(run.data);
   const sessionState = run.data?.state ?? null;
@@ -141,8 +152,8 @@ export function useConversationStore(
   }
   const currentQueue = useMemo(() => {
     const entries = handoffRows.filter(entry => entry.state === 'unconfirmed' || !savedMessageIds.has(entry.entry_id));
-    return pendingQueueWithCurrentHumanVersions(entries, serverTurns);
-  }, [handoffRows, savedMessageIds, serverTurns]);
+    return pendingQueueWithCurrentHumanVersions(entries, historyEntries.filter(isConversationMessage));
+  }, [handoffRows, savedMessageIds, historyEntries]);
   const pendingQueue = currentQueue;
   const pendingQueueIds = useMemo(
     () => new Map(pendingQueue.map((entry) => [entry.entry_id, entry.rev])), [pendingQueue],
@@ -160,16 +171,16 @@ export function useConversationStore(
   const shownCardId = useRef(cardId);
   shownCardId.current = cardId;
   const serverEntries = useMemo(() => {
-    if (rememberedEntries !== null) return historyEntries.filter(entry => !isOptimisticConversationTurn(entry));
-    return historyEntries
+    if (rememberedEntries !== null) return visibleEntries.filter(entry => !isOptimisticConversationTurn(entry));
+    return visibleEntries
       .filter(entry => !pendingQueueOwnsHumanEntry(entry,pendingQueueIds))
       .filter(entry => !isUserConversationTurn(entry) || entry.queueEntryId == null || !pendingQueueIds.has(entry.queueEntryId)
         || (entry.inputSource?.entryRev != null && entry.inputSource.entryRev !== pendingQueueIds.get(entry.queueEntryId)));
-  }, [historyEntries, pendingQueueIds, rememberedEntries]);
+  }, [visibleEntries, pendingQueueIds, rememberedEntries]);
   useEffect(() => { setActionError(null); }, [cardId]);
   /* The running turn's streamed replies: drawn at the tail, never remembered, never counted. */
   const liveReplies = useLiveReplies({
-    transport, unauthorized, cardId, enabled: scope !== null && run.data !== undefined, phase,
+    transport, unauthorized, cardId, epoch, enabled: scope !== null && run.data !== undefined, phase,
     runningTurnId: run.data?.activeTurn?.status === 'running' ? run.data.activeTurn.id : null, nextRead: registry.nextRead,
     transcriptKey: transcriptQuery.queryKey, transcriptReads, items, activity: run.data?.activity?.turnId === run.data?.activeTurn?.id ? run.data?.activity : null,
   });
@@ -178,11 +189,11 @@ export function useConversationStore(
   const starting = run.data?.session.status === 'queued' || run.data?.session.status === 'starting'
     || startupTurn?.status === 'queued' || startupTurn?.status === 'starting';
   useEffect(() => {
-    if (run.data?.session.epoch !== undefined) registry.observeEpoch(cardId, run.data.session.epoch);
+    if (epoch > 0) registry.observeEpoch(cardId, epoch);
     if (acceptedTurnId !== null && startupTurn?.id === acceptedTurnId &&
       startupTurn.status !== 'queued' && startupTurn.status !== 'starting' && startupTurn.status !== 'running')
       registry.rememberAcceptedTurn(cardId, null);
-  }, [acceptedTurnId, cardId, registry, run.data?.session.epoch, startupTurn]);
+  }, [acceptedTurnId, cardId, registry, epoch, startupTurn]);
   const stopTurnId = conversationStopTurn(run.data, acceptedTurnId);
   const working = starting || stopTurnId !== null || sessionState === 'running' || sessionState === 'stopping' || sessionState === 'compacting';
   const canStop = !recoveryHoldsSend && readonlyReason === null && working && stopTurnId !== null && sessionState !== 'stopping' && sessionState !== 'compacting';
@@ -235,11 +246,11 @@ export function useConversationStore(
     [serverTurns, facts],
   );
   useEffect(() => {
-    if (durableConversation === null) return;
+    if (durableConversation === null || !historyKnown) return;
     /* Server rows enter the registry only under the Track that supplied them. */
     if (durableConversation.trackId !== rememberOn) return;
     /* What the reads showed; the registry adds this conversation's confirmed sends back from its outbox. */
-    remember(durableConversation, serverEntries, historyKnown ? boundary ?? null : undefined);
+    remember(durableConversation, serverEntries, boundary ?? null);
   }, [serverEntries, durableConversation, remember, rememberOn, historyKnown, boundary]);
   useEffect(() => {
     /* A `'rows'` route remembers every row it lists; `rememberOn` is compared against
@@ -292,6 +303,13 @@ export function useConversationStore(
     || sessionState === 'compacting' || history.error !== null || runReadError !== null;
   const sendBlocked = !historyKnown || sessionState === null || sessionBlocksComposer || view.blocked;
   const composerBlocked = sessionBlocksComposer || view.sending || view.failed?.delivery === 'unknown';
+  const compacting = compactPending.has(cardId) || phase === 'compacting';
+  const undoRun = !sendBlocked && !compacting && run.data !== undefined && historyPage?.epoch === run.data.session.epoch
+    && historyPage.provider === run.data.session.provider
+    && (historyPage.rollbackFloorTurnIndex === undefined || historyPage.rollbackFloorTurnIndex === capabilities?.rollbackFloorTurnIndex)
+    && (historyPage.rollbackStartsEmpty === undefined || historyPage.rollbackStartsEmpty === capabilities?.rollbackStartsEmpty)
+    ? run.data : undefined;
+  const undoTargets = useMemo(() => conversationUndoTargets(undoRun, sessionTurns), [undoRun, sessionTurns]);
   return {
     pendingApprovals: run.data?.pendingInteractions?.flatMap(interaction => interaction.kind === 'approval' && interaction.canRespond && interaction.executionId != null && interaction.options != null
       ? [{ ...interaction, executionId: interaction.executionId, options: interaction.options }] : []) ?? null,
@@ -316,20 +334,19 @@ export function useConversationStore(
     unknownDetail: run.data?.unknownDetail ?? null,
     recovering: recoveryPending.has(cardId) || run.data?.unknownDetail?.recovering === true,
     dismissActionError: () => { setActionError(null); stop.clearFeedback(); },
-    recover: (mode: 'reconnect' | 'reset_context') => {
+    undoTargets,
+    recover: (mode, onSuccess) => {
       const detail = run.data?.unknownDetail;
       if (readonlyReason !== null || recoveryLeases.current.has(cardId) || detail?.recovering === true
+        || (typeof mode !== 'string' && (!undoRun || compactLeases.current.has(cardId) || mode.expectedEpoch !== undoRun.session.epoch))
         || (mode === 'reconnect' ? sessionState !== 'unknown' || !detail?.canReconnect
           : sessionState !== 'idle' && !(sessionState === 'unknown' && detail?.canResetContext))) return;
       const id = cardId;
-      if (mode === 'reset_context') registry.invalidateSends(id);
+      if (mode !== 'reconnect') registry.invalidateSends(id);
       recoveryLeases.current.add(id);
       setRecoveryPending(current => new Set([...current, id]));
       setActionError(null);
-      void mutations.recover(mode).then(session => {
-        // Publish the acknowledged epoch before enabling a fresh composer send.
-        registry.observeEpoch(id, session.epoch);
-      }).catch((error: unknown) => {
+      void mutations.recover(mode).then(() => onSuccess?.()).catch((error: unknown) => {
         if (shownCardId.current === id) setActionError({ cardId: id,
           message: error instanceof Error ? error.message : 'Recovery failed. Please try again.' });
       }).finally(() => {
@@ -375,7 +392,7 @@ export function useConversationStore(
     manualCompactSupported: sessionState === 'idle' && readonlyReason === null && capabilities?.supportsCompact === true,
     contextUsage,
     attachmentsSupported: run.data?.attachmentsSupported === true,
-    compacting: compactPending.has(cardId) || phase === 'compacting',
+    compacting,
     compact: () => {
       if (!capabilities?.supportsCompact || sessionState !== 'idle' || readonlyReason !== null || compactLeases.current.has(cardId) || cardId === '') return;
       const compactFor = cardId;
