@@ -1,4 +1,4 @@
-import { DRAWER_REGISTER_EVENT, type DrawerRegistration, useReadingHostRef } from './reading-host.tsx';
+import { notifyDrawerHost, useReadingHostRef } from './reading-host.tsx';
 import { LayerDismissal } from '../dialog/public.tsx';
 import { CardFrame } from '../card-frame/public.tsx';
 // The conversation drawer. It overlays the panel column rather than squeezing the main column, and is deliberately not modal: no focus trap, no inert background. Escape closes it.
@@ -164,16 +164,16 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
   const companionPresent = isStack && (secondaryOpen || companionHorizontalClosing || companionVerticalRetained);
   const stackRegisterOpen = inline ? false : isStack ? (!compact && anyOpen) : open;
 
-  // Register once with the nearest layout shell so both Conversation and solo Terminal retract Report smoothly.
-  useEffect(() => {
+  // Notify before paint. Cleanup runs while the old node is still attached.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    const initial = !mounted.current;
+    mounted.current = true;
     if (!stackRegisterOpen) return;
     const node = isStack ? hostRef.current : panelRef.current;
     if (node === null) return;
-    let release: (() => void) | undefined;
-    node.dispatchEvent(new CustomEvent<DrawerRegistration>(DRAWER_REGISTER_EVENT, {
-      bubbles: true, detail: { accept: cleanup => { release = cleanup; } },
-    }));
-    return () => { release?.(); };
+    notifyDrawerHost(node, initial);
+    return () => notifyDrawerHost(node, false);
   }, [stackRegisterOpen, isStack]);
 
   useLayoutEffect(() => {
@@ -236,7 +236,7 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
     geometry: { kind: 'edge-reveal', origin: { kind: 'paired-edge', edge: 'inline-end' } },
     open,
     present: !compact && primaryPresent,
-    enabled: primaryHorizontalAllowed,
+    initialSettled: true, enabled: primaryHorizontalAllowed,
     onExited: () => { setClosing(false); },
   });
 
@@ -247,7 +247,7 @@ export function Drawer({ open, title, titleDialogAction, titleActions, headerAct
     geometry: { kind: 'edge-reveal', origin: { kind: 'paired-edge', edge: 'inline-end' } },
     open: secondaryOpen,
     present: !compact && companionPresent,
-    enabled: companionHorizontalAllowed,
+    initialSettled: true, enabled: companionHorizontalAllowed,
     onExited: () => { setCompanionClosing(false); },
   });
 

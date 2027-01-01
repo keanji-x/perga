@@ -23,7 +23,7 @@ import { areaListQueryOptions, useWorkspace } from './workspace-queries.ts';
 import { modelCatalogQueryOptions } from './model-queries.ts';
 import { queryKeys } from './query-keys.ts';
 import { runOperation } from './query-operation.ts';
-import { trackDetailQueryOptions, trackOverlaysQueryOptions, tracksInAreaQueryOptions } from './track-queries.ts';
+import { prefetchTrack, trackDetailQueryOptions, trackOverlaysQueryOptions, tracksInAreaQueryOptions } from './track-queries.ts';
 import { conversationHistoryQueryOptions as transcriptQueryOptions } from './conversation-queries.ts';
 import { useAreaMutations } from './area-mutations.ts';
 import { usePlannerMutations } from './planner-mutations.ts';
@@ -55,6 +55,18 @@ const baseTrackWire = { workspaceDriver: 'direct', workspaceSpec: {},
 };
 
 afterEach(() => { cleanup(); onlineManager.setOnline(true); });
+
+it('prefetches only Track resources in parallel', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { transport, paths } = recordingTransport(() => ok([]));
+  prefetchTrack(client, transport, unauthorized, 'track');
+  expect(client.isFetching()).toBe(3);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(paths.sort()).toEqual([
+    '/api/v1/tracks/track', '/api/v1/tracks/track/terminals', '/api/v1/tracks/track/views',
+  ]);
+  client.clear();
+});
 
 describe('writes never queue an offline submission', () => {
   function useWrites(transport: ApiTransportPort) {

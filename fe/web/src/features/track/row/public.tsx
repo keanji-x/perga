@@ -39,6 +39,7 @@ export type TrackRowProps = Readonly<{
   rowRef?: Ref<HTMLButtonElement>;
 } & ({
   variant: 'rail';
+  onPrefetch?: (trackId: string) => void;
   presentation: NavigationEntrySpec;
   /** Content mounted by the shared preview when the navigation button is previewed. */
   renderReportPreview?: (openReport: () => void) => ReactNode;
@@ -99,6 +100,9 @@ export function TrackRow(props: TrackRowProps) {
   const renderButton = (dismiss?: () => void) => (
     <button
       ref={rowRef}
+      onPointerDown={props.variant === 'rail' ? event => {
+        if (event.button === 0) props.onPrefetch?.(track.id);
+      } : undefined}
       draggable={variant === 'rail'}
       onDragStart={variant === 'rail' ? event => {
         event.dataTransfer.effectAllowed = 'copy';

@@ -2,9 +2,26 @@ import { cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { afterEach,expect,it,vi } from 'vitest';
 
 import { trackWorkspaceRawFileUrl } from '../../../../../core/domain/fs.ts';
+import * as markdown from '../../../../../core/markdown/public.ts';
+import { ReplyCacheProvider } from './reply-cache.tsx';
 import { Reply,type ReplyImageFiles } from './reply.tsx';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('reuses sanitized reply syntax across remounts while binding images to the new Track', () => {
+  const parse = vi.spyOn(markdown, 'parse');
+  const text = '![Plan](plan.png)';
+  const visit = (id: string) => <ReplyCacheProvider>
+    <Reply key={id} text={text} imageFiles={imageFiles('/work', id)} />
+  </ReplyCacheProvider>;
+  const view = render(visit('first'));
+  view.rerender(visit('second'));
+  expect(parse).toHaveBeenCalledOnce();
+  expect(screen.getByRole('img').getAttribute('src')).toContain('/tracks/second/');
+  view.unmount();
+  render(visit('third'));
+  expect(parse).toHaveBeenCalledTimes(2);
+});
 
 function imageFiles(root = '/work/track', trackId = 'track-1'): ReplyImageFiles {
   return { root, files: { rawUrl: (path) => trackWorkspaceRawFileUrl(trackId, path) } };

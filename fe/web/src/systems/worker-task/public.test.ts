@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { runWorkerTask, serveWorkerTask } from './public.ts';
+import { createReusableWorkerTask, serveReusableWorkerTask, runWorkerTask, serveWorkerTask } from './public.ts';
 
 class Endpoint extends EventTarget {
   peer: Endpoint | null = null;
@@ -135,4 +135,34 @@ it('fails malformed requests and lets scope disposal suppress a pending result',
   stop(); stop(); resolve('late');
   await pending; await Promise.resolve();
   expect(scope.postMessage).not.toHaveBeenCalled();
+});
+
+it('shares a lazy worker, ignores an aborted reply and replaces a crashed worker', async () => {
+  const workers: Endpoint[] = [];
+  const run = createReusableWorkerTask<string, string>(() => {
+    const worker = new Endpoint();
+    const scope = new Endpoint();
+    worker.peer = scope;
+    scope.peer = worker;
+    serveReusableWorkerTask<string, string>(scope, input => input);
+    workers.push(worker);
+    return worker;
+  });
+  expect(workers).toHaveLength(0);
+  const stale = new AbortController();
+  const signal = new AbortController().signal;
+  const abandoned = run('old', stale.signal);
+  stale.abort();
+  const current = run('current', signal);
+  await expect(abandoned).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(current).resolves.toBe('current');
+  await expect(run('next', signal)).resolves.toBe('next');
+  expect(workers).toHaveLength(1);
+  expect(workers[0].terminate).not.toHaveBeenCalled();
+  const failed = run('lost', signal);
+  workers[0].dispatchEvent(new ErrorEvent('error', { message: 'crashed' }));
+  await expect(failed).rejects.toThrow('crashed');
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+  await expect(run('retry', signal)).resolves.toBe('retry');
+  expect(workers).toHaveLength(2);
 });

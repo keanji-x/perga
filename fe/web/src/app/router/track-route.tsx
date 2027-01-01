@@ -1,3 +1,4 @@
+import { useUiPreferencesStore } from '../providers/ui-preferences.tsx';
 import { Banner } from '../../ui/banner/public.tsx';
 import { readErrorText } from '../../../../core/domain/read-failure.ts';
 
@@ -37,6 +38,7 @@ export function TrackRoute({ transport, unauthorized, recentFiles, prepareReport
   memoryEnabled?: boolean;
 
 }) {
+  const preferences = useUiPreferencesStore();
   const trackId = useRouteParam('/track/');
   const registry = useConversationCommands();
   const openRequest = useConversationOpenRequest();
@@ -62,14 +64,15 @@ export function TrackRoute({ transport, unauthorized, recentFiles, prepareReport
     if (!detailMatchesRoute || requestedCard === undefined) registry.clearOpenRequest();
   }, [detail.isFetching, detail.isLoading, detailMatchesRoute, registry, requestedCard, openRequest]);
 
+  const pending = () => <TrackPending reserveDrawer={trackId !== undefined && preferences.conversation(trackId) !== null} />;
   if (!detail.data || track === null) {
-    if (detail.isLoading || detail.isFetching) return <TrackPending />;
+    if (detail.isLoading || detail.isFetching) return pending();
     if (detail.error instanceof Error) return <ErrorBox message={readErrorText(detail.error, 'This track could not be loaded.')} onRetry={() => { void detail.refetch(); }} />;
     return <PendingRoute label="Track" owner="features/track" missing />;
   }
   // `detail.data` can still be the previously-viewed track while this one
   // fetches; rendering it under this URL would show the wrong track.
-  if (trackId !== undefined && detail.data.track.id !== trackId) return <TrackPending />;
+  if (trackId !== undefined && detail.data.track.id !== trackId) return pending();
 
   const isMemoryTrack = track.areaId === 'sys_memory';
   const projectedAreaId = detail.data.track.data.areaId;

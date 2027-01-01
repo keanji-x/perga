@@ -68,6 +68,9 @@ export function EmbeddedReadingHost({ id, label, hidden, children, footer, cente
     </section>;
 }
 
-/** Component-scoped lifecycle handshake; the nearest layout host accepts it. */
+/** The nearest layout host reconciles the committed drawer markers. */
 export const DRAWER_REGISTER_EVENT = 'nc-drawer-register';
-export type DrawerRegistration = { accept: (release: () => void) => void };
+export type DrawerRegistration = { settled: boolean };
+export function notifyDrawerHost(node: HTMLElement, settled: boolean) {
+  node.dispatchEvent(new CustomEvent<DrawerRegistration>(DRAWER_REGISTER_EVENT, { bubbles: true, detail: { settled } }));
+}

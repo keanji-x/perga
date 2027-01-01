@@ -3,7 +3,7 @@ import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { EmptyState, type EmptyStateSchema } from '../../../ui/empty-state/public.tsx';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // Shared disclosure and Track list for every desktop sidebar group.
-import { useEffect, useId, useRef, type DragEventHandler, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, type DragEventHandler, type ReactNode } from 'react';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuDivider } from '../../../ui/menu/public.tsx';
 import type { SidebarMove } from '../../../../../core/view/sidebar-layout.ts';
 import { useCollapsible } from '../../../ui/collapsible/public.tsx';
@@ -28,6 +28,7 @@ export function revealSidebarRow(element: Element | null | undefined) {
 }
 
 export type RowProps = Readonly<{
+  onPrefetch?: (trackId: string) => void;
   isUnread: (track: Track) => boolean;
   onGo: (target: NavTarget) => void;
   nowMs?: number;
@@ -124,7 +125,7 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
 /** One list implementation: retain the active row, limit/reveal, navigate, pin and delete. */
 export function SidebarTrackGroup({
   emptyState, tracks, activeTrackId, areas, navigation, markCurrent = true, onGo, nowMs, onSetPinned, onDelete,
-  isUnread, trackActions, trackRowRef, renderTrackReportPreview, ...group
+  isUnread, onPrefetch, trackActions, trackRowRef, renderTrackReportPreview, ...group
 }: GroupProps & RowProps & {
   emptyState: EmptyStateSchema | null;
   tracks: readonly Track[];
@@ -154,22 +155,11 @@ export function SidebarTrackGroup({
     {navigation}
     {tracks.length === 0 && emptyState !== null && <div className={styles.emptyArea}><EmptyState {...emptyState} variant="compact" /></div>}
     {tracks.length > 0 && <div className={`${styles.trackList} ${rowLayout('guide')}`}>
-      {rows.map((track) => <TrackRow
-        key={track.id}
-        track={track}
-        unread={isUnread(track)}
+      {rows.map(track => <RailRow key={track.id} track={track} unread={isUnread(track)}
+        active={markCurrent && track.id === activeTrackId} nowMs={nowMs}
         areaName={areas === undefined ? undefined : areaOf(track.areaId, areas)?.name}
-        variant="rail"
-        presentation={entryPresentation}
-        nowMs={nowMs}
-        active={markCurrent && track.id === activeTrackId}
-        onOpen={(trackId) => onGo({ name: 'track', trackId })}
-        onSetPinned={onSetPinned}
-        onDelete={onDelete}
-        actions={trackActions?.(track)}
-        rowRef={trackRowRef === undefined ? undefined : (element) => trackRowRef(track.id, element)}
-        renderReportPreview={renderTrackReportPreview === undefined ? undefined : openReport => renderTrackReportPreview(track.id, openReport)}
-      />)}
+        onGo={onGo} onPrefetch={onPrefetch} onSetPinned={onSetPinned} onDelete={onDelete}
+        trackActions={trackActions} trackRowRef={trackRowRef} renderTrackReportPreview={renderTrackReportPreview} />)}
       {limited.hiddenCount > 0 && <button
         ref={toggleRef}
         type="button"
@@ -181,3 +171,15 @@ export function SidebarTrackGroup({
     </div>}
   </SidebarGroup>;
 }
+
+/** Bind row-local menu, preview and ref callbacks only when this row changes. */
+const RailRow = memo(function RailRow({ track, active, unread, areaName, nowMs, onGo, onPrefetch,
+  onSetPinned, onDelete, trackActions, trackRowRef, renderTrackReportPreview,
+}: Omit<RowProps, 'isUnread'> & { track: Track; active: boolean; unread: boolean; areaName?: string }) {
+  return <TrackRow variant="rail" track={track} active={active} unread={unread} areaName={areaName}
+    presentation={{ kind: 'entry', depth: 1 }} nowMs={nowMs} onPrefetch={onPrefetch}
+    onOpen={trackId => onGo({ name: 'track', trackId })} onSetPinned={onSetPinned} onDelete={onDelete}
+    actions={trackActions?.(track)}
+    rowRef={trackRowRef === undefined ? undefined : element => trackRowRef(track.id, element)}
+    renderReportPreview={renderTrackReportPreview === undefined ? undefined : open => renderTrackReportPreview(track.id, open)} />;
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { DialogOrigin } from '../../../ui/dialog/public.tsx';
 // Area-owned membership and actions, composed into the shared sidebar group.
 import { DropdownMenuItem } from '../../../ui/menu/public.tsx';
@@ -12,7 +13,7 @@ import { navigationRowPresentation, navigationRowClass as rowLayout } from '../.
 import { useUiPreferences } from '../../providers/ui-preferences.tsx';
 import ownStyles from './area-group.module.css';
 
-export function AreaGroup({
+export const AreaGroup = memo(function AreaGroup({
   readReady, area, targetLabel, areaTracks, activeTrackId, expanded, onToggle, showClosed, onSetShowClosed, disclosureRef, onEdit,
   onShare, onRequestDelete, onNewTrack, management, memoryEnabled = true, memoryActive = false, ...rowProps
 }: RowProps & {
@@ -76,4 +77,4 @@ export function AreaGroup({
     }
     {...rowProps}
   />;
-}
+});

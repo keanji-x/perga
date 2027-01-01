@@ -116,7 +116,7 @@ function renderShell(compact = false, transport: ApiTransportPort = { send: vi.f
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
       <ThemeProvider storage={memoryStorage()}><ReadReceiptsProvider transport={createReadReceiptsKernel().transport} unauthorized={unauthorized}>
-        <NewTrackDraftProvider><AppShell
+        <NewTrackDraftProvider><AppShell prepareReport={vi.fn()}
           transport={transport}
           unauthorized={unauthorized}
           onOpenSettings={vi.fn()}

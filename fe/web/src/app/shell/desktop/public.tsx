@@ -14,6 +14,7 @@ export type DesktopShellChromeProps = Readonly<Pick<
   | 'tracksByArea'
   | 'tracks'
   | 'currentPath'
+  | 'onPrefetch'
   | 'renderTrackReportPreview'
   | 'shareScope'
   | 'onSearchConversations'

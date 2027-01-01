@@ -71,9 +71,62 @@ export function runWorkerTask<Input, Output>(
   });
 }
 
-/** One-shot server for a feature-owned algorithm. Disposing suppresses any pending reply. */
-export function serveWorkerTask<Input, Output>(
+/** One lazy channel per app. Cancellation revokes just that job's reply authority. */
+export function createReusableWorkerTask<Input, Output>(createWorker: () => WorkerTaskPort) {
+  let worker: WorkerTaskPort | null = null;
+  let sequence = 0;
+  const jobs = new Map<number, (reply: Reply<Output>) => void>();
+  const connect = () => {
+    const port = createWorker();
+    const crash = (error: string) => {
+      if (worker !== port) return;
+      worker = null;
+      port.terminate();
+      for (const finish of jobs.values()) finish({ type: 'failure', error });
+    };
+    port.addEventListener('error', event => {
+      event.preventDefault();
+      crash((event as ErrorEvent).message || 'Worker task failed');
+    });
+    port.addEventListener('messageerror', () => crash('Worker task response could not be decoded'));
+    port.addEventListener('message', event => {
+      const reply: unknown = (event as MessageEvent<unknown>).data;
+      if (!record(reply) || typeof reply.jobId !== 'number') return crash('Invalid worker task response');
+      const finish = jobs.get(reply.jobId);
+      if (!finish) return;
+      if (reply.type === 'success' && Object.hasOwn(reply, 'output')) finish({ type: 'success', output: reply.output as Output });
+      else if (reply.type === 'failure' && typeof reply.error === 'string') finish({ type: 'failure', error: reply.error });
+      else crash('Invalid worker task response');
+    });
+    return port;
+  };
+  return (input: Input, signal: AbortSignal) => new Promise<Output>((resolve, reject) => {
+    signal.throwIfAborted();
+    worker ??= connect();
+    const jobId = ++sequence;
+    const abort = () => { jobs.delete(jobId); reject(errorOf(signal.reason)); };
+    signal.addEventListener('abort', abort, { once: true });
+    const finish = (reply: Reply<Output>) => {
+      jobs.delete(jobId);
+      signal.removeEventListener('abort', abort);
+      if (reply.type === 'success') resolve(reply.output);
+      else reject(new Error(reply.error));
+    };
+    jobs.set(jobId, finish);
+    try { worker.postMessage({ type: 'run', input, jobId }); }
+    catch (error) { finish({ type: 'failure', error: errorOf(error).message }); }
+  });
+}
+
+/** Untagged requests retain the one-shot protocol, including on reusable servers. */
+export function serveReusableWorkerTask<Input, Output>(
   scope: WorkerTaskScope, execute: (input: Input) => Output | Promise<Output>,
+): () => void {
+  return serveWorkerTask(scope, execute, true);
+}
+
+export function serveWorkerTask<Input, Output>(
+  scope: WorkerTaskScope, execute: (input: Input) => Output | Promise<Output>, reusable = false,
 ): () => void {
   let open = true;
   let listening = true;
@@ -82,8 +135,12 @@ export function serveWorkerTask<Input, Output>(
     listening = false;
     scope.removeEventListener('message', receive);
   };
-  const post = (reply: Reply<Output>) => { if (open) scope.postMessage(reply); };
   const run = async (request: unknown) => {
+    const jobId = reusable && record(request) ? request.jobId : undefined;
+    if (jobId === undefined) removeListener();
+    const post = (reply: Reply<Output>) => {
+      if (open) scope.postMessage(jobId === undefined ? reply : { ...reply, jobId });
+    };
     try {
       if (!record(request) || request.type !== 'run' || !Object.hasOwn(request, 'input')) {
         throw new Error('Invalid worker task request');
@@ -92,11 +149,10 @@ export function serveWorkerTask<Input, Output>(
       post({ type: 'success', output });
     } catch (error) {
       post({ type: 'failure', error: errorOf(error).message });
-    } finally { open = false; }
+    }
   };
   const receive: EventListener = event => {
     if (!open || !listening) return;
-    removeListener();
     void run((event as MessageEvent<unknown>).data);
   };
   scope.addEventListener('message', receive);

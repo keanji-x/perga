@@ -1,10 +1,11 @@
+import { TrackTitle } from '../../features/track/title/public.tsx';
 import { fixtureTrack, fixtureSnapshot } from './session-contract-fixture.ts';
 import { prepareReportDocument, type PreparedReport, type ReportPreparationPort } from '../../features/report/document/preparation.ts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, render } from '@testing-library/react';
 import { commands, page } from 'vitest/browser';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { TrackAggregateSnapshotDto } from '../../../../core/api/perga-v1.ts';
 import { trackReportLinkUrl, type TrackReport } from '../../../../core/domain/report.ts';
 import { filePathFromLocation } from './navigation.ts';
@@ -18,10 +19,12 @@ import { renderPage } from '../../features/track/page/test-fixtures.tsx';
 import { TrackViewProvider, useTrackFileView } from './track-view-state.tsx';
 import '../../styles/entry.css';
 
+vi.mock('../../features/track/title/public.tsx', { spy: true });
+
 afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
 function setup(prepareReport: ReportPreparationPort = prepareReportDocument, initial = '/track/a', withProgress = false) {
-  const tracks = ['a', 'b'].map(id => fixtureTrack(id, { areaId: 'area', title: `Track ${id}` }));
+  const tracks = ['a', 'b', 'c'].map(id => fixtureTrack(id, { areaId: 'area', title: `Track ${id}` }));
   const reportFor = (revision = 1) => ({ docRev: revision, summary: '', leadingComment: '', blocks: [
     ...(withProgress ? [{ id: 'progress-task', rev: 1, kind: 'task', markdown: '', payload: { key: 'progress-task', kind: 'codex', declared_by: 'user', ready: true, goal: 'Check progress' } }] : []),
     ...Array.from({ length: 50 }, (_, i) => ({ id: `paragraph-${i}`, kind: 'prose', rev: revision, payload: null,
@@ -320,4 +323,21 @@ it('remembers Progress expansion and collapse independently through sidebar navi
   await page.getByRole('button', { name: /^Track Track b\b/ }).click();
   await expect.element(toggle()).toBeVisible();
   expect(progress().querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true');
+});
+
+it('switches the active sidebar row without rendering a third Track', async () => {
+  await page.viewport(1440, 900);
+  vi.mocked(TrackTitle).mockClear();
+  const { router, client } = setup();
+  const renders = () => vi.mocked(TrackTitle).mock.calls.filter(([props]) => props.track.title === 'Track c').length;
+  await expect.poll(renders).toBeGreaterThan(0);
+  await settle();
+  const before = renders();
+  const target = page.getByRole('button', { name: /^Track Track b\b/ }).element();
+  target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+  await expect.poll(() => client.getQueryData(queryKeys.trackDetail('b'))).toBeDefined();
+  expect(router.state.location.pathname).toBe('/track/a');
+  await act(async () => { await router.navigate({ to: '/track/b' }); });
+  await expect.poll(() => document.querySelector('[aria-current="page"]')?.textContent).toContain('Track b');
+  expect(renders()).toBe(before);
 });

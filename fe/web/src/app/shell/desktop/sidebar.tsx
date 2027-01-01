@@ -4,7 +4,8 @@ import { EmptyState } from '../../../ui/empty-state/public.tsx';
 import type { SidebarTrackGroups } from '../sidebar-track-groups.ts';
 // The workspace rail: shared groups with owner-defined membership and actions.
 import { DropdownMenu,DropdownMenuItem,DropdownMenuSubMenu } from '../../../ui/menu/public.tsx';
-import { useEffect,useRef,type DragEvent,type UIEvent } from 'react';
+import { useCommittedCallback } from '../../../ui/state/committed-callback.ts';
+import { useCallback,useEffect,useMemo,useRef,type DragEvent,type UIEvent } from 'react';
 
 import { visibleAreas,type Area,type ExecutionTargetDto } from '../../../../../core/domain/area.ts';
 import { DELETE_FAILURES,DELETE_TEXT,writeFailureText } from '../../../../../core/domain/failure-class.ts';
@@ -53,6 +54,7 @@ export type SidebarProps = Readonly<{
   /** The shell's one membership projection, shared with mobile shortcuts. */
   trackGroups: SidebarTrackGroups;
   currentPath: string;
+  onPrefetch?: (id: string) => void;
   renderTrackReportPreview?: RowProps['renderTrackReportPreview'];
   shareScope?: unknown;
   onSearchConversations?: () => void;
@@ -98,7 +100,7 @@ export function initialsOf(label: string): string {
  * as well as in the query layer.
  */
 export function Sidebar({
-  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, renderTrackReportPreview, shareScope = null, onSearchConversations, onGo,
+  areas, executionTargets, tracksByArea, tracks, trackGroups: memberships, currentPath, onPrefetch, renderTrackReportPreview, shareScope = null, onSearchConversations, onGo,
   onShareTrack, onShareArea, onRequestCreateArea, onRequestEditArea, onDeleteArea, onNewTrack, onSetPinned, onCloseTrack, onDeleteTrack,
   onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, collapsed, onToggleCollapsed,
   userLabel = 'You', nowMs, readError = null, activityError = null,
@@ -125,24 +127,28 @@ export function Sidebar({
   const writeFeedback = useOperationFeedback();
   const closingTracks = useRef(new Set<string>());
 
-  const userAreas = visibleAreas(areas);
+  const userAreas = useMemo(() => visibleAreas(areas), [areas]);
   const userTracks = userVisibleTracks(tracks, areas);
   const receipts = useReadReceipts();
-  const isUnread = (track: Track) => receipts.isTrackUnread(track.id, track.notifiableSessions);
+  const isUnread = useCallback((track: Track) => receipts.isTrackUnread(track.id, track.notifiableSessions), [receipts]);
   const groups: ReadonlyArray<{ id: Exclude<SidebarSectionId, 'areas'>; title: string; tracks: readonly Track[] }> = [
     { id: 'focus', title: 'Focus', tracks: memberships.focus },
     { id: 'pinned', title: 'Pinned', tracks: memberships.pinned },
   ];
 
   // Saved section slots remain intact; only shortcut siblings may swap within the top region.
-  const sectionOrder = preferences.sidebarOrder('sections', SIDEBAR_SECTION_IDS);
+  const revision = preferences.getSnapshot();
+  const layout = useMemo(() => {
+    const areaOrder = preferences.sidebarOrder('areas', userAreas.map(area => area.id));
+    const orderedAreas = areaOrder.map(id => userAreas.find(area => area.id === id)!);
+    const shownAreas = orderedAreas.filter(area => preferences.sidebarGroupVisible(`area:${area.id}`));
+    return { revision, preferences, areaOrder, orderedAreas, shownAreas, shownAreaIds: shownAreas.map(area => area.id),
+      sectionOrder: preferences.sidebarOrder('sections', SIDEBAR_SECTION_IDS) };
+  }, [revision, preferences, userAreas]);
+  const { areaOrder, orderedAreas, shownAreas, shownAreaIds, sectionOrder } = layout;
   const sectionVisible = (id: SidebarSectionId) => preferences.sidebarGroupVisible(id)
     && (id === 'areas' || groups.find((group) => group.id === id)!.tracks.length > 0);
   const shownShortcuts = sectionOrder.filter((id): id is Exclude<SidebarSectionId, 'areas'> => id !== 'areas' && sectionVisible(id));
-  const areaOrder = preferences.sidebarOrder('areas', userAreas.map((area) => area.id));
-  const orderedAreas = areaOrder.map((id) => userAreas.find((area) => area.id === id)!);
-  const shownAreas = orderedAreas.filter((area) => preferences.sidebarGroupVisible(`area:${area.id}`));
-  const shownAreaIds = shownAreas.map(area => area.id);
   const areaDrag = useRef<{ id: string; clientY: number | null } | null>(null);
   const [dropGap, setDropGap] = useState<number | null>(null);
   const endAreaDrag = () => {
@@ -198,10 +204,10 @@ export function Sidebar({
       },
     })),
   ];
-  const management = (id: SidebarGroupId, menuLabel: string): GroupManagement => {
+  const management = useCallback((id: SidebarGroupId, menuLabel: string, shortcuts: readonly string[]): GroupManagement => {
     const isArea = id.startsWith('area:');
     const key = isArea ? id.slice('area:'.length) : id;
-    const shown: readonly string[] = isArea ? shownAreaIds : shownShortcuts;
+    const shown: readonly string[] = isArea ? shownAreaIds : shortcuts;
     const order = isArea ? areaOrder : sectionOrder;
     const index = shown.indexOf(key);
     return {
@@ -217,7 +223,7 @@ export function Sidebar({
       onMove: (direction: SidebarMove) => preferences.setSidebarOrder(isArea ? 'areas' : 'sections', moveSidebarGroup<string>(order, shown, key, direction)),
       onHide: () => { pendingOptionsFocusRef.current = true; preferences.setSidebarGroupVisible(id, false); },
     };
-  };
+  }, [areaOrder, shownAreaIds, sectionOrder, dropGap, preferences]);
   const optionsButton = () => railRef.current?.querySelector<HTMLButtonElement>('[aria-label="Sidebar view options"]');
   useEffect(() => {
     if (!pendingOptionsFocusRef.current) return;
@@ -307,12 +313,12 @@ export function Sidebar({
     pendingRead.current = null;
     void writeFeedback.run(receipts.markUnread('track', id), writeFailureText(READ_RECEIPT_FAILURES, MARK_UNREAD_TEXT));
   };
-  const setTrackRef = (groupKey: string, trackId: string, element: HTMLButtonElement | null) => {
+  const setTrackRef = useCallback((groupKey: string, trackId: string, element: HTMLButtonElement | null) => {
     const key = `${groupKey}:${trackId}`;
     if (element === null) groupTrackRefs.current.delete(key);
     else groupTrackRefs.current.set(key, element);
-  };
-  const setPinnedFrom = (origin?: Exclude<SidebarSectionId, 'areas'>) => (trackId: string, next: boolean) => {
+  }, []);
+  const setPinnedFrom = useCommittedCallback(null, (trackId: string, next: boolean, origin?: Exclude<SidebarSectionId, 'areas'>) => {
     const pending = (origin === 'focus' && next) || (origin === 'pinned' && !next)
       ? { from: origin, trackId, expectedPinned: next }
       : null;
@@ -325,8 +331,8 @@ export function Sidebar({
         pendingPinFocusRef.current = null;
       }
     });
-  };
-  const closeTrack = (track: Track, source: HTMLElement | null, origin?: Exclude<SidebarSectionId, 'areas'>) => {
+  });
+  const closeTrack = useCommittedCallback(null, (track: Track, source: HTMLElement | null, origin?: Exclude<SidebarSectionId, 'areas'>) => {
     if (onCloseTrack === undefined || closingTracks.current.has(track.id)) return;
     closingTracks.current.add(track.id);
     void writeFeedback.run(onCloseTrack(track.id), writeFailureText(TRACK_PATCH_FAILURES, TRACK_PATCH_TEXT.close))
@@ -347,37 +353,62 @@ export function Sidebar({
         focusSidebarRow(areaDisclosureRefs.current.get(track.areaId) ?? optionsButton());
       })
       .finally(() => closingTracks.current.delete(track.id));
-  };
-  const rowPropsFor = (groupKey: string, origin?: Exclude<SidebarSectionId, 'areas'>) => {
-    const handleSetPinned = setPinnedFrom(origin);
+  });
+  const setUnread = useCommittedCallback(null, (track: Track, id: string, unread: boolean, groupKey: string, origin?: string) => {
+    if (unread) return markUnread(id);
+    // Offline receipts are still queued, but reconnecting is not a sidebar interaction.
+    pendingRead.current = onlineManager.isOnline() && (origin === 'focus' || track.closedAt !== null)
+      ? { id, group: groupKey, index: memberships.focus.findIndex(row => row.id === id), path: currentPath }
+      : null;
+    receipts.markTrackRead(track);
+  });
+  const canMarkRead = receipts.ready && !readLoading && activityError === null;
+  const canClose = onCloseTrack !== undefined;
+  const requestDelete = useCommittedCallback(null, trackConfirm.request);
+  const rowPropsFor = useCallback((groupKey: string, origin?: Exclude<SidebarSectionId, 'areas'>) => {
+    const handleSetPinned = (id: string, next: boolean) => setPinnedFrom(id, next, origin);
     return {
-      // The receipt compares the overlay's completion high-water mark, not `updatedAt`
-      // (which moves on every rename and pin); `null` is never unread.
-      isUnread,
       onGo,
       nowMs,
       renderTrackReportPreview,
       onSetPinned: handleSetPinned,
-      onDelete: trackConfirm.request,
+      onDelete: requestDelete,
+      onPrefetch,
       trackRowRef: (trackId: string, element: HTMLButtonElement | null) => setTrackRef(groupKey, trackId, element),
       trackActions: (track: Track) => ({
         onShare: onShareTrack !== undefined && areas.some(area => area.id === track.areaId && area.kind === 'user')
           ? (_id: string, origin: DialogOrigin) => onShareTrack(track, origin) : undefined,
-        areaPinned: preferences.areaTrackPinned(track.areaId, track.id),
+        areaPinned: layout.preferences.areaTrackPinned(track.areaId, track.id),
         onSetPinned: handleSetPinned,
         onSetAreaPinned: (id: string, next: boolean) => preferences.setAreaTrackPinned(track.areaId, id, next),
-        onSetUnread: !receipts.ready || readLoading || activityError !== null ? undefined : (id: string, unread: boolean) => {
-          if (unread) return markUnread(id);
-          // Offline receipts are still queued, but reconnecting is not a sidebar interaction.
-          pendingRead.current = onlineManager.isOnline() && (origin === 'focus' || track.closedAt !== null)
-            ? { id, group: groupKey, index: memberships.focus.findIndex(row => row.id === id), path: currentPath }
-            : null;
-          receipts.markTrackRead(track);
-        },
-        onClose: onCloseTrack === undefined ? undefined : (source: HTMLElement | null) => closeTrack(track, source, origin),
+        onSetUnread: !canMarkRead ? undefined : (id: string, unread: boolean) => setUnread(track, id, unread, groupKey, origin),
+        onClose: !canClose ? undefined : (source: HTMLElement | null) => closeTrack(track, source, origin),
       }),
     };
-  };
+  }, [areas, canClose, canMarkRead, closeTrack, layout, nowMs, onGo, onPrefetch, onShareTrack,
+    preferences, renderTrackReportPreview, requestDelete, setPinnedFrom, setTrackRef, setUnread]);
+
+  const editArea = useCommittedCallback(null, onRequestEditArea);
+  const deleteArea = useCommittedCallback(null, areaConfirm.request);
+  const newTrack = useCommittedCallback(null, onNewTrack);
+  const areaGroups = useMemo(() => shownAreas.map(area => ({
+    area,
+    management: management(`area:${area.id}`, `Area actions for ${area.name}`, []),
+    onToggle: (expanded: boolean) => preferences.setAreaExpanded(area.id, expanded),
+    onSetShowClosed: (show: boolean) => preferences.setAreaShowsClosed(area.id, show),
+    disclosureRef: (element: HTMLButtonElement | null) => {
+      if (element === null) areaDisclosureRefs.current.delete(area.id);
+      else areaDisclosureRefs.current.set(area.id, element);
+    },
+    onShare: onShareArea === undefined ? undefined : (origin: DialogOrigin) => onShareArea(area, origin),
+    onEdit: (origin: DialogOrigin) => editArea(area, origin),
+    onRequestDelete: deleteArea,
+    onNewTrack: newTrack,
+    ...rowPropsFor(`area:${area.id}`),
+  })), [shownAreas, management, preferences, onShareArea, editArea, deleteArea, newTrack, rowPropsFor]);
+  const shortcutRows = useMemo(() => ({
+    focus: rowPropsFor('focus', 'focus'), pinned: rowPropsFor('pinned', 'pinned'),
+  }), [rowPropsFor]);
 
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   const toggleButton = (
@@ -450,7 +481,7 @@ export function Sidebar({
             {shownShortcuts.map((id) => {
               const group = groups.find((group) => group.id === id)!;
               return <SidebarTrackGroup key={id} title={group.title} label={group.title} level="section"
-                management={management(id, `Group actions for ${group.title}`)}
+                management={management(id, `Group actions for ${group.title}`, shownShortcuts)}
                 emptyState={null} tracks={group.tracks} areas={userAreas} activeTrackId={activeTrackId} markCurrent={false}
                 expanded={preferences.sidebarGroupExpanded(id)}
                 onToggle={(value) => preferences.setSidebarGroupExpanded(id, value)}
@@ -458,7 +489,7 @@ export function Sidebar({
                   if (element === null) shortcutDisclosureRefs.current.delete(id);
                   else shortcutDisclosureRefs.current.set(id, element);
                 }}
-                {...rowPropsFor(id, id)} />;
+                isUnread={isUnread} {...shortcutRows[id]} />;
             })}
           </div>}
           {areasVisible && <>
@@ -491,30 +522,18 @@ export function Sidebar({
                 </div>
               )}
 
-              {shownAreas.map((area) => (
+              {areaGroups.map(props => (
                 <AreaGroup
-                  key={area.id}
-                  area={area}
-                  targetLabel={executionTargets?.find((target) => target.id === area.executionTargetId)?.label}
-                  management={management(`area:${area.id}`, `Area actions for ${area.name}`)}
+                  key={props.area.id}
+                  {...props} isUnread={isUnread}
+                  targetLabel={executionTargets?.find(target => target.id === props.area.executionTargetId)?.label}
                   readReady={readError === null && !readLoading && activityError === null}
-                  areaTracks={tracksByArea.get(area.id) ?? []}
-                  activeTrackId={activeTrackId}
-                  expanded={preferences.areaExpanded(area.id)}
-                  onToggle={(nextExpanded) => preferences.setAreaExpanded(area.id, nextExpanded)}
-                  showClosed={preferences.areaShowsClosed(area.id)}
-                  onSetShowClosed={(next) => preferences.setAreaShowsClosed(area.id, next)}
+                  areaTracks={tracksByArea.get(props.area.id) ?? []}
+                  activeTrackId={props.area.id === activeAreaId ? activeTrackId : null}
+                  expanded={preferences.areaExpanded(props.area.id)}
+                  showClosed={preferences.areaShowsClosed(props.area.id)}
                   memoryEnabled={shareScope === null}
-                  memoryActive={currentPath === pathFor({ name: 'area-memory', areaId: area.id })}
-                  disclosureRef={(element) => {
-                    if (element === null) areaDisclosureRefs.current.delete(area.id);
-                    else areaDisclosureRefs.current.set(area.id, element);
-                  }}
-                  onShare={onShareArea === undefined ? undefined : origin => onShareArea(area, origin)}
-                  onEdit={(origin) => onRequestEditArea(area, origin)}
-                  onRequestDelete={areaConfirm.request}
-                  onNewTrack={onNewTrack}
-                  {...rowPropsFor(`area:${area.id}`)}
+                  memoryActive={currentPath === pathFor({ name: 'area-memory', areaId: props.area.id })}
                 />
               ))}
             </div>

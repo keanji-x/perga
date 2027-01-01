@@ -1,3 +1,5 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { trackViewsQueryOptions } from './report-queries.ts';
 import { queryKeys } from './query-keys.ts';
 import type { TrackOverlayItemDto } from '../../../../core/api/perga-v1.ts';
 import { type TrackAggregateSnapshotDto } from '../../../../core/api/perga-v1.ts';
@@ -53,6 +55,15 @@ export function trackToolsQueryOptions(transport: ApiTransportPort, trackId: str
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       runOperation(transport, { ...listTrackTerminalsOperation(trackId), signal }, unauthorized),
   };
+}
+
+export function prefetchTrack(
+  client: QueryClient, transport: ApiTransportPort, unauthorized: UnauthorizedChannel,
+  trackId: string,
+) {
+  void client.prefetchQuery(trackDetailQueryOptions(transport, trackId, unauthorized));
+  void client.prefetchQuery(trackViewsQueryOptions(transport, trackId, unauthorized));
+  void client.prefetchQuery(trackToolsQueryOptions(transport, trackId, unauthorized));
 }
 
 function isNotFound(error: unknown): boolean {

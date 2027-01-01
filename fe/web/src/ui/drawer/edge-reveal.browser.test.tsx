@@ -13,7 +13,9 @@ function pause(node: HTMLElement) {
 }
 it('keeps real Drawer body at unit scale with independent unanimated panel and seam frames', async () => {
   await page.viewport(1280, 900);
-  const view = render(<div style={{ position: 'relative', width: 900, height: 700 }}><Drawer open title="Reader" onClose={() => {}}><input aria-label="Draft" /></Drawer></div>);
+  const scene = (open: boolean) => <div style={{ position: 'relative', width: 900, height: 700 }}><Drawer open={open} title="Reader" onClose={() => {}}><input aria-label="Draft" /></Drawer></div>;
+  const view = render(scene(false));
+  view.rerender(scene(true));
   const panel = view.getByRole('complementary');
   const seam = drawerSeamAround(panel)!;
   pause(panel); pause(seam);
@@ -28,7 +30,9 @@ it('revokes retained panel and seam authority in the close commit while retainin
   await page.viewport(1280, 900);
   const close = vi.fn();
   const content = <input aria-label="Draft" defaultValue="kept" />;
-  const view = render(<Drawer open title="Reader" onClose={close}>{content}</Drawer>);
+  const scene = (open: boolean) => <Drawer open={open} title="Reader" onClose={close}>{content}</Drawer>;
+  const view = render(scene(false));
+  view.rerender(scene(true));
   const panel = view.getByRole('complementary'); const seam = drawerSeamAround(panel)!;
   pause(panel).currentTime = 80; pause(seam).currentTime = 80;
   const input = view.getByRole('textbox');
@@ -58,7 +62,9 @@ it('gives each paired paint its own layout frame outside the panel overflow', as
 it('lets trusted pointer and keyboard input reach the page rather than retained panel or seam controls', async () => {
   await page.viewport(1280, 900);
   const panelAction = vi.fn(); const seamAction = vi.fn(); const pageAction = vi.fn();
-  const view = render(<Drawer open title="Input" onClose={() => {}}><input aria-label="Held input" defaultValue="retained" /><button type="button" onClick={panelAction}>Retained action</button></Drawer>);
+  const scene = (open: boolean) => <Drawer open={open} title="Input" onClose={() => {}}><input aria-label="Held input" defaultValue="retained" /><button type="button" onClick={panelAction}>Retained action</button></Drawer>;
+  const view = render(scene(false));
+  view.rerender(scene(true));
   const panel = view.getByRole('complementary'); const seam = drawerSeamAround(panel)!;
   const seamButton = seam.appendChild(document.createElement('button'));
   seamButton.textContent = 'Seam action'; seamButton.addEventListener('click', seamAction);
@@ -79,7 +85,9 @@ it('lets trusted pointer and keyboard input reach the page rather than retained 
 
 it('observes primary and peer layout resizing through the existing paint observers without a global event', async () => {
   await page.viewport(1280, 900);
-  const view = render(<Drawer open title="Resize" onClose={() => {}}>body</Drawer>);
+  const scene = (open: boolean) => <Drawer open={open} title="Resize" onClose={() => {}}>body</Drawer>;
+  const view = render(scene(false));
+  view.rerender(scene(true));
   const panel = view.getByRole('complementary'); const seam = drawerSeamAround(panel)!;
   const nodes = [panel, seam];
   for (const changed of nodes) {
@@ -101,7 +109,9 @@ it('observes primary and peer layout resizing through the existing paint observe
 it.each(['paused0', 'zero-rate0', 'paused80'] as const)('applies the real Drawer exit boundary at %s', async mode => {
   await page.viewport(1280, 900);
   const content = <input aria-label="Boundary draft" />;
-  const view = render(<Drawer open title="Boundary" onClose={() => {}}>{content}</Drawer>);
+  const scene = (open: boolean) => <Drawer open={open} title="Boundary" onClose={() => {}}>{content}</Drawer>;
+  const view = render(scene(false));
+  view.rerender(scene(true));
   const panel = view.getByRole('complementary'); const seam = drawerSeamAround(panel)!;
   const frames = [panel.parentElement!, seam.parentElement!];
   const entering = [panel, seam].map(node => node.getAnimations()[0]);

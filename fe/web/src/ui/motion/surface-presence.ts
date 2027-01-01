@@ -5,6 +5,7 @@ import { assertAxisAligned, frameCenter, surfaceKeyframe, rebaseSurface, validat
   type BindingView, type SurfaceBinding, type LiftSample, type Point, type SurfaceFrame, type SurfaceGeometry, type SurfaceMap, type SurfaceParts } from './geometry.ts';
 
 export type SurfacePresenceInput = Readonly<{
+  initialSettled?: boolean;
   open: boolean; present: boolean;
   enabled: boolean; onExited: () => void;
   onVisualChange?: () => void;
@@ -26,6 +27,13 @@ type Binding = {
   snapshot: Snapshot; sample: SurfaceSample; target: number | null;
   playback: ReturnType<typeof createPlaybackTarget<SurfaceState>>;
 };
+// ResizeObserver misses position-only changes. Avoid walking ancestors when the box is unchanged.
+function moved({ element, frame }: BoundPart) {
+  const rect = element.getBoundingClientRect();
+  const { x, y, scaleX, scaleY } = frame.viewportFromLocal;
+  return rect.left !== x || rect.top !== y
+    || rect.width !== frame.size.width * scaleX || rect.height !== frame.size.height * scaleY;
+}
 function sameSnapshot(a: Snapshot, b: Snapshot) {
   return a.map.kind === b.map.kind
     && (a.map.kind !== 'edge-reveal' || b.map.kind === 'edge-reveal' && a.map.center.x === b.map.center.x && a.map.center.y === b.map.center.y)
@@ -81,6 +89,7 @@ function playSurface(elements: readonly HTMLElement[], snapshot: Snapshot, from:
 
 /** Paint retention only: never owns selection, navigation, focus or business disposal. */
 export function useSurfacePresence(input: SurfacePresenceInput): SurfaceBinding {
+  const initialOpen = useRef(input.initialSettled && input.open);
   const visualChange = useEffectEvent(() => { input.onVisualChange?.(); });
   const latestParts = useRef(input.parts);
   const measurementView = useRef<BindingView>({ kind: 'unavailable', lifetime: {}, revision: 0 });
@@ -135,6 +144,7 @@ export function useSurfacePresence(input: SurfacePresenceInput): SurfaceBinding 
     latestParts.current = parts;
     let ready = false;
     try {
+    if (!open) initialOpen.current = false;
     if (!present) {
       cancel(); binding.current = null; source.current = null; return;
     }
@@ -201,7 +211,7 @@ export function useSurfacePresence(input: SurfacePresenceInput): SurfaceBinding 
       }
       if (!changed && owned.target === target) return;
       // Revoke the entire old group's authority before mapping or acquiring effects.
-      const sampled = owned === null ? rest(0, surfaces.length) : owned.playback.sample() ?? owned.sample;
+      const sampled = owned === null ? rest(initialOpen.current ? 1 : 0, surfaces.length) : owned.playback.sample() ?? owned.sample;
       cancel(); binding.current = null;
       const from = owned === null ? sampled : transfer(sampled, owned.snapshot, next);
       const current: Binding = { snapshot: next, target, sample: from, playback: createPlaybackTarget<SurfaceState>() };
@@ -221,10 +231,23 @@ export function useSurfacePresence(input: SurfacePresenceInput): SurfaceBinding 
     measurementView.current = { kind: 'unavailable', lifetime: {}, revision: 0 };
     return () => { measurementView.current = { kind: 'unavailable', lifetime: {}, revision: 0 }; };
   }, []);
-  // A layout owner may change its final frame during any committed render.
-  useLayoutEffect(() => { update(); });
+  // Live or suspended clocks must notice a frame becoming unavailable or returning.
+  // A settled surface needs only node and geometry checks between observer events.
+  const { open, present, enabled, geometry } = input;
+  const origin = geometry.origin;
+  const anchor = origin.kind === 'anchor' ? origin.anchor.ref : null;
+  const edge = origin.kind === 'paired-edge' ? origin.edge : null;
+  const changed = useRef(false);
+  useLayoutEffect(() => { changed.current = true; }, [open, present, enabled, geometry.kind, origin.kind, anchor, edge]);
   const observing = useRef<{ nodes: readonly (HTMLElement | null)[]; dispose: () => void } | null>(null);
   useLayoutEffect(() => {
+    latestParts.current = input.parts;
+    const owned = binding.current;
+    if (changed.current || (input.present && (owned === null || owned.target === null || owned.playback.moving()
+      || owned.snapshot.parts[0].element !== primaryRef.current
+      || owned.snapshot.parts[1]?.element !== peerRef?.current
+      || owned.snapshot.parts.some(moved)))) update();
+    changed.current = false;
     const nodes = input.present ? [primaryRef.current, peerRef?.current ?? null, source.current?.element ?? null] : [];
     if (observing.current !== null && observing.current.nodes.length === nodes.length
       && observing.current.nodes.every((node, index) => node === nodes[index])) return;

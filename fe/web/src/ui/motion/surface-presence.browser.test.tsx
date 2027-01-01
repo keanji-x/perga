@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { commands } from 'vitest/browser';
 import { StrictMode, useRef, type RefObject } from 'react';
@@ -56,6 +56,25 @@ async function geometryEvent(read?: ReturnType<typeof part>['readFrame']) {
 afterEach(async () => {
   cleanup(); document.querySelectorAll('[data-surface-fixture]').forEach(node => node.remove());
   vi.restoreAllMocks(); await commands.emulateReducedMotion(false);
+});
+
+it('leaves settled geometry alone on unrelated commits', () => {
+  const { primary, props } = fixture();
+  const view = render(<Probe {...props} initialSettled />);
+  expect(primary.readFrame).toHaveBeenCalledOnce();
+  view.rerender(<Probe {...props} initialSettled onExited={() => {}} />);
+  expect(primary.readFrame).toHaveBeenCalledOnce();
+});
+
+it('updates the binding when a settled surface moves without resizing', () => {
+  const { primary, props } = fixture();
+  const view = renderHook(() => useSurfacePresence({ ...props, initialSettled: true }));
+  primary.layout.style.left = '320px';
+  primary.layout.style.top = '140px';
+  view.rerender();
+  expect(view.result.current.readBinding()).toMatchObject({
+    kind: 'ready', parts: [{ frame: { viewportFromLocal: { x: 320, y: 140 } } }],
+  });
 });
 
 it('maps a common viewport source into fractional portal parts on one explicit native clock', async () => {
