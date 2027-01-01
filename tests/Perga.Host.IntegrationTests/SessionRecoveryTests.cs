@@ -108,8 +108,13 @@ public sealed class SessionRecoveryTests
                 Assert.Equal("unknown", page.State);
                 Assert.False(page.UnknownDetail?.CanReconnect);
                 Assert.Equal("Original thread not found", page.UnknownDetail?.LastError);
-                var store = host.Services.GetRequiredService<ITrackStore>();
-                await store.UpsertSessionAsync(page.Session with { NativeThreadId = null, ReconnectInvalidated = false }, null, default);
+            }
+            // Simulate a missing binding on disk. Same-epoch session updates preserve an existing ID.
+            await using (var db = new SqliteConnection($"Data Source={Path.Combine(dir.FullName, "perga.db")};Pooling=False"))
+            {
+                await db.OpenAsync();
+                Assert.Equal(1, await db.ExecuteAsync(
+                    "UPDATE agent_sessions SET native_thread_id = NULL, reconnect_invalidated = 0 WHERE id = @Id;", new { Id = id }));
             }
             await using (var host = new PergaHostTestCluster(dir.FullName))
             {

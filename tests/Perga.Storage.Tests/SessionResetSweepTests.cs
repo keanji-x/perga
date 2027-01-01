@@ -34,13 +34,13 @@ public sealed class SessionResetSweepTests
         var boundary = new SessionItemDto(0, lead.Id, null, "epoch_boundary", StorageTestHarness.Json("""{"epoch":1}"""), 9999);
         var evt = StorageTestHarness.CreateEvent("session.updated", track.Id, track.AreaId);
         await db.ExecuteAsync("CREATE TRIGGER reject_reset BEFORE INSERT ON session_items WHEN NEW.kind='epoch_boundary' BEGIN SELECT RAISE(ABORT,'reset failure'); END;");
-        await Assert.ThrowsAsync<SqliteException>(() => h.Store.CompleteSessionResumeAsync(reset, null, evt, lead.Epoch, default, boundary));
+        await Assert.ThrowsAsync<SqliteException>(() => h.Store.CompleteSessionResumeAsync(reset, null, evt, lead.Epoch, default, advanceEpoch: true, boundary));
         Assert.Equal(lead.Epoch, await db.ExecuteScalarAsync<int>("SELECT epoch FROM agent_sessions WHERE id=@Id", new { lead.Id }));
         Assert.Equal(3, await db.ExecuteScalarAsync<int>("SELECT count(*) FROM session_messages WHERE delivery IN ('queued','dispatching','unknown')"));
         Assert.Equal(4, (await h.Store.TrackWakes.ListAsync(track.Id, default)).Count(w => w.State is "pending" or "delivering"));
         Assert.Empty(await h.Store.ListSessionItemsAsync(lead.Id));
         await db.ExecuteAsync("DROP TRIGGER reject_reset;");
-        await h.Store.CompleteSessionResumeAsync(reset, null, evt, lead.Epoch, default, boundary);
+        await h.Store.CompleteSessionResumeAsync(reset, null, evt, lead.Epoch, default, advanceEpoch: true, boundary);
         var rows = (await db.QueryAsync<(string Delivery, long? Resolved)>("SELECT delivery,resolved_at_ms FROM session_messages WHERE id!='msg_withdrawn'")).ToArray();
         Assert.All(rows, row => Assert.Equal(("interrupted", (long?)9999), row));
         Assert.Equal("withdrawn", await db.ExecuteScalarAsync<string>("SELECT delivery FROM session_messages WHERE id='msg_withdrawn'"));
@@ -54,7 +54,7 @@ public sealed class SessionResetSweepTests
         Assert.All(items.Take(5), i => { Assert.Null(i.TurnId); Assert.True(i.Payload.GetProperty("archived").GetBoolean()); Assert.Equal("interrupted", i.Payload.GetProperty("status").GetString()); });
         Assert.Equal(new[] { "queued", "dispatching", "unknown" }.Select(s => originalText + s), items.Where(i => i.Kind == "user").Select(i => i.Payload.GetProperty("content").GetString()));
         Assert.Contains(items, i => i.Kind == "system" && i.Payload.GetProperty("content").GetString()!.Contains("critical text"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Store.CompleteSessionResumeAsync(reset, null, evt, lead.Epoch, default, boundary));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Store.CompleteSessionResumeAsync(reset, null, evt, lead.Epoch, default, advanceEpoch: true, boundary));
         Assert.Equal(items.Count, (await h.Store.ListSessionItemsAsync(lead.Id)).Count);
         Assert.Empty(await db.QueryAsync("PRAGMA foreign_key_check;"));
     }

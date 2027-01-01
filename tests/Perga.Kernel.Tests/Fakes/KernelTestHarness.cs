@@ -1005,7 +1005,8 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
 
     public Action<AgentSessionDto>? OnBeforeUpsertSession { get; set; }
 
-    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct)
+    public Task<AgentSessionDto> UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct,
+        bool invalidateForkAnchors = false, bool rollbackStartsEmpty = true)
     {
         OnBeforeUpsertSession?.Invoke(session);
         lock (_gate)
@@ -1016,7 +1017,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
                 AppendEventLocked(evt);
             }
 
-            return Task.CompletedTask;
+            return Task.FromResult(session);
         }
     }
 
@@ -1048,12 +1049,17 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
+    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
+        throw new NotSupportedException();
+
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null)
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, bool advanceEpoch, SessionItemDto? boundary = null, Action? beforeWrite = null)
     {
         lock (_gate)
         {
-            if (_sessions[session.Id].Epoch != expectedEpoch)
+            beforeWrite?.Invoke();
+            if (_sessions[session.Id].Epoch != expectedEpoch || session.Epoch != expectedEpoch + (advanceEpoch ? 1 : 0))
                 throw new InvalidOperationException("Session epoch changed during recovery.");
             if (boundary is not null) AppendSessionItemsAsync(session.Id, [boundary], ct).GetAwaiter().GetResult();
             if (unresolved is not null) return ResolveAsync(unresolved, session, sessionEvent, ct);
@@ -1081,7 +1087,7 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct)
+        CancellationToken ct, bool invalidateForkAnchors = false, bool rollbackStartsEmpty = false)
     {
         _ = await RecordTurnAndItemsWithIdsAsync(turn, newItems, updatedSession, ct);
     }

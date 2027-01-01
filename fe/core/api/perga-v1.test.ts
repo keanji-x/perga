@@ -8,7 +8,7 @@ import { bootstrapOperation,whoamiOperation } from './auth.js';
 import openapi from './generated/openapi.json';
 import type { AgentRuntimeStatusDto, TrackDto as WireTrackDto } from './generated/wire.js';
 import hostPayloads from './fixtures/unified-host-payloads.json';
-import { taskDtoSchema } from './perga-v1.js';
+import { sessionTurnDtoSchema, taskDtoSchema } from './perga-v1.js';
 
 import {
 areaFoldersOperation,
@@ -53,6 +53,20 @@ trackActivitiesFromOverlays,trackActivityFromSnapshot,trackDetailOperation,track
 } from '../domain/track.js';
 
 describe('Perga /api/v1 protocol contracts', () => {
+  it.each([true, false])('reduces turn.completed with rollback fields present=%s', current => {
+    const payload = { id: 't', sessionId: 's', status: 'completed', startedAtMs: 1,
+      ...(current ? { hasForkAnchor: true, supersededByEpoch: null } : {}) };
+    const result = decodeEventFrame({ kind: 'turn.completed', eventId: 8, trackId: 'track', payload, createdAtMs: 2 });
+    if (result.status !== 'ready') throw new Error(result.error.message);
+    expect(result.frame).toMatchObject({ type: 'event', event: { ev: 'turn.completed', data: { turn: { hasForkAnchor: current, supersededByEpoch: null } } } });
+    expect(reduceEventFrame(initialEventState(1), result.frame).effects).toContainEqual(expect.objectContaining({ type: 'invalidate' }));
+  });
+  it('requires rollback fields even when unavailable', () => {
+    const turn = { id: 't', sessionId: 's', status: 'completed', startedAtMs: 1 };
+    expect(sessionTurnDtoSchema.safeParse({ ...turn, supersededByEpoch: null }).success).toBe(false);
+    expect(sessionTurnDtoSchema.safeParse({ ...turn, hasForkAnchor: false }).success).toBe(false);
+    expect(sessionTurnDtoSchema.safeParse({ ...turn, hasForkAnchor: false, supersededByEpoch: null }).success).toBe(true);
+  });
   it('preserves template presentation metadata without badge or metric count caps', () => {
     const header = {
       badges: Array.from({ length: 8 }, () => ({ label: 'Research', tone: 'accent' })),
