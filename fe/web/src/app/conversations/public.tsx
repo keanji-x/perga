@@ -62,6 +62,10 @@ export function useConversationSendOps(cardId: string | null) {
   return useSnapshot(useCallback((state: ConversationSnapshot) => cardId === null ? NO_SENDS : state.outboxes[cardId] ?? NO_SENDS, [cardId]), cardId !== null);
 }
 
+export function useConversationPendingUndo(cardId: string) {
+  return useSnapshot(useCallback((state: ConversationSnapshot) => state.pendingUndos[cardId], [cardId]));
+}
+
 export function useConversationEpoch(cardId: string) {
   return useSnapshot(useCallback((state: ConversationSnapshot) => state.epochs[cardId], [cardId]));
 }

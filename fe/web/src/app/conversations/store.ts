@@ -5,13 +5,13 @@ import { sessionModelCatalog } from '../../../../core/domain/worker-session.ts';
 import { sessionSteeringOutcome, pendingQueueWithCurrentHumanVersions, pendingQueueOwnsHumanEntry } from '../../../../core/domain/conversation-queue-controls.ts';
 import { useCurrentUser } from '../auth/current-user.tsx';
 import { buildConversationTranscript, conversationPendingQueue, conversationRunPhase, conversationUndoTargets, hideRolledBackTurns, nativeDisplayRows } from '../../../../core/domain/conversation-display.ts';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { normalizeWireAgentProvider } from '../../../../core/api/schemas.ts';
 import { COMPACT_FAILURES, COMPACT_TEXT, type PlannerQueueWriteOutcome } from '../../../../core/domain/conversation-commands.ts';
-import { FOLLOW_INSTALLATION_DEFAULT, isConversationMessage, isOptimisticConversationTurn, isUserConversationTurn, kernelQueuesInput, type PendingQueueEntry } from '../../../../core/domain/conversation.ts';
+import { FOLLOW_INSTALLATION_DEFAULT, isConversationMessage, isOptimisticConversationTurn, isUserConversationTurn, kernelQueuesInput, mergeTranscript, type PendingQueueEntry } from '../../../../core/domain/conversation.ts';
 import { MODEL_CHANGE_TEXT, PLANNER_MODEL_FAILURES } from '../../../../core/domain/conversation-models.ts';
 import { describeConversation, pendingConversationIds, withRememberedConversation, type ConversationFacts } from '../../../../core/domain/conversation-summary.ts';
 import { mergeObservedTurns, patchHistoryTurns, useTranscriptReads, useTranscriptHistory, type History } from './history.ts';
@@ -24,7 +24,7 @@ import { conversationHistoryQueryOptions, plannerRunQueryOptions } from '../prov
 import { modelCatalogQueryOptions } from '../providers/model-queries.ts';
 import { usePlannerMutations } from '../providers/planner-mutations.ts';
 import { useState } from '../../ui/state/public.ts';
-import { useConversationAcceptedTurn, useConversationCommands, useConversationEpoch, useConversationQueueWriteOut, useConversationRememberedTurns, useRememberedBoundary, useRememberedConversations } from './public.tsx';
+import { useConversationAcceptedTurn, useConversationCommands, useConversationEpoch, useConversationPendingUndo, useConversationQueueWriteOut, useConversationRememberedTurns, useRememberedBoundary, useRememberedConversations } from './public.tsx';
 import { NO_TURNS } from './registry-owner.ts';
 import { useConversationStop } from './stop.ts';
 import { useLiveReplies } from './live-replies.ts';
@@ -110,6 +110,13 @@ export function useConversationStore(
   // Either read or a recovery ACK can be the first observation of a new epoch.
   const epoch = run.data?.session.epoch ?? minimumEpoch;
   const historyKnown = historyPage !== undefined && (historyPage.epoch ?? epoch) === epoch;
+  const pendingUndo = useConversationPendingUndo(cardId);
+  const undoInFlight = pendingUndo !== undefined && pendingUndo.resolvedEpoch === undefined;
+  const undoObserved = historyKnown && pendingUndo?.resolvedEpoch !== undefined && epoch >= pendingUndo.resolvedEpoch;
+  const activeHideThrough = undoObserved ? undefined : pendingUndo?.throughTurnIndex;
+  useEffect(() => {
+    if (undoObserved) registry.clearPendingUndo(cardId, pendingUndo.resolvedEpoch);
+  }, [cardId, registry, pendingUndo, undoObserved]);
   const displayItems = useMemo(() => historyKnown ? history.loadedRows : [], [historyKnown, history.loadedRows]);
   const sessionTurns = useMemo(
     () => mergeObservedTurns(historyKnown ? history.loadedTurns : null, run.data?.turns,
@@ -128,7 +135,18 @@ export function useConversationStore(
     [displayItems, rememberedEntries, viewerId, viewerIsOwner]);
   const { items, boundary } = useMemo(() => nativeDisplayRows(displayItems, historyEntries, rememberedBoundary),
     [displayItems, historyEntries, rememberedBoundary]);
-  const visibleEntries = useMemo(() => hideRolledBackTurns(historyEntries, sessionTurns), [historyEntries, sessionTurns]);
+  const visibleHistory = useCallback((through?: number) => ({
+    entries: hideRolledBackTurns(historyEntries, sessionTurns, through),
+    lastTurn: through === undefined ? run.data?.lastTurn ?? null
+      : sessionTurns.reduce<ConversationStore['lastTurn']>((last, turn) =>
+        turn.supersededByEpoch == null && turn.turnIndex <= through && (last === null || turn.turnIndex > last.turnIndex)
+          ? turn : last, null),
+  }), [historyEntries, sessionTurns, run.data?.lastTurn]);
+  const { entries: visibleEntries, lastTurn: visibleLastTurn } = useMemo(
+    () => visibleHistory(activeHideThrough), [visibleHistory, activeHideThrough]);
+  // The recovery ACK observes the epoch just before the Undo promise settles.
+  const reloadingPrefix = !historyKnown && pendingUndo !== undefined
+    && epoch === (pendingUndo.resolvedEpoch ?? pendingUndo.expectedEpoch + 1) ? pendingUndo.prefix : undefined;
   const serverTurns = useMemo(() => visibleEntries.filter(isConversationMessage), [visibleEntries]);
   const servedQueue = useMemo(() => run.data === undefined ? EMPTY_PENDING_QUEUE : conversationPendingQueue(run.data), [run.data]);
   const phase = run.data === undefined ? null : conversationRunPhase(run.data);
@@ -177,7 +195,15 @@ export function useConversationStore(
       .filter(entry => !isUserConversationTurn(entry) || entry.queueEntryId == null || !pendingQueueIds.has(entry.queueEntryId)
         || (entry.inputSource?.entryRev != null && entry.inputSource.entryRev !== pendingQueueIds.get(entry.queueEntryId)));
   }, [visibleEntries, pendingQueueIds, rememberedEntries]);
-  useEffect(() => { setActionError(null); }, [cardId]);
+  const failRecovery = useCallback((error: unknown) => {
+    if (shownCardId.current === cardId) setActionError({ cardId,
+      message: error instanceof Error ? error.message : 'Recovery failed. Please try again.' });
+  }, [cardId]);
+  useEffect(() => {
+    setActionError(null);
+    // On mount or switch, observe an Undo started by the previous pane.
+    void registry.undoWriteOf(cardId)?.catch(failRecovery);
+  }, [cardId, registry, failRecovery]);
   /* The running turn's streamed replies: drawn at the tail, never remembered, never counted. */
   const liveReplies = useLiveReplies({
     transport, unauthorized, cardId, epoch, enabled: scope !== null && run.data !== undefined, phase,
@@ -211,13 +237,17 @@ export function useConversationStore(
   const canQueueWhileRunning = phase === 'turn_running' && working && runReadError === null;
   const steeringTarget = run.data?.activeTurn?.status === 'running' ? run.data.activeTurn.id : null;
   const outbox = useConversationOutbox({
-    cardId, send: mutations.send, serverEntries, liveReplies, pendingQueue,
+    cardId, send: mutations.send, serverEntries, pendingQueue,
+    // Old tail previews can lack a turn ID. Never mask a replacement stream while history catches up.
+    liveReplies: pendingUndo?.expectedEpoch === epoch ? NO_TURNS : liveReplies,
     stalled: false, target: run.data == null ? undefined : { epoch: run.data.session.epoch, queue: canQueueWhileRunning }, queuesInput: kernelQueuesInput(phase), queueIfBusy: canQueueWhileRunning,
     pressed: () => { setActionError(null); stop.clearFeedback(); },
   });
   const { view, accountQueueDisplay, unresolved } = outbox;
   const presentation = useMemo(() => presentPendingMessages(view.transcript, pendingQueue, unresolved),
     [view.transcript, pendingQueue, unresolved]);
+  const displayTranscript = useMemo(() => reloadingPrefix === undefined ? presentation.transcript
+    : mergeTranscript(reloadingPrefix.entries, presentation.transcript), [reloadingPrefix, presentation.transcript]);
   const queueDisplayAccounting = useMemo(() => accountQueueDisplay(presentation.transcript, []),
     [accountQueueDisplay, presentation.transcript]);
   /* What the reader is looking at, and what the tab may remember: a message is the conversation's only once the
@@ -246,12 +276,12 @@ export function useConversationStore(
     [serverTurns, facts],
   );
   useEffect(() => {
-    if (durableConversation === null || !historyKnown) return;
+    if (durableConversation === null || !historyKnown || activeHideThrough !== undefined) return;
     /* Server rows enter the registry only under the Track that supplied them. */
     if (durableConversation.trackId !== rememberOn) return;
     /* What the reads showed; the registry adds this conversation's confirmed sends back from its outbox. */
     remember(durableConversation, serverEntries, boundary ?? null);
-  }, [serverEntries, durableConversation, remember, rememberOn, historyKnown, boundary]);
+  }, [serverEntries, durableConversation, remember, rememberOn, historyKnown, boundary, activeHideThrough]);
   useEffect(() => {
     /* A `'rows'` route remembers every row it lists; `rememberOn` is compared against
          each row so another Track's row cannot write into this scope. */
@@ -304,7 +334,9 @@ export function useConversationStore(
   const sendBlocked = !historyKnown || sessionState === null || sessionBlocksComposer || view.blocked;
   const composerBlocked = sessionBlocksComposer || view.sending || view.failed?.delivery === 'unknown';
   const compacting = compactPending.has(cardId) || phase === 'compacting';
-  const undoRun = !sendBlocked && !compacting && run.data !== undefined && historyPage?.epoch === run.data.session.epoch
+  const configurationDisabled = run.data === undefined || undoInFlight || recoveryHoldsSend
+    || (readonlyReason !== null && readonlyReason !== 'waiting_task');
+  const undoRun = !undoInFlight && !sendBlocked && !compacting && run.data !== undefined && historyPage?.epoch === run.data.session.epoch
     && historyPage.provider === run.data.session.provider
     && (historyPage.rollbackFloorTurnIndex === undefined || historyPage.rollbackFloorTurnIndex === capabilities?.rollbackFloorTurnIndex)
     && (historyPage.rollbackStartsEmpty === undefined || historyPage.rollbackStartsEmpty === capabilities?.rollbackStartsEmpty)
@@ -329,33 +361,41 @@ export function useConversationStore(
     canReopen: run.data?.canReopen ?? false,
     taskId: run.data?.taskBinding?.task.id ?? null,
     workerPaused: run.data?.workerPaused ?? false,
-    lastTurn: run.data?.lastTurn ?? null,
+    lastTurn: reloadingPrefix === undefined ? visibleLastTurn : reloadingPrefix.lastTurn,
     sessionTurns,
     unknownDetail: run.data?.unknownDetail ?? null,
-    recovering: recoveryPending.has(cardId) || run.data?.unknownDetail?.recovering === true,
+    recovering: undoInFlight || recoveryPending.has(cardId) || run.data?.unknownDetail?.recovering === true,
     dismissActionError: () => { setActionError(null); stop.clearFeedback(); },
     undoTargets,
     recover: (mode, onSuccess) => {
       const detail = run.data?.unknownDetail;
-      if (readonlyReason !== null || recoveryLeases.current.has(cardId) || detail?.recovering === true
+      if (readonlyReason !== null || registry.undoWriteOf(cardId) !== undefined || recoveryLeases.current.has(cardId) || detail?.recovering === true
         || (typeof mode !== 'string' && (!undoRun || compactLeases.current.has(cardId) || mode.expectedEpoch !== undoRun.session.epoch))
         || (mode === 'reconnect' ? sessionState !== 'unknown' || !detail?.canReconnect
           : sessionState !== 'idle' && !(sessionState === 'unknown' && detail?.canResetContext))) return;
       const id = cardId;
+      if (typeof mode !== 'string') {
+        const target = sessionTurns.find(turn => turn.id === mode.turnId);
+        if (target === undefined) return;
+        const through = mode.action === 'rollback' ? target.turnIndex : target.turnIndex - 1;
+        const prefix = visibleHistory(through);
+        registry.invalidateSends(id);
+        setActionError(null);
+        void registry.holdUndoWrite(id, through, mode.expectedEpoch, mutations.recover(mode), prefix).catch(failRecovery);
+        onSuccess?.();
+        return;
+      }
       if (mode !== 'reconnect') registry.invalidateSends(id);
       recoveryLeases.current.add(id);
       setRecoveryPending(current => new Set([...current, id]));
       setActionError(null);
-      void mutations.recover(mode).then(() => onSuccess?.()).catch((error: unknown) => {
-        if (shownCardId.current === id) setActionError({ cardId: id,
-          message: error instanceof Error ? error.message : 'Recovery failed. Please try again.' });
-      }).finally(() => {
+      void mutations.recover(mode).then(() => onSuccess?.()).catch(failRecovery).finally(() => {
         recoveryLeases.current.delete(id);
         setRecoveryPending(current => new Set([...current].filter(value => value !== id)));
       });
     },
     conversations,
-    turns: conversation === null ? NO_TURNS : presentation.transcript,
+    turns: conversation === null ? NO_TURNS : displayTranscript,
     canQueueWhileRunning,
     pending: pendingConversationIds(conversation, working, view.sending),
     working,
@@ -389,12 +429,12 @@ export function useConversationStore(
       if (sendBlocked) return null;
       return outbox.send(id, content, attachments, fromComposer, key);
     },
-    manualCompactSupported: sessionState === 'idle' && readonlyReason === null && capabilities?.supportsCompact === true,
+    manualCompactSupported: !undoInFlight && sessionState === 'idle' && readonlyReason === null && capabilities?.supportsCompact === true,
     contextUsage,
     attachmentsSupported: run.data?.attachmentsSupported === true,
     compacting,
     compact: () => {
-      if (!capabilities?.supportsCompact || sessionState !== 'idle' || readonlyReason !== null || compactLeases.current.has(cardId) || cardId === '') return;
+      if (registry.undoWriteOf(cardId) !== undefined || !capabilities?.supportsCompact || sessionState !== 'idle' || readonlyReason !== null || compactLeases.current.has(cardId) || cardId === '') return;
       const compactFor = cardId;
       compactLeases.current.add(compactFor);
       setCompactPending((current) => new Set([...current, compactFor]));
@@ -420,9 +460,9 @@ export function useConversationStore(
     model,
     modelCatalog: sessionCatalog ?? modelCatalog.data ?? null,
     modelDefaultAvailable: true,
-    modelChangeDisabled: run.data === undefined || recoveryHoldsSend || (readonlyReason !== null && readonlyReason !== 'waiting_task'),
+    modelChangeDisabled: configurationDisabled,
     setModel: (selection, nextProvider) => {
-      if (recoveryHoldsSend) return;
+      if (recoveryHoldsSend || registry.undoWriteOf(cardId) !== undefined) return;
       const setFor = cardId;
       setActionError(null);
       /* Dropped when it settles while another conversation is shown: kept, it would show for one commit on the way back (#2068). */
@@ -444,8 +484,9 @@ export function useConversationStore(
     permissionMode: run.data?.session.permissionMode ?? null,
     permissionOptions: capabilities?.permissionModes.length ? capabilities.permissionModes
       : run.data?.permissionModes?.length ? run.data.permissionModes : null,
-    permissionChangeDisabled: run.data === undefined || recoveryHoldsSend || (readonlyReason !== null && readonlyReason !== 'waiting_task'),
+    permissionChangeDisabled: configurationDisabled,
     setPermissionMode: async (mode) => {
+      if (registry.undoWriteOf(cardId) !== undefined) return;
       const setFor = cardId;
       setActionError(null);
       try { await mutations.setPermissionMode(mode); }

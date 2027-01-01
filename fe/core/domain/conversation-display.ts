@@ -395,8 +395,10 @@ export function conversationUndoTargets(run: ConversationRun | undefined, turns:
 }
 
 /** Hide superseded turns before grouping so navigation and actions use only visible entries. */
-export function hideRolledBackTurns(entries: readonly TranscriptEntry[], turns: readonly SessionTurnDto[] | null | undefined): readonly TranscriptEntry[] {
-  const hidden = new Set(turns?.filter(turn => turn.supersededByEpoch != null).map(turn => turn.id));
+export function hideRolledBackTurns(entries: readonly TranscriptEntry[], turns: readonly SessionTurnDto[] | null | undefined,
+  throughTurnIndex?: number): readonly TranscriptEntry[] {
+  const hidden = new Set(turns?.filter(turn => turn.supersededByEpoch != null
+    || (throughTurnIndex !== undefined && turn.turnIndex > throughTurnIndex)).map(turn => turn.id));
   if (hidden.size === 0) return entries;
   return entries.filter(entry => {
     const turnId = entry.author === 'turn' ? entry.turnId : entry.nativeTurn?.turnId ?? entry.sessionTurnId;
