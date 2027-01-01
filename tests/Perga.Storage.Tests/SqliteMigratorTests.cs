@@ -166,6 +166,7 @@ public sealed class SqliteMigratorTests
             Assert.Equal("0038_track_mounts.sql", migrator.Migrations[37].Name);
             Assert.Equal("0039_track_mount_source.sql", migrator.Migrations[38].Name);
             Assert.Equal("0040_session_rollback.sql", migrator.Migrations[39].Name);
+            Assert.Equal("0041_session_rollback_v2.sql", migrator.Migrations[40].Name);
             await migrator.MigrateAsync(dbPath);
 
             // Idempotent re-run on already-initialized v1 database must not create a spurious backup.

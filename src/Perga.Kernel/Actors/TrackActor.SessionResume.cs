@@ -173,7 +173,8 @@ public sealed partial class TrackActor
                             JsonHelpers.ToElement(new { epoch = updated.Epoch, reason = "reset_context" }), now) : null;
                         await _eventHub.EnsureInitializedFromStoreAsync(_store, CancellationToken.None).ConfigureAwait(false);
                         var evt = SessionUpdatedEvent(updated);
-                        await _store.CompleteSessionResumeAsync(updated, unknown, evt, opEpoch, CancellationToken.None, boundary).ConfigureAwait(false);
+                        await _store.CompleteSessionResumeAsync(updated, unknown, evt, opEpoch, CancellationToken.None,
+                            advanceEpoch: boundary is not null, boundary).ConfigureAwait(false);
                         _sessions[sessionId] = updated;
                         success = true;
                         if (mode == "reset_context")

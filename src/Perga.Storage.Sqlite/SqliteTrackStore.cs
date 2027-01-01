@@ -287,9 +287,13 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     public Task<bool> DeleteExecutionTargetAsync(string targetId, CancellationToken ct = default) =>
         _executionTargetsRepository.DeleteExecutionTargetAsync(targetId, ct);
 
+    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
+        _sessionResumeRepository.CompleteSessionRollbackAsync(session, throughTurnIndex, sessionEvent, expectedEpoch, ct, beforeWrite);
+
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
-        _sessionResumeRepository.CompleteSessionResumeAsync(session, unresolved, sessionEvent, expectedEpoch, ct, boundary);
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, bool advanceEpoch, SessionItemDto? boundary = null, Action? beforeWrite = null) =>
+        _sessionResumeRepository.CompleteSessionResumeAsync(session, unresolved, sessionEvent, expectedEpoch, ct, advanceEpoch, boundary, beforeWrite);
 
     public Task<IReadOnlyList<AreaDto>> ListAreasAsync(CancellationToken ct, bool includeSystem = false) =>
         _areaRepository.ListAreasAsync(ct, includeSystem);
@@ -420,8 +424,9 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         string? wakeCoalesceKey = null, TrackDataWrite? dataWrite = null) =>
         _taskRepository.SettleTaskAsync(task, evt, ct, interruptOwnedSessionId, wakePrompt, suppressDefaultWake, wakeCoalesceKey, dataWrite);
 
-    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct) =>
-        _sessionRepository.UpsertSessionAsync(session, evt, ct);
+    public Task<AgentSessionDto> UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct,
+        bool invalidateForkAnchors = false, bool rollbackStartsEmpty = true) =>
+        _sessionRepository.UpsertSessionAsync(session, evt, ct, invalidateForkAnchors, rollbackStartsEmpty);
 
     public Task<string?> FindTrackIdBySessionAsync(string sessionId, CancellationToken ct) =>
         _sessionRepository.FindTrackIdBySessionAsync(sessionId, ct);
@@ -430,8 +435,8 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct) =>
-        _sessionRepository.RecordTurnAndItemsAsync(turn, newItems, updatedSession, ct);
+        CancellationToken ct, bool invalidateForkAnchors = false, bool rollbackStartsEmpty = false) =>
+        _sessionRepository.RecordTurnAndItemsAsync(turn, newItems, updatedSession, ct, invalidateForkAnchors, rollbackStartsEmpty);
 
     public Task<(SessionTurnDto Turn, IReadOnlyList<long> ItemIds)> RecordTurnAndItemsWithIdsAsync(
         SessionTurnDto turn,

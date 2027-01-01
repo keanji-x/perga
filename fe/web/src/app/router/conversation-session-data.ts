@@ -8,7 +8,7 @@ export function sessionItem(sessionId: string, id: number, text: string, kind = 
 }
 
 export function sessionTurn(sessionId: string, id = 'turn-1', status = 'running'): SessionTurnDto {
-  return { id, sessionId, turnIndex: 1, epoch: 1, triggerKind: 'user', status, startedAtMs: Date.now(), completedAtMs: null };
+  return { id, sessionId, turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status, startedAtMs: Date.now(), completedAtMs: null };
 }
 
 export function sessionInput(sessionId: string, inputId = 'input-2') {

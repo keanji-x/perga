@@ -214,9 +214,14 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore, ITrackMailLin
     ITrackScheduleStore? TrackSchedules => null;
     ISessionMessageStore? SessionMessages => null;
     Task<IReadOnlyList<(string TrackId, PersistedSessionInput Input)>> RecoverSessionInputsAsync(CancellationToken ct);
-    Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct);
-    Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved, EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null);
-    Task RecordTurnAndItemsAsync(SessionTurnDto turn, IReadOnlyList<SessionItemDto> newItems, AgentSessionDto? updatedSession, CancellationToken ct);
+    Task<AgentSessionDto> UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct,
+        bool invalidateForkAnchors = false, bool rollbackStartsEmpty = true);
+    Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null);
+    Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, bool advanceEpoch, SessionItemDto? boundary = null, Action? beforeWrite = null);
+    Task RecordTurnAndItemsAsync(SessionTurnDto turn, IReadOnlyList<SessionItemDto> newItems, AgentSessionDto? updatedSession,
+        CancellationToken ct, bool invalidateForkAnchors = false, bool rollbackStartsEmpty = false);
     Task<(SessionTurnDto Turn, IReadOnlyList<long> ItemIds)> RecordTurnAndItemsWithIdsAsync(
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,

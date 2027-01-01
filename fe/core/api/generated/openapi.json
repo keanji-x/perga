@@ -5241,6 +5241,9 @@
               }
             ]
           },
+          "hasForkAnchor": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -5260,6 +5263,16 @@
           },
           "status": {
             "type": "string"
+          },
+          "supersededByEpoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "triggerKind": {
             "type": "string"
@@ -5290,11 +5303,13 @@
           "completedAtMs",
           "epoch",
           "errorText",
+          "hasForkAnchor",
           "id",
           "input",
           "sessionId",
           "startedAtMs",
           "status",
+          "supersededByEpoch",
           "triggerKind",
           "turnIndex",
           "usage",

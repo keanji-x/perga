@@ -16,7 +16,8 @@ internal sealed class SessionRepository
         _context = context;
     }
 
-    public Task UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct)
+    public Task<AgentSessionDto> UpsertSessionAsync(AgentSessionDto session, EventEnvelopeDto? evt, CancellationToken ct,
+        bool invalidateForkAnchors = false, bool rollbackStartsEmpty = true)
     {
         ArgumentNullException.ThrowIfNull(session);
         _context.EnsureInitialized();
@@ -24,7 +25,8 @@ internal sealed class SessionRepository
         return _context.Writer.EnqueueAsync(
             async (conn, tx, innerCt) =>
             {
-                await UpsertSessionInternalAsync(conn, tx, session, innerCt).ConfigureAwait(false);
+                await UpsertSessionInternalAsync(conn, tx, session, innerCt,
+                    invalidateForkAnchors: invalidateForkAnchors, rollbackStartsEmpty: rollbackStartsEmpty).ConfigureAwait(false);
                 if (session.IsLead)
                 {
                     await conn.ExecuteAsync(
@@ -39,6 +41,11 @@ internal sealed class SessionRepository
                 {
                     await EventRepository.InsertEventInternalAsync(conn, tx, evt, innerCt).ConfigureAwait(false);
                 }
+                if (!invalidateForkAnchors) return session;
+                var boundary = await conn.QuerySingleAsync<(int Floor, bool StartsEmpty)>(new CommandDefinition("""
+                    SELECT rollback_floor_turn_index, rollback_starts_empty FROM agent_sessions WHERE id = @Id;
+                    """, new { session.Id }, tx, cancellationToken: innerCt)).ConfigureAwait(false);
+                return session with { RollbackFloorTurnIndex = boundary.Floor, RollbackStartsEmpty = boundary.StartsEmpty };
             },
             ct);
     }
@@ -60,16 +67,17 @@ internal sealed class SessionRepository
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct)
+        CancellationToken ct, bool invalidateForkAnchors = false, bool rollbackStartsEmpty = false)
     {
-        _ = await RecordTurnAndItemsWithIdsAsync(turn, newItems, updatedSession, ct).ConfigureAwait(false);
+        _ = await RecordTurnAndItemsWithIdsAsync(turn, newItems, updatedSession, ct,
+            invalidateForkAnchors: invalidateForkAnchors, rollbackStartsEmpty: rollbackStartsEmpty).ConfigureAwait(false);
     }
 
     public Task<(SessionTurnDto Turn, IReadOnlyList<long> ItemIds)> RecordTurnAndItemsWithIdsAsync(
         SessionTurnDto turn,
         IReadOnlyList<SessionItemDto> newItems,
         AgentSessionDto? updatedSession,
-        CancellationToken ct = default, SessionMessage? dispatchMessage = null)
+        CancellationToken ct = default, SessionMessage? dispatchMessage = null, bool invalidateForkAnchors = false, bool rollbackStartsEmpty = false)
     {
         ArgumentNullException.ThrowIfNull(turn);
         ArgumentNullException.ThrowIfNull(newItems);
@@ -87,12 +95,12 @@ internal sealed class SessionRepository
                         INSERT INTO session_turns (
                             id, session_id, turn_index, epoch,
                             trigger_kind, input_json, status, usage_json, error_text,
-                            started_at_ms, completed_at_ms
+                            started_at_ms, completed_at_ms, fork_anchor
                         )
                         VALUES (
                             @Id, @SessionId, @TurnIndex, @Epoch,
                             @TriggerKind, @InputJson, @Status, @UsageJson, @ErrorText,
-                            @StartedAtMs, @CompletedAtMs
+                            @StartedAtMs, @CompletedAtMs, @ForkAnchor
                         )
                         ON CONFLICT(id) DO UPDATE SET
                             epoch = excluded.epoch,
@@ -101,7 +109,8 @@ internal sealed class SessionRepository
                             status = excluded.status,
                             usage_json = excluded.usage_json,
                             error_text = excluded.error_text,
-                            completed_at_ms = excluded.completed_at_ms;
+                            completed_at_ms = excluded.completed_at_ms,
+                            fork_anchor = excluded.fork_anchor;
                         """,
                         new
                         {
@@ -115,7 +124,8 @@ internal sealed class SessionRepository
                             UsageJson = usageJson,
                             turn.ErrorText,
                             turn.StartedAtMs,
-                            turn.CompletedAtMs
+                            turn.CompletedAtMs,
+                            turn.ForkAnchor
                         },
                         transaction: tx,
                         cancellationToken: innerCt)).ConfigureAwait(false);
@@ -131,7 +141,8 @@ internal sealed class SessionRepository
 
                 if (updatedSession is not null)
                 {
-                    await UpsertSessionInternalAsync(conn, tx, updatedSession, innerCt).ConfigureAwait(false);
+                    await UpsertSessionInternalAsync(conn, tx, updatedSession, innerCt,
+                        invalidateForkAnchors: invalidateForkAnchors, rollbackStartsEmpty: rollbackStartsEmpty).ConfigureAwait(false);
                 }
 
                 IReadOnlyList<long> insertedIds = [];
@@ -256,7 +267,10 @@ internal sealed class SessionRepository
                        usage_json AS UsageJson,
                        error_text AS ErrorText,
                        started_at_ms AS StartedAtMs,
-                       completed_at_ms AS CompletedAtMs
+                       completed_at_ms AS CompletedAtMs,
+                       (SELECT MIN(id) FROM session_items WHERE turn_id = session_turns.id AND kind = 'user') AS UserItemId,
+                       fork_anchor AS ForkAnchor,
+                       superseded_by_epoch AS SupersededByEpoch
                 FROM session_turns
                 WHERE session_id = @SessionId
                 ORDER BY turn_index ASC, started_at_ms ASC;
@@ -326,17 +340,54 @@ internal sealed class SessionRepository
         return (reverse ? rows.Reverse() : rows).Select(MapSessionItem).ToList();
     }
 
-    internal static Task UpsertSessionInternalAsync(
+    // Compare against the binding before either delivery or session upsert changes it.
+    internal static async Task AdvanceRollbackFloorAsync(SqliteConnection conn, SqliteTransaction tx,
+        string id, string? nativeThreadId, CancellationToken ct, int? epoch = null, string? provider = null,
+        bool invalidateForkAnchors = false, bool rollbackStartsEmpty = true)
+    {
+        var changed = await conn.ExecuteAsync(new CommandDefinition("""
+            UPDATE agent_sessions
+            SET rollback_floor_turn_index = MAX(rollback_floor_turn_index, COALESCE(
+                    (SELECT MAX(turn_index) FROM session_turns WHERE session_id = @Id), 0)),
+                rollback_starts_empty = @StartsEmpty
+            WHERE id = @Id AND (@InvalidateForkAnchors OR epoch <> @Epoch OR provider <> @Provider OR
+                (native_thread_id IS NOT NULL AND @NativeThreadId IS NOT NULL AND native_thread_id <> @NativeThreadId));
+            """, new { Id = id, NativeThreadId = nativeThreadId, Epoch = epoch, Provider = provider,
+                InvalidateForkAnchors = invalidateForkAnchors, StartsEmpty = !invalidateForkAnchors || rollbackStartsEmpty },
+            tx, cancellationToken: ct)).ConfigureAwait(false);
+        if (changed != 0)
+            await conn.ExecuteAsync(new CommandDefinition("""
+                UPDATE session_turns SET fork_anchor = NULL WHERE session_id = @Id AND fork_anchor IS NOT NULL;
+                """, new { Id = id }, tx, cancellationToken: ct)).ConfigureAwait(false);
+    }
+
+    internal static async Task UpsertSessionInternalAsync(
         SqliteConnection conn,
         SqliteTransaction tx,
         AgentSessionDto session,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? throughTurnIndex = null,
+        bool invalidateForkAnchors = false,
+        bool rollbackStartsEmpty = true)
     {
-        return conn.ExecuteAsync(
+        if (throughTurnIndex.HasValue)
+        {
+            await conn.ExecuteAsync(new CommandDefinition("""
+                UPDATE session_turns SET superseded_by_epoch = @Epoch, fork_anchor = NULL
+                WHERE session_id = @Id AND superseded_by_epoch IS NULL AND turn_index > @ThroughTurnIndex;
+                """, new { session.Id, session.Epoch, ThroughTurnIndex = throughTurnIndex }, tx, cancellationToken: ct)).ConfigureAwait(false);
+        }
+
+        // A native fork keeps the original floor and prefix anchors.
+        if (throughTurnIndex is null || session.NativeThreadId is null)
+            await AdvanceRollbackFloorAsync(conn, tx, session.Id, session.NativeThreadId, ct,
+                session.Epoch, session.Provider, invalidateForkAnchors, rollbackStartsEmpty).ConfigureAwait(false);
+
+        await conn.ExecuteAsync(
             new CommandDefinition(
                 """
                 INSERT INTO agent_sessions (
-                    id, track_id, title,
+                    id, track_id, title, rollback_floor_turn_index, rollback_starts_empty,
                     provider, model, reasoning_effort, native_thread_id, epoch, status,
                     context_used_tokens, context_window_tokens, context_usage_at_ms,
                     archived_at_ms, created_at_ms, updated_at_ms, permission_mode,
@@ -344,7 +395,7 @@ internal sealed class SessionRepository
                     parent_session_id, spawn_depth, config_version, notify_parent, system_prompt, source_session_id
                 )
                 VALUES (
-                    @Id, @TrackId, @Title,
+                    @Id, @TrackId, @Title, @RollbackFloorTurnIndex, @RollbackStartsEmpty,
                     @Provider, @Model, @ReasoningEffort, @NativeThreadId, @Epoch, @Status,
                     @ContextUsedTokens, @ContextWindowTokens, @ContextUsageAtMs,
                     @ArchivedAtMs, @CreatedAtMs, @UpdatedAtMs, @PermissionMode,
@@ -356,7 +407,10 @@ internal sealed class SessionRepository
                     provider = excluded.provider,
                     model = excluded.model,
                     reasoning_effort = excluded.reasoning_effort,
-                    native_thread_id = excluded.native_thread_id,
+                    native_thread_id = CASE
+                        WHEN agent_sessions.epoch = excluded.epoch AND agent_sessions.provider = excluded.provider
+                        THEN COALESCE(excluded.native_thread_id, agent_sessions.native_thread_id)
+                        ELSE excluded.native_thread_id END,
                     epoch = excluded.epoch,
                     status = excluded.status,
                     context_used_tokens = excluded.context_used_tokens,
@@ -378,6 +432,7 @@ internal sealed class SessionRepository
                     session.Provider,
                     session.Model,
                     session.ReasoningEffort,
+                    session.RollbackFloorTurnIndex, session.RollbackStartsEmpty,
                     session.NativeThreadId,
                     session.Epoch,
                     session.Status,
@@ -392,7 +447,7 @@ internal sealed class SessionRepository
                     session.SpawnDepth, session.ConfigVersion, session.NotifyParent, session.SystemPrompt, session.SourceSessionId
                 },
                 transaction: tx,
-                cancellationToken: ct));
+                cancellationToken: ct)).ConfigureAwait(false);
     }
 
     internal const string SessionColumns = """
@@ -403,6 +458,7 @@ internal sealed class SessionRepository
         model AS Model,
         reasoning_effort AS ReasoningEffort,
         native_thread_id AS NativeThreadId,
+        rollback_floor_turn_index AS RollbackFloorTurnIndex, rollback_starts_empty AS RollbackStartsEmpty,
         epoch AS Epoch,
         status AS Status,
         context_used_tokens AS ContextUsedTokens,
@@ -447,7 +503,8 @@ internal sealed class SessionRepository
             UnknownLastError: r.UnknownLastError, ReconnectInvalidated: r.ReconnectInvalidated,
             ParentSessionId: r.ParentSessionId, SpawnDepth: r.SpawnDepth, ConfigVersion: r.ConfigVersion,
             NotifyParent: r.NotifyParent, SystemPrompt: r.SystemPrompt, LastNotifiableTurnAtMs: r.LastNotifiableTurnAtMs,
-            SourceSessionId: r.SourceSessionId, HasItems: r.HasItems);
+            SourceSessionId: r.SourceSessionId, HasItems: r.HasItems,
+            RollbackFloorTurnIndex: r.RollbackFloorTurnIndex, RollbackStartsEmpty: r.RollbackStartsEmpty);
 
     private static SessionTurnDto MapTurn(SessionTurnRow r) =>
         new(
@@ -461,7 +518,11 @@ internal sealed class SessionRepository
             Usage: SqliteJsonUpcaster.ParseNullableElement(r.UsageJson),
             ErrorText: r.ErrorText,
             StartedAtMs: r.StartedAtMs,
-            CompletedAtMs: r.CompletedAtMs);
+            CompletedAtMs: r.CompletedAtMs,
+            UserItemId: r.UserItemId,
+            HasForkAnchor: !string.IsNullOrWhiteSpace(r.ForkAnchor),
+            SupersededByEpoch: r.SupersededByEpoch,
+            ForkAnchor: r.ForkAnchor);
 
     private SessionItemDto MapSessionItem(SessionItemRow r) =>
         new(
@@ -498,6 +559,8 @@ internal sealed class SessionRepository
         public string? ParentSessionId { get; init; }
         public string? SourceSessionId { get; init; }
         public bool HasItems { get; init; }
+        public int RollbackFloorTurnIndex { get; init; }
+        public bool RollbackStartsEmpty { get; init; }
         public int SpawnDepth { get; init; }
         public long ConfigVersion { get; init; }
         public string NotifyParent { get; init; } = "none";
@@ -537,6 +600,9 @@ internal sealed class SessionRepository
         public string? ErrorText { get; init; }
         public long? StartedAtMs { get; init; }
         public long? CompletedAtMs { get; init; }
+        public long? UserItemId { get; init; }
+        public string? ForkAnchor { get; init; }
+        public int? SupersededByEpoch { get; init; }
     }
 
     internal sealed class SessionItemRow

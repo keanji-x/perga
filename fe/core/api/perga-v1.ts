@@ -434,6 +434,8 @@ export const sessionTurnDtoSchema = z.object({
   triggerKind: z.string().default('user'),
   input: z.unknown().nullish(),
   userItemId: z.number().int().nullish(),
+  hasForkAnchor: z.boolean(),
+  supersededByEpoch: z.number().int().nullable(),
   status: z.string(),
   usage: z.unknown().nullish(),
   errorText: z.string().nullish(),
@@ -441,6 +443,11 @@ export const sessionTurnDtoSchema = z.object({
   completedAtMs: z.number().nullish(),
 });
 export type SessionTurnDto = z.infer<typeof sessionTurnDtoSchema>;
+export const turnEventSchema = z.object({
+  ...sessionTurnDtoSchema.shape,
+  hasForkAnchor: z.boolean().default(false),
+  supersededByEpoch: z.number().int().nullish().transform(v => v ?? null),
+});
 
 export const sessionInputReceiptSchema = z.object({
   inputId: z.string(),
@@ -1106,7 +1113,7 @@ export function decodePergaEventEnvelope(input: unknown): PergaEventDecodeResult
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack ?? parsed.data.trackId, payload: parsed.data, createdAtMs } };
     }
     case 'turn.completed': {
-      const parsed = sessionTurnDtoSchema.safeParse(payload);
+      const parsed = turnEventSchema.safeParse(payload);
       if (!parsed.success) return { status: 'failed', error: { kind: 'decode', message: 'Invalid turn.completed payload', cause: parsed.error } };
       return { status: 'ready', kind: 'persistent', event: { kind, eventId: resolvedId, areaId: resolvedArea, trackId: resolvedTrack, payload: parsed.data, createdAtMs } };
     }

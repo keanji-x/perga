@@ -272,6 +272,8 @@ internal sealed class SessionInputsRepository
                 UPDATE session_messages SET delivery = 'delivered', delivered_turn_id = turn_id
                 WHERE turn_id = @TurnId AND delivery IN ('dispatching', 'delivered');
                 """, new { input.Receipt.TurnId }, tx, cancellationToken: innerCt)).ConfigureAwait(false));
+            if (nativeThreadId is not null)
+                await SessionRepository.AdvanceRollbackFloorAsync(conn, tx, input.Receipt.SessionId, nativeThreadId, innerCt).ConfigureAwait(false);
             await conn.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE agent_sessions SET native_thread_id = COALESCE(@Thread, native_thread_id) WHERE id = @SessionId;
@@ -291,9 +293,9 @@ internal sealed class SessionInputsRepository
             SessionMessageSql.RequireOne(await conn.ExecuteAsync(new CommandDefinition(
                 """
                 UPDATE session_turns SET status = @Status, usage_json = @UsageJson, error_text = @ErrorText,
-                    completed_at_ms = @CompletedAtMs WHERE id = @Id AND status = 'running';
+                    completed_at_ms = @CompletedAtMs, fork_anchor = @ForkAnchor WHERE id = @Id AND status = 'running';
                 """, new { turn.Id, turn.Status, UsageJson = SqliteJsonUpcaster.SerializeNullableElement(turn.Usage),
-                    turn.ErrorText, turn.CompletedAtMs }, tx, cancellationToken: innerCt)).ConfigureAwait(false));
+                    turn.ErrorText, turn.CompletedAtMs, turn.ForkAnchor }, tx, cancellationToken: innerCt)).ConfigureAwait(false));
             await _sessionRepository.InsertSessionItemsAsync(conn, tx, session.TrackId, items, innerCt).ConfigureAwait(false);
             await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, innerCt).ConfigureAwait(false);
             foreach (var evt in events)

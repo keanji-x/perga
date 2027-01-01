@@ -16,7 +16,7 @@ import { ChatComposer, ChatThread as SessionThread } from './public.tsx';
 function ChatThread(props: import('react').ComponentProps<typeof SessionThread>) {
   const running = !props.stalled && !props.statusUnconfirmed && (props.pending || props.cards[props.conversation.id] === 'working');
   return <SessionThread {...props} lastSessionTurn={props.lastSessionTurn ?? (running
-    ? { id: 'fixture-turn', sessionId: props.conversation.id, turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: null }
+    ? { id: 'fixture-turn', sessionId: props.conversation.id, turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: null }
     : null)} />;
 }
 
@@ -141,7 +141,7 @@ describe('ChatThread', () => {
     try {
       vi.setSystemTime(100_000);
       const lastSessionTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 1,
-        triggerKind: 'user', status: 'running', startedAtMs: 10_000 };
+        triggerKind: 'user', status: 'running', startedAtMs: 10_000, hasForkAnchor: false, supersededByEpoch: null };
       const props = { conversation: conversation(), turns: [turn()], canContinue: false, cards: {}, stalled: false,
         lastSessionTurn, lastActivityAtMs: 71_000 };
       const view = render(<ChatThread {...props} />);
@@ -333,7 +333,7 @@ describe('ChatThread', () => {
     const position = atEnd ? PANE_SCROLL_HEIGHT - PANE_CLIENT_HEIGHT : 100;
     scrollTo(position);
     grow();
-    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} lastSessionTurn={{ id: 't', sessionId: 'c1', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'unknown', startedAtMs: null }}
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} lastSessionTurn={{ id: 't', sessionId: 'c1', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'unknown', startedAtMs: null }}
       conversation={conversation()} turns={turns} />);
     expect(writes).toEqual(atEnd ? [PANE_SCROLL_HEIGHT, PANE_SCROLL_HEIGHT + 100] : [PANE_SCROLL_HEIGHT]);
     if (!atEnd) expect(pane.scrollTop).toBe(position);
