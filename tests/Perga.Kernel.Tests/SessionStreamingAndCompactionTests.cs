@@ -423,9 +423,8 @@ public sealed class SessionStreamingAndCompactionTests
         var trackId = snap.Track.Id;
         var leadId = snap.Track.LeadSessionId!;
 
-        // Update report with distinctive content so we can verify fresh Epoch session receives latest Report markdown!
         var r0 = await ctx.Kernel.ReadReportAsync(trackId, leadId);
-        var committed = await ctx.Kernel.CommitReportAsync(trackId, leadId, new ReportCommitRequest(
+        await ctx.Kernel.CommitReportAsync(trackId, leadId, new ReportCommitRequest(
             r0.Anchor,
             [new BlockOp.UpsertBlockOp(null, ReportBlockKind.Prose, "# Architecture\n\nDISTILLATION_MARKER_V1", null)]));
 
@@ -453,22 +452,19 @@ public sealed class SessionStreamingAndCompactionTests
         Assert.True(epoch1Session.Disposed);
         Assert.Equal(2, epoch1Session.RecordedInputs.Count); // 1 user turn + 1 handover summary turn
 
-        // Fresh Epoch 2 IAgentSession was opened with ResumeNativeThreadId == null and SystemPrompt containing BOTH latest Report + Handover Summary!
         var epoch2Session = openedArray[1];
         Assert.False(epoch2Session.Disposed);
         Assert.Null(epoch2Session.LaunchSpec.ResumeNativeThreadId);
-        Assert.Contains("DISTILLATION_MARKER_V1", epoch2Session.LaunchSpec.SystemPrompt);
+        Assert.DoesNotContain("DISTILLATION_MARKER_V1", epoch2Session.LaunchSpec.SystemPrompt);
         Assert.Contains("HANDOVER_SUMMARY_EPOCH_1", epoch2Session.LaunchSpec.SystemPrompt);
         var initial = epoch1Session.LaunchSpec.SystemPrompt!;
-        var rules = initial[initial.IndexOf("## Workspace & Collaboration Model", StringComparison.Ordinal)
-            ..initial.IndexOf("## Current Report", StringComparison.Ordinal)];
+        var rules = initial[initial.IndexOf("## Workspace & Collaboration Model", StringComparison.Ordinal)..];
         Assert.Contains("## How to Work\n- **Report-first by default**", rules, StringComparison.Ordinal);
         Assert.Contains("## Boundaries", rules, StringComparison.Ordinal);
         Assert.Equal($"""
-            You are resuming Perga Track '{snap.Track.Title}' ({trackId}) as Lead Session in Epoch 2.
+            You are resuming Perga Track `{trackId}` as Lead Session in Epoch 2.
 
-            {rules}## Latest Track Report
-            {committed.RenderedMarkdown}
+            {rules}
 
             ## Epoch 1 Handover Summary
             HANDOVER_SUMMARY_EPOCH_1: Verified parser & storage.
@@ -486,7 +482,7 @@ public sealed class SessionStreamingAndCompactionTests
         var epoch3Session = allOpened[2];
         Assert.Null(epoch3Session.LaunchSpec.ResumeNativeThreadId);
         Assert.Contains(rules, epoch3Session.LaunchSpec.SystemPrompt, StringComparison.Ordinal);
-        Assert.Contains("DISTILLATION_MARKER_V1", epoch3Session.LaunchSpec.SystemPrompt);
+        Assert.DoesNotContain("DISTILLATION_MARKER_V1", epoch3Session.LaunchSpec.SystemPrompt);
         Assert.Contains("HANDOVER_SUMMARY_EPOCH_2", epoch3Session.LaunchSpec.SystemPrompt);
 
         var continued = await ctx.SendAndWaitForTurnAsync(leadId, new("Revisit the plan", "after-compaction"));

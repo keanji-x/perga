@@ -661,7 +661,7 @@ public sealed class ImplicitTemplateToolsTests
         var (_, snap) = await ctx.CreateDefaultTrackAsync();
         await ctx.SendAndWaitForTurnAsync(snap.Track.LeadSessionId!, new SendSessionMessageRequest("hello", "hint"));
         var prompt = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SystemPrompt;
-        Assert.Contains("Templates are optional and composable", prompt);
+        Assert.Contains("`template_read`", prompt);
         Assert.Contains("template_list", prompt);
         Assert.Contains("track_set", prompt);
     }
@@ -682,13 +682,15 @@ public sealed class ImplicitTemplateToolsTests
         await ctx.SendAndWaitForTurnAsync(track.Track.LeadSessionId!, new SendSessionMessageRequest("hello", "live-report"));
 
         var prompt = Assert.Single(ctx.AgentRuntime.OpenedSessions).LaunchSpec.SystemPrompt;
-        Assert.Contains("## Active Template Data (live-report)", prompt);
-        Assert.Contains("template compute results with `from: \"val:<path>\"`", prompt);
-        Assert.Contains("Use `report_read` to inspect computed values", prompt);
-        Assert.Contains("Update structured facts with `data_patch`", prompt);
-        Assert.Contains("keep narrative and layout in `report_commit`", prompt);
-        Assert.Contains("avoid duplicating widget tables or lists in Markdown prose", prompt);
-        Assert.Contains("... (truncated)", prompt);
+        Assert.DoesNotContain("## Active Template Data", prompt);
+        Assert.DoesNotContain("live-report", prompt);
+        Assert.DoesNotContain(new string('x', 100), prompt);
+        Assert.Contains("`template_read(templateId: \"__current__\")`", prompt);
+        Assert.Contains("`compute_read`", prompt);
+        Assert.Contains("`report_read`", prompt);
+        Assert.Contains("`from: \"val:<path>\"`", prompt);
+        Assert.Contains("`data_patch`", prompt);
+        Assert.Contains("`report_commit` without duplicating widget content", prompt);
         Assert.DoesNotContain("perga_report_read", prompt);
     }
 }
