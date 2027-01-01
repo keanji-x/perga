@@ -17,17 +17,26 @@ internal sealed class SessionResumeRepository
     }
 
     public Task CompleteSessionResumeAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
-        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, SessionItemDto? boundary = null) =>
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, bool advanceEpoch, SessionItemDto? boundary = null, Action? beforeWrite = null) =>
+        CompleteRecoveryAsync(session, unresolved, sessionEvent, expectedEpoch, ct, advanceEpoch, boundary, null, beforeWrite);
+
+    public Task CompleteSessionRollbackAsync(AgentSessionDto session, int throughTurnIndex,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, Action? beforeWrite = null) =>
+        CompleteRecoveryAsync(session, null, sessionEvent, expectedEpoch, ct, advanceEpoch: true, boundary: null, throughTurnIndex, beforeWrite);
+
+    private Task CompleteRecoveryAsync(AgentSessionDto session, PersistedSessionInput? unresolved,
+        EventEnvelopeDto sessionEvent, int expectedEpoch, CancellationToken ct, bool advanceEpoch, SessionItemDto? boundary, int? throughTurnIndex, Action? beforeWrite) =>
         _context.Writer.EnqueueAsync(async (conn, tx, token) =>
         {
+            beforeWrite?.Invoke();
             var opEpoch = expectedEpoch;
             var currentEpoch = await conn.QuerySingleAsync<int>(new CommandDefinition(
                 "SELECT epoch FROM agent_sessions WHERE id=@Id;", new { session.Id }, tx, cancellationToken: token)).ConfigureAwait(false);
-            if (currentEpoch != opEpoch || session.Epoch != opEpoch + (boundary is null ? 0 : 1))
+            if (currentEpoch != opEpoch || session.Epoch != opEpoch + (advanceEpoch ? 1 : 0))
                 throw new InvalidOperationException("Session epoch changed during recovery.");
-            if (boundary is not null)
+            if (advanceEpoch)
             {
-                // Archive before the boundary, in the same transaction as the sweep and epoch CAS.
+                // Archive pending work in the same transaction as the epoch change, including silent Undo.
                 await conn.ExecuteAsync(new CommandDefinition("""
                     UPDATE session_messages SET delivery='interrupted', resolved_at_ms=@Now
                     WHERE session_id=@Id AND turn_id IS NULL AND delivery IN ('queued','dispatching','unknown');
@@ -56,7 +65,7 @@ internal sealed class SessionResumeRepository
             }
             if (unresolved is not null)
                 await SessionInputsRepository.MarkSessionInputResolvedAsync(conn, tx, unresolved, session.UpdatedAtMs, token).ConfigureAwait(false);
-            await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, token).ConfigureAwait(false);
+            await SessionRepository.UpsertSessionInternalAsync(conn, tx, session, token, throughTurnIndex).ConfigureAwait(false);
             if (boundary is not null)
                 await _sessionRepository.InsertSessionItemsAsync(conn, tx, session.TrackId, [boundary], token).ConfigureAwait(false);
             await EventRepository.InsertEventInternalAsync(conn, tx, sessionEvent, token).ConfigureAwait(false);

@@ -4,6 +4,35 @@
 
 Replace all hand-maintained CLI/ACP provider adapters and process-level `bwrap` / `OverlayMounts` wrappers in `Perga.AgentKit` with a thin, clean `IAgentRuntime` / `IAgentSession` isolation boundary backed solely by [`@botiverse/oar`](https://github.com/botiverse/oar) (version pinned in [package.json](../../tools/perga-oar-bridge/package.json), Node.js 24+).
 
+### Native conversation rollback
+
+The bridge advertises fork-through for Codex CLI 0.143.0 and newer. A completed
+root turn can supply an opaque anchor. Migration 0040 stores it alongside the
+turn and records which epoch superseded each discarded turn. Clients see only
+anchor availability and the superseding epoch. The actor records a thread binding
+before processing later usage updates. Within one epoch and provider, a missing
+thread ID on a session update preserves the stored binding.
+
+Migration 0041 restores visibility of legacy turns, clears unverified anchors
+and sets a per-session floor at the last existing turn. Reset, worker rerun,
+compaction and provider or thread changes advance this floor and clear stale
+anchors atomically. Only active turns above the floor qualify for Undo.
+A first user turn can reset an initially empty context if it has a completed
+anchor or failed or was interrupted in the current epoch. Upgraded bound
+threads and compacted summaries do not start empty. Later settled user turns
+require a bound thread and a completed anchor on the preceding active turn. The Kernel
+rechecks caller authority before committing and keeps provider errors containing
+anchors private.
+
+Under the recovery lock, the Kernel closes the previous handle and opens a
+fork with the source thread, anchor and current configuration. SQLite remains
+authoritative until a single epoch-checked transaction commits the new thread,
+queue archival, lineage and event. Undo advances the epoch by one and marks
+discarded turns with `superseded_by_epoch` without a visible `epoch_boundary`
+item. Plain `reset_context` still writes that item. A failed transaction closes the
+fork and leaves the original thread available for resume. Undo before the first
+turn uses context reset. Both operations leave files and external effects intact.
+
 ### Core Requirements
 
 1. **Single authoritative runtime**: Every provider (`codex`, `claude`, `acp:antigravity`, `acp:opencode`, and generic `oar:<runtimeId>`) runs through `OarAgentSession` + `tools/perga-oar-bridge`.

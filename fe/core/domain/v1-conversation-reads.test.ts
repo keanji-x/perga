@@ -19,7 +19,7 @@ it('keeps a CLI catalog without a declared default selectable', () => {
   const catalog = modelCatalogOperation({ kind: 'provider', provider: 'acp:antigravity' }).responseSchema.parse({
     version: 'test',
     providers: [{
-      provider: 'acp:antigravity', available: true, models: [model],
+      provider: 'acp:antigravity', supportsFork: false, available: true, models: [model],
       modelCatalog: [{ model, displayName: 'Gemini 4 Neon (High)', isDefault: false }],
     }],
   });
@@ -50,7 +50,7 @@ it('projects idle, queued, running and unknown states from SessionItemsPageDto o
     const queued = { ...page, state: 'running', session: { ...session, status: 'queued' } };
     expect(conversationRunPhase(operation.responseSchema.parse(queued))).toBe('turn_running');
     const running = { ...page, state: 'running', activeTurn: { id: 'turn', sessionId: session.id, turnIndex: 1, epoch: 1,
-      triggerKind: 'user', status: 'running', startedAtMs: 1, completedAtMs: null } };
+      hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: 1, completedAtMs: null } };
     expect(conversationRunPhase(operation.responseSchema.parse(running))).toBe('turn_running');
     expect(conversationRunningTurn(operation.responseSchema.parse(running), 100)).toEqual({ turn_id: 'turn', elapsed_ms: 99 });
   }
@@ -106,7 +106,7 @@ it('keeps actual terminal session status and computes a nonnegative running cloc
     expect(conversationRunningTurn(run, 1)).toBeNull();
   }
   const run = operation.responseSchema.parse({ ...page, activeTurn: { id: 'turn', sessionId: session.id,
-    turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: 100, completedAtMs: null } });
+    turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: 100, completedAtMs: null } });
   expect(conversationRunningTurn(run, 10)).toEqual({ turn_id: 'turn', elapsed_ms: 0 });
 });
 

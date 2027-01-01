@@ -59,7 +59,7 @@ export function applySessionDeltaToBuffer(
 
 /** The slice of `QueryClient` the adapter is allowed to use. */
 export interface QueryCachePort extends AreaQueryLifecyclePort {
-  invalidateQueries(filters?: { queryKey?: readonly unknown[] }): unknown;
+  invalidateQueries(filters?: { queryKey?: readonly unknown[] }, options?: { cancelRefetch?: boolean }): unknown;
   resetQueries(filters: { queryKey: readonly unknown[] }): unknown;
   removeQueries(filters: { queryKey: readonly unknown[] }): unknown;
   getQueryData<T>(queryKey: readonly unknown[]): T | undefined;
@@ -79,7 +79,8 @@ function invalidateQuery(client: QueryCachePort, queryKey: readonly unknown[]): 
   ].some(prefix => prefix[0] === queryKey[0])
     || (queryKey[0] === queryKeys.overlaysByKind('track')[0] && queryKey[1] === queryKeys.overlaysByKind('track')[1]);
   if (!cancelFirst) {
-    void client.invalidateQueries({ queryKey });
+    // A link can be awaiting the same fetch as a mounted preview with cached data.
+    void client.invalidateQueries({ queryKey }, { cancelRefetch: queryKey[0] !== queryKeys.sessionPreview('')[0] });
     return;
   }
   void cancelThenInvalidate(client, queryKey);

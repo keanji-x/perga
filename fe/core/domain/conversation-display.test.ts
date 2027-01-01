@@ -33,11 +33,13 @@ it('requests a bounded window of the latest session items for link previews', ()
   });
 });
 
-it('preserves a nullable epoch boundary as a visible memory divider', () => {
+it('omits legacy Undo boundaries and preserves the plain reset divider', () => {
   const page = conversationItemsOperation('session', null).responseSchema.parse({
     session: { id: 'session', trackId: 'track', provider: 'codex', contextUsage: null, createdAtMs: 1, updatedAtMs: 2 },
     state: 'idle', readonlyReason: null, canReopen: false, workerPaused: false, lastTurn: null, unknownDetail: null, mcpHealth: null, attachmentsSupported: false,
-    items: [{ id: 2, sessionId: 'session', turnId: null, kind: 'epoch_boundary',
+    items: [{ id: 1, sessionId: 'session', turnId: null, kind: 'epoch_boundary',
+      payload: { epoch: 1, reason: 'rollback' }, createdAtMs: 1 },
+    { id: 2, sessionId: 'session', turnId: null, kind: 'epoch_boundary',
       payload: { epoch: 2, reason: 'reset_context' }, createdAtMs: 2 }],
   });
   expect(buildConversationTranscript(page.items, null)).toMatchObject([
@@ -301,7 +303,7 @@ it('bounds tool inputs and results in the cached pages before a match is availab
 });
 
 it('projects active-turn failures only when their persisted outcome is missing', () => {
-  const activeTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 2, triggerKind: 'user',
+  const activeTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 2, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user',
     status: 'interrupted', errorText: 'Stopped', startedAtMs: 1, completedAtMs: 9 };
   for (const items of [[], [item(1, 'turn_outcome', { status: 'interrupted', error: 'Stopped' })]]) {
     const page = conversationItemsOperation('session', null).responseSchema.parse(pergaPage(items, { activeTurn }));
@@ -384,8 +386,8 @@ it('bounds thinking and tool disclosures without losing failure evidence', () =>
 });
 
 it('preserves persisted turn metadata and user turn ids without adding nativeTurn boundaries to user entries', () => {
-  const turn1 = { id: 'trn_1', sessionId: 'session', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'completed', startedAtMs: 1000, completedAtMs: 5000 };
-  const turn2 = { id: 'trn_2', sessionId: 'session', turnIndex: 2, epoch: 1, triggerKind: 'user', status: 'failed', startedAtMs: 6000, completedAtMs: 9000, errorText: 'Boom' };
+  const turn1 = { id: 'trn_1', sessionId: 'session', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'completed', startedAtMs: 1000, completedAtMs: 5000 };
+  const turn2 = { id: 'trn_2', sessionId: 'session', turnIndex: 2, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'failed', startedAtMs: 6000, completedAtMs: 9000, errorText: 'Boom' };
   const page = conversationItemsOperation('session', null).responseSchema.parse({
     ...pergaPage([
       { id: 1, sessionId: 'session', turnId: 'trn_1', kind: 'user', payload: { content: 'First' }, createdAtMs: 1000 },

@@ -14,7 +14,7 @@ export function renderSessionFixture(options: NonNullable<Parameters<typeof rend
     const custom = await options.reply?.(request);
     if (custom !== undefined) return custom;
     if (request.path.startsWith('/api/v1/bootstrap')) return sessionReply({
-      version: 'browser-fixture', providers: [{ provider: 'codex', available: true, version: 'test', reason: null, models: ['test-model'] }],
+      version: 'browser-fixture', providers: [{ provider: 'codex', supportsFork: false, available: true, version: 'test', reason: null, models: ['test-model'] }],
       templates: [], areas: [],
     });
     if (request.method === 'GET' && request.path === '/api/v1/tracks/daily') return sessionReply(fixtureSnapshot(

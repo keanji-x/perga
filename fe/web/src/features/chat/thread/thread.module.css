@@ -185,6 +185,21 @@
     color: var(--text);
   }
 
+  .userBubbleRow {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: var(--space-1);
+  }
+
+  .userBubbleRow > .said { margin-inline-start: 0; }
+  .undoActions { flex: none; }
+
+  @media (hover: hover) {
+    .undoActions { transition: opacity var(--motion-quick) var(--ease-feedback); }
+    .userBubbleRow:not(:hover, :focus-within) .undoActions { opacity: 0; }
+  }
+
   .saidWithRefs {
     display: flex;
     flex-direction: column;
@@ -221,7 +236,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .said { transition: none; }
+    .said, .undoActions { transition: none; }
   }
 
   /*
@@ -658,6 +673,12 @@
     outline: 1px dashed var(--hairline-strong);
     outline-offset: 2px;
     border-radius: 6px;
+  }
+
+  .userBubbleRow > .attachments {
+    margin-block-start: 0;
+    margin-inline-start: 0;
+    min-inline-size: 0;
   }
 
   .attachment {

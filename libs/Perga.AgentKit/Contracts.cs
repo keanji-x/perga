@@ -23,7 +23,8 @@ public sealed record HarnessLaunchSpec(
     IReadOnlyDictionary<string, McpServerConfig> McpServers,
     string? ReasoningEffort = null,
     string? StateKey = null,
-    string? PermissionMode = null);
+    string? PermissionMode = null,
+    string? ForkThroughAnchor = null);
 
 public sealed record TurnInput(
     string Prompt,
@@ -90,7 +91,8 @@ public abstract record UnifiedAgentEvent
         IReadOnlyList<ApprovalOption>? Options = null) : UnifiedAgentEvent;
     public sealed record TurnInterrupted : UnifiedAgentEvent;
     public sealed record ContextUsageUpdated(TokenUsage Usage, long? ContextUsageRevision = 0) : UnifiedAgentEvent;
-    public sealed record TurnCompleted(TokenUsage? Usage, long? ContextUsageRevision = 0, long? CompletedPromptId = null) : UnifiedAgentEvent;
+    public sealed record TurnCompleted(TokenUsage? Usage, long? ContextUsageRevision = 0, long? CompletedPromptId = null,
+        string? ForkAnchor = null) : UnifiedAgentEvent;
     public sealed record TurnError(string Code, string Message, bool IsRetryable, bool IsConclusive = false, bool BeforePrompt = false) : UnifiedAgentEvent;
 }
 
@@ -122,7 +124,8 @@ public sealed record ProviderStatus(
     IReadOnlyList<ProviderModelInfo>? ModelCatalog = null,
     IReadOnlyList<PermissionModeOption>? PermissionModes = null,
     [property: System.Text.Json.Serialization.JsonIgnore] SessionConfigurationCapabilities? ConfigurationCapabilities = null,
-    [property: System.Text.Json.Serialization.JsonIgnore] bool? SupportsImages = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] bool? SupportsImages = null,
+    bool SupportsFork = false);
 
 public sealed record NativeCompactResult(
     TokenUsage? Usage = null,
@@ -177,6 +180,7 @@ public interface IAgentSession : IAsyncDisposable
     WorkerProviderConfiguration? WorkerConfiguration => null;
     bool ShutdownConfirmed => true;
     bool SupportsSessionResume => false;
+    bool SupportsFork => false;
     bool RequiresTerminalStop => false;
     bool SupportsScopedClose => false;
     Task<bool> TryCloseSessionAsync(CancellationToken ct) => Task.FromResult(false);
@@ -213,6 +217,7 @@ public interface IAgentSession : IAsyncDisposable
 public interface IAgentRuntime : IAsyncDisposable
 {
     bool CanResumeSession(string provider) => false;
+    bool CanForkSession(string provider) => false;
     bool? GetImageSupport(string provider) => null;
     Task<IReadOnlyList<ProviderStatus>> ProbeProvidersAsync(CancellationToken ct);
     /// <summary>Starts and returns an owned session before initialization; the caller must dispose it.</summary>

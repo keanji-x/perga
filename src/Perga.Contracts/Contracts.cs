@@ -134,7 +134,9 @@ public sealed record AgentSessionDto(
     string NotifyParent = "none",
     string? SystemPrompt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSessionId = null,
-    bool HasItems = false);
+    bool HasItems = false,
+    [property: JsonIgnore] int RollbackFloorTurnIndex = 0,
+    [property: JsonIgnore] bool RollbackStartsEmpty = true);
 
 public sealed record SessionTurnDto(
     string Id,
@@ -148,7 +150,10 @@ public sealed record SessionTurnDto(
     string? ErrorText,
     long? StartedAtMs,
     long? CompletedAtMs,
-    long? UserItemId = null);
+    long? UserItemId = null,
+    bool HasForkAnchor = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? SupersededByEpoch = null,
+    [property: JsonIgnore] string? ForkAnchor = null);
 
 public sealed record SessionInputReceipt(
     string InputId,

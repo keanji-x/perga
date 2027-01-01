@@ -128,7 +128,7 @@ function policies(): PolicyMap {
       eventKeys.overlaysByKind('track'),
       trackSnapshots(event.data.track_id ?? null),
       ...(event.data.track_id ? mountedTrackViews(context, event.data.track_id) : []),
-      ...(sessionId ? [eventKeys.plannerRun(sessionId), eventKeys.transcript(sessionId)] : []),
+      ...(sessionId ? [eventKeys.plannerRun(sessionId), eventKeys.transcript(sessionId), eventKeys.sessionPreview(sessionId)] : []),
     ]);
   }),
 'turn.completed': plan((event, context) => {

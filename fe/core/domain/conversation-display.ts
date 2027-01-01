@@ -6,6 +6,7 @@ import { sessionItemsPageDtoSchema, type SessionItemsPageDto, type SessionTurnDt
 import type { SessionMessageAuthorDto } from '../api/generated/wire.js';
 import type { ApiOperation } from '../api/types.js';
 import { activityContent } from './conversation-activity-content.js';
+import type { ConversationUndo } from './conversation-commands.js';
 import { toolActivity, toolCall, toolEntryId, toolResult } from './conversation-tool.js';
 import { isDefaultLeadTitle, retireFollowedThoughts,SYSTEM_PRESENTATION_LABELS,systemInputPresentationSchema,type TranscriptEntry, type TranscriptObservation } from './conversation.js';
 
@@ -26,6 +27,10 @@ export type ConversationPage = Readonly<{
   items: ConversationDisplayItem[];
   next_cursor: ConversationCursor | null;
   turns?: readonly SessionTurnDto[];
+  epoch?: number;
+  provider?: string;
+  rollbackFloorTurnIndex?: number;
+  rollbackStartsEmpty?: boolean;
 }>;
 const TRANSCRIPT_PAGE_LIMIT = 60;
 
@@ -83,6 +88,7 @@ export function sessionItemsPageDtoToConversationPage(
     }
 
     if (item.kind === 'epoch_boundary') {
+      if (payloadObj.reason === 'rollback') return [];
       const compacted = payloadObj.reason === 'compacted' || payloadObj.reason === 'compact';
       const label = compacted ? 'Context compacted' : 'Context reset';
       return [{ cursor: itemCursor, source: {
@@ -196,6 +202,9 @@ export function sessionItemsPageDtoToConversationPage(
     contract: 'conversation_v1',
     source: 'presentation',
     items: displayItems,
+    epoch: page.session.epoch, provider: page.session.provider,
+    rollbackFloorTurnIndex: page.capabilities?.rollbackFloorTurnIndex,
+    rollbackStartsEmpty: page.capabilities?.rollbackStartsEmpty,
     next_cursor: hasOlder && oldestPosition !== undefined
       ? { contract: 'conversation_v1', card_id: card, source: 'presentation', position: oldestPosition } : null,
     ...(pageTurns === undefined ? {} : { turns: pageTurns }),
@@ -354,4 +363,43 @@ export function conversationPendingQueue(run: ConversationRun): readonly import(
     ...(message.author == null ? {} : { author_label: formatPeerAuthorDisplayName(message.author, run.session.trackId),
       ...(message.author.trackId ? { author_session_id: message.author.sessionId } : {}) }),
     ...(message.attachments == null ? {} : { attachments: message.attachments }) })) ?? [];
+}
+
+/** A gap in loaded turn indices cannot prove either the start of the lineage or a previous anchor. */
+export function conversationUndoTargets(run: ConversationRun | undefined, turns: readonly SessionTurnDto[]): ReadonlyMap<number, ConversationUndo> {
+  const targets = new Map<number, ConversationUndo>();
+  if (run?.state !== 'idle' || run.readonlyReason !== null || run.unknownDetail?.recovering
+    || run.capabilities?.supportsRollback !== true) return targets;
+
+  const expectedEpoch = run.session.epoch;
+  let previous: SessionTurnDto | null | undefined = null;
+  const { rollbackFloorTurnIndex: floor, rollbackStartsEmpty: startsEmpty } = run.capabilities;
+  const hasNativeThread = typeof run.session.nativeThreadId === 'string' && run.session.nativeThreadId.trim() !== '';
+  let nextIndex = floor + 1;
+  for (const turn of [...turns].sort((a, b) => a.turnIndex - b.turnIndex)) {
+    if (turn.turnIndex <= floor) continue;
+    if (turn.turnIndex !== nextIndex) previous = undefined;
+    nextIndex = turn.turnIndex + 1;
+    if (turn.supersededByEpoch != null) continue;
+    const unsuccessful = turn.status === 'failed' || turn.status === 'interrupted';
+    if ((turn.status === 'completed' || unsuccessful) && turn.triggerKind === 'user' && turn.userItemId != null) {
+      if (previous === null && startsEmpty && ((turn.status === 'completed' && turn.hasForkAnchor === true)
+        || (unsuccessful && turn.epoch === expectedEpoch)))
+        targets.set(turn.userItemId, { action: 'reset_context', turnId: turn.id, expectedEpoch });
+      else if (hasNativeThread && previous?.status === 'completed' && previous.hasForkAnchor === true)
+        targets.set(turn.userItemId, { action: 'rollback', turnId: previous.id, expectedEpoch });
+    }
+    previous = turn;
+  }
+  return targets;
+}
+
+/** Hide superseded turns before grouping so navigation and actions use only visible entries. */
+export function hideRolledBackTurns(entries: readonly TranscriptEntry[], turns: readonly SessionTurnDto[] | null | undefined): readonly TranscriptEntry[] {
+  const hidden = new Set(turns?.filter(turn => turn.supersededByEpoch != null).map(turn => turn.id));
+  if (hidden.size === 0) return entries;
+  return entries.filter(entry => {
+    const turnId = entry.author === 'turn' ? entry.turnId : entry.nativeTurn?.turnId ?? entry.sessionTurnId;
+    return turnId == null || !hidden.has(turnId);
+  });
 }

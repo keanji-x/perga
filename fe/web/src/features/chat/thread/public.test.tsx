@@ -16,11 +16,59 @@ import { ChatComposer, ChatThread as SessionThread } from './public.tsx';
 function ChatThread(props: import('react').ComponentProps<typeof SessionThread>) {
   const running = !props.stalled && !props.statusUnconfirmed && (props.pending || props.cards[props.conversation.id] === 'working');
   return <SessionThread {...props} lastSessionTurn={props.lastSessionTurn ?? (running
-    ? { id: 'fixture-turn', sessionId: props.conversation.id, turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'running', startedAtMs: null }
+    ? { id: 'fixture-turn', sessionId: props.conversation.id, turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'running', startedAtMs: null }
     : null)} />;
 }
 
 afterEach(cleanup);
+
+it.each([undefined, 'Model unavailable'])('keeps Undo & edit usable beside a failed message (error=%s)', deliveryError => {
+  const message = turn({ displayPosition: 1, messageStatus: 'failed', deliveryError });
+  const onUndo = vi.fn();
+  render(<ChatThread conversation={conversation()} turns={[message]} cards={{}} stalled={false} canContinue
+    onUndo={onUndo} undoTargets={new Map([[1, { action: 'reset_context', turnId: 't1', expectedEpoch: 1 }]])} />);
+  expect(screen.getByText(deliveryError ?? 'Failed')).toBeTruthy();
+  const undo = screen.getByRole('button', { name: 'Undo & edit' });
+  expect(screen.getByText(message.text).previousElementSibling?.contains(undo)).toBe(true);
+  fireEvent.click(undo);
+  expect(onUndo).toHaveBeenCalledWith(1, { text: message.text, attachments: [] });
+});
+
+it('places Undo immediately before an image-only message without an empty bubble', () => {
+  const onUndo = vi.fn();
+  const message = turn({ displayPosition: 1, text: '', attachments: [{ id: 'image', contentType: 'image/png', size: 1, url: '/image' }] });
+  render(<ChatThread conversation={conversation()} turns={[message]} cards={{}} stalled={false} canContinue
+    onUndo={onUndo} undoTargets={new Map([[1, { action: 'reset_context', turnId: 't1', expectedEpoch: 1 }]])} />);
+  const undo = screen.getByRole('button', { name: 'Undo & edit' });
+  const images = screen.getByRole('button', { name: 'Image 1 of 1' }).closest('ul');
+  fireEvent.click(undo);
+  expect(onUndo).toHaveBeenCalledWith(1, { text: '', attachments: message.attachments });
+  expect(images?.previousElementSibling?.contains(undo)).toBe(true);
+  expect(document.querySelector('[data-nc-turn="you"]')).toBeNull();
+});
+
+it('omits the entire superseded exchange without a fold toggle', () => {
+  const removed = { id: 't2', sessionId: 'c1', turnIndex: 2, epoch: 1, triggerKind: 'user',
+    status: 'completed' as const, startedAtMs: NOW, hasForkAnchor: false, supersededByEpoch: 2 };
+  render(<ChatThread conversation={conversation()} cards={{}} stalled={false} canContinue
+    turns={[turn(), turn({ id: 'old', text: 'Old prompt', sessionTurnId: 't2' }),
+      turn({ id: 'reply', author: 'agent', text: 'Old reply', nativeTurn: { threadId: 'thread', turnId: 't2' } })]}
+    sessionTurns={[removed]} lastSessionTurn={removed} />);
+  expect(screen.getByText('Do the thing.')).toBeTruthy();
+  expect(screen.queryByText(/Old prompt|Old reply|Rolled back/)).toBeNull();
+});
+
+it('keeps a peer sender link without offering to edit the peer’s message', () => {
+  const peer = turn({ displayPosition: 1, author: 'human', human: {
+    userId: 'peer', sessionId: 'peer', displayName: 'From Primary', messageId: 'm1', revision: 1,
+  } });
+  const onOpenRef = vi.fn();
+  render(<ChatThread conversation={conversation()} turns={[peer]} cards={{}} stalled={false} canContinue
+    onOpenRef={onOpenRef} onUndo={vi.fn()} undoTargets={new Map([[1, { action: 'reset_context', turnId: 't1', expectedEpoch: 1 }]])} />);
+  fireEvent.click(screen.getByRole('button', { name: 'From Primary' }));
+  expect(onOpenRef).toHaveBeenCalledWith({ kind: 'session', sessionId: 'peer' });
+  expect(screen.queryByRole('button', { name: 'Undo & edit' })).toBeNull();
+});
 
 it('leaves ordinary pending input in the queue without duplicating the status line', () => {
   render(<ChatThread conversation={conversation()} turns={[turn()]} cards={{}} stalled={false}
@@ -141,7 +189,7 @@ describe('ChatThread', () => {
     try {
       vi.setSystemTime(100_000);
       const lastSessionTurn = { id: 'turn', sessionId: 'session', turnIndex: 1, epoch: 1,
-        triggerKind: 'user', status: 'running', startedAtMs: 10_000 };
+        triggerKind: 'user', status: 'running', startedAtMs: 10_000, hasForkAnchor: false, supersededByEpoch: null };
       const props = { conversation: conversation(), turns: [turn()], canContinue: false, cards: {}, stalled: false,
         lastSessionTurn, lastActivityAtMs: 71_000 };
       const view = render(<ChatThread {...props} />);
@@ -333,7 +381,7 @@ describe('ChatThread', () => {
     const position = atEnd ? PANE_SCROLL_HEIGHT - PANE_CLIENT_HEIGHT : 100;
     scrollTo(position);
     grow();
-    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} lastSessionTurn={{ id: 't', sessionId: 'c1', turnIndex: 1, epoch: 1, triggerKind: 'user', status: 'unknown', startedAtMs: null }}
+    rerender(<ChatThread canContinue={false} cards={{}} stalled={false} lastSessionTurn={{ id: 't', sessionId: 'c1', turnIndex: 1, epoch: 1, hasForkAnchor: false, supersededByEpoch: null, triggerKind: 'user', status: 'unknown', startedAtMs: null }}
       conversation={conversation()} turns={turns} />);
     expect(writes).toEqual(atEnd ? [PANE_SCROLL_HEIGHT, PANE_SCROLL_HEIGHT + 100] : [PANE_SCROLL_HEIGHT]);
     if (!atEnd) expect(pane.scrollTop).toBe(position);

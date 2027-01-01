@@ -37,8 +37,8 @@ afterEach(() => {
 
 function answer(claude: Readonly<{ status: string; reason: string | null }>): BootstrapDto {
   return { version: 'test', providers: [
-    { provider: 'codex', available: true, reason: null, version: 'test', models: [], modelCatalog: [], permissionModes: [] },
-    { provider: 'claude', available: claude.status === 'ready', reason: claude.reason, version: null, models: [], modelCatalog: [], permissionModes: [] },
+    { provider: 'codex', supportsFork: false, available: true, reason: null, version: 'test', models: [], modelCatalog: [], permissionModes: [] },
+    { provider: 'claude', supportsFork: false, available: claude.status === 'ready', reason: claude.reason, version: null, models: [], modelCatalog: [], permissionModes: [] },
   ], templates: [], areas: [] };
 }
 

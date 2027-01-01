@@ -4,7 +4,7 @@ import type { TrackAggregateSnapshotDto } from '../../../../core/api/perga-v1.ts
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
 import type { UnauthorizedChannel } from '../../../../core/api/unauthorized.ts';
 import { agentSessionDtoToConversation, conversationDisplayTitle, isConversationMessage } from '../../../../core/domain/conversation.ts';
-import { buildConversationTranscript, sessionItemsPageDtoToConversationPage, sessionPreviewOperation } from '../../../../core/domain/conversation-display.ts';
+import { buildConversationTranscript, hideRolledBackTurns, sessionItemsPageDtoToConversationPage, sessionPreviewOperation } from '../../../../core/domain/conversation-display.ts';
 import { compactRefQuote } from '../../../../core/domain/perga-ref.ts';
 import { readFailureOf, readFailureText } from '../../../../core/domain/read-failure.ts';
 import type { SessionLinkTarget } from '../../../../core/domain/report.ts';
@@ -54,7 +54,7 @@ export function SessionReferencePreview({ transport, unauthorized, target }: Rea
   const page = query.data;
   const conversation = agentSessionDtoToConversation(page.session);
   const { items } = sessionItemsPageDtoToConversationPage(target.sessionId, page, null);
-  const latest = buildConversationTranscript(items, null)
+  const latest = hideRolledBackTurns(buildConversationTranscript(items, null), page.turns)
     .filter(isConversationMessage)
     .filter(entry => (entry.author === 'human' || entry.author === 'you' || entry.author === 'agent') && entry.text.trim() !== '')
     .slice(-2);

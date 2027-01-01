@@ -22,6 +22,7 @@ export const modelCatalog = (scope: ModelCatalogScope) => ['model-catalog', scop
 export const modelCatalogForCard = (cardId: string) => ['model-catalog', { kind: 'card', cardId }] as const;
 export const modelCatalogPrefix = () => ['model-catalog'] as const;
 export const trackDetailPrefix = () => ['track'] as const;
+export const sessionPreview = (sessionId: string) => ['session-preview', sessionId] as const;
 export const sessionLive = (sessionId: string) => ['session-live', sessionId] as const;
 export const trackTerminals = (trackId: string) => ['track-terminals', trackId] as const;
 

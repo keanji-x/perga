@@ -1,4 +1,4 @@
-import { sessionItem, sessionPage, sessionReply } from './conversation-session-data.ts';
+import { sessionItem, sessionPage, sessionReply, sessionTurn } from './conversation-session-data.ts';
 import { fixtureCreation, fixtureSession } from './session-contract-fixture.ts';
 import { renderSessionFixture } from './conversation-session-fixture.tsx';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -56,6 +56,10 @@ it('sends a typed /Side question while provider discovery is pending and reopens
   const side = fixtureSession('side-id', 'daily', { title: 'Explore this', sourceSessionId: parent, updatedAtMs: 10 });
   const fixture = renderSessionFixture({ initial: '/track/daily?panel=conversations', reply: request => {
     if (request.path === '/api/v1/bootstrap?scope=managed') return new Promise(() => {});
+    if (request.path.startsWith(`/api/v1/sessions/${parent}/items?`))
+      return sessionReply({ ...sessionPage(fixture.sessions[0], [
+        sessionItem(parent, 1, 'Original discussion'), sessionItem(parent, 2, 'Discarded reply', 'assistant_text', 'gone'),
+      ]), turns: [{ ...sessionTurn(parent, 'gone', 'completed'), turnIndex: 2, supersededByEpoch: 2 }] });
     if (request.method === 'POST' && request.path === '/api/v1/tracks/daily/sessions') {
       fixture.sessions.push(side);
       fixture.items.set(side.id, [sessionItem(side.id, 2, 'Side reply')]);
@@ -66,7 +70,6 @@ it('sends a typed /Side question while provider discovery is pending and reopens
   try {
     fixture.sessions.push(fixtureSession('earlier', 'daily', { sourceSessionId: parent }),
       fixtureSession('archived', 'daily', { sourceSessionId: parent, updatedAtMs: 20, archivedAtMs: 20 }));
-    fixture.items.set(parent, [sessionItem(parent, 1, 'Original discussion')]);
     await userEvent.click(await screen.findByRole('button', { name: /Conversation Daily Planner conversation/ }));
     await screen.findByText('Original discussion');
     const field = await screen.findByRole('combobox', { name: 'Message' });
@@ -109,4 +112,23 @@ it('starts an ordinary conversation from Conversations + after closing a side dr
     expect(fixture.requests.filter(request => request.method === 'POST').map(request => request.body))
       .toEqual([{ title: 'Fresh topic', prompt: 'Fresh topic', provider: 'codex' }]);
   } finally { cleanup(); fixture.client.clear(); }
+});
+
+it('keeps earlier history reachable in an embedded conversation with a fully undone latest page', async () => {
+  const id = 'daily-planner';
+  const view = renderSessionFixture({ initial: '/track/daily', reportBody: '', reply: request => {
+    if (!request.path.startsWith('/api/v1/sessions/daily-planner/items?')) return undefined;
+    const earlier = request.path.includes('beforeId=2');
+    const session = { ...view.sessions[0], epoch: 2 };
+    const items = earlier ? [sessionItem(id, 1, 'Kept reply')] :
+      Array.from({ length: 60 }, (_, index) => sessionItem(id, index + 2, 'Discarded', 'assistant_text', 'turn-2'));
+    const turn = { ...sessionTurn(id, 'turn-2', 'completed'), turnIndex: 2, supersededByEpoch: 2 };
+    return sessionReply({ ...sessionPage(session, items), hasMoreBefore: !earlier,
+      turns: earlier ? [sessionTurn(id, 'turn-1', 'completed')] : [turn], lastTurn: turn });
+  } });
+  await waitFor(() => expect(document.querySelector('[data-nc-embedded-reading] [data-nc-thread]')).not.toBeNull());
+  fireEvent.wheel(document.querySelector('[data-nc-embedded-reading] [data-nc-drawer-scroll]')!, { deltaY: -500 });
+  expect(await screen.findByText('Kept reply')).toBeTruthy();
+  expect(screen.queryByText('Discarded')).toBeNull();
+  view.client.clear();
 });

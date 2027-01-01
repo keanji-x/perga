@@ -373,3 +373,31 @@ for (const surface of ['detail'] as const) {
     } finally { client.clear(); }
   });
 }
+
+it('invalidates just the updated session preview before another hover', () => {
+  const client = new QueryClient();
+  const key = queryKeys.sessionPreview('card-1');
+  const other = queryKeys.sessionPreview('card-2');
+  client.setQueryData(key, 'rolled back');
+  client.setQueryData(other, 'keep');
+  const plan = invalidationPlanFor(inputEvent('edited'));
+  applyEventEffects(client, [{ type: 'write-through', writes: plan.writeThrough }]);
+  applyEventEffects(client, [{ type: 'invalidate', keys: plan.invalidate }]);
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+  client.clear();
+});
+
+it('keeps a link lookup attached to a mounted preview refetch when another session update arrives', async () => {
+  const client = new QueryClient();
+  const queryKey = queryKeys.sessionPreview('card-1');
+  const options = { queryKey, queryFn: () => Promise.resolve('fresh'), staleTime: 15_000 };
+  client.setQueryData(queryKey, 'old');
+  await client.invalidateQueries({ queryKey });
+  const unsubscribe = new QueryObserver(client, options).subscribe(() => undefined);
+  try {
+    const lookup = client.fetchQuery(options);
+    refreshInput(client, 'edited');
+    await expect(lookup).resolves.toBe('fresh');
+  } finally { unsubscribe(); client.clear(); }
+});
