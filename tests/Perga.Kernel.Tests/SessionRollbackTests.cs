@@ -351,6 +351,7 @@ public sealed class SessionRollbackTests
         var error = await Assert.ThrowsAsync<KernelException>(() => ctx.Kernel.ControlSessionAsync(id,
             new("rollback", turn.Id, turn.Epoch), principal, default));
         Assert.Equal(KernelErrorCode.Conflict, error.Code);
+        Assert.Equal("The originating session runtime is no longer authorized.", error.Message);
         var fork = ctx.AgentRuntime.OpenedSessions.Last();
         Assert.Equal(turn.ForkAnchor, fork.LaunchSpec.ForkThroughAnchor);
         Assert.True(fork.Disposed);
@@ -373,7 +374,8 @@ public sealed class SessionRollbackTests
         var after = await ctx.Kernel.GetSessionItemsAsync(page.Session.Id, new(), Human, default);
         ctx.AgentRuntime.OpenedSessions.Last().ShutdownConfirmed = true;
         Assert.Equal("shutdown_unconfirmed", after.Session.UnknownReason);
-        Assert.DoesNotContain(target.ForkAnchor!, after.Session.UnknownLastError);
+        Assert.Equal("Native rollback failed. The original conversation is unchanged.", error.Message);
+        Assert.Equal(error.Message, after.Session.UnknownLastError);
         Assert.DoesNotContain(target.ForkAnchor!, error.ToString());
     }
 

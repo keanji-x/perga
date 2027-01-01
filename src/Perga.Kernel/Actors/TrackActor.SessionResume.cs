@@ -265,9 +265,12 @@ public sealed partial class TrackActor
         catch (Exception error) when (!success)
         {
             // A failed fork does not imply that the original provider session was lost.
-            var message = mode == "rollback" ? "Native rollback failed. The original conversation is unchanged." : error.Message;
+            var failure = error as KernelException;
+            var message = mode == "rollback"
+                ? failure?.Message ?? "Native rollback failed. The original conversation is unchanged."
+                : error.Message;
             if (undoTarget is not null && !_runtimes.IsShutdownUnconfirmed(sessionId))
-                throw new KernelException(error is KernelException failure ? failure.Code : KernelErrorCode.PreconditionFailed, message);
+                throw new KernelException(failure?.Code ?? KernelErrorCode.PreconditionFailed, message);
             if (!_actorShutdownCts.IsCancellationRequested)
                 await EnqueueAsync(async _ =>
                 {
