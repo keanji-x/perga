@@ -88,7 +88,10 @@ public sealed class SessionRollbackTests
             await h.Store.RecordTurnAndItemsAsync(turn with { Id = "compact", TurnIndex = 2, ForkAnchor = null }, [], lead, default,
                 invalidateForkAnchors: true);
         else if (boundary == "new_thread")
-            await h.Store.UpsertSessionAsync(lead with { NativeThreadId = "new" }, null, default);
+        {
+            var updated = await h.Store.UpsertSessionAsync(lead with { NativeThreadId = "new" }, null, default);
+            Assert.Equal((1, true), (updated.RollbackFloorTurnIndex, updated.RollbackStartsEmpty));
+        }
         else if (boundary == "provider")
         {
             fresh = fresh with { Epoch = lead.Epoch, Provider = "claude" };

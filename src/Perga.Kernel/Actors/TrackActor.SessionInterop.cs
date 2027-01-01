@@ -196,6 +196,7 @@ public sealed partial class TrackActor
                 ContextUsage = modelChanged ? null : session.ContextUsage,
                 UpdatedAtMs = NowMs()
             };
+            if (providerChanged) updated = await StartEmptyLineageAsync(updated, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             await PersistAndEmitSessionUpdatedCoreAsync(updated, updated.UpdatedAtMs,
                 request.Archived == true ? _actorShutdownCts.Token : ct).ConfigureAwait(false);
@@ -334,6 +335,8 @@ public sealed partial class TrackActor
             !string.IsNullOrWhiteSpace(session.NativeThreadId);
         return new(configuration?.Models ?? [], configuration?.DefaultModel, configuration?.DefaultReasoningEffort,
             handle?.Agent.AvailablePermissionModes ?? [], handle?.Agent.SupportsNativeSteer == true,
-            supportsResume, handle?.Agent.SupportsNativeCompact ?? canResumeForCompact);
+            supportsResume, handle?.Agent.SupportsNativeCompact ?? canResumeForCompact,
+            handle?.Agent.SupportsFork ?? EffectiveAgentRuntime.CanForkSession(session.Provider),
+            session.RollbackFloorTurnIndex, session.RollbackStartsEmpty);
     }
 }

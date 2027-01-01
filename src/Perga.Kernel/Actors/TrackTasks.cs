@@ -448,6 +448,8 @@ public sealed partial class TrackActor
                         Epoch = task.RunCount == 0 ? previousSession.Epoch : checked(previousSession.Epoch + 1),
                         UpdatedAtMs = now
                     };
+                    if (subagent.Epoch != previousSession.Epoch || subagent.Provider != previousSession.Provider)
+                        subagent = await actor.StartEmptyLineageAsync(subagent, CancellationToken.None).ConfigureAwait(false);
                 }
                 else
                 {

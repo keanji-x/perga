@@ -314,7 +314,8 @@ public sealed partial class TrackActor
                 return snapshot;
             case "reconnect":
             case "reset_context":
-                return await RecoverSessionAsync(sessionId, request.Action, ct, caller, request.ExpectedEpoch).ConfigureAwait(false);
+            case "rollback":
+                return await RecoverSessionAsync(sessionId, request, caller, ct).ConfigureAwait(false);
             case "compact":
                 return await CompactSessionAsync(sessionId, ct, caller, request.ExpectedEpoch).ConfigureAwait(false);
             default:
@@ -600,7 +601,8 @@ public sealed partial class TrackActor
         return (session, bound.Active);
     }
 
-    private async Task PersistAndEmitSessionUpdatedCoreAsync(AgentSessionDto session, long now, CancellationToken ct)
+    private async Task PersistAndEmitSessionUpdatedCoreAsync(AgentSessionDto session, long now, CancellationToken ct,
+        bool invalidateForkAnchors = false, bool rollbackStartsEmpty = true)
     {
         var evt = new EventEnvelopeDto(
             EventId: null,
@@ -610,8 +612,8 @@ public sealed partial class TrackActor
             Payload: JsonHelpers.ToElement(session),
             CreatedAtMs: now);
         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
-        await _store.UpsertSessionAsync(session, evt, ct).ConfigureAwait(false);
-        _sessions[session.Id] = session;
+        _sessions[session.Id] = await _store.UpsertSessionAsync(session, evt, ct, invalidateForkAnchors, rollbackStartsEmpty)
+            .ConfigureAwait(false);
         await _eventHub.PublishSyncedAfterStoreWriteAsync(_store, evt, ct).ConfigureAwait(false);
     }
 

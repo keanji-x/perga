@@ -8,7 +8,7 @@ import { bootstrapOperation,whoamiOperation } from './auth.js';
 import openapi from './generated/openapi.json';
 import type { AgentRuntimeStatusDto, TrackDto as WireTrackDto } from './generated/wire.js';
 import hostPayloads from './fixtures/unified-host-payloads.json';
-import { sessionTurnDtoSchema, taskDtoSchema } from './perga-v1.js';
+import { sessionCapabilitiesSchema, sessionTurnDtoSchema, taskDtoSchema } from './perga-v1.js';
 
 import {
 areaFoldersOperation,
@@ -62,6 +62,12 @@ describe('Perga /api/v1 protocol contracts', () => {
     expect(reduceEventFrame(initialEventState(1), result.frame).effects).toContainEqual(expect.objectContaining({ type: 'invalidate' }));
   });
   it('requires rollback fields even when unavailable', () => {
+    const capabilities = { models: [], permissionModes: [], supportsCompact: false, supportsNativeSteer: false,
+      supportsSessionResume: false, supportsRollback: false, rollbackFloorTurnIndex: 0, rollbackStartsEmpty: true };
+    expect(sessionCapabilitiesSchema.safeParse(capabilities).success).toBe(true);
+    for (const patch of [{ supportsRollback: undefined }, { rollbackFloorTurnIndex: undefined }, { rollbackStartsEmpty: undefined },
+      { rollbackFloorTurnIndex: -1 }, { rollbackFloorTurnIndex: 1.5 }])
+      expect(sessionCapabilitiesSchema.safeParse({ ...capabilities, ...patch }).success).toBe(false);
     const turn = { id: 't', sessionId: 's', status: 'completed', startedAtMs: 1 };
     expect(sessionTurnDtoSchema.safeParse({ ...turn, supersededByEpoch: null }).success).toBe(false);
     expect(sessionTurnDtoSchema.safeParse({ ...turn, hasForkAnchor: false }).success).toBe(false);

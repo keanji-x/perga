@@ -597,6 +597,7 @@ export const sessionCapabilitiesSchema = z.object({
   models: z.array(z.object({ id: z.string(), name: z.string(), reasoningEfforts: z.array(z.string()), defaultReasoningEffort: z.string().nullish() })),
   defaultModel: z.string().nullish(), defaultReasoningEffort: z.string().nullish(), permissionModes: z.array(permissionModeOptionDtoSchema),
   supportsNativeSteer: z.boolean(), supportsSessionResume: z.boolean(), supportsCompact: z.boolean(),
+  supportsRollback: z.boolean(), rollbackFloorTurnIndex: z.number().int().nonnegative(), rollbackStartsEmpty: z.boolean(),
 });
 export type SessionCapabilities = z.infer<typeof sessionCapabilitiesSchema>;
 export const pendingInteractionSchema = z.object({
