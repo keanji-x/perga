@@ -77,6 +77,7 @@ useTrackPanelNavigation
 } from './navigation.ts';
 import { ReportReferencePreview } from './report-reference.tsx';
 import { ReportSourceInDocument,ReportSourcePreview } from './report-source.tsx';
+import { hasFlowNodes } from '../../../../core/domain/report-flow.ts';
 import { useFlowNodeControl, useTrackTemplateViews } from './report-views.ts';
 
 import { useConversationPanel } from './conversation-panel.tsx';
@@ -179,9 +180,10 @@ export function TrackRouteBody({
   useDocumentTitle(ownsTabTitle ? tabTitle : null, areaName);
   const templateViews = useTrackTemplateViews(transport, track.id, unauthorized);
   const controlFlowNode = useFlowNodeControl(transport, track.id, unauthorized);
-  const hasFlowContent = templateViews?.status === 'ready'
-    && templateViews.projection.flow != null
-    && (templateViews.projection.flow.nodes.length > 0 || templateViews.projection.flow.archived.length > 0);
+  const loadingSpec = templateViews?.status === 'loading' ? snapshot.track.flowSpecJson : null;
+  const pendingFlow = useMemo(() => hasFlowNodes(loadingSpec), [loadingSpec]);
+  const flow = templateViews?.status === 'ready' ? templateViews.projection.flow : null;
+  const hasFlowContent = pendingFlow || (flow != null && (flow.nodes.length > 0 || flow.archived.length > 0));
   const hasTrackReportContent = reportPresentation.hasBody || hasFlowContent;
   const centerLead = center === undefined && reportEmpty === undefined && !isMemoryTrack
     && plannerCard !== undefined && !hasTrackReportContent && !compactViewport;
@@ -193,7 +195,7 @@ export function TrackRouteBody({
   // A Report link enters a new history entry, even when it targets the same anchor.
   const entryKey = useRouterState({ select: ({ location }) => location.state.__TSR_key ?? location.href });
   const reportHidden = reportCanHide && reportHiddenIn === entryKey;
-  const progressDisclosure = useTrackViewState(track.id, reportPresentation.presentable, { hidden: reportHidden, entryKey });
+  const progressDisclosure = useTrackViewState(track.id, reportPresentation.presentable && !pendingFlow, { hidden: reportHidden, entryKey });
   const plannerOpenIntent = usePlannerOpenIntent(track.id);
   const plannerInitialOpen = plannerOpenIntent.armed && plannerCard !== undefined
     ? { rowId: plannerCard.id, focusComposer: true } : null;
@@ -399,6 +401,7 @@ export function TrackRouteBody({
     {centerActive && !hasTrackReportContent ? null : (
         <TrackReportRegion
         presentation={reportPresentation}
+        pendingFlow={pendingFlow}
         hidden={reportHidden}
         sourceInsertion={fileViewer.path === null ? sourceInsertion : undefined}
         trackId={track.id}

@@ -32,8 +32,8 @@ A same-selection replacement retains its previous complete prepared candidate un
 the new one is ready. Another selection or cache scope immediately loses that value.
 Selection, source, enablement, retry and cleanup invalidate the active lease; aborted
 results cannot enter the cache or candidate state. Independent instances remain separate.
-Cache hits expose prepared data immediately, including while execution is disabled;
-consumers still apply their own content admission before mounting.
+Cache hits expose prepared data immediately, including while execution is disabled.
+The Track route and sidebar preview share the cache and can render hits on the first commit.
 
 The candidate model is `candidate.preparation`, including its own `report` identity.
 A candidate is data readiness only; app separately retains evidence of the model
@@ -44,10 +44,11 @@ A native Worker returns a structured clone, so passing the original `source.repo
 with that clone would violate `ReportDocument`'s identity contract. Read/restore
 policy and evidence of actual content commit remain in app composition.
 
-`preparation.worker.ts` serves the same canonical algorithm through the per-job
-Worker task system. App injects native execution; unit fixtures explicitly inject
-canonical inline or controlled execution. Worker construction, transport, clone and
-algorithm failures stay explicit errors; there is no missing-Worker sync fallback.
+`preparation.worker.ts` serves the canonical algorithm through `serveReusableWorkerTask`.
+The app injects one lazy Worker via `createReusableWorkerTask`. Job IDs match replies
+to requests. Aborting a job discards its reply without interrupting other jobs or
+terminating the Worker. A crash rejects pending jobs and the next request starts a
+new Worker. Failures surface as errors. Only tests inject inline or controlled execution.
 
 Only the preparation data is reused. Live tables, task execution, images, links,
 source previews, compact presentation and destinations remain in their current

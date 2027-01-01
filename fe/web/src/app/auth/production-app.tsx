@@ -7,7 +7,7 @@ import { createUnauthorizedChannel,type UnauthorizedChannel } from '../../../../
 import type { TrackReport } from '../../../../core/domain/report.ts';
 import { IDB_DB_NAME } from '../../../../core/keys/storage.ts';
 import type { PreparedReport } from '../../features/report/document/preparation.ts';
-import { runWorkerTask } from '../../systems/worker-task/public.ts';
+import { createReusableWorkerTask } from '../../systems/worker-task/public.ts';
 import { DepthFeedback } from '../../ui/motion/depth-feedback.tsx';
 import { createBrowserEventComposition } from '../composition.ts';
 import { createBrowserCursorStore } from '../events/browser-cursor-store.ts';
@@ -77,14 +77,14 @@ function SessionEventBridge({ createStream, client, syncEventVersion, dbInstance
 export function mountProductionApp(root: HTMLElement, browserInput: Readonly<{
   storage: Storage; submittedStorage?: () => Storage; reload: () => void; deleteDatabase: (name: string) => void;
 }>): void {
-  const prepareReport = (report: TrackReport | null, signal: AbortSignal) => runWorkerTask<TrackReport | null, PreparedReport>(
-    () => new Worker(new URL('../../features/report/document/preparation.worker.ts', import.meta.url), { type: 'module' }), report, signal);
+  const prepareReport = createReusableWorkerTask<TrackReport | null, PreparedReport>(
+    () => new Worker(new URL('../../features/report/document/preparation.worker.ts', import.meta.url), { type: 'module' }));
   const browser = browserInput;
   const storage = browser.storage;
   const authChanges = createAuthChanges(window, storage);
   const unauthorized = createUnauthorizedChannel({ enqueue: (task) => queueMicrotask(task) }, { report: console.error });
   const transport = createFetchTransport();
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 5 * 60_000, gcTime: 30 * 60_000 } } });
   const cursorStore = createBrowserCursorStore(storage);
   const createSessionStream = () => createBrowserEventComposition({
     storage, transport, cursorStore, unauthorizedChannel: unauthorized,

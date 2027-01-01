@@ -10,6 +10,7 @@ useLocation,
 type AnyRoute
 } from '@tanstack/react-router';
 import type { ReportPreparationPort } from '../../features/report/document/preparation.ts';
+import { ReplyCacheProvider } from '../../features/chat/thread/reply-cache.tsx';
 import { TrackViewProvider } from './track-view-state.tsx';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -79,7 +80,7 @@ export function createRouteTree(deps: AppRouterDeps): AnyRoute {
   const rootRoute = createRootRouteWithContext<DraftBackContext>()({ component: () => (
     <ShortcutProvider store={shortcuts}><UiPreferencesProvider preferences={preferences}><ReadReceiptsProvider transport={transport} unauthorized={unauthorized}>
       <MathCopy />
-      <TrackViewProvider><DraftBackLifecycle><AppHistoryProvider><ShellRoute submittedStorage={deps.submittedStorage} transport={transport} unauthorized={unauthorized} shareScope={shareScope} onOwnerSetupComplete={deps.onOwnerSetupComplete} /></AppHistoryProvider></DraftBackLifecycle></TrackViewProvider>
+      <TrackViewProvider><DraftBackLifecycle><AppHistoryProvider><ShellRoute prepareReport={prepareReport} submittedStorage={deps.submittedStorage} transport={transport} unauthorized={unauthorized} shareScope={shareScope} onOwnerSetupComplete={deps.onOwnerSetupComplete} /></AppHistoryProvider></DraftBackLifecycle></TrackViewProvider>
     </ReadReceiptsProvider></UiPreferencesProvider></ShortcutProvider>
   ) });
 
@@ -219,16 +220,16 @@ export function createAppRouter(deps: AppRouterDeps) {
   return router;
 }
 
-function ShellRoute({ transport, unauthorized, submittedStorage, shareScope, onOwnerSetupComplete }: Pick<
-  AppRouterDeps, 'transport' | 'unauthorized' | 'submittedStorage' | 'shareScope' | 'onOwnerSetupComplete'
+function ShellRoute({ prepareReport, transport, unauthorized, submittedStorage, shareScope, onOwnerSetupComplete }: Pick<
+  AppRouterDeps, 'prepareReport' | 'transport' | 'unauthorized' | 'submittedStorage' | 'shareScope' | 'onOwnerSetupComplete'
 >) {
   const go = useGo();
   const currentUser = useCurrentUser();
   const signOut = useSignOut();
   const local = currentUser?.mode === 'local';
   return (
-    <ConversationProvider><NewTrackDraftProvider submittedStorage={submittedStorage}>
-      <AppShell
+    <ReplyCacheProvider><ConversationProvider><NewTrackDraftProvider submittedStorage={submittedStorage}>
+      <AppShell prepareReport={prepareReport}
         shareScope={shareScope}
         transport={transport}
         unauthorized={unauthorized}
@@ -239,6 +240,6 @@ function ShellRoute({ transport, unauthorized, submittedStorage, shareScope, onO
         onSetupAccount={local ? () => go({ name: 'settings-account' }) : undefined}
         onOwnerSetupComplete={onOwnerSetupComplete}
       />
-    </NewTrackDraftProvider></ConversationProvider>
+    </NewTrackDraftProvider></ConversationProvider></ReplyCacheProvider>
   );
 }

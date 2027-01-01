@@ -1,6 +1,7 @@
 // The layout shell every route renders inside: a shared headless controller plus
 // explicit Desktop Web and Mobile shell chromes around one persistent route stage.
 
+import type { ReportPreparationPort } from '../../features/report/document/preparation.ts';
 import { Outlet } from '@tanstack/react-router';
 import {
   createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, type CSSProperties,
@@ -47,6 +48,7 @@ export function AreaRoute() {
 
 export type AppShellProps = Readonly<{
   shareScope?: unknown;
+  prepareReport: ReportPreparationPort;
   transport: ApiTransportPort;
   unauthorized: UnauthorizedChannel;
   onOpenSettings: () => void;
@@ -87,8 +89,11 @@ export function useRegisterActiveSearchTrack({ trackId, areaId, isSystemArea }: 
 }
 
 export function AppShell({
-  transport, unauthorized, onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, onOwnerSetupComplete, nowMs, userLabel, shareScope = null,
+  transport, unauthorized, prepareReport, onOpenSettings, onOpenPlugins, onSignOut, onSetupAccount, onOwnerSetupComplete, nowMs, userLabel, shareScope = null,
 }: AppShellProps) {
+  const renderPreview = useCallback((trackId: string, onOpen: () => void) =>
+    <SidebarTrackReportPreview trackId={trackId} prepareReport={prepareReport}
+      transport={transport} unauthorized={unauthorized} onOpen={onOpen} />, [prepareReport, transport, unauthorized]);
   const narrowRail = useCompactViewport();
   const visibleViewport = useVisibleViewport(narrowRail);
   const [mobileHeaderActionsHost, setMobileHeaderActionsHost] = useState<HTMLDivElement | null>(null);
@@ -149,8 +154,8 @@ export function AppShell({
           tracksByArea={controller.workspace.tracksByArea}
           tracks={controller.workspace.tracks}
           currentPath={controller.currentPath}
-          renderTrackReportPreview={(trackId, openReport) => <SidebarTrackReportPreview trackId={trackId}
-            transport={transport} unauthorized={unauthorized} onOpen={openReport} />}
+          renderTrackReportPreview={renderPreview}
+          onPrefetch={controller.onPrefetch}
           shareScope={shareScope}
           onSearchConversations={requestSearch}
           readError={controller.readError}

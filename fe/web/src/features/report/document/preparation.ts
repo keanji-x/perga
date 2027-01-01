@@ -37,7 +37,7 @@ type PreparedMetadata = Readonly<{
 export type PreparedReport = PreparedMetadata & (
   | Readonly<{ kind: 'empty'; report: null }>
   | Readonly<{ kind: 'legacy'; report: TrackReport; prose: PreparedProse; outlineOnly: boolean }>
-  | Readonly<{ kind: 'blocks'; report: TrackReport; blocks: readonly PreparedReportBlock[]; outlineOnly: boolean }>
+  | Readonly<{ kind: 'blocks'; report: TrackReport; blocks: readonly PreparedReportBlock[]; previewFallback: PreparedProse | null; outlineOnly: boolean }>
 );
 
 /** One syntax preparation; admission and navigation remain in the current renderer context. */
@@ -54,6 +54,10 @@ export function prepareProse(
       textPolicy: 'non-empty-heading-label', referenceText: 'visible', traversal: 'recursive',
     }).map(heading => [heading.position.start.offset ?? -1, heading.id]));
   return { source, result: { status: 'ready', ast: sanitizeAstPolicy(parsed.value, { rawHtml: 'drop' }), headingIds } };
+}
+
+export function hasVisibleProse(prose: PreparedProse | null): prose is PreparedProse {
+  return prose !== null && (prose.result.status === 'failed' || prose.result.ast.children.length > 0);
 }
 
 function headingsOnly(prose: PreparedProse): boolean {
@@ -138,7 +142,10 @@ export function prepareReportDocument(report: TrackReport | null): PreparedRepor
       ? { block, sectionHeading, prose: prepareProse(block.payload.markdown, block.id, readMarkdown) }
       : { block, sectionHeading, prose: null };
   });
-  return { kind: 'blocks', report, outline, referenceRepository, blocks,
+  const fallback = report.body || report.summary;
+  const previewFallback = fallback && !blocks.some(slot => hasVisibleProse(slot.prose) || hasVisibleProse(slot.sectionHeading?.prose ?? null))
+    ? prepareProse(fallback, null, readMarkdown) : null;
+  return { kind: 'blocks', report, outline, referenceRepository, blocks, previewFallback,
     outlineOnly: blocks.every((slot) => slot.block.sectionH1 === undefined && slot.prose !== null && headingsOnly(slot.prose)) };
 }
 

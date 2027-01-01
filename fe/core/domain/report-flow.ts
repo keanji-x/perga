@@ -1,5 +1,15 @@
 import { z } from 'zod';
 
+/** Only a layout hint until the authoritative flow projection arrives. */
+export function hasFlowNodes(spec: string | null | undefined): boolean {
+  if (!spec) return false;
+  try {
+    const value: unknown = JSON.parse(spec);
+    return typeof value === 'object' && value !== null && 'nodes' in value
+      && Array.isArray(value.nodes) && value.nodes.length > 0;
+  } catch { return false; }
+}
+
 export const FLOW_OUTCOMES = Object.freeze(['none', 'ok', 'attention', 'blocked'] as const);
 export const FLOW_OUTCOME_CONDITIONS = Object.freeze(['ok', 'attention', 'blocked', 'any'] as const);
 export const FLOW_NODE_STATUSES = Object.freeze([

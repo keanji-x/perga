@@ -1,4 +1,4 @@
-# Per-job Worker tasks
+# Worker tasks
 
 `runWorkerTask(createWorker, input, signal)` creates one dedicated Worker, sends one
 typed request and settles on one response, error, decode error, clone error or abort.
@@ -16,8 +16,11 @@ The caller supplies cloneable input/output and owns their domain validation.
 The feature owns its algorithm and payload types. App composition supplies the
 native Worker factory and owns the surrounding scope. Abort terminates active
 execution, including synchronous work that cannot otherwise observe a signal.
-No request IDs, domain identities, file/navigation capabilities or feature imports
-belong in this system.
+`createReusableWorkerTask` lazily owns one Worker for the app lifetime.
+`serveReusableWorkerTask` echoes a monotonically increasing job ID with each reply
+and also accepts one-shot requests. Aborting drops that job and ignores its reply.
+Synchronous work already sent to the Worker may finish. A crash rejects all
+pending calls and the next call starts a new Worker.
 
 `public.test.ts` exercises lifecycle, transport and server behavior through the
 public entry. The report owner's browser test exercises its actual native Worker

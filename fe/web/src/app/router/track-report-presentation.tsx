@@ -4,7 +4,6 @@ import { revealReportAnchor } from '../../features/report/anchor/public.ts';
 import type { ReportPreparationPort } from '../../features/report/document/preparation.ts';
 import { ReportDocument,type ReportDocumentProps } from '../../features/report/document/public.tsx';
 import { useReportPreparation } from '../../features/report/document/resource.ts';
-import { useContentAdmission } from '../../ui/content-presentation/public.ts';
 import { ErrorBox } from '../../ui/error-box/public.tsx';
 import { LoadingStatus } from '../../ui/loading-status/public.tsx';
 import { useState } from '../../ui/state/public.ts';
@@ -15,27 +14,26 @@ import { useTrackReportCache } from './track-view-state.tsx';
 export function useTrackReportPresentation(trackId: string, document: ReportDocumentDto, execute: ReportPreparationPort) {
   const cache = useTrackReportCache();
   const source = useMemo(() => cache.documentSource(document), [cache, document]);
-  const admitted = useContentAdmission(trackId, true);
-  const resource = useReportPreparation(trackId, source, cache, execute, admitted);
+  const resource = useReportPreparation(trackId, source, cache, execute, true);
   const committed = useRef<Readonly<{ trackId: string; value: NonNullable<typeof resource.candidate> }> | null>(null);
   const candidate = resource.status === 'ready' ? resource.candidate : null;
   const visible = candidate ?? (committed.current?.trackId === trackId ? committed.current.value : null);
-  const presentable = admitted && visible !== null;
-  // This effect observes the same complete atomic ReportDocument commit rendered below.
-  // A cached candidate withheld by admission is not a fallback for a newer source.
-  useLayoutEffect(() => {
-    if (presentable && candidate !== null) committed.current = { trackId, value: candidate };
-  }, [candidate, presentable, trackId]);
+  const presentable = visible !== null;
+  // Only a visible region can promote a prepared candidate to a fallback.
+  const commit = () => {
+    if (candidate !== null) committed.current = { trackId, value: candidate };
+  };
   const report = visible === null ? source.report : visible.preparation.report;
   const outline = visible?.preparation.outline ?? [];
   // A first report still needs its surface for pending and retry UI.
-  return { resource, visible, report, outline, presentable, hasBody: source.report !== null || report !== null,
+  return { resource, visible, report, outline, presentable, commit, hasBody: source.report !== null || report !== null,
     current: presentable && resource.status === 'ready' && visible?.source === source };
 }
 
 type Presentation = ReturnType<typeof useTrackReportPresentation>;
 type ReportRegionProps = Omit<ReportDocumentProps, 'report' | 'preparation' | 'arrivalAnchorId' | 'trackId'> & Readonly<{
   presentation: Presentation;
+  pendingFlow: boolean;
   trackId: string;
   openedAt: number;
   hidden?: boolean;
@@ -50,15 +48,16 @@ function ReportRead({ trackId, openedAt, enabled, children }: Readonly<{
   return <>{children}</>;
 }
 
-export function TrackReportRegion({ presentation, trackId, openedAt, hidden, children, ...documentProps }: ReportRegionProps) {
-  const { resource, visible, presentable, current } = presentation;
-  return <section hidden={hidden} aria-label="Track report" tabIndex={-1} aria-busy={resource.status !== 'failed' && !current}>
+export function TrackReportRegion({ presentation, pendingFlow, trackId, openedAt, hidden, children, ...documentProps }: ReportRegionProps) {
+  const { resource, visible, presentable, current, commit } = presentation;
+  useLayoutEffect(() => { if (!hidden) commit(); }, [commit, hidden]);
+  return <section hidden={hidden} aria-label="Track report" tabIndex={-1} aria-busy={pendingFlow || (resource.status !== 'failed' && !current)}>
     {resource.status === 'failed'
       ? <ErrorBox message="The report could not be loaded." onRetry={resource.retry}
         description={presentable ? 'The last available report is still shown.' : undefined} />
       : !current && resource.status !== 'ready' && <LoadingStatus>{presentable ? 'Updating report…' : 'Loading report…'}</LoadingStatus>}
     {presentable && visible !== null && <ReportRead trackId={trackId}
-      openedAt={openedAt} enabled={current && !hidden}>
+      openedAt={openedAt} enabled={current && !hidden && !pendingFlow}>
       <ReportDocument {...documentProps} trackId={trackId} report={visible.preparation.report} preparation={visible.preparation} />
       {children}
     </ReportRead>}

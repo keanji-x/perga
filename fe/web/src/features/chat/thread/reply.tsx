@@ -1,7 +1,7 @@
 import { Prose, proseClasses, type ProseDensity } from '../../../ui/prose/public.tsx';
 import { MarkdownBlocks, markdownInlineText } from '../../../ui/markdown/public.tsx';
-import { parse, sanitizeAstPolicy } from '../../../../../core/markdown/public.ts';
-import { createElement, Fragment, memo, useMemo, type ReactNode } from 'react';
+import { ReplyParser } from './reply-cache.tsx';
+import { useContext, createElement, Fragment, memo, useMemo, type ReactNode } from 'react';
 import { usePortalLightbox } from '../../../ui/lightbox/public.tsx';
 import { GitHubPreviewLink, useGitHubPreviewsEnabled } from '../../../systems/github-links/public.tsx';
 
@@ -56,9 +56,9 @@ function ReplyImage({ src, alt, inLink, imageFiles }: {
 /** Stored and streamed replies share one renderer and Track-scoped capabilities. */
 export const Reply = memo(function Reply({ text, density = 'compact', imageFiles, renderLink }: { text: string; density?: ProseDensity; imageFiles: ReplyImageFiles | null; renderLink?: ReplyLinkRenderer }) {
   const previewsEnabled = useGitHubPreviewsEnabled();
-  const result = useMemo(() => parse(text), [text]);
-  if (result.status === 'failed') return <Prose density={density}><pre className={proseClasses.raw}>{text}</pre></Prose>;
-  const ast = sanitizeAstPolicy(result.value, { rawHtml: 'literal' });
+  const read = useContext(ReplyParser);
+  const ast = useMemo(() => read(text), [read, text]);
+  if (ast === null) return <Prose density={density}><pre className={proseClasses.raw}>{text}</pre></Prose>;
   const headingIds = new Map<number, string>();
   const counts = new Map<string, number>();
   for (const block of ast.children) {

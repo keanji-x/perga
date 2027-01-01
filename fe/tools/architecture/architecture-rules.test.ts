@@ -313,6 +313,7 @@ describe('architecture allowlists', () => {
     ['app/auth/current-user', 'app/auth/current-user-other'],
     ['app/router/track-view-state', 'app/router/track-view-state-other'],
     ['systems/github-links/public', 'systems/github-links/other'],
+    ['features/chat/thread/reply-cache', 'features/chat/thread/reply'],
   ])('permits context in %s and rejects %s', async (ownerPath, otherPath) => {
     const eslint = new ESLint({
       cwd: root,

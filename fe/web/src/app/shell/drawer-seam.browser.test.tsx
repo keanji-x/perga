@@ -18,6 +18,7 @@ import reportDocument from '../../features/report/document/document.module.css';
 import { PageHeader, PageTitle } from '../../ui/page-header/public.tsx';
 import { ReportOutline } from '../../features/report/outline/public.tsx';
 import trackPage from '../../features/track/page/page.module.css';
+import { TrackPending } from '../../features/track/page/pending.tsx';
 import { TrackPage } from '../../features/track/page/public.tsx';
 import { track } from '../../features/track/page/test-fixtures.tsx';
 import { Drawer } from '../../ui/drawer/public.tsx';
@@ -963,7 +964,8 @@ it('keeps the conversation seam aligned and the document title reachable', async
   const header = document.querySelector<HTMLElement>('[data-nc-header-rows]')!;
   const drawer = document.querySelector<HTMLElement>('[data-nc-drawer]')!;
   const seam = document.querySelector<HTMLElement>('[data-nc-drawer-seam]')!;
-  expect(drawer.getBoundingClientRect().top).toBeGreaterThan(header.getBoundingClientRect().top);
+  // An initially open drawer shares the header datum from the very first frame.
+  expect(drawer.getBoundingClientRect().top).toBeCloseTo(header.getBoundingClientRect().top, 1);
   expect(seam.getBoundingClientRect().top).toBeCloseTo(drawer.getBoundingClientRect().top, 0);
   const title = header.querySelector('h1')!.getBoundingClientRect();
   expect(document.elementFromPoint(title.left + title.width / 2, title.top + title.height / 2)?.closest('header')).toBe(header);
@@ -1200,4 +1202,51 @@ it.each([false, true])('accumulates retained host keyboard width after same-page
     expect(hostWidth()).toBeCloseTo(before, 0);
     expect(document.querySelector('[data-testid="saved-width"]')!.textContent).toBe('');
   } finally { await commands.emulateReducedMotion(false); }
+});
+
+it('snaps the sheet and drawer on Track changes, including a switch during a spring', async () => {
+  const drawer = () => document.querySelector<HTMLElement>('[data-nc-drawer]')!;
+  await page.viewport(1400, 900);
+  function Route({ path, open }: { path: string; open: boolean }) {
+    const host = useDrawerWidthHost(path);
+    return <div className={shell.shell}><div /><main ref={host.mainRef} className={shell.main}>
+      <Drawer key={path} open={open} title="Conversation" onClose={() => {}}>Thread</Drawer>
+    </main></div>;
+  }
+  const view = render(<Route path="a" open />);
+  const main = document.querySelector('main')!;
+  expect(drawer().getBoundingClientRect().height).toBeGreaterThan(0);
+  expect(drawer().getAnimations()).toHaveLength(0);
+  view.rerender(<Route path="b" open />);
+  await Promise.resolve();
+  expect(drawer().getAnimations()).toHaveLength(0);
+  expect(main.getAnimations()).toHaveLength(0);
+  expect(Number(getComputedStyle(main).getPropertyValue('--nc-panel-open'))).toBe(1);
+  view.rerender(<Route path="b" open={false} />);
+  await Promise.resolve();
+  expect(main.getAnimations()).toHaveLength(1);
+  expect(drawer().getAnimations()).toHaveLength(1);
+  view.rerender(<Route path="c" open />);
+  await Promise.resolve();
+  expect(main.getAnimations()).toHaveLength(0);
+  expect(drawer().getAnimations()).toHaveLength(0);
+  expect(Number(getComputedStyle(main).getPropertyValue('--nc-panel-open'))).toBe(1);
+});
+
+it('animates the first manual open after a reserved drawer resolves closed', async () => {
+  await page.viewport(1400, 900);
+  function Route({ pending, open = false }: { pending?: boolean; open?: boolean }) {
+    const host = useDrawerWidthHost('track');
+    return <main ref={host.mainRef} className={shell.main}>
+      {pending ? <TrackPending reserveDrawer /> : <Drawer open={open} title="Conversation" onClose={() => {}}>Thread</Drawer>}
+    </main>;
+  }
+  const view = render(<Route pending />);
+  const main = document.querySelector('main')!;
+  view.rerender(<Route />);
+  await Promise.resolve();
+  expect(main.getAnimations()).toHaveLength(0);
+  view.rerender(<Route open />);
+  await Promise.resolve();
+  expect(main.getAnimations()).toHaveLength(1);
 });

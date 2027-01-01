@@ -5,6 +5,8 @@ import type { ReportDocumentDto, TrackAggregateSnapshotDto } from '../../../../.
 import type { ApiTransportPort } from '../../../../../core/api/types.ts';
 import { createUnauthorizedChannel } from '../../../../../core/api/unauthorized.ts';
 import { queryKeys } from '../../providers/query-keys.ts';
+import { TrackViewProvider } from '../../router/track-view-state.tsx';
+import { prepareReportDocument } from '../../../features/report/document/preparation.ts';
 import { SidebarTrackReportPreview } from './track-report-preview.tsx';
 
 afterEach(() => { cleanup(); });
@@ -33,16 +35,16 @@ it('renders sectionH1 headings without DOM ids and keeps exact heading order acr
 
   const { container } = render(
     <QueryClientProvider client={client}>
-      <SidebarTrackReportPreview
+      <TrackViewProvider><SidebarTrackReportPreview prepareReport={prepareReportDocument}
         trackId={trackId}
         transport={idleTransport}
         unauthorized={createUnauthorizedChannel({ enqueue: task => queueMicrotask(task) })}
         onOpen={vi.fn()}
-      />
+      /></TrackViewProvider>
     </QueryClientProvider>,
   );
 
-  expect([...container.querySelectorAll('h2')].map(el => el.textContent)).toEqual(['Alpha']);
+  await waitFor(() => expect([...container.querySelectorAll('h2')].map(el => el.textContent)).toEqual(['Alpha']));
   expect(container.querySelectorAll('[id]')).toHaveLength(0);
 
   const refreshed: ReportDocumentDto = {

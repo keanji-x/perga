@@ -9,6 +9,7 @@ export const moduleRuntimeStateExceptions = Object.freeze([
 export const moduleRuntimeStateAllowlist = Object.freeze(moduleRuntimeStateExceptions.map(({ path }) => path));
 
 export const createContextExceptions = Object.freeze([
+  Object.freeze({ path: 'web/src/features/chat/thread/reply-cache.tsx', reason: 'The mounted conversation subtree shares bounded sanitized reply syntax across Track changes. Track-specific link and image capabilities remain local to each renderer.' }),
   Object.freeze({ path: 'web/src/ui/layer/public.tsx', reason: 'Dismissal order must follow logical layer nesting across React portals.' }),
   Object.freeze({ path: 'web/src/app/auth/current-user.tsx', reason: 'The auth composition projects the verified SessionGate identity and LogoutGate sign-out callback; it neither probes nor grants authority.' }),
   Object.freeze({ path: 'web/src/systems/github-links/public.tsx', reason: 'The GitHub citation system receives the app-owned authenticated read port without coupling chat and report feature domains.' }),

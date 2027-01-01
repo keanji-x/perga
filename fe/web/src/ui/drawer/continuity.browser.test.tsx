@@ -19,11 +19,16 @@ function pauseAt(element: Element, fraction: number) {
     animation.currentTime = Number(animation.effect!.getTiming().duration) * fraction;
   }
 }
+function enter() {
+  const view = render(<Scene open={false} />);
+  view.rerender(<Scene open />);
+  return view;
+}
 afterEach(async () => { cleanup(); await commands.emulateReducedMotion(false); await page.viewport(1280, 720); });
 
 it('reverses entrance and exit from the painted opacity while preserving the live draft', async () => {
   await page.viewport(1280, 720);
-  const view = render(<Scene open={true} />);
+  const view = enter();
   const surface = panel();
   pauseAt(surface, .3);
   const beforeClose = Number(getComputedStyle(surface).opacity);
@@ -44,7 +49,7 @@ it('reverses entrance and exit from the painted opacity while preserving the liv
 
 it('dismisses without waiting when reduced motion changes during an exit', async () => {
   await page.viewport(1280, 720);
-  const view = render(<Scene open={true} />);
+  const view = enter();
   await Promise.all(panel().getAnimations().map(animation => animation.finished));
   const departing = panel();
   view.rerender(<Scene open={false} />);
@@ -55,14 +60,14 @@ it('dismisses without waiting when reduced motion changes during an exit', async
 });
 
 it('does not wait for a nonexistent exit when closed before first paint', async () => {
-  const view = render(<Scene open={true} />);
+  const view = enter();
   const departing = panel();
   view.rerender(<Scene open={false} />);
   await expect.poll(() => departing.isConnected).toBe(false);
 });
 
 it('ignores a child transition ending while its own exit is in flight', async () => {
-  const view = render(<Scene open={true} />);
+  const view = enter();
   await Promise.all(panel().getAnimations().map(animation => animation.finished));
   const departing = panel();
   const draft = screen.getByRole('textbox', { name: 'Live draft' });
@@ -77,7 +82,7 @@ it('ignores a child transition ending while its own exit is in flight', async ()
 });
 
 it('ignores an entrance completion queued before a new exit owns the panel', async () => {
-  const view = render(<Scene open={true} />);
+  const view = enter();
   const departing = panel();
   const seam = drawerSeamAround(departing)!;
   for (const animation of [...departing.getAnimations(), ...seam.getAnimations()]) animation.finish();
@@ -91,7 +96,7 @@ it('ignores an entrance completion queued before a new exit owns the panel', asy
 
 it('keeps the departing card and seam transparent when their native effects are released', async () => {
   await page.viewport(1280, 720);
-  const view = render(<Scene open={true} />);
+  const view = enter();
   const departing = panel();
   const seam = drawerSeamAround(departing)!;
   await Promise.all([departing, seam].flatMap(node => node.getAnimations().map(animation => animation.finished)));

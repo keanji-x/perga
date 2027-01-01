@@ -1,5 +1,5 @@
 import { useRouter, type RouterHistory } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef } from 'react';
 
 import type { ApiTransportPort } from '../../../../core/api/types.ts';
@@ -24,6 +24,7 @@ import { workspaceActivityErrorText, workspaceReadErrorText } from '../providers
 import { useReadReceipts } from '../providers/read-receipts.tsx';
 import { useTrackLifecycleMutations } from '../providers/track-lifecycle-mutations.ts';
 import { useUiPreference, useUiPreferencesStore } from '../providers/ui-preferences.tsx';
+import { prefetchTrack } from '../providers/track-queries.ts';
 import { useWorkspace } from '../providers/workspace-queries.ts';
 import {
   isNewTrackPath, routeParamFromPath, useCurrentPath, useGo, useMobileFocusHomeLocation, useRouteCardId, useRouteFilePath, useRoutePanel,
@@ -99,7 +100,11 @@ export function useShellController({
 
   const preferences = useUiPreferencesStore();
   const manualRailCollapsed = useUiPreference(p => p.railCollapsed());
-  const drawerWidth = useDrawerWidthHost();
+  const client = useQueryClient();
+  const onPrefetch = useCallback((id: string) => {
+    prefetchTrack(client, transport, unauthorized, id);
+  }, [client, transport, unauthorized]);
+  const drawerWidth = useDrawerWidthHost(currentPath);
 
   const receipts = useReadReceipts();
   const readTrackUnread = receipts.isTrackUnread;
@@ -248,6 +253,7 @@ export function useShellController({
     preferences,
     manualRailCollapsed,
     drawerWidth,
+    onPrefetch,
     currentPath,
     routeOwnsMobileChrome,
     routePanel,
