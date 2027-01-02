@@ -211,7 +211,9 @@ internal static class KernelMcpReportSupport
             Blocks: blocks, OutlineBlocks: null, Tasks: SummarizeTasks(res.Tasks), Anchor: anchor,
             Diagnostics: WithComputeDiagnostics(res.Diagnostics, values), BlockContract: null,
             Data: values?.Data, Computed: values?.Computed, ComputeRev: values?.ComputeRev,
-            DataRev: res.DataRev, PinnedMarkdown: res.PinnedMarkdown, PinnedRev: res.PinnedRev);
+            DataRev: res.DataRev,
+            PinnedMarkdown: string.IsNullOrEmpty(res.PinnedMarkdown) ? null : res.PinnedMarkdown,
+            PinnedRev: res.PinnedRev);
         return FormatReportProjection(report, options);
     }
 
@@ -227,7 +229,8 @@ internal static class KernelMcpReportSupport
             Data: snapshot.Values?.Data, Computed: snapshot.Values?.Computed, ComputeRev: snapshot.Values?.ComputeRev,
             Refs: snapshot.Values?.Refs,
             DataRev: snapshot.DataRev, TrackId: trackId, ReadOnly: true,
-            PinnedMarkdown: snapshot.PinnedMarkdown, PinnedRev: snapshot.PinnedRev);
+            PinnedMarkdown: string.IsNullOrEmpty(snapshot.PinnedMarkdown) ? null : snapshot.PinnedMarkdown,
+            PinnedRev: snapshot.PinnedRev);
         return FormatReportProjection(report, options);
     }
 
@@ -708,8 +711,8 @@ internal static class KernelMcpReportSupport
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DataRev = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrackId = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ReadOnly = null,
-        string PinnedMarkdown = "",
-        int PinnedRev = 0);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PinnedMarkdown = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int PinnedRev = 0);
 
     private sealed record McpReportCommitReceipt(
         int DocRev,

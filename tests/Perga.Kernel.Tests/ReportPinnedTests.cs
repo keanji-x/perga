@@ -132,6 +132,10 @@ public sealed class ReportPinnedTests
         var (_, snapshot) = await ctx.CreateDefaultTrackAsync();
         var id = snapshot.Track.Id;
         var lead = await ctx.OpenMcpCallerAsync(snapshot.Track.LeadSessionId!);
+        var emptyRead = await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, lead, KernelMcpToolNames.ReportRead,
+            TestJson.Parse("""{"format":"outline"}"""));
+        Assert.False(emptyRead.TryGetProperty("pinnedMarkdown", out _));
+        Assert.False(emptyRead.TryGetProperty("pinnedRev", out _));
         var args = TestJson.FromObject(new { content = "shared", expectedPinnedRev = 0 });
         var receipt = await KernelMcpDispatcher.ExecuteGuardedAsync(ctx.Kernel, lead, KernelMcpToolNames.ReportPin, args);
         Assert.Equal(1, receipt.GetProperty("pinnedRev").GetInt32());

@@ -244,7 +244,10 @@ public sealed partial class TrackActor
                         success = true;
                         if (advanceEpoch)
                         {
-                            ResetMemoryInjection(sessionId, rollbackEpoch: undoTarget is not null && through is not null ? updated.Epoch : null);
+                            if (undoTarget is not null && through is not null)
+                                OnSessionRolledBackCore(sessionId, updated.Epoch);
+                            else
+                                OnSessionLineageResetCore(sessionId);
                             if (mode == "reset_context" && _taskCoordinator.TryGetActiveTaskForSessionCore(sessionId) is { Active: var activeTask })
                                 _taskCoordinator.SetPaused(activeTask, true);
                             _scheduler.Clear(sessionId);
@@ -369,7 +372,7 @@ public sealed partial class TrackActor
                         var now = NowMs();
                         await PersistAndEmitSessionUpdatedCoreAsync(session with { UpdatedAtMs = now }, now, ct,
                             invalidateForkAnchors: true, rollbackStartsEmpty: false).ConfigureAwait(false);
-                        ResetMemoryInjection(sessionId, preservePinnedClear: true);
+                        OnSessionNativeCompactedCore(sessionId);
                     }
                     return (Session: session, Skip: skip);
                 }, ct).ConfigureAwait(false);
