@@ -372,7 +372,7 @@ public sealed partial class TrackActor
             await actor.EnqueueAsync(_ =>
             {
                 if (outcome.Pinned is { } pinned)
-                    actor._lastInjectedPinned[active.SessionId] = pinned;
+                    actor._pinnedContext.MarkDelivered(active.SessionId, pinned);
                 active.ProviderAccepted = true;
                 active.WakeSteerRetryAfterMs = null;
                 active.WakeSteerDeclines = 0;

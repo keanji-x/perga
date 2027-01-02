@@ -18,10 +18,46 @@ public sealed partial class TrackActor
     private string? _memoryAreaId;
     private volatile MemoryInjection? _lastInjectedMemoryVersion;
 
-    private readonly Dictionary<string, PinnedInjection> _lastInjectedPinned = new(StringComparer.Ordinal);
+    private readonly PinnedContextTracker _pinnedContext = new();
 
     private sealed record PinnedInjection(int Epoch, int PinnedRev, bool HasContent);
     private sealed record MemoryInjection(string SessionId, int Epoch, string Version, int EntryCount);
+
+    private sealed class PinnedContextTracker
+    {
+        private readonly Dictionary<string, PinnedInjection> _delivered = new(StringComparer.Ordinal);
+
+        public (string Prompt, PinnedInjection? Injection) Prepare(string sessionId, int epoch, ReportDocument report, string prompt)
+        {
+            var previous = _delivered.GetValueOrDefault(sessionId);
+            var candidate = new PinnedInjection(epoch, report.PinnedRev, report.PinnedMarkdown.Length > 0);
+            if (candidate == previous) return (prompt, null);
+            if (candidate.HasContent)
+                return ($"<pinned_report rev=\"{report.PinnedRev}\">\n{report.PinnedMarkdown}\n</pinned_report>\n\n{prompt}", candidate);
+            if (previous is { HasContent: true } && previous.Epoch == epoch)
+                return ($"<pinned_report>cleared</pinned_report>\n\n{prompt}", candidate);
+            return (prompt, null);
+        }
+
+        public void MarkDelivered(string sessionId, PinnedInjection delivery) => _delivered[sessionId] = delivery;
+        public void Reset(string sessionId) => _delivered.Remove(sessionId);
+
+        public void MarkNativeCompacted(string sessionId)
+        {
+            if (_delivered.TryGetValue(sessionId, out var prev) && prev.HasContent)
+                _delivered[sessionId] = prev with { PinnedRev = -1 };
+            else
+                _delivered.Remove(sessionId);
+        }
+
+        public void MarkRolledBack(string sessionId, int newEpoch, int reportPinnedRev)
+        {
+            if (reportPinnedRev > 0)
+                _delivered[sessionId] = new(newEpoch, -1, HasContent: true);
+            else
+                _delivered.Remove(sessionId);
+        }
+    }
 
     private static string MemoryPlannerPrompt(string? areaId) =>
         $"""
@@ -148,29 +184,31 @@ public sealed partial class TrackActor
         return mode is "loaded" or "refreshed";
     }
 
-    private (string Prompt, PinnedInjection? Injection) PreparePinnedPromptCore(string prompt, SessionTurnDto turn)
-    {
-        if (_memoryBinding is not null) return (prompt, null);
+    private (string Prompt, PinnedInjection? Injection) PreparePinnedPromptCore(string prompt, SessionTurnDto turn) =>
+        _memoryBinding is not null
+            ? (prompt, null)
+            : _pinnedContext.Prepare(turn.SessionId, turn.Epoch, _reports.Document, prompt);
 
-        var report = _reports.Document;
-        var previous = _lastInjectedPinned.GetValueOrDefault(turn.SessionId);
-        var candidate = new PinnedInjection(turn.Epoch, report.PinnedRev, report.PinnedMarkdown.Length > 0);
-        if (candidate == previous) return (prompt, null);
-        if (candidate.HasContent)
-            return ($"<pinned_report rev=\"{report.PinnedRev}\">\n{report.PinnedMarkdown}\n</pinned_report>\n\n{prompt}", candidate);
-        if (previous is { HasContent: true } && previous.Epoch == turn.Epoch)
-            return ($"<pinned_report>cleared</pinned_report>\n\n{prompt}", candidate);
-        return (prompt, null);
+    private void OnSessionLineageResetCore(string sessionId)
+    {
+        _pinnedContext.Reset(sessionId);
+        ClearMemoryInjectionCursorCore(sessionId);
     }
 
-    private void ResetMemoryInjection(string sessionId, bool preservePinnedClear = false, int? rollbackEpoch = null)
+    private void OnSessionNativeCompactedCore(string sessionId)
     {
-        if (rollbackEpoch is { } epoch && _reports.Document.PinnedRev > 0)
-            _lastInjectedPinned[sessionId] = new(epoch, -1, HasContent: true);
-        else if (preservePinnedClear && _lastInjectedPinned.TryGetValue(sessionId, out var prev) && prev.HasContent)
-            _lastInjectedPinned[sessionId] = prev with { PinnedRev = -1 };
-        else
-            _lastInjectedPinned.Remove(sessionId);
+        _pinnedContext.MarkNativeCompacted(sessionId);
+        ClearMemoryInjectionCursorCore(sessionId);
+    }
+
+    private void OnSessionRolledBackCore(string sessionId, int newEpoch)
+    {
+        _pinnedContext.MarkRolledBack(sessionId, newEpoch, _reports.Document.PinnedRev);
+        ClearMemoryInjectionCursorCore(sessionId);
+    }
+
+    private void ClearMemoryInjectionCursorCore(string sessionId)
+    {
         if (_lastInjectedMemoryVersion?.SessionId == sessionId) _lastInjectedMemoryVersion = null;
     }
 

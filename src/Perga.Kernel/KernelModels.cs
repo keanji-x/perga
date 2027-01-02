@@ -91,6 +91,10 @@ public sealed record ReportReadResult(
     string PinnedMarkdown = "",
     int PinnedRev = 0);
 
+public sealed record SetReportPinnedRequest(string PinnedMarkdown, int? ExpectedPinnedRev = null);
+
+public sealed record ReportPinnedResult(string PinnedMarkdown, int PinnedRev, int ByteCount, int MaxBytes);
+
 public sealed record ReportSnapshot(
     int DocRev,
     string Summary,
