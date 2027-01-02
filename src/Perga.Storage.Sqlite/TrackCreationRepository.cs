@@ -125,8 +125,8 @@ internal sealed class TrackCreationRepository
                 await conn.ExecuteAsync(
                     new CommandDefinition(
                         """
-                        INSERT INTO reports (track_id, doc_rev, summary, leading_comment, blocks_json, updated_at_ms)
-                        VALUES (@TrackId, @DocRev, @Summary, @LeadingComment, @BlocksJson, @UpdatedAtMs);
+                        INSERT INTO reports (track_id, doc_rev, summary, leading_comment, blocks_json, pinned_markdown, pinned_rev, updated_at_ms)
+                        VALUES (@TrackId, @DocRev, @Summary, @LeadingComment, @BlocksJson, @PinnedMarkdown, @PinnedRev, @UpdatedAtMs);
                         """,
                         new
                         {
@@ -134,6 +134,8 @@ internal sealed class TrackCreationRepository
                             initialReport.DocRev,
                             initialReport.Summary,
                             initialReport.LeadingComment,
+                            initialReport.PinnedMarkdown,
+                            initialReport.PinnedRev,
                             BlocksJson = blocksJson,
                             track.UpdatedAtMs
                         },

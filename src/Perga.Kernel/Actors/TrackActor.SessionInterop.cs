@@ -198,6 +198,7 @@ public sealed partial class TrackActor
             };
             if (providerChanged) updated = await StartEmptyLineageAsync(updated, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            if (providerChanged) ResetMemoryInjection(sessionId);
             await PersistAndEmitSessionUpdatedCoreAsync(updated, updated.UpdatedAtMs,
                 request.Archived == true ? _actorShutdownCts.Token : ct).ConfigureAwait(false);
             if (modelChanged) InvalidateContextBindingCore(sessionId);

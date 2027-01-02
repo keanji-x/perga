@@ -17,7 +17,7 @@ it.each(['light', 'dark'])('renders and opens SVG and PNG evidence at phone widt
   drawing.fillRect(0, 0, canvas.width, canvas.height);
   const png = canvas.toDataURL('image/png');
   const files = { readFile: vi.fn(), rawUrl: vi.fn((path: string) => path.endsWith('.svg') ? svg : png) };
-  const report = { summary: '', body: '![Diagram](docs/diagram.svg)\n\n![Screenshot](docs/screenshot.png)', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '![Diagram](docs/diagram.svg)\n\n![Screenshot](docs/screenshot.png)', blocks: null };
   const open = vi.fn();
   render(<ReportDocument report={report} empty={null} fileRoot="/repo" onOpenFileLink={open}
     linkPreview={{ trackId: 'track', report, files }} />);
@@ -40,7 +40,7 @@ it.each(['light', 'dark'])('renders and opens SVG and PNG evidence at phone widt
 
 it('fits the desktop prose measure and keeps linked image navigation on the outer link', async () => {
   await page.viewport(1280, 900);
-  const report = { summary: '', body: '[![Diagram](diagram.svg)](notes.md)', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[![Diagram](diagram.svg)](notes.md)', blocks: null };
   const open = vi.fn();
   const files = { readFile: vi.fn(), rawUrl: () => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="800"/>') };
   render(<ReportDocument report={report} empty={null} fileRoot="/repo" onOpenFileLink={open}
@@ -57,7 +57,7 @@ it('fits the desktop prose measure and keeps linked image navigation on the oute
 // layout here; inline workspace resources and invalid paths remain DOM tests.
 it.each([390, 1280])('keeps remote images opt-in until the load control is activated at %ipx', async width => {
   await page.viewport(width, 900);
-  const report = { summary: '', body: '![Remote](https://example.com/pic.png)', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '![Remote](https://example.com/pic.png)', blocks: null };
   const files = { readFile: vi.fn(), rawUrl: vi.fn() };
   const { container } = render(<ReportDocument report={report} empty={null} fileRoot="/repo"
     linkPreview={{ trackId: 'image-track', report, files }} />);

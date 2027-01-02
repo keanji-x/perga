@@ -18,6 +18,9 @@ public sealed partial class TrackActor
     private string? _memoryAreaId;
     private volatile MemoryInjection? _lastInjectedMemoryVersion;
 
+    private readonly Dictionary<string, PinnedInjection> _lastInjectedPinned = new(StringComparer.Ordinal);
+
+    private sealed record PinnedInjection(int Epoch, int PinnedRev, bool HasContent);
     private sealed record MemoryInjection(string SessionId, int Epoch, string Version, int EntryCount);
 
     private static string MemoryPlannerPrompt(string? areaId) =>
@@ -145,8 +148,29 @@ public sealed partial class TrackActor
         return mode is "loaded" or "refreshed";
     }
 
-    private void ResetMemoryInjection(string sessionId)
+    private (string Prompt, PinnedInjection? Injection) PreparePinnedPromptCore(string prompt, SessionTurnDto turn)
     {
+        if (_memoryBinding is not null) return (prompt, null);
+
+        var report = _reports.Document;
+        var previous = _lastInjectedPinned.GetValueOrDefault(turn.SessionId);
+        var candidate = new PinnedInjection(turn.Epoch, report.PinnedRev, report.PinnedMarkdown.Length > 0);
+        if (candidate == previous) return (prompt, null);
+        if (candidate.HasContent)
+            return ($"<pinned_report rev=\"{report.PinnedRev}\">\n{report.PinnedMarkdown}\n</pinned_report>\n\n{prompt}", candidate);
+        if (previous is { HasContent: true } && previous.Epoch == turn.Epoch)
+            return ($"<pinned_report>cleared</pinned_report>\n\n{prompt}", candidate);
+        return (prompt, null);
+    }
+
+    private void ResetMemoryInjection(string sessionId, bool preservePinnedClear = false, int? rollbackEpoch = null)
+    {
+        if (rollbackEpoch is { } epoch && _reports.Document.PinnedRev > 0)
+            _lastInjectedPinned[sessionId] = new(epoch, -1, HasContent: true);
+        else if (preservePinnedClear && _lastInjectedPinned.TryGetValue(sessionId, out var prev) && prev.HasContent)
+            _lastInjectedPinned[sessionId] = prev with { PinnedRev = -1 };
+        else
+            _lastInjectedPinned.Remove(sessionId);
         if (_lastInjectedMemoryVersion?.SessionId == sessionId) _lastInjectedMemoryVersion = null;
     }
 

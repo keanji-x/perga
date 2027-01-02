@@ -16,7 +16,7 @@ it.each([false, true])('requests a probe and resumes a paused watch from the rep
     { id: 'waiting', title: 'Waiting watch', doKind: 'watch', status: 'waiting' },
     { id: 'paused', title: 'Paused watch', doKind: 'watch', status: 'done', repeat: true, outcome: 'blocked' },
   ] } });
-  const report: TrackReport | null = explicit ? { summary: '', body: '', blocks: [
+  const report: TrackReport | null = explicit ? { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'widget', kind: 'widget', payload: { use: 'builtin:flow' } },
   ] } : null;
   const control = vi.fn<NonNullable<ReportFlowBlockProps['onControlFlowNode']>>(nodeId => Promise.resolve({
@@ -47,7 +47,7 @@ it('folds four Flow layers at the report stage width left by a drawer at 1440px'
   ] });
 
   const templateViews = templateViewsProjectionSchema.parse({ flow });
-  const report: TrackReport = { summary: '', body: '', blocks: [
+  const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'target', kind: 'prose', payload: { markdown: '# Target\n\nReview the Flow.' } },
     { id: 'findings', kind: 'prose', payload: { markdown: '# Findings\n\nReview the output.' } },
   ] };

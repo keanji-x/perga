@@ -24,6 +24,7 @@ import type { ReportSourceInsertion } from '../source/placement.ts';
 import { prepareReportDocument, type PreparedReport, type PreparedReportBlock } from './preparation.ts';
 import { revealReportAnchor } from '../anchor/public.ts';
 import { ReportFlowBlock, type FlowArrival, type ReportFlowBlockProps } from '../flow/public.tsx';
+import { PinnedContext } from '../pinned/public.tsx';
 import { ReportWidgetBlock } from '../widget/public.tsx';
 import { SelectionActionPopover } from '../../../ui/selection-action/public.tsx';
 import { useReportSelectionQuote } from './selection-quote.ts';
@@ -113,9 +114,9 @@ export function ReportDocument({
     revealReportAnchor(arrivalAnchorId);
   }, [arrivalAnchorId]);
 
+  const textContext = { trackId, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
   const autoFlow = allowAutoFlow ? resolveAutoFlow(templateViews, report?.blocks ?? null) : null;
   const autoFlowNode = autoFlow === null ? null : (() => {
-    const textContext = { trackId, referenceRepository, onOpenLink, onOpenSessionLink, onOpenFileLink, onOpenSourceLink, fileRoot, fileBasePath, linkPreview, templateViews };
     return (
       <div className={styles.row} data-nc-auto-flow="">
         <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="">
@@ -135,8 +136,10 @@ export function ReportDocument({
     );
   })();
 
-  if (prepared.kind === 'empty' && autoFlowNode === null) return <>{empty}</>;
-  const hasOnlyOutline = prepared.kind !== 'empty' && prepared.outlineOnly && autoFlowNode === null;
+  const pinnedMarkdown = report?.pinnedMarkdown ?? '';
+  const showPin = pinnedMarkdown !== '';
+  if (!showPin && prepared.kind === 'empty' && autoFlowNode === null) return <>{empty}</>;
+  const hasOnlyOutline = !showPin && prepared.kind !== 'empty' && prepared.outlineOnly && autoFlowNode === null;
   if (hasOnlyOutline && outlineEmpty !== undefined) return <>{outlineEmpty}</>;
   const outlineOnly = compactViewport && hasOnlyOutline;
 
@@ -145,6 +148,9 @@ export function ReportDocument({
       {outlineOnly && <div className={styles.mobileEmpty}><EmptyState icon={<Icon name="file" />} title="Progress will be compiled here" description="Describe what you want to accomplish; the plan and findings will take shape as you converse." /></div>}
       {rail}
       {byline !== undefined && <div className={styles.byline}>{byline}</div>}
+      {showPin && <div className={styles.block} data-nc-report-reading="" data-nc-link-reading="">
+        <PinnedContext markdown={pinnedMarkdown} context={textContext} />
+      </div>}
       {autoFlowNode}
       {prepared.kind === 'legacy'
         ? (

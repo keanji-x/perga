@@ -90,7 +90,7 @@ it('preserves authored labels when the projection is loading or the destination 
   expect(screen.getByText('quote').tagName).toBe('EM');
   expect(screen.queryByRole('button')).toBeNull();
 
-  const legacyReport = { body: markdown, summary: '', blocks: null };
+  const legacyReport = { pinnedMarkdown: '', pinnedRev: 0, body: markdown, summary: '', blocks: null };
   rerender(<ReportDocument report={legacyReport} templateViews={projection} empty={null} />);
   expect(screen.getByRole('button', { name: 'quote: $12.00' })).toBeTruthy();
 });

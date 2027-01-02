@@ -10,7 +10,7 @@ import { ReportDocument } from './public.tsx';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 function document(markdown = '# Stored report\n\nEvidence.'): ReportDocumentDto {
-  return { docRev: 1, summary: '', leadingComment: '', blocks: [
+  return { pinnedMarkdown: '', pinnedRev: 0, docRev: 1, summary: '', leadingComment: '', blocks: [
     { id: 'one', kind: 'prose', rev: 1, markdown, payload: null },
   ] };
 }
@@ -30,7 +30,7 @@ it('reuses immutable document identity and keeps router caches independent', asy
 
 it('shares syntax without merging distinct block anchors or changing core metadata policy', () => {
   const source = '# Shared heading\n\n[Issue](https://github.com/example/project/issues/1).';
-  const report: TrackReport = { summary: '', body: '', blocks: [
+  const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'one', kind: 'prose', payload: { markdown: source } },
     { id: 'two', kind: 'prose', payload: { markdown: source } },
   ] };
@@ -46,7 +46,7 @@ it('shares syntax without merging distinct block anchors or changing core metada
 it('parses each exact report source once without reparsing excerpt slices', () => {
   const parse = vi.spyOn(markdown, 'parse');
   const source = '# Heading\n\nVisible **body**.';
-  const prepared = prepareReportDocument({ summary: '', body: '', blocks: [
+  const prepared = prepareReportDocument({ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'one', kind: 'prose', payload: { markdown: source } },
     { id: 'two', kind: 'prose', payload: { markdown: source } },
   ] });
@@ -56,7 +56,7 @@ it('parses each exact report source once without reparsing excerpt slices', () =
 
 it('preserves empty and legacy report handling and fail-soft raw rendering', () => {
   const empty = prepareReportDocument(null); expect(empty.kind).toBe('empty');
-  const legacy: TrackReport = { summary: 'Summary only.', body: '', blocks: null };
+  const legacy: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: 'Summary only.', body: '', blocks: null };
   const prepared = prepareReportDocument(legacy);
   expect(prepared.kind).toBe('legacy');
   render(<ReportDocument report={legacy} preparation={prepared} empty={<p>Empty</p>} />);

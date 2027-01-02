@@ -9,7 +9,7 @@ import { ReportDocument } from './public.tsx';
 afterEach(cleanup);
 
 function mount() {
-  const { container } = render(<ReportDocument report={{ summary: '', body: '', blocks: [
+  const { container } = render(<ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'arrival', kind: 'prose', payload: { markdown: '# Arrival\n\nA highlighted paragraph.' } },
   ] }} empty={null} />);
   const target = container.querySelector('h2')!;

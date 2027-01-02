@@ -41,7 +41,7 @@ function Page({ blocks, backlinkCounts }: {
       }}
     >
       <ReportDocument
-        report={{ summary: '', body: '', blocks }}
+        report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks }}
         backlinkCounts={backlinkCounts}
         empty={<p>Nothing yet.</p>}
       />
@@ -104,10 +104,10 @@ describe('a contract block takes no room', () => {
 
 it('shows a mobile empty state for outline-only prose and restores the report when content arrives', async () => {
   await browserPage.viewport(390, 844);
-  const view = render(<ReportDocument report={{ summary: '', body: '', blocks: [prose('summary', '# 概要'), prose('plan', '# 计划')] }} empty={null} />);
+  const view = render(<ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [prose('summary', '# 概要'), prose('plan', '# 计划')] }} empty={null} />);
   await expect.element(browserPage.getByText('Progress will be compiled here', { exact: true })).toBeVisible();
   await expect.poll(() => document.getElementById('summary')!.getBoundingClientRect().height).toBe(0);
-  view.rerender(<ReportDocument report={{ summary: '', body: '', blocks: [prose('summary', '# 概要\n\n第一步已经完成。')] }} empty={null} />);
+  view.rerender(<ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [prose('summary', '# 概要\n\n第一步已经完成。')] }} empty={null} />);
   await expect.element(browserPage.getByText('第一步已经完成。', { exact: true })).toBeVisible();
   expect(browserPage.getByText('Progress will be compiled here', { exact: true }).query()).toBeNull();
   await browserPage.viewport(1280, 800);
@@ -118,6 +118,7 @@ it('keeps title-only sectionH1 chapter anchors visible on compact viewports so m
   render(
     <ReportDocument
       report={{
+        pinnedMarkdown: '', pinnedRev: 0,
         summary: '',
         body: '',
         blocks: [

@@ -15,7 +15,7 @@ export function fixtureSession(id: string, trackId: string, overrides: Partial<A
 }
 
 export function fixtureReport(markdown = '', docRev = 1): ReportDocumentDto {
-  return { docRev, summary: '', leadingComment: '', blocks: markdown === '' ? [] : [{ id: 'prose', rev: docRev, kind: 'prose', markdown, payload: null }] };
+  return { pinnedMarkdown: '', pinnedRev: 0, docRev, summary: '', leadingComment: '', blocks: markdown === '' ? [] : [{ id: 'prose', rev: docRev, kind: 'prose', markdown, payload: null }] };
 }
 
 export function fixtureWidgetReport(sections: ReadonlyArray<{ title: string; use: string; id: string }>): ReportDocumentDto {

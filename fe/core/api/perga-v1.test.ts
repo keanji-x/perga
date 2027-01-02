@@ -318,6 +318,7 @@ describe('Perga /api/v1 protocol contracts', () => {
 
     const reportOp = readTrackReportOperation('trk_1');
     const report = reportOp.responseSchema.parse({
+      pinnedMarkdown: '', pinnedRev: 0,
       docRev: 1, dataRev: 2, summary: 'Ledger', renderedMarkdown: '# Ledger', blocks: [], tasks: [], diagnostics: [],
     });
     expect(report.dataRev).toBe(2);
@@ -345,6 +346,7 @@ describe('Perga /api/v1 protocol contracts', () => {
         updatedAtMs: 2500,
       },
       report: {
+        pinnedMarkdown: '', pinnedRev: 0,
         docRev: 4,
         summary: 'Stage 2 migration',
         leadingComment: '',
@@ -757,6 +759,7 @@ describe('Perga /api/v1 protocol contracts', () => {
     expect(cancelTaskOperation('trk_1', 'build-fe').path).toBe('/api/v1/tracks/trk_1/tasks/build-fe/cancel');
 
     const agyReport = readTrackReportOperation('trk_1').responseSchema.parse({
+      pinnedMarkdown: '', pinnedRev: 0,
       docRev: 2,
       summary: 'AGY task report',
       renderedMarkdown: '',

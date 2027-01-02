@@ -64,7 +64,7 @@ it.each([1440, 390])('catalog Today and conversation %i', async width => {
 });
 it('catalog heading-only report mobile', async () => {
   await page.viewport(390,844);
-  mount(<ReportDocument report={{ summary:'', body:'# 概要\n\n# 今日计划', blocks:null }} empty={null} />, true);
+  mount(<ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary:'', body:'# 概要\n\n# 今日计划', blocks:null }} empty={null} />, true);
   await expect.element(page.getByRole('heading',{name:'Progress will be compiled here'})).toBeVisible();
   await shot('06-heading-only-report', ["Progress will be compiled here"]);
 });

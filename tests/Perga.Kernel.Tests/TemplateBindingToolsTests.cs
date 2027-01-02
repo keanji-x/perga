@@ -78,6 +78,7 @@ public sealed class TemplateBindingToolsTests
                 ops = new[] { new { op = "delete", id = block.GetProperty("id").GetString() } }
             });
         }
+        await ctx.Kernel.SetReportPinnedAsync(track.Track.Id, new("Keep this brief"));
         var blankRev = summaryOnly ? 1 : 2;
         var emptied = await ctx.Kernel.ReadReportAsync(track.Track.Id);
         Assert.Equal(blankRev, emptied.DocRev);
@@ -95,6 +96,7 @@ public sealed class TemplateBindingToolsTests
         var seeded = await ctx.Kernel.ReadReportAsync(track.Track.Id);
         Assert.Equal(blankRev + 1, seeded.DocRev);
         Assert.Equal("Previous summary", seeded.Summary);
+        Assert.Equal(("Keep this brief", 1), (seeded.PinnedMarkdown, seeded.PinnedRev));
         Assert.Contains("Units: km", seeded.RenderedMarkdown, StringComparison.Ordinal);
         Assert.NotEmpty(seeded.Blocks);
     }

@@ -39,11 +39,11 @@ export function ReportEditDetails({ entry, timeZone, onOpenTrack }: Readonly<{
   return <ReportDetails title="Report edit" meta={time} layout="grid" variant="entry">
     <div className={styles.content}>
       <ReportDetails title="After" layout="grid" variant="entry">
-        <ReportDocument report={{ summary: entry.edit.summaryAfter, body: entry.edit.bodyAfter, blocks: null }} empty={null}
+        <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: entry.edit.summaryAfter, body: entry.edit.bodyAfter, blocks: null }} empty={null}
           onOpenLink={(target) => onOpenTrack(target.trackId)} />
       </ReportDetails>
       <ReportDetails title="Before" layout="grid" variant="entry">
-        <ReportDocument report={{ summary: entry.edit.summaryBefore, body: entry.edit.bodyBefore, blocks: null }} empty={null}
+        <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: entry.edit.summaryBefore, body: entry.edit.bodyBefore, blocks: null }} empty={null}
           onOpenLink={(target) => onOpenTrack(target.trackId)} />
       </ReportDetails>
     </div>

@@ -17,6 +17,32 @@ internal sealed class ReportRepository
         _context = context;
     }
 
+    public Task SaveReportPinnedAsync(
+        string trackId, string pinnedMarkdown, int pinnedRev, int expectedPinnedRev,
+        EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null)
+    {
+        _context.EnsureInitialized();
+        return _context.Writer.EnqueueAsync(async (conn, tx, innerCt) =>
+        {
+            beforeWrite?.Invoke();
+            var args = new { TrackId = trackId, PinnedMarkdown = pinnedMarkdown, PinnedRev = pinnedRev,
+                ExpectedPinnedRev = expectedPinnedRev, UpdatedAtMs = evt.CreatedAtMs };
+            var updated = await conn.ExecuteAsync(new CommandDefinition(
+                """
+                UPDATE reports
+                SET pinned_markdown = @PinnedMarkdown, pinned_rev = @PinnedRev, updated_at_ms = @UpdatedAtMs
+                WHERE track_id = @TrackId AND pinned_rev = @ExpectedPinnedRev;
+                """, args, tx, cancellationToken: innerCt)).ConfigureAwait(false);
+            if (updated != 1)
+                throw KernelException.Conflict("Pinned report revision changed.");
+
+            await conn.ExecuteAsync(new CommandDefinition(
+                "UPDATE tracks SET updated_at_ms = @UpdatedAtMs WHERE id = @TrackId;",
+                args, tx, cancellationToken: innerCt)).ConfigureAwait(false);
+            await EventRepository.InsertEventInternalAsync(conn, tx, evt, innerCt).ConfigureAwait(false);
+        }, ct);
+    }
+
     public Task SaveReportAsync(
         string trackId,
         ReportDocument report,
@@ -66,8 +92,8 @@ internal sealed class ReportRepository
         await conn.ExecuteAsync(
             new CommandDefinition(
                 """
-                INSERT INTO reports (track_id, doc_rev, summary, leading_comment, blocks_json, updated_at_ms)
-                VALUES (@TrackId, @DocRev, @Summary, @LeadingComment, @BlocksJson, @UpdatedAtMs)
+                INSERT INTO reports (track_id, doc_rev, summary, leading_comment, blocks_json, pinned_markdown, pinned_rev, updated_at_ms)
+                VALUES (@TrackId, @DocRev, @Summary, @LeadingComment, @BlocksJson, @PinnedMarkdown, @PinnedRev, @UpdatedAtMs)
                 ON CONFLICT(track_id) DO UPDATE SET
                     doc_rev = excluded.doc_rev,
                     summary = excluded.summary,
@@ -81,6 +107,8 @@ internal sealed class ReportRepository
                     report.DocRev,
                     report.Summary,
                     report.LeadingComment,
+                    report.PinnedMarkdown,
+                    report.PinnedRev,
                     BlocksJson = blocksJson,
                     UpdatedAtMs = nowMs
                 },

@@ -7,14 +7,22 @@ function prose(id: string, markdown: string, sectionH1?: string | null) {
 }
 
 describe('readTrackReport', () => {
+  it('keeps pinned context on an otherwise empty report and out of its outline', () => {
+    const pin = { pinnedMarkdown: '# Instructions', pinnedRev: 3 };
+    const report = readTrackReportPayload({ ...pin, pergaSnapshot: true, blocks: [prose('seed', '')] });
+    expect(report).toMatchObject(pin);
+    expect(deriveReportOutline(report?.blocks ?? null)).toEqual([]);
+    expect(readTrackReportPayload({ ...pin, pinnedMarkdown: '' })).toBeNull();
+  });
+
   it('reads the summary and body from the report payload', () => {
     expect(readTrackReportPayload({ summary: 'One line', body: '# Goal\n\nDo the thing.' }))
-      .toEqual({ summary: 'One line', body: '# Goal\n\nDo the thing.', blocks: null });
+      .toEqual({ pinnedMarkdown: '', pinnedRev: 0, summary: 'One line', body: '# Goal\n\nDo the thing.', blocks: null });
   });
 
   it('keeps a report with a summary and a blank body', () => {
     expect(readTrackReportPayload({ summary: 'Agent finished the migration.', body: '  ' }))
-      .toEqual({ summary: 'Agent finished the migration.', body: '', blocks: null });
+      .toEqual({ pinnedMarkdown: '', pinnedRev: 0, summary: 'Agent finished the migration.', body: '', blocks: null });
   });
 
   it('ignores unknown payload fields', () => {
@@ -47,7 +55,7 @@ describe('readTrackReport', () => {
 
   it('falls back to body when blocks is not an array', () => {
     expect(readTrackReportPayload({ body: '# Goal', blocks: 'nope' }))
-      .toEqual({ summary: '', body: '# Goal', blocks: null });
+      .toEqual({ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '# Goal', blocks: null });
   });
 
   it.each(['checkpoints', 'chart.candles', 'chart.series', 'view', 'app', 'preview', 'objective', 'table', 'html', 'task'])(

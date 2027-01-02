@@ -13,7 +13,7 @@ const files: WorkspaceFilePort = {
   rawUrl: vi.fn((path) => `/workspace/${path}`),
 };
 function mount(body: string) {
-  const report: TrackReport = { summary: '', body, blocks: null };
+  const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body, blocks: null };
   return render(<ReportDocument report={report} empty={null} fileRoot="/repo"
     linkPreview={{ files, trackId: 't1', report }} onOpenFileLink={vi.fn()} />);
 }
@@ -24,7 +24,7 @@ async function hover(name: string) {
 
 describe('report preview admission and rendering', () => {
   it('makes a captured source keyboard-accessible when the host supplies a preview without navigation', async () => {
-    const report: TrackReport = { summary: '', body: '[Evidence](perga://source/src_0971fbde)', blocks: null };
+    const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[Evidence](perga://source/src_0971fbde)', blocks: null };
     render(<ReportDocument report={report} empty={null} linkPreview={{ files, trackId: 't1', report,
       renderSource: () => <p>Captured evidence contents.</p>,
     }} />);
@@ -49,7 +49,7 @@ describe('report preview admission and rendering', () => {
     const url = URL.createObjectURL(new Blob([pdfFixture(['First page', 'Second page'])], { type: 'application/pdf' }));
     const onOpen = vi.fn();
     const path = 'docs/guide.pdf';
-    const report: TrackReport = { summary: '', body: '[Guide](./docs/guide.pdf)', blocks: null };
+    const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[Guide](./docs/guide.pdf)', blocks: null };
     const view = render(<ReportDocument report={report} empty={null} fileRoot="/repo"
       linkPreview={{ files: { readFile: () => Promise.resolve({ path, text: '', size: 0, truncated: false }),
         rawUrl: () => url }, trackId: 't1', report }} onOpenFileLink={onOpen} />);
@@ -100,7 +100,7 @@ describe('report preview admission and rendering', () => {
     expect(files.readFile).toHaveBeenCalledExactlyOnceWith('../outside.txt');
   });
   it('previews an internal prose reference through the existing Markdown renderer', async () => {
-    const report: TrackReport = { summary: '', body: '', blocks: [
+    const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
       { id: 'b_1', kind: 'prose', payload: { markdown: `[details](${trackReportLinkUrl('t1')}#b_2)` } },
       { id: 'b_2', kind: 'prose', payload: { markdown: '## Detail\n\nThe actual content.' } },
     ] };
@@ -109,7 +109,7 @@ describe('report preview admission and rendering', () => {
     expect(within(screen.getByRole('dialog')).getByText('The actual content.')).toBeTruthy();
   });
   it('resets the source directory across file to report to file previews', async () => {
-    const report: TrackReport = { summary: '', body: '', blocks: [
+    const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
       { id: 'b_1', kind: 'prose', payload: { markdown: '[notes](./docs/notes.md)' } },
       { id: 'b_2', kind: 'prose', payload: { markdown: '[root asset](./assets/chart.png)' } },
     ] };
@@ -124,7 +124,7 @@ describe('report preview admission and rendering', () => {
     expect(within(preview).getByRole('button', { name: 'root asset' }).title).toBe('assets/chart.png');
   });
   it('allows report reference previews when the host has no navigation callback', async () => {
-    const report: TrackReport = { summary: '', body: '', blocks: [
+    const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
       { id: 'b_1', kind: 'prose', payload: { markdown: `[reference](${trackReportLinkUrl('t1')}#b_2)` } },
       { id: 'b_2', kind: 'prose', payload: { markdown: 'Report-owned content.' } },
     ] };

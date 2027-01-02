@@ -897,6 +897,23 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         }
     }
 
+    public Task SaveReportPinnedAsync(
+        string trackId, string pinnedMarkdown, int pinnedRev, int expectedPinnedRev,
+        EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null)
+    {
+        lock (_gate)
+        {
+            beforeWrite?.Invoke();
+            var report = _reports[trackId];
+            if (expectedPinnedRev != report.PinnedRev)
+                throw KernelException.Conflict("Pinned report revision changed.");
+            _reports[trackId] = report with { PinnedMarkdown = pinnedMarkdown, PinnedRev = pinnedRev };
+            _tracks[trackId] = _tracks[trackId] with { UpdatedAtMs = evt.CreatedAtMs };
+            AppendEventLocked(evt);
+            return Task.CompletedTask;
+        }
+    }
+
     public Task SaveReportAsync(
         string trackId,
         ReportDocument report,
@@ -910,6 +927,9 @@ internal sealed partial class InMemoryTrackStore : ITrackStore
         lock (_gate)
         {
             beforeWrite?.Invoke();
+            var previous = _reports[trackId];
+            if (report.PinnedRev != previous.PinnedRev || report.PinnedMarkdown != previous.PinnedMarkdown)
+                report = report with { PinnedMarkdown = previous.PinnedMarkdown, PinnedRev = previous.PinnedRev };
             _reports[trackId] = report;
             if (authorSessionId is null) EnqueueWakeLocked(TrackWakeRequests.Report(trackId, report.DocRev, evt.Payload));
             _revisions[(trackId, report.DocRev)] = compressedRevisionBlocks.ToArray();

@@ -361,6 +361,8 @@ export const reportBlockDtoSchema = z.object({
 export type ReportBlockDto = z.infer<typeof reportBlockDtoSchema>;
 
 export const reportDocumentDtoSchema = z.object({
+  pinnedMarkdown: z.string(),
+  pinnedRev: z.number().int().nonnegative(),
   docRev: z.number().int().default(0),
   summary: z.string().nullish().transform((v) => v ?? ''),
   leadingComment: z.string().nullish().transform((v) => v ?? ''),
@@ -384,6 +386,8 @@ export const validationDiagnosticDtoSchema = z.object({
 export type ValidationDiagnosticDto = z.infer<typeof validationDiagnosticDtoSchema>;
 
 export const reportReadResultDtoSchema = z.object({
+  pinnedMarkdown: z.string(),
+  pinnedRev: z.number().int().nonnegative(),
   docRev: z.number().int().default(0),
   dataRev: z.number().int().nonnegative().nullish(),
   summary: z.string().nullish().transform((v) => v ?? ''),

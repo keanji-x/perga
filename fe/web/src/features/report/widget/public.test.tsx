@@ -649,6 +649,7 @@ describe('ReportWidgetBlock', () => {
     };
 
     const templateLessReport: TrackReport = {
+      pinnedMarkdown: '', pinnedRev: 0,
       summary: '',
       body: '',
       blocks: [
@@ -671,6 +672,7 @@ describe('ReportWidgetBlock', () => {
     expect(topSlot?.nextElementSibling?.contains(screen.getByRole('heading', { name: heading }))).toBe(true);
 
     const explicitFlowReport: TrackReport = {
+      pinnedMarkdown: '', pinnedRev: 0,
       summary: '',
       body: '',
       blocks: [

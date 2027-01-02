@@ -249,6 +249,10 @@ public sealed partial class TrackActor : IAsyncDisposable
     public Task<ReportReadResult> ReadReportAsync(string? callerSessionId = null, CancellationToken ct = default)
         => _reports.ReadReportAsync(callerSessionId, ct);
 
+    public Task<ReportPinnedResult> SetReportPinnedAsync(
+        SetReportPinnedRequest request, CancellationToken ct = default, InteropPrincipal.Session? authorization = null)
+        => _reports.SetReportPinnedAsync(request, ct, authorization);
+
     internal Task<JsonElement> ReadMcpReportAsync(
         InteropPrincipal.Session authorization, KernelMcpReportSupport.ReportReadOptions options, CancellationToken ct)
         => _reports.ReadMcpReportAsync(authorization, options, ct);

@@ -56,12 +56,16 @@ function toReportBlock(wire: z.infer<typeof blockWireSchema>): ReportBlock {
 export const trackReportPayloadSchema = z.object({
   pergaSnapshot: z.boolean().optional(),
   docRev: z.number().int().nonnegative().optional(),
+  pinnedMarkdown: z.string().default(''),
+  pinnedRev: z.number().int().nonnegative().default(0),
   summary: z.string().default(''),
   body: z.string().default(''),
   blocks: z.unknown().nullish(),
 });
 
 export type TrackReport = Readonly<{
+  pinnedMarkdown: string;
+  pinnedRev: number;
   docRev?: number;
   blockRevs?: Readonly<Record<string, number>>;
   summary: string;
@@ -80,6 +84,7 @@ export function readReportDocument(document: ReportDocumentDto): TrackReport | n
 export function readTrackReportPayload(payload: unknown): TrackReport | null {
   const parsed = trackReportPayloadSchema.safeParse(payload);
   if (!parsed.success) return null;
+  const { pinnedMarkdown, pinnedRev } = parsed.data;
   const summary = parsed.data.summary.trim();
   const body = parsed.data.body.trim();
   const blockRevs: Record<string, number> = {};
@@ -97,11 +102,13 @@ export function readTrackReportPayload(payload: unknown): TrackReport | null {
     && blocks.length > 0
     && blocks.every((block) => block.kind === 'prose' && block.payload.markdown.trim() === '' && block.sectionH1 === undefined);
   // An empty blocks array (or untouched blank Perga seed prose) is the same emptiness as a blank body.
-  if (summary === '' && body === '' && (blocks === null || blocks.length === 0 || (isPerga && allBlankProse))) {
+  if (pinnedMarkdown === '' && summary === '' && body === '' && (blocks === null || blocks.length === 0 || (isPerga && allBlankProse))) {
     return null;
   }
   return {
     ...(isPerga && parsed.data.docRev !== undefined ? { docRev: parsed.data.docRev, blockRevs } : {}),
+    pinnedMarkdown,
+    pinnedRev,
     summary,
     body,
     blocks,

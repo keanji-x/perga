@@ -28,6 +28,7 @@ public sealed partial class TrackActor
             public string? BoundThreadId { get; set; }
             public bool Delivered { get; set; }
             public bool RejectedBeforePrompt { get; set; }
+            public PinnedInjection? Pinned { get; set; }
             public MemoryInjection? Memory { get; set; }
             public bool MemoryNoticePersisted { get; set; }
             public bool Conclusive { get; set; }
@@ -204,6 +205,9 @@ public sealed partial class TrackActor
                 var (prompt, injection) = await actor.PrepareMemoryPromptAsync(effectivePrompt, work.OwnerContent,
                     session, active.TurnDto, active.TurnCts.Token).ConfigureAwait(false);
                 outcome.Memory = injection;
+                (prompt, outcome.Pinned) = await actor.EnqueueAsync(
+                    _ => Task.FromResult(actor.PreparePinnedPromptCore(prompt, active.TurnDto)),
+                    active.TurnCts.Token).ConfigureAwait(false);
                 var input = new TurnInput(prompt, active.TurnDto.Id, active.AgentSession.ConfigurationState?.NativeModel ?? active.Configuration.Model.ValueOrNull, active.AgentSession.ConfigurationState?.NativeEffort ?? active.Configuration.Effort.ValueOrNull,
                     actor.ResolveTurnImages(work.Attachments));
                 await foreach (var evt in actor.ObserveTurnAsync(active, input, active.TurnCts.Token).ConfigureAwait(false))
@@ -367,6 +371,8 @@ public sealed partial class TrackActor
                 return;
             await actor.EnqueueAsync(_ =>
             {
+                if (outcome.Pinned is { } pinned)
+                    actor._lastInjectedPinned[active.SessionId] = pinned;
                 active.ProviderAccepted = true;
                 active.WakeSteerRetryAfterMs = null;
                 active.WakeSteerDeclines = 0;

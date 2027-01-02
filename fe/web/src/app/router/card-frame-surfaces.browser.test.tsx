@@ -53,7 +53,7 @@ for (const theme of ['light', 'dark'] as const) {
       readFile: path => Promise.resolve({ path, text: '# File contents', size: 15, truncated: false }),
       rawUrl: path => `/workspace/${path}`,
     };
-    const report = { summary: '', body: '[Notes](./notes.md)', blocks: null };
+    const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[Notes](./notes.md)', blocks: null };
     render(<ReportDocument report={report} empty={null} fileRoot="/repo"
       linkPreview={{ files, trackId: 'frame-test', report }} onOpenFileLink={() => {}} />);
     fireEvent.keyDown(screen.getByRole('button', { name: 'Notes' }), { key: 'ArrowDown' });

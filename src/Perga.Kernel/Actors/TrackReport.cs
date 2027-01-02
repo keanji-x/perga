@@ -82,6 +82,59 @@ public sealed partial class TrackActor
                 return result;
             }, ct);
 
+        public Task<ReportPinnedResult> SetReportPinnedAsync(
+            SetReportPinnedRequest request, CancellationToken ct, InteropPrincipal.Session? authorization) =>
+            actor.EnqueueAsync(async _ =>
+            {
+                await actor.EnsureHydratedCoreAsync(ct).ConfigureAwait(false);
+                if (actor._track.ClosedAtMs is not null || actor._closingTrack || actor._deletingTrack)
+                    throw KernelException.Conflict("Cannot pin a report on a closed Track.");
+                if (actor._memoryBinding is not null)
+                    throw KernelException.Forbidden("Memory Tracks cannot pin reports.");
+                if (authorization is not null)
+                {
+                    if (authorization.BoundTaskId is not null)
+                        throw KernelException.Forbidden("Only unbound sessions can pin reports.");
+                    actor.RequireGovernanceSessionCore(authorization.SessionId, KernelMcpToolNames.ReportPin);
+                    actor.RequireMcpAuthorizationCore(authorization);
+                }
+
+                var markdown = NormalizePinned(request.PinnedMarkdown);
+                var bytes = Encoding.UTF8.GetByteCount(markdown);
+                if (bytes > ReportPinnedLimits.MaxBytes)
+                    throw KernelException.InvalidArgument($"Pinned report exceeds {ReportPinnedLimits.MaxBytes} UTF-8 bytes.");
+                if (request.ExpectedPinnedRev is { } expected && expected != _report.PinnedRev)
+                    throw KernelException.Conflict("Pinned report revision changed.");
+                if (markdown == _report.PinnedMarkdown)
+                    return new ReportPinnedResult(markdown, _report.PinnedRev, bytes, ReportPinnedLimits.MaxBytes);
+
+                var rev = checked(_report.PinnedRev + 1);
+                var now = actor.NowMs();
+                // The daily report links events carrying docRev to document revisions.
+                var evt = new EventEnvelopeDto(null, actor._track.AreaId, actor.TrackId, KernelEventKinds.ReportUpdated,
+                    JsonHelpers.ToElement(new { pinnedRev = rev }), now);
+                await actor._eventHub.EnsureInitializedFromStoreAsync(actor._store, ct).ConfigureAwait(false);
+                await actor._store.SaveReportPinnedAsync(actor.TrackId, markdown, rev, _report.PinnedRev, evt, ct,
+                    actor.CaptureMcpWriteFenceCore(authorization)).ConfigureAwait(false);
+
+                _report = _report with { PinnedMarkdown = markdown, PinnedRev = rev };
+                actor._track = actor._track with { UpdatedAtMs = now };
+                await actor._eventHub.PublishSyncedAfterStoreWriteAsync(actor._store, evt, actor._actorShutdownCts.Token)
+                    .ConfigureAwait(false);
+                return new ReportPinnedResult(markdown, rev, bytes, ReportPinnedLimits.MaxBytes);
+            }, ct);
+
+        private static string NormalizePinned(string markdown)
+        {
+            if (markdown is null)
+                throw KernelException.InvalidArgument("Pinned markdown is required.");
+            var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var first = Array.FindIndex(lines, line => !string.IsNullOrWhiteSpace(line));
+            if (first < 0) return "";
+            var last = Array.FindLastIndex(lines, line => !string.IsNullOrWhiteSpace(line));
+            return string.Join('\n', lines, first, last - first + 1);
+        }
+
         public Task<JsonElement> ReadMcpReportAsync(
             InteropPrincipal.Session authorization, KernelMcpReportSupport.ReportReadOptions options, CancellationToken ct) =>
             actor.EnqueueAsync(async _ =>
@@ -109,6 +162,8 @@ public sealed partial class TrackActor
             Tasks: actor._taskCoordinator.Snapshot().Select(actor.ProjectFlowTaskCore).ToArray(),
             Anchor: CreateReadAnchor(),
             Diagnostics: diagnostics,
+            PinnedMarkdown: _report.PinnedMarkdown,
+            PinnedRev: _report.PinnedRev,
             DataRev: actor._policy is not null || actor._track.DataRev > 0 ? actor._track.DataRev : null);
 
         private async Task<(IReadOnlyList<ReportDiagnosticDto> Diagnostics, TemplateViewsProjection? Values)>
@@ -345,7 +400,9 @@ public sealed partial class TrackActor
                 Tasks: actor._taskCoordinator.Snapshot().Select(actor.ProjectFlowTaskCore).ToArray(),
                 Anchor: CreateReadAnchor(),
                 Diagnostics: diagnostics,
-                Changes: commitResult.Changes);
+                Changes: commitResult.Changes,
+                PinnedMarkdown: _report.PinnedMarkdown,
+                PinnedRev: _report.PinnedRev);
             var anchor = KernelMcpReportSupport.ProjectCommitAnchor(result, effectiveAnchor, includeDocument);
             ObserveRead(authorSessionId, anchor);
             return result with { Anchor = anchor };

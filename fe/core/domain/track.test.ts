@@ -53,12 +53,12 @@ const DAY = 24 * 60 * 60 * 1000;
 describe('track aggregate HTTP decode', () => {
   it('returns the authoritative DTO without synthesizing cards or revision metadata', async () => {
     const body = { track: baseWire,
-      report: { docRev: 7, blocks: [] }, sessions: [], tasks: [], openAsks: [] };
+      report: { pinnedMarkdown: '', pinnedRev: 0, docRev: 7, blocks: [] }, sessions: [], tasks: [], openAsks: [] };
     const result = await performApiRequest({
       send: () => Promise.resolve({ status: 200, statusText: 'OK', body }),
     }, trackDetailOperation('w1'));
     expect(result).toMatchObject({ status: 'ready', value: {
-      track: { id: 'w1', areaId: 'c1' }, report: { docRev: 7 }, sessions: [],
+      track: { id: 'w1', areaId: 'c1' }, report: { pinnedMarkdown: '', pinnedRev: 0, docRev: 7 }, sessions: [],
     } });
     expect(trackDetailOperation('w1').responseSchema.safeParse({ track: baseWire }).success).toBe(false);
   });
@@ -318,7 +318,7 @@ describe('Track snapshot activity sources', () => {
     createdAtMs: 1, updatedAtMs: 1,
   });
   const snapshot = trackAggregateSnapshotDtoSchema.parse({
-    track: baseWire, report: {}, workspacePreparation: 'failed',
+    track: baseWire, report: { pinnedMarkdown: '', pinnedRev: 0 }, workspacePreparation: 'failed',
     sessions: [
       { ...session('lead', 'idle'), isLead: true, title: 'Primary' },
       session('blocked', 'unknown'), session('working', 'compacting'),
@@ -336,7 +336,7 @@ describe('Track snapshot activity sources', () => {
     const worker = session('worker', 'queued');
     const watch = { ...task('watch', 'running'), kind: 'flow_watch' };
     const project = (changes: object) => trackActivityFromSnapshot(trackAggregateSnapshotDtoSchema.parse({
-      track: baseWire, report: {}, ...changes,
+      track: baseWire, report: { pinnedMarkdown: '', pinnedRev: 0 }, ...changes,
     }));
     const idle = { working: false, agentWorking: false, flowWorking: false, flowWaiting: false };
     const flow = { ...idle, working: true, flowWorking: true };
@@ -397,7 +397,7 @@ describe('Track snapshot activity sources', () => {
 
   it('keeps working true when the only running session is also paused on approval', () => {
     const runningApproval = trackAggregateSnapshotDtoSchema.parse({
-      track: baseWire, report: {},
+      track: baseWire, report: { pinnedMarkdown: '', pinnedRev: 0 },
       sessions: [session('reviewer', 'running')],
       tasks: [],
       pendingApprovals: [{ id: 'a1', executionId: 'e1', sessionId: 'reviewer', title: 'Approve', options: [], createdAtMs: 1 }],
