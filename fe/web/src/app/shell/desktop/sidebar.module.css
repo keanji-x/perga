@@ -134,21 +134,68 @@
   .primaryNav {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: calc(var(--space-1) + var(--space-half));
     padding-block-start: var(--space-2);
     padding-block-end: 0;
     border-block-end: 0;
   }
 
+  .primaryNavGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: calc(var(--space-1) + var(--space-half));
+  }
+
+  .primaryNavButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--space-1) + var(--space-half));
+    min-inline-size: 0;
+    min-block-size: var(--navigation-entry-height);
+    padding-inline: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-highlight);
+    background-color: var(--surface-companion);
+    color: var(--text-2);
+    cursor: pointer;
+    transition: background-color var(--motion-quick) var(--ease-feedback),
+      color var(--motion-quick) var(--ease-feedback),
+      box-shadow var(--motion-quick) var(--ease-feedback);
+  }
+
+  .primaryNavButton:is(:hover, :focus-visible) {
+    background-image: linear-gradient(var(--overlay-hover), var(--overlay-hover));
+    color: var(--text);
+  }
+
+  .primaryNavButton:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .primaryNavLabel {
+    display: block;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: inherit;
+  }
+
   .primaryNavRow { color: var(--text-2); }
 
   .primaryNavIcon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
     line-height: 1;
     color: var(--text-2);
     pointer-events: none;
   }
 
   .primaryNavActive .primaryNavIcon,
+  .primaryNavButton:is(:hover, :focus-visible) .primaryNavIcon,
   .primaryNavRow:hover .primaryNavIcon { color: var(--text); }
 
   /* Sibling headings share the primary navigation cadence; macro spacing separates navigation tiers. */
@@ -229,7 +276,6 @@
   .areaGroup[data-nc-drop-edge='after']::after { inset-block-end: 0; }
 
   .trackList {
-    --navigation-guide-color: color-mix(in srgb, var(--hairline-strong) 48%, transparent);
     display: flex;
     flex-direction: column;
     gap: var(--space-half);
@@ -332,7 +378,7 @@
     }
   }
 
-  .searchTriggerWrap { margin-block-end: var(--space-1); }
+  .searchTriggerWrap { margin-block-end: 0; }
 
   .searchTrigger {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -393,6 +439,11 @@
 
   .primaryNavActive:hover {
     background: var(--navigation-active-hover-bg);
+    background-image: none;
+  }
+
+  .primaryNavActive:focus-visible {
+    background-image: none;
   }
 
   /* Category captions stay quiet; actual Area names retain the group text role. */
@@ -590,6 +641,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .areaRow,
+    .primaryNavButton,
     .searchTrigger,
     .areaActions,
     .areaNew,

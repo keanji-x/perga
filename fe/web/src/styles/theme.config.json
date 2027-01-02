@@ -214,7 +214,7 @@
     }
   },
   "navigation": {
-    "railWidth": 240,
+    "railWidth": 272,
     "rowHeight": 32,
     "headerHeight": 40,
     "moduleRowHeight": 28,
@@ -332,7 +332,8 @@
     "--area-7": "oklch(62% 0.09 290)",
     "--area-8": "oklch(62% 0.09 330)",
     "--chip-error": "oklch(45% 0.16 25)",
-    "--chip-on-error": "oklch(100% 0 0)"
+    "--chip-on-error": "oklch(100% 0 0)",
+    "--track-avatar-ink": "oklch(26% 0.005 70)"
   },
   "dark": {
     "--bg": "oklch(28.5% 0.006 85)",
@@ -380,7 +381,8 @@
     "--area-7": "oklch(70% 0.1 290)",
     "--area-8": "oklch(70% 0.1 330)",
     "--chip-error": "oklch(50% 0.15 25)",
-    "--chip-on-error": "oklch(100% 0 0)"
+    "--chip-on-error": "oklch(100% 0 0)",
+    "--track-avatar-ink": "oklch(84% 0.006 85)"
   },
   "hostRgb": {
     "light": {

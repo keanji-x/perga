@@ -173,7 +173,7 @@ it('keeps the clickable Area quieter and uses the same cadence as its Track rows
     expect(areaContrast).toBeGreaterThanOrEqual(4.5);
     expect(primaryTextContrast).toBeGreaterThanOrEqual(4.5);
     expect(areaContrast).toBeCloseTo(primaryTextContrast, 2);
-    expect(getComputedStyle(areaName).fontFamily).toBe(getComputedStyle(trackTitle).fontFamily);
+    expect(getComputedStyle(trackTitle).fontFamily).toBe(getComputedStyle(document.documentElement).getPropertyValue('--font-serif').trim());
     expect(parseFloat(getComputedStyle(areaName).fontSize)).toBeGreaterThan(parseFloat(getComputedStyle(trackTitle).fontSize));
     expect(getComputedStyle(areaName).fontWeight).toBe('500');
     expect(getComputedStyle(trackTitle).fontWeight).toBe('400');

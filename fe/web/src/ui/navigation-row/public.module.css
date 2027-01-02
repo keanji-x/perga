@@ -4,7 +4,7 @@
   .guide {
     --navigation-slot: var(--control-h-sm);
     --navigation-inset: var(--navigation-label-inset, var(--space-1));
-    --navigation-gap: var(--space-1);
+    --navigation-gap: calc(var(--space-1) + var(--space-half));
     --navigation-axis: calc(var(--navigation-inset) + var(--navigation-slot) / 2);
     position: relative;
   }

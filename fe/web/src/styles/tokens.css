@@ -258,7 +258,7 @@
     --space-9: 64px;
     --space-px: 1px;
     --space-half: 2px;
-    --navigation-rail-width: 15rem;
+    --navigation-rail-width: 17rem;
     --navigation-row-height: 2rem;
     --navigation-header-height: 2.5rem;
     --navigation-module-row-height: 1.75rem;
@@ -312,6 +312,7 @@
     --area-8: oklch(62% 0.09 330);
     --chip-error: oklch(45% 0.16 25);
     --chip-on-error: oklch(100% 0 0);
+    --track-avatar-ink: oklch(26% 0.005 70);
   }
 
   [data-theme="dark"] {
@@ -361,5 +362,6 @@
     --area-8: oklch(70% 0.1 330);
     --chip-error: oklch(50% 0.15 25);
     --chip-on-error: oklch(100% 0 0);
+    --track-avatar-ink: oklch(84% 0.006 85);
   }
 }

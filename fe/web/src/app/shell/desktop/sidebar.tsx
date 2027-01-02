@@ -473,8 +473,10 @@ export function Sidebar({
           <div className={styles.primaryNav} data-nc-primary-nav="">
             {shareScope === null && onSearchConversations !== undefined &&
               <SearchTrigger onSearchConversations={onSearchConversations} />}
-            <PrimaryNavRow title="Today" icon="calendar" active={todayActive} onSelect={() => onGo({ name: 'today' })} />
-            {shareScope === null && <PrimaryNavRow title="Memory" icon="book-open" active={memoryActive} onSelect={() => onGo({ name: 'memory' })} />}
+            <div className={styles.primaryNavGrid}>
+              <PrimaryNavButton title="Today" icon="calendar" active={todayActive} onSelect={() => onGo({ name: 'today' })} />
+              {shareScope === null && <PrimaryNavButton title="Memory" icon="book-open" active={memoryActive} onSelect={() => onGo({ name: 'memory' })} />}
+            </div>
           </div>
           <div className={styles.sidebarSections}>
           {shownShortcuts.length > 0 && <div className={styles.shortcuts} data-nc-sidebar-scrollport="">
@@ -483,6 +485,7 @@ export function Sidebar({
               return <SidebarTrackGroup key={id} title={group.title} label={group.title} level="section"
                 management={management(id, `Group actions for ${group.title}`, shownShortcuts)}
                 emptyState={null} tracks={group.tracks} areas={userAreas} activeTrackId={activeTrackId} markCurrent={false}
+                forceExpandPreview={id === 'focus'}
                 expanded={preferences.sidebarGroupExpanded(id)}
                 onToggle={(value) => preferences.setSidebarGroupExpanded(id, value)}
                 disclosureRef={(element) => {
@@ -618,15 +621,18 @@ function SearchTrigger({ onSearchConversations }: Readonly<{ onSearchConversatio
   </div>;
 }
 
-function PrimaryNavRow({ title, icon, active, onSelect }: Readonly<{
+function PrimaryNavButton({ title, icon, active, onSelect }: Readonly<{
   title: string; icon: IconName; active: boolean; onSelect: () => void;
 }>) {
   const row = navigationRowPresentation({ kind: 'entry', depth: 0 });
-  return <div className={`${styles.areaRowWrap} ${row.className}`}>
-    <button type="button" data-nc-role="row" className={`${styles.areaRow} ${styles.primaryNavRow} ${active ? styles.primaryNavActive : ''} ${rowLayout('content')}`}
-      aria-current={active ? 'page' : undefined} onClick={onSelect}>
-      <span className={`${styles.primaryNavIcon} ${rowLayout('leading')}`} aria-hidden="true"><Icon name={icon} /></span>
-      <ListText tone={row.tone} emphasis={active ? 'selected' : 'medium'} className={styles.areaName} title={title}>{title}</ListText>
-    </button>
-  </div>;
+  return <button
+    type="button"
+    data-nc-role="row"
+    className={`${styles.primaryNavButton} ${active ? styles.primaryNavActive : ''}`}
+    aria-current={active ? 'page' : undefined}
+    onClick={onSelect}
+  >
+    <span className={styles.primaryNavIcon} aria-hidden="true"><Icon name={icon} size="sm" /></span>
+    <ListText tone={row.tone} emphasis={active ? 'selected' : 'medium'} className={styles.primaryNavLabel} title={title}>{title}</ListText>
+  </button>;
 }

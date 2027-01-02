@@ -9,7 +9,7 @@ import { makeDesktopPainter, paintDesktopPanel } from '../../features/track/page
 import { ChatList } from '../../features/chat/list/public.tsx';
 import { PanelCard } from '../../ui/panel-card/public.tsx';
 import { SidebarFixture as Sidebar } from './sidebar-fixture.tsx';
-import { fontRoleSnapshot, withFontRoleProbe } from '../../../../tools/styles/font-role-fixture.ts';
+import { withFontRoleProbe } from '../../../../tools/styles/font-role-fixture.ts';
 import { readReceiptsFixture } from '../providers/read-receipts-fixture.tsx';
 
 const receipts = readReceiptsFixture();
@@ -64,8 +64,9 @@ it.each(['light', 'dark'])('uses the same named type hierarchy in both %s side p
       expect(getComputedStyle(node)).toMatchObject(expected);
     });
   };
-  expect(getComputedStyle(name).fontFamily).toBe(getComputedStyle(primary[0]).fontFamily);
-  expect(getComputedStyle(name).fontSize).toBe(fontRoleSnapshot('--type-companion', document.documentElement).fontSize);
+  const serifStack = getComputedStyle(document.documentElement).getPropertyValue('--font-serif').trim();
+  expect(getComputedStyle(name).fontFamily).toBe(serifStack);
+  expect(getComputedStyle(name).fontSize).toBe('13px');
   for (const node of primary) assertRole(node, '--type-companion');
   const group = element(document.querySelector<HTMLElement>('[title="Work"]'));
   assertRole(group, '--type-content');

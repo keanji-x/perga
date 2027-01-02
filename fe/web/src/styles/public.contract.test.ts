@@ -124,6 +124,7 @@ const TOKEN_INVENTORY = [
   '--text-4',
   '--text-on-accent',
   '--text-prose',
+  '--track-avatar-ink',
   '--warn',
   '--warn-soft',
   '--warn-text',

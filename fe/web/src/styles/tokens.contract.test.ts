@@ -58,6 +58,7 @@ const FONT_ALIASES = ['--font-code'] as const;
 const MISC = [
   '--overlay-scrim', '--error-text',
   '--warn-text', '--success-text', '--error-soft', '--error-border',
+  '--track-avatar-ink',
 ] as const;
 // Every MISC member except the scrim, which is the deliberate rgba exception.
 const MISC_OKLCH = MISC.filter((name) => name !== '--overlay-scrim');
@@ -185,6 +186,7 @@ const INVENTORY = [
   '--text-4',
   '--text-on-accent',
   '--text-prose',
+  '--track-avatar-ink',
   '--warn',
   '--warn-soft',
   '--warn-text',

@@ -378,6 +378,8 @@
   .feedItem {
     --feed-left: calc(env(safe-area-inset-left) + var(--space-4));
     --feed-right: calc(env(safe-area-inset-right) + var(--space-4));
+    --feed-avatar-size: 34px;
+    --feed-avatar-gap: var(--space-3);
     position: relative;
     display: flex;
     min-inline-size: 0;
@@ -423,9 +425,10 @@
   }
 
   .feedRow {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
+    display: grid;
+    grid-template-columns: var(--feed-avatar-size) minmax(0, 1fr);
+    column-gap: var(--feed-avatar-gap);
+    align-items: start;
     flex: 1 1 auto;
     min-inline-size: 0;
     min-block-size: var(--header-primary-h);
@@ -436,6 +439,17 @@
     background: transparent;
     text-align: start;
     cursor: pointer;
+  }
+
+  .feedAvatar {
+    margin-block-start: var(--space-half);
+  }
+
+  .feedBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-inline-size: 0;
   }
 
   .feedRow:hover,
@@ -464,7 +478,7 @@
     background: transparent;
   }
 
-  .feedRow:has(+ .feedControls)::after {
+  .feedRow:has(+ .feedControls) .feedBody::after {
     /* The footer overlaps the row's bottom padding, with a gap above its hit targets. */
     content: '';
     block-size: calc(var(--rail-w-collapsed) + var(--space-2) - var(--space-4) - var(--space-half));
@@ -473,10 +487,15 @@
   .feedControls {
     position: absolute;
     inset-block-end: var(--space-2);
-    left: var(--feed-left);
-    right: var(--feed-right);
+    inset-inline-start: calc(var(--feed-left) + var(--feed-avatar-size) + var(--feed-avatar-gap));
+    inset-inline-end: var(--feed-right);
     min-block-size: var(--rail-w-collapsed);
     pointer-events: none;
+  }
+
+  .feedItem:dir(rtl) .feedControls {
+    inset-inline-start: calc(var(--feed-right) + var(--feed-avatar-size) + var(--feed-avatar-gap));
+    inset-inline-end: var(--feed-left);
   }
 
   .feedControls button {
@@ -529,6 +548,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font: var(--type-detail);
+    font-family: var(--font-serif);
     font-weight: var(--weight-medium);
     letter-spacing: var(--type-detail-tracking);
     color: color-mix(in srgb, var(--text) 82%, var(--text-2));
