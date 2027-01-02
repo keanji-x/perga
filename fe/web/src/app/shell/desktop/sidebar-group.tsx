@@ -124,7 +124,7 @@ export function SidebarGroup({ title, label, expanded, onToggle, level, manageme
 
 /** One list implementation: retain the active row, limit/reveal, navigate, pin and delete. */
 export function SidebarTrackGroup({
-  emptyState, tracks, activeTrackId, areas, navigation, markCurrent = true, onGo, nowMs, onSetPinned, onDelete,
+  emptyState, tracks, activeTrackId, areas, navigation, markCurrent = true, forceExpandPreview = false, onGo, nowMs, onSetPinned, onDelete,
   isUnread, onPrefetch, trackActions, trackRowRef, renderTrackReportPreview, ...group
 }: GroupProps & RowProps & {
   emptyState: EmptyStateSchema | null;
@@ -134,6 +134,8 @@ export function SidebarTrackGroup({
   areas?: readonly Area[];
   /** Only the canonical Area row owns aria-current; shortcuts still retain the active Track past the limit. */
   markCurrent?: boolean;
+  /** Forces 2-line preview expansion (used by the Focus section). */
+  forceExpandPreview?: boolean;
   navigation?: ReactNode;
 }) {
   const [showAll, setShowAll] = useState(false);
@@ -141,7 +143,7 @@ export function SidebarTrackGroup({
   const pendingRevealRef = useRef(false);
   const limited = limitAreaTracks(tracks, AREA_TRACK_LIMIT, activeTrackId);
   const rows = showAll ? tracks : limited.rows;
-  const entryPresentation: NavigationEntrySpec = { kind: 'entry', depth: 1 };
+  const entryPresentation: NavigationEntrySpec = { kind: 'entry', depth: 0 };
   const revealPresentation = navigationRowPresentation(entryPresentation);
   useEffect(() => {
     if (!pendingRevealRef.current) return;
@@ -154,9 +156,9 @@ export function SidebarTrackGroup({
   return <SidebarGroup {...group} activity={activity}>
     {navigation}
     {tracks.length === 0 && emptyState !== null && <div className={styles.emptyArea}><EmptyState {...emptyState} variant="compact" /></div>}
-    {tracks.length > 0 && <div className={`${styles.trackList} ${rowLayout('guide')}`}>
+    {tracks.length > 0 && <div className={styles.trackList}>
       {rows.map(track => <RailRow key={track.id} track={track} unread={isUnread(track)}
-        active={markCurrent && track.id === activeTrackId} nowMs={nowMs}
+        active={markCurrent && track.id === activeTrackId} forceExpandPreview={forceExpandPreview} nowMs={nowMs}
         areaName={areas === undefined ? undefined : areaOf(track.areaId, areas)?.name}
         onGo={onGo} onPrefetch={onPrefetch} onSetPinned={onSetPinned} onDelete={onDelete}
         trackActions={trackActions} trackRowRef={trackRowRef} renderTrackReportPreview={renderTrackReportPreview} />)}
@@ -173,11 +175,11 @@ export function SidebarTrackGroup({
 }
 
 /** Bind row-local menu, preview and ref callbacks only when this row changes. */
-const RailRow = memo(function RailRow({ track, active, unread, areaName, nowMs, onGo, onPrefetch,
+const RailRow = memo(function RailRow({ track, active, unread, forceExpandPreview, areaName, nowMs, onGo, onPrefetch,
   onSetPinned, onDelete, trackActions, trackRowRef, renderTrackReportPreview,
-}: Omit<RowProps, 'isUnread'> & { track: Track; active: boolean; unread: boolean; areaName?: string }) {
+}: Omit<RowProps, 'isUnread'> & { track: Track; active: boolean; unread: boolean; forceExpandPreview: boolean; areaName?: string }) {
   return <TrackRow variant="rail" track={track} active={active} unread={unread} areaName={areaName}
-    presentation={{ kind: 'entry', depth: 1 }} nowMs={nowMs} onPrefetch={onPrefetch}
+    presentation={{ kind: 'entry', depth: 0 }} forceExpandPreview={forceExpandPreview} nowMs={nowMs} onPrefetch={onPrefetch}
     onOpen={trackId => onGo({ name: 'track', trackId })} onSetPinned={onSetPinned} onDelete={onDelete}
     actions={trackActions?.(track)}
     rowRef={trackRowRef === undefined ? undefined : element => trackRowRef(track.id, element)}

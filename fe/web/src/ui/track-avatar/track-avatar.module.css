@@ -1,0 +1,41 @@
+@layer ui {
+  .avatar {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    opacity: 0.9;
+  }
+
+  .toneQuiet {
+    opacity: 0.64;
+  }
+
+  .active {
+    opacity: 0.98;
+  }
+
+  .toneClosed {
+    opacity: 0.3;
+  }
+
+  .mask {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    background-color: var(--track-avatar-ink);
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    -webkit-mask-size: contain;
+  }
+
+  .image {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+  }
+}

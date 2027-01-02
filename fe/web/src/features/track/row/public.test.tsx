@@ -90,9 +90,55 @@ describe('INV-SIDEBAR-012 the pin is always reachable, and names its action', ()
 });
 
 describe('§6.3 variants differ in what they render, not in what they are', () => {
-  it('drops the relative time in the rail', () => {
+  it('drops the relative time in the rail and renders a decorative fauna avatar', () => {
     const { container } = render(<TrackRow track={track()} variant="rail" presentation={{ kind: 'entry', depth: 0 }} onOpen={vi.fn()} nowMs={NOW} />);
     expect(container.textContent).toBe('Open track');
+    expect(container.querySelector('[data-nc-track-avatar]')).not.toBeNull();
+    expect(container.querySelector('[data-nc-track-preview]')).toBeNull();
+  });
+
+  it('expands rail activity previews adaptively for dynamic, active, and Focus rows while keeping quiet rows compact', () => {
+    const withReply = track({ previewKind: 'reply', previewText: 'Finished **theme** tokens.' });
+    const view = render(<TrackRow track={withReply} variant="rail" presentation={{ kind: 'entry', depth: 0 }} onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')).toBeNull();
+
+    view.rerender(<TrackRow track={withReply} variant="rail" presentation={{ kind: 'entry', depth: 0 }} unread onOpen={vi.fn()} nowMs={NOW} />);
+    const unreadPreview = view.container.querySelector('[data-nc-track-preview]');
+    expect(unreadPreview?.textContent).toBe('Finished theme tokens.');
+    const unreadDescribedBy = (screen.getByRole('button', { name: /^Track Open track/ }).getAttribute('aria-describedby') ?? '').split(' ');
+    expect(unreadDescribedBy.map((id) => document.getElementById(id)?.textContent)).toEqual(['Unread updates', 'Finished theme tokens.']);
+
+    view.rerender(<TrackRow track={withReply} variant="rail" presentation={{ kind: 'entry', depth: 0 }} active onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')?.textContent).toBe('Finished theme tokens.');
+    const activeDescribedBy = screen.getByRole('button', { name: /^Track Open track/ }).getAttribute('aria-describedby')!;
+    expect(document.getElementById(activeDescribedBy)?.textContent).toBe('Finished theme tokens.');
+
+    const withError = track({ attention: 'failed', previewKind: 'error', previewText: 'Mount timed out' });
+    view.rerender(<TrackRow track={withError} variant="rail" presentation={{ kind: 'entry', depth: 0 }} onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')?.textContent).toBe('Failed · Mount timed out');
+
+    const withAsk = track({ attention: 'input', previewKind: 'ask', previewText: 'Approve release?' });
+    view.rerender(<TrackRow track={withAsk} variant="rail" presentation={{ kind: 'entry', depth: 0 }} onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')?.textContent).toBe('Waiting · Approve release?');
+
+    view.rerender(<TrackRow track={withReply} variant="rail" presentation={{ kind: 'entry', depth: 0 }} forceExpandPreview onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')?.textContent).toBe('Finished theme tokens.');
+
+    view.rerender(<TrackRow track={track({ previewText: null })} variant="rail" presentation={{ kind: 'entry', depth: 0 }} active onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')).toBeNull();
+
+    // Live activity state takes precedence over stale previewKind markers.
+    const workingAfterError = track({ working: true, attention: 'none', previewKind: 'error', previewText: 'Retrying mount' });
+    view.rerender(<TrackRow track={workingAfterError} variant="rail" presentation={{ kind: 'entry', depth: 0 }} onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')?.textContent).toBe('Retrying mount');
+
+    const attentionAfterError = track({ attention: 'input', previewKind: 'error', previewText: 'Need credentials' });
+    view.rerender(<TrackRow track={attentionAfterError} variant="rail" presentation={{ kind: 'entry', depth: 0 }} onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')?.textContent).toBe('Waiting · Need credentials');
+
+    // Markdown-only previewText strips to empty and keeps the rail row compact.
+    view.rerender(<TrackRow track={track({ previewText: '---' })} variant="rail" presentation={{ kind: 'entry', depth: 0 }} active onOpen={vi.fn()} nowMs={NOW} />);
+    expect(view.container.querySelector('[data-nc-track-preview]')).toBeNull();
   });
 
   it('keeps it on the default variant', () => {

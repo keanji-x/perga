@@ -6,13 +6,14 @@ import { TrackTitle } from '../title/public.tsx';
 
 import { ListText } from '../../../ui/list-typography/public.tsx';
 import { useId, useRef, type ReactNode, type Ref } from 'react';
-import { activityLabelOf } from '../../../../../core/domain/activity.ts';
+import { activityLabelOf, notificationPlainText } from '../../../../../core/domain/activity.ts';
 import {
   isClosed, trackIndicatorOf, trackDisplayTitle, type Track,
 } from '../../../../../core/domain/track.ts';
 import { ActivityIndicator } from '../../../ui/activity-indicator/public.tsx';
 import { HoverPreview } from '../../../ui/hover-preview/public.tsx';
 import { Icon } from '../../../ui/icon/public.tsx';
+import { TrackAvatar } from '../../../ui/track-avatar/public.tsx';
 import styles from './row.module.css';
 import { navigationRowClass as rowLayout, navigationRowPresentation, type NavigationEntrySpec } from '../../../ui/navigation-row/public.ts';
 import { TrackActions, type TrackActionsProps } from './actions.tsx';
@@ -20,7 +21,8 @@ import { TrackActions, type TrackActionsProps } from './actions.tsx';
 export type TrackRowVariant = 'default' | 'compact' | 'panel' | 'rail';
 
 export type TrackRowProps = Readonly<{
-  track: Pick<Track, 'id' | 'title' | 'closedAt' | 'pinnedAt' | 'updatedAt' | 'working' | 'attention' | 'agentWorking' | 'flowWorking' | 'flowWaiting'>;
+  track: Pick<Track, 'id' | 'title' | 'closedAt' | 'pinnedAt' | 'updatedAt' | 'working' | 'attention' | 'agentWorking' | 'flowWorking' | 'flowWaiting'>
+    & Partial<Pick<Track, 'previewText' | 'previewKind'>>;
   /** Area name, when the surface does not already group by area. */
   areaName?: string;
   /** Agenda rows only: the hour bucket of a `ScheduledEvent`. */
@@ -41,9 +43,11 @@ export type TrackRowProps = Readonly<{
   variant: 'rail';
   onPrefetch?: (trackId: string) => void;
   presentation: NavigationEntrySpec;
+  /** Keeps Focus shortcut rows expanded to show their activity preview. */
+  forceExpandPreview?: boolean;
   /** Content mounted by the shared preview when the navigation button is previewed. */
   renderReportPreview?: (openReport: () => void) => ReactNode;
-} | { variant?: Exclude<TrackRowVariant, 'rail'>; presentation?: never; renderReportPreview?: never })>;
+} | { variant?: Exclude<TrackRowVariant, 'rail'>; presentation?: never; forceExpandPreview?: never; renderReportPreview?: never })>;
 
 function variantClass(variant: TrackRowVariant): string {
   switch (variant) {
@@ -78,6 +82,7 @@ export function TrackRow(props: TrackRowProps) {
   const presentation = props.variant === 'rail' ? navigationRowPresentation(props.presentation) : undefined;
   const removeRef = useRef<HTMLSpanElement | null>(null);
   const descriptionId = useId();
+  const previewId = useId();
   const pinned = track.pinnedAt !== null;
   const title = trackDisplayTitle(track.title);
   const hasPin = onSetPinned !== undefined && !(variant === 'rail' && actions !== undefined);
@@ -92,6 +97,37 @@ export function TrackRow(props: TrackRowProps) {
 
   /* Rail and panel status sit in detached trailing slots outside the row button. */
   const detachedStatus = variant === 'rail' || variant === 'panel';
+
+  /* D3 state-adaptive density: Focus rows and active/unread/working/attention/failed tracks
+     expand to show a single-line activity preview when one exists; quiet read tracks collapse
+     into a crisp single-line book-catalog row. */
+  const railActiveOrDynamic = variant === 'rail' && (Boolean(props.forceExpandPreview) || active || activity !== 'quiet');
+  const railPreviewText = railActiveOrDynamic && typeof track.previewText === 'string' && track.previewText.trim() !== ''
+    ? notificationPlainText(track.previewText).trim()
+    : '';
+  const showRailPreview = railActiveOrDynamic && railPreviewText !== '';
+  const previewPrefix = activity === 'failed'
+    ? { label: 'Failed', tone: styles.previewPrefixError }
+    : activity === 'attention'
+      ? { label: 'Waiting', tone: styles.previewPrefixWarn }
+      : activity === 'unread' && track.previewKind === 'error'
+        ? { label: 'Failed', tone: styles.previewPrefixError }
+        : activity === 'unread' && track.previewKind === 'ask'
+          ? { label: 'Waiting', tone: styles.previewPrefixWarn }
+          : null;
+
+  const describedBy = [
+    activity === 'unread' ? descriptionId : '',
+    showRailPreview ? previewId : '',
+  ].filter(Boolean).join(' ') || undefined;
+
+  const titleNode = (
+    <span className={styles.titleRow}>
+      {hourLabel !== undefined && <span className={styles.hour}>{hourLabel}</span>}
+      <ListText tone={presentation?.tone ?? "primary"} activity={listActivity} emphasis={active ? 'selected' : undefined}
+        className={styles.title} title={renderReportPreview === undefined ? previewTitle : undefined}><TrackTitle track={track} /></ListText>
+    </span>
+  );
 
   const open = (dismiss?: () => void) => {
     dismiss?.();
@@ -110,8 +146,10 @@ export function TrackRow(props: TrackRowProps) {
       } : undefined}
       type="button"
       data-nc-role="row"
+      data-nc-rail-expanded={showRailPreview ? 'true' : undefined}
       className={[
         styles.row, variantClass(variant), variant === 'rail' ? rowLayout('content') : '',
+        showRailPreview ? styles.variantRailExpanded : '',
         variant === 'rail' && activity !== 'quiet' ? rowLayout('oneAction') : '',
         variant === 'rail' && hasPin ? rowLayout('twoActions') : '',
         active ? styles.rowActive : '',
@@ -119,17 +157,35 @@ export function TrackRow(props: TrackRowProps) {
       ].filter(Boolean).join(' ')}
       aria-current={active ? 'page' : undefined}
       aria-label={label}
-      aria-describedby={activity === 'unread' ? descriptionId : undefined}
+      aria-describedby={describedBy}
       onClick={() => open(dismiss)}
     >
+      {variant === 'rail' && (
+        <span className={styles.railAvatar} aria-hidden="true">
+          <TrackAvatar
+            seed={track.id}
+            size={showRailPreview ? 22 : 18}
+            active={active}
+            tone={isClosed(track) ? 'closed' : railActiveOrDynamic ? 'default' : 'quiet'}
+          />
+        </span>
+      )}
       {!detachedStatus && (
         <span className={styles.leadingStatus} aria-hidden="true"><ActivityIndicator state={activity} workingKind={workingKind} /></span>
       )}
-      <span className={styles.titleRow}>
-        {hourLabel !== undefined && <span className={styles.hour}>{hourLabel}</span>}
-        <ListText tone={presentation?.tone ?? "primary"} activity={listActivity} emphasis={active ? 'selected' : undefined}
-          className={styles.title} title={renderReportPreview === undefined ? previewTitle : undefined}><TrackTitle track={track} /></ListText>
-      </span>
+      {variant === 'rail' ? (
+        <span className={styles.railBody}>
+          {titleNode}
+          {showRailPreview && (
+            <span id={previewId} className={styles.railPreview} data-nc-track-preview="">
+              {previewPrefix !== null && (
+                <span className={`${styles.previewPrefix} ${previewPrefix.tone}`}>{previewPrefix.label} · </span>
+              )}
+              {railPreviewText}
+            </span>
+          )}
+        </span>
+      ) : titleNode}
       {!detachedStatus && (
         <span className={styles.age}>{relativeTime(track.updatedAt, now)}</span>
       )}

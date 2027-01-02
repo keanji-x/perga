@@ -10,6 +10,7 @@ import {
 import { ActivityIndicator } from '../../ui/activity-indicator/public.tsx';
 import { Icon } from '../../ui/icon/public.tsx';
 import { returnFocusProps } from '../../ui/return-focus/public.ts';
+import { TrackAvatar } from '../../ui/track-avatar/public.tsx';
 import styles from './focus-home.module.css';
 
 function highlightMatch(text: string, query: string): ReactNode {
@@ -123,36 +124,45 @@ export function MobileTrackFeedRow({
         aria-current={current ? 'page' : undefined}
         onClick={() => onOpenTrack(track.id)}
       >
-        <span
-          className={styles.feedTitle}
-          data-nc-title-activity={activity}
-          data-nc-active={current || activity === 'unread' || activity === 'failed' || activity === 'attention' || undefined}
-        >
-          {renderTitle === undefined ? title : renderTitle(track, title)}
-        </span>
-        {' '}
-        <span className={styles.feedPreview}>
-          {indicatorState === 'working' && <><ActivityIndicator state={indicatorState} workingKind={workingKind} />{' '}</>}
-          {status !== null && content !== null && status.text !== content.text && (
-            <><span className={status.tone ?? styles.statusMuted}>{status.text}</span>{status.pill || content.pill ? ' ' : ' · '}</>
+        <TrackAvatar
+          seed={track.id}
+          size={34}
+          active={current}
+          tone={closed ? 'closed' : 'default'}
+          className={styles.feedAvatar}
+        />
+        <span className={styles.feedBody}>
+          <span
+            className={styles.feedTitle}
+            data-nc-title-activity={activity}
+            data-nc-active={current || activity === 'unread' || activity === 'failed' || activity === 'attention' || undefined}
+          >
+            {renderTitle === undefined ? title : renderTitle(track, title)}
+          </span>
+          {' '}
+          <span className={styles.feedPreview}>
+            {indicatorState === 'working' && <><ActivityIndicator state={indicatorState} workingKind={workingKind} />{' '}</>}
+            {status !== null && content !== null && status.text !== content.text && (
+              <><span className={status.tone ?? styles.statusMuted}>{status.text}</span>{status.pill || content.pill ? ' ' : ' · '}</>
+            )}
+            {prefix !== null && (
+              <span className={prefix.tone ?? styles.statusMuted}>{prefix.text}{preview !== '' && !prefix.pill ? ': ' : ''}</span>
+            )}
+            {prefix?.pill && preview !== '' && ' '}
+            {preview || (prefix === null && (
+              <span className={showUnreadUpdate ? styles.statusReply : styles.statusMuted}>
+                {showUnreadUpdate ? 'Unread update' : 'No updates yet'}
+              </span>
+            ))}
+          </span>
+          {' '}
+          {!hasControls && (area !== null || timeLabel !== null) && (
+            <span className={styles.feedMeta}>{timeLabel}{' '}{area}</span>
           )}
-          {prefix !== null && (
-            <span className={prefix.tone ?? styles.statusMuted}>{prefix.text}{preview !== '' && !prefix.pill ? ': ' : ''}</span>
-          )}
-          {prefix?.pill && preview !== '' && ' '}
-          {preview || (prefix === null && (
-            <span className={showUnreadUpdate ? styles.statusReply : styles.statusMuted}>
-              {showUnreadUpdate ? 'Unread update' : 'No updates yet'}
-            </span>
-          ))}
+          {' '}
+          {closed && status?.text !== 'Closed' && <span className={styles.srOnly}>Closed</span>}
+          {announceUnread && <span className={styles.srOnly}>Unread</span>}
         </span>
-        {' '}
-        {!hasControls && (area !== null || timeLabel !== null) && (
-          <span className={styles.feedMeta}>{timeLabel}{' '}{area}</span>
-        )}
-        {' '}
-        {closed && status?.text !== 'Closed' && <span className={styles.srOnly}>Closed</span>}
-        {announceUnread && <span className={styles.srOnly}>Unread</span>}
       </button>
       {hasControls && (
         <div className={`${styles.feedMeta} ${styles.feedControls}`}>

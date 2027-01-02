@@ -118,7 +118,7 @@ it.each([
   const title = (await failureTitle.findElement()).parentElement!;
   for (const row of [failed, ask, running, reply, current, quiet]) {
     const button = row.element();
-    expect(button.querySelector('svg, button, a')).toBeNull();
+    expect(button.querySelector('svg:not([data-nc-activity]), button, a')).toBeNull();
     expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
     expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   }
@@ -165,7 +165,7 @@ it.each([
   expect(warn.color).toBe(color('--warn-text'));
   expect(warn.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(warn.fontWeight).toBe(warn.getPropertyValue('--weight-semibold').trim());
-  expect(getComputedStyle(running.getByText('Running', { exact: true }).element()).color).toBe(color('--success-text'));
+  expect(getComputedStyle(running.getByText('Agent running', { exact: true }).element()).color).toBe(color('--text-2'));
   await expect.element(ask).toHaveTextContent('Waiting on you: Approve the release?');
   await expect.element(reply).toHaveTextContent('Reply: Reviewed the mockup.');
   expect(getComputedStyle(reply.getByText('Unread', { exact: true }).element()).clipPath).toBe('inset(50%)');
@@ -199,11 +199,14 @@ it.each([
     const failed = open.getByRole('button', { name: /^Workspace setup/ });
     const action = open.getByRole('button', { name: /^Actions for track Workspace setup/ });
     const title = await failed.getByText(longTitle, { exact: true }).findElement();
+    const avatar = failed.element().querySelector('[data-nc-track-avatar]')!;
     const openTime = await page.elementLocator(failed.element().closest('li')!).getByText('2m', { exact: true }).findElement();
-    const inset = title.getBoundingClientRect().left - left;
+    const inset = avatar.getBoundingClientRect().left - left;
+    const textStart = title.getBoundingClientRect().left - left;
     expect(inset).toBe(16);
+    expect(textStart).toBe(16 + 34 + 12);
     expect(action.element().getBoundingClientRect().right).toBe(width - right - inset);
-    expect(openTime.getBoundingClientRect().left).toBe(left + inset);
+    expect(openTime.getBoundingClientRect().left).toBe(left + textStart);
     expect(openTime.getBoundingClientRect().right).toBeLessThanOrEqual(action.element().getBoundingClientRect().left);
     const normalDivider = getComputedStyle(open.getByRole('button', { name: /^Build verification/ }).element().closest('li')!, '::before');
     expect([normalDivider.left, normalDivider.right]).toEqual([`${left + inset}px`, `${right + inset}px`]);
@@ -227,8 +230,8 @@ it.each([
     await expect.element(closedTime).toBeVisible();
     await expect.element(closedAction).toBeVisible();
     const areaTitle = await areaRow.getByText('Archived roadmap', { exact: true }).findElement();
-    expect(areaTitle.getBoundingClientRect().left).toBe(left + inset);
-    expect(closedTime.element().getBoundingClientRect().left).toBe(left + inset);
+    expect(areaTitle.getBoundingClientRect().left).toBe(left + textStart);
+    expect(closedTime.element().getBoundingClientRect().left).toBe(left + textStart);
     expect(closedTime.element().getBoundingClientRect().right).toBeLessThan(closedAction.element().getBoundingClientRect().left);
     expect(closedAction.element().getBoundingClientRect()).toMatchObject({ width: 44, height: 44, right: width - right - inset });
     expect(getComputedStyle(areaTitle).textDecorationLine).toBe('line-through');
@@ -257,8 +260,8 @@ it.each([
     const workspaceBox = workspaceRow.element().getBoundingClientRect();
     const workspaceTime = workspaceRow.getByText('5m', { exact: true }).element().getBoundingClientRect();
     const workspaceArea = workspaceRow.getByText('Product', { exact: true }).element().getBoundingClientRect();
-    expect(workspaceTitle.getBoundingClientRect().left - workspaceBox.left).toBe(inset);
-    expect(workspaceTime.left).toBe(workspaceBox.left + inset);
+    expect(workspaceTitle.getBoundingClientRect().left - workspaceBox.left).toBe(textStart);
+    expect(workspaceTime.left).toBe(workspaceBox.left + textStart);
     expect(workspaceArea.right).toBe(workspaceBox.right - inset);
     expect(workspaceTime.right).toBeLessThan(workspaceArea.left);
     expect(getComputedStyle(workspaceTitle).textDecorationLine).toBe('line-through');
@@ -301,7 +304,7 @@ it('truncates long Workspace archive Area labels and aligns an untimed label at 
   const time = (await timed.getByText('Nov 25', { exact: true }).findElement()).getBoundingClientRect();
   const label = timed.getByText(longArea.name, { exact: true }).element();
   const labelBox = label.getBoundingClientRect();
-  expect(time.left).toBe(timed.element().getBoundingClientRect().left + 16);
+  expect(time.left).toBe(timed.element().getBoundingClientRect().left + 16 + 34 + 12);
   expect(time.right).toBeLessThan(labelBox.left);
   expect(labelBox.right).toBe(timed.element().getBoundingClientRect().right - 16);
   expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);

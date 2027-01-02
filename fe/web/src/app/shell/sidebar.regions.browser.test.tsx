@@ -386,9 +386,12 @@ it('aligns collapsed shortcuts with Areas and folder labels with Today', async (
       expect(row.getBoundingClientRect().height).toBe(today.getBoundingClientRect().height);
     }
     for (const row of [pinned, focus]) expect(titleLeft(row)).toBeCloseTo(textLeft(areas), 1);
-    for (const row of [first, second]) expect(titleLeft(row)).toBeCloseTo(titleLeft(today), 1);
+    expect(titleLeft(second)).toBeCloseTo(titleLeft(first), 1);
     const memory = button('Memory').element();
-    expect(top(memory) - top(today)).toBeCloseTo(today.getBoundingClientRect().height + 4, 1);
+    expect(top(memory)).toBeCloseTo(top(today), 1);
+    expect(memory.getBoundingClientRect().left).toBeGreaterThan(today.getBoundingClientRect().right);
+    expect(today.querySelector('svg')?.classList.contains('lucide-calendar-days')).toBe(true);
+    expect(memory.querySelector('svg')?.classList.contains('lucide-book-open')).toBe(true);
     expect(Math.min(top(pinned), top(focus)) - top(memory)).toBeGreaterThan(stride);
     expect(Math.abs(top(focus) - top(pinned))).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);
     expect(top(second) - top(first)).toBeCloseTo(today.getBoundingClientRect().height + 14, 1);

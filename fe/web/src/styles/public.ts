@@ -17,7 +17,7 @@ export type OverlayToken =
 export type SemanticColorToken =
   | '--success' | '--error' | '--overlay-scrim'
   | '--error-text' | '--warn-text' | '--success-text' | '--error-soft' | '--error-border'
-  | '--text-on-accent';
+  | '--text-on-accent' | '--track-avatar-ink';
 
 /** Area identity slots. An area's colour is a slot name, never a free-form hex. */
 export type AreaIdentityToken =

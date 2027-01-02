@@ -85,7 +85,6 @@ it('aligns the secondary eyebrows and gives Area rows one leading disclosure che
   expect(areasType.textTransform).toBe('uppercase');
   for (const width of ['15rem', '11rem']) {
     rail.style.inlineSize = width;
-    const todayLabel = page.getByRole('button', { name: 'Today', exact: true }).element().querySelector('[title="Today"]')!;
     const area = page.getByRole('button', { name: 'Collapse area Work', exact: true });
     const areaLabel = area.element().querySelector('[title]')!;
     const areaGlyphs = area.element().querySelectorAll('svg');
@@ -95,7 +94,11 @@ it('aligns the secondary eyebrows and gives Area rows one leading disclosure che
     expect(areaChevron.getBoundingClientRect().width).toBe(14);
     expect(areaChevron.getBoundingClientRect().right).toBeLessThan(textBounds(areaLabel).left);
     expect(getComputedStyle(areaChevron).color).toBe(areasType.color);
-    expect(textBounds(areaLabel).left).toBeCloseTo(textBounds(todayLabel).left, 1);
+    const todayButton = page.getByRole('button', { name: 'Today', exact: true }).element();
+    const memoryButton = page.getByRole('button', { name: 'Memory', exact: true }).element();
+    expect(todayButton.querySelector('svg')?.classList.contains('lucide-calendar-days')).toBe(true);
+    expect(memoryButton.querySelector('svg')?.classList.contains('lucide-book-open')).toBe(true);
+    expect(todayButton.getBoundingClientRect().top).toBeCloseTo(memoryButton.getBoundingClientRect().top, 1);
     const rotation = () => getComputedStyle(areaChevron.parentElement!).rotate;
     expect(rotation()).toBe('90deg');
     await area.click();
@@ -125,25 +128,22 @@ it('aligns the secondary eyebrows and gives Area rows one leading disclosure che
   }
 });
 
-it('indents child tracks clear of the left tree guide while aligning labels on the shared spine', async () => {
+it('aligns Track avatars with Area chevrons and Track titles on the shared spine', async () => {
   await scene();
   const group = page.getByRole('group', { name: 'area Work', exact: true });
   const areaButton = group.getByRole('button', { name: 'Collapse area Work', exact: true }).element();
   const areaTitle = areaButton.querySelector('[title]')!;
   const chevronBox = areaButton.querySelector('svg')!.getBoundingClientRect();
-  const guideX = chevronBox.left + chevronBox.width / 2;
+  const chevronCenter = chevronBox.left + chevronBox.width / 2;
   const selected = group.getByRole('button', { name: /^Track Build frontend/ }).element();
-  const trackList = selected.parentElement!.parentElement!;
-  const guidePaint = getComputedStyle(trackList, '::before');
-  const guideCenter = trackList.getBoundingClientRect().left
-    + parseFloat(guidePaint.insetInlineStart) + parseFloat(guidePaint.inlineSize) / 2;
+  const avatarBox = selected.querySelector('[data-nc-track-avatar]')!.getBoundingClientRect();
+  const avatarCenter = avatarBox.left + avatarBox.width / 2;
   const selectedTitle = selected.querySelector('[title]')!;
   const rowLeft = selected.getBoundingClientRect().left;
   const pillLeft = rowLeft + parseFloat(getComputedStyle(selected, '::before').insetInlineStart);
-  expect(guideCenter).toBeCloseTo(guideX, 0.5);
+  expect(avatarCenter).toBeCloseTo(chevronCenter, 1);
   expect(textBounds(selectedTitle).left).toBeCloseTo(textBounds(areaTitle).left, 1);
-  expect(pillLeft).toBeGreaterThanOrEqual(guideX + 3.5);
-  expect(pillLeft).toBeLessThan(textBounds(selectedTitle).left);
+  expect(pillLeft).toBeCloseTo(rowLeft, 0.5);
   expect(selected.getAttribute('aria-current')).toBe('page');
 });
 
@@ -162,7 +162,7 @@ it.each(['light', 'dark'])('uses the same rail background bounds for hover and s
     };
     await page.getByRole('button', { name: 'Go to Today' }).hover();
     const expected = bounds(selected.element());
-    expect(parseFloat(expected[0])).toBeGreaterThan(0);
+    expect(parseFloat(expected[0])).toBe(0);
     for (const row of [idle, selected]) {
       await row.hover();
       expect(bounds(row.element())).toEqual(expected);
@@ -238,14 +238,11 @@ it('keeps long rail labels within the shared columns without horizontal scrollin
   const { view, sidebar, tracks } = await scene(areaName);
   view.rerender(sidebar(tracks.map(track => ({ ...track, title }))));
   const rail = page.getByRole('navigation', { name: 'Workspace' }).element();
-  const todayLabel = page.getByRole('button', { name: 'Today', exact: true }).element().querySelector('[title="Today"]')!;
   for (const width of ['11rem', '18rem']) {
     rail.style.inlineSize = width;
-    const expected = todayLabel.getBoundingClientRect().left;
     const areaButton = page.getByRole('button', { name: `Collapse area ${areaName}`, exact: true });
     await areaButton.hover();
     const areaTitle = areaButton.element().querySelector<HTMLElement>('[title]')!;
-    expect(areaTitle.getBoundingClientRect().left).toBeCloseTo(expected, 1);
     const areaMenu = page.getByRole('button', { name: `Area actions for ${areaName}`, exact: true });
     expect(areaTitle.getBoundingClientRect().right).toBeLessThanOrEqual(areaMenu.element().getBoundingClientRect().left);
     const group = page.getByRole('group', { name: `area ${areaName}`, exact: true });
@@ -682,16 +679,15 @@ function textBounds(node: Element) {
 
 it('aligns Area and quiet Track labels on the primary navigation spine', async () => {
   await scene();
-  const primaryToday = page.getByRole('button', { name: 'Today', exact: true }).element().querySelector('[title="Today"]')!;
   const area = page.getByRole('button', { name: 'Collapse area Work', exact: true }).element().querySelector('[title]')!;
   const childRow = page.getByRole('group', { name: 'area Work', exact: true }).getByRole('button', { name: /^Track Next task/ }).element();
   const child = childRow.querySelector('[title="Next task"]')!;
   const rail = page.getByRole('navigation', { name: 'Workspace' }).element();
+  const serifStack = getComputedStyle(document.documentElement).getPropertyValue('--font-serif').trim();
   for (const width of ['15rem', '11rem']) {
     rail.style.inlineSize = width;
-    expect.soft(textBounds(area).left).toBeCloseTo(textBounds(primaryToday).left, 1);
     expect.soft(textBounds(child).left).toBeCloseTo(textBounds(area).left, 1);
-    expect.soft(getComputedStyle(area).fontFamily).toBe(getComputedStyle(child).fontFamily);
+    expect.soft(getComputedStyle(child).fontFamily).toBe(serifStack);
     expect.soft(parseFloat(getComputedStyle(area).fontSize)).toBeGreaterThan(parseFloat(getComputedStyle(child).fontSize));
     expect.soft(getComputedStyle(area).fontWeight).toBe('500');
     expect.soft(getComputedStyle(child).fontWeight).toBe('400');

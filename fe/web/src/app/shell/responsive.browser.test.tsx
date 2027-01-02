@@ -47,7 +47,11 @@ describe('responsive shell layout', () => {
     }
     const centerX = (box: DOMRect) => box.left + box.width / 2;
     expect(centerX(markBox)).toBe(centerX(badgeBox));
-    expect(centerX(badgeBox)).toBe(centerX(today.querySelector('svg')!.getBoundingClientRect()));
+    const areaDisclosure = rail.querySelector<HTMLElement>('button[aria-label^="Collapse area "]');
+    if (areaDisclosure !== null) {
+      expect(centerX(badgeBox)).toBe(centerX(areaDisclosure.querySelector('svg')!.getBoundingClientRect()));
+    }
+    expect(today.querySelector('svg')?.classList.contains('lucide-calendar-days')).toBe(true);
     expect(await document.fonts.load('500 19px Newsreader', 'Perga')).toHaveLength(1);
 
     expect(today.getAttribute('aria-current')).toBe('page');
@@ -85,8 +89,8 @@ describe('responsive shell layout', () => {
     expect(getComputedStyle(document.querySelector('[data-testid="auto"]')!).gridTemplateColumns).toBe('390px');
 
     await page.viewport(1400, 900);
-    expect(getComputedStyle(document.querySelector('[data-testid="auto"]')!).gridTemplateColumns).toBe('240px 1160px');
-    expect(getComputedStyle(document.querySelector('[data-testid="expanded"]')!).gridTemplateColumns).toBe('240px 1160px');
+    expect(getComputedStyle(document.querySelector('[data-testid="auto"]')!).gridTemplateColumns).toBe('272px 1128px');
+    expect(getComputedStyle(document.querySelector('[data-testid="expanded"]')!).gridTemplateColumns).toBe('272px 1128px');
     expect(getComputedStyle(document.querySelector('[data-testid="collapsed"]')!).gridTemplateColumns).toBe('1400px');
   });
 

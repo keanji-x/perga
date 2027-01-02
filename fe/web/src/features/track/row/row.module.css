@@ -100,6 +100,55 @@
     --track-row-background: var(--navigation-active-hover-bg);
   }
 
+  .variantRailExpanded {
+    min-block-size: 2.375rem;
+    padding-block: var(--space-1);
+  }
+
+  .railAvatar {
+    position: absolute;
+    inset-inline-start: var(--navigation-inset);
+    inset-block-start: 50%;
+    translate: 0 -50%;
+    inline-size: var(--navigation-slot);
+    block-size: var(--navigation-slot);
+    display: grid;
+    place-items: center;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .railBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-px);
+    min-inline-size: 0;
+  }
+
+  .railPreview {
+    font: var(--type-metadata);
+    font-size: 0.6875rem;
+    line-height: 0.9375rem;
+    letter-spacing: var(--type-metadata-tracking);
+    color: var(--text-3);
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .previewPrefix {
+    font-weight: var(--weight-medium);
+  }
+
+  .previewPrefixWarn {
+    color: var(--warn-text);
+  }
+
+  .previewPrefixError {
+    color: var(--error-text);
+  }
+
   /* The leading column centres the marker against the row,
      not the title baseline: it marks the row, not the sentence. */
   .leadingStatus { display: grid; place-items: center; }
@@ -124,6 +173,16 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .variantRail .title {
+    font-family: var(--font-serif);
+    font-size: 0.8125rem;
+    line-height: 1.0625rem;
+  }
+
+  .variantRail .title[data-nc-title-activity='quiet'] {
+    color: var(--text-2);
   }
 
   .variantRail:hover .title,
