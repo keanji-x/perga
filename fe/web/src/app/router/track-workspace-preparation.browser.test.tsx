@@ -25,7 +25,7 @@ it.each([1280, 390])('keeps a saved first message and an editable composer durin
       };
       if (request.path === '/api/v1/tracks/daily' || request.path === '/api/v1/tracks' && request.method === 'POST') return ok({
         track: fixtureTrack('daily', { areaId: 'project-area', title: 'Real Track', leadSessionId: session.id, updatedAtMs: 1 }),
-        report: {}, sessions: [session], workspacePreparation: workspace,
+        report: { pinnedMarkdown: '', pinnedRev: 0 }, sessions: [session], workspacePreparation: workspace,
       });
       if (request.method === 'POST' && request.path === '/api/v1/sessions/ses_lead/messages') return ok({
         sessionId: session.id, messageId: 'inp_first', turnId: null, replay: false, delivery: 'queued',

@@ -189,6 +189,10 @@ public interface ITrackStore : ITrackReadStore, IMemoryTrackStore, ITrackMailLin
     Task<IReadOnlyDictionary<string, TaskSettlementResult>> UpdateTrackTemplateAndEmitAsync(TrackDto track, string? templateSnapshot, EventEnvelopeDto evt, CancellationToken ct, bool writeData = false, TrackFlowUpdate? flow = null, TemplateReportSeed? reportSeed = null, Action? beforeWrite = null);
     Task DeleteTrackAsync(string trackId, CancellationToken ct);
 
+    Task SaveReportPinnedAsync(
+        string trackId, string pinnedMarkdown, int pinnedRev, int expectedPinnedRev,
+        EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null);
+
     Task SaveReportAsync(
         string trackId,
         ReportDocument report,

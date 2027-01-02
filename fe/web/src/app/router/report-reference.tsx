@@ -44,7 +44,7 @@ export function ReportReferencePreview({ transport, unauthorized, target, ...nav
     if (flowNodeId === null && !allowAutoFlow && block === undefined) return <p>The referenced section could not be found in this report.</p>;
     return <ReferenceDocument transport={transport} unauthorized={unauthorized} target={target}
       detail={query.data} report={block === undefined ? report
-        : { summary: '', body: '', blocks: [block] }} allowAutoFlow={allowAutoFlow} flowNodeId={flowNodeId} {...navigation} />;
+        : { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [block] }} allowAutoFlow={allowAutoFlow} flowNodeId={flowNodeId} {...navigation} />;
   }
   if (query.isError) return <ErrorBox message={readFailureText(readFailureOf(query.error), 'Could not load report.')}
     onRetry={() => { void query.refetch(); }} />;
@@ -77,7 +77,7 @@ function ReferenceDocument({ transport, unauthorized, target, detail, report: re
   const hasFlowContent = flow != null && (flow.nodes.length > 0 || flow.archived.length > 0);
   if (referencedReport === null && !hasFlowContent) return <EmptyReportReference />;
 
-  const report = referencedReport ?? { summary: '', body: '', blocks: [] };
+  const report = referencedReport ?? { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [] };
   return <ReportDocument report={report} allowAutoFlow={allowAutoFlow} empty={<EmptyReportReference />} fileRoot={toTrack(detail.track).agentCwd}
     onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink} onOpenSourceLink={source => onOpenSource(target.trackId, source)}
     onOpenFileLink={file => onOpenFile(target.trackId, file)}

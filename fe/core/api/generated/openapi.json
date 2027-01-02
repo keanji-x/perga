@@ -3991,6 +3991,12 @@
           "leadingComment": {
             "type": "string"
           },
+          "pinnedMarkdown": {
+            "type": "string"
+          },
+          "pinnedRev": {
+            "type": "integer"
+          },
           "summary": {
             "type": "string"
           }
@@ -3999,6 +4005,8 @@
           "blocks",
           "docRev",
           "leadingComment",
+          "pinnedMarkdown",
+          "pinnedRev",
           "summary"
         ],
         "type": "object"
@@ -4033,6 +4041,12 @@
           "docRev": {
             "type": "integer"
           },
+          "pinnedMarkdown": {
+            "type": "string"
+          },
+          "pinnedRev": {
+            "type": "integer"
+          },
           "renderedMarkdown": {
             "type": "string"
           },
@@ -4051,6 +4065,8 @@
           "blocks",
           "diagnostics",
           "docRev",
+          "pinnedMarkdown",
+          "pinnedRev",
           "renderedMarkdown",
           "summary",
           "tasks"

@@ -5,7 +5,7 @@ import { ReportDocument } from './public.tsx';
 afterEach(cleanup);
 
 it('renders a highlighted static fence through the real report renderer', async () => {
-  const report = { summary: '', body: '```rust\nfn main() {}\n```', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '```rust\nfn main() {}\n```', blocks: null };
   const { container } = render(<ReportDocument report={report} empty={null} />);
   await screen.findByText('Rust');
   const code = container.querySelector('[data-nc-code-status="ready"][data-nc-code-language="rust"] pre > code')!;

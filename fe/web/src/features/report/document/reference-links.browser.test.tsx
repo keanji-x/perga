@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 it('opens Track links, Flow anchors, and conversation links', async () => {
-  const report = { summary: '', blocks: null, body: [
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', blocks: null, body: [
     '[Canonical](perga://track/project#section)',
     '[Track overview](perga://track/overview)',
     '[Flow node](perga://track/project#flow:review-2)',
@@ -42,7 +42,7 @@ it.each(['text', 'inline code'] as const)('opens bare minted IDs in %s', async m
   const trackId = `trk_${'a'.repeat(32)}`;
   const sessionId = `ses_${'7'.repeat(32)}`;
   const inline = (id: string) => mode === 'text' ? id : '`' + id + '`';
-  const report = { summary: '', blocks: null, body: `See ${inline(trackId)} and ${inline(sessionId)}.` };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', blocks: null, body: `See ${inline(trackId)} and ${inline(sessionId)}.` };
   const onOpenLink = vi.fn();
   const onOpenSessionLink = vi.fn();
   render(<ReportDocument report={report} empty={null} onOpenLink={onOpenLink} onOpenSessionLink={onOpenSessionLink} />);
@@ -59,7 +59,7 @@ it.each(['text', 'inline code'] as const)('opens bare minted IDs in %s', async m
 
 it('previews a Chinese inline-code file through the existing report file resource', async () => {
   const path = '_local/2026-11-17/交付-productlist-pl_tianji1116.md';
-  const report = { summary: '', body: '`tasks/green_shared/deliverables/productlist_pl_tianji1116/`，交付 md `' + path + '`，飞书 delivery 已发。', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '`tasks/green_shared/deliverables/productlist_pl_tianji1116/`，交付 md `' + path + '`，飞书 delivery 已发。', blocks: null };
   render(<ReportDocument report={report} fileRoot="/repo" empty={null} linkPreview={{ trackId: 't', report,
     files: {
       readFile: (requested) => requested === path
@@ -78,7 +78,7 @@ it.each([
   ['issue #2', null],
   ['[One](https://github.com/second/project/issues/1) [Two](https://github.com/third/project/issues/1)\n\nissue #2', null],
 ])('scopes independent file preview references to their own source: %s', async (markdown, expected) => {
-  const report = { summary: '', body: '[Parent](https://github.com/first/project/issues/1)\n\n[Readme](./README.md)', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[Parent](https://github.com/first/project/issues/1)\n\n[Readme](./README.md)', blocks: null };
   render(<ReportDocument report={report} fileRoot="/repo" empty={null} linkPreview={{ trackId: 't', report,
     files: { readFile: (path) => Promise.resolve({ path, text: markdown, size: markdown.length, truncated: false }), rawUrl: (path) => path },
   }} />);
@@ -96,7 +96,7 @@ it.each([
 });
 
 it('retains the owning report repository in a same-report block preview', async () => {
-  const report = { summary: '', body: '', blocks: [
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'context', kind: 'prose' as const, payload: { markdown: `[Parent](https://github.com/first/project/issues/1) [Details](${trackReportLinkUrl('t')}#details)` } },
     { id: 'details', kind: 'prose' as const, payload: { markdown: 'issue #2' } },
   ] };
@@ -114,6 +114,7 @@ it.each(['light', 'dark'] as const)('keeps prose file and report references bord
   const longPath = 'fe/web/src/features/report/document/content.tsx';
   const barePath = 'src/app/index.ts';
   const report = {
+    pinnedMarkdown: '', pinnedRev: 0,
     summary: '',
     body: '',
     blocks: [
@@ -220,6 +221,7 @@ it('wraps long inline-code file paths within a narrow mobile reading column', as
   await page.viewport(390, 844);
   const longPath = 'fe/web/src/features/report/document/extremely-nested/content.tsx';
   const report = {
+    pinnedMarkdown: '', pinnedRev: 0,
     summary: '',
     body: `当前工作区基于 \`30bf75ea\`。\`${longPath}\` 的引用在窄屏下应随正文自然换行。`,
     blocks: null,

@@ -6,7 +6,7 @@ import { createReportPreparationCache,prepareReportDocument,type PreparedReport,
 import { useReportPreparation } from './resource.ts';
 
 function document(markdown = '# Stored report\n\nEvidence.'): ReportDocumentDto {
-  return { docRev: 1, summary: '', leadingComment: '', blocks: [
+  return { pinnedMarkdown: '', pinnedRev: 0, docRev: 1, summary: '', leadingComment: '', blocks: [
     { id: 'one', kind: 'prose', rev: 1, markdown: `# ${markdown}\n\nEvidence for ${markdown}.`, payload: null },
   ] };
 }

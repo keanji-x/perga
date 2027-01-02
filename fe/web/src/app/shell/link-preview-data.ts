@@ -7,7 +7,7 @@ import type { TrackSourceDetail } from '../../../../core/domain/report-source.ts
 import { trackReportLinkUrl, type TrackReport } from '../../../../core/domain/report.ts';
 
 export function evidenceExamples(): TrackReport {
-  return { summary: '', body: '', blocks: [
+  return { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'sources', kind: 'prose', payload: { markdown:
       '# 来源与边界\n\n以下内容均为交互示例，不是真实研究资料。\n\n摘要层：[来源正文与引用高亮](perga://source/src_0971fbde#q1)。移入卡片后可以滚动长文，点击 “Open in workspace” 查看完整来源详情。\n\n也可以试试 [来源缺失](perga://source/src_deadbeef)、[无效链接](perga://source/src_bad#q0)、[锚点缺失](perga://source/src_0971fbde#q7) 和 [失败后重试](perga://source/src_fa11ed00)。\n\n## 跨报告引用\n\n悬停 [另一份报告](' + trackReportLinkUrl('reference-demo') + ')，再悬停其中的来源链接。那条来源属于另一份报告，内容会明确显示所属报告。',
     } },
@@ -16,7 +16,7 @@ export function evidenceExamples(): TrackReport {
 }
 
 function referencedReport(): TrackReport {
-  return { summary: '', body: '', blocks: [{ id: 'evidence', kind: 'prose', payload: { markdown:
+  return { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [{ id: 'evidence', kind: 'prose', payload: { markdown:
     '# 另一份报告\n\n这也是示例内容。它与主报告使用相同的来源 ID，但保存了不同的正文。\n\n[另一报告的来源](perga://source/src_0971fbde#q1)',
   } }] };
 }
@@ -52,7 +52,7 @@ export function createEvidencePreviewTransport(): ApiTransportPort {
       const snapshot: TrackAggregateSnapshotDto = {
         track: { id: trackId, areaId: 'examples', title: trackId === 'reference-demo' ? '另一份报告' : '来源预览',
           cwd: '/preview', workspaceDriver: 'direct', workspaceSpec: {}, templateInputs: {}, data: {}, dataRev: 0, hasCompute: false, computeRev: 0, flowRev: 0, enabledPlugins: [], sortOrder: 1, createdAtMs: 1, updatedAtMs: 1 },
-        report: { docRev: 1, summary: report.summary, leadingComment: '', blocks: (report.blocks ?? []).map(block => ({
+        report: { pinnedMarkdown: '', pinnedRev: 0, docRev: 1, summary: report.summary, leadingComment: '', blocks: (report.blocks ?? []).map(block => ({
           id: block.id, kind: block.kind, rev: 1, markdown: block.kind === 'prose' ? block.payload.markdown : '', payload: 'payload' in block ? block.payload : null,
         })) }, sessions: [], tasks: [], openAsks: [],
       };

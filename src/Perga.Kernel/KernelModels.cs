@@ -87,7 +87,9 @@ public sealed record ReportReadResult(
     ReadAnchor Anchor,
     IReadOnlyList<ReportDiagnosticDto> Diagnostics,
     [property: JsonIgnore] IReadOnlyList<BlockChangeRecord>? Changes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DataRev = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DataRev = null,
+    string PinnedMarkdown = "",
+    int PinnedRev = 0);
 
 public sealed record ReportSnapshot(
     int DocRev,
@@ -96,7 +98,9 @@ public sealed record ReportSnapshot(
     IReadOnlyList<ReportBlock> Blocks,
     IReadOnlyList<ReportDiagnosticDto> Diagnostics,
     long? DataRev,
-    Perga.PolicyVm.TemplateViewsProjection? Values);
+    Perga.PolicyVm.TemplateViewsProjection? Values,
+    string PinnedMarkdown = "",
+    int PinnedRev = 0);
 
 public sealed record ReportCommitRequest(
     ReadAnchor? Anchor,

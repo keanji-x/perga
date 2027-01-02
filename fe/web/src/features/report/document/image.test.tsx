@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 it.each(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg'])('renders a workspace %s inline through the Track file port', async (extension) => {
   const path = `docs/figure.${extension}`;
-  const report = { summary: '', body: `![Architecture](${path})`, blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: `![Architecture](${path})`, blocks: null };
   const readFile = vi.fn();
   const rawUrl = vi.fn((file: string) => trackWorkspaceRawFileUrl('image-track', file));
   const openFile = vi.fn();
@@ -24,7 +24,7 @@ it.each(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg'])('renders a w
 });
 
 function setup(markdown: string, fileBasePath = '') {
-  const report = { summary: '', body: markdown, blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: markdown, blocks: null };
   const files = { readFile: vi.fn(), rawUrl: vi.fn((path: string) => trackWorkspaceRawFileUrl('image-track', path)) };
   const openFile = vi.fn();
   const resources = { trackId: 'image-track', report, files };
@@ -78,7 +78,7 @@ it('keeps the outer link destination without nested image controls', async () =>
 });
 
 it('never loads or activates images in inert captured evidence', () => {
-  const report = { summary: '', body: '', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: null };
   const files = { readFile: vi.fn(), rawUrl: vi.fn() };
   const { container } = render(<ProseBlock markdown='![Local](diagram.svg) [![Remote](https://example.com/pic.png)](notes.md)'
     blockId={null} destinationMode="inert" fileRoot="/repo" linkPreview={{ trackId: 'track', report, files }} />);
@@ -89,6 +89,6 @@ it('never loads or activates images in inert captured evidence', () => {
 });
 
 it('shows unavailable when no workspace resource port is supplied', () => {
-  render(<ReportDocument report={{ summary: '', body: '![Unavailable](image.png)', blocks: null }} empty={null} fileRoot="/repo" />);
+  render(<ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '![Unavailable](image.png)', blocks: null }} empty={null} fileRoot="/repo" />);
   expect(screen.getByText('Unavailable — Image unavailable')).toBeTruthy();
 });

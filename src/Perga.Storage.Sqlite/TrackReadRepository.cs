@@ -220,6 +220,8 @@ internal sealed class TrackReadRepository
                        summary AS Summary,
                        leading_comment AS LeadingComment,
                        blocks_json AS BlocksJson,
+                       pinned_markdown AS PinnedMarkdown,
+                       pinned_rev AS PinnedRev,
                        updated_at_ms AS UpdatedAtMs
                 FROM reports
                 WHERE track_id = @TrackId;
@@ -234,7 +236,9 @@ internal sealed class TrackReadRepository
                 DocRev: (int)reportRow.DocRev,
                 Summary: reportRow.Summary,
                 LeadingComment: reportRow.LeadingComment,
-                Blocks: SqliteJsonUpcaster.DeserializeReportBlocks(reportRow.BlocksJson));
+                Blocks: SqliteJsonUpcaster.DeserializeReportBlocks(reportRow.BlocksJson),
+                PinnedMarkdown: reportRow.PinnedMarkdown,
+                PinnedRev: reportRow.PinnedRev);
 
         var tasks = await ReadTasksAsync(conn, tx, trackId, ct).ConfigureAwait(false);
         var sessions = await ReadSessionsAsync(conn, tx, trackDto, ct).ConfigureAwait(false);
@@ -453,6 +457,8 @@ internal sealed class TrackReadRepository
         public string Summary { get; init; } = string.Empty;
         public string LeadingComment { get; init; } = string.Empty;
         public string BlocksJson { get; init; } = "[]";
+        public string PinnedMarkdown { get; init; } = string.Empty;
+        public int PinnedRev { get; init; }
         public long UpdatedAtMs { get; init; }
     }
 }

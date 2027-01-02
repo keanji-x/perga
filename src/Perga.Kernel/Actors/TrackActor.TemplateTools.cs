@@ -504,7 +504,11 @@ public sealed partial class TrackActor
 
         var document = TemplateReport.Create(_reportEngine, _policyVm, policy, next.TemplateInputs,
             rev: checked(previous.DocRev + 1), summary: previous.Summary,
-            existingBlocks: preserveExisting ? previous.Blocks : null);
+            existingBlocks: preserveExisting ? previous.Blocks : null) with
+        {
+            PinnedMarkdown = previous.PinnedMarkdown,
+            PinnedRev = previous.PinnedRev
+        };
         var changes = document.Blocks.Select((block, index) =>
             new BlockChangeRecord(block.Id, block.Kind, null, block.Rev, index, false)).ToArray();
         if (!isBlank)

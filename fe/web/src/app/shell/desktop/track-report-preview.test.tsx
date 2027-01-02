@@ -23,6 +23,7 @@ it('renders sectionH1 headings without DOM ids and keeps exact heading order acr
   const trackId = 'trk_preview';
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const initial: ReportDocumentDto = {
+    pinnedMarkdown: '', pinnedRev: 0,
     docRev: 1,
     summary: '',
     leadingComment: '',
@@ -48,6 +49,7 @@ it('renders sectionH1 headings without DOM ids and keeps exact heading order acr
   expect(container.querySelectorAll('[id]')).toHaveLength(0);
 
   const refreshed: ReportDocumentDto = {
+    pinnedMarkdown: '', pinnedRev: 0,
     docRev: 2,
     summary: '',
     leadingComment: '',

@@ -14,7 +14,7 @@ afterEach(cleanup);
 describe('report preview placement through the production renderer', () => {
   it('keeps a report preview immediately to the left when that space is available', async () => {
     await page.viewport(1920, 900);
-    const report = { summary: '', body: '[Notes](./notes.md)', blocks: null };
+    const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[Notes](./notes.md)', blocks: null };
     render(<div style={{ position: 'absolute', left: 480, top: 280, width: 700,
       ['--document-start' as string]: '0px', ['--document-measure' as string]: '700px' }}>
       <ReportDocument report={report} empty={null} fileRoot="/repo" linkPreview={{ trackId: 't1', report, files: {
@@ -33,8 +33,8 @@ describe('report preview placement through the production renderer', () => {
   it('keeps a rendered report preview stable while entering its nested source', async () => {
     await page.viewport(1600, 900);
     const files = { readFile: () => Promise.reject(new Error('Unexpected file read')), rawUrl: (path: string) => path };
-    const report = { summary: '', body: `[Other report](${trackReportLinkUrl('other')})`, blocks: null };
-    const nested = { summary: '', body: '## Nested report\n\n[Evidence](perga://source/src_0971fbde)', blocks: null };
+    const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: `[Other report](${trackReportLinkUrl('other')})`, blocks: null };
+    const nested = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '## Nested report\n\n[Evidence](perga://source/src_0971fbde)', blocks: null };
     render(<div style={{ position: 'absolute', left: 80, top: 160, width: 560,
       ['--document-start' as string]: '0px', ['--document-measure' as string]: '560px' }}>
       <ReportDocument report={report} empty={null} linkPreview={{ trackId: 't1', report, files,
@@ -59,7 +59,7 @@ describe('report preview placement through the production renderer', () => {
 
   it('places growing report previews within the viewport without covering the link', async () => {
     await page.viewport(1200, 800);
-    const report = { summary: '', body: '[Notes](./notes.md)', blocks: null };
+    const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[Notes](./notes.md)', blocks: null };
     render(<div style={{ position: 'absolute', left: 100, top: 640, width: 480, ['--document-start' as string]: '0px', ['--document-measure' as string]: '480px' }}>
       <ReportDocument report={report} empty={null} fileRoot="/repo" linkPreview={{ trackId: 't1', report, files: {
         readFile: (path) => Promise.resolve({ path, text: '# Long contents\n\n' + 'Reading content.\n\n'.repeat(60), size: 1000, truncated: false }),
@@ -79,7 +79,7 @@ describe('report preview placement through the production renderer', () => {
 it('highlights a source hover through the file resource owner and keeps its card stable while reading', async () => {
   await page.viewport(1200, 800);
   const text = ('fn main() { let value = "' + 'x'.repeat(200) + '"; }\n').repeat(140);
-  const report = { summary: '', body: '[Source](./main.rs)', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[Source](./main.rs)', blocks: null };
   render(<div style={{ position: 'absolute', left: 100, top: 220, width: 480,
     ['--document-start' as string]: '0px', ['--document-measure' as string]: '480px' }}>
     <ReportDocument report={report} empty={null} fileRoot="/repo" linkPreview={{ trackId: 't1', report, files: {

@@ -12,7 +12,7 @@ beforeEach(() => { vi.clearAllMocks(); });
 afterEach(cleanup);
 
 const FILE_TEXT = '# File contents\n\n[Repository](https://github.com/example/project/issues/1), issue #2, [sibling](./other.md) and [private](/repo/private.md).';
-const report: TrackReport = { summary: '', body: '[notes](./docs/notes.md)', blocks: null };
+const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[notes](./docs/notes.md)', blocks: null };
 function filePort(text = FILE_TEXT): WorkspaceFilePort {
   return { readFile: vi.fn<WorkspaceFilePort['readFile']>(path => Promise.resolve({ path, text, size: text.length, truncated: false })),
     rawUrl: path => `/files/${path}` };
@@ -47,7 +47,7 @@ it('shares file preview context and prose parsing without preparing a closed pre
 it('keeps a referenced block in the whole report repository context', async () => {
   const parse = vi.mocked(markdown.parse);
   const text = 'Only issue #2 is mentioned here.';
-  const document: TrackReport = { summary: '', body: '', blocks: [
+  const document: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'links', kind: 'prose', payload: { markdown: `[details](${trackReportLinkUrl('track')}#detail) and [Repository](https://github.com/example/project/issues/1)` } },
     { id: 'detail', kind: 'prose', payload: { markdown: text } },
   ] };

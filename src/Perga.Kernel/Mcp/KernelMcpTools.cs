@@ -35,6 +35,7 @@ public static class KernelMcpToolNames
     public const string TerminalInput = "terminal_input";
 
     // Governance tools (BoundTaskId == null ONLY)
+    public const string ReportPin = "report_pin";
     public const string FileOpen = "file_open";
     public const string FlowRead = "flow_read";
     public const string FlowCommit = "flow_commit";
@@ -67,6 +68,7 @@ public static class KernelMcpToolNames
         TrackList,
         ReportRead,
         ReportCommit,
+        ReportPin,
         DataPatch,
         ComputeRead,
         ComputeSet,
@@ -140,7 +142,7 @@ public static class KernelMcpCatalog
     }
 
     public static bool IsGovernanceOnly(string toolName) => toolName is
-        KernelMcpToolNames.FileOpen or KernelMcpToolNames.ComputeSet or KernelMcpToolNames.MountSet or
+        KernelMcpToolNames.ReportPin or KernelMcpToolNames.FileOpen or KernelMcpToolNames.ComputeSet or KernelMcpToolNames.MountSet or
         KernelMcpToolNames.FlowRead or KernelMcpToolNames.FlowCommit or KernelMcpToolNames.FlowControl or
         KernelMcpToolNames.TaskCancel or
         KernelMcpToolNames.SessionCreate or KernelMcpToolNames.SessionUpdate or KernelMcpToolNames.SessionSend or
@@ -204,6 +206,8 @@ public static class KernelMcpCatalog
                 """), readOnlyLocal),
             new(KernelMcpToolNames.ReportRead, "Read a Track report. Omit trackId for the current Track and its read anchor, or pass another Track ID for a read-only snapshot. Supports format ('full'|'blocks'|'markdown'|'outline'), sectionH1/blockIds scoping, and includeContract for perga-block authoring specs. Content formats include data and computed values when available.",
                 Schema(KernelMcpReportSupport.ReportReadSchemaJson), readOnlyLocal),
+            new(KernelMcpToolNames.ReportPin, $"Set the Track's pinned context brief automatically injected into every session ({ReportPinnedLimits.MaxBytes} UTF-8 bytes maximum). Prefer concise bullet points of key constraints, decisions, or facts; avoid H1 headings or long prose. Pass empty content to clear it.",
+                Schema("""{"type":"object","additionalProperties":false,"required":["content"],"properties":{"content":{"type":"string"},"expectedPinnedRev":{"type":"integer","minimum":0}}}"""), localIdempotentWrite),
             new(KernelMcpToolNames.ReportCommit,
                 $$"""
                 Atomically apply block operations to the Track Report. The compact receipt includes the revision, summary, anchor, changes, and diagnostics.
@@ -522,6 +526,16 @@ public static class KernelMcpDispatcher
 
                 return await kernel.Actors.GetOrActivate(caller.TrackId)
                     .ReadMcpReportAsync(authorization, options, ct).ConfigureAwait(false);
+            }
+
+            case KernelMcpToolNames.ReportPin:
+            {
+                RejectUnknownArgs(args, ToolSchema(toolName));
+                var content = OptionalTypedStringArg(args, ["content"])
+                    ?? throw KernelException.InvalidArgument("'content' must be a string.");
+                var expected = (int?)IntegerArg(args, "expectedPinnedRev", 0, int.MaxValue);
+                return JsonHelpers.ToElement(await kernel.SetReportPinnedAsync(caller.TrackId, new(content, expected),
+                    ct, authorization).ConfigureAwait(false));
             }
 
             case KernelMcpToolNames.ReportCommit:

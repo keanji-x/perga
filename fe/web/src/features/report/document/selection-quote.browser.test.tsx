@@ -16,6 +16,7 @@ it('shows a desktop Comment pill for selected report prose and emits a typed rep
   await page.viewport(1280, 800);
   const onQuoteSelection = vi.fn<(ref: ReportPergaRef) => void>();
   const report = {
+    pinnedMarkdown: '', pinnedRev: 0,
     summary: '',
     body: '',
     blocks: [
@@ -58,6 +59,7 @@ it('dismisses the Comment pill on Escape without re-opening on keyup, and resolv
   await page.viewport(1280, 800);
   const onQuoteSelection = vi.fn<(ref: ReportPergaRef) => void>();
   const report = {
+    pinnedMarkdown: '', pinnedRev: 0,
     summary: '',
     body: '',
     blocks: [
@@ -108,6 +110,7 @@ it('stays completely inactive on compact mobile viewports', async () => {
   await page.viewport(390, 844);
   const onQuoteSelection = vi.fn<(ref: ReportPergaRef) => void>();
   const report = {
+    pinnedMarkdown: '', pinnedRev: 0,
     summary: '',
     body: '',
     blocks: [
@@ -136,6 +139,7 @@ it('renders distinct typed inline references for report shorthand, files, entiti
   const onOpenLink = vi.fn();
   const onOpenFileLink = vi.fn();
   const report = {
+    pinnedMarkdown: '', pinnedRev: 0,
     summary: '',
     body: '',
     blocks: [

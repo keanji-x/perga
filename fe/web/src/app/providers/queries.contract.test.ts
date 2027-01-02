@@ -516,7 +516,7 @@ describe('a delete answered done drops its cache entry like a success', () => {
 
   it.each([['done', notFound, false], ['unknown', lost, true]] as const)('track delete answered %s', async (_name, answer, kept) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(queryKeys.trackDetail('w1'), { track: baseTrackWire, report: {}, sessions: [], tasks: [], openAsks: [] });
+    client.setQueryData(queryKeys.trackDetail('w1'), { track: baseTrackWire, report: { pinnedMarkdown: '', pinnedRev: 0 }, sessions: [], tasks: [], openAsks: [] });
     const transport: ApiTransportPort = { send: (request) => (request.method === 'GET' ? new Promise(() => undefined) : answer()) };
     const { result } = renderHook(() => useTrackMutations(transport, unauthorized), { wrapper: wrapper(client) });
     await act(() => expect(result.current.remove('w1', 'c1')).rejects.toBeInstanceOf(ApiError));
@@ -645,7 +645,7 @@ describe('input metadata mutation reconciliation', () => {
           await Promise.resolve();
           paths.push(request.path);
           if (request.path === '/api/v1/tracks/w1') return ok({
-            track: baseTrackWire, report: {}, tasks: [], openAsks: [],
+            track: baseTrackWire, report: { pinnedMarkdown: '', pinnedRev: 0 }, tasks: [], openAsks: [],
             sessions: [{ id: 'card-1', trackId: 'w1', title, isLead: true, provider: 'codex', status: 'idle', contextUsage: null, createdAtMs: 1, updatedAtMs: 2 }],
           });
           title = 'Edited';

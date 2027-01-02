@@ -23,7 +23,7 @@ afterEach(() => {
 
 function renderReport(file = false, wide = false) {
   const view = renderPage({
-    report: <ReportDocument report={{ summary: '', body: markdown, blocks: null }} empty={<></>} />,
+    report: <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: markdown, blocks: null }} empty={<></>} />,
     fileViewer: file ? { label: 'report.md', fullPath: '/repo/report.md', onClose: vi.fn(),
       render: hasBackFocus => <WorkspaceFileOverlay path="report.md" files={files} wide={wide}
         renderMarkdown={args => <WorkspaceMarkdownDocument {...args} fileRoot="/repo" />}
@@ -82,7 +82,7 @@ it('scales the reading ceiling with the root font size without overflowing the c
 // Widgets share the reading column with prose.
 it.each([390, 900, 1440, 1920])('aligns a mixed prose/widget report on both edges at %ipx', async width => {
   await page.viewport(width, 1000);
-  const view = renderPage({ report: <ReportDocument report={{ summary: '', body: '', blocks: [
+  const view = renderPage({ report: <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'before-view', kind: 'prose', payload: { markdown: 'Before the widget.' } },
     { id: 'mixed-view', kind: 'widget', payload: { use: 'builtin:list', from: 'val:assets' } },
     { id: 'after-view', kind: 'prose', payload: { markdown: 'After the widget.' } },

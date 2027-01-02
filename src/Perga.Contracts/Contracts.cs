@@ -63,6 +63,11 @@ public sealed record TemplateHeaderViewDto(
     IReadOnlyList<TemplateHeaderMetricDto>? Metrics = null,
     IReadOnlyList<TemplateHeaderRuleDto>? Rules = null);
 
+public sealed record SetReportPinnedRequest(
+    [property: JsonRequired] string PinnedMarkdown, int? ExpectedPinnedRev = null);
+
+public sealed record ReportPinnedResult(string PinnedMarkdown, int PinnedRev, int ByteCount, int MaxBytes);
+
 public sealed record TrackDto(
     string Id,
     string AreaId,

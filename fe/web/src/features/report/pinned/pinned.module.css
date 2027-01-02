@@ -1,0 +1,72 @@
+@layer features {
+  .zone {
+    min-inline-size: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding-block: var(--space-1);
+    padding-inline-start: var(--space-4);
+    border-inline-start: var(--rule-h) solid var(--hairline-strong);
+    background: transparent;
+  }
+
+  .header {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    inline-size: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-3);
+    text-align: start;
+    cursor: pointer;
+    transition: color var(--motion-quick) var(--ease-feedback);
+  }
+
+  .header:hover { color: var(--text-2); }
+
+  .header:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .pin, .meta, .chevron {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .excerpt {
+    flex: 0 1 36ch;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-2);
+    font: var(--type-companion);
+  }
+
+  .meta {
+    margin-inline-start: auto;
+    gap: var(--space-2);
+    white-space: nowrap;
+  }
+
+  .budget {
+    font: var(--type-mono-meta);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .budget[data-nc-level="warning"] { color: var(--warn-text); }
+
+  /* Keep any nested headings inside the pinned brief visually subordinate to report chapters. */
+  .body :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: var(--space-2) var(--space-1);
+    font-family: var(--font-sans);
+    font-size: var(--type-ui-size);
+    font-weight: 600;
+    line-height: 1.45;
+  }
+}

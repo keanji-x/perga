@@ -7,7 +7,7 @@ function snapshot(overrides: object = {}) {
   return trackAggregateSnapshotDtoSchema.parse({
     track: { id: 't', areaId: 'a', title: 'Track', cwd: '/tmp', workspaceDriver: 'direct', sortOrder: 0,
       hasCompute: false, computeRev: 0, createdAtMs: 1, updatedAtMs: 900 },
-    report: { docRev: 1, blocks: [] },
+    report: { pinnedMarkdown: '', pinnedRev: 0, docRev: 1, blocks: [] },
     sessions: [
       { id: 'blocked', trackId: 't', provider: 'codex', status: 'unknown', contextUsage: null, createdAtMs: 1, updatedAtMs: 900, lastNotifiableTurnAtMs: 200 },
       { id: 'input', trackId: 't', provider: 'codex', status: 'running', contextUsage: null, createdAtMs: 1, updatedAtMs: 900 },

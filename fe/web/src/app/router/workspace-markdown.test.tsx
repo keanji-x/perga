@@ -42,7 +42,7 @@ it('prepares a loaded Markdown file once across parent updates while keeping cur
 });
 
 it('renders Markdown images relative to its file directory through the Track port', async () => {
-  const report = { summary: '', body: '', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: null };
   const readFile = vi.fn().mockResolvedValue({ path: 'docs/note.md', size: 30, text: '![Figure](../images/figure.svg)', truncated: false });
   const rawUrl = vi.fn((path: string) => `/track-raw/${path}`);
   const stopWatching = vi.fn();

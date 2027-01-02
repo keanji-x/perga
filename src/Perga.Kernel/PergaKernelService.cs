@@ -86,6 +86,9 @@ public partial interface IPergaKernel : IAsyncDisposable
     Task<DiffSummary> GetTrackVcsDiffAsync(string trackId, string? fromRev, string? toRev, string? path, CancellationToken ct = default);
 
     // Report & Revisions
+    Task<ReportPinnedResult> SetReportPinnedAsync(
+        string trackId, SetReportPinnedRequest request, CancellationToken ct = default,
+        InteropPrincipal.Session? authorization = null);
     Task<ReportReadResult> ReadReportAsync(string trackId, string? callerSessionId = null, CancellationToken ct = default);
     Task<ReportSnapshot> ReadReportSnapshotAsync(
         string trackId, string? sectionH1, IReadOnlySet<string>? blockIds, bool includeValues, CancellationToken ct = default);
@@ -1147,6 +1150,11 @@ public sealed partial class PergaKernelService : IPergaKernel, IFlowTrackSpawner
     }
 
     // ------------------- Report & Revisions -------------------
+
+    public Task<ReportPinnedResult> SetReportPinnedAsync(
+        string trackId, SetReportPinnedRequest request, CancellationToken ct = default,
+        InteropPrincipal.Session? authorization = null) =>
+        Actors.GetOrActivate(trackId).SetReportPinnedAsync(request, ct, authorization);
 
     public Task<ReportReadResult> ReadReportAsync(
         string trackId,

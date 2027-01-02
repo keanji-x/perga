@@ -16,11 +16,11 @@ const EMPTY = <p>Nothing yet.</p>;
 
 /** A v1 report: flat body, no blocks and therefore no anchors. */
 function flat(body: string): TrackReport {
-  return { summary: '', body, blocks: null };
+  return { pinnedMarkdown: '', pinnedRev: 0, summary: '', body, blocks: null };
 }
 
 function blocked(...blocks: ReportBlock[]): TrackReport {
-  return { summary: '', body: '', blocks };
+  return { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks };
 }
 
 function prose(id: string, markdown: string): ReportBlock {
@@ -44,7 +44,7 @@ describe('ReportDocument', () => {
 
   it('renders a summary-only legacy report instead of the empty state', () => {
     render(<ReportDocument
-      report={{ summary: 'Agent finished the migration.', body: '', blocks: null }}
+      report={{ pinnedMarkdown: '', pinnedRev: 0, summary: 'Agent finished the migration.', body: '', blocks: null }}
       empty={EMPTY}
     />);
     expect(screen.getByText('Agent finished the migration.')).toBeTruthy();

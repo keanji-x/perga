@@ -73,7 +73,9 @@ public sealed partial class PergaKernelService
             report.Blocks,
             diagnostics,
             track.TemplateId is not null || track.DataRev > 0 ? track.DataRev : null,
-            values);
+            values,
+            report.PinnedMarkdown,
+            report.PinnedRev);
 
         string[] WidgetPaths(string root) => bindings
             .Where(binding => !binding.IsLink && binding.Root == root)

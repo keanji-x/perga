@@ -14,7 +14,7 @@ it.each(['light', 'dark'])('retains serif heading hierarchy and independent acti
   await page.viewport(1280, 800);
   document.documentElement.dataset.theme = theme;
   const view = render(<>
-    <ReportDocument report={{ summary: '', body: '# 主章节\n\n正文内容。\n\n## 次章节\n\n更多内容。\n\n> 引文和 `inline code`。', blocks: null }} empty={<></>} />
+    <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '# 主章节\n\n正文内容。\n\n## 次章节\n\n更多内容。\n\n> 引文和 `inline code`。', blocks: null }} empty={<></>} />
     <button data-nc-action="destructive">Delete</button>
     <button data-nc-action="secondary" disabled>Disabled</button>
   </>);

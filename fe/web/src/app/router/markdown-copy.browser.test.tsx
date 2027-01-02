@@ -31,7 +31,7 @@ function copyEvent(target: EventTarget, range: Range) {
 
 it.each([
   ['reply', <Reply text={quote} imageFiles={null} />],
-  ['Report block', <ReportDocument report={{ summary: '', body: '', blocks: [
+  ['Report block', <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'geometry', kind: 'prose', payload: { markdown: quote } },
   ] }} empty={null} />],
   ['Markdown file preview', <WorkspaceMarkdownDocument text={quote} basePath="docs" />],
@@ -91,7 +91,7 @@ it('copies rendered math from a reply in the app router and sends editable plain
 it('preserves TeX when copying across multiple Report blocks', () => {
   const { container } = render(<>
     <MathCopy />
-    <ReportDocument report={{ summary: '', body: '', blocks: [
+    <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
       { id: 'b1', kind: 'prose', payload: { markdown: 'First block $r-1$.' } },
       { id: 'b2', kind: 'prose', payload: { markdown: 'Second block $B_{r-1}$.' } },
     ] }} empty={null} />

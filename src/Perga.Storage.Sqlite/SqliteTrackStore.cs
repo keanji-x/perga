@@ -389,6 +389,11 @@ public sealed partial class SqliteTrackStore : ITrackStore, IAsyncDisposable, IS
     public Task DeleteTrackAsync(string trackId, CancellationToken ct) =>
         _trackDeletionRepository.DeleteTrackAsync(trackId, ct);
 
+    public Task SaveReportPinnedAsync(
+        string trackId, string pinnedMarkdown, int pinnedRev, int expectedPinnedRev,
+        EventEnvelopeDto evt, CancellationToken ct, Action? beforeWrite = null) =>
+        _reportRepository.SaveReportPinnedAsync(trackId, pinnedMarkdown, pinnedRev, expectedPinnedRev, evt, ct, beforeWrite);
+
     public Task SaveReportAsync(
         string trackId,
         ReportDocument report,

@@ -7,6 +7,7 @@ afterEach(cleanup);
 
 it('keeps a historical objective anchored beside readable prose', () => {
   const report = readReportDocument({
+    pinnedMarkdown: '', pinnedRev: 0,
     docRev: 1,
     summary: '',
     leadingComment: '',

@@ -54,11 +54,18 @@ public abstract record BlockOp
     public sealed record MoveBlockOp(string Id, int ToIndex) : BlockOp;
 }
 
+public static class ReportPinnedLimits
+{
+    public const int MaxBytes = 4096;
+}
+
 public sealed record ReportDocument(
     int DocRev,
     string Summary,
     string LeadingComment,
-    IReadOnlyList<ReportBlock> Blocks);
+    IReadOnlyList<ReportBlock> Blocks,
+    string PinnedMarkdown = "",
+    int PinnedRev = 0);
 
 public sealed record BlockChangeRecord(
     string Id,

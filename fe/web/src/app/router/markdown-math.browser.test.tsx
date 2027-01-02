@@ -10,7 +10,7 @@ it('renders formulas in both conversation and report at a narrow width', () => {
   const source = 'Inline $x^2$.\n\n$$\n\\frac{1}{2}\n$$';
   const { container } = render(<div style={{ width: 320 }}>
     <Reply text={source} imageFiles={null} />
-    <ReportDocument report={{ summary: '', body: source, blocks: null }} empty={<></>} />
+    <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: source, blocks: null }} empty={<></>} />
   </div>);
   const formulas = container.querySelectorAll('math');
   expect(formulas).toHaveLength(4);
@@ -25,7 +25,7 @@ it('scrolls a standalone formula with trailing horizontal whitespace inside each
   const source = `$$${Array.from({ length: 40 }, () => 'x^2').join('+')}$$  \t`;
   const { container } = render(<div style={{ width: 240 }}>
     <Reply text={source} imageFiles={null} />
-    <ReportDocument report={{ summary: '', body: source, blocks: null }} empty={<></>} />
+    <ReportDocument report={{ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: source, blocks: null }} empty={<></>} />
   </div>);
   const displays = container.querySelectorAll<HTMLElement>('[data-nc-math-display]');
   expect(displays).toHaveLength(2);

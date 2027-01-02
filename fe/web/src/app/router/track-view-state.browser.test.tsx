@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); document.getElementById('root')?.remove(); });
 
 function setup(prepareReport: ReportPreparationPort = prepareReportDocument, initial = '/track/a', withProgress = false) {
   const tracks = ['a', 'b', 'c'].map(id => fixtureTrack(id, { areaId: 'area', title: `Track ${id}` }));
-  const reportFor = (revision = 1) => ({ docRev: revision, summary: '', leadingComment: '', blocks: [
+  const reportFor = (revision = 1) => ({ pinnedMarkdown: '', pinnedRev: 0, docRev: revision, summary: '', leadingComment: '', blocks: [
     ...(withProgress ? [{ id: 'progress-task', rev: 1, kind: 'task', markdown: '', payload: { key: 'progress-task', kind: 'codex', declared_by: 'user', ready: true, goal: 'Check progress' } }] : []),
     ...Array.from({ length: 50 }, (_, i) => ({ id: `paragraph-${i}`, kind: 'prose', rev: revision, payload: null,
       markdown: `Paragraph ${i}. A long report to read and return to.${revision === 1 ? '' : ` Revision ${revision}.`}${i === 0 ? `\n\n[Jump to paragraph](${trackReportLinkUrl('a')}#paragraph-40) and [Read file](README.md)` : ''}`,

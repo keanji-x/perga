@@ -11,7 +11,7 @@ import '../../../styles/entry.css';
 afterEach(cleanup);
 
 it('prepares in the actual native Worker and renders its coherent cloned report and heading Maps', async () => {
-  const report: TrackReport = { summary: '', body: '', blocks: [
+  const report: TrackReport = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '', blocks: [
     { id: 'first', kind: 'prose', payload: { markdown: '# Shared heading\n\n[Issue](https://github.com/example/project/issues/1).' } },
     { id: 'second', kind: 'prose', payload: { markdown: '# Shared heading\n\nFollow issue #2 and [File](./info.md).\n\nEntities: &amp; &NotEqualTilde; &copy; &#x1F642; &madeup; &notit; &semi;' } },
   ] };

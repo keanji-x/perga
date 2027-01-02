@@ -244,7 +244,7 @@ public sealed partial class TrackActor
                         success = true;
                         if (advanceEpoch)
                         {
-                            ResetMemoryInjection(sessionId);
+                            ResetMemoryInjection(sessionId, rollbackEpoch: undoTarget is not null && through is not null ? updated.Epoch : null);
                             if (mode == "reset_context" && _taskCoordinator.TryGetActiveTaskForSessionCore(sessionId) is { Active: var activeTask })
                                 _taskCoordinator.SetPaused(activeTask, true);
                             _scheduler.Clear(sessionId);
@@ -369,6 +369,7 @@ public sealed partial class TrackActor
                         var now = NowMs();
                         await PersistAndEmitSessionUpdatedCoreAsync(session with { UpdatedAtMs = now }, now, ct,
                             invalidateForkAnchors: true, rollbackStartsEmpty: false).ConfigureAwait(false);
+                        ResetMemoryInjection(sessionId, preservePinnedClear: true);
                     }
                     return (Session: session, Skip: skip);
                 }, ct).ConfigureAwait(false);
@@ -433,7 +434,6 @@ public sealed partial class TrackActor
                         await _eventHub.EnsureInitializedFromStoreAsync(_store, ct).ConfigureAwait(false);
                         await _store.RecordTurnAndItemsAsync(compactTurn, compactItems, compacted, ct, invalidateForkAnchors: true, rollbackStartsEmpty: false).ConfigureAwait(false);
                         _sessions[sessionId] = compacted;
-                        ResetMemoryInjection(sessionId);
                         await PersistAndEmitSessionUpdatedCoreAsync(compacted, now, ct).ConfigureAwait(false);
 
                         return compacted;

@@ -103,7 +103,7 @@ export function WorkspaceMarkdownDocument({ text, basePath, highlightLines, file
   filePath?: string;
 }>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const report = useMemo(() => ({ summary: '', body: text, blocks: null }), [text]);
+  const report = useMemo(() => ({ pinnedMarkdown: '', pinnedRev: 0, summary: '', body: text, blocks: null }), [text]);
   const preparation = useMemo(() => prepareMarkdownDocument(report), [report]);
   const selectAnchor = useCallback((anchorId: string) => {
     revealReportAnchor(anchorId, containerRef.current ?? document, 'smooth');

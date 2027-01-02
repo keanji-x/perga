@@ -7,7 +7,7 @@ afterEach(cleanup);
 
 it('uses the scoped image port for workspace image previews', async () => {
   const files = { readFile: vi.fn(), rawUrl: vi.fn((path: string) => `/workspace/${path}`) };
-  const report = { summary: '', body: '![local image](./assets/chart.png)', blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '![local image](./assets/chart.png)', blocks: null };
   render(<ReportDocument report={report} empty={null} fileRoot="/repo"
     linkPreview={{ files, trackId: 't1', report }} onOpenFileLink={vi.fn()} />);
   const image = await screen.findByRole('img');
@@ -23,7 +23,7 @@ it('keeps previewable Markdown fences in Source inside report link previews', as
     readFile: (path: string) => Promise.resolve({ path, text, size: text.length, truncated: false }),
     rawUrl: (path: string) => path,
   };
-  const report = { summary: '', body: '[notes](./notes.md)\n\n' + html, blocks: null };
+  const report = { pinnedMarkdown: '', pinnedRev: 0, summary: '', body: '[notes](./notes.md)\n\n' + html, blocks: null };
   render(<ReportDocument report={report} empty={null} fileRoot="/repo" linkPreview={{ files, trackId: 'track', report }} />);
   expect(screen.getByTitle('HTML preview')).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('button', { name: 'notes' }), { key: 'ArrowDown' });
